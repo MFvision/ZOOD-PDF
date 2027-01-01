@@ -31,6 +31,8 @@ describe('a word that is in a choice, and names nothing by itself', () => {
     for (const words of [
       'my flight was long', 'nothing really', 'my car is red', 'the light is on', 'I like green', 'the book is good', 'I read a book', 'a glass of water', 'blue is nice', 'the sky is blue', 'she wears pink', 'orange juice',
       'the library is closed', 'my library card', 'what a concept', 'I need a glass', 'make a book', 'I bought a purple shirt', 'كاس زجاج', 'البيت اسود', 'برتقالي حلو', 'النظام طايح', 'مجموعات الواتس', 'القوائم المالية جاهزة', 'قميصي أزرق', 'ابي شاي اخضر',
+      // A choice's name that is a request of its own: "open documents" had the AI read every open file (the third judge).
+      'open documents', 'open documents please', 'all open', 'رجع الملفات', 'اختار بنفسي',
     ]) {
       const asked = settingAsked(words) ?? null;
       const picked = fuzzyPick(words, []);
