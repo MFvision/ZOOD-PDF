@@ -40,3 +40,16 @@ L99  node after_crash.mjs <core-wasm dir> yes|no
   interpretation is active; a crash inside one leaves "active" at 1 for good (WebAssembly does not unwind), so the
   count is never set back. A page of a browser-printed file with drawn-letter fonts runs one content stream per
   letter, so there the limit is reached within a few pages.
+
+IN THE APP (07:42 UTC): web build at 0a7140e8, Chromium on Linux (judge4-l98.spec.ts, notes and three pictures in
+/mnt/project-files/judge4/l75/: l98-in-the-app-notes.txt, l98-app-*.png)
+ 1. The scan opened, Organize pages, right-click page 1, Rotate Right: the tile is shown lying on its side and the file
+    says "Edited". The console holds the panic. Right-click page 2, Rotate Right: "The pages could not be changed."
+    Every later page change on this file is refused the same way.
+ 2. The same, then Done: "Could not open the file." and the page view shows page 1 NOT turned. Ctrl+S gives a file
+    (I did not look whether its page is turned).
+ 3. ia-turned.pdf (a scan that ARRIVES with page 1 turned a quarter), opened: the page view shows it (its own reader
+    is PDFium), the console holds the panic at once. Organize pages: the tile of page 1 is blank; Rotate Left on
+    page 2: "The pages could not be changed."
+ L99 in the app: another file opened afterwards in the same sitting (a Word export, 2 pages) had its tiles drawn
+ right. The limit of 10,000 was not reached in these short tries, so L99 is not seen in the app yet, only in the engine.
