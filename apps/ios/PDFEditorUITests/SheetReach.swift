@@ -20,7 +20,7 @@ extension PartBApp {
     private func bring(_ element: XCUIElement, swipes: Int, timeout: TimeInterval, move: (XCUIElement) -> Void) -> Bool {
         if !(element.exists && element.isHittable) { openSheetFully() }
         for _ in 0..<swipes {
-            if poll(timeout: 1, { element.exists && element.isHittable }) { return true }
+            if poll(timeout: 1, { element.exists && element.isHittable && self.isClearOfKeyboard(element) }) { return true }
             guard let list = frontList else { break }
             move(list)
         }
@@ -29,6 +29,15 @@ extension PartBApp {
         print("TOUCH | never in reach: \(element); lists \(app.collectionViews.allElementsBoundByIndex.map { "\($0.identifier) \($0.frame)" })")
         for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(220))") }
         return false
+    }
+
+    /// Whether the keys leave the middle of a row free: a row under the
+    /// keyboard may still be called hittable, and the press types a letter.
+    private func isClearOfKeyboard(_ element: XCUIElement) -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return true }
+        let keys = keyboard.frame
+        return keys.isEmpty || !keys.contains(CGPoint(x: element.frame.midX, y: element.frame.midY))
     }
 
     /// The bar with the title of the sheet in front, or of the screen.

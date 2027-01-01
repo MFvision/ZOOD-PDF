@@ -86,7 +86,7 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   pages put into a document that asks for no password (`Protect.opensBare`). Nothing is said of a file
   that opens for everybody and is only protected against changes. A new way to make a file from an
   open document says it too: `Protect.asks(model.password)`. Batch works it out in one place,
-  `BatchEngine.run`, for every step. Not run on a Mac yet.
+  `BatchEngine.run`, for every step. Passes on both simulators.
 - **After the app was ended with work unsaved, the person is told where it is until they put the line
   away** (P35, `KeptCopiesBanner`): the app starts on the original, without the change, and the line
   went after three seconds. It has Open and Close. The copy's name is in the app's language, "… (مسترجع)"
@@ -99,19 +99,25 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   nothing said), ends quietly after a blank last page, and is paused by a call, another app's sound or
   headphones pulled out (the bar went on saying it was playing). `ReadAloudController.load`.
   Since 2027-01-01 a page a person waits for is read before the library's own reading, which runs
-  only when the device has time. Written, not run yet.
+  only when the device has time. On loaded simulators the scanned page took 21 s on the iPhone and 9 s on
+  the iPad (run 53087769517).
 - **Turning an iPad** in Edit PDF could still go from page 3 to page 2: a turn is several new widths, and the
   place was taken anew for each. It is held until a second after the last one, or until a finger touches the
-  page or another page is asked for. `DocumentPDFView.remember`. Written, not run yet.
+  page or another page is asked for. `DocumentPDFView.remember`. Passes on the iPad
+  simulator in markup, Edit, Redact and Prepare form (run 53087769517; the same test failed before it).
 - **The box words are typed in** (Edit PDF) grows with them; it kept the height of the old text, so the start of
-  a heading went out of sight as a word was added. `EditPageLayer.fit`. Written, not run yet.
+  a heading went out of sight as a word was added. `EditPageLayer.fit`. On the iPad
+  it went from 71 to 169 points high; the iPhone's test typed too little to need it, and types more now.
 - **Library search** kept its first answer while files were still being read: a scan read a moment later
   was not listed until the words were typed again. It asks again when the index changes. The test that a
   scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
-  Written, not run yet.
+  Passes on both (run 53087769517).
 - **A test that leaves a second window on the iPad spoils every test after it:** iPadOS brings the window back
-  with the app, in front, with its own document. 33 tests of run 53067641212 failed for that. The one
+  with the app, in front, with its own document. 35 tests of run 53067641212 failed for that. The one
   test that opens a window is a suite of its own now, `WindowUITests`, and runs last. Written, not run yet.
+- **A row under the keyboard may still be called hittable** in a screen test, and the press types a letter:
+  the likely cause of a page mark that "was not removed" on the iPhone twice. `bringUp` keeps clear of the
+  keys now. The list of marks also no longer shows an answer older than the file. Written, not run yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.
@@ -141,11 +147,12 @@ Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on
   a Library run that is still reading, which wrote its index after the deleting. In run 53050106708
   (`b9896024`) the spread and the ID card passed on the iPhone, and the waiting on both devices;
   the iPad's screens were cut out of that log.
-- Found by reading on 2027-01-01, **not run yet**: the scanner's Text sheet went on showing the words
+- Found by reading on 2027-01-01: the scanner's Text sheet went on showing the words
   of the pages as they were when a page was added, moved, removed or cut anew, with no way to read
   again; and a page whose text could not be read was taken for a page with no words, in the sheet and
   in the saved PDF. Both are said now (`testTheTextReadIsForgottenWhenThePagesChange`,
-  `testAPageThatCouldNotBeReadIsSaid`).
+  `testAPageThatCouldNotBeReadIsSaid`; both pass on both simulators in run 53087769517,
+  and fail on the older code).
 - Open: in that run the app closed by itself on the iPad while Settings was scrolled, just after the
   sample files were read. Seen once, cause not found by reading; the next run prints its report.
 - Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.

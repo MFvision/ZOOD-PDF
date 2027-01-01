@@ -167,8 +167,11 @@ final class BreakUITests: XCTestCase {
         ui.waitForPage(containing: "الفصل")
         let field = try XCTUnwrap(openField(ui), "the field opens")
         let before = field.frame
-        field.typeText(" and these are more words than the line this text stood on can hold")
-        XCTAssertTrue(ui.poll(timeout: 20) { (field.value as? String)?.contains("can hold") == true }, "typed")
+        // On a phone the field opens on a paragraph of five lines, whose last
+        // one has room for a sentence (run 53087769517): five of them do not fit.
+        let words = String(repeating: " and these are more words than the line this text stood on can hold", count: 5)
+        field.typeText(words)
+        XCTAssertTrue(ui.poll(timeout: 30) { (field.value as? String)?.contains(words) == true }, "typed")
         let grew = ui.poll(timeout: 5) { field.frame.height > before.height * 1.4 || field.frame.width > before.width * 1.4 }
         shot("edit-box-longer")
         say("edit-box", "the box before \(before), after \(field.frame), the text '\(field.value as? String ?? "-")'")

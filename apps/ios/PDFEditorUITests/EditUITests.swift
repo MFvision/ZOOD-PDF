@@ -217,23 +217,26 @@ final class EditUITests: XCTestCase {
         // The form is a list: the marks on the document are its last section,
         // below the fold until it is scrolled to.
         let removes = ui.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'marks.remove.'"))
-        XCTAssertTrue(ui.poll(timeout: 90) {
-            if removes.count > 0 { return true }
-            ui.app.swipeUp()
-            return removes.count > 0
-        }, "the header is listed on the document: \(ui.tree)")
+        // The button comes back when the mark is written. The list is pulled by
+        // its upper half: a swipe over the whole screen starts on the keys.
+        XCTAssertTrue(ui.app.buttons["marks.add"].waitForExistence(timeout: 90), "the mark is written: \(ui.tree)")
+        XCTAssertTrue(ui.bringUp(removes.firstMatch), "the header is listed on the document: \(ui.tree)")
 
         // And off the list once it is removed. A tap is lost while the list
         // still moves, or while the button waits for the work before it to end
         // (iPhone, 2027-01-01).
         let remove = removes.firstMatch
-        XCTAssertTrue(ui.bringUp(remove), "its button is in reach: \(ui.tree)")
         XCTAssertTrue(ui.poll(timeout: 30) { remove.isEnabled && remove.isHittable }, "and can be pressed")
         var at = CGRect.null
         _ = ui.poll(timeout: 10) { defer { at = remove.frame }; return remove.frame == at }
+        let pressed = "pressed at \(remove.frame), keys \(ui.app.keyboards.firstMatch.exists ? "\(ui.app.keyboards.firstMatch.frame)" : "none")"
         remove.tap()
-        XCTAssertTrue(ui.poll(timeout: 90) { removes.count == 0 },
-                      "and taken off again: \(ui.tree)")
+        let gone = ui.poll(timeout: 90) { removes.count == 0 }
+        // What the screen says, for a log keeps only the start of a failure.
+        if !gone {
+            print("TOUCH | remove a mark: \(pressed), now \(removes.firstMatch.exists ? "\(removes.firstMatch.frame) enabled \(removes.firstMatch.isEnabled)" : "-"), alerts \(ui.app.alerts.count), Add there \(ui.app.buttons["marks.add"].exists)")
+        }
+        XCTAssertTrue(gone, "and taken off again, \(pressed)")
     }
 
     // MARK: - Screenshots
