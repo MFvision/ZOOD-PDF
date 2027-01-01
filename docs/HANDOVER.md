@@ -62,6 +62,12 @@ What the checker met while testing the second round (G12 to G14, and two tests):
   `embed/pageStrip.ts` sets the pages of EmbedPDF's strip half a window apart and the page in the
   middle, and keeps the page when the window, the layout or the turn of the pages changes (choosing
   this layout on page 40 used to show page 1). Zoomed out by hand, more pages come into view.
+  A page gone to is looked at again when the view lies still and brought to the middle: keys in one
+  breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
+  strip stays where it is left.
+- **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
+  `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
+  leaves the strip alone.
 - **A page key turns the page every time (G13)**: PR 158's fix, taken over as it is.
 - **The key after End or Home (G12)**: for 1.2 seconds after the pages lie still, ZOOD does it itself.
   On a slowed and busy computer 3 presses of 160 were lost before, none of 160 after.

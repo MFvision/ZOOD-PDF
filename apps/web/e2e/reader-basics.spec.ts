@@ -317,6 +317,69 @@ test.describe('viewing: one page at a time', () => {
     });
   }
 
+  /**
+   * Keys in one breath, and a window made smaller in the breath of a turn: the
+   * last of several movements to arrive won, and left the page beside the
+   * middle with the next one in the window (half the tries, 2026-12-31).
+   */
+  test('the page comes to rest in the middle, whatever moved it in the same breath', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    const atRest = async (what: string) => {
+      await page.waitForTimeout(2000);
+      const seen = await pagesSeen(page);
+      expect({ what, page: await embedPage(page), pages: seen.length, middle: Math.abs(seen[0] ?? 999) <= 8 }).toEqual({ what, page: 2, pages: 1, middle: true });
+    };
+    for (let round = 1; round <= 6; round += 1) {
+      await page.keyboard.press('End');
+      await page.waitForTimeout(1000);
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowRight');
+      await atRest(`Home and the right arrow at once, round ${round}`);
+    }
+    for (let round = 1; round <= 4; round += 1) {
+      await page.keyboard.press('Home');
+      await page.waitForTimeout(1000);
+      await page.keyboard.press('ArrowRight');
+      await page.setViewportSize({ width: 1080, height: 660 });
+      await atRest(`a smaller window, round ${round}`);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await atRest(`the first window, round ${round}`);
+    }
+  });
+
+  /** Moved sideways by hand, the strip stays where it is left: bringing a page back is for turns alone. */
+  test('the strip moved by hand is not pulled back', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await page.keyboard.press('PageDown');
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(150, 0);
+    await page.waitForTimeout(1500);
+    const off = Math.abs((await pagesSeen(page))[0] ?? 0);
+    expect(off).toBeGreaterThan(100);
+  });
+
+  /** The right edge that Arabic pages keep in view was taken of the whole strip, which ends in the last page (G17). */
+  test('in Arabic a file opens on its first page, and so does the next one', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await withSettings(page, { pageLayout: 'single' }, 'ar');
+    await page.goto('/');
+    for (const file of [HUNDRED_PAGES, READER]) {
+      await page.locator('input[type="file"]').first().setInputFiles(file);
+      await page.waitForTimeout(3500);
+      expect(await embedPage(page), file).toBe(1);
+      const seen = await pagesSeen(page);
+      expect(seen.length, file).toBe(1);
+      expect(Math.abs(seen[0] ?? 999), file).toBeLessThanOrEqual(8);
+    }
+  });
+
   test('pages of different sizes, and a view turned a quarter, are one to a window too', async ({ page, stayLocal: _ }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await withSettings(page, { pageLayout: 'single' });
