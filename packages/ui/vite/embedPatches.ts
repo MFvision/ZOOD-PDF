@@ -760,6 +760,22 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find: 'const l=Object.fromEntries(Object.keys(n).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
     replace: 'const l=Object.fromEntries(Object.keys(a).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
   },
+  // EmbedPDF's windows and menus began to listen for Escape only after they had
+  // been drawn (`Me`, useEffect, which waits for the next picture): up to 50 ms
+  // on a busy computer. An Escape in between was lost, and the Print window
+  // stayed open (GitHub's full run, 2027-01-01). `Pe` is useLayoutEffect: they
+  // listen from the moment they are there. The sheet a phone has for a menu
+  // is drawn only after it listens, and needs nothing.
+  {
+    why: 'Escape closes one of its windows from the moment it is on the screen',
+    find: 'Me(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
+    replace: 'Pe(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
+  },
+  {
+    why: 'the same for its menus',
+    find: 'Me(function(){var e=function(e){"Escape"===e.key&&i()}',
+    replace: 'Pe(function(){var e=function(e){"Escape"===e.key&&i()}',
+  },
 ];
 
 /** `name`, an expression of the engine's own code, with the mark that says UTF-8 when it is more than ASCII. */

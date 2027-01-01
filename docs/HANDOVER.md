@@ -82,6 +82,11 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   `AppContext.tsx` now waits for the view to have written, as Save does.
   In a file over 150 MB, which is saved without that comparison, a mark that came with it is
   still taken for ours.
+- **A key that was lost** (GitHub's full run of 2027-01-01: the Print window stayed open after
+  Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
+  before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
+  the test in `e2e/mark-keys.spec.ts` presses in that very moment and fails every time without
+  them. That this is what happened on GitHub is inferred: it was not seen to fail here by itself.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
   side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather
