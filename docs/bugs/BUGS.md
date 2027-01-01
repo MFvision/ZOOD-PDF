@@ -17,7 +17,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 375 | 9 (L78, L96, L97, L103, L105, L106, L113, L124, L141) | 25 | 35 | 1 (L161) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 375 | 10 (L78, L85, L96, L97, L103, L105, L106, L113, L124, L141) | 24 | 35 | 1 (L161) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -116,7 +116,7 @@ Seen only in a file built to break ZOOD, or only in the tests. They stay on the 
 - L144: Scan and OCR: brackets turned in a made-up line (left of L113). *being fixed*
 - L125: A stream whose written length is a few bytes too long (left after L67). *fix built, waiting for a judge*
 - L113: A word tight between two empty brackets on a scan-read page is read with its brackets swapped. *sent back*
-- L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *fix built, waiting for a judge*
+- L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *sent back*
 - L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
 - G19: Test machine only: the first page turn is taken back 1 time in 20 on a badly overloaded machine. *being fixed*
 <!-- meet:end -->
