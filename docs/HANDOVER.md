@@ -236,6 +236,12 @@ so a word added there is also somebody else's with a number or a letter after it
 - "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
   form could be. With a seller, an applicant or a company named on any page, they are asked
   (`rolesIn`). A label "Owner name" is still left empty.
+- "Signatory", "Declarant", «النزيل», «المشتكي» are the same (A36), and «الرئيسي» is "main", no longer
+  read as «رئيس», somebody's head. «المقر» stays asked: it is also a head office.
+- A form with boxes that asks "Patient" and "Insured" for the same detail ticks neither (A37,
+  `calledIn`, `calledOn`): they may be two people. "Your details" and "Applicant" stay ticked beside
+  them, and so do the same person named twice and whoever signs at the end ("Employee declaration").
+  The words beside a tick box are no heading there either.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
@@ -876,6 +882,21 @@ unread. Not released.
   Not tried in Adobe Acrobat or Apple's Preview.
 - **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
   in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
+- **A small line close under or over a large one** (H27) is read as its own line, in every tool that
+  reads text: "Annual Report 2026" with a tight caption came out letter by letter mixed. 469 PDFs
+  read before and after: 5 differ, 3 of them repaired, one gained a space, one is a manuscript's
+  broken OCR, broken in both.
+- **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
+  runs through several cells of a right-to-left row was written in its table and again under it.
+  Words doubled on pages with tables: 364 before, 16 now, none lost. Not closed: the checker found
+  22 more such rows in a file of its own, and a first repair of those lost numbers beside charts.
+- **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
+  not be added up; now it is a number shown with its sign. It was also lost from every PDF made
+  here, because no bundled face had it, and words put on a page, edited text and headers drew an
+  empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
+  Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
+  same files. A sign or an emoji none of them has is still an empty box in added text. The sign
+  read from a scan was not tried.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
