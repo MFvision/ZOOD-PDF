@@ -29,6 +29,11 @@ allocation is a trap, not an error):
    file, so a plain dictionary was a stream wherever one came after it, and a
    ticked box whose pictures are listed in an object of their own was drawn
    without its tick. It looks no further than `endobj` now (2027-01-01).
+7. **A stream with a wrong length ends at the first word that ends one.**
+   `first_end` (`src/object/stream.rs`): `endstream` or `endobj`, where PDFium
+   ends it. It went on past an `endobj`, and the page's text said more than the
+   page showed (2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, and `drawn_states.rs`
-beside it for 4, 5 and 6.
+beside it for 4, 5 and 6. 7: `damaged_pages.rs`, and in
+`stream.rs` itself.

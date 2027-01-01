@@ -1174,6 +1174,16 @@ a list or a table changed the lines round it. Not released.
   on the screen when it also held a text left open: our index led back to the wrong one. It is now
   saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
   60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
+- **A page that read otherwise than it looks** (L125; made-up files only). Content whose length is
+  wrong and that holds the word `endobj` or `endstream` itself: PDFium ends it at the first, so the
+  screen ends there, and the text read, Extract, Flatten and PDF/A went on past it. Both readers of
+  the engine stop there now (`recover_stream_length` in `vendor/lopdf`, `first_end` in
+  `vendor/hayro-syntax`; the rule is the one of `Ends::data`). Asked of PDFium: 23 of the checker's
+  50 files differed and none does now; of 3,000 made at random 545, and 1. Of 6,000 three differ
+  still, whose content also says `9 0 obj`, as if an object began there. All 335 PDFs of this
+  repository that were asked read as before. Beside it, in a file with a password, a wrong
+  length lost the last byte of what was protected when it looked like a line end (7 pieces of 2,000
+  could not be opened): kept now, as L69 did where the length was missing.
 - **Column titles of several lines in a table without lines** (L108): an Excel sheet saved as PDF
   without grid lines, or a Word table without borders. Its rows stand as close as the lines of a
   title, so each line of the titles came out as a row of its own in Word and Excel: all 180 such
