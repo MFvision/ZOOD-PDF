@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 09:31 UTC, 01-01; 407 rows; recounted row by row at 09:31)
+## Count (updated 09:31 UTC, 01-01; 406 rows; recounted row by row at 09:31)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 340 | 2 (C22, L108) | 22 | 26 | 1 (L123) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
+| 340 | 2 (C22, L108) | 22 | 25 | 1 (L123) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -62,27 +62,27 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 17. L109: Edit text: a text made much longer than the room under it is written over the next text (nobody has it yet). *fix built, waiting for a judge*
 18. L114: Redact: a vowel sign of a redacted Arabic word can stay in the file (repair built, not handed over). *being fixed*
 19. L123: PDF to Word and Excel: a framed table with only two rows comes out with the two rows joined (nobody has it yet). *nobody on it*
-20. L124: Edit text: a blank is put after the hyphen of a code such as INV-2041 in a corrected line. *being fixed*
 
 **Small**
 
-21. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *fix built, waiting for a judge*
-22. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *fix built, waiting for a judge*
-23. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *fix built, waiting for a judge*
-24. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *fix built, waiting for a judge*
-25. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *fix built, waiting for a judge*
-26. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
-27. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
-28. K50: Ask ZOOD, lighter model: a draft answer to an Arabic email takes the sender part (has a builder). *fix built, waiting for a judge*
-29. L107: A long row of lone 1s loses its spaces in some fonts (very rare). *fix built, waiting for a judge*
-30. L112: In a browser the same file chosen twice in a blink, then another tab clicked, opens in two tabs (nothing lost). *fix built, waiting for a judge*
-31. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
-32. K51: Ask ZOOD: a few short sayings such as "system" said alone can still change a setting (rare). *fix built, waiting for a judge*
-33. L118: A JPEG 2000 picture cut by the corner of a scan page is read blurred (built, with a judge). *fix built, waiting for a judge*
-34. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
-35. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *being fixed*
-36. L46: Escape pressed in the first moment a viewer's window shows is lost. *fix built, waiting for a judge*
-37. K52: Ask ZOOD says it cannot make a PDF smaller when a size is named, though Compress is there. *fix built, waiting for a judge*
+20. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *fix built, waiting for a judge*
+21. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *fix built, waiting for a judge*
+22. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *fix built, waiting for a judge*
+23. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *fix built, waiting for a judge*
+24. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *fix built, waiting for a judge*
+25. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
+26. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
+27. K50: Ask ZOOD, lighter model: a draft answer to an Arabic email takes the sender part (has a builder). *fix built, waiting for a judge*
+28. L107: A long row of lone 1s loses its spaces in some fonts (very rare). *fix built, waiting for a judge*
+29. L112: In a browser the same file chosen twice in a blink, then another tab clicked, opens in two tabs (nothing lost). *fix built, waiting for a judge*
+30. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
+31. K51: Ask ZOOD: a few short sayings such as "system" said alone can still change a setting (rare). *fix built, waiting for a judge*
+32. L118: A JPEG 2000 picture cut by the corner of a scan page is read blurred (built, with a judge). *fix built, waiting for a judge*
+33. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
+34. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *being fixed*
+35. L46: Escape pressed in the first moment a viewer's window shows is lost. *fix built, waiting for a judge*
+36. K52: Ask ZOOD says it cannot make a PDF smaller when a size is named, though Compress is there. *fix built, waiting for a judge*
+37. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *being fixed*
 38. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
 39. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
 40. L6: 54 help guide PDFs name the website's old address. *being fixed*
@@ -557,7 +557,6 @@ phone need his devices (section Z).
 | L121 | **People will meet it (correcting a word on a form's line). Small.** Edit text: a form line of underscores or dots, corrected, is written again without the signs under the words, so the line ends a little sooner | thread "Fix signature and mark shortcut faults", 01-01 08:56 UTC, beside L93 | its finder's word, Linux, `b099cfa9`; not yet seen by a judge | comes with L93's way of reading words over blanks | thread "Fix signature and mark shortcut faults" (confirmed 01-01 09:11 UTC: what was left of L93 is its own) | **reported by its finder** (entered by the checker 01-01 08:58 UTC); no fix yet |
 | L122 | **People will meet it (a title with a shadow, with a name in brackets). Small, older than the joined redaction.** Redacting a word that stands beside a bracket in a shadowed title changes the bracket too: in «(الرياض)» and "(Ali Haddad)" one bracket loses its letter and keeps its grey shadow, the other keeps its letter and loses its shadow; in Nastaliq with a large shadow a part of the next word's shadow goes | the second judge, 01-01 09:10 UTC, while rechecking the join `17b47b00`: `/mnt/project-files/judge-finds/join-17b47b00/` (`make.cjs`, `red.mjs`, `cmp.py`, `letters.py`; `pictures/taken.png`) | Linux, the engine's `redact.find` and `redact.apply` (the iPhone's and the batch tool's way; from the one-redaction work on, the computer's too): 52 of 1,152 tries at `17b47b00`, 60 of 1,148 on the shadow repair alone (`5a063268`); with no shadow 0 of 144. Not tried on an iPhone | not looked into; the box is widened round the word's shadow, and a bracket's letter or its shadow whose middle lies in it goes (`with_copies` in `tools/redact.rs`) | thread "Fix iPhone cloud copies and scanning" (by the coordinator's word of 01-01 09:10 UTC; being built) | **being fixed** since 01-01 09:10 UTC (entered by the checker 01-01 09:14 UTC). Earlier: **proven by its finder, a judge** 01-01 09:09 UTC (`evidence/join-17b47b00-judge2.txt`); no fix yet |
 | L123 | **People will meet it (small tables). Middle, old** (the same at `7574fe4d`, before H34). PDF to Word and Excel: a table with a frame round it, no lines between its rows, a heading and only TWO rows comes out with those two rows joined in one: "Saad Lina \| Jeddah Tabuk \| 1903 5303". With three rows it is right. The same with lines between the columns only | the judge "Break-test opening, saving and converting", 01-01 09:26 UTC, while judging L116: `/mnt/project-files/judge-finds/fifth-judge/l116/frame-en-2.pdf` and `cols-en-2.pdf` | Linux; the judge's own pages | not written down | not named yet: whoever has the tables (L108 is with "Fix opening and saving faults", L116 with "Keep bold and colour when correcting text") | **proven by a judge** (entered by the checker 01-01 09:27 UTC); no fix, no builder yet |
-| L124 | **People will meet it (invoice and order numbers). Middle.** Edit text: after a correction in a line, a blank is put after the hyphen of a code such as «INV-2041» | the fourth judge ("Check mark, chart and table fixes"), 01-01, by the word of the builder who took it at 09:27 UTC; the judge's own files and count are not in this row yet | Linux, by the fourth judge | not written down | thread "Fix Ask ZOOD stopping and false ticks" (took it 01-01 09:27 UTC by the coordinator's word) | **being fixed** (entered by the checker 01-01 09:31 UTC); whether it is old or came with a repair is not written down yet |
 | L124 | **Small, old. People can meet it, but it is rare: none of the 247 sample PDFs has such a line in its first three pages; my own test page has one.** Edit text: a code, number or word that the page broke right after its hyphen at the end of a line (INV-2041 set as «INV-» and, on the next line, «2041») is read with a blank after the hyphen: the text box shows «INV- 2041», and any correction in that paragraph that brings both halves onto one line writes the blank into the page | fourth judge, 01-01 09:20 UTC, while judging L80 to L83: `/mnt/project-files/judge4/l33/pages/chrome-dark-inter.pdf`, the text «The committee met on Monday … with the INV-2041 reference and a signed copy …» (text 2 of page 1): `paragraphs(0)` gives «with the INV- 2041 reference», the page's plain text has «INV-» and «2041» on two lines; `text.replace` of that text with «met» changed to «word» (Inter handed over on `E_OWN_FONT`) and the saved page reads «INV- 2041» on one line. Pictures `/mnt/project-files/judge4/l80/see-710.png` and `see-729.png` (as it was, before PR 179, with it); list: `node edits2.mjs` then `python3 judge_px.py` in `/mnt/project-files/judge4/l33/` (the lines WORDS … INV-); count in real files: `/mnt/project-files/judge4/l80/hyphen.mjs` | Linux, engine as WebAssembly: the same at `06a14538` (version 1.0 at `7574fe4d` with L33's repair) and at `9adcad09` (PR 179): 12 and 14 of 2,051 corrections on my 13 browser pages, all in that one text. Not clicked in the app | not looked for; a guess: the text of a paragraph joins its lines with a blank, also where a line ends in a hyphen that has a letter or a digit on both sides | thread "Fix Ask ZOOD stopping and false ticks" (by the coordinator's word, its builder's note to the judge 01-01 09:27 UTC) | **proven** 01-01 09:30 UTC by the fourth judge (pictures and list named in this row); being fixed |
 
 ## P. iPhone and iPad break-test (12-31, PR 166, tests only)
@@ -685,7 +684,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
-- 2027-01-01 09:31 UTC: **L84 PASS with a limit at `b099cfa9`** (draft PR 180; the judge "Break-test editing and page tools"): underlines that lie on each other keep the other line in all 2,808 tries. So all three rows of PR 180 are passed at `b099cfa9`: L84, L92, L93. Built and with judges: L109 `5db9c826` (the judge "Break-test editing and page tools"); L112 `c2f4a7b6` and L107 `ec2179fa` (the computer extra judge ("Break-test Ask ZOOD and phone connection")). New row L124 (a blank after a hyphen in a corrected code; with "Fix Ask ZOOD stopping and false ticks").
+- 2027-01-01 09:31 UTC: **L84 PASS with a limit at `b099cfa9`** (draft PR 180; the judge "Break-test editing and page tools"): underlines that lie on each other keep the other line in all 2,808 tries. So all three rows of PR 180 are passed at `b099cfa9`: L84, L92, L93. Built and with judges: L109 `5db9c826` (the judge "Break-test editing and page tools"); L112 `c2f4a7b6` and L107 `ec2179fa` (the computer extra judge ("Break-test Ask ZOOD and phone connection")). Row L124 (the fourth judge's own row, written in the same minute: a code broken after its hyphen at a line's end gets a blank when corrected; small, old, rare) is with "Fix Ask ZOOD stopping and false ticks"; the checker's doubled row was taken out at once.
 - 01-01 09:30 UTC, fourth judge: new row L124 (small, old, rare): Edit reads a code broken after its hyphen at a line's end with a blank («INV- 2041») and a correction writes it so. Found while judging L80 to L83; it is not from PR 179.
 
 - 2027-01-01 09:27 UTC: **L95 PASS and L101 PASS at `a5b75c04`** (by the checker; Linux, engine): the cell keeps its colour (218 dots lost against 1,208), and a picture other pages only name leaves the file in all 9 of the checker's files (8 wrong before), while one another page really draws stays whole. So the whole one-redaction piece is passed: L68, L76, L91, L95, L101. **L116 PASS at `9b864744`** (the judge "Break-test opening, saving and converting"; join without L108's `b44d48d9`). New row L123 (a framed table with only two rows comes out with the rows joined; old; no builder yet).
