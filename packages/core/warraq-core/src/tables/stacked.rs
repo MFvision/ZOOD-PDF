@@ -25,6 +25,9 @@ const ALONE: f32 = super::columns::ROW_GAP;
 /// Lines of a row stand at most this far apart, in line heights, from the
 /// top of one to the top of the next; lines set beside each other, this far.
 const PITCH: (f32, f32) = (1.33, 0.7);
+/// Two lines of a cell stand as far over and under the line beside them, to
+/// this much of its height.
+const EVEN: f32 = 0.15;
 /// A heading over a table has at most this many lines.
 const MOST_OF_HEADING: usize = 6;
 /// Of a table without rules this many rows are looked at for what they are.
@@ -55,6 +58,24 @@ fn pitch(a: &TextLine, b: &TextLine) -> f32 {
     (b.y - a.y) / a.height.max(b.height).max(0.1)
 }
 
+/// How many lines at the end of `over` are of the row `row` stands in, the
+/// lines `under` coming after it: a cell of several lines is set about the
+/// middle of those beside it, so each of its lines over the row has one as
+/// far under it. The title of a part or a table has none.
+fn about(over: &[&Row], row: &Row, under: &[&Row]) -> usize {
+    let middle = |r: &Row| r.line.y + r.line.height / 2.0;
+    let pairs = over.iter().rev().zip(under);
+    let pairs = pairs.take_while(|(a, b)| {
+        let (up, down) = (middle(row) - middle(a), middle(b) - middle(row));
+        let shared =
+            (a.line.x + a.line.width).min(b.line.x + b.line.width) - a.line.x.max(b.line.x);
+        (up - down).abs() <= EVEN * row.line.height
+            && shared > 0.0
+            && !(a.wide() || b.wide() || is_set_apart(a, b))
+    });
+    pairs.take(MOST_OF_HEADING).count()
+}
+
 /// Where the lines that make one row begin among `lines`, which end with it:
 /// a line of several texts and those beside or under it.
 fn row_from(lines: &[&Row]) -> Option<usize> {
@@ -70,7 +91,15 @@ fn row_from(lines: &[&Row]) -> Option<usize> {
                 !over && (down <= PITCH.1 || down <= PITCH.0 && w[1].cells.len() < most)
             })
     };
-    (0..lines.len()).find(|from| one_row(&lines[*from..]))
+    // Lines over the first of several texts that are of cells beside it.
+    let of_cells = |lines: &[&Row]| {
+        let main = lines.iter().position(|r| r.wide());
+        main.filter(|main| *main > 0).is_some_and(|main| {
+            let under = &lines[main + 1..];
+            under.len() == main && about(&lines[..main], lines[main], under) == main
+        })
+    };
+    (0..lines.len()).find(|from| of_cells(&lines[*from..]) || one_row(&lines[*from..]))
 }
 
 /// A step of a ladder that holds more than lines of one row.
@@ -289,6 +318,11 @@ pub(super) fn is_set_apart(a: &Row, b: &Row) -> bool {
 /// The lines that `lines` begin with and that make one row.
 fn row_at<'a>(lines: &'a [&'a Row]) -> &'a [&'a Row] {
     let lines = &lines[..lines.len().min(MOST_OF_HEADING)];
+    if let Some(main) = lines.iter().position(|r| r.wide()).filter(|k| *k > 0) {
+        if about(&lines[..main], lines[main], &lines[main + 1..]) == main {
+            return &lines[..=2 * main];
+        }
+    }
     let more = lines.windows(2);
     let more = more.take_while(|w| pitch(&w[0].line, &w[1].line) <= PITCH.0);
     let row = &lines[..lines.len().min(1 + more.count())];
@@ -447,6 +481,13 @@ pub(super) fn part_headed(rows: &mut [Row]) {
         };
         let ones = rows[at..].iter().take(MOST_OF_HEADING + 1);
         let more = ones.take_while(|r| !r.wide()).count();
+        // What of them is the next row's: lines of its tallest cells.
+        let own = rows.get(at + more).map_or(0, |next| {
+            let over: Vec<&Row> = rows[at..at + more].iter().collect();
+            let under = rows[at + more + 1..].iter().take(more);
+            let under: Vec<&Row> = under.take_while(|r| !r.wide()).collect();
+            about(&over, next, &under)
+        });
         let heading = count >= 2
             && more <= MOST_OF_HEADING
             && is_more(room_over, widest, &rows[at].line)
@@ -457,10 +498,10 @@ pub(super) fn part_headed(rows: &mut [Row]) {
                 closed && wide || next.step.is_none() && reads_on(&rows[from..at], next)
             });
         if heading {
-            for row in &mut rows[at..at + more] {
+            for row in &mut rows[at..at + more - own] {
                 row.between = true;
             }
-            if let Some(next) = rows.get_mut(at + more) {
+            if let Some(next) = rows.get_mut(at + more - own) {
                 next.begins = true;
             }
         }
