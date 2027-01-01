@@ -364,6 +364,8 @@ struct DocumentView: View {
             .onChange(of: model.revision) {
                 // The bytes changed: the hits' selections belong to the old pages.
                 if showingSearch { search.run(in: model) }
+                // And the marks waiting in Redact to the pages they were laid on.
+                tools?.redact.documentChanged()
             }
             .onChange(of: search.current) {
                 if let hit = search.currentHit { model.currentPage = hit.page }
@@ -873,6 +875,8 @@ struct DocumentView: View {
     private func startRedact() {
         guard !editing else { return endEditing(then: startRedact) }
         if markup { finishMarkup() }
+        // It goes on with the page as it was read, words taken out included.
+        reader.stop()
         tools?.finishForm(force: true)
         tools?.redacting = true
     }

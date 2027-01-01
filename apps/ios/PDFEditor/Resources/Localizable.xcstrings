@@ -335,6 +335,16 @@
         }
       }
     },
+    "The document changed after this was marked, and other words are under a mark now. Look at the mark that is picked, then apply again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر المستند بعد وضع العلامات، وصارت تحت إحداها كلمات أخرى. راجع العلامة المحددة ثم طبّق من جديد."
+          }
+        }
+      }
+    },
     "The files stay in My documents": {
       "localizations": {
         "ar": {

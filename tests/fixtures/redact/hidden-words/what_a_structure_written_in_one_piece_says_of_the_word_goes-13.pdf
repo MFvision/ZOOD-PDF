@@ -1,0 +1,54 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 20 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >>  >>  >>
+endobj
+4 0 obj
+<<  /Length 123 >>
+stream
+/P << /MCID 0 >> BDC BT /F1 20 Tf 60 698 Td (Secret) Tj ET EMC /P << /MCID 1 >> BDC BT /F1 20 Tf 60 498 Td (Kept) Tj ET EMC
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 32 /LastChar 126 /Widths [500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500 500] >>
+endobj
+20 0 obj
+<< /Type /StructTreeRoot /K 21 0 R >>
+endobj
+21 0 obj
+<< /S /Document /P 20 0 R /K [<< /S /P /P 21 0 R /Pg 3 0 R /ActualText (Secret) /K 0 >>] >>
+endobj
+xref
+0 22
+0000000000 65535 f 
+0000000009 00000 n 
+0000000110 00000 n 
+0000000167 00000 n 
+0000000295 00000 n 
+0000000470 00000 n 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000000 65535 f 
+0000000958 00000 n 
+0000001012 00000 n 
+trailer
+<< /Size 22 /Root 1 0 R >>
+startxref
+1120
+%%EOF

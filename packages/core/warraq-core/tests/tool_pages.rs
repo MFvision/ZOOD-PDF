@@ -672,3 +672,62 @@ fn a_corrected_ocr_layer_takes_the_place_of_the_first_and_its_words_come_back() 
     let none = call_static("ocr.layer_words", "{}", vec![scan]).unwrap();
     assert_eq!(json(&none)["pages"], serde_json::json!([]));
 }
+
+/// A mark laid on a page and not yet in the file follows the page by these:
+/// by the page's number alone it stood on the next page once one before it was
+/// deleted, and Apply took the words of that one out instead.
+#[test]
+fn a_page_is_known_wherever_it_goes_and_its_corner_with_it() {
+    let places = |doc: &mut Document| -> Vec<(u64, f64, f64)> {
+        json(&doc.call("pages.places", "{}", vec![]).unwrap())["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let n = |k: &str| p[k].as_f64().unwrap();
+                (p["id"].as_u64().unwrap(), n("left"), n("top"))
+            })
+            .collect()
+    };
+    let mut doc = Document::open(corpus(THREE), None).unwrap();
+    let before = places(&mut doc);
+    assert_eq!(before.len(), 3);
+    assert!(before[0].0 != before[1].0 && before[1].0 != before[2].0);
+
+    doc.call("pages.delete", r#"{"pages":[0]}"#, vec![])
+        .unwrap();
+    assert_eq!(places(&mut doc), before[1..]);
+    // And in the file it makes, which the phone opens afresh.
+    assert_eq!(places(&mut reopen(&mut doc)), before[1..]);
+
+    doc.call("pages.insert_blank", r#"{"at":0,"like":0}"#, vec![])
+        .unwrap();
+    let with_blank = places(&mut reopen(&mut doc));
+    assert_eq!(with_blank[1..], before[1..]);
+    assert!(
+        before.iter().all(|p| p.0 != with_blank[0].0),
+        "a page of its own"
+    );
+
+    doc.call(
+        "pages.crop",
+        r#"{"pages":[1],"margins":{"top":30,"left":20}}"#,
+        vec![],
+    )
+    .unwrap();
+    let cropped = places(&mut reopen(&mut doc))[1];
+    assert_eq!(cropped.0, before[1].0);
+    assert!((cropped.1 - before[1].1 - 20.0).abs() < 0.01, "{cropped:?}");
+    assert!((before[1].2 - cropped.2 - 30.0).abs() < 0.01, "{cropped:?}");
+
+    // What is written whole with marks still waiting keeps the numbers too.
+    let bytes = doc.save().unwrap();
+    let whole = warraq_core::call_static(
+        "redact.scrub",
+        r#"{"remove":["metadata","links","bookmarks"]}"#,
+        vec![bytes],
+    )
+    .unwrap();
+    let mut whole = Document::open(whole.blobs[0].clone(), None).unwrap();
+    assert_eq!(places(&mut whole), places(&mut doc));
+}

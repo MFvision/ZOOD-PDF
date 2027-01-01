@@ -329,6 +329,30 @@ describe('every file is hostile input', () => {
     expect(run.added).toBe(1);
   });
 
+  it('no longer knows a file by its words once it was given a password', async () => {
+    const ledger = memoryLedger();
+    const open = file('contract.pdf', fakePdf(['عقد إيجار']));
+    const first = await ingest([open], { ledger });
+    expect(first.run.added).toBe(1);
+    // The same file, saved since with a password.
+    const locked = file('contract.pdf', fakePdf(['عقد إيجار'], 'secret'), { modified: open.modified + 1000 });
+    const again = await ingest([locked], { ledger });
+    expect(again.run.files[0]!.skipped).toBe('needsPassword');
+    expect(again.core.calls.filter((call) => call.op === 'library.forget').map((call) => call.args)).toEqual([{ handle: 7, keys: [open.key] }]);
+    expect(again.run.forgotten).toEqual([open.key]);
+    expect(ledger.mark(open.key)).toBeUndefined();
+  });
+
+  it('keeps what it knows of a file that cannot be fetched just now', async () => {
+    const ledger = memoryLedger();
+    const open = file('contract.pdf', fakePdf(['عقد إيجار']));
+    await ingest([open], { ledger });
+    const away = file('contract.pdf', fakePdf(['عقد إيجار']), { modified: open.modified + 1000, read: () => Promise.reject(new Error('E_IO')) });
+    const again = await ingest([away], { ledger });
+    expect(again.run.forgotten).toEqual([]);
+    expect(ledger.mark(open.key)).toBeDefined();
+  });
+
   it('will not read a file larger than the bound, and reads nothing of it', async () => {
     const huge = file('huge.pdf', fakePdf(['نص']), { read: () => Promise.resolve(new ArrayBuffer(INGEST_LIMITS.bytes + 1)) });
     const { run, core } = await ingest([huge, file('ok.txt', fixtureBytes('notes-ar.txt'))]);
