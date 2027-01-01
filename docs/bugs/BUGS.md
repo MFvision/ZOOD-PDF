@@ -12,15 +12,15 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 10:48 UTC, 01-01; 423 rows; recounted row by row at 10:48)
+## Count (updated 10:55 UTC, 01-01; 430 rows; recounted row by row at 10:55)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 367 | 5 (G23, L105, L106, L108, L124) | 9 | 24 | 1 (K56) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 367 | 5 (G23, L105, L106, L108, L124) | 15 | 25 | 1 (K56) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
-## Most serious open (kept by the checker, 10:48 UTC, 01-01)
+## Most serious open (kept by the checker, 10:55 UTC, 01-01)
 
 1. (L68 and L76, Redact on the computer leaving words in the file or damaging the page, **pass since 09:01 UTC** at `a5b75c04`, with limits in their rows; to be joined together with L91 and L92. Not run on Windows or a Mac.)
 2. (P59 and P34, the iPad that stopped answering after a signature and froze as a shared file opened, **pass since 10:43 UTC** at `4172ed32`, on GitHub's iPad simulator, read from logs; no real iPad tried.)
@@ -33,59 +33,67 @@ Read from the rows below; right to within two, because some cells hold several v
 9. (L94, the desktop Library bringing back an old file over saved work, **passes since 07:56 UTC** at `2ff91adb` on the stand-in desktop host; not run on Windows or a Mac.)
 10. (L98 and L99, a turned scan page stopping the whole document, **pass since 09:33 UTC** at `34e1f417`, by the third judge; not joined yet.)
 11. **L129, Edit text: a date, a phone number or an account number written with hyphens in Arabic text is turned round when ANOTHER word of its paragraph is corrected** («14-05-2026» comes out with its parts in the opposite order). Old; proven by the fourth judge 10:19 UTC on PDFs from a browser and from LibreOffice. With "Make ZOOD reliable without a rebuild" since 10:22 UTC; no fix yet.
+12. **L134 to L138: five more places where Redact left the covered word in the saved file** (an XFA form's second copy; tags that describe a removed link, comment or field; the spoken text of a title drawn as shapes; a tagged table's summary; a form the page lists and never draws). Found by a builder by reading the code after L126, each shown by a test; all repaired at `73288200`, with the judge "Break-test opening, saving and converting" since 10:51 UTC. L139 holds nine rarer places of the same kind. L140: after Apply nobody is told that a bookmark still says the redacted heading (open, being built).
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (34)
+## Open faults people will meet, in order of harm (40)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
 **Work lost, something wrong saved or said with no warning, or the app stops**
 
 1. L129: Edit text: a date, phone or account number written with hyphens in Arabic text is turned round when another word of its paragraph is corrected. *being fixed*
-2. C23: Scans: lengths, areas and weights saved wrong, sometimes with no warning, ten of twelve lengths on one page (built, going to its judge). *being fixed*
+2. L134: Redact on a form made with a form designer (XFA): the filled-in value stays in a second copy in the file (repaired, with its judge). *fix built, waiting for a judge*
+3. L135: Redact: the tags of a tagged file still describe a link, comment or field that was taken out (repaired, with its judge). *fix built, waiting for a judge*
+4. C23: Scans: lengths, areas and weights saved wrong, sometimes with no warning, ten of twelve lengths on one page (built, going to its judge). *being fixed*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-3. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
-4. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
-5. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
-6. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *being fixed*
-7. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *fix built, waiting for a judge*
-8. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *being fixed*
-9. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *fix built, waiting for a judge*
-10. L105: A phone number in Arabic figures with hyphens is read backwards, so Find and redact miss it. *sent back*
-11. L106: Groups of Arabic figures alone on a line are read backwards, so Find misses the number. *sent back*
-12. L108: PDF to Excel and Word: wrapped column titles of an Excel sheet without grid lines become rows of their own. *sent back*
-13. L114: Redact: a vowel sign of a redacted Arabic word can stay in the file (repair built, not handed over). *being fixed*
-14. L128: Edit text: a table cell with drawn lines made longer by four words or more runs past its bottom line, and nobody is told. *being fixed*
-15. L133: Edit text and PDF to Word are slower than in 0.4.45: finding a page of texts takes about 4 times as long (being repaired). *being fixed*
+5. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+6. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
+7. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
+8. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *being fixed*
+9. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *fix built, waiting for a judge*
+10. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *being fixed*
+11. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *fix built, waiting for a judge*
+12. L105: A phone number in Arabic figures with hyphens is read backwards, so Find and redact miss it. *sent back*
+13. L106: Groups of Arabic figures alone on a line are read backwards, so Find misses the number. *sent back*
+14. L108: PDF to Excel and Word: wrapped column titles of an Excel sheet without grid lines become rows of their own. *sent back*
+15. L114: Redact: a vowel sign of a redacted Arabic word can stay in the file (repair built, not handed over). *being fixed*
+16. L128: Edit text: a table cell with drawn lines made longer by four words or more runs past its bottom line, and nobody is told. *being fixed*
+17. L133: Edit text and PDF to Word are slower than in 0.4.45: finding a page of texts takes about 4 times as long (being repaired). *being fixed*
+18. L136: Redact: the spoken text of a title drawn as shapes or running colours stays in the file (rare; repaired, with its judge). *fix built, waiting for a judge*
+19. L137: Redact: a tagged table summary still says the word (repaired, with its judge). *fix built, waiting for a judge*
+20. L138: Redact: a form or pattern the page lists and never draws keeps the word (repaired, with its judge). *fix built, waiting for a judge*
+21. L140: Redact: nobody is told that a bookmark still says the redacted heading (being built). *being fixed*
 
 **Small**
 
-16. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *sent back*
-17. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
-18. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
-19. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
-20. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
-21. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *fix built, waiting for a judge*
-22. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *being fixed*
-23. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
-24. P61: iPhone and iPad: counts say 1 documents indexed; some Arabic counts use one form for every number. *fix built, waiting for a judge*
-25. K54: Ask ZOOD: what is left after the sixth round, such as an order worded as a question answered with a bare it is done. *being fixed*
-26. K55: Ask ZOOD: an Arabic request to make a PDF from a Word file opens a setting (built, waiting for a judge). *fix built, waiting for a judge*
-27. L130: Edit text: bold words turn plain in PDFs LibreOffice made with a variable font. *being fixed*
-28. L131: Edit text: a word typed beside a link becomes part of the link. *being fixed*
-29. L132: Redact: when part of a vowelled Arabic word is redacted, a sign of the part that stays goes too. *being fixed*
-30. K56: Ask ZOOD: the lighter model compares a file size wrongly, does it exceed 5 MB (nobody has it yet). *nobody on it*
-31. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
-32. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-33. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-34. L6: 54 help guide PDFs name the website's old address. *being fixed*
+22. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *sent back*
+23. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *being fixed*
+24. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *being fixed*
+25. L115: A file left at its top stands a little way down each time its tab is come back to (built, with a judge). *fix built, waiting for a judge*
+26. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *being fixed*
+27. L122: Redacting a word beside a bracket in a shadowed title changes the bracket too. *fix built, waiting for a judge*
+28. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *being fixed*
+29. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
+30. P61: iPhone and iPad: counts say 1 documents indexed; some Arabic counts use one form for every number. *fix built, waiting for a judge*
+31. K54: Ask ZOOD: what is left after the sixth round, such as an order worded as a question answered with a bare it is done. *being fixed*
+32. K55: Ask ZOOD: an Arabic request to make a PDF from a Word file opens a setting (built, waiting for a judge). *fix built, waiting for a judge*
+33. L130: Edit text: bold words turn plain in PDFs LibreOffice made with a variable font. *being fixed*
+34. L131: Edit text: a word typed beside a link becomes part of the link. *being fixed*
+35. L132: Redact: when part of a vowelled Arabic word is redacted, a sign of the part that stays goes too. *being fixed*
+36. K56: Ask ZOOD: the lighter model compares a file size wrongly, does it exceed 5 MB (nobody has it yet). *nobody on it*
+37. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
+38. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+39. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+40. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
-## Open faults seen only in a made-up file or on a test machine (5)
+## Open faults seen only in a made-up file or on a test machine (6)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
+- L139: Redact: nine rarer places where a covered word stayed in the file (repaired, with its judge). *fix built, waiting for a judge*
 - L125: A stream whose written length is a few bytes too long (left after L67). *fix built, waiting for a judge*
 - L113: A word tight between two empty brackets on a scan-read page is read with its brackets swapped. *being fixed*
 - L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *fix built, waiting for a judge*
@@ -562,6 +570,13 @@ phone need his devices (section Z).
 | L131 | **Small; people will meet it now and then in PDFs with links in their text. Left over after L83's repair.** Edit text: a word typed right before or after a link becomes part of the link (its click place grows over the new word); and when a whole text is typed anew, the link it had can stay on the new words | fourth judge, 01-01 10:35 UTC, while judging L83: 7 pages in `/mnt/project-files/judge4/l80/links/`, `linkedits.mjs` then `linkjudge.py` there | Linux, engine as WebAssembly, `9adcad09`: 9 of 316 corrections for the word at a link's edge (one of them a link over two Arabic lines); 21 of 48 texts typed wholly anew keep a link (46 at `06a14538`) | a new word takes what the word beside it has, a link included; a wholly new text has no old word to tell the link from | thread "Fix iPhone cloud copies and scanning" (the coordinator's word 01-01 10:43 UTC; (entered by the checker 01-01 10:48 UTC)) | **has a builder** since 01-01 10:43 UTC (entered by the checker 01-01 10:48 UTC); no fix yet. Earlier: **proven** 01-01 10:35 UTC by the fourth judge (list named in this row); open |
 | L132 | **People could meet it (vowelled Arabic, a part of a word redacted). Small, mostly harmless: nothing private stays.** Redact: when only part of an Arabic word is redacted («كِتَابَ» inside «الْكِتَابَ»), the sukun of the ل that stays goes too. On purpose so far: a sign that stands exactly between a letter that goes and one that stays is taken, so that none is left behind | thread "Fix signature and mark shortcut faults", 01-01 10:43 UTC | version 1.0, Linux: `coretext-albayan-tashkeel.pdf`, its finder's word; not seen by a judge | a sign between a letter that goes and one that stays is always taken | thread "Fix signature and mark shortcut faults" (its finder; it looks at whether the two can be told apart safely) | **reported by its finder** (entered by the checker 01-01 10:48 UTC); being looked at |
 | L133 | **People will meet it (Edit text and PDF to Word feel slower than in 0.4.45). Middle. Came with tonight's repairs to looks, tables and blocks.** Finding a page's texts for Edit takes about 4 times as long as in 0.4.45 (435 ms against 2,820 ms over the first pages of 262 files), a page's lines and tables for Word about 2 times (6 times as long as last night's build); correcting a word is about a fifth slower. Opening, drawing and reading are as fast as before | thread "Make ZOOD fast and light", 01-01 10:46 UTC, by measuring version 1.0 against 0.4.45 | the engine as WebAssembly at `4185ca92`, 262 files of the repository, each step the best of three, a busy Linux machine; its finder's word, not rerun by a judge | seen in a profile: one page's content is gone through two to five times for one answer, each time learning its letters anew | thread "Make ZOOD fast and light" (its finder; repairing it in `warraq-render` on a branch of its own, with a test that counts the readings; it then needs a judge) | **measured by its finder, being fixed** (entered by the checker 01-01 10:48 UTC) |
+| L134 | **A leak where it is met: a redacted word stays in the saved file, under the black box.** **People can meet it (forms made with Adobe's form designer). Serious where met.** Redact on an XFA form: the form's data and its template say all words and values again, so the filled-in value stays in its second copy (place 1) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | the XFA copy was not looked into | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L135 | **A leak where it is met: a redacted word stays in the saved file, under the black box.** **People can meet it (tagged files with links or forms). Serious where met.** Redact: the tags still describe a link, a comment or a field that was taken out (place 2) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | the tags' description was left | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L136 | **A leak where it is met: a redacted word stays in the saved file, under the black box.** **People can meet it, rarely (design programs; outlined titles in tagged files).** Redact: what is said of a picture of words (`/ActualText`) stays for a title with running colours, a box seen through a mask of letters, and for a word drawn as shapes (places 3 and 4) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | the spoken text of what is drawn as shapes was left | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L137 | **A leak where it is met: a redacted word stays in the saved file, under the black box.** **People can meet it (tagged tables).** Redact: a tagged table's summary still says the word; an element's name (`/ID`, with the tree of names and headings) and its user properties too, which is rare (place 14; the converting judge's) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | these tag entries were left | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L138 | **A leak where it is met: a redacted word stays in the saved file, under the black box.** **People can meet it.** Redact: a form or pattern that the page lists and never draws keeps the word; the page's own data (`/Metadata`) and script (`/AA`) too, which is rare (place 15; the converting judge's) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | what is listed and never drawn was not looked at | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L139 | **A leak where it is met, but** **Rare or made-up file only.** Redact, nine rarer places (5 to 13): the spoken text of a box painted with a pattern of words, or of a small picture written into the page's content (5, 6); `/ActualText` kept in a named list of the page's resources, in two forms (7, 8); a form that takes its stretch, rise or line spacing from the page, or keeps its kind or its place in another object (9 to 11); a mask without its own list of names, used from two places (12); a tag written within the one above it, against the rules (13) | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md` | version 1.0 (`fd13e0a8` on `4185ca92`), Linux, the engine; its finder's word, not yet seen by a judge. How often ordinary files have it is the finder's judgment of how such files are made, not a count | each looked for in the wrong place or not looked into; in the README | thread "Fix Split leaving out pages" (found and repaired it); **its judge: the judge "Break-test opening, saving and converting"** | **built, waiting for its judge** since 01-01 10:51 UTC (entered by the checker 01-01 10:55 UTC): `73288200` (branch `leaks-look`, four commits on `fd13e0a8`); all in the engine, so the computer, the web, several files at once and the iPhone get it. None of the finder's 728 real-file redactions changed in what is seen or read |
+| L140 | **People will meet it (Word can make bookmarks of its headings). Middle: nothing under the box stays, but the words can still be read in the file's bookmarks.** After Apply redactions nobody is told that a bookmark still says the redacted heading; the notice tells only of comments, fields and pictures. The title, attachments and the like stay too; "Remove hidden information" takes most of them | thread "Fix Split leaving out pages", 01-01 10:51 UTC, by reading the code after L126, each place shown by a test (`leak_tests.rs`); table, test pages and bundles in `/mnt/project-files/judge-finds/hidden-words/README.md`; read in the code (`tookToo.ts`), and the judge's page shows that the bookmark stays | version 1.0, Linux; its finder's word | the notice after Apply does not look at bookmarks | thread "Fix Split leaving out pages" (its finder; it builds the notice) | **reported by its finder, open, not built** (entered by the checker 01-01 10:55 UTC) |
 
 ## P. iPhone and iPad break-test (12-31, PR 166, tests only)
 
@@ -691,6 +706,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 10:55 UTC: **seven new Redact rows, L134 to L140**, from "Fix Split leaving out pages" (found by reading the code after L126): 15 places where a redacted word stayed in the file, in six rows (L134 to L139; the first five are ones people can meet), all built at `73288200` on `fd13e0a8` and with the judge "Break-test opening, saving and converting"; and L140, open: a bookmark that still says a redacted heading, with no notice after Apply. They stand high in the list of open faults. The checker's own tries on version 1.0 as joined at `4185ca92` (engine built in a folder of its own): 531 of 531 right.
 - 2027-01-01 10:48 UTC: **P59 PASS at `4172ed32`** (the iPhone extra judge ("Break-test the iPhone and iPad app"); iPad simulator, run 53122231783): the stop for good after a signature is gone (0 rounds in 27 starts; once 26 million before); P34's first half is now also shown by its own test. P37 is written "not seen again", not fixed. P61's words are right, held for the Mac run. **K53 PASS at `0bdc1ab7`; L106's scan half PASS at `b2322b15`** (the computer extra judge ("Break-test Ask ZOOD and phone connection")). **The mixed-lines tip `6d706a75` is SENT BACK** by the computer extra judge ("Break-test Ask ZOOD and phone connection"): L105 and L106's groups are right in it, but it turns `050 555 0134` at the right edge of an Arabic page and reads an Arabic line that ends in an address from its wrong end. New rows: L132 (a sukun goes with a part-redacted word; small), L133 (Edit's text finding is about 4 times slower than in 0.4.45; being repaired by "Make ZOOD fast and light"), K56 (the lighter model compares a size wrongly; no builder yet). Builders: L130, L131 "Fix iPhone cloud copies and scanning"; K54 "Fix Ask ZOOD stopping and false ticks". L122 built, with the second judge; L85 with the second judge. L127 is built (`b43875d1`) and with the checker. **No row:** PR 152's failed click-through (`typed-on-page.spec.ts:441`) is not in version 1.0: 120 of 120 at `4185ca92`; PR 152's branch lacks `1affc09b` (the word of "Fix signature and mark shortcut faults").
 - 2027-01-01 10:38 UTC: count moved for **L80 to L83, PASS at `9adcad09`** (the fourth judge's own entry). Its two new small rows L130 and L131, and K54, have no builder yet: said to the coordinator.
 - 01-01 10:35 UTC, fourth judge: **L80 to L83 PASS at `9adcad09`** (PR 179; L80 for browser-printed pages, L83 with a limit). New small rows: L130 (LibreOffice's bold of a variable font still turns plain, the other half of L80) and L131 (a word typed at a link's edge joins the link).
