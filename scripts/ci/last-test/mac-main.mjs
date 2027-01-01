@@ -1,0 +1,206 @@
+// The main things, done in the installed Mac app as a person does them, with
+// the system's own hands (mac-hands.swift): correct a bold and a coloured
+// word and save, take a word out for good, fill a form and sign it, PDF to
+// Word, print, search in Arabic. What was saved is read back with the engine's
+// browser build, which is another program than the one that is tested.
+//   node mac-main.mjs <hands> <ZOOD PDF.app> <tested tree> [only these, by name]
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
+
+const [, , HANDS, APP, TREE, ...ONLY] = process.argv;
+if (!process.env.GITHUB_ACTIONS) throw new Error('only on a GitHub machine: this empties the app\'s data');
+const { textOf, wordsSeen } = await import(pathToFileURL(join(TREE, 'apps/web/e2e/pdfBytes.ts')).href);
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const work = mkdtempSync(join(tmpdir(), 'zood-main-'));
+const out = join(process.env.RUNNER_TEMP, 'mac-main');
+mkdirSync(out, { recursive: true });
+
+/* ---- hands */
+const child = spawn(HANDS, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+const waiting = [];
+createInterface({ input: child.stdout }).on('line', (line) => waiting.shift()?.(JSON.parse(line)));
+const answer = () => new Promise((done) => waiting.push(done));
+const ready = await answer();
+if (!ready.trusted) throw new Error('this machine does not let a test use the keyboard and the mouse');
+async function ask(what) {
+  const reply = answer();
+  child.stdin.write(`${JSON.stringify(what)}\n`);
+  const said = await reply;
+  if (said.error) throw new Error(`${JSON.stringify(what)}: ${said.error}`);
+  return said;
+}
+const tree = async () => (await ask({ do: 'tree' })).seen;
+const is = (one, role, name) => (!role || one.r === role) && (typeof name === 'string' ? one.n === name : name.test(one.n) || (one.r === 'AXStaticText' && name.test(one.v)));
+async function until(what, test, ms = 30_000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const got = await test();
+    if (got) return got;
+    if (Date.now() > end) throw new Error(`waited ${ms / 1000} s for ${what}`);
+    await sleep(300);
+  }
+}
+const see = (role, name, ms) => until(`${role ?? 'anything'} called ${name}`, async () => (await tree()).find((one) => is(one, role, name)), ms);
+const middle = (one) => ({ x: one.b[0] + one.b[2] / 2, y: one.b[1] + one.b[3] / 2 });
+/** The mouse, on the thing with that name, once it lies still. */
+async function click(role, name, times = 1) {
+  let was = await see(role, name);
+  for (let n = 0; n < 10; n++) {
+    await sleep(250);
+    const now = await see(role, name);
+    if (String(now.b) === String(was.b)) break;
+    was = now;
+  }
+  await ask({ do: 'click', ...middle(was), times });
+  await sleep(400);
+  return was;
+}
+/** By its name alone, where a part of it may be out of sight. */
+const press = async (role, name) => { const one = await see(role, name); await ask({ do: 'press', role: one.r, name: one.n }); await sleep(400); };
+const KEY = { enter: 36, tab: 48, escape: 53, a: 0, s: 1, f: 3, p: 35, right: 124 };
+const key = async (name, keys = {}) => { await ask({ do: 'key', code: KEY[name], ...keys }); await sleep(250); };
+const type = (text) => ask({ do: 'type', text });
+
+/* ---- the app */
+const binary = `${APP}/Contents/MacOS/warraq-desktop`;
+function stop() {
+  spawnSync('pkill', ['-f', `^${binary}`]);
+  spawnSync('sleep', ['2']);
+}
+async function open(file) {
+  stop();
+  for (const one of ['Application Support/app.warraq.desktop', 'WebKit/app.warraq.desktop', 'Caches/app.warraq.desktop']) rmSync(join(homedir(), 'Library', one), { recursive: true, force: true });
+  const folder = mkdtempSync(join(work, 'file-'));
+  const copy = join(folder, basename(file));
+  copyFileSync(file, copy);
+  execFileSync('open', ['-a', APP, copy]);
+  await until('a window', async () => (await tree()).some((one) => one.r === 'AXWindow'), 60_000);
+  await sleep(4000);
+  await ask({ do: 'front' });
+  await key('escape'); // the welcome tour of a first start
+  await see('AXRadioButton', basename(file).replace(/\.pdf$/, ''), 60_000);
+  for (const note of ['Later', 'Not now', 'Close']) if ((await tree()).some((one) => is(one, 'AXButton', note))) await press('AXButton', note).catch(() => undefined);
+  await until('the page drawn', async () => (await tree()).some((one) => one.r === 'AXImage' && one.b[2] > 300), 60_000);
+  await sleep(1500);
+  return { folder, copy };
+}
+/** What the system's Save window writes, under a name of our own beside the file. */
+async function saveAs(folder, name) {
+  await until('the Save window', async () => (await tree()).some((one) => is(one, 'AXButton', 'Save') && one.b[2] > 50 && one.b[1] > 120), 30_000);
+  await sleep(800);
+  await key('a', { cmd: true });
+  await type(name);
+  await sleep(300);
+  await key('enter');
+  const path = join(folder, name);
+  await until(`${name} on the disk`, () => existsSync(path), 60_000);
+  await sleep(700);
+  return path;
+}
+const save = async (folder, name = 'saved.pdf') => { await key('s', { cmd: true }); return saveAs(folder, name); };
+const tool = async (name) => { await press('AXButton', name); await sleep(800); };
+const equal = (got, wanted, what) => { if (JSON.stringify(got) !== JSON.stringify(wanted)) throw new Error(`${what}\n  wanted ${JSON.stringify(wanted)}\n  got    ${JSON.stringify(got)}`); };
+const must = (ok, what) => { if (!ok) throw new Error(what); };
+const fixture = (name) => join(TREE, 'tests', name);
+
+const looks = async (path) => (await wordsSeen(path)).map(({ text, bold, leaning, color }) => [text, bold && 'bold', leaning && 'leaning', color !== '000000' && color].filter(Boolean).join(' '));
+async function correct(has, old, now) {
+  await press('AXButton', new RegExp(`^(Edit paragraph|Change the text).*${has}`));
+  const area = await see('AXTextArea', /^Text of/);
+  const at = area.v.indexOf(old);
+  must(at >= 0, `"${old}" is in the text that is open: ${area.v}`);
+  await ask({ do: 'select', name: area.n, from: at, length: old.length });
+  await type(now);
+  await see(null, /^Text of/);
+  await key('enter', { cmd: true });
+  await until('the correction to be taken', async () => !(await tree()).some((one) => is(one, 'AXTextArea', /^Text of/)));
+  await sleep(1000);
+}
+
+const THINGS = {
+  async 'correct a bold word and a red one, in English and Arabic'() {
+    const file = fixture('fixtures/convert-quality/mixed-looks.pdf');
+    const was = await looks(file);
+    const { folder } = await open(file);
+    await tool('Edit');
+    await correct('The plain words', 'heavy', 'heavier');
+    await correct('The plain words', 'crimson', 'scarlet');
+    await correct('يبدأ السطر', 'عريض', 'عريضة');
+    const now = was.map((word) => word.replace('heavy', 'heavier').replace('crimson', 'scarlet').replace('عريض', 'عريضة'));
+    equal(await looks(await save(folder)), now, 'the words of the saved file, with their looks');
+  },
+  async 'take a word out for good'() {
+    const { folder } = await open(fixture('fixtures/redact/gradient-titles.pdf'));
+    await tool('Redact');
+    for (const words of ['Grow with confidence', 'تقرير الأداء السنوي']) {
+      await click('AXTextField', 'Words to find');
+      await key('a', { cmd: true });
+      await type(words);
+      await press('AXButton', 'Find');
+      await press('AXButton', /^Mark selected/);
+    }
+    await press('AXButton', 'Apply redactions');
+    await sleep(3000);
+    const text = await textOf(await save(folder));
+    must(!text.includes('Grow with confidence') && !text.includes('تقرير الأداء السنوي'), `the words are gone: ${text}`);
+    must(text.includes('Annual review'), `the others stay: ${text}`);
+  },
+  async 'search in Arabic'() {
+    await open(fixture('corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf'));
+    await key('f', { cmd: true });
+    await sleep(800);
+    await type('الكمية');
+    await key('enter');
+    await see(null, /Matches: [1-9]/);
+  },
+  async 'PDF to Word'() {
+    const { folder } = await open(fixture('corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf'));
+    await tool('Export');
+    await press('AXRadioButton', /^Word/);
+    await press('AXButton', 'Export');
+    const path = await saveAs(folder, 'made.docx');
+    const xml = execFileSync('unzip', ['-p', path, 'word/document.xml'], { encoding: 'utf8', maxBuffer: 1e8 });
+    for (const word of ['الوصف', 'الكمية', 'Warraq Pro', '<w:tbl>', '<w:bidi']) must(xml.includes(word), `the Word file has ${word}`);
+  },
+  async 'fill a form and sign it'() {
+    const { folder } = await open(fixture('corpus/arabic/generated/acroform-pdflib-arabic-fields.pdf'));
+    await tool('Fill & sign');
+    console.log(describe(await tree()));
+    throw new Error('not written yet');
+  },
+  async print() {
+    await open(fixture('fixtures/redact/contract.pdf'));
+    await key('p', { cmd: true });
+    await sleep(6000);
+    console.log(describe(await tree()));
+    throw new Error('not written yet');
+  },
+};
+
+const describe = (seen) => seen.filter((one) => one.n || one.v || /Button|Field|Area|Window|Sheet|Image/.test(one.r)).map((one) => `  ${one.r} "${one.n}"${one.v ? ` = ${one.v.slice(0, 60)}` : ''} [${one.b.map(Math.round)}]`).join('\n');
+const results = [];
+for (const [name, doIt] of Object.entries(THINGS)) {
+  if (ONLY.length && !ONLY.some((part) => name.includes(part))) continue;
+  const began = Date.now();
+  try {
+    await doIt();
+    results.push(`ok      ${name} (${Math.round((Date.now() - began) / 1000)} s)`);
+  } catch (error) {
+    results.push(`FAILED  ${name}: ${error.message}`);
+    const picture = join(out, `${name.replace(/\W+/g, '-')}.png`);
+    spawnSync('screencapture', ['-x', picture]);
+    spawnSync('sips', ['-Z', '800', '-s', 'format', 'jpeg', '-s', 'formatOptions', '40', picture, '--out', `${picture}.jpg`]);
+    console.log(`what was on the screen (${name}):\n${describe(await tree().catch(() => []))}`);
+    if (existsSync(`${picture}.jpg`)) console.log(`PICTURE-BEGIN ${readFileSync(`${picture}.jpg`).toString('base64')} PICTURE-END`);
+  }
+  console.log(results.at(-1));
+}
+stop();
+console.log(`\n${results.join('\n')}`);
+if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `\nMac, the main things:\n\n${results.map((one) => `- ${one}`).join('\n')}\n`, { flag: 'a' });
+child.kill();
+process.exit(results.some((one) => one.startsWith('FAILED')) ? 1 : 0);

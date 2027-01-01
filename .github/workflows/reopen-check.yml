@@ -155,4 +155,4 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: bash last-test/scripts/ci/last-test/install-mac.sh
       - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
-      - run: node last-test/scripts/ci/last-test/mac-look.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD/tests/fixtures/redact/contract.pdf"
+      - run: node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD"

@@ -7,6 +7,7 @@
 //   {"do":"click","x":..,"y":..,"times":1}   {"do":"drag","x":..,"y":..,"tox":..,"toy":..}
 //   {"do":"type","text":..}            {"do":"key","code":..,"cmd":true,"shift":false}
 //   {"do":"front"}
+//   {"do":"select","name":..,"from":..,"length":..}  puts the caret in a text, or chooses a part of it
 import AppKit
 import ApplicationServices
 
@@ -76,6 +77,15 @@ while let line = readLine() {
       let result = AXUIElementPerformAction(one.element, kAXPressAction as CFString)
       say(result == .success ? ["ok": true] : ["error": "press refused (\(result.rawValue))"])
     } else { say(["error": "nothing called \(name)"]) }
+  case "select":
+    let name = ask["name"] as? String ?? ""
+    if let one = all().first(where: { ($0.role == "AXTextArea" || $0.role == "AXTextField") && $0.name.hasPrefix(name) }) {
+      AXUIElementSetAttributeValue(one.element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+      var range = CFRange(location: Int(number(ask["from"])), length: Int(number(ask["length"])))
+      let result = AXUIElementSetAttributeValue(one.element, kAXSelectedTextRangeAttribute as CFString, AXValueCreate(.cfRange, &range)!)
+      usleep(200_000)
+      say(result == .success ? ["ok": true] : ["error": "select refused (\(result.rawValue))"])
+    } else { say(["error": "no text called \(name)"]) }
   case "click":
     mouse(.mouseMoved, at)
     for n in 1...max(1, Int(number(ask["times"]))) { mouse(.leftMouseDown, at, Int64(n)); mouse(.leftMouseUp, at, Int64(n)) }
