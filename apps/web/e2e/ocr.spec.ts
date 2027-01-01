@@ -307,8 +307,8 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
       return Array.from({ length: (to ?? from!) - from! + 1 }, (_, k) => from! + k);
     });
     if (lines(text[2]).join() !== codes.join()) expect(named).toContain(3);
-    // Beside the lengths of page 8 an item's name is not always read whole, and a 1 put back on page 10 was read by nobody: both may be named.
-    expect(named.filter((n) => ![3, 8, 9, 10].includes(n))).toEqual([]);
+    // Beside the lengths of page 8 an item's name is not always read whole, and a 1 put back on page 10 was read by nobody: both may be named, as may page 11 for a 7 made a 1.
+    expect(named.filter((n) => ![3, 8, 9, 10, 11].includes(n))).toEqual([]);
     // Every seven was a V for a while, and a «نعم» in Cairo a «poi»; 911 came back as 211.
     expect(lines(text[4])).toEqual(rows(['٧', '١٧', '٧٥', '٧', '٨٧', '٧', '١٧', '٧٧', '٥٧', '٧', '٧١', '١٧']));
     expect(lines(text[5])).toEqual(rows(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم']));
@@ -325,6 +325,10 @@ const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
     for (const row of rows(ones).slice(0, 8)) expect(lines(text[9])).toContain(row);
     // 11,111 was saved as «nm» and nothing said so: what is not read right names the page.
     if (lines(text[9]).join() !== rows(ones).join()) expect(named).toContain(10);
+    // In a table with lines 11,100.00 was saved as 11,700.00 and «(1,100)» as «(1100)», and the page was not named.
+    const ruled = rows(['110', '(1,100)', '11,100.00', '(11)', '1110', '(45)', '1100', '(110)', '211.10', '(7.50)', '71', '(1,711)']);
+    if (lines(text[10]).join() !== ruled.join()) expect(named).toContain(11);
+    expect(lines(text[10]).filter((line) => ruled.includes(line)).length).toBeGreaterThanOrEqual(10);
     // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
     for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
   });

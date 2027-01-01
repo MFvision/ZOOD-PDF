@@ -29,11 +29,12 @@ import {
   toPgm,
   turnedBack,
   unreadLines,
+  withoutInner,
 } from './lines';
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
 import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
-import { rangesInOrder, withSigns } from './signs';
+import { piecesIn, rangesInOrder, withSigns } from './signs';
 import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 
 /**
@@ -442,7 +443,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
     const measured = settleLengths(spelled.byLine);
     const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
-    const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear);
+    const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear, (word) => piecesIn(grey, word));
     if (numbers.length === 0) return { byLine: measured.byLine, unclear };
     let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
     // The English model makes «aM» of a 911 in some faces, and then has nothing to say: the other one is asked.
@@ -467,7 +468,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       const grey = greyOfCanvas(image);
       if (!grey) return upright(readWhole(image));
       // Every box kept is cut out, so a word's line is its place in `boxes`.
-      const boxes = found.filter((box) => cutOf(grey, box) !== null);
+      const boxes = withoutInner(found).filter((box) => cutOf(grey, box) !== null);
       if (anyWay && standsOnEnd(boxes)) {
         const [left, right, here] = [await surenessFrom(grey, boxes, 90), await surenessFrom(grey, boxes, 270), await surenessFrom(grey, boxes, 0)];
         const [turn, best, other]: [Turn, number, number] = left >= right ? [90, left, right] : [270, right, left];

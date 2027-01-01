@@ -33,6 +33,7 @@ describe('a word that is in a choice, and names nothing by itself', () => {
       'the library is closed', 'my library card', 'what a concept', 'I need a glass', 'make a book', 'I bought a purple shirt', 'كاس زجاج', 'البيت اسود', 'برتقالي حلو', 'النظام طايح', 'مجموعات الواتس', 'القوائم المالية جاهزة', 'قميصي أزرق', 'ابي شاي اخضر',
       // A choice's name that is a request of its own: "open documents" had the AI read every open file (the third judge).
       'open documents', 'open documents please', 'all open', 'رجع الملفات', 'اختار بنفسي',
+      'open documents from yesterday', 'library', 'المكتبة', 'my library', 'ابي اختار بنفسي', 'ابي نظام يمشي مع الفريق كله', 'ابي نظام يمشي', 'ابي نظام', 'the system', 'I want a green garden', 'ابي فستان اخضر', 'I want a system that works for the whole team',
     ]) {
       const asked = settingAsked(words) ?? null;
       const picked = fuzzyPick(words, []);
@@ -40,6 +41,12 @@ describe('a word that is in a choice, and names nothing by itself', () => {
       expect.soft(ask && ask.value !== null ? `${words}: ${ask.entry.id}=${ask.value}` : '', words).toBe('');
     }
     for (const words of ['forget it', 'forget that', 'just forget it', 'hold on', 'drop it']) expect.soft(fuzzyOffers(words, []).length, words).toBe(0);
+  });
+  it('still finds what the AI reads, when that is named', () => {
+    for (const [words, to] of [['what the AI reads: my library', 'aiScope=library'], ['the AI reads open documents', 'aiScope=open'], ['open files as tabs', 'openIn=tabs'], ['open files as separate windows', 'openIn=windows']] as const) {
+      const asked = settingAsked(words);
+      expect.soft(asked ? `${asked.entry.id}=${asked.value}` : null, words).toBe(to);
+    }
   });
   it('and does when the choice is all that was said, or asked for', () => {
     for (const [words, to] of [

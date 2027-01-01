@@ -70,6 +70,14 @@ describe('a request that says what not to do', () => {
       'لا',
       'no',
       'never mind',
+      // Said to be kind, and of nothing to do: "no rush" had an empty card (the third judge, 2027-01-01).
+      'no rush',
+      'no pressure',
+      'no hurry at all',
+      'no big deal',
+      'no stress',
+      'لا تستعجل',
+      'لا عجلة',
       "don't you think it's long?",
       'find and replace',
       'بسم الله',
@@ -97,6 +105,8 @@ describe('a "don\'t" that turns a setting off', () => {
   it('is the setting turned off when it names one with no verb', () => {
     expect(turnedOff('لا ترد بالصوت')).toBe('talkBack=never');
     expect(turnedOff('no dark mode')).toBe('theme=light');
+    expect(refusal('no autosave')).toBe('all');
+    expect(refusal('no printing')).toBe('all');
     expect(turnedOff('ما ابي التوهج')).toBe('glow=off');
   });
 

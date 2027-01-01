@@ -147,7 +147,7 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
 }
 
 /// `lopdf` counts every offset from the header, wherever it stands.
-fn header_at(file: &[u8]) -> usize {
+pub(crate) fn header_at(file: &[u8]) -> usize {
     file.windows(5).position(|w| w == b"%PDF-").unwrap_or(0)
 }
 
@@ -465,7 +465,8 @@ fn in_blocks(doc: &Document) -> bool {
 /// the file would take minutes on a file of a hundred thousand streams.
 struct Ends<'a> {
     bytes: &'a [u8],
-    /// Every `endstream` and `endobj`, in order, once one is needed.
+    /// Every `endstream` and `endobj` that is a whole word, in order, once one
+    /// is needed.
     found: Option<(Vec<usize>, Vec<usize>)>,
     /// The streams are protected with AES, in blocks of 16 bytes.
     in_blocks: bool,
@@ -481,7 +482,9 @@ impl<'a> Ends<'a> {
     }
 
     /// The data of the stream starting at `start`: `length` bytes when the
-    /// word `endstream` comes next after them, else up to where it does stand.
+    /// word `endstream` comes next after them, else up to the first
+    /// `endstream` or `endobj` that stands as a word of its own, as on the
+    /// screen: one with no `endstream` took the text of the next (L67).
     fn data(&mut self, start: usize, length: Option<usize>) -> Option<&'a [u8]> {
         let bytes = self.bytes;
         if let Some(data) = length.and_then(|n| bytes.get(start..start.checked_add(n)?)) {
@@ -493,19 +496,33 @@ impl<'a> Ends<'a> {
             }
         }
         let (streams, objects) = self.found.get_or_insert_with(|| {
-            let all = |word: &[u8]| {
-                bytes
-                    .windows(word.len())
-                    .enumerate()
-                    .filter(|(_, w)| *w == word)
-                    .map(|(at, _)| at)
+            let blank = |at: usize| bytes.get(at).is_none_or(|b| is_space(*b));
+            // Data with no line end after it has its `endstream` right at it.
+            let last = |after: usize| {
+                let rest = bytes.get(after..).unwrap_or_default();
+                let near = &rest[..rest.len().min(MAX_PADDING)];
+                let blanks = near.iter().take_while(|b| is_space(**b)).count();
+                let next = &rest[blanks..];
+                next.is_empty() || next.starts_with(b"endobj")
+            };
+            let all = |word: &[u8], ends_data: bool| {
+                let places = bytes.windows(word.len()).enumerate();
+                let places = places.filter(|(_, w)| *w == word).map(|(at, _)| at);
+                places
+                    .filter(|at| {
+                        let after = at + word.len();
+                        blank(after)
+                            && (at.checked_sub(1).is_none_or(blank) || ends_data && last(after))
+                    })
                     .collect()
             };
-            (all(b"endstream"), all(b"endobj"))
+            (all(b"endstream", true), all(b"endobj", false))
         });
-        // With no `endstream` at all, the object's own end is the data's.
         let first = |of: &[usize]| of.get(of.partition_point(|&at| at < start)).copied();
-        let end = first(streams).or_else(|| first(objects))?;
+        let end = match (first(streams), first(objects)) {
+            (Some(stream), Some(object)) => stream.min(object),
+            (stream, object) => stream.or(object)?,
+        };
         let data = bytes.get(start..end)?;
         // One line end before the word belongs to the file, not to the data.
         let cut = match data {
@@ -808,7 +825,7 @@ fn has_number(doc: &Document, number: u32) -> bool {
 }
 
 /// `12 0 obj` at `at`: the number, and where the object itself starts.
-fn object_header(bytes: &[u8], at: usize) -> Option<(ObjectId, usize)> {
+pub(crate) fn object_header(bytes: &[u8], at: usize) -> Option<(ObjectId, usize)> {
     let window = bytes.get(at..)?;
     let mut reader = Reader::new(&window[..window.len().min(MAX_HEADER)]);
     // Not `skip_space`, which passes over comments: macOS lists an object it

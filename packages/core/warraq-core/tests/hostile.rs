@@ -2798,3 +2798,46 @@ fn a_forms_own_scripts_cannot_run_away() {
         );
     }
 }
+
+/// Each large point of a picture is looked at beside every mark, so a picture
+/// of many such points under many marks could keep a redaction busy. Points no
+/// one has time to look at are blanked, as they all were before.
+#[test]
+fn large_points_under_many_marks_never_stop_a_redaction() {
+    if !optimised_or_asked("large_points_under_many_marks_never_stop_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let rects: Vec<String> = (0..3000)
+        .map(|i| {
+            let (x, width) = (i as f32 * 0.19, 1.0 + (i % 7) as f32);
+            format!(r#"{{"x":{x},"y":{},"width":{width},"height":700}}"#, i % 50)
+        })
+        .collect();
+    let marks = format!(
+        r#"{{"marks":[{{"page":0,"rects":[{}]}}]}}"#,
+        rects.join(",")
+    );
+    let mut failures = vec![];
+    for (name, width, height) in [
+        ("a tall strip", 1, 30000),
+        ("a wide strip", 30000, 1),
+        ("large points", 290, 400),
+    ] {
+        let bytes = page_with(
+            b"q 595 0 0 842 0 0 cm /P Do Q",
+            "<< /XObject << /P 5 0 R >> >>",
+            &[stream(
+                &format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+                &vec![120; width * height],
+            )],
+        );
+        let marks = marks.clone();
+        let outcome = measured(name, move || {
+            let _ = call_static("redact.apply", &marks, vec![bytes]);
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

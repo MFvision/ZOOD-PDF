@@ -770,21 +770,25 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find: 'const l=Object.fromEntries(Object.keys(n).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
     replace: 'const l=Object.fromEntries(Object.keys(a).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
   },
-  // EmbedPDF's windows and menus began to listen for Escape only after they had
-  // been drawn (`Me`, useEffect, which waits for the next picture): up to 50 ms
-  // on a busy computer. An Escape in between was lost, and the Print window
-  // stayed open (GitHub's full run, 2027-01-01). `Pe` is useLayoutEffect: they
-  // listen from the moment they are there. The sheet a phone has for a menu
-  // is drawn only after it listens, and needs nothing.
+  // EmbedPDF's windows and menus lost an Escape in two ways, and the Print
+  // window stayed open (GitHub's full runs of 2027-01-01). They began to listen
+  // only after they had been drawn (`Me`, useEffect, which waits for the next
+  // picture), up to 50 ms on a busy computer: `Pe` is useLayoutEffect, from the
+  // moment they are there. And each time they were drawn again they stopped
+  // listening and began anew: when that came of the key itself, by the menu
+  // that was still closing and heard it first, they were not told of it. They
+  // listen once now, for as long as they are there, and what is to be called
+  // is kept beside their own element (`c` and `a` are their refs). The sheet a
+  // phone has for a menu is drawn only after it listens, and needs nothing.
   {
-    why: 'Escape closes one of its windows from the moment it is on the screen',
-    find: 'Me(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
-    replace: 'Pe(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
+    why: 'Escape closes one of its windows from the moment it is on the screen, whatever is drawn again meanwhile',
+    find: 'Me(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}}},[t,i])',
+    replace: 'Pe(function(){c.close=i}),Pe(function(){if(t){var e=function(e){"Escape"===e.key&&(null==c.close||c.close())};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}}},[t])',
   },
   {
     why: 'the same for its menus',
-    find: 'Me(function(){var e=function(e){"Escape"===e.key&&i()}',
-    replace: 'Pe(function(){var e=function(e){"Escape"===e.key&&i()}',
+    find: 'Me(function(){var e=function(e){"Escape"===e.key&&i()};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}},[i])',
+    replace: 'Pe(function(){a.close=i}),Pe(function(){var e=function(e){"Escape"===e.key&&a.close()};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}},[])',
   },
 ];
 

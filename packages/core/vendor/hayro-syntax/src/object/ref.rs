@@ -1,5 +1,6 @@
 //! Object references.
 
+use crate::object::Object;
 use crate::object::ObjectIdentifier;
 use crate::object::ObjectLike;
 use crate::reader::Reader;
@@ -35,6 +36,19 @@ impl From<ObjectIdentifier> for ObjRef {
     fn from(value: ObjectIdentifier) -> Self {
         Self::new(value.obj_number, value.gen_number)
     }
+}
+
+/// ZOOD PDF: no object is a reference, except one that only names another.
+impl TryFrom<Object<'_>> for ObjRef {
+    type Error = ();
+
+    fn try_from(_: Object<'_>) -> Result<Self, Self::Error> {
+        Err(())
+    }
+}
+
+impl ObjectLike<'_> for ObjRef {
+    const NAMES_ANOTHER: bool = true;
 }
 
 impl Skippable for ObjRef {

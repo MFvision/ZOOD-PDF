@@ -466,6 +466,56 @@ fn words_drawn_through_or_painted_with_are_cut_and_those_beside_them_stay() {
     assert!(readable.contains("/Matrix[1 0 0 1 60 500]"), "{readable}");
 }
 
+/// The same mask set in the page, clear of the mark, and in a pattern whose
+/// second place the mark covers: what was found out about it in the page was
+/// taken for the pattern too, and its word stayed under the black box.
+#[test]
+fn a_mask_looked_at_in_the_page_is_looked_at_again_in_a_pattern() {
+    let page = "q /GM gs 0 g 0 600 100 30 re f Q\n\
+        q /Pattern cs /PT scn 100 600 100 30 re f Q";
+    let state = "/Resources << /ExtGState << /GM 6 0 R >> >>";
+    let typed =
+        |kind: &str, body: &str| stream(body).replace("<< /Length", &format!("<< {kind} /Length"));
+    let bytes = file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /ExtGState << /GM 6 0 R >> /Pattern << /PT 8 0 R >> >> >>"
+                .into(),
+        ),
+        (4, stream(page)),
+        (5, widths()),
+        (
+            6,
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Alpha /G 7 0 R >> >>".into(),
+        ),
+        (
+            7,
+            typed(
+                "/Type /XObject /Subtype /Form /BBox [0 0 612 792] \
+                 /Resources << /Font << /F1 5 0 R >> >>",
+                "BT /F1 20 Tf 0 608 Td (Mist) Tj ET",
+            ),
+        ),
+        (
+            8,
+            typed(
+                &format!(
+                    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 \
+                     /BBox [0 600 100 630] /XStep 100 /YStep 30 {state}"
+                ),
+                "/GM gs 0 g 0 600 100 30 re f",
+            ),
+        ),
+    ]);
+    let doc = PdfDocument::open(bytes, None).unwrap();
+    let marks = [mark(98.0, 792.0 - 628.0, 44.0, 28.0)];
+    let (_, report) = doc.redacted(&marks, None).unwrap();
+    assert_eq!(report.glyphs, 4, "{report:?}");
+}
+
 fn content_text(doc: &PdfDocument) -> String {
     String::from_utf8_lossy(&page_content(doc)).into_owned()
 }

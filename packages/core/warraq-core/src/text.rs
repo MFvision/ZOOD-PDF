@@ -15,7 +15,7 @@ use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, TextLine};
 
-use crate::edit_view::{turned_box, EditText, HeldText, Rect};
+use crate::edit_view::{turned_box, Around, EditText, HeldText, Rect};
 use crate::in_picture::PictureWords;
 use crate::indents::Indents;
 use crate::line_looks::PageLooks;
@@ -120,7 +120,7 @@ fn asked_about(
     para: &Paragraph,
     lines: &OwnLines,
     loose: bool,
-    around: Option<Rect>,
+    around: Around,
 ) -> room::Asked {
     let (left, right) = how.edges();
     room::Asked {
@@ -133,7 +133,8 @@ fn asked_about(
         lines: lines.boxes.clone(),
         by: (0.0, 0.0),
         across: right - left,
-        text: around,
+        text: around.text,
+        under: around.under,
     }
 }
 
@@ -187,7 +188,7 @@ impl Document {
         &self,
         index: usize,
         para_index: usize,
-    ) -> Result<(Paragraph, HeldText, Option<Rect>), CoreError> {
+    ) -> Result<(Paragraph, HeldText, Around), CoreError> {
         Ok(self.texts_with(index, para_index)?.take(para_index))
     }
 
@@ -360,15 +361,22 @@ impl Document {
                 leading,
                 shrunk: false,
                 overflowed: !self.whole_on_page(index, set, by)?,
+                raised: 0.0,
             }
         } else {
-            let down = if needs <= height + 0.5 {
-                height
+            if needs <= height + 0.5 {
+                Fitted {
+                    size,
+                    leading,
+                    shrunk: false,
+                    overflowed: false,
+                    raised: 0.0,
+                }
             } else {
-                // The letters' tails under the last baseline want room too.
-                (measured(self, across)?.height - 0.25 * size).max(height)
-            };
-            warraq_pdf::ops::fit(&said, size, leading, across, down)
+                let down = measured(self, across)?.height.max(height);
+                let first = baseline - how.bbox.1;
+                warraq_pdf::ops::fit(&said, size, leading, across, (first, height, down))
+            }
         };
 
         let said = said.resized(fitted.size);
@@ -378,7 +386,7 @@ impl Document {
             size: fitted.size,
             leading: fitted.leading,
             edges,
-            first_baseline: baseline,
+            first_baseline: baseline - fitted.raised,
             alignment: indents.alignment,
             direction: para.direction,
             keep_edges,

@@ -735,3 +735,159 @@ fn a_large_plan_stays_on_the_page() {
         );
     }
 }
+
+/// `rows` as a picture of its own, 8 bits a sample.
+fn exact(space: &str, width: i64, rows: &[u8]) -> Dictionary {
+    let parts = if space == "DeviceRGB" { 3 } else { 1 };
+    dictionary! {
+        "Type" => "XObject", "Subtype" => "Image", "Filter" => "FlateDecode",
+        "Width" => width, "Height" => rows.len() as i64 / parts / width,
+        "ColorSpace" => space, "BitsPerComponent" => 8,
+    }
+}
+
+/// A picture, and the soft mask it is seen through.
+fn masked(space: &str, width: i64, rows: &[u8], mask: (i64, &[u8])) -> Vec<u8> {
+    page_with(exact(space, width, rows), deflated(rows), |doc, picture| {
+        let soft = exact("DeviceGray", mask.0, mask.1);
+        let soft = Stream::new(soft, deflated(mask.1)).with_compression(false);
+        let soft = doc.add_object(soft);
+        picture.set("SMask", soft);
+    })
+}
+
+/// A browser writes a coloured word, a shadow or an icon as one point of
+/// colour seen through a mask, and a background that fades as a strip one
+/// point wide. A mark on any part of it blanked that point, and everything
+/// else it paints turned black (the judge's pages, 2027-01-01).
+#[test]
+fn one_point_that_paints_a_large_piece_of_the_page_keeps_its_colour() {
+    // Stripes and a hole, 64 points a side.
+    let shape: Vec<u8> = (0..64 * 64)
+        .map(|i| {
+            if i / 64 % 16 < 10 && i % 64 != 9 {
+                255
+            } else {
+                0
+            }
+        })
+        .collect();
+    let fading: Vec<u8> = (0..64u8).flat_map(|i| [60 + 2 * i, 120, 220 - i]).collect();
+    let blue = [40, 90, 200];
+    let stencil = dictionary! {
+        "Width" => 1, "Height" => 1, "ImageMask" => true, "BitsPerComponent" => 1,
+        "Filter" => "FlateDecode", "Decode" => vec![1.into(), 0.into()],
+    };
+    let plain =
+        |width, rows: &[u8]| page_with(exact("DeviceRGB", width, rows), deflated(rows), |_, _| {});
+    let mut wrong = vec![];
+    for (name, file) in [
+        ("one colour", plain(1, &blue)),
+        ("fading down", plain(1, &fading)),
+        ("fading across", plain(64, &fading)),
+        (
+            "a shape in one colour",
+            masked("DeviceRGB", 1, &blue, (64, &shape)),
+        ),
+        (
+            "a shape that fades",
+            masked("DeviceRGB", 1, &fading, (64, &shape)),
+        ),
+        (
+            "a picture half seen through",
+            masked("DeviceGray", 64, &shape, (1, &[190])),
+        ),
+        (
+            "a stencil of one point",
+            page_with(stencil, deflated(&[0x80]), |_, _| {}),
+        ),
+    ] {
+        let before = drawn(&file);
+        for mark in [[80, 80, 40, 40], [30, 90, 50, 12], [10, 150, 60, 40]] {
+            let after = drawn(&redacted(&file, mark));
+            let (black, elsewhere) = told_apart(&before, &after, mark, 3);
+            if black < 0.99 || elsewhere > 0 {
+                wrong.push(format!(
+                    "{name}, {mark:?}: {black:.2} of the box is black, {elsewhere} points changed elsewhere"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The colour of a large point stays only where it can be seen beside the
+/// marks: under one mark, or two that meet over it, it is gone.
+#[test]
+fn a_large_point_no_one_can_see_any_more_is_gone_from_the_file() {
+    // Eight points of 20 on a side, each its own grey.
+    let rows: Vec<u8> = (0..64).map(|i| 100 + i).collect();
+    let file = page_with(exact("DeviceGray", 8, &rows), deflated(&rows), |_, _| {});
+    // The second row of points lies from 40 to 60 on the page. The two boxes
+    // meet in the middle of it and take it whole, from the left to the right.
+    let marks = json!({ "marks": [{ "page": 0, "rects": [
+        { "x": 20, "y": 38, "width": 160, "height": 12 },
+        { "x": 20, "y": 50, "width": 160, "height": 13 },
+    ] }] });
+    let out = call_static("redact.apply", &marks.to_string(), vec![file])
+        .unwrap()
+        .blobs
+        .remove(0);
+    let out = Lopdf::load_mem(&out).unwrap();
+    let left = out
+        .objects
+        .values()
+        .filter_map(|o| o.as_stream().ok())
+        .find(|s| s.dict.has(b"Width"))
+        .expect("the picture stays on the page")
+        .decompressed_content()
+        .unwrap();
+    let want: Vec<u8> = (0..64)
+        .map(|i| if i / 8 == 1 { 0 } else { 100 + i })
+        .collect();
+    assert_eq!(left, want);
+}
+
+/// The same point of colour, its letters in a mask that the page sets for
+/// whatever is drawn next, not one of the picture's own (L119, 2027-01-01).
+#[test]
+fn one_point_seen_through_a_mask_of_the_page_keeps_its_colour() {
+    let mut doc = Lopdf::with_version("1.7");
+    let shape: Vec<u8> = (0..64 * 64u32)
+        .map(|i| if i % 64 / 8 % 2 == 0 { 255 } else { 90 })
+        .collect();
+    let picture = |doc: &mut Lopdf, space: &str, width: i64, rows: &[u8]| {
+        let picture = Stream::new(exact(space, width, rows), deflated(rows));
+        doc.add_object(picture.with_compression(false))
+    };
+    let letters = picture(&mut doc, "DeviceGray", 64, &shape);
+    let colour = picture(&mut doc, "DeviceRGB", 1, &[30, 60, 200]);
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 1.into(), 1.into()],
+            "Group" => dictionary! { "S" => "Transparency", "CS" => "DeviceGray" },
+            "Resources" => dictionary! { "XObject" => dictionary! { "L" => letters } },
+        },
+        b"/L Do".to_vec(),
+    ));
+    let mask = dictionary! { "S" => "Luminosity", "G" => form };
+    let file = finished(
+        doc,
+        b"q 160 0 0 160 20 20 cm /M gs /P Do Q".to_vec(),
+        dictionary! {
+            "XObject" => dictionary! { "P" => colour },
+            "ExtGState" => dictionary! { "M" => dictionary! { "SMask" => mask } },
+        },
+    );
+    let before = drawn(&file);
+    assert_eq!(at(&before, 24, 30), [30, 60, 200], "the page to begin with");
+    for mark in [[80, 80, 40, 40], [20, 20, 60, 30]] {
+        let after = drawn(&redacted(&file, mark));
+        let (black, elsewhere) = told_apart(&before, &after, mark, 3);
+        assert!(
+            black > 0.99 && elsewhere == 0,
+            "{mark:?}: {black:.2} of the box is black, {elsewhere} points changed elsewhere"
+        );
+    }
+}
