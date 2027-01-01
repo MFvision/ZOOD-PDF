@@ -38,6 +38,45 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
+
+Found while fixing Undo of a field's name, each proven on a form someone else made
+(`tests/fixtures/forms/own-fields.pdf`) and fixed with a test that fails before it.
+
+- **A deleted field is gone.** Only its box used to go: its name, answer and calculation stayed in
+  the saved file. PDFium cannot take a field out of a form, nor put one back as it was, so the page
+  view only marks what was done on the box itself (`/ZoodField`, `vite/embedPatches.ts`) and the
+  engine carries it out as the file leaves the view (`warraq-pdf/src/forms/settle.rs`). Undo takes
+  the mark off: the saved file is then the opened one, byte for byte. (A save adds to
+  the opened bytes, as always, so a reader of raw bytes still finds the old field in the first part;
+  Remove hidden information is the tool for that.)
+- **Linking two fields works for any two of a kind,** the file's own too, asks in the app's own
+  window, and is undone by one Undo (`packages/ui/src/forms/fieldNames.ts`). Ticks that stand for
+  different answers, buttons that stand for the same one, and a field inside a group of the file are
+  refused in words.
+- **One Undo for one change.** A change to a radio button made a second step for the buttons beside
+  it, so Undo of moving one did nothing. The limit of letters and the first choice of a question
+  could not be taken back at all.
+- **Moving a drop-down keeps what its options stand for** ("S" for "Small"); where options are
+  changed, `rebase.rs` puts back the ones whose words the file had.
+- **A drawn field is printed** by readers that go by the Print flag, Acrobat among them.
+- **The browser's own words are gone:** file buttons in Digital signature, the Library's dates, the
+  small warnings over a required field or a number out of range. `core/browserWords.test.ts` keeps
+  them out.
+- **Three small ones the judge of the earlier batch added** (rows L28, L29, L30): a paper-only box
+  whose flags the file writes elsewhere was printed nowhere, and a page with a flag written oddly
+  lost its words: every reader of an annotation's flags now asks `annotation_flags` (`marked.rs`),
+  which reads them as the renderer and PDFium do (`tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
+  as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
+  A field renamed and then deleted comes back with Undo under its new name.
+- **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
+  side by side one read another's file (seen as "redacted words still there"). Each has its own now.
+- **Not done:** while options are being changed the page view answers with an option's words rather
+  than its stored value, so a calculation that reads it is right again only once the file is
+  handed to the next tool. A field that belongs to a group in the file cannot be linked to one outside it.
+- **Tried, and where:** the Linux web build only. Not in Acrobat, and not on Windows, a Mac or a phone.
+
 ## Ask ZOOD: stop means stop, and a tick means done (2026-12-31, draft pull request 168 onto 165)
 
 The break-test of the day found that Ask ZOOD pasted a reply after Esc, ticked things it had not
@@ -350,7 +389,7 @@ committed before its fix, failing there and passing after.
     (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
   - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
     unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
-    asked about first and is still not a step Undo takes back.
+    asked about first (one Undo takes it back since the section at the top).
   - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
     whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
   - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is

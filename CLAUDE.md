@@ -447,7 +447,7 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
   design (2026-11-15): Home shows the tools in more than one way (the sidebar, the grid, the
   Tools menu) so each person finds them their way. Do not call that clutter or cut tools.
 - **Build from the parts that exist:** `IconButton`, `Dialog`, `Popover`, `ContextMenu`,
-  `Stepper`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
+  `Stepper`, `FileButton`, `DateField`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
   with choices in `fieldset`/`legend` and one primary button. Icons are Lucide.
 - **Motion with a purpose.** A control answers on press; things come in from where they live.
   All motion sits under `prefers-reduced-motion` and the app's own Reduce motion setting.
@@ -564,6 +564,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
+| The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
