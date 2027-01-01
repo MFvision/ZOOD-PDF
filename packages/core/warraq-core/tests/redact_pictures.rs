@@ -652,3 +652,50 @@ fn a_picture_in_named_inks_stays_as_it_was() {
     ];
     assert_kept(pages);
 }
+
+/// A scan's paper is never flat, and written back without loss it came out
+/// eight times as large: 1.7 MB became 13 MB.
+#[test]
+fn a_photo_stays_near_its_size_and_looks_the_same() {
+    let mut seed = 7u32;
+    let mut grain = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) % 24
+    };
+    let scanned = image::RgbImage::from_fn(600, 600, |x, y| {
+        let ink = if x / 30 % 4 == 1 && y / 20 % 3 == 1 {
+            60
+        } else {
+            210
+        };
+        image::Rgb([ink, ink - 10, ink - 30].map(|c| (c + grain()) as u8))
+    });
+    let mut packed = vec![];
+    image::DynamicImage::ImageRgb8(scanned)
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+            &mut packed,
+            75,
+        ))
+        .unwrap();
+    let size = packed.len();
+    let mut picture = sized("DeviceRGB");
+    picture.set("Width", 600);
+    picture.set("Height", 600);
+    let file = page_with(picture, packed, |_, _| {});
+    let out = redacted(&file, [80, 80, 40, 40]);
+    assert!(
+        out.len() < size * 5 / 2,
+        "{size} bytes of photo became {}",
+        out.len()
+    );
+    let (before, after) = (drawn(&file), drawn(&out));
+    let most = (0..200 * 200)
+        .map(|i| (i % 200, i / 200))
+        .filter(|(x, y)| !((76..124).contains(x) && (76..124).contains(y)))
+        .flat_map(|(x, y)| {
+            let (was, now) = (at(&before, x, y), at(&after, x, y));
+            [0, 1, 2].map(|c| (was[c] - now[c]).abs())
+        })
+        .max();
+    assert!(most <= Some(6), "a point changed by {most:?} of 255");
+}
