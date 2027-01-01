@@ -182,6 +182,17 @@ impl PdfDocument {
         marks: &[RedactMark],
         fill: Option<[f32; 3]>,
     ) -> Result<(Vec<u8>, RedactReport)> {
+        self.redacted_with(marks, fill, &[])
+    }
+
+    /// [`Self::redacted`], and the `letters` go too, each a point in one on a
+    /// page that has a mark, as [`Self::waiting_applied`] takes them.
+    pub fn redacted_with(
+        &self,
+        marks: &[RedactMark],
+        fill: Option<[f32; 3]>,
+        letters: &[(usize, (f32, f32))],
+    ) -> Result<(Vec<u8>, RedactReport)> {
         if self.was_encrypted {
             return Err(Error::Edit(
                 "E_PROTECTED: a protected file cannot be redacted without losing its password"
@@ -196,7 +207,25 @@ impl PdfDocument {
             };
             (page, work)
         });
-        self.redact_pages(pages.collect())
+        let mut pages: BTreeMap<usize, Work> = pages.collect();
+        self.add_letters(&mut pages, letters)?;
+        self.redact_pages(pages)
+    }
+
+    /// Letters to take out, each a point from its page's top-left, given to
+    /// the work on their pages.
+    fn add_letters(
+        &self,
+        pages: &mut BTreeMap<usize, Work>,
+        letters: &[(usize, (f32, f32))],
+    ) -> Result<()> {
+        for (page, (x, y)) in letters {
+            if let Some(work) = pages.get_mut(page) {
+                let [cx0, _, _, cy1] = self.display_frame(*page)?.crop;
+                work.letters.push((cx0 + x, cy1 - y));
+            }
+        }
+        Ok(())
     }
 
     fn redact_pages(&self, pages: BTreeMap<usize, Work>) -> Result<(Vec<u8>, RedactReport)> {
@@ -311,12 +340,7 @@ impl PdfDocument {
         for (page, user) in self.marks_by_page(&marks)? {
             pages.entry(page).or_default().marks = user;
         }
-        for (page, (x, y)) in letters {
-            if let Some(work) = pages.get_mut(page) {
-                let [cx0, _, _, cy1] = self.display_frame(*page)?.crop;
-                work.letters.push((cx0 + x, cy1 - y));
-            }
-        }
+        self.add_letters(&mut pages, letters)?;
         self.redact_pages(pages)
     }
 

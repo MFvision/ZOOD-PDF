@@ -162,7 +162,7 @@ fn search(doc: &Document, a: Search) -> Result<Reply, CoreError> {
 }
 
 /// Whether the middle of `r` lies in one of `boxes`.
-fn is_in(boxes: &[Rect], r: Rect) -> bool {
+pub(super) fn is_in(boxes: &[Rect], r: Rect) -> bool {
     let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
     boxes.iter().any(|b| {
         cx >= b.x - SLACK

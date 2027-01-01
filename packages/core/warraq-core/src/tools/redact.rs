@@ -535,6 +535,68 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
     Reply::of(&serde_json::json!({ "matches": found, "total": total }))
 }
 
+/// The boxes `redact.words` takes at most: a selection has one a line.
+const MAX_CHOSEN: usize = 5_000;
+
+#[derive(Deserialize)]
+struct Chosen {
+    page: usize,
+    /// Boxes round words, in points from the top-left of the page as stored.
+    boxes: Vec<Rect>,
+}
+
+/// The words whose letters have their middle in `boxes`, and the boxes that
+/// hold all of each and nothing of its neighbours: what `find` answers for
+/// words that were looked for, for words a finger chose. The iPhone's page
+/// view boxes a word by its font's height, which in lines set close reaches the
+/// next one and in Nastaliq leaves the word's first letters out.
+fn words(doc: &Document, a: Chosen) -> Result<Reply, CoreError> {
+    if a.page >= doc.page_count() {
+        return Err(CoreError::Args(format!("no page {}", a.page)));
+    }
+    if a.boxes.len() > MAX_CHOSEN {
+        return Err(CoreError::Args("too many boxes for one mark".into()));
+    }
+    let boxes: Vec<Rect> = (a.boxes.into_iter())
+        .filter(|b| [b.x, b.y, b.width, b.height].iter().all(|v| v.is_finite()))
+        .collect();
+    let body = doc.text_lines(a.page)?;
+    let (marks, copies) = doc.mark_lines_and_copies(a.page)?;
+    let lines: Vec<TextLine> = body.into_iter().chain(marks).collect();
+    let shown = doc.page_size(a.page)?;
+    let rotation = doc.pdf.page_rotation(a.page).unwrap_or(0);
+    let inks = Inks::of(doc, a.page, lines.len())?;
+    let (mut said, mut rects) = (vec![], vec![]);
+    for (li, line) in lines.iter().enumerate() {
+        let held: Vec<bool> = (char_rects(line).into_iter())
+            .map(|r| super::view::is_in(&boxes, unrotate(r, rotation, shown)))
+            .collect();
+        let chars: Vec<char> = line.text.chars().collect();
+        // A space at an end of the words is none of them.
+        let inked = |i: &usize| held[*i] && !chars[*i].is_whitespace();
+        let n = held.len().min(chars.len());
+        let (Some(first), Some(last)) = ((0..n).find(inked), (0..n).rev().find(inked)) else {
+            continue;
+        };
+        said.push(
+            (first..=last)
+                .filter(|i| held[*i])
+                .map(|i| chars[i])
+                .collect::<String>(),
+        );
+        let mut start = first;
+        while start <= last {
+            let end = (start..=last).find(|i| !held[*i]).unwrap_or(last + 1);
+            for r in match_boxes(line, start, end) {
+                let fitted = inks.fit(r, li, line);
+                rects.push(unrotate(with_copies(fitted, r, &copies), rotation, shown));
+            }
+            start = (end..=last).find(|i| held[*i]).unwrap_or(last + 1);
+        }
+    }
+    Reply::of(&serde_json::json!({ "text": said.join("\n"), "rects": rects }))
+}
+
 /// Hits in reading order, each stretch of text once: hits on one line
 /// that overlap become one, from the first's start to the furthest end —
 /// what any finder matched is kept. It is named by the first.
@@ -560,6 +622,7 @@ pub fn call(
 ) -> Result<Reply, CoreError> {
     match name {
         "find" => find(doc, args(json)?),
+        "words" => words(doc, args(json)?),
         _ => Err(CoreError::UnknownOp(format!("redact.{name}"))),
     }
 }
@@ -571,9 +634,14 @@ struct Password {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ApplyMark {
     page: usize,
     rects: Vec<Rect>,
+    /// An area a person drew: it takes every letter it touches, as one that
+    /// waits in the file does, and not only those it holds enough of.
+    #[serde(default)]
+    by_hand: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -663,6 +731,48 @@ fn touched(areas: &[[f32; 4]], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// A page and a point in a letter on it, from the top-left of the page as stored.
+type InLetter = (usize, (f32, f32));
+
+/// The letters that `areas` touch, boxes drawn by hand on pages as stored: a
+/// point in each, on its page as stored. What the letters paint is known to the
+/// reader that draws them, and it reads only the pages with such a box.
+fn letters_under(
+    pdf: &[u8],
+    password: Option<&str>,
+    doc: &warraq_pdf::PdfDocument,
+    areas: &[(usize, Rect)],
+) -> Result<Vec<InLetter>, CoreError> {
+    let mut letters = vec![];
+    if areas.is_empty() {
+        return Ok(letters);
+    }
+    let read = Document::open(pdf.to_vec(), password)?;
+    let pages: BTreeSet<usize> = areas.iter().map(|(page, _)| *page).collect();
+    for page in pages {
+        let inks = read.line_inks(page)?;
+        let shown = read.page_size(page)?;
+        let rotation = doc.page_rotation(page).unwrap_or(0);
+        let here: Vec<[f32; 4]> = (areas.iter().filter(|(p, _)| *p == page))
+            .map(|(_, stored)| {
+                let r = rotate(*stored, rotation, shown);
+                [r.x, r.y, r.x + r.width, r.y + r.height]
+            })
+            .collect();
+        for (x, y) in touched(&here, &inks) {
+            let at = Rect {
+                x,
+                y,
+                width: 0.0,
+                height: 0.0,
+            };
+            let at = unrotate(at, rotation, shown);
+            letters.push((page, (at.x, at.y)));
+        }
+    }
+    Ok(letters)
+}
+
 fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
     let pdf = std::sync::Arc::new(pdf);
     let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
@@ -681,43 +791,23 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
         return Reply::of(&serde_json::json!({ "applied": 0 }));
     }
     let signed = doc.hidden_report().signed;
-    // What the letters paint is known to the reader that draws them; only a
-    // mark drawn by hand asks for it.
-    let mut letters = vec![];
-    let by_hand: std::collections::BTreeSet<usize> =
-        chosen.iter().filter(|w| w.area).map(|w| w.page).collect();
-    if !by_hand.is_empty() {
-        let read = Document::open(pdf.to_vec(), a.password.as_deref())?;
-        for page in by_hand {
-            let inks = read.line_inks(page)?;
-            let shown = read.page_size(page)?;
-            let rotation = doc.page_rotation(page).unwrap_or(0);
-            let on_page = chosen.iter().filter(|w| w.area && w.page == page);
-            let areas: Vec<[f32; 4]> = on_page
-                .flat_map(|w| &w.boxes)
-                .map(|[x, y, width, height]| {
-                    let stored = Rect {
-                        x: *x,
-                        y: *y,
-                        width: *width,
-                        height: *height,
-                    };
-                    let r = rotate(stored, rotation, shown);
-                    [r.x, r.y, r.x + r.width, r.y + r.height]
-                })
-                .collect();
-            for (x, y) in touched(&areas, &inks) {
-                let at = Rect {
-                    x,
-                    y,
-                    width: 0.0,
-                    height: 0.0,
-                };
-                let at = unrotate(at, rotation, shown);
-                letters.push((page, (at.x, at.y)));
-            }
-        }
-    }
+    let areas: Vec<(usize, Rect)> = (chosen.iter().filter(|w| w.area))
+        .flat_map(|w| {
+            w.boxes.iter().map(|[x, y, width, height]| {
+                let (x, y, width, height) = (*x, *y, *width, *height);
+                (
+                    w.page,
+                    Rect {
+                        x,
+                        y,
+                        width,
+                        height,
+                    },
+                )
+            })
+        })
+        .collect();
+    let letters = letters_under(&pdf, a.password.as_deref(), &doc, &areas)?;
     let (bytes, r) = doc.waiting_applied(&chosen, &letters)?;
     Ok(Reply::of(&serde_json::json!({
         "applied": chosen.len(),
@@ -769,12 +859,17 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             let a: Apply = args(json)?;
             let marks = marks_of(&a)?;
             let fill = a.fill.as_deref().map(rgb).transpose()?;
-            let doc = warraq_pdf::PdfDocument::open(pdf()?, a.password.as_deref())?;
+            let pdf = std::sync::Arc::new(pdf()?);
+            let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
             if doc.was_encrypted() {
                 return Reply::of(&serde_json::json!({ "refused": "protected" }));
             }
             let signed = doc.hidden_report().signed;
-            let (bytes, r) = doc.redacted(&marks, fill)?;
+            let areas: Vec<(usize, Rect)> = (a.marks.iter().filter(|m| m.by_hand))
+                .flat_map(|m| m.rects.iter().map(|r| (m.page, *r)))
+                .collect();
+            let letters = letters_under(&pdf, a.password.as_deref(), &doc, &areas)?;
+            let (bytes, r) = doc.redacted_with(&marks, fill, &letters)?;
             Ok(Reply::of(&serde_json::json!({
                 "pages": r.pages,
                 "glyphs": r.glyphs,
@@ -1233,6 +1328,109 @@ mod tests {
             assert!(!text.contains("dd"), "page {page}: {text}");
             assert!(text.contains("keeps the rest"), "page {page}: {text}");
         }
+    }
+
+    fn corpus(name: &str) -> Vec<u8> {
+        std::fs::read(format!(
+            "{}/../../../tests/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap()
+    }
+
+    /// The same from a host that keeps its own marks: the iPhone's "Mark an
+    /// area" went by a letter's middle and left the ones it only crossed.
+    #[test]
+    fn an_area_drawn_on_the_phone_takes_every_letter_it_touches() {
+        let turned = corpus("fixtures/redact/turned.pdf");
+        let doc = Document::open(turned.clone(), None).unwrap();
+        for page in 0..4 {
+            let all = matches(
+                &mut Document::open(turned.clone(), None).unwrap(),
+                serde_json::json!({ "query": "Haddad", "pages": [page] }),
+            );
+            let (x, y, w, h) = rect(&all[0]);
+            let turn = doc.pdf.page_rotation(page).unwrap() % 180 != 0;
+            let slivers: Vec<serde_json::Value> = [0.36, 0.6]
+                .map(|at| {
+                    let [x, y, width, height] = if turn {
+                        [x + at * w, y + 1.0, 0.04 * w, h - 2.0]
+                    } else {
+                        [x + 1.0, y + at * h, w - 2.0, 0.04 * h]
+                    };
+                    serde_json::json!({ "x": x, "y": y, "width": width, "height": height })
+                })
+                .to_vec();
+            let args = serde_json::json!({
+                "marks": [{ "page": page, "rects": slivers, "byHand": true }]
+            });
+            let reply = call_static("apply", &args.to_string(), vec![turned.clone()]).unwrap();
+            let after = Document::open(reply.blobs[0].clone(), None).unwrap();
+            let text: String = (after.text_lines(page).unwrap().iter())
+                .map(|l| format!("{}\n", l.text))
+                .collect();
+            assert!(!text.contains("Haddad"), "page {page}: {text}");
+            assert!(!text.contains("dd"), "page {page}: {text}");
+            assert!(text.contains("keeps the rest"), "page {page}: {text}");
+        }
+    }
+
+    /// A word tapped on the phone is boxed by its font's height; what is marked
+    /// is what Find and redact marks for the same word, in lines set close, in
+    /// Nastaliq, and on a page that is turned.
+    #[test]
+    fn a_word_chosen_by_a_finger_is_marked_as_one_that_was_found() {
+        for (name, pages) in [
+            ("corpus/arabic/generated/chrome-nastaliq-urdu-prose.pdf", 1),
+            (
+                "corpus/arabic/generated/chrome-amiri-tashkeel-ligatures.pdf",
+                1,
+            ),
+            ("fixtures/redact/names-after-al-amiri.pdf", 1),
+            ("fixtures/redact/turned.pdf", 4),
+            ("fixtures/redact/gradient-titles.pdf", 1),
+        ] {
+            let mut doc = Document::open(corpus(name), None).unwrap();
+            let mut seen = 0;
+            for page in 0..pages {
+                let shown = doc.page_size(page).unwrap();
+                let rotation = doc.pdf.page_rotation(page).unwrap();
+                for line in doc.text_lines(page).unwrap() {
+                    let text: Vec<char> = line.text.chars().collect();
+                    let mut from = 0;
+                    for word in text.split(|c| c.is_whitespace()) {
+                        let (start, end) = (from, from + word.len());
+                        from = end + 1;
+                        // One of its kind, so that finding it finds this one.
+                        let word: String = word.iter().collect();
+                        let found = matches(
+                            &mut doc,
+                            serde_json::json!({ "query": word, "pages": [page] }),
+                        );
+                        if word.chars().count() < 3 || found.len() != 1 {
+                            continue;
+                        }
+                        let boxes: Vec<Rect> = match_boxes(&line, start, end)
+                            .into_iter()
+                            .map(|r| unrotate(r, rotation, shown))
+                            .collect();
+                        let args = serde_json::json!({ "page": page, "boxes": boxes });
+                        let reply = doc.call("redact.words", &args.to_string(), vec![]).unwrap();
+                        let marked: serde_json::Value = serde_json::from_str(&reply.json).unwrap();
+                        assert_eq!(marked["text"], found[0]["text"], "{name}");
+                        assert_eq!(marked["rects"], found[0]["rects"], "{name}: {word}");
+                        seen += 1;
+                    }
+                }
+            }
+            assert!(seen > 2, "{name}: {seen} words tried");
+        }
+        let mut doc = contract();
+        let none = r#"{"page":0,"boxes":[{"x":1,"y":1,"width":2,"height":2}]}"#;
+        let reply = doc.call("redact.words", none, vec![]).unwrap();
+        assert_eq!(reply.json, r#"{"rects":[],"text":""}"#);
+        let gone = doc.call("redact.words", r#"{"page":99,"boxes":[]}"#, vec![]);
+        assert!(gone.is_err());
     }
 
     /// In Amiri the ink of a letter may lie under the one before it: a mark
