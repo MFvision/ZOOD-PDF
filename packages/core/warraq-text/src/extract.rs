@@ -1915,6 +1915,121 @@ mod tests {
         assert_eq!(texts(&g), ["دة كت"]);
     }
 
+    /// A line of letters half their size wide. Of each piece: its letters, how
+    /// much white is between them, and how much after the piece, both in the
+    /// size. A blank in a piece is a space that is drawn, `blank` wide.
+    fn spaced(y: f32, blank: f32, pieces: &[(&str, f32, f32)]) -> Vec<PositionedGlyph> {
+        let (mut x, mut out) = (50.0, vec![]);
+        for (text, between, after) in pieces {
+            let mut letters = text.chars().peekable();
+            while let Some(c) = letters.next() {
+                let advance = if c == ' ' { 10.0 * blank } else { 5.0 };
+                out.push(PositionedGlyph {
+                    x,
+                    y,
+                    angle: 0.0,
+                    size: 10.0,
+                    advance,
+                    text: Some(c.to_string()),
+                    gid: 0,
+                    font: 0,
+                });
+                let white = letters.peek().map_or(after, |_| between);
+                x += advance + 10.0 * white;
+            }
+        }
+        out
+    }
+
+    /// A browser that prints in a variable font leaves out a space that stands
+    /// alone, and only the distance tells of it. Read as one number, the
+    /// three of "011 555 0199" came from the wrong end too (row L43).
+    #[test]
+    fn a_space_that_was_left_out_is_found_by_its_width() {
+        let phone = [("0199", 0.0, 0.28), ("555", 0.0, 0.28), ("011 فتاه", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &phone)), ["هاتف 011 555 0199"]);
+        let bold = [("Ask Huda", 0.0, 0.28), ("Ali", 0.0, 0.28), ("Salem", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &bold)), ["Ask Huda Ali Salem"]);
+        // On both sides of one digit, and after a word that is set wide.
+        let digits = [("5", 0.0, 0.28), ("6", 0.0, 0.28), ("7 rooms", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &digits)), ["5 6 7 rooms"]);
+        let wide = [("NAME:", 0.2, 0.48), ("John Smith", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &wide)), ["NAME: John Smith"]);
+        // Words set close: as far apart as those with a space drawn.
+        let mut close = spaced(9.0, 0.28, &[("set close ", 0.0, 0.0)]);
+        close.iter_mut().skip(4).for_each(|g| g.x -= 0.5);
+        close.extend(spaced(9.0, 0.28, &[("in", 0.0, 0.23), ("bold", 0.0, 0.0)]));
+        let end = close[9].x + 2.3;
+        close.iter_mut().skip(10).for_each(|g| g.x += end - 50.0);
+        assert_eq!(texts(&close), ["set close in bold"]);
+    }
+
+    /// A distance that is not a space's: a file may give its letters other
+    /// widths than their font has, and a heading or a number may be set wide.
+    #[test]
+    fn letters_further_apart_are_no_words_of_their_own() {
+        let read = |blank, pieces: &[_]| texts(&spaced(9.0, blank, pieces)).join("|");
+        let astray = [("wor", 0.0, 0.25), ("ds in a row", 0.0, 0.0)];
+        assert_eq!(read(0.28, &astray), "words in a row");
+        let uneven = [("wo", 0.1, 0.28), ("rds in a row", 0.07, 0.0)];
+        assert_eq!(read(0.28, &uneven), "words in a row");
+        let wide = [("NAME:", 0.28, 0.28), (" John", 0.0, 0.0)];
+        assert_eq!(read(0.28, &wide), "NAME: John");
+        let number = [("123456", 0.2, 0.2), (" today", 0.0, 0.0)];
+        assert_eq!(read(0.28, &number), "123456 today");
+        // A Nastaliq's space is as narrow as the white inside its words.
+        let narrow = [("wor", 0.0, 0.12), ("ds in", 0.0, 0.0)];
+        assert_eq!(read(0.12, &narrow), "words in");
+    }
+
+    /// The tatweel that stretches a letter is read as a mark on it, and there
+    /// is no white where it stands.
+    #[test]
+    fn a_stretched_letter_is_no_space() {
+        let mut word = spaced(9.0, 0.28, &[("بن", 0.0, 0.28), ("دع ةراد", 0.0, 0.0)]);
+        assert_eq!(texts(&word), ["دارة عد نب"]);
+        let tatweel = PositionedGlyph {
+            x: 60.0,
+            advance: 2.8,
+            text: Some("ـ".into()),
+            ..word[0].clone()
+        };
+        word.insert(2, tatweel);
+        let read = texts(&word).remove(0);
+        assert_eq!(read.replace('ـ', ""), "دارة عدنب");
+    }
+
+    /// Each space of a scan's text layer is as wide as the paper between its
+    /// two words: so many widths say nothing of what a space is there.
+    #[test]
+    fn spaces_of_every_width_tell_of_none() {
+        let page = |lines: usize| {
+            let mut page = spaced(9.0, 0.5, &[("wor", 0.0, 0.28), ("ds in", 0.0, 0.0)]);
+            for line in 0..lines {
+                let blank = 0.28 + 0.02 * line as f32;
+                page.extend(spaced(29.0 + 20.0 * line as f32, blank, &[("a b", 0.0, 0.0)]));
+            }
+            texts(&page).remove(0)
+        };
+        assert_eq!(page(3), "wor ds in");
+        assert_eq!(page(20), "words in");
+    }
+
+    /// Google Docs draws hardly a space of an Arabic page. A line that draws
+    /// none has one wherever its letters, close together otherwise, stand
+    /// apart; where many of them do, it is the widths that are wrong.
+    #[test]
+    fn a_line_that_draws_no_space_has_them_where_its_letters_part() {
+        let words = [("digital", 0.0, 0.2), ("safety", 0.0, 0.22), ("guide", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &words)), ["digital safety guide"]);
+        let wide = [("INVOICE", 0.15, 0.35), ("NUMBER", 0.15, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &wide)), ["INVOICE NUMBER"]);
+        let single = [("day", 0.0, 0.22), ("d/mm/yyyy", 0.22, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &single)), ["day d / m m / y y y y"]);
+        let astray = [("di", 0.0, 0.1), ("gi", 0.0, 0.2), ("tal", 0.0, 0.12), ("ly", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &astray)), ["digitally"]);
+    }
+
     #[test]
     fn gaps_between_clusters_become_spaces() {
         let g = vec![
