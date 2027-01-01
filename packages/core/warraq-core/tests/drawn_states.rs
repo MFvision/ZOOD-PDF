@@ -19,6 +19,10 @@ fn page_flagged(flags: impl Display, widget: &str) -> Vec<u8> {
 
 /// The same on a page with `content` of its own, the box ticked as `tick` draws it.
 fn page_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> Vec<u8> {
+    file_of(&objects_saying(flags, widget, content, tick))
+}
+
+fn objects_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> Vec<String> {
     let stream = |content: &str| {
         format!(
             "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length {} >>\nstream\n{content}\nendstream",
@@ -57,7 +61,11 @@ fn page_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> 
     let objects = objects
         .into_iter()
         .chain(filler.chain(deep).map(String::from));
-    let objects: Vec<String> = objects.collect();
+    objects.collect()
+}
+
+/// A file of `objects`, numbered from 1, the first its catalogue.
+fn file_of(objects: &[String]) -> Vec<u8> {
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, object) in objects.iter().enumerate() {
@@ -242,6 +250,29 @@ fn a_picture_behind_two_references_does_not_cost_the_page_its_words() {
         let doc = Document::open(file, None).unwrap();
         assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "{said}");
     }
+}
+
+/// The two pictures can be listed in an object of their own, before the
+/// pictures or after them. The list was read as a picture itself wherever any
+/// picture came later in the file, and the box was drawn without its tick
+/// (row L57, 2027-01-01).
+#[test]
+fn a_box_whose_pictures_are_listed_in_an_object_of_their_own_is_drawn() {
+    let own = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    let list = "<< /Yes 5 0 R /Off 6 0 R >>".to_string();
+    let plain = objects_saying(4, "/AS /Yes", "", "0 g 0 0 20 20 re f");
+    let listed_in = |number: usize| {
+        let mut objects = plain.clone();
+        objects[3] = objects[3].replace(own, &format!("/AP << /N {number} 0 R >>"));
+        objects
+    };
+    // Object 7 stands before the page's own content, a stream.
+    let mut before = listed_in(7);
+    before[6] = list.clone();
+    let mut last = listed_in(plain.len() + 1);
+    last.push(list);
+    assert!(ink_of(file_of(&before)) > 300, "before a stream");
+    assert!(ink_of(file_of(&last)) > 300, "last in the file");
 }
 
 /// The same where the file packs its objects together, as Word and Acrobat do.
