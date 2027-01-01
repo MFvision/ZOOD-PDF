@@ -2510,6 +2510,68 @@ mod word_lines {
         }
     }
 
+    /// Underlined words set down on a line that is there already, a form's or
+    /// a rule's: the two lines lie over each other, and were taken for one
+    /// that is nobody's. Corrected, the words lost theirs (L84, 2027-01-01).
+    #[test]
+    fn a_line_stays_with_words_that_are_set_down_on_another() {
+        let words = "Terms of the visit";
+        let [left, right, y] = at(VISIT, words);
+        let in_pieces = |[a, b, y]: [f32; 3]| {
+            let middle = (a + b) / 2.0;
+            let pieces = [[a, middle, y], [middle, b, y]];
+            pieces.map(|at| boxed(at, 1.6)).join(" ")
+        };
+        let whole = |at: [f32; 3]| boxed(at, 1.6);
+        type Draw<'a> = &'a dyn Fn([f32; 3]) -> String;
+        for (own, other) in [
+            (&whole as Draw<'_>, &whole as Draw<'_>),
+            (&in_pieces, &whole),
+            (&whole, &in_pieces),
+        ] {
+            // Where the other line starts and ends beside the words: on both
+            // sides of them, on one, and under a part of them.
+            for (from, to) in [(-60.0, 90.0), (-60.0, -30.0), (20.0, 90.0), (0.0, 90.0)] {
+                for down in [-0.2, 0.0, 0.2] {
+                    let there = [left + from, right + to, y - 200.0];
+                    let content = format!("{VISIT} {} {}", own([left, right, y]), other(there));
+                    let mut doc = open(page(&content));
+                    let before = painted(&mut doc);
+                    let args = json!({
+                        "page": 0, "para": paragraph(&doc, words).0, "by": [0.0, 200.0 + down]
+                    });
+                    done(&mut doc, "text.move", args, &[]);
+                    let case = format!("{from} to {to}, {down} down: {content}");
+                    let mut doc = open(doc.save().unwrap());
+                    assert_eq!(lined(&mut doc), under(words), "{case}");
+
+                    let args = json!({
+                        "page": 0, "para": paragraph(&doc, words).0, "text": "Terms of it"
+                    });
+                    done(&mut doc, "text.replace", args, &[]);
+                    assert_eq!(lined_when_opened(&mut doc), under("Terms of it"), "{case}");
+                    // Theirs goes with them from there, and the other stays.
+                    let args = json!({
+                        "page": 0, "para": paragraph(&doc, "Terms of it").0, "by": [0.0, 100.0]
+                    });
+                    done(&mut doc, "text.move", args, &[]);
+                    assert_eq!(lined_when_opened(&mut doc), under("Terms of it"), "{case}");
+                    let [a, b, y] = there;
+                    let over = (a, 800.0 - y, b - a, 4.0);
+                    let ink = Picture::of(&doc, 2.0).ink(2.0, over) as f32;
+                    assert!(
+                        ink >= 2.0 * (b - a) - 4.0,
+                        "the other is whole: {ink}, {case}"
+                    );
+                    let args = json!({ "page": 0, "para": paragraph(&doc, "Terms of it").0 });
+                    done(&mut doc, "text.delete", args, &[]);
+                    let left_over = before - own([left, right, y]).matches("f*").count();
+                    assert_eq!(painted(&mut doc), left_over, "{case}");
+                }
+            }
+        }
+    }
+
     /// Words typed on a form's line, just as long as it is: the line is the
     /// form's.
     #[test]
@@ -2582,6 +2644,45 @@ mod word_lines {
                 &[],
             );
             assert_eq!(painted(&mut doc), 0);
+        }
+    }
+
+    /// Words moved to the height of other underlined ones, or a hair off it, and
+    /// changed then: the two lines were read as one long one, which was
+    /// nobody's, and the line of the words was gone.
+    #[test]
+    fn a_line_keeps_to_its_words_at_the_height_of_another() {
+        const TWO: &str = "BT /F1 12 Tf 1 0 0 1 330 700 Tm (Quantity) Tj \
+                           -180 -60 Td (Twelve) Tj ET";
+        let lines = ["Quantity", "Twelve"].map(|words| boxed(at(TWO, words), 1.6));
+        let bytes = page(&format!("{TWO} {}", lines.join(" ")));
+        for across in [90.0, 260.0] {
+            for hair in -4..=4 {
+                let down = -60.0 + hair as f32 / 10.0;
+                let mut doc = open(bytes.clone());
+                let para = paragraph(&doc, "Twelve").0;
+                let args = json!({ "page": 0, "para": para, "by": [across, down] });
+                done(&mut doc, "text.move", args, &[]);
+                let moved = doc.save().unwrap();
+                for (old, new) in [("Twelve", "Twelve boxes"), ("Quantity", "How many")] {
+                    let mut doc = open(moved.clone());
+                    let para = paragraph(&doc, old).0;
+                    let args = json!({ "page": 0, "para": para, "text": new });
+                    done(&mut doc, "text.replace", args, &[CAIRO]);
+                    let mut is: Vec<String> = (lined_when_opened(&mut doc).into_iter())
+                        .map(|(words, how)| format!("{words} {how}"))
+                        .collect();
+                    is.sort();
+                    let mut should = [old, "Quantity", "Twelve"].map(|words| {
+                        let words = if words == old { new } else { words };
+                        format!("{words} under")
+                    });
+                    should.sort();
+                    let mut should = should.to_vec();
+                    should.dedup();
+                    assert_eq!(is, should, "{new:?}, {across} across, {down} down");
+                }
+            }
         }
     }
 
