@@ -69,6 +69,21 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Words over a form's blank spaces, and underlined words set down on a line (2027-01-01)
+
+- **A field made of blank spaces.** Forms from Word and the web make a field of underlined spaces, and
+  what is filled in is drawn on top of them. Letters and blanks of a line were put in order by place
+  alone, so "Sara Al Ali" was read "S a r a   A l" and 0551234567 from its other end: search, Redact,
+  copy and Word missed or garbled it. A blank in a row of three or more is left out now when the
+  letters on both sides of it were drawn before the row, or both after it (`blanks_under_letters` in
+  `warraq-text/src/extract.rs`); one between what was drawn before and after stays a gap between two
+  words. Of 375 PDFs four read differently: words of a UN document that were broken in two are whole.
+- **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
+  then corrected lost their own line. Lines that lie over each other are told apart now by where
+  their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the
+  words still counts as theirs. It stands on L59's repair, which is in the same branch.
+- Tried on Linux only, not on Windows, a Mac or an iPhone.
+
 ## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
 
 Combine makes one file of all it is given, so one file that does not open stops them all. The quick
