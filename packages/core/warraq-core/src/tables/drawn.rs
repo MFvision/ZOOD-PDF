@@ -5,6 +5,7 @@ use warraq_text::{reconstruct_lines, Direction, PositionedGlyph};
 use super::{page_items, Drawn, FoundTable, PageItem};
 
 mod broken;
+mod names;
 mod titles;
 
 const SIZE: f32 = 10.0;
