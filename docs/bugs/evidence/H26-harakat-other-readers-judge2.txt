@@ -1,0 +1,73 @@
+H26 (harakat in ZOOD's PDFs read by other programs), second judge, 2026-12-31, Linux only
+========================================================================================
+
+PR 169's branch. Two repairs, both in packages/core/warraq-pdf/src/letters.rs:
+  e179346b  a mark (haraka) is given a thousandth of an em instead of no width (pdfminer)
+  45b6764c  the least width of a letter is 0.105 em instead of 0.04 (MuPDF dropped the second
+            of two equal letters standing closer than a tenth of an em: Amiri's ججه)
+Before = b65b6e3e (the commit under e179346b). After = the same tree with packages/core taken
+from 45b6764c (letters.rs and its test are the only engine files that differ), so that only the
+repair differs. Later heads (8a0de339, 22475dea) were not built here.
+
+1. The repair's test: cargo test --release -p warraq-core --test other_readers
+   with 45b6764c's test and b65b6e3e's letters.rs: 5 passed, 1 failed
+     (every_pair_of_letters_is_read_in_its_order: 8 words in Noto Nastaliq Urdu)
+   with 45b6764c's letters.rs: 6 passed, 0 failed
+   The pdfminer part has no test in the tree (pdfminer is not a Rust program); it is measured
+   below.
+
+2. My words (/mnt/project-files/judge-finds/h25/: 1,922 words; j.h25.test.ts puts them through
+   every writer: Create PDF from Word, PowerPoint and Excel in six font names, added text, Edit,
+   page marks, form values, Flatten, a scan's text layer, a signature, PDF/A; 41 files, 51,736
+   word checks a reader; score.py)
+                 before    after    newly right   newly wrong
+     poppler     51,732    51,736        4             0
+     MuPDF       51,502    51,526       24             0
+     pdfminer    50,830    51,091      261             0
+     pypdf       51,214    51,214        0             0
+     PDFium      51,214    51,214        0             0
+     pdf.js      50,832    50,832        0             0
+     ZOOD's own  47,478    47,478        0             0
+   Added text and Word files, of 1,922: pdfminer 1,913 then 1,922 in Amiri, Cairo and Naskh;
+   MuPDF in Amiri 1,916 then 1,919 (ججه, ححه, خخه right now).
+   score.py was corrected first, on the fixer's word: a reader that gives drawn order is now
+   turned round before the marks are put in standard order (score-v1.py is the old one; it
+   called 9 right words of pdfminer wrong after the repair).
+
+3. Drawing (pix2.py, 300 dpi, poppler, MuPDF and PDFium, seven files): no ink further than one
+   pixel from where it was, in any. All files together 0.2% larger.
+
+4. What is left, the same before and after
+   - A haraka on the last letter of a line: MuPDF gives 0 of 20 line ends right in the two Word
+     files and 16 of 20 in added text; pdf.js 0 or 1 of 20. poppler, pdfminer, pypdf and PDFium
+     20 of 20. (tan.py; t-Cairo.docx, t-Amiri.docx; lines ending in جداً, شكراً, فوراً, غداً,
+     دائماً)
+   - Of the 17 vowelled words: MuPDF misses 2 or 3 (للأسف, إِنَّ, الْعَقْدُ, each at a line's end),
+     pdf.js 11. The other four readers miss none.
+
+5. Is that ZOOD's to repair? The same words from two other writers, the same readers
+   Chrome's own PDF writer (the 17 vowelled words and the 24 lines, in Amiri and in Cairo) and
+   LibreOffice (w-Amiri.docx, t-Amiri.docx), read by the same six programs with the same script:
+     of 17 vowelled words missed:  Chrome/Amiri poppler 17, MuPDF 17, pdfminer 17, pypdf 14,
+                                   PDFium 16, pdf.js 15; Chrome/Cairo 16, 17, 16, 17, 9, 14;
+                                   LibreOffice 17, 17, 17, 17, 11, 17
+     line ends right of 20:        0 in nearly every reader for all three files
+     ZOOD after the repair:        vowelled words missed 0, 2, 0, 0, 0, 11
+   So ZOOD's files are read better than those two writers' in every reader, and what is left
+   is how MuPDF and pdf.js place a mark, not something only ZOOD's files meet. The fixer tried
+   two other ways of writing the mark; both made other readers worse (its note, not rerun).
+
+Neighbours on the repaired engine (b65b6e3e with packages/core of 45b6764c):
+   engine, whole suite (cargo test --release):   855 passed, 0 failed, 7 ignored (ended 23:46 UTC)
+   browser tests that write and read Arabic (create, added-text, edit-pdf, edit-font, marks,
+   form-written, ocr, redact-search, view-text, typed-on-page, signatures, standards):
+                                                  132 passed, 0 failed (11.0 minutes, ended 00:02 UTC)
+   A first start of the browser run stopped at the tests' own freshness guard (the checked-out
+   letters.rs was newer than the built engine, though the engine was built from it); the file's
+   time was set back and nothing else changed. The engine's sources were compared with 45b6764c
+   first: no difference.
+   letters.rs and show.rs are the same at PR 169's head 9f2f19e9 as at 45b6764c; that head was
+   not built.
+
+Not tried: Acrobat, Preview, Word's own PDF reader, real Chrome and Firefox windows, Windows,
+Mac, iPhone; PR 169's later heads as a whole.
