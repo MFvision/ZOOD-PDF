@@ -1,0 +1,30 @@
+L76: one word redacted on the computer changes the rest of the page
+The first judge, 2027-01-01 05:46 UTC. Linux, web build of 574abd0c (the app of version 1.0's 00faca8d), by clicking:
+Redact, a word typed in "Words to find", Find, only the first match ticked, Mark selected (1), Apply redactions, Save.
+Test: /mnt/project-files/judge-finds/redact-damage/judge-redact-damage.spec.ts. Found 05:44 UTC by thread "Make ZOOD fast and
+light" with the page view's reader called directly (/mnt/project-files/fix-branches-1231/redact-damage/).
+
+JUDGE wikipedia: "تخيل" Found: 1
+JUDGE wikipedia: marking Page 1 تخيل عالمًا يمكن Words
+  ✓  1 e2e/judge-redact-damage.spec.ts:17:3 › judge redact-damage: one word redacted in "wikipedia" (2.9s)
+JUDGE covid: "مجانية" Nothing found.
+JUDGE covid: "نسخة" Nothing found.
+JUDGE covid: "دليل" Found: 30
+JUDGE covid: marking Page 2 دليل الوقاية من فيروس كوفيد 19. Words
+  ✓  2 e2e/judge-redact-damage.spec.ts:17:3 › judge redact-damage: one word redacted in "covid" (7.0s)
+JUDGE gradient: "plain line" Found: 1
+JUDGE gradient: marking Page 1 The plain line under the title. Words
+  ✓  3 e2e/judge-redact-damage.spec.ts:17:3 › judge redact-damage: one word redacted in "gradient" (2.7s)
+  3 passed (14.2s)
+
+The page before and after, each rendered with pdftoppm at 40 dpi, pixels that differ by more than 40 of 255:
+  wikipedia (InDesign CS5), page 1, one word ("تخيل") redacted:   65.7% of the page's picture differs.
+      The blue page is black and the orange arrow is black; the redacted word is gone, the other words are there.
+      Picture: /mnt/project-files/judge-finds/redact-damage/wiki-pair.png (before | after), saved file app-wikipedia.pdf
+  gradient-titles.pdf (as Chrome prints a page), "plain line" redacted: 1.4% differs: the black box, and the soft shadow
+      under "A title with a soft shadow" is gone. Picture: grad-pair.png, saved file app-gradient.pdf
+  covid guide (InDesign CC 2015): Find gave its first match on page 2; that page is the same after but for the box (0.0%).
+      Its first page, which the finder saw nearly emptied, has no word Find finds, so it was not tried by clicking.
+
+Not measured: whether ZOOD's own page view shows the same black (the pictures are poppler's); Windows, the Mac; how old it is
+(the page view's reader is a pinned version, so it is taken to be old: inferred).
