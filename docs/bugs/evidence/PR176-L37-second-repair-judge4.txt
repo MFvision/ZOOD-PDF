@@ -1,0 +1,56 @@
+Fourth judge. Row L37, second repair on draft PR 176 (branch claude/project-thread-v2rmua): tests 70d0eb6f, fix 43c9612f.
+Judged 2027-01-01 02:46 to 03:58 UTC. Linux only: the engine natively and as its WebAssembly build, the web app in Chromium.
+Nothing run on Windows, a Mac or a phone. Tools and files: /mnt/project-files/judge4/pr176/.
+
+What the repair does: an object of a file that holds nothing but the name of another object ("18 0 obj 19 0 R endobj") now
+says nothing, as in PDFium, instead of being followed (or, in one place, read as the NUMBER 18). Files changed:
+vendor/hayro-syntax/src/object/indirect.rs and xref.rs, warraq-pdf/src/marked.rs. No program writes such an object.
+
+1. The repair's own tests (warraq-core/tests/drawn_states.rs, release build)
+   at 70d0eb6f (tests without the fix): 5 pass, 2 fail (flags_are_read_the_same_however_they_are_written,
+       a_picture_behind_two_references_does_not_cost_the_page_its_words)
+   at 43c9612f: 8 of 8 pass.
+
+2. Every engine test at 43c9612f: cargo test --release --workspace: 41 groups, 903 pass, 0 fail, 7 ignored.
+
+3. Printing against the page view, in the browser (the third judge's two lists, each as a stamp and as a form box;
+   each web build checked to hold its own engine):
+                         before (6fd4e061)          after (43c9612f)
+   judge-print2, stamp   4 of 24 against the view   0 of 24
+   judge-print2, box     4 of 24                    0 of 24
+   judge-print3, stamp   2 of 24                    0 of 24
+   judge-print3, box     2 of 24                    0 of 24
+   The third judge's table (l37/two-deep.mjs): nine lines change, all "two deep" (36, 38, 4, each as tick box, text box and
+   stamp): not drawn on screen and paper before, drawn on both after. The other 18 lines are the same.
+
+4. Ordinary files are untouched. Every PDF of the repository (252; five need a password and stay closed) and 60 made-up
+   ones, first four pages plus the middle and last of longer files: drawn for the screen, drawn for paper, read as lines.
+   native engine:       1,300 lines of results at 6fd4e061 and at 43c9612f: not one differs.
+   WebAssembly engine:  1,408 lines (445 pages of repository PDFs): not one differs.
+
+5. My own new tries
+   a. 90 forms with one ticked box whose flag is 0, 2, 4, 32, 36 or 38, written in the box, behind one reference, two or
+      three, and with the in-between objects, the box itself, or everything PACKED in an object stream with a
+      cross-reference stream (mk_packed.py; xref.rs was changed for packed files). For each: what PDFium draws (the page
+      view), and what the engine draws for the screen and for paper, before and after.
+        - packed and unpacked agree in all 90, before and after;
+        - after, the engine's screen picture agrees with PDFium in all 90;
+        - 24 change (every flag three deep): not drawn before, although the view shows them; drawn after;
+        - behind one reference the flag counts, as before (2 and 32 and 38 hide; 36 hides on screen and prints);
+        - behind two or three it says nothing: shown and printed, as the view shows it.
+   b. 60 PDFs with one other thing behind one, two or three references (page contents, resources, font, page list, page
+      size, the box list, the box, its pictures, its state, its place, a stream's length; mk_two2.py): before and after are
+      the same in all 60. Against PDFium three made-up differences are left, none from this repair (new row L58):
+        - the box's /AP behind two references: the view draws the tick, the engine does not (screen and paper);
+        - the box's state /AS behind two or three: the engine draws the tick, the view does not;
+        - a page list three deep: PDFium does not open the file, the engine does.
+   c. Met on the way, older than PR 176 (the same on PR 169's engine at 35e84284), new row L57: a ticked box whose /N
+      (the list of its pictures) is an object of its own, with any stream after it in the file, is drawn without its tick
+      (ap/x-plain.pdf: 348 dark dots for 492; PDFium 483). With /N written inside /AP, or as the last object, it is drawn.
+      Cause read in the code: hayro-syntax's parse_fallback looks for the word "stream" in the rest of the FILE, so a plain
+      dictionary object answers "I am a stream" when any stream follows; shown_appearance asks for a stream first.
+      Looked for in real files: 245 readable repository PDFs (20 boxes, all written inside), 10 of the owner's uploaded
+      PDFs (none), reportlab's forms (inside). None found, so: made-up files only, as far as found.
+
+Verdict: L37's second repair PASSES at 43c9612f. Limit, as the fixer states: a thing behind two references now says
+nothing; only made-up files have that.
