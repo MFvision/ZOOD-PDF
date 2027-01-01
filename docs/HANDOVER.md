@@ -132,7 +132,7 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   simulator in markup, Edit, Redact and Prepare form (run 53087769517; the same test failed before it).
 - **The box words are typed in** (Edit PDF) grows with them; it kept the height of the old text, so the start of
   a heading went out of sight as a word was added. `EditPageLayer.fit`. On the iPad
-  it went from 71 to 169 points high; the iPhone's test typed too little to need it, and types more now.
+  it went from 71 to 169 points high; the iPhone's test typed too little to need it; with more words it grows there too (run 53101259516).
 - **Library search** kept its first answer while files were still being read: a scan read a moment later
   was not listed until the words were typed again. It asks again when the index changes. The test that a
   scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
@@ -142,7 +142,8 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   test that opens a window is a suite of its own now, `WindowUITests`, and runs last. Written, not run yet.
 - **A row under the keyboard may still be called hittable** in a screen test, and the press types a letter:
   the likely cause of a page mark that "was not removed" on the iPhone twice. `bringUp` keeps clear of the
-  keys now. The list of marks also no longer shows an answer older than the file. Written, not run yet.
+  keys now. The list of marks also no longer shows an answer older than the file. The mark is taken off on both
+  simulators now (run 53101259516).
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.
@@ -753,13 +754,13 @@ holds the test of each fix.
   be searched is told on the card. A face the iPhone lacks is followed by one it has. An .xls is made
   by ZOOD's own reader with every sheet (the viewer gave the first alone), without its colours, which
   the card says. **Tried:** the engine and the reader on Linux, with real PDFs of Apple's writer
-  whose names were taken out; the app's half is written and waits for a run on GitHub's Mac.
+  whose names were taken out; the app on both simulators, as the next point says.
 - **The rest of that (2027-01-01).** GitHub's Mac has run it: every word reads right on both simulators
   (run 53087769517), and one unreadable sign was left in the .doc and one in the .ppt. That was an empty
   box the system draws, seen on the page too, where a page break and a slide's small bullet stood.
-  `MakePDF.swift` now takes the break out and writes the bullet as one the iPhone has (tried in Chromium
-  only), and the engine cuts a box left beside whole words from the page (tried on the two PDFs of that
-  run, kept in `tests/fixtures/legacy/iphone/`); a Mac has not run these two yet. Before that: a page break or a
+  `MakePDF.swift` now takes the break out and writes the bullet as one the iPhone has, and the engine cuts a box left beside whole words from the page (tried on the two PDFs of that
+  run, kept in `tests/fixtures/legacy/iphone/`). Both files read
+  back clean on both simulators (run 53101259516). Before that: a page break or a
   picture's place read back as an unreadable sign: it is a space now. A comma Apple left without a
   name could be taken for a letter ("حساب،" read "حسابة"): a word that is whole without the sign
   now speaks against that. The headings of an old Word table read as one word where their cells
@@ -1154,7 +1155,8 @@ a list or a table changed the lines round it. Not released.
 - **PDF to Excel on the iPhone (row J14)** is right for the same reason: an Arabic table stands the right way
   round, (100) is a number and 00123 stays 00123. Shown on Linux with the built file and the real engine
   (`converter.test.ts`) on `tests/fixtures/export/arabic-table.pdf`; the app's own test of it,
-  `ExportTests/testAnArabicTableInExcelReadsAsItDoesOnThePage`, is written and not run yet.
+  `ExportTests/testAnArabicTableInExcelReadsAsItDoesOnThePage`, passes on both
+  simulators and fails on the older code (run 53101259516).
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
 
