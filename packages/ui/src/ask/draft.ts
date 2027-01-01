@@ -433,16 +433,21 @@ function daysOf(found: RegExpMatchArray): string[] {
   return pairs.filter(([of, day]) => of >= 1 && of <= 12 && day >= 1 && day <= 31).map(([of, day]) => `${of}-${day}`);
 }
 
-/** A detail of the person's own that an email asks for, by what it is called, and what in a reply gives it or speaks of it. */
-const ASKED_DETAILS: readonly [asked: RegExp, spoken: RegExp][] = [
+/**
+ * A detail of the person's own that an email asks for, by what it is called, what in a
+ * reply gives it or speaks of it, and the sentence that leaves it for the person to fill.
+ */
+const ASKED_DETAILS: readonly [asked: RegExp, spoken: RegExp, en: string, ar: string][] = [
   [
     /\b(?:phone|mobile|cell|telephone|whatsapp|contact|direct) (?:number|no\b)|\b(?:number|mobile) (?:can|should|to|do) (?:i|we|you)?\b|\byour (?:number|mobile)\b|رقم(?:ك|كم)?(?: (?:ال)?(?:جوال|هاتف|تلفون|موبايل|واتس\S*|تواصل)\S*)|رقمكم?(?=[\s؟?.]|$)|جوالك/i,
     /\d[\d ()+-]{5,}\d|\b(?:number|phone|mobile|cell|whatsapp|telephone)\b|رقم|جوال|هاتف|موبايل|تلفون/i,
+    'My number is [phone number].',
+    'رقمي هو [رقم الجوال].',
   ],
-  [/\b(?:e-?mail address|your e-?mail)\b|ايميلك|إيميلك|بريدك/i, /\S@\S|\be-?mail address\b|\bmy e-?mail\b|يميل|بريد/i],
-  [/\b(?:iban|bank account|account number)\b|[اآ]يبان|رقم (?:ال)?حساب/i, /\b(?:iban|account)\b|\bSA\d|يبان|حساب/i],
-  [/\b(?:national id|id number|iqama|passport number)\b|رقم (?:ال)?(?:هويه|هوية|اقامة|إقامة|جواز)|هويتك/i, /\b(?:id|iqama|passport)\b|\d{9,}|هوي|قام|جواز/i],
-  [/\bwhere (?:is|are) (?:your|the) (?:office|company|branch|shop|building|location|clinic|house)\b|\byour (?:address|location)\b|وين (?:مكتب|موقع|مقر|عنوان)\S*|(?:أين|اين) (?:مكتب|موقع|مقر|يقع)\S*|عنوانك|موقعك/i, /\b(?:office|address|location|located|floor|street|building|branch|map|st\.)\b|مكتب|عنوان|موقع|شارع|مبنى|دور|حي /i],
+  [/\b(?:e-?mail address|your e-?mail)\b|ايميلك|إيميلك|بريدك/i, /\S@\S|\be-?mail address\b|\bmy e-?mail\b|يميل|بريد/i, 'My email address is [email address].', 'بريدي هو [البريد الإلكتروني].'],
+  [/\b(?:iban|bank account|account number)\b|[اآ]يبان|رقم (?:ال)?حساب/i, /\b(?:iban|account)\b|\bSA\d|يبان|حساب/i, 'My account number is [account number].', 'رقم حسابي هو [رقم الحساب].'],
+  [/\b(?:national id|id number|iqama|passport number)\b|رقم (?:ال)?(?:هويه|هوية|اقامة|إقامة|جواز)|هويتك/i, /\b(?:id|iqama|passport)\b|\d{9,}|هوي|قام|جواز/i, 'My ID number is [ID number].', 'رقم هويتي هو [رقم الهوية].'],
+  [/\bwhere (?:is|are) (?:your|the) (?:office|company|branch|shop|building|location|clinic|house)\b|\byour (?:address|location)\b|وين (?:مكتب|موقع|مقر|عنوان)\S*|(?:أين|اين) (?:مكتب|موقع|مقر|يقع)\S*|عنوانك|موقعك/i, /\b(?:office|address|location|located|floor|street|building|branch|map|st\.)\b|مكتب|عنوان|موقع|شارع|مبنى|دور|حي /i, 'The address is [address].', 'العنوان هو [العنوان].'],
 ];
 /** Put to the person: a question, or asked for. */
 const PUT_TO_THEM = /[?؟]|\b(?:send|share|give|provide|let me know|tell|need|confirm|forward|what(?:'s| is))\b|أرسل|ارسل|زود|عطني|أعطني|ابعث|شارك|محتاج|أحتاج|(?:^|\s)(?:وش|ما هو|كم)(?=\s)/i;
@@ -451,27 +456,35 @@ const THEIR_OWN = /\b(?:my|our) (?:\S+ )?(?:number|mobile|phone|e-?mail|address|
 
 /**
  * A detail the window asks the person for that the reply neither gives nor
- * speaks of: the sentence that asks it, or nothing. "What is your mobile
+ * speaks of: the sentence that asks it, or null. "What is your mobile
  * number? I will call you today." was answered "I will call you today as
  * promised" by the lighter model (2027-01-01), and nothing said that the
  * question was dropped. Only details like these can be told for certain; a
  * question answered by "Yes, see you then" has no word of it in the reply.
  */
-export function detailLeftOut(reply: string, window: string): string {
-  // A blank left for the person to fill is an answer: "[mobile number]".
-  if (!reply.trim()) return '';
-  const sentences = window.split(/(?<=[.!?؟])\s+|\n+/).map((one) => one.trim()).filter(Boolean);
-  for (const [asked, spoken] of ASKED_DETAILS) {
-    if (spoken.test(reply)) continue;
-    const found = sentences.find((one) => one.length <= 240 && asked.test(one) && PUT_TO_THEM.test(one) && !THEIR_OWN.test(one));
-    if (found) return found;
+export function detailLeftOut(reply: string, window: string): LeftOut | null {
+  if (!reply.trim()) return null;
+  const sentencesOf = (text: string) => text.split(/(?<=[.!?؟])\s+|\n+/).map((one) => one.trim()).filter(Boolean);
+  // Asked back is not answered: "Could you share your mobile number with me?" was the model's second try.
+  const told = sentencesOf(reply).filter((one) => !/[?؟]\s*$/.test(one) && !/\b(?:share|send|give|provide|have|need) (?:me |us )?your\b/i.test(one)).join('\n');
+  const sentences = sentencesOf(window);
+  for (const [asked, spoken, en, ar] of ASKED_DETAILS) {
+    if (spoken.test(told)) continue;
+    const question = sentences.find((one) => one.length <= 240 && asked.test(one) && PUT_TO_THEM.test(one) && !THEIR_OWN.test(one));
+    if (question) return { question, blank: plainLanguage(question) === 'ar' ? ar : en };
   }
-  return '';
+  return null;
 }
 
-/** Said after a draft that left such a question out, for the one written again. */
-export function answerThisToo(question: string): string {
-  return `Your last draft did not answer this: ${question}\nWrite the reply again and answer it too. It is asked of the person you write for. What you do not know is left in square brackets, like [mobile number].`;
+/** What an email asks for and a reply leaves out: the sentence that asks, and one for the reply with a blank for the person to fill. */
+export interface LeftOut {
+  question: string;
+  blank: string;
+}
+
+/** Said after a draft that left such a question out, for the one written again: the lighter model puts a sentence in where it would not think of one. */
+export function answerThisToo({ question, blank }: LeftOut): string {
+  return `Your last draft did not answer this: ${question}\nWrite the reply again, and put this sentence in it, word for word: ${blank}`;
 }
 
 /**

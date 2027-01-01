@@ -317,11 +317,13 @@ describe('a detail that was asked for and left out', () => {
       ['What is your mobile number? I will call you today.', 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', 'What is your mobile number?'],
       ['Please send me your bank account number and the amount.', 'Thank you, the amount is 300 SAR.', 'Please send me your bank account number and the amount.'],
       ['When can we meet, and where is your office?', 'We can meet on Sunday at ten.', 'When can we meet, and where is your office?'],
+      // The real model's second try asked it back.
+      ['What is your mobile number? I will call you today.', 'Could you please share your mobile number with me? I will call you today.', 'What is your mobile number?'],
       ['وش رقم جوالك؟ بكلمك اليوم.', 'أهلًا سارة، بكلمك اليوم.', 'وش رقم جوالك؟'],
       ['زودني برقم الآيبان لو سمحت.', 'أهلًا سارة، أبشري.', 'زودني برقم الآيبان لو سمحت.'],
       ['Could you share your email address?', 'Sure, happy to help.', 'Could you share your email address?'],
     ] as const)
-      expect(detailLeftOut(reply, window(line)), line).toBe(asked);
+      expect(detailLeftOut(reply, window(line))?.question, line).toBe(asked);
   });
   it('is none where the reply gives it, leaves it blank or speaks of it, or nobody asked', () => {
     for (const [line, reply] of [
@@ -339,6 +341,6 @@ describe('a detail that was asked for and left out', () => {
       ['Mobile number: 055 123 4567. Need anything? Call.', 'Thank you.'],
       ['', 'Hello'],
     ] as const)
-      expect(detailLeftOut(reply, window(line)), line).toBe('');
+      expect(detailLeftOut(reply, window(line)), line).toBeNull();
   });
 });

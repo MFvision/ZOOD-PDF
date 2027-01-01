@@ -1276,7 +1276,7 @@ function Island() {
         return readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
       };
       let result = await write(id);
-      let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : '';
+      let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : null;
       if (missing) {
         // Asked for their number, and the reply passes over it: written once more with the question, or said beside it.
         uiLog('ask: the draft left a question out: writing it once more');
@@ -1287,14 +1287,14 @@ function Island() {
         });
         if (again?.kind === 'reply' && !detailLeftOut(again.text, text)) {
           result = again;
-          missing = '';
+          missing = null;
         }
       }
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
-        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, null, missing);
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, null, missing?.question);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -2449,7 +2449,7 @@ function Island() {
     else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
     if (decision.act === 'write') {
       const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
-      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong, asksForReply(words) ? detailLeftOut(decision.text, text) : '');
+      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong, asksForReply(words) ? detailLeftOut(decision.text, text)?.question : '');
     }
     if (decision.act === 'tool')
       return setPhase({

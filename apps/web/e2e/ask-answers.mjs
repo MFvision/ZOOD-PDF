@@ -188,7 +188,7 @@ async function taps(line, replies) {
 Object.assign(cases, {
   'a draft that drops a question: written again with it': async () => {
     const { page, told } = await taps('What is your mobile number? I will call you today.', [DROPPED, KEPT]);
-    check(told.length === 2 && /did not answer this: What is your mobile number\?/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
+    check(told.length === 2 && /did not answer this: What is your mobile number\?/.test(told[1]) && told[1].includes("My number is [phone number]."), `asked ${told.length} times: ${told[1]}`);
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
     check(pasted.length === 1 && /\[mobile number\]/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
     check((await page.locator('.ask-missing').count()) === 0, 'something is said beside a right draft');
