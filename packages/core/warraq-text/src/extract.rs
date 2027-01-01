@@ -2634,6 +2634,7 @@ mod tests {
                             text: Some(if i == 6 { "في" } else { "؟" }.to_string()),
                             gid: 1,
                             font: 0,
+                            typed: false,
                         }
                     })
                     .collect();
