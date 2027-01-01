@@ -24,6 +24,11 @@ allocation is a trap, not an error):
    (`src/object/indirect.rs`, and `src/xref.rs` for packed objects): an object
    that is only `18 0 R` was read as the number 18. A box whose flags stood
    behind two references was hidden by the number of an object (2027-01-01).
+6. **A dictionary is not the next object's stream.** `parse_fallback`
+   (`src/object/stream.rs`) looked for the word `stream` in all the rest of the
+   file, so a plain dictionary was a stream wherever one came after it, and a
+   ticked box whose pictures are listed in an object of their own was drawn
+   without its tick. It looks no further than `endobj` now (2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, and `drawn_states.rs`
-beside it for 4 and 5.
+beside it for 4, 5 and 6.

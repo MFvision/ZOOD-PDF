@@ -24,6 +24,9 @@ const THIN: f64 = 3.0;
 const BOLD: f32 = 600.0;
 /// Out of level by less than this still counts as level.
 const SLANT: f64 = 0.3;
+/// Letters drawn leaning by a share of their height in this range do so on
+/// purpose: what rounding leaves is less, and more is no writing.
+const LEANING: std::ops::RangeInclusive<f64> = 0.05..=1.0;
 
 /// One glyph as it was drawn, in the space of `PositionedGlyph`.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +42,8 @@ pub struct GlyphLook {
     /// Or of a font that says it is bold where its name cannot: a variable
     /// font is called by its regular weight in all of them.
     pub thickened: bool,
+    /// Drawn leaning: how it makes an italic of one.
+    pub leaning: bool,
     /// Red, green, blue; `None` for a pattern, and for text that is not seen.
     pub color: Option<[u8; 3]>,
 }
@@ -297,7 +302,9 @@ impl<'a> Device<'a> for LookDevice {
         // Across the baseline and up from it, so neither a slant nor letters
         // drawn narrow change the size.
         let across = (c[0] * c[0] + c[1] * c[1]).sqrt();
-        let size = ((c[0] * c[3] - c[1] * c[2]).abs() / across * 1000.0) as f32;
+        let turned = (c[0] * c[3] - c[1] * c[2]).abs();
+        let size = (turned / across * 1000.0) as f32;
+        let lean = ((c[0] * c[2] + c[1] * c[3]) / turned).abs();
         let (x, y) = (c[4] as f32, c[5] as f32);
         if !(size.is_finite() && size > 0.0 && x.is_finite() && y.is_finite()) {
             return;
@@ -317,6 +324,7 @@ impl<'a> Device<'a> for LookDevice {
             size,
             font,
             thickened: bold,
+            leaning: LEANING.contains(&lean),
             color: match mode {
                 GlyphDrawMode::Invisible => None,
                 _ => color_of(paint),

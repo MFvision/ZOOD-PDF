@@ -7,13 +7,13 @@
 //! every thin line of a page with the bytes that draw it and the state it is
 //! painted in, so that it can be taken off, or drawn again with its words
 //! somewhere else (`blocks`).
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::blocks::Held;
 use crate::lex::Op;
-use crate::page_text::{Edits, Ink, PageText};
+use crate::page_text::{Edits, Ink, PageText, Source};
 use crate::text_walk::Matrix;
 use crate::{PdfDocument, Result};
 
@@ -266,6 +266,19 @@ impl Rules {
                 thick,
             });
         }
+    }
+
+    /// Leaves out what is no line but a letter: the stem of an "l", a dash,
+    /// in words that are drawn as shapes. `words` says where the path of each
+    /// begins, by its stream and its byte there.
+    pub fn without_words(&mut self, sources: &[Source], words: &HashSet<(usize, usize)>) {
+        if words.is_empty() {
+            return;
+        }
+        self.all.retain(|rule| {
+            let path = (sources.get(rule.stream)).and_then(|from| from.text.paths.get(rule.path));
+            !path.is_some_and(|path| words.contains(&(rule.stream, path.start)))
+        });
     }
 }
 

@@ -84,6 +84,42 @@ test('Enter typed with the words searches for them, and Escape takes the search 
   await expect(search(page)).toBeHidden();
 });
 
+// The box was drawn empty, and the words of the search before were put in a moment later (row G22): new words typed at
+// once were lost under them, and words typed a little later were added to them.
+test('opened again after a search, the box has the old words chosen, and new ones typed at once take their place', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openPdf(page, corpus(LONG));
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(search(page)).toBeFocused();
+  await page.keyboard.type('zood');
+  await page.waitForTimeout(1000);
+  const words = ['a b c ', 'open', 'ab', 'type one', 'x', 'last words'];
+  let before = 'zood';
+  for (const [round, next] of words.entries()) {
+    await page.keyboard.press('Escape');
+    await expect(search(page)).toBeHidden();
+    await page.waitForTimeout(round % 2 ? 1000 : 200);
+    await page.keyboard.press('ControlOrMeta+f');
+    if (round > 3) {
+      // At a person's speed: the old words are there first, all of them chosen.
+      await expect(search(page)).toHaveValue(before);
+      await expect.poll(() => search(page).evaluate((box) => [(box as HTMLInputElement).selectionStart, (box as HTMLInputElement).selectionEnd])).toEqual([0, before.length]);
+    }
+    await page.keyboard.type(next);
+    await page.waitForTimeout(1000);
+    await expect(search(page), `"${next}" after "${before}"`).toHaveValue(next);
+    await expect(pageBox(page)).toHaveValue('1');
+    before = next;
+  }
+  // And it is these words that are searched for.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('OpenType');
+  await expect(page.locator('embedpdf-container [data-sidebar-id="search-panel"]')).toContainText(/Matches: [1-9]/, { timeout: 20_000 });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+f');
+  await expect(page.locator('embedpdf-container [data-sidebar-id="search-panel"]')).toContainText(/Matches: [1-9]/, { timeout: 20_000 });
+});
+
 test('Arabic letters typed at once are searched for too, and a shortcut among them is left to its command', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openPdf(page, corpus(LONG));

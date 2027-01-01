@@ -714,6 +714,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * waits for: readers wait for these as well, all but the change's own.
    */
   const [viewChanges] = useState(changesUnderWay);
+  /**
+   * Pages on their way to another tab (`copyPagesToTab`). Whatever shows or
+   * closes a tab, or opens a file, waits for them: the tab clicked before they
+   * had arrived was shown without them, and the copy was given up (L53). Not
+   * among `changes`: those are the open document's, and go with it.
+   */
+  const [pageCopies] = useState(changesUnderWay);
   /** The file as it was last saved (or opened): what goes to its versions at the next save. */
   const savedBytesRef = useRef<ArrayBuffer | null>(null);
   // The EmbedPDF view's registry (ADR-0007): the document as it holds it —
@@ -1014,10 +1021,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS))) return true;
         await penSettled();
       }
+      if (!(await pageCopies.settledWithin(CLOSE_SETTLE_MS))) return true;
       if (key === activeTabRef.current && (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved)) return true;
       return tabsRef.current.some((tab) => tab.key === key && tab.edited);
     },
-    [changes, viewChanges, penSettled],
+    [changes, viewChanges, pageCopies, penSettled],
   );
 
   /**
@@ -1033,7 +1041,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
-  const openHere = useCallback(
+  const openFileNow = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
       sentToWindow.current = false;
       // By content, not by name: see `pdfFile.ts`.
@@ -1295,14 +1303,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView],
   );
 
+  /** Opens a file, once the pages on their way to another tab are there, at the page asked for. */
   const openFile = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
-      const shown = await openHere(file, password, options);
+      if (!pageCopies.idle()) await pageCopies.settledWithin(HANDOVER_LIMIT_MS);
+      const shown = await openFileNow(file, password, options);
       // Not when it went to a window of its own: the file in this one stays where it is.
       if (shown && options?.page !== undefined && !sentToWindow.current) requestPage(options.page);
       return shown;
     },
-    [openHere],
+    [openFileNow, pageCopies],
   );
 
   const unlockFile = useCallback(
@@ -1405,6 +1415,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       let key: number | null = first;
       const tried = new Set<number>();
       const away = new Set<string>();
+      // Before the tab's file is looked at: the pages are put in it.
+      if (!pageCopies.idle()) await pageCopies.settledWithin(HANDOVER_LIMIT_MS);
       while (key !== null) {
         const tab = tabsRef.current.find((t) => t.key === key);
         if (!tab || key === activeTabRef.current) return;
@@ -1447,7 +1459,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         key = nothingShown ? (next?.key ?? null) : null;
       }
     },
-    [commitTabs, openFile, changeDocument],
+    [commitTabs, openFile, changeDocument, pageCopies],
   );
 
   const activateTab = useCallback((key: number) => void showTab(key), [showTab]);
@@ -1513,6 +1525,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         stillWriting = !(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS));
         await penSettled();
       }
+      // Pages on their way into this tab are work not saved, and ones on their
+      // way out of it are read from it.
+      if (!pageCopies.idle()) await pageCopies.settledWithin(CLOSE_SETTLE_MS);
       if (closingRef.current) return;
       const tab = tabsRef.current.find((one) => one.key === key);
       if (!tab) return;
@@ -1551,7 +1566,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         closingRef.current = false;
       }
     },
-    [changes, viewChanges, penSettled, closeTabNow, openFile],
+    [changes, viewChanges, pageCopies, penSettled, closeTabNow, openFile],
   );
 
   // When the person last did anything in the window: a moment after a key or
@@ -1577,17 +1592,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let live = editsLive() || typed();
     // Nothing done lately and nothing on its way: answered at once, with no
     // timer (a window out of sight has its timers held back).
-    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle())) {
+    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle() || !pageCopies.idle())) {
       const landed = await Promise.all([
         viewChanges.settledWithin(QUIT_SETTLE_MS),
         changes.settledWithin(QUIT_SETTLE_MS),
+        pageCopies.settledWithin(QUIT_SETTLE_MS),
         viewWrites.current?.quiet(QUIT_SETTLE_MS) ?? true,
         penSettled().then(() => true),
       ]);
       live = landed.includes(false) || editsLive() || typed();
     }
     return unsavedHere(tabsRef.current, activeTabRef.current, live);
-  }, [changes, viewChanges, penSettled]);
+  }, [changes, viewChanges, pageCopies, penSettled]);
 
   const closeDocument = useCallback(() => {
     const live = activeTabRef.current;
@@ -3197,20 +3213,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const live = documentRef.current;
       const from = stateRef.current.document;
       if (!live || !from || pages.length === 0) return;
-      const target = key === null ? null : tabsRef.current.find((tab) => tab.key === key);
-      if (key !== null && !target?.parked && !target?.lazy) return;
+      const tabNow = () => tabsRef.current.find((tab) => tab.key === key);
+      if (key !== null && !tabNow()?.parked && !tabNow()?.lazy) return;
       const asks = asksForPassword(live, passwordRef.current);
-      try {
-        const { blobs } = await live.call<{ pageCount: number }>('pages.extract', { pages: [...pages] });
+      // Taken now, as the pages are; put in their tab in turn, as each copy is
+      // made over the one before it.
+      const taken = live.call<{ pageCount: number }>('pages.extract', { pages: [...pages] });
+      taken.catch(onlyLogged('taking pages for another tab: said where they are put in it'));
+      const put = async () => {
+        const { blobs } = await taken;
         const extracted = blobs[0];
         if (!extracted) throw new Error('E_EXTRACT: nothing came back');
-        if (!target) {
+        if (key === null) {
           // Onto "+": the pages as a document of their own, in a new tab.
           const name = extractedFileName(from.name, pages.map((page) => page + 1));
-          const shown = await openFile(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
+          const shown = await openFileNow(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
           if (shown && asks) tellOpen({ made: 'taken', names: [from.name] });
           return;
         }
+        const target = tabNow();
+        if (!target?.parked && !target?.lazy) throw new Error('E_CHANGED: the tab was closed or shown meanwhile');
         // A tab brought back from the last run and not shown yet is read from its file.
         const own = target.parked ? await target.parked.arrayBuffer() : await tabBytes(target.key);
         if (!own) throw new Error('E_READ: the tab\'s file could not be read');
@@ -3242,11 +3264,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         );
         dispatch({ type: 'TOAST', key: 'tabs.copied' });
         if (open) tellOpen({ made: 'inserted', names: [from.name], into: target.name });
+      };
+      try {
+        await pageCopies.inTurn(put);
       } catch {
         dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.copyFailed' });
       }
     },
-    [client, commitTabs, openFile, tabBytes, copies, tabHistories, tellOpen],
+    [client, commitTabs, openFileNow, pageCopies, tabBytes, copies, tabHistories, tellOpen],
   );
 
   const markForRedaction = useCallback((marks: readonly RedactionMark[]): number => {

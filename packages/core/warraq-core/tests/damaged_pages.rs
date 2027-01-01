@@ -1041,3 +1041,28 @@ fn a_tool_works_on_the_page_the_screen_shows() {
         .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// Word with its layout, and PowerPoint, lay the words over a picture of the
+/// page drawn without them. From a file with a wrong index the picture had the
+/// words in it, and the live ones were hidden over it (bug list, L75).
+#[test]
+fn the_picture_behind_the_words_has_no_words_in_it() {
+    let ink = |rgba: &[u8]| rgba.iter().step_by(4).filter(|red| **red < 128).count();
+    let wrong: Vec<String> = every_case()
+        .into_iter()
+        .flat_map(|(name, bytes)| {
+            let mut doc = Document::open(bytes, None).unwrap();
+            (0..PAGES)
+                .filter_map(|page| {
+                    let whole = ink(&doc.render_page(page, 1.0).unwrap().rgba);
+                    let asked = format!(r#"{{"page":{page},"scale":1}}"#);
+                    let bare = doc.call("export.picture", &asked, vec![]).unwrap();
+                    let left = ink(&bare.blobs[0]);
+                    (whole == 0 || left > 0)
+                        .then(|| format!("{name}, page {}: {left} dark dots of {whole}", page + 1))
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

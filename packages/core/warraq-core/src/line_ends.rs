@@ -15,6 +15,7 @@
 //! of a narrow paragraph — and there the words are asked: how long the lines
 //! are, how the next one begins, and what the others of the text do.
 use std::cell::Cell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use warraq_text::{
@@ -83,6 +84,10 @@ const WHOLE: f32 = 2.0;
 /// one of them is. Two that are the same are as large as each other, nearly.
 const ALIKE: (f32, f32, f32) = (0.3, 0.12, 1.6);
 const SAME: f32 = 1.05;
+/// What stands beside two rows of a table is no further from their height than
+/// this, and as far from the one as from the other but for so much, in the size
+/// of their letters.
+const LEVEL: (f32, f32) = (0.3, 0.06);
 /// Letters of a line as long as a paragraph's, and as short as a name's.
 const LONG: usize = 40;
 const SHORT: usize = 24;
@@ -158,6 +163,8 @@ pub(crate) struct Cells {
     /// row that only goes on with the one over it, in a table with no lines
     /// of its own, has that one's.
     pub of_rows: Shelf<(usize, usize)>,
+    /// The tables whose rows are drawn apart, by rules or by shades.
+    pub drawn: BTreeSet<usize>,
     /// Likewise for all that lines up as a table's cells do.
     pub lined_up: Shelf<()>,
 }
@@ -225,6 +232,9 @@ pub(crate) struct Beside {
     /// Where the page's text begins and ends across it.
     text: (f32, f32),
     columns: Vec<Column>,
+    /// Where long lines begin, how far the longest of those goes, and how many
+    /// there are.
+    long: Vec<(Direction, f32, f32, usize)>,
 }
 
 /// Where running text begins and ends across a page: what else stands there
@@ -290,8 +300,23 @@ impl Beside {
                 .filter_map(|p| Column::of(p, lines))
                 .take(MAX_COLUMNS)
                 .collect(),
+            long: long_lines(lines),
             lines: lines_of,
         }
+    }
+
+    /// How much further than a line the longest of those goes that begin where
+    /// it does, if they are enough to show where the room ends.
+    fn reach_of(&self, line: &TextLine) -> Option<f32> {
+        let (start, size) = (starts(line), line.height / 1.2);
+        let own = |(direction, from, ..): &&(Direction, f32, f32, usize)| {
+            *direction == line.direction && (from - start).abs() <= SPACE * size
+        };
+        let longest = (self.long.iter().filter(own))
+            .filter(|(.., count)| *count >= RUNNING)
+            .map(|(_, _, longest, _)| *longest)
+            .reduce(f32::max)?;
+        Some((longest - line.width).max(0.0))
     }
 
     /// Where the lines of a text can end at most, for the column it is in.
@@ -309,6 +334,35 @@ impl Beside {
         let level = self.lines.between(top, foot);
         level.map(|(_, (b, _))| (b[0], b[2]))
     }
+}
+
+/// Where a line begins.
+fn starts(line: &TextLine) -> f32 {
+    match line.direction {
+        Direction::Rtl => line.x + line.width,
+        Direction::Ltr => line.x,
+    }
+}
+
+/// The places across a page where lines as long as a paragraph's begin.
+fn long_lines(lines: &[TextLine]) -> Vec<(Direction, f32, f32, usize)> {
+    let mut out: Vec<(Direction, f32, f32, usize)> = vec![];
+    for line in (lines.iter()).filter(|l| l.turned.is_none() && length(l) >= LONG) {
+        let (start, size) = (starts(line), line.height / 1.2);
+        let like = |own: &(Direction, f32, f32, usize)| {
+            own.0 == line.direction && (own.1 - start).abs() <= SPACE * size
+        };
+        match out.iter().position(like) {
+            Some(at) => {
+                let (_, _, longest, count) = &mut out[at];
+                *longest = longest.max(line.width);
+                *count += 1;
+            }
+            None if out.len() < MAX_COLUMNS => out.push((line.direction, start, line.width, 1)),
+            None => {}
+        }
+    }
+    out
 }
 
 /// How a line begins and ends, and whether all of it is set alike.
@@ -356,6 +410,33 @@ fn labelled(text: &str) -> bool {
 fn ends_sentence(text: &str) -> bool {
     text.trim_end()
         .ends_with(['.', '؟', '?', '!', '۔', ':', '…'])
+}
+
+/// Whether a sentence ends within a line, and the next one begins there and
+/// does not end with it: so running text does, and hardly ever a cell. What
+/// stands before the stop is a word, and no number or short form of one; and
+/// after it is no small letter.
+fn is_running(text: &str) -> bool {
+    let stops = ['.', '؟', '?', '!', '۔'];
+    // Arabic writes a word with fewer letters than English does.
+    let word = |word: &str| {
+        let letters = word.chars().filter(|c| c.is_alphabetic());
+        letters.clone().count()
+            >= if letters.clone().any(|c| c.is_ascii()) {
+                4
+            } else {
+                3
+            }
+    };
+    let begins = |word: &str| {
+        !word
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(char::is_lowercase)
+    };
+    let words = text.split_whitespace();
+    let mut pairs = words.clone().zip(words.skip(1));
+    !ends_sentence(text) && pairs.any(|(a, b)| a.ends_with(stops) && word(a) && begins(b))
 }
 
 /// How many letters a line has, its spaces too.
@@ -463,7 +544,7 @@ impl Sheet {
         }
         let mut ends = vec![End::Full; lines.len() - 1];
         let bullets = self.bullets(lines, page);
-        self.part(lines, &bullets, &mut ends);
+        self.part(lines, &bullets, page, &mut ends);
         let mut from = 0;
         for k in 0..lines.len() {
             if ends.get(k).is_none_or(|end| *end == End::Apart) {
@@ -477,7 +558,7 @@ impl Sheet {
     /// Marks where a text of its own begins: in another cell of a table, at
     /// a list's next item, under a heading and over one, and past more space
     /// than there is between the lines of the text.
-    fn part(&self, lines: &[TextLine], bullets: &[Option<f32>], ends: &mut [End]) {
+    fn part(&self, lines: &[TextLine], bullets: &[Option<f32>], page: &Beside, ends: &mut [End]) {
         let rows: Vec<Vec<(usize, usize)>> = lines.iter().map(|l| self.cells.rows_of(l)).collect();
         let looks: Vec<Option<Look>> = lines.iter().map(|l| self.look(l)).collect();
         let markers: Vec<Option<Marker>> = (lines.iter().zip(bullets))
@@ -491,10 +572,9 @@ impl Sheet {
                 *marker == Marker::Bullet || like.take(2).count() > 1
             })
             .collect();
+        let runs_on = self.runs_through(lines, &rows, page);
         for k in 0..ends.len() {
-            let (above, below) = (&rows[k], &rows[k + 1]);
-            let another = !(above.is_empty() && below.is_empty())
-                && !above.iter().any(|row| below.contains(row));
+            let another = !runs_on[k] && in_other_rows(&rows[k], &rows[k + 1]);
             let item = markers[k + 1].is_some_and(|marker| known.contains(&marker));
             let before = k.checked_sub(1).and_then(|n| looks[n].as_ref());
             let after = looks.get(k + 2).and_then(Option::as_ref);
@@ -502,6 +582,16 @@ impl Sheet {
                 (Some(a), Some(b)) => is_over(before, a, b) || is_under(a, b, after),
                 _ => false,
             };
+            if std::env::var("DB").is_ok() {
+                eprintln!(
+                    "{:?} {:?}>{:?} on {} ends {:?}",
+                    lines[k].text.chars().take(20).collect::<String>(),
+                    rows[k],
+                    rows[k + 1],
+                    runs_on[k],
+                    ends[k]
+                );
+            }
             if another || item || heading {
                 ends[k] = End::Apart;
             }
@@ -523,6 +613,134 @@ impl Sheet {
             }
             from = k + 1;
         }
+    }
+
+    /// Where a text goes on from a line to the next one though a table has them
+    /// in two rows, or only one of them in any. What stands beside running
+    /// text at its lines' own distance, as the side column of a CV does, looks
+    /// like the other column of a table in which nothing is drawn.
+    fn runs_through(
+        &self,
+        lines: &[TextLine],
+        rows: &[Vec<(usize, usize)>],
+        page: &Beside,
+    ) -> Vec<bool> {
+        let count = lines.len().saturating_sub(1);
+        let drawn = |k: usize| {
+            rows[k]
+                .iter()
+                .any(|(table, _)| self.cells.drawn.contains(table))
+        };
+        let asked = |k: usize| in_other_rows(&rows[k], &rows[k + 1]) && !drawn(k) && !drawn(k + 1);
+        let first = |k: usize| lines[k + 1].text.trim_start().chars().next();
+        let near = |on: &[bool], k: usize| {
+            k.checked_sub(1).is_some_and(|n| on[n]) || on.get(k + 1) == Some(&true)
+        };
+        // Had the next word no room? In a script without capitals the cells of
+        // a column may all be nearly as long as its longest and look as if they
+        // went on: only what stands there tells.
+        let room: Vec<bool> = (0..count)
+            .map(|k| {
+                let line = &lines[k];
+                let cased = first(k).is_some_and(|c| c.is_lowercase() || c.is_uppercase());
+                let reach = page.reach_of(line).filter(|_| cased);
+                let room = self.paper_after(line, page);
+                asked(k) && reach.map_or(room, |reach| room.min(reach)) < takes(&lines[k + 1])
+            })
+            .collect();
+        // Nor are they rows of a table, unless a sentence ends in the middle
+        // of one of them: then that is running text, as far as it goes on.
+        let mut runs: Vec<bool> = (0..count)
+            .map(|k| room[k] && (is_running(&lines[k].text) || is_running(&lines[k + 1].text)))
+            .collect();
+        for k in 1..count {
+            runs[k] |= room[k] && runs[k - 1];
+        }
+        for k in (1..count).rev() {
+            runs[k - 1] |= room[k - 1] && runs[k];
+        }
+        let full: Vec<bool> = (0..count)
+            .map(|k| room[k] && (runs[k] || !self.stays_level(lines, rows, k, page)))
+            .collect();
+        // In the middle of a sentence, as far as the letters say. One line of
+        // it may be as short as a name, next to another that is not.
+        let goes_on: Vec<bool> = (0..count)
+            .map(|k| {
+                let small = first(k).is_some_and(|c| c.is_alphabetic() && !c.is_uppercase());
+                full[k] && small && !ends_sentence(&lines[k].text)
+            })
+            .collect();
+        let long: Vec<bool> = (0..count)
+            .map(|k| goes_on[k] && length(&lines[k]) > SHORT)
+            .collect();
+        let amid: Vec<bool> = (0..count)
+            .map(|k| long[k] || goes_on[k] && near(&long, k))
+            .collect();
+        let beside = |k: usize| rows[k].is_empty() || rows[k + 1].is_empty();
+        // A cell in a script without capitals may begin like this too, and the
+        // one over it be as long by chance: once, not twice.
+        let sure: Vec<bool> = (0..count)
+            .map(|k| {
+                amid[k] && (first(k).is_some_and(char::is_lowercase) || beside(k) || near(&amid, k))
+            })
+            .collect();
+        // A sentence may end where the line does.
+        (0..count)
+            .map(|k| {
+                let long = full[k] && length(&lines[k]) >= LONG;
+                sure[k] || long && (beside(k) || near(&sure, k))
+            })
+            .collect()
+    }
+
+    /// How much free paper there is after the last word of a line.
+    fn paper_after(&self, line: &TextLine, page: &Beside) -> f32 {
+        let (left, right) = self.paper_beside(line, page);
+        if line.direction == Direction::Rtl {
+            left
+        } else {
+            right
+        }
+    }
+
+    /// Whether something stands beside a text before its line `k` ends and
+    /// again from the next one on, each time as high against it: the rows of a
+    /// table do, whose cells begin level or have their middles so. What stands
+    /// beside running text goes its own way.
+    fn stays_level(
+        &self,
+        lines: &[TextLine],
+        rows: &[Vec<(usize, usize)>],
+        k: usize,
+        page: &Beside,
+    ) -> bool {
+        let same = |a: usize, b: usize| rows[a].iter().any(|row| rows[b].contains(row));
+        let from = (1..=k).rev().take_while(|n| same(n - 1, k)).last();
+        let to = (k + 2..lines.len()).take_while(|n| same(k + 1, *n)).last();
+        let above = self.levels(&lines[from.map_or(k, |n| n - 1)..=k], page);
+        let below = self.levels(&lines[k + 1..=to.unwrap_or(k + 1)], page);
+        let near = |a: f32, b: f32| a.abs() <= LEVEL.0 && (a - b).abs() <= LEVEL.1;
+        let mut pairs = above.iter().flat_map(|a| below.iter().map(move |b| (a, b)));
+        pairs.any(|(a, b)| near(a.0, b.0) || near(a.1, b.1))
+    }
+
+    /// How much lower than these lines of one row what stands beside them
+    /// begins, and has its middle, in their size.
+    fn levels(&self, own: &[TextLine], page: &Beside) -> Vec<(f32, f32)> {
+        let (Some(first), Some(last)) = (own.first(), own.last()) else {
+            return vec![];
+        };
+        let (top, foot, size) = (first.y, last.y + last.height, first.height / 1.2);
+        let edges = own.iter().map(|l| (l.x, l.x + l.width));
+        let (x0, x1) = edges.fold((f32::MAX, f32::MIN), |(l, r), (x0, x1)| {
+            (l.min(x0), r.max(x1))
+        });
+        let apart = |b: &Bounds| b[0] >= x1 - 0.5 || b[2] <= x0 + 0.5;
+        let level = page.lines.between(top, foot);
+        (level.map(|(_, (b, _))| b).filter(|b| apart(b)))
+            .map(|b| ((b[1] - top) / size, (b[1] + b[3] - top - foot) / 2.0 / size))
+            .take(MAX_CELLS)
+            .collect()
     }
 
     /// The bullets of these lines that are shapes or pictures and no letters:
@@ -732,11 +950,22 @@ impl Sheet {
         let whole = &lines[..lines.len() - 1];
         let justified =
             whole.len() > 1 && (whole.iter()).all(|l| width - l.width < SLACK * l.height / 1.2);
+        let papers: Vec<(f32, f32)> = (lines.iter())
+            .map(|line| self.paper_beside(line, page))
+            .collect();
+        // What stands beside one line of a text ends the room of the others:
+        // the other column has nothing on some lines.
+        let past = (papers.iter().zip(lines))
+            .map(|(paper, line)| {
+                let (left, right) = sides(line);
+                (paper.0 - left, paper.1 - right)
+            })
+            .fold((f32::MAX, f32::MAX), |a, b| (a.0.min(b.0), a.1.min(b.1)));
         let mut open = vec![];
         let mut roomy = vec![false; lines.len()];
         for (k, end) in ends.iter_mut().enumerate() {
             let line = &lines[k];
-            let mut paper = self.paper_beside(line, page);
+            let mut paper = papers[k];
             match column.filter(|_| text.alignment != Alignment::Center) {
                 Some(end) if rtl => paper.0 = paper.0.min((line.x - end).max(0.0)),
                 Some(end) => paper.1 = paper.1.min((end - line.x - line.width).max(0.0)),
@@ -749,6 +978,8 @@ impl Sheet {
                 *end = End::Ended;
             } else {
                 *end = End::Full;
+                let (left, right) = sides(line);
+                let paper = (paper.0.min(left + past.0), paper.1.min(right + past.1));
                 roomy[k] = free(paper) >= 0.5 * width;
                 if !justified {
                     open.push(k);
@@ -834,6 +1065,11 @@ impl Sheet {
         }
         (x0 - left, right - x1)
     }
+}
+
+/// Whether two lines are in different rows of a table, or one of them in none.
+fn in_other_rows(above: &[(usize, usize)], below: &[(usize, usize)]) -> bool {
+    !(above.is_empty() && below.is_empty()) && !above.iter().any(|row| below.contains(row))
 }
 
 /// Whether line `a` is a heading over line `b`: all of it stands out from how
@@ -1044,6 +1280,26 @@ mod tests {
         // A line of the page's own that is as wide as its text.
         let wide = line(&"word ".repeat(18), 72.0, 40.0);
         ends_on(&sheet(), &lines(texts, x), &[wide])
+    }
+
+    #[test]
+    fn a_sentence_that_ends_within_a_line_shows_running_text() {
+        for runs in [
+            "within four days each month. Cut the cost of",
+            "في أربعة أيام كل شهر. وخفضت كلفة التوريد",
+        ] {
+            assert!(is_running(runs), "{runs}");
+        }
+        for cell in [
+            "goods that were not opened are taken back",
+            "goods are taken back. them too",
+            "Repairs are free for two years. Bring the receipt.",
+            "the 3. Floor of no. 5 and St. James",
+            "يراجع د. سالم في ص. ب. المبنى",
+            "",
+        ] {
+            assert!(!is_running(cell), "{cell}");
+        }
     }
 
     #[test]
@@ -1324,6 +1580,94 @@ mod tests {
         };
         let ends = ends_on(&ruled, &column, &[]);
         assert_eq!(ends, [End::Full, End::Apart]);
+    }
+
+    /// What is between the lines of a text when a table has each in a row of
+    /// its own, up to 250 across the page, with rules under its rows or none.
+    /// What stands beside them has its lines `pitch` of theirs apart.
+    fn ends_in_rows(texts: &[&str], drawn: bool, pitch: f32) -> Vec<End> {
+        let rtl = texts[0].starts_with(|c: char| !c.is_ascii());
+        let text = lines(texts, if rtl { 250.0 } else { 72.0 });
+        let cell = |row: usize| {
+            let top = 100.0 + 14.0 * row as f32;
+            ([72.0, top, 250.0, top + 12.0], (0, row))
+        };
+        let beside: Vec<TextLine> = (0..texts.len())
+            .map(|row| {
+                let (word, x) = if rtl {
+                    ("كلمة", 62.0)
+                } else {
+                    ("Side", 260.0)
+                };
+                line(word, x, row as f32 * pitch)
+            })
+            .collect();
+        let sheet = Sheet {
+            cells: Rc::new(Cells {
+                of_rows: Shelf::new((0..texts.len()).map(cell)),
+                drawn: drawn.then_some(0).into_iter().collect(),
+                ..Cells::default()
+            }),
+            ..sheet()
+        };
+        let all: Vec<TextLine> = text.iter().chain(&beside).cloned().collect();
+        sheet.ends(&text, &Beside::new(&all, &[]))
+    }
+
+    #[test]
+    fn a_sentence_goes_on_through_what_looks_like_the_rows_of_a_table() {
+        use End::{Apart, Full};
+        // The second line is as short as a name.
+        let english = [
+            "Led a team of six, closed the books",
+            "each month for the whole",
+            "administration of the mills",
+        ];
+        assert_eq!(ends_in_rows(&english, false, 1.15), [Full, Full]);
+        let arabic = [
+            "قادت فريقا من ستة أشخاص وأقفلت في",
+            "أربعة أيام حسابات الشركة كلها مع",
+            "المراجعين وأعدت التقرير",
+        ];
+        assert_eq!(ends_in_rows(&arabic, false, 1.15), [Full, Full]);
+        // With a rule between them they are cells, whatever they say, and so
+        // they are with something at the height of each.
+        for (drawn, pitch) in [(true, 1.15), (false, 1.0)] {
+            assert_eq!(ends_in_rows(&english, drawn, pitch), [Apart, Apart]);
+            assert_eq!(ends_in_rows(&arabic, drawn, pitch), [Apart, Apart]);
+        }
+        // But where a sentence ends and another begins within a line.
+        let running = [
+            "Led a team of six for years. Closed",
+            "the books each month for the whole",
+            "administration of the mills",
+        ];
+        assert_eq!(ends_in_rows(&running, false, 1.0), [Full, Full]);
+    }
+
+    #[test]
+    fn what_looks_like_a_cell_is_one() {
+        use End::Apart;
+        for cells in [
+            // Each a sentence of its own, as long as its column lets it be.
+            [
+                "Books are closed on the fourth day",
+                "Suppliers are paid on the tenth day",
+            ],
+            // As short as names.
+            ["hinges of steel, large", "pins and posts"],
+            // Room was left for the next word.
+            ["hinges of steel, large", "a gate"],
+            // In a script without capitals one such line says nothing.
+            [
+                "تقفل الدفاتر في اليوم الرابع منه",
+                "يدفع للموردين في اليوم العاشر",
+            ],
+        ] {
+            for pitch in [1.0, 1.15] {
+                assert_eq!(ends_in_rows(&cells, false, pitch), [Apart], "{cells:?}");
+            }
+        }
     }
 
     #[test]
