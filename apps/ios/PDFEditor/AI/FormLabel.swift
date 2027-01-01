@@ -280,14 +280,26 @@ enum FormLabel {
             .replacingOccurrences(of: " (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )", with: " applicant", options: .regularExpression)
             .replacingOccurrences(of: "(^| )(?:ال)?مؤمن (?:له|عليه)(?= |$)", with: " insured", options: .regularExpression)
             .replacingOccurrences(of: holder, with: " holder", options: .regularExpression)
-        return Set(key.split(separator: " ").compactMap { word -> String? in
+        let called = key.split(separator: " ").compactMap { word -> String? in
             guard var one = bare(String(word)).first(where: filler.contains) else { return nil }
             if one.hasSuffix("ه") { one.removeLast() }
             return spokenTo.contains(one) ? you : oneOfTheirNames[one] ?? one
-        })
+        }
+        // «صاحب الحساب المشترك»: with the account's first holder on the form
+        // too, he is the second. By itself it may be the person.
+        if called.count > 1, called.last == "مشارك" { return Set(called.dropLast().map { joint + $0 }) }
+        return Set(called)
     }
 
-    static let you = "you"
+    private static let you = "you"
+    private static let joint = "joint "
+
+    /// Whether two parts of a form that ask for the same may be two people, by
+    /// what each calls the person (`called`), and the first of them is not
+    /// plainly the person.
+    static func maybeAnother(_ who: Set<String>, beside other: Set<String>) -> Bool {
+        !who.contains(you) && !other.contains { who.contains($0) || who.contains($0.replacingOccurrences(of: joint, with: "")) }
+    }
 
     /// The one of `parties` a heading is about, and nothing else: "Owner
     /// details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع
@@ -331,6 +343,7 @@ enum FormLabel {
         " \(labelKey(text)) "
             .replacingOccurrences(of: " job seeker(?= )", with: " jobseeker", options: .regularExpression)
             .replacingOccurrences(of: " (?:ال)?باحثه? عن (?:ال)?عمل(?= )", with: " باحثعمل", options: .regularExpression)
+            .replacingOccurrences(of: takesPart, with: "$1$2$3", options: .regularExpression)
             .replacingOccurrences(of: nothingInIt, with: "details", options: .regularExpression)
     }
 
@@ -599,6 +612,15 @@ enum FormLabel {
         تاليه ادناه اعلاه فقط اختر نعم لا يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر
         محرم صفر رجب شعبان رمضان شوال احد اثنين ثلاثاء اربعاء خميس جمعه سبت
         """)
+    /// Who takes part in something, by what it is: "Event participant",
+    /// «المشارك في الدورة». An event by itself has a name of its own, which is
+    /// not the person's.
+    private static let takesPart: String = {
+        let held = "(?:program|programme|event|workshop|course|competition|conference|seminar)"
+        let who = "(participants?|attendees?|registrants?)"
+        return "(?<= )(?:\(held) \(who)|\(who) (?:in|of) (?:the )?\(held)|"
+            + "((?:ال)?مشاركه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط))(?= )"
+    }()
     /// Said in more than one word, each of which could head something else.
     private static let nothingInIt: String = #"(?<= )(?:(?:other|additional|further) (?:information|info|details|data|notes|comments|remarks)|"#
         + #"(?:section|part|step|page|annex|appendix) (?:one|two|three|four|five|[ivx]+)|date and time|"#
@@ -732,7 +754,7 @@ enum FormLabel {
         let role = "(?:\(whoApplies)|\(oneOf(selfEnglish))|party|person|(?:ال|لل)?(?:\(oneOf(selfArabic))|شخص|طرف))"
         let another = "(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))"
         let numbered = "(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])"
-        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|\(whoApplies) (?:ال)?مشاركه?|contact (?:[2-9]|[bc]))(?: |$)"
+        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|\(whoApplies) (?:ال)?(?:مشارك|مشترك)ه?|contact (?:[2-9]|[bc]))(?: |$)"
     }()
     /// The one to call about something: «شخص الاتصال», "Billing contact".
     private static let contactPerson = "(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)"

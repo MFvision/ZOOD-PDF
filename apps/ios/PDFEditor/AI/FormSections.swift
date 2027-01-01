@@ -85,8 +85,8 @@ enum FormSections {
         // "Patient" and "Insured" are each the person on a form that has one
         // of them. Where both are asked for the same, they may be two people,
         // and nothing here says which one is the person (A37, 2026-12-31).
-        for one in ticked where !one.called.contains(FormLabel.you) {
-            if ticked.contains(where: { $0.asks == one.asks && $0.called.isDisjoint(with: one.called) }) { asked.insert(one.id) }
+        for one in ticked {
+            if ticked.contains(where: { $0.asks == one.asks && FormLabel.maybeAnother(one.called, beside: $0.called) }) { asked.insert(one.id) }
         }
         return asked
     }

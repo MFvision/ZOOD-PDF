@@ -107,10 +107,12 @@ joined with PR 160. Each has a test committed before its fix.
 - **Two parts of one form that ask for the same** (A37): "Patient" and "Insured" are each what a form
   calls the person, so both had the person's name turned on. Now both are asked, unless one says
   "your" or "applicant". With it, more names for the person (A36: "Declarant", «النزيل»), and
-  «الرئيسي» is "main", not a head. The computer's rule at 7161fbe4, not yet passed by its checker.
+  «الرئيسي» is "main", not a head. The computer's rule at 7161fbe4, which passed its checker.
 - «مقدم الطلب المشارك» and «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
-  "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. Checked against the desktop's
-  rule on Linux; not run on a simulator yet.
+  "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. So is «المشترك», but «صاحب
+  الحساب المشترك» is the second where the form has «صاحب الحساب» too, and who takes part in a course or an
+  event is the person while the course is not (A39). Checked against the desktop's rule on Linux; not run
+  on a simulator yet.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app

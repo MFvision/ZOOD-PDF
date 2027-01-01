@@ -854,6 +854,26 @@ final class FormAutofillTests: XCTestCase {
         ] { XCTAssertEqual(asked(under(heading)), [], heading) }
     }
 
+    /// A39: «المشترك» is "joint" too, and a subscriber by itself, who is the
+    /// person.
+    func testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson() {
+        for (first, second) in [
+            ("مقدم الطلب", "مقدم الطلب المشترك"), ("مقدم الطلب", "مقدمة الطلب المشتركة"), ("المتقدم", "المتقدم المشترك"),
+            ("العميل", "العميل المشترك"), ("العميل", "العميل المشارك"), ("صاحب الحساب", "صاحب الحساب المشترك"),
+            ("صاحب الحساب", "صاحب الحساب المشارك"), ("المؤمن له", "المؤمن له المشترك"),
+        ] {
+            XCTAssertEqual(asked(under(first) + under(second)), ["4.0", "5.0"], "\(first), \(second)")
+            XCTAssertEqual(asked(under(second) + under(first)), ["1.0", "2.0"], "\(second), \(first)")
+        }
+        for heading in [
+            "المشترك", "بيانات المشترك", "صاحب الحساب المشترك", "المتدرب المشارك في البرنامج", "المشارك في الفعالية", "المشاركة في الورشة",
+            "الموظف المشارك في المسابقة", "Program participant", "Event attendee", "Participant in the workshop", "Course participants",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+        for heading in [
+            "Program", "Event", "Course", "Program coordinator", "Event host", "البرنامج", "الفعالية", "منسق البرنامج", "المتحدث في الفعالية",
+        ] { XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading) }
+    }
+
     private func isArabic(_ text: String) -> Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
 
     private func under(_ heading: String) -> [[String]] {
