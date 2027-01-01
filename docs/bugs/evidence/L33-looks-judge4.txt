@@ -79,3 +79,21 @@ How to run again (all in /mnt/project-files/judge4/l33/):
   node sweep2.mjs, linesdiff.mjs, python3 cmpword.py <dir A> <dir B>
 
 Engine, all tests at 83357312 (cargo test --release --workspace --no-fail-fast, ended 06:27 UTC): 44 groups, 1,007 passed, 0 failed, 7 ignored.
+
+AFTER THE VERDICT (07:00 UTC), two more lists; the verdict stands.
+9. A second correction in a text already corrected once (my 13 pages; two letters changed over in one word, then in
+   another word of the same text; in one sitting, and with the file saved and opened again in between): 490 double
+   corrections, both in the saved file every time. Every other word kept its look: d2334d3c 64, 83357312 490 of 490.
+   (edits3.mjs, twice.sh)
+10. The same pages made by LibreOffice 24 instead of a browser (11 pages, lo-pages/, made from lo-html/ with
+   soffice --headless --infilter="HTML (StarWriter)" --convert-to pdf): 2,226 corrections.
+                       every other word kept its look   a word lost its look   new word   read in other pieces
+   d2334d3c                      208                        1,938                 22             58
+   83357312                    1,229                          781                 15            201
+   No correction is flagged only with the repair. The 201 are the Noto Naskh page: the look is right in the picture,
+   PDFium reads the rewritten Amiri line in other pieces (143 of them lost their look before). The 781 are ONE thing,
+   old, and it belongs to leftover (a), row L80: LibreOffice writes the bold of a variable font (Cairo, Noto Naskh
+   Arabic, as Google Fonts gives them) as a Type 3 font with the plain font's name ("Cairo-Regular" TrueType beside
+   "Cairo-Regular" Type 3), and such a bold word turns plain when its line is corrected; colour, size and underline
+   are kept. Pages in Liberation, Carlito and DejaVu (a bold font file of their own): 38 flagged of 1,018, all of the
+   kinds already named. Pictures: see/see-lo385.png, see/see-lo534b.png.
