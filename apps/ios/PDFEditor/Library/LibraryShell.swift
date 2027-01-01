@@ -213,6 +213,19 @@ struct LibraryShell: View {
     static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
+
+    /// The columns that fit a window this wide. On a book-width screen a
+    /// document opened takes the whole screen, and the Library comes back
+    /// when it is closed; the sidebar stays behind its button. All three used
+    /// to be asked for first and put right while they were being laid out.
+    /// The window and its columns then asked each other for a new layout
+    /// without end: an iPad held upright did not answer for up to 80 seconds
+    /// as a shared file opened (2026-12-31).
+    private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
+        if width >= Self.bookBreakpoint { return .all }
+        return library.opened != nil ? .detailOnly : .doubleColumn
+    }
+
     /// The two halves of a book: the Library up to the fold.
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
@@ -224,11 +237,18 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else {
+            } else if width > 0, restored {
                 regular
+            } else {
+                // Built once it is known how wide the window is and which
+                // document it opens with (`columns(for:)`).
+                Color.clear
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+            if width == 0 { columnVisibility = columns(for: measured) }
+            width = measured
+        }
         .overlay {
             if lock.state != .unlocked {
                 LockScreen(lock: lock)
@@ -383,7 +403,10 @@ struct LibraryShell: View {
         }
         .task {
             guard !restored else { return }
-            restored = true
+            defer {
+                columnVisibility = columns(for: width)
+                restored = true
+            }
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
@@ -509,13 +532,7 @@ struct LibraryShell: View {
     /// columns as the person left them.
     private func arrangeBook() {
         guard bookWidth else { return }
-        if library.opened != nil {
-            columnVisibility = .detailOnly
-        } else {
-            // Wider than halves, iPadOS itself puts the sidebar away when
-            // the three do not fit (an iPad held upright).
-            columnVisibility = halves ? .doubleColumn : .all
-        }
+        columnVisibility = columns(for: width)
     }
 
     private func run(_ tool: LibraryTool) {
