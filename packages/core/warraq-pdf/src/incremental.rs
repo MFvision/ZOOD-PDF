@@ -8,7 +8,7 @@
 //! that cannot use our update can still fall back to the previous revision.
 use crate::{Error, PdfDocument, Result};
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How the previous revision recorded its cross-reference information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +148,7 @@ fn find_last(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Write a PDF object. We serialize ourselves rather than reaching into
 /// `lopdf`'s private writer, which also lets us guarantee plain decimal reals
 /// (PDF forbids exponent notation) and byte-exact stream bodies.
-fn write_object(out: &mut Vec<u8>, object: &Object) {
+pub(crate) fn write_object(out: &mut Vec<u8>, object: &Object) {
     match object {
         Object::Null => out.extend_from_slice(b"null"),
         Object::Boolean(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
@@ -296,14 +296,14 @@ impl PdfDocument {
         if !out.ends_with(b"\n") {
             out.push(b'\n');
         }
-        let mut offsets: Vec<(u32, u16, usize)> = vec![];
+        let mut offsets: BTreeMap<u32, (u16, usize)> = BTreeMap::new();
         for id in &dirty {
             let gen = self
                 .doc
                 .objects
-                .keys()
-                .find(|(n, _)| n == id)
-                .map(|(_, g)| *g)
+                .range((*id, 0)..=(*id, u16::MAX))
+                .next()
+                .map(|((_, g), _)| *g)
                 .unwrap_or(0);
             let Ok(object) = self.doc.get_object((*id, gen)) else {
                 continue;
@@ -318,13 +318,19 @@ impl PdfDocument {
                 }
                 None => object,
             };
-            offsets.push((*id, gen, out.len()));
+            offsets.insert(*id, (gen, out.len()));
             out.extend_from_slice(&serialize((*id, gen), object)?);
         }
         if offsets.is_empty() {
             return Ok(self.original_bytes().to_vec());
         }
-        let written: BTreeSet<u32> = offsets.iter().map(|(id, _, _)| *id).collect();
+        // What the file's own index has at the wrong place is where it was.
+        for place in &self.lost {
+            offsets
+                .entry(place.number)
+                .or_insert((place.generation, place.at));
+        }
+        let written: BTreeSet<u32> = offsets.keys().copied().collect();
         let max_id = written.iter().copied().max().unwrap_or(0);
         let size = self.doc.max_id.max(max_id) + 1;
         let mut trailer_refs = self.trailer_refs();
@@ -341,8 +347,7 @@ impl PdfDocument {
                 for (start, ids) in runs(&written) {
                     out.extend_from_slice(format!("{} {}\n", start, ids.len()).as_bytes());
                     for id in ids {
-                        let (_, gen, off) =
-                            offsets.iter().find(|(i, _, _)| *i == id).copied().unwrap();
+                        let (gen, off) = offsets[&id];
                         out.extend_from_slice(format!("{off:010} {gen:05} n \n").as_bytes());
                     }
                 }
@@ -361,11 +366,8 @@ impl PdfDocument {
                         let (off, gen) = if id == xref_id {
                             (xref_offset, 0u16)
                         } else {
-                            offsets
-                                .iter()
-                                .find(|(i, _, _)| *i == id)
-                                .map(|(_, g, o)| (*o, *g))
-                                .unwrap()
+                            let (gen, off) = offsets[&id];
+                            (off, gen)
                         };
                         rows.push(1);
                         rows.extend_from_slice(&(off as u32).to_be_bytes());

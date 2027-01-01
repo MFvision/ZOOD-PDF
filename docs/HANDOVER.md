@@ -22,6 +22,15 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
   they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
   boxes. Quick Convert to PDF says the same things as the Create panel.
+- **Damaged files (#172 and the one after it):** the engine reads a badly written file as the screen
+  does (`warraq-pdf/src/mend.rs`): content with no length, dropped objects, an index that names the
+  wrong places, odd contents lists and page sizes. Before, tools gave blank or empty files or took
+  the wrong page. A damaged JPEG or fax scan is named when it is made into a PDF
+  (`warraq-pdf/src/jpeg.rs`), except in uncompressed scans, BMP and lossy WebP, where nothing in the
+  file shows it. Pictures may have 72 million pixels. Tried on Linux only. A file
+  kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
+  whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
+  a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app

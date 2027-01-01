@@ -149,6 +149,43 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     await expect(panel(page).getByRole('alert')).toContainText('scan.tiff');
   });
 
+  test('an A3 scan at 600 dpi is taken, and a picture past the limit is said to be too large', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    /** A JPEG of this many pixels, as a scanner or a phone hands it over. */
+    const jpeg = async (width: number, height: number) =>
+      Buffer.from(
+        await page.evaluate(
+          async ([w, h]) => {
+            const canvas = new OffscreenCanvas(w!, h!);
+            const context = canvas.getContext('2d')!;
+            context.fillStyle = '#c8d0e0';
+            context.fillRect(0, 0, w!, h!);
+            const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.5 })).arrayBuffer());
+            let text = '';
+            for (let at = 0; at < bytes.length; at += 32_768) text += String.fromCharCode(...bytes.subarray(at, at + 32_768));
+            return btoa(text);
+          },
+          [width, height],
+        ),
+        'base64',
+      );
+    const scan = { name: 'a3.jpg', mimeType: 'image/jpeg', buffer: await jpeg(7016, 9921) };
+    const poster = { name: 'poster.jpg', mimeType: 'image/jpeg', buffer: await jpeg(9000, 9000) };
+    await openCreate(page);
+    const choose = async (files: (typeof scan)[]) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), panel(page).getByRole('button', { name: 'Add files…' }).click()]);
+      await chooser.setFiles(files);
+      await panel(page).getByRole('button', { name: 'Create PDF', exact: true }).click();
+    };
+    // Alone: it was only said that no PDF could be made.
+    await choose([poster]);
+    await expect(panel(page)).toContainText('Too large to read here, so left out: poster.jpg. Make a smaller copy', { timeout: 60_000 });
+    await choose([scan]);
+    await expect(status(page)).toHaveText(/^Made “.+\.pdf”\.$/, { timeout: 60_000 });
+    expect(await pageCount(page)).toBe(1);
+    await expect(panel(page)).not.toContainText('Could not be read');
+  });
+
   test('a scan made into a PDF is then read with Scan & OCR', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openCreate(page);

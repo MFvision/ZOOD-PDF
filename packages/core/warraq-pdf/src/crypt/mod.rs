@@ -238,16 +238,33 @@ fn ensure_file_id(doc: &mut Document) -> Result<(), CryptError> {
 /// is a drop-in replacement for [`lopdf::Document::load_mem`]. See the module
 /// documentation for what the two renamed bytes are and why they are safe.
 pub fn load_preserving_ciphertext(bytes: &[u8]) -> lopdf::Result<Document> {
-    load_mended(bytes).map(|(doc, _)| doc)
+    load_mended(bytes).map(|loaded| loaded.doc)
 }
 
-/// [`load_preserving_ciphertext`], and whether an object that `lopdf` dropped
-/// was put back (see `crate::mend`).
-pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<(Document, bool)> {
+/// What [`load_mended`] read.
+pub(crate) struct Loaded {
+    pub doc: Document,
+    /// An object that `lopdf` dropped was put back (see `crate::mend`).
+    pub mended: bool,
+    /// The objects that were not where the file's index has them.
+    pub lost: Vec<mend::Place>,
+}
+
+/// [`load_preserving_ciphertext`], and what had to be put right in the file.
+pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<Loaded> {
     let plain = |bytes: &[u8]| {
-        let mut doc = Document::load_mem(bytes)?;
-        let mended = mend::mend(&mut doc, bytes);
-        Ok((doc, mended))
+        let read = Document::load_mem(bytes);
+        let no_index = read.is_err();
+        let found = mend::find_lost(read.as_ref().ok(), bytes).and_then(|(lost, whole)| {
+            let doc = Document::load_mem(&whole).ok()?;
+            Some((doc, lost))
+        });
+        let (mut doc, lost) = match found {
+            Some(found) => found,
+            None => (read?, Vec::new()),
+        };
+        let mended = mend::mend(&mut doc, bytes, no_index) || !lost.is_empty();
+        Ok(Loaded { doc, mended, lost })
     };
     if find(bytes, b"/Encrypt", 0).is_none() {
         return plain(bytes);
@@ -259,7 +276,11 @@ pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<(Document, bool)> {
     let Some(hidden) = hide_encryption_markers(bytes) else {
         return plain(bytes);
     };
-    let (mut doc, mended) = plain(&hidden)?;
+    let Loaded {
+        mut doc,
+        mended,
+        lost,
+    } = plain(&hidden)?;
     if let Some(entry) = doc.trailer.remove(b"encrypt") {
         doc.trailer.set("Encrypt", entry);
     }
@@ -270,7 +291,7 @@ pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<(Document, bool)> {
             }
         }
     }
-    Ok((doc, mended))
+    Ok(Loaded { doc, mended, lost })
 }
 
 /// Decrypt every string and stream of `doc` in place with `password`, expand

@@ -330,7 +330,7 @@ async function createFromPictures(
   files: readonly CreateFile[],
   options: CreateOptions,
   env: CreateEnvironment,
-): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[]; cutShort: string[] } | null> {
+): Promise<{ bytes: ArrayBuffer; report: PartReport; unreadable: string[]; tooLarge: string[]; cutShort: string[] } | null> {
   const unreadable: string[] = [];
   const blobs: ArrayBuffer[] = [];
   const kept: string[] = [];
@@ -344,7 +344,7 @@ async function createFromPictures(
   }
   if (blobs.length === 0) return null;
   const paper = options.paper === 'auto' ? 'own' : { width: PAPER[options.paper][0], height: PAPER[options.paper][1] };
-  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[]; cutShort?: number[] }>(
+  const { result, blobs: out } = await env.callStatic<{ pages: number; leftOut: number[]; tooLarge?: number[]; cutShort?: number[] }>(
     'create.images',
     {
       paper,
@@ -356,10 +356,11 @@ async function createFromPictures(
     blobs,
   );
   for (const k of result.leftOut) if (kept[k]) unreadable.push(kept[k]);
+  const tooLarge = (result.tooLarge ?? []).flatMap((k) => kept[k] ?? []);
   const cutShort = (result.cutShort ?? []).flatMap((k) => kept[k] ?? []);
   const bytes = out[0];
   if (!bytes) return null;
-  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable, cutShort };
+  return { bytes, report: { pages: result.pages, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false }, unreadable, tooLarge, cutShort };
 }
 
 function mimeOf(name: string): string {
@@ -391,15 +392,29 @@ export async function createPdf(files: readonly CreateFile[], options: CreateOpt
   };
   const flushPictures = async () => {
     if (pictures.length === 0) return;
-    // The core refuses a set of pictures none of which it can read (E_IMAGE):
-    // those are unreadable, and the documents beside them are still made.
-    const made = await createFromPictures(pictures, options, env).catch(() => null);
-    if (made) {
-      add(made);
-      report.unreadable.push(...made.unreadable);
-      report.cutShort.push(...made.cutShort);
-    } else report.unreadable.push(...pictures.map((p) => p.name));
+    const together = pictures;
     pictures = [];
+    // The core refuses a set of pictures none of which it can use (E_IMAGE),
+    // and does not say why of each: they are then asked for one at a time. The
+    // documents beside them are still made.
+    const make = async (some: readonly CreateFile[]) => {
+      let large = false;
+      const made = await createFromPictures(some, options, env).catch((error: unknown) => {
+        large = String(error).includes('E_IMAGE_LARGE');
+        return null;
+      });
+      if (made) {
+        add(made);
+        report.unreadable.push(...made.unreadable);
+        report.tooLarge.push(...made.tooLarge);
+        report.cutShort.push(...made.cutShort);
+      } else if (large) {
+        report.tooLarge.push(...some.map((p) => p.name));
+      } else if (some.length > 1) {
+        for (const one of some) await make([one]);
+      } else report.unreadable.push(...some.map((p) => p.name));
+    };
+    await make(together);
   };
   for (const file of files) {
     const bytes = new Uint8Array(file.bytes);
