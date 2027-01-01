@@ -112,6 +112,8 @@ pub struct LetterInk {
     /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
     /// under the ل before it.
     pub place: Option<(f32, f32)>,
+    /// How wide that room is; nothing where there is none.
+    pub wide: f32,
 }
 
 #[derive(Default)]
@@ -377,6 +379,7 @@ impl Document {
         if inks.is_empty() {
             return Ok(vec![]);
         }
+        let wide: Vec<f32> = glyphs.iter().map(|g| g.advance.max(0.0)).collect();
         let places: Vec<Option<(f32, f32)>> = glyphs
             .iter()
             .map(|g| {
@@ -405,6 +408,7 @@ impl Document {
                     out[line].push(LetterInk {
                         ink: *ink,
                         place: places.get(drawn).copied().flatten(),
+                        wide: wide.get(drawn).copied().unwrap_or(0.0),
                     });
                 }
             }
