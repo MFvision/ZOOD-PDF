@@ -16,6 +16,8 @@ const SAME_LINE: f32 = 0.55;
 /// be (the reader's measure too), and the most looked for on a line.
 const MOST_LOWERED: f32 = 0.5;
 const MAX_LOWERED: usize = 200;
+/// The most figures after a letter that are over or under another.
+const MAX_FIGURES: usize = 4;
 /// Letters larger than this are not looked for under a smaller line's box.
 const MOST_SIZE: f32 = 100.0;
 /// The widest blank a line under words runs on over, in their size: a few
@@ -106,9 +108,16 @@ impl PageLooks {
             .text
             .chars()
             .zip(&line.spans)
-            .filter(|(c, _)| !c.is_whitespace())
-            .map(|(_, (x0, x1))| (x0 + x1) / 2.0)
-            .filter(|x| !own.iter().any(|g| over(g, *x)))
+            .enumerate()
+            .filter(|(_, (c, _))| !c.is_whitespace())
+            .map(|(k, (_, (x0, x1)))| (k, (x0 + x1) / 2.0))
+            // A figure over another (SO₄²⁻) needs a glyph for each.
+            .filter(|(k, x)| {
+                let (before, after) = at_one_place(line, *k, *x);
+                let needs = 1 + usize::from(before || after);
+                own.iter().filter(|g| over(g, *x)).take(needs).count() < needs
+            })
+            .map(|(_, x)| x)
             .take(MAX_LOWERED)
             .collect();
         if bare.is_empty() {
@@ -255,9 +264,20 @@ impl PageLooks {
             let (x0, x1) = *line.spans.get(k)?;
             let cx = (x0 + x1) / 2.0;
             let after = own.partition_point(|g| g.x <= cx);
-            own.get(after.saturating_sub(NEAR)..after)?
-                .iter()
-                .filter(|g| cx <= g.x + g.advance + 0.05 * g.size)
+            let near = own.get(after.saturating_sub(NEAR)..after)?;
+            let here = |g: &&&GlyphLook| cx <= g.x + g.advance + 0.05 * g.size;
+            // Of two figures over each other the lowered one is said first.
+            let (said, to_say) = at_one_place(line, k, cx);
+            if said || to_say {
+                let mut small = near.iter().filter(here).filter(|g| g.size < 0.85 * base.1);
+                let low = small.clone().find(|g| g.y > base.0);
+                let high = small.find(|g| g.y <= base.0);
+                if let (Some(low), Some(high)) = (low, high) {
+                    return Some(if to_say { low } else { high });
+                }
+            }
+            near.iter()
+                .filter(here)
                 // The letter it is, not a wider one under it.
                 .min_by(|a, b| {
                     let off = |g: &GlyphLook| (g.x + g.advance / 2.0 - cx).abs();
@@ -347,6 +367,22 @@ impl PageLooks {
             through: has(true),
         }
     }
+}
+
+/// Whether a letter said before the `k`th of a line stands over or under it,
+/// at `x`, and whether one said after it does.
+fn at_one_place(line: &TextLine, k: usize, x: f32) -> (bool, bool) {
+    let on = |spans: Option<&[(f32, f32)]>| {
+        let mut spans = spans.unwrap_or_default().iter();
+        spans.any(|(x0, x1)| *x0 < x && x < *x1)
+    };
+    let after = (k + 1).min(line.spans.len());
+    (
+        on(line.spans.get(k.saturating_sub(MAX_FIGURES)..k)),
+        on(line
+            .spans
+            .get(after..(after + MAX_FIGURES).min(line.spans.len()))),
+    )
 }
 
 /// A letter or a mark of an Arabic word, which the interface sets in one look.
@@ -606,6 +642,33 @@ mod tests {
             .filter(|r| r.under || r.through)
             .map(|r| (r.from, r.to, r.under, r.through))
             .collect()
+    }
+
+    #[test]
+    fn a_figure_over_another_keeps_its_own_side() {
+        // SO₄²⁻, as the reader says it: the 4 and the 2 at one place.
+        let set = |x: f32, y, size| glyph(x, y, size, 0);
+        let mut l = line("SO42-", 12.0);
+        l.spans = vec![
+            (0.0, 12.0),
+            (12.0, 24.0),
+            (24.0, 31.0),
+            (24.0, 31.0),
+            (31.0, 38.0),
+        ];
+        let (four, two) = (set(24.0, 103.0, 7.0), set(24.0, 95.0, 7.0));
+        for figures in [[&four, &two], [&two, &four]] {
+            let mut glyphs = vec![set(0.0, 100.0, 12.0), set(12.0, 100.0, 12.0)];
+            glyphs.extend(figures.map(Clone::clone));
+            glyphs.push(set(31.0, 95.0, 7.0));
+            // The box of the 2, the line's first letter from the top, and the word's own.
+            for (y, height) in [(88.0, 8.4), (88.0, 14.4)] {
+                (l.y, l.height) = (y, height);
+                let runs = page(glyphs.clone()).runs(&l);
+                let said: Vec<_> = runs.iter().map(|r| (r.from, r.to, r.raised)).collect();
+                assert_eq!(said, [(0, 2, 0), (2, 3, -1), (3, 5, 1)], "{y} {height}");
+            }
+        }
     }
 
     #[test]
