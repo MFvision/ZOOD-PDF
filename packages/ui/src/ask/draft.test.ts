@@ -91,6 +91,11 @@ describe('drafting a reply', () => {
     expect(grammar).toContain('"\\"suggest\\""');
   });
 
+  it('takes a reply with no words in it for none', () => {
+    expect(readDraft(JSON.stringify({ kind: 'reply', say: '', text: '- ', ideas: [] }))).toBeNull();
+    expect(readDraft(JSON.stringify({ kind: 'reply', say: '', text: '👍', ideas: [] }))?.text).toBe('👍');
+  });
+
   it('reads a reply, a suggestion, and nothing else', () => {
     expect(
       readDraft(

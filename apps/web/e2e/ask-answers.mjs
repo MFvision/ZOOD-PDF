@@ -153,6 +153,44 @@ Object.assign(cases, {
   },
 });
 
+/** «اكتب اعتذار للمدير عن الغياب»: the real model's whole letter was "- ", and it was pasted and called the draft (2027-01-01). */
+const ABSENT = 'اكتب اعتذار للمدير عن الغياب';
+const A_DASH = decided({ act: 'write', say: 'أكتب لك اعتذارًا احترافيًا عن غيابك.', text: '- ' });
+/** Gives the real model's words where a worry was answered with itself. */
+const AFRAID = 'خايف من المقابلة بكرة';
+Object.assign(cases, {
+  'a draft with no words in it: asked again, and the letter is pasted': async () => {
+    const { page, told } = await asks(ABSENT, { kind: 'do', thinks: [A_DASH, decided({ act: 'write', say: 'هذا الاعتذار.', text: 'أعتذر عن غيابي أمس بسبب ظرف صحي.' })], scenario: OUTLOOK, locale: 'ar' });
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && /had no text in it/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
+    check(pasted.length === 1 && /أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'a draft with no words in it, twice: said so, and nothing pasted': async () => {
+    const { page } = await asks(ABSENT, { kind: 'do', thinks: [A_DASH], scenario: OUTLOOK, locale: 'ar' });
+    check((await called(page, 'ask_paste')).length === 0, 'the dash was pasted');
+    check(/ما كتبت شيئ/.test(await card(page)) && (await mark(page)) === 'failed', `${await mark(page)}: ${await card(page)}`);
+    await page.close();
+  },
+  'a worry answered with its own words: asked again': async () => {
+    const { page, told } = await asks(AFRAID, { kind: 'answer', answers: [`- ${AFRAID}.`, 'طبيعي تحس بهذا. راجع نقطتين عن خبرتك ونم بدري.'], locale: 'ar' });
+    check(told.length === 2 && /نم بدري/.test(await card(page)), `asked ${told.length} times: ${await card(page)}`);
+    await page.close();
+  },
+  ...Object.fromEntries(
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف'].map((words) => [
+      `"${words}" is for a tool, not for the ring's size`,
+      async () => {
+        const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });
+        const shown = await card(page);
+        check(!/الحلقة|الأيقونات/.test(shown), `settings are offered: ${shown}`);
+        check(/ضغط الحجم/.test(shown), `Compress is not there: ${shown}`);
+        await page.close();
+      },
+    ]),
+  ),
+});
+
 /** A translation handed back as it went in (K38). */
 const TO_ARABIC = 'translate to Arabic: the meeting moved to Monday';
 Object.assign(cases, {
