@@ -354,6 +354,19 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
 
+## Redact: told when a bookmark, the title or the author still says the words (2027-01-01)
+
+A heading was blacked out and the list of bookmarks still had it, as the document's title may; they are no
+part of a page, so Apply leaves them, and nobody was told. Now both Apply steps count them
+(`tools/still_said.rs`, `bookmarksSaying` and `propertiesSaying` in `API.md`), and the notice after Apply says
+so and where to take them out: Remove hidden information. It goes when they were. Words are compared as Find
+compares them, whole words; a word covered in part counts whole; one letter alone is not looked for.
+
+**Measured:** of 1,215 redactions of a whole line in real and test files it spoke 24 times, each time rightly;
+the same 728 redactions as below answer alike, in about a tenth more time. **Not run:** Windows, Mac, iPhone; the
+iPhone's three lines in its summary after Apply are written and not built. **Not told of:** the names of attached
+files and layers, web addresses, and a picture of words (a scan with no text read from it).
+
 ## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
 
 After L126 the redaction code was read for other places where a word could stay in the file under the

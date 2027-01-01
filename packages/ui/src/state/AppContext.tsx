@@ -51,6 +51,7 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { keepPlace } from '../embed/samePlace';
 import { tookToo } from '../redact/tookToo';
+import type { RedactAnswer } from '../redact/tookToo';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { loadEditFont, loadFieldFaces } from '../edit/editFont';
@@ -3032,7 +3033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!own || generation === undefined) throw new NotCurrentError();
         return await underWay(
           (async () => {
-            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            const { result, blobs } = await client.callStatic<RedactAnswer>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
             // Pressed twice: the first press applied them.
             if (!blobs[0]) return true;
             if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();

@@ -21,6 +21,8 @@ const HIDING = [
 ];
 /** Titles with running colours, as Chrome writes them (make_gradient_titles.cjs). */
 const TITLES = fixture('redact/gradient-titles.pdf');
+/** A heading that is a bookmark and the file's title too (make_bookmarked.py). */
+const BOOKMARKED = fixture('redact/bookmarked.pdf');
 const CONTRACT = fixture('redact/contract.pdf');
 /** From InDesign: white words on a blue page, colours in spot inks. */
 const INDESIGN = corpus('realworld/B_wmf_welcome_to_wikipedia_arabic_indesign_cs5_p1-5.pdf');
@@ -109,6 +111,30 @@ test.describe('Apply redactions', () => {
     await expect(said).toHaveCount(0);
     for (const word of HIDING) expect(raw, word).not.toContain(word);
     for (const kept of ['Keepone', 'Keeptwo']) expect(raw).toContain(kept);
+  });
+
+  test('a bookmark and a title that still say the words are told of, until they are taken out', async ({ page, stayLocal: _ }, info) => {
+    await page.goto('/');
+    await openPdf(page, BOOKMARKED);
+    await chooseTool(page, 'Redact');
+    const said = page.locator('.banner', { hasText: 'still show' });
+    await mark(page, 'Keep this line', 1);
+    await applied(page);
+    await expect(said).toHaveCount(0);
+    await mark(page, 'Omar Saleh', 1);
+    await applied(page);
+    await expect(said).toContainText('Bookmarks that still show words you redacted: 1.');
+    await expect(said).toContainText("The document's properties (such as its title or author) still show words you redacted.");
+    await expect(said).toContainText('use Remove hidden information in Redact.');
+    await page.screenshot({ path: info.outputPath('said.png') });
+    expect(readable(readFileSync(await save(page, info.outputPath('told.pdf'))))).toContain('Omar Saleh');
+    // As it says: taken out there, nothing is left to tell, nor in the file.
+    await panel(page).getByRole('button', { name: 'Check the file' }).click();
+    const report = panel(page).getByRole('group', { name: 'The file carries' });
+    for (const kind of ['Bookmarks', 'Document properties and metadata']) await report.getByLabel(kind, { exact: false }).check();
+    await panel(page).getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(said).toHaveCount(0);
+    expect(readable(readFileSync(await save(page, info.outputPath('clean.pdf'))))).not.toContain('Omar');
   });
 
   for (const words of ['Grow with confidence', 'Annual review', 'تقرير الأداء السنوي']) {

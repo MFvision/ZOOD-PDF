@@ -13,6 +13,9 @@
 //! of its own that redacts (the iPhone and iPad app); the file is written
 //! whole, as a scrubbed one is.
 //!
+//! Both also count what goes on saying those words where no mark can lie, the
+//! bookmarks and the document's properties (`still_said.rs`), to be told.
+//!
 //! `redact.applyWaiting` does the same with the marks that wait in the file
 //! itself, for a host whose viewer puts them there (the computer and the web).
 //!
@@ -26,6 +29,7 @@ use warraq_pdf::Hidden;
 use warraq_text::{find_in_lines, PositionedGlyph, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
+use super::still_said::still_said;
 use super::{args, Reply};
 use crate::{CoreError, Document, LetterInk};
 
@@ -279,7 +283,7 @@ pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
 }
 
 /// [`unrotate`] the other way: from the page as stored to the page as shown.
-fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
+pub(crate) fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
     let (w, h) = shown;
     // The stored page, turned back the rest of the way round.
     let stored = if rotation % 180 == 0 { (w, h) } else { (h, w) };
@@ -844,6 +848,11 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
             }
         }
     }
+    let boxes: Vec<(usize, [f32; 4])> = chosen
+        .iter()
+        .flat_map(|w| w.boxes.iter().map(|b| (w.page, *b)))
+        .collect();
+    let still = still_said(&doc, a.password.as_deref(), &boxes);
     let (bytes, r) = doc.waiting_applied(&chosen, &letters)?;
     Ok(Reply::of(&serde_json::json!({
         "applied": chosen.len(),
@@ -856,6 +865,8 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
         "annotations": r.annotations,
         "comments": r.comments,
         "fields": r.fields,
+        "bookmarksSaying": still.bookmarks,
+        "propertiesSaying": still.properties,
         "signed": signed,
         "size": bytes.len(),
     }))?
@@ -900,6 +911,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 return Reply::of(&serde_json::json!({ "refused": "protected" }));
             }
             let signed = doc.hidden_report().signed;
+            let boxes: Vec<(usize, [f32; 4])> = marks.iter().map(|m| (m.page, m.rect)).collect();
+            let still = still_said(&doc, a.password.as_deref(), &boxes);
             let (bytes, r) = doc.redacted(&marks, fill)?;
             Ok(Reply::of(&serde_json::json!({
                 "pages": r.pages,
@@ -911,6 +924,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 "annotations": r.annotations,
                 "comments": r.comments,
                 "fields": r.fields,
+                "bookmarksSaying": still.bookmarks,
+                "propertiesSaying": still.properties,
                 "signed": signed,
                 "size": bytes.len(),
             }))?

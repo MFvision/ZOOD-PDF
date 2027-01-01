@@ -182,6 +182,9 @@ struct DocumentToolSheets: ViewModifier {
         if a.paths > 0 { lines.append(Text("Drawings taken out: \(a.paths).")) }
         if a.annotations > 0 { lines.append(Text("Comments and form fields removed: \(a.annotations).")) }
         if a.runs > 0 { lines.append(Text("Runs of text in a font whose letters could not be placed, taken out whole: \(a.runs).")) }
+        if a.bookmarksSaying > 0 { lines.append(Text("Bookmarks that still show words you redacted: \(a.bookmarksSaying).")) }
+        if a.propertiesSaying > 0 { lines.append(Text("The document's properties (such as its title or author) still show words you redacted.")) }
+        if a.bookmarksSaying + a.propertiesSaying > 0 { lines.append(Text("To take them out, use Remove hidden information.")) }
         lines.append(Text("Save to keep it; until then you can undo."))
         return lines.dropFirst().reduce(lines[0]) { $0 + Text(verbatim: "\n") + $1 }
     }

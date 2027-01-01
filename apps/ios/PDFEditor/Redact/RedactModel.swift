@@ -111,6 +111,10 @@ final class RedactModel {
         let imagesRemoved: Int
         let paths: Int
         let annotations: Int
+        /// Bookmarks, and properties of the document, that still say words that
+        /// were under a mark: they are no part of a page, so they stay.
+        let bookmarksSaying: Int
+        let propertiesSaying: Int
         let signed: Bool
     }
 

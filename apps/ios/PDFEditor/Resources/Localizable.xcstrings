@@ -10445,6 +10445,36 @@
         }
       }
     },
+    "Bookmarks that still show words you redacted: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إشارات مرجعية ما زال فيها كلام نقّحته: %lld."
+          }
+        }
+      }
+    },
+    "The document's properties (such as its title or author) still show words you redacted.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خصائص المستند (مثل عنوانه أو اسم كاتبه) ما زال فيها كلام نقّحته."
+          }
+        }
+      }
+    },
+    "To take them out, use Remove hidden information.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لإزالته استخدم «إزالة المعلومات المخفية»."
+          }
+        }
+      }
+    },
     "Comments and form fields removed: %lld.": {
       "localizations": {
         "ar": {
