@@ -8,7 +8,9 @@
 //! the line alone does not tell which it was. What stands between the two and
 //! beside them does, and where it does not, the Latin words are read first.
 
+use crate::bidi::Direction;
 use crate::extract::{units_from_clusters, Class, Unit};
+use crate::numbers;
 use std::ops::Range;
 
 /// Parts of a line looked at beside a number or for the end of a bracket, at
@@ -290,16 +292,16 @@ pub fn begins_on_the_left(seen: &str) -> bool {
 /// Whether the numbers at `round`, `text`, are seen the wrong way round: a
 /// range that goes down, "12-15" as "15-12", and a telephone number that ends
 /// as one begins, with a 0 or the + of a country. Not a date: it is one from
-/// either end.
+/// either end, and "2027-01-01" is no telephone number for its last 0.
 fn is_turned(units: &[Unit], round: &Range<usize>, text: &str) -> bool {
-    let numbers: Vec<&str> = text.split('-').collect();
+    let parts: Vec<&str> = text.split('-').collect();
     let is = |k: Option<usize>, signs: &str| {
         let sign = k.and_then(|k| units.get(k)).and_then(sign);
         sign.is_some_and(|c| signs.contains(c))
     };
     let country = is(Some(round.end), "+") && units.get(round.end + 1).is_none_or(blank);
-    match numbers[..] {
-        _ if numbers.contains(&"") => false,
+    match parts[..] {
+        _ if parts.contains(&"") => false,
         _ if country => true,
         [one, other] => {
             let value = |of: &str| -> Option<Vec<u32>> {
@@ -310,8 +312,7 @@ fn is_turned(units: &[Unit], round: &Range<usize>, text: &str) -> bool {
             let down = value(one).zip(value(other));
             alone && down.is_some_and(|(one, other)| one > other)
         }
-        [one, .., other] => other.starts_with('0') && !one.starts_with('0'),
-        _ => false,
+        _ => numbers::telephone_from(&parts) == Some(Direction::Rtl),
     }
 }
 

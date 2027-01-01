@@ -41,6 +41,12 @@ pub struct Told {
     pub direction: Direction,
 }
 
+impl Told {
+    /// From here on they are numbers that are drawn in one go
+    /// ([`crate::tell_those_drawn_in_one_go`]), not texts of their own.
+    pub(crate) const A_NUMBER: u32 = 1 << 31;
+}
+
 /// Glyphs drawn inside a marked-content sequence with `/ActualText` stand
 /// for that text instead of their own (PDF 2.0 §14.9.4): each such run
 /// becomes one glyph, carrying the text, spanning where the run was drawn.

@@ -357,7 +357,10 @@ impl Document {
     /// other page none is. Other programs' artifacts — Word's running heads
     /// and footers, say — are the page's text like the rest.
     fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
-        let (glyphs, marked) = self.render.marked_glyphs(index)?;
+        let (mut glyphs, marked) = self.render.marked_glyphs(index)?;
+        let object = |by: &u32| marked.objects.get(*by as usize).copied();
+        let drawn_in: Option<Vec<u32>> = marked.drawn_by.iter().map(object).collect();
+        warraq_text::tell_those_drawn_in_one_go(&mut glyphs, &drawn_in.unwrap_or_default());
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
@@ -423,7 +426,7 @@ impl Document {
                 .iter()
                 .map(|&n| {
                     let glyph = PositionedGlyph {
-                        told: told(n),
+                        told: told(n).or(glyphs[n].told),
                         ..glyphs[n].clone()
                     };
                     (glyph, inside[n].clone())

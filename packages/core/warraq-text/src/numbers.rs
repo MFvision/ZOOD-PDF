@@ -8,8 +8,10 @@
 //! it runs as its row does.
 
 use crate::bidi::Direction;
+use crate::extract::{classify, Class, PositionedGlyph, Told};
 use crate::guests::is_arabic_digit;
-use std::ops::RangeInclusive;
+use std::cmp::Ordering;
+use std::ops::{Range, RangeInclusive};
 
 /// How many digits a telephone number has.
 const TELEPHONE: RangeInclusive<usize> = 9..=15;
@@ -39,17 +41,55 @@ pub(crate) fn way_of(seen: &str) -> Option<Direction> {
     }
     let seen: String = seen.into_iter().collect();
     let groups: Vec<&str> = seen.split_whitespace().collect();
-    let (&left, &right) = groups.first().zip(groups.last())?;
     match groups[..] {
         [_] => None,
         [one, "-" | "–" | "—", other] => range(one, other),
-        _ => telephone
-            .then(|| one_end(begins_a_telephone(left), begins_a_telephone(right)))
-            .flatten()
-            .or_else(|| {
-                let (one, other) = (groups.iter(), groups.iter().rev());
-                one_end(is_in_thousands(one), is_in_thousands(other))
-            }),
+        _ => telephone_from(&groups).or_else(|| {
+            let (one, other) = (groups.iter(), groups.iter().rev());
+            one_end(is_in_thousands(one), is_in_thousands(other))
+        }),
+    }
+}
+
+/// Says of the numbers of a page that are drawn in one go, the blanks and the
+/// signs between their groups with them, that they run from the left: in a text
+/// from the right a program that knows which way text runs draws each group by
+/// itself. `drawn_in` is the text object that each letter is drawn in. A page
+/// where one holds Arabic words and numbers was laid out as it is seen, and says
+/// nothing.
+pub fn tell_those_drawn_in_one_go(glyphs: &mut [PositionedGlyph], drawn_in: &[u32]) {
+    if glyphs.len() != drawn_in.len() {
+        return;
+    }
+    let mut found: Vec<Range<usize>> = vec![];
+    let mut from = 0;
+    for object in drawn_in.chunk_by(|a, b| a == b) {
+        let range = from..from + object.len();
+        from = range.end;
+        let of_it = &glyphs[range.clone()];
+        let texts = || of_it.iter().filter_map(|glyph| glyph.text.as_deref());
+        let has = |class| texts().any(|text| text.chars().any(|c| classify(c) == class));
+        let (arabic, latin, number) = (has(Class::Rtl), has(Class::Ltr), has(Class::Num));
+        if arabic && (latin || number) {
+            return;
+        }
+        if arabic || latin || !number || of_it.len() > LONGEST {
+            continue;
+        }
+        let level = (of_it.windows(2)).all(|two| two[0].x <= two[1].x && two[0].y == two[1].y);
+        let seen: String = texts().collect();
+        let groups = (seen.split(|c: char| !is_digit(c))).filter(|group| !group.is_empty());
+        // One that tells that it begins at its right end was laid out as it is
+        // seen.
+        if level && groups.count() > 1 && way_of(&seen) != Some(Direction::Rtl) {
+            found.push(range);
+        }
+    }
+    for (range, text) in found.into_iter().zip(Told::A_NUMBER..) {
+        for glyph in &mut glyphs[range] {
+            let direction = Direction::Ltr;
+            glyph.told.get_or_insert(Told { text, direction });
+        }
     }
 }
 
@@ -76,12 +116,52 @@ fn country(seen: &[char]) -> Option<Direction> {
     one_end(digit(Some(plus + 1)), digit(plus.checked_sub(1)))
 }
 
-/// A telephone number begins with one 0 or two: "055", "(011)", "00966". Its
-/// last group may be "0000".
-fn begins_a_telephone(group: &str) -> bool {
-    let group = group.trim_start_matches('(');
-    let after = group.trim_start_matches('0');
-    matches!(group.len() - after.len(), 1 | 2) && after.starts_with(|c: char| c.is_ascii_digit())
+/// At which end of these groups of digits, as they are seen from the left, a
+/// telephone number begins, where the one is more of a beginning than the other.
+/// Its last group may begin with a 0 too, or be "0000".
+pub(crate) fn telephone_from(groups: &[&str]) -> Option<Direction> {
+    let digits = groups.iter().flat_map(|group| group.chars());
+    let digits = digits.filter(char::is_ascii_digit).count();
+    if !TELEPHONE.contains(&digits) {
+        return None;
+    }
+    let (left, right) = (
+        begins_a_telephone(groups.iter().copied(), digits),
+        begins_a_telephone(groups.iter().rev().copied(), digits),
+    );
+    match left.0.cmp(&right.0) {
+        Ordering::Greater => Some(Direction::Ltr),
+        Ordering::Less => Some(Direction::Rtl),
+        Ordering::Equal if left.0 == 0 => None,
+        // The first group is the shorter one: "050 555 0555".
+        Ordering::Equal => one_end(left.1 < right.1, left.1 > right.1),
+    }
+}
+
+/// How much a telephone number of so many digits can begin with these groups,
+/// and how many digits the first of them has. 2: as those of the countries
+/// around do ("050", "011", "0100", "9200", "800"), or with a country's own
+/// ("00966", "966"). 1: with another 0. 0: it does not.
+fn begins_a_telephone<'a>(mut groups: impl Iterator<Item = &'a str>, digits: usize) -> (u8, usize) {
+    let mut next = || groups.next().unwrap_or_default().trim_start_matches('(');
+    let first = next();
+    let end = first.find(|c: char| !c.is_ascii_digit());
+    let first = &first[..end.unwrap_or(first.len())];
+    let one_of = |all: &[&str]| all.iter().any(|of| first.starts_with(of));
+    let known = match digits {
+        9 => first == "9200" || first == "920" && next().starts_with('0'),
+        10 => one_of(&["05", "07"]) || first == "800" || first.len() == 3 && one_of(&["01"]),
+        11 => one_of(&["010", "011", "012", "015", "07"]),
+        12 => one_of(&["966", "971"]),
+        _ => false,
+    };
+    let zeros = first.len() - first.trim_start_matches('0').len();
+    let sure = match zeros {
+        _ if known => 2,
+        1 | 2 if first.len() > zeros => zeros as u8,
+        _ => 0,
+    };
+    (sure, first.len())
 }
 
 /// "1 250 000.50": groups of three after the first, which begins with no 0.
@@ -152,6 +232,16 @@ mod tests {
             "011 465-0000",
             "00966 55 123 4567",
             "+966 55 123 4567",
+            // The last group of these begins with a 0 as well.
+            "055 555 0123",
+            "011 465 0555",
+            "(011) 465 0134",
+            "00966 50 555 0134",
+            "020 7946 0134",
+            "0100 555 0134",
+            "9200 01234",
+            "920 012 345",
+            "800 244 0134",
             "1 000 000",
             "1 250 000.50",
             "100 050",
@@ -175,7 +265,7 @@ mod tests {
             "055-555-1234",
             "1010 2020 3030",
             "8000 123 456",
-            "055 555 0123",
+            "0300 555 0400",
             "123 456",
             "120 / 80",
             "3 × 4",
@@ -194,6 +284,53 @@ mod tests {
             assert_eq!(way_of(number), None, "{number}");
         }
         assert_eq!(way_of(&"1 000 ".repeat(40)), None);
+    }
+
+    /// What the numbers of a page come out as with each of `texts` drawn in an
+    /// object of its own, one after the other: a letter for each that says it
+    /// runs from the left.
+    fn told(texts: &[&str]) -> Vec<String> {
+        let mut glyphs = vec![];
+        let mut drawn_in = vec![];
+        for (k, text) in texts.iter().enumerate() {
+            for c in text.chars() {
+                drawn_in.push(k as u32);
+                glyphs.push(PositionedGlyph {
+                    x: 5.0 * glyphs.len() as f32,
+                    y: 50.0,
+                    angle: 0.0,
+                    size: 10.0,
+                    advance: 5.0,
+                    text: Some(c.to_string()),
+                    gid: 0,
+                    font: 0,
+                    typed: false,
+                    told: None,
+                });
+            }
+        }
+        tell_those_drawn_in_one_go(&mut glyphs, &drawn_in);
+        let of = |k: usize| {
+            let of_it = glyphs.iter().zip(&drawn_in);
+            let of_it = of_it.filter(|(glyph, by)| **by == k as u32 && glyph.told.is_some());
+            of_it.filter_map(|(glyph, _)| glyph.text.clone()).collect()
+        };
+        (0..texts.len()).map(of).collect()
+    }
+
+    #[test]
+    fn a_number_drawn_in_one_go_with_its_blanks_runs_from_the_left() {
+        let card = "1234 5678 9012 3456";
+        assert_eq!(told(&["رقم البطاقة", card]), ["", card]);
+        // Each group by itself, as they are drawn in a text from the right.
+        assert_eq!(told(&["050", " ", "555", " ", "0134"]), [""; 5]);
+        // One that tells that it begins at its right end, and no groups.
+        assert_eq!(told(&["1234 555 055", "12500", "- -"]), [""; 3]);
+        // Not where a page is drawn as it is seen, its Arabic with its numbers.
+        assert_eq!(told(&[card, "2026 ماع"]), ["", ""]);
+        // Nor beside a Latin word, which says which way they run.
+        assert_eq!(told(&["PO 4500 012"]), [""]);
+        tell_those_drawn_in_one_go(&mut [], &[1]);
     }
 
     #[test]

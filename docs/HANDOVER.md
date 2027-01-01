@@ -368,6 +368,18 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   page names each sign as it is seen, as Word does and the papers ZOOD makes do (`parts` in `said.rs`).
   Chrome and Edge, which turn every sign of such a line round, read «(عمد)» right now too, not
   ")عمد("; Poppler, which turns none, has it the other way, as in the PDFs of Word.
+- **What an Arabic page has set from the left** (L141). A careful writer marks a telephone number so that
+  it is seen as it is written, "050 555 0134", and the foot of a letter has its addresses at the left
+  edge. The first version of this repair read both from their other end: the last group of that number
+  begins with a 0 as well, and a text from the left begins at that edge. A telephone number is known now
+  by how those of the countries around begin, each with its own length (`telephone_from` in
+  `numbers.rs`). One that tells nothing ("1234 5678 9012 3456") is told by how it is drawn: a browser draws
+  each group by itself where the text runs from the right, and the whole number in one text object where
+  it was set from the left (`tell_those_drawn_in_one_go`; the renderer says which object a letter is in,
+  `begin_text_object`). And the left edge says little of a line that begins in Arabic at the right and
+  ends there in an address or in a name with a number, unless the full stops of the lines at that edge
+  say which way they run (`lean` in `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins
+  at the left.
 - **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
   goes with each of its letters (`PositionedGlyph::told`).
 - **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
@@ -396,7 +408,8 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   otherwise, none now. In `two-languages.pdf`, two contracts, two forms and tables of sizes, dates and
   hours: of 92 halves of a row 42 were not one text in Edit that runs its own way, none now; of 54 rows
   and lines with a size 27 were read from its other end, none now. In `numbers.pdf`, numbers in cells, on
-  lines and before items: of 192 texts 34 were read otherwise, none now.
+  lines and before items: of 192 texts 34 were read otherwise, none now. In `set-from-the-left.pdf`: of 87
+  texts 23 were read otherwise by the first version of this repair, none now.
 - **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated), the
   unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
   `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
@@ -405,8 +418,9 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
   can show to be wrong. So is an English page of an Arabic document that has no such sign on it. A sign
   of money is read on the side it is seen. A number that a sheet sets from the left in an Arabic row and
-  that tells nothing ("8000 123 456") is read from its right end, and "5-" in a cell is read "-5", as it
-  is seen.
+  that tells nothing ("8000 123 456") is read from its right end where it is not drawn in one go, and "5-"
+  in a cell is read "-5", as it is seen. A number that is set from the left after a word on its line, with
+  spaces between its groups («الجوال 050 555 0134»), is read from its last group, as it always was.
 - **Numbers in the digits of Arabic (2027-01-01):** joined by hyphens («٠١١-٢٢٢-٣٣٤٤») they were read
   from their last group, and Find and redact passed over them. A hyphen joins no such digits
   (`parts_its_numbers`, `guests.rs`), and the text under a scan is written to match

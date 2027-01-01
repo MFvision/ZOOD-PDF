@@ -60,7 +60,10 @@ impl Apart {
     /// the page.
     pub(crate) fn of(glyphs: &[PositionedGlyph]) -> Vec<Apart> {
         let apart = |glyph: &PositionedGlyph| {
-            let told = glyph.told.filter(|_| glyph.angle.abs() <= 0.001)?;
+            let level = glyph.angle.abs() <= 0.001;
+            let told = glyph
+                .told
+                .filter(|told| level && told.text < Told::A_NUMBER)?;
             Some(Apart {
                 x: glyph.x,
                 y: glyph.y,
@@ -130,6 +133,11 @@ const A_FEW: f32 = 4.0;
 /// Lines that all begin at the right and end where they end, or the other way
 /// round: what that comes to where there are many.
 const FLUSH: f32 = 0.9;
+/// The left edge says so little of a line that ends there in an address or in a
+/// name with a number, and begins in Arabic at the right: «نظام التشغيل Windows
+/// 11» at the foot of a letter. Seen from the left it would begin with what such
+/// a line ends in.
+const ENDS_THERE: f32 = 0.2;
 /// What a text comes to of which the file says how it runs.
 const TOLD: f32 = 2.0;
 
@@ -262,6 +270,24 @@ impl<'a> Look<'a> {
         });
         let one = |value: u32, digit: Option<u32>| value.checked_mul(10)?.checked_add(digit?);
         (!text.is_empty()).then(|| digits.into_iter().try_fold(0, one))?
+    }
+
+    /// Whether what is seen on the left of its Arabic words is an address or has
+    /// a number in it: "www.example.sa", "PO 4500-012", "Windows 11". Not one that
+    /// goes on in them: "www.example.sa/كتاب".
+    fn begins_with_an_address(&self) -> bool {
+        let arabic = |kind: &Kind| *kind == Kind::Letter(Direction::Rtl);
+        let to = self.kinds.iter().position(arabic);
+        let latin = |kind: &Kind| *kind == Kind::Letter(Direction::Ltr);
+        let before = &self.kinds[..to.unwrap_or(0)];
+        let end = before.iter().rev().find(|kind| **kind != Kind::Blank);
+        let within =
+            |three: &[Kind]| latin(&three[0]) && three[1] == Kind::Closing && latin(&three[2]);
+        end.is_some_and(|kind| latin(kind) || *kind == Kind::Digit)
+            && before.iter().any(latin)
+            && (before.contains(&Kind::Digit)
+                || before.windows(3).any(within)
+                || self.visual[..before.len()].iter().any(|text| text == "@"))
     }
 
     /// Its letters in one script.
@@ -475,6 +501,9 @@ struct Part {
     number: Option<u32>,
     /// The script of the letter at its right end.
     last: Option<Direction>,
+    /// Whether it begins in Arabic there, and has an address or a name with a
+    /// number at its left end.
+    ends_in_a_name: bool,
     signs: i32,
     /// What all of it comes to: over 0 for a text that runs from right to left.
     own: f32,
@@ -543,6 +572,7 @@ impl Part {
             scripts: (rtl > 0, ltr > 0),
             number: look.number(),
             last,
+            ends_in_a_name: last == Some(Direction::Rtl) && look.begins_with_an_address(),
             signs: signs + turned,
             own,
             weight: (words as f32 / A_FEW).min(1.0),
@@ -746,9 +776,21 @@ fn lean(lines: &[Seen], parts: &mut [Vec<Part>], left: &mut usize) {
             }
         }
     }
+    // What the signs of the Arabic lines at the left edge say of how those run.
+    let arabic = |(part, shared): &(&Part, &(u32, u32))| part.scripts.0 && shared.1 > shared.0;
+    let there = parts.iter().flatten().zip(shared.iter().flatten());
+    let signs: i32 = (there.filter(arabic))
+        .map(|(part, _)| part.signs.signum())
+        .sum();
     for (part, shared) in parts.iter_mut().flatten().zip(shared.into_iter().flatten()) {
         let (right, left) = (shared.0 as f32, shared.1 as f32);
-        part.own += FLUSH * (right - left) / (right + left + 1.0);
+        let most = right + left + 1.0;
+        let left = match signs.signum() {
+            1 => ENDS_THERE * left,
+            0 if part.ends_in_a_name => ENDS_THERE * left,
+            _ => left,
+        };
+        part.own += FLUSH * (right - left) / most;
     }
 }
 
@@ -1107,6 +1149,49 @@ mod tests {
             "Employee number",
         ];
         assert_eq!(read(&page(&titles, Ltr)), titles);
+    }
+
+    /// Lines of an Arabic page that are set at its left edge.
+    fn at_the_left(texts: &[&str]) -> Vec<Line> {
+        let mut lines = page(texts, Rtl);
+        for line in &mut lines {
+            let off = line.drawn[0].0 - 40.0;
+            for drawn in &mut line.drawn {
+                *drawn = (drawn.0 - off, drawn.1 - off);
+            }
+        }
+        lines
+    }
+
+    /// The foot of an Arabic letter has its addresses at the left edge, where a
+    /// text from the left begins.
+    #[test]
+    fn an_arabic_line_at_the_left_edge_that_ends_in_an_address_is_read_from_its_right() {
+        let foot = [
+            "البريد nora@example.sa والموقع www.example.sa",
+            "للتواصل info@example.com",
+            "نظام التشغيل Windows 11",
+            "شركة زود",
+        ];
+        assert_eq!(read(&at_the_left(&foot)), foot);
+        // Where the full stops there stand on the left all of them run from the
+        // right, and where they stand on the right none does.
+        let arabic = [
+            "يرجى الاتصال على الرقم قبل الظهر.",
+            "info@example.sa للاستفسار والدعم",
+            "Windows 11 مدعوم بالكامل",
+            "www.example.sa موقع الشركة",
+            "ملف PDF يفتح في كل متصفح.",
+        ];
+        assert_eq!(read(&at_the_left(&arabic)), arabic);
+        assert_eq!(read(&page(&arabic, Ltr)), arabic);
+        // An address that goes on in Arabic begins at the left.
+        let links = [
+            "http://www.example.sa/wiki/ دليل الموظف",
+            "http://www.example.sa/wiki/الرئيسية",
+            "صفحات في الموسوعة",
+        ];
+        assert_eq!(read(&page(&links, Ltr)), links);
     }
 
     #[test]

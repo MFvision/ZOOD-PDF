@@ -68,6 +68,11 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    descriptor. Chrome prints every variable font this way, and Edit could not
    tell a heading from the cell under it by their size, weight or colour
    (2027-01-01). Drawing is unchanged.
+13. **Which text object a glyph is drawn in.** A device is told when one begins
+   (`Device::begin_text_object`, `src/device.rs`; empty unless a device wants
+   it). A browser draws text that runs one way in an object of its own, so
+   "050 555 0134" drawn whole in one was set from the left, and was read from its
+   other end in an Arabic page (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7.
