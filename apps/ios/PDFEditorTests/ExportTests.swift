@@ -199,6 +199,12 @@ final class ExportTests: XCTestCase {
         } catch {
             XCTAssertTrue(error is OfficeConverter.NoText, "\(error)")
         }
+        do {
+            _ = try await Exporter.excel(model)
+            XCTFail("an empty Excel file was made")
+        } catch {
+            XCTAssertTrue(error is OfficeConverter.NoText, "\(error)")
+        }
         // As it looks, it is still a Word file: its picture.
         let url = try await Exporter.word(model)
         let picture = ZipReader.entry(named: "word/media/page1.png", in: try Data(contentsOf: url))
