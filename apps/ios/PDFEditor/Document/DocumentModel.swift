@@ -190,14 +190,8 @@ final class DocumentModel: Identifiable, Hashable {
         if let document, document.isLocked, let password {
             document.unlock(withPassword: password)
         }
-        // Now, not as the view takes the old pages out (`PDFKitView`).
-        if let pdf { NotificationCenter.default.post(name: Self.pagesWillChange, object: pdf) }
         pdf = document
     }
-
-    /// The document PDFKit shows is about to be another one: said of the one
-    /// on screen, before anything is drawn again.
-    nonisolated static let pagesWillChange = Notification.Name("zood.document.pagesWillChange")
 
     /// The page's text in logical order, from the core, cached.
     func text(ofPage index: Int) async -> String? {

@@ -100,13 +100,6 @@ struct PDFKitView: UIViewRepresentable {
             object: view
         )
         host?.view = view
-        context.coordinator.view = view
-        NotificationCenter.default.addObserver(
-            context.coordinator,
-            selector: #selector(Coordinator.pagesWillChange(_:)),
-            name: DocumentModel.pagesWillChange,
-            object: nil
-        )
         context.coordinator.layout = layout
         context.coordinator.night = night
         // The view starts on the binding's page (it goes there just below).
@@ -288,7 +281,6 @@ struct PDFKitView: UIViewRepresentable {
         }
 
         var parent: PDFKitView
-        weak var view: PDFView?
         var layout: PageLayout = .continuous
         var night = false
         var tool: AnnotationTool?
@@ -306,23 +298,6 @@ struct PDFKitView: UIViewRepresentable {
 
         init(parent: PDFKitView) {
             self.parent = parent
-        }
-
-        /// The old pages give up the keyboard focus before they are taken out.
-        /// Taken out with it, in the middle of SwiftUI's drawing, they sent
-        /// SwiftUI round in a circle: an iPad stopped answering for a minute
-        /// after a signature was placed (run 53067641212, 2027-01-01).
-        @objc func pagesWillChange(_ notification: Notification) {
-            guard let view, let old = notification.object as? PDFDocument, view.document === old else { return }
-            Self.focused(in: view)?.resignFirstResponder()
-        }
-
-        private static func focused(in view: UIView) -> UIView? {
-            if view.isFirstResponder { return view }
-            for inner in view.subviews {
-                if let found = focused(in: inner) { return found }
-            }
-            return nil
         }
 
         @objc func pageChanged(_ notification: Notification) {

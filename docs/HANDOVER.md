@@ -62,7 +62,15 @@ are of those days.
 - "رقم الفاتورة" (the invoice's number) opened Quick tools: رقم, حول, قسم and فصل are commands only when
   a page or a file follows (`CommandBook.alsoWords`).
 - To look into such a stop again: `-warraqHoldups <file>` writes down each time the screen did not
-  answer, with how much was computed. Much computed is the app; little is a slow Mac.
+  answer, how much was computed and how often the window was laid out meanwhile. Under 100 times is
+  healthy on any Mac; thousands is a window that never settles.
+- Left as it is, on purpose: as the pages are replaced after a change (a signature, a mark), PDFKit
+  takes the keyboard focus for its new pages while SwiftUI is drawing, and SwiftUI writes "cycle
+  detected" to the log. It happens whether or not the page had the focus, and giving the focus up
+  first does not stop it (run 53087270683). Replacing the pages took at most a third of a second with
+  it, on GitHub's slow Mac. The iPad test that stood still there (01:51 in run 53067641212) was
+  inferred to be waiting for its own log on a Mac with hundreds of jobs in the queue: it used 11% of
+  a processor. Setting the document outside SwiftUI's update does stop it, if it is ever needed.
 
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
 
