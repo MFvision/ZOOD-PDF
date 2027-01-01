@@ -233,6 +233,36 @@ describe('tables from the core', () => {
     expect(kept.map((l) => l.text)).toEqual(['King Fahd Road 1234']);
   });
 
+  describe('a line that runs through several cells (row H28)', () => {
+    const row = (...texts: string[]) => texts.map((text) => cell(text));
+    const table: ExportTable = {
+      direction: 'rtl', ruled: true, left: 0, top: 0, widths: [100, 100, 100], heights: [40, 20, 20],
+      rows: [row('الروابط الخارجية', '[http://a.sa] [اسم]http://a.sa', '[1] اسم'), row('أس', 'a^2', 'a2'), row('#FF0000', '#FFFF33', '')],
+    };
+    const at = (text: string, y: number, x = 10, width = 280) => line(text, y, { x, width, height: 10 });
+
+    it('is in the table in whatever order the row was read', () => {
+      expect(outsideTables([at('[1] [http://a.sa]', 5), at('اسم الخارجية الروابط [اسم]http://a.sa', 20), at('أس a^2 a2', 45)], [table])).toEqual([]);
+    });
+
+    it('is written when the row says its words only once and the page twice', () => {
+      expect(outsideTables([at('أس a^2 a2', 42), at('a2 أس a^2', 50)], [table]).map((l) => l.text)).toEqual(['a2 أس a^2']);
+    });
+
+    it('is not held by the words of another row', () => {
+      expect(outsideTables([at('a2 أس', 65)], [table]).map((l) => l.text)).toEqual(['a2 أس']);
+    });
+
+    it('gives only what no cell holds, where it can be cut', () => {
+      const whole = at('#FF0000 #FFFF33 #FFFFFF', 65);
+      const cut = [at('#FF0000', 65, 10, 60), at('#FFFF33', 65, 110, 60), at('#FFFFFF', 65, 210, 60), at('#FFFFFF', 300, 210, 60)];
+      expect(outsideTables([whole], [table], cut)).toEqual([cut[2]]);
+      // Pieces that do not say all of it are no use: the line stays whole.
+      expect(outsideTables([whole], [table], cut.slice(0, 2))).toEqual([whole]);
+      expect(outsideTables([whole], [table])).toEqual([whole]);
+    });
+  });
+
   it("knows each cell's box, merges and right to left included, and how its text sits", () => {
     const boxes = cellBoxes({ ...TIMETABLE, rows: [[cell('x', 1, 2), null], ...TIMETABLE.rows.slice(1)] });
     expect(boxes[0]![0]).toEqual({ x: 100, y: 200, width: 200, height: 20 });

@@ -156,6 +156,14 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     }
   });
 
+  it('writes a table row once in flowing Word, in its table (row H28)', { timeout: 120_000 }, async () => {
+    const pdf = new Uint8Array(readFileSync(new URL('../../../../tests/corpus/arabic/realworld/A_arwikibooks_mediawiki_guide_word2007.pdf', import.meta.url)));
+    const xml = (await fromPdf(pdf, 'guide.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+    const said = xml.replace(/<\/w:p>/g, '\n').replace(/<[^>]*>/g, '');
+    // The page says each once; the table has all but the last, which no cell holds.
+    for (const colour of ['#FFFF00', '#FFFF33', '#FFFFCC', '#FFFFFF', 'a_{i,j}']) expect(said.split(colour).length - 1, colour).toBe(1);
+  });
+
   describe('PowerPoint to PDF', () => {
     let pdf: Awaited<ReturnType<typeof readPdf>>;
     let made: Awaited<ReturnType<typeof toPdf>>;

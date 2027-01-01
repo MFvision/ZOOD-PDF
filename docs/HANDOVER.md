@@ -831,6 +831,14 @@ unread. Not released.
   Not tried in Adobe Acrobat or Apple's Preview.
 - **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
   in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
+- **A small line close under or over a large one** (H27) is read as its own line, in every tool that
+  reads text: "Annual Report 2026" with a tight caption came out letter by letter mixed. 469 PDFs
+  read before and after: 5 differ, 3 of them repaired, one gained a space, one is a manuscript's
+  broken OCR, broken in both.
+- **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
+  runs through several cells of a right-to-left row was written in its table and again under it.
+  Words doubled on pages with tables: 364 before, 16 now, none lost. Not closed: the checker found
+  22 more such rows in a file of its own, and a first repair of those lost numbers beside charts.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
