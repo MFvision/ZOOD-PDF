@@ -30,11 +30,8 @@ struct PartBApp {
     }
 
     /// Launches on `file` (already copied) or on a fresh copy of `fixture`.
-    static func launch(language: String = english, appearance: String = "light", fixture: String? = nil, file: URL? = nil, arguments: [String] = [], environment: [String: String] = [:]) throws -> PartBApp {
+    static func launch(language: String = english, appearance: String = "light", fixture: String? = nil, file: URL? = nil, arguments: [String] = []) throws -> PartBApp {
         let app = XCUIApplication()
-        // Left alone when there is nothing to add: twice the app did not start
-        // on the iPad's simulator with an empty one set (run 53105914499).
-        if !environment.isEmpty { app.launchEnvironment = environment }
         app.launchArguments = [
             "-AppleLanguages", "(\(language))",
             "-AppleLocale", language == arabic ? "ar_SA" : "en_US",

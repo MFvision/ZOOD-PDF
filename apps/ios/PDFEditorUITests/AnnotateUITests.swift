@@ -184,35 +184,6 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
     }
 
-    /// Autofill's switch missed presses on an iPad's simulator, each time as it
-    /// was turned on, while a switch alone took 12 of 12 (run 53096906090):
-    /// the same switch with and without a field, in a window and in a sheet.
-    func testTheMachineItself() throws {
-        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqBareList"])
-        let app = fingers.ui.app
-        for name in ["window.plain", "window.open", "window.locked", "sheet.plain", "sheet.open", "sheet.locked"] {
-            if name == "sheet.plain" {
-                app.buttons["bare.open"].firstMatch.tap()
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
-            }
-            let whole = app.switches["bare.\(name)"].firstMatch
-            guard whole.waitForExistence(timeout: 5) else { print("TOUCH no \(name)"); continue }
-            let knob = whole.switches.firstMatch.exists ? whole.switches.firstMatch : whole
-            var missed = ["0": 0, "1": 0]
-            for press in 1...12 {
-                let was = whole.value as? String ?? "?"
-                _ = fingers.window()
-                knob.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
-                let done = fingers.ui.poll(timeout: 3) { whole.value as? String != was }
-                if !done { missed[was, default: 0] += 1 }
-                if !done || press <= 2 {
-                    fingers.window().filter { $0.contains(": up") }.forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
-                }
-            }
-            print("TOUCH \(name): of 12 presses missed \(missed["0"] ?? 0) turning on and \(missed["1"] ?? 0) turning off")
-        }
-    }
-
     /// Two fingers on the pages, and what the app says of them: it writes down
     /// each touch that arrives and how far the pages are zoomed, so a page
     /// that stands still says whether the fingers never came or were ignored.
@@ -222,12 +193,12 @@ final class AnnotateUITests: XCTestCase {
         private let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
         private var read = 0
 
-        init(_ fixture: String, arguments: [String] = []) throws {
+        init(_ fixture: String) throws {
             try Data().write(to: log)
-            ui = try PartBApp.launch(fixture: fixture, arguments: ["-warraqTouchLog", log.path] + arguments)
+            ui = try PartBApp.launch(fixture: fixture, arguments: ["-warraqTouchLog", log.path])
             ui.waitForPage(containing: "الفصل")
             XCTAssertTrue(middles.firstMatch.waitForExistence(timeout: 20), "the middle of the pages")
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: arguments.isEmpty ? 2 : 8))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
         }
 
         private var middles: XCUIElementQuery { ui.app.descendants(matching: .any).matching(identifier: "touch.middle") }
@@ -239,18 +210,10 @@ final class AnnotateUITests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
             let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
             defer { read = lines.count }
-            // The pages' own lines: the window's are for other tests.
-            return lines.dropFirst(read).filter { !$0.hasPrefix("window:") }
+            return Array(lines.dropFirst(read))
         }
 
         private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
-
-        /// What the window heard since it was last asked.
-        func window() -> [String] {
-            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
-            defer { read = lines.count }
-            return lines.dropFirst(read).filter { $0.hasPrefix("window:") }
-        }
 
         /// Whether two fingers zoom in and then back out. Slowly first: a busy
         /// simulator hands a quick pinch over in one piece. Then farther: the

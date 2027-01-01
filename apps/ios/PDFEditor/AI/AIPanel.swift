@@ -259,20 +259,6 @@ struct AutofillReviewSheet: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        #if DEBUG
-        if triedWithout("sheet") {
-            NavigationStack { BareRows(place: "sheet") }.presentationDetents([.medium, .large])
-        } else if triedWithout("rows") {
-            AppSheet(title: "Fill the form") { BareRows(place: "sheet") }
-        } else {
-            review
-        }
-        #else
-        review
-        #endif
-    }
-
-    private var review: some View {
         AppSheet(title: "Fill the form") {
             List {
                 switch autofill.state {
@@ -373,12 +359,10 @@ private struct ProposalRow: View {
                 }
             }
             .accessibilityIdentifier("autofill.accept.\(proposal.field.name)")
-            if !triedWithout("field") {
-                TextField("Value", text: $proposal.value)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(!proposal.accepted && !proposal.tooLong)
-                    .accessibilityIdentifier("autofill.value.\(proposal.field.name)")
-            }
+            TextField("Value", text: $proposal.value)
+                .textFieldStyle(.roundedBorder)
+                .disabled(!proposal.accepted && !proposal.tooLong)
+                .accessibilityIdentifier("autofill.value.\(proposal.field.name)")
             if proposal.tooLong {
                 Text("Too long for this field, which takes \(proposal.field.box.maxLength) characters: it is not filled, so nothing is cut.")
                     .font(TextStyle.caption)

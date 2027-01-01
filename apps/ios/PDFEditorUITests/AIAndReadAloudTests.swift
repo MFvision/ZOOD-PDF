@@ -21,10 +21,10 @@ final class AIAndReadAloudTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true, more: [String] = [], environment: [String: String] = [:]) throws -> PartBApp {
+    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true) throws -> PartBApp {
         var arguments = ["-warraqReset", "1", "-warraqProfileJSON", Self.profileJSON]
         if fakeAI { arguments += ["-warraqFakeAI", "1"] }
-        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments + more, environment: environment)
+        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments)
     }
 
     /// A toolbar button, from the bar or, when the bar has folded it away
@@ -64,9 +64,7 @@ final class AIAndReadAloudTests: XCTestCase {
     }
 
     func testFillsTheArabicFormFromTheProfileAfterReviewAndSaves() throws {
-        let touches = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
-        try Data().write(to: touches)
-        let ui = try launch(fixture: Self.form, more: ["-warraqTouchLog", touches.path])
+        let ui = try launch(fixture: Self.form)
         ui.waitForPage(containing: "الاسم")
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
@@ -98,21 +96,11 @@ final class AIAndReadAloudTests: XCTestCase {
             defer { place = nameSwitch.frame }
             return nameSwitch.frame == place
         }
-        // On and off and on again, pressed as long as a finger presses. A tap
-        // of no length at all did nothing on an iPad's simulator, though it
-        // landed on the switch (runs 53060640317 and 53071060584). A press that
-        // is missed says in the log what the switch made of it.
+        // On and off and on again with quick presses, each of which counts: an
+        // iPad busy as the finger came down lost one in two (App/SwitchTaps.swift).
         let knob = nameSwitch.switches.firstMatch
-        func said() -> [Substring] { ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n") }
-        for (round, wanted) in ["1", "0", "1", "0", "1"].enumerated() {
-            for press in 1...3 where nameSwitch.value as? String != wanted {
-                let before = said().count
-                (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
-                let done = ui.poll(timeout: 5) { nameSwitch.value as? String == wanted }
-                print("TOUCH round \(round), press \(press): \(done), at \(knob.frame)")
-                if !done || press == 1 { said().dropFirst(before).filter { !done || $0.contains(": up") }.forEach { print("TOUCH   \(round).\(press) | \($0)") } }
-            }
-        }
+        let missed = SwitchPresses.missed(of: 9, on: nameSwitch, knob: knob)
+        XCTAssertEqual(missed, [], "every press turns the switch")
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")
         let id = ui.app.textFields["autofill.value.رقم الهوية"]
         XCTAssertTrue(ui.bringUp(id), "the ID number is proposed: \(ui.tree)")
@@ -153,68 +141,6 @@ final class AIAndReadAloudTests: XCTestCase {
         XCTAssertEqual(value("البريد الإلكتروني"), "m@example.com")
         XCTAssertEqual(value("رقم الهوية"), "1098765432")
         XCTAssertEqual(value("الجنسية") ?? "", "")
-    }
-
-    /// Measuring only: what keeps the iPad busy as its switch is turned on.
-    /// Of 34 quick presses 19 were missed, and in those the finger's going up
-    /// reached the app late (run 53114493321); of 24 longer ones none. Each
-    /// way leaves one part of the screen out.
-    func testWhatKeepsTheSwitchBusy() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "the iPhone took every press")
-        for way in ["nothing", "sheet", "rows", "ground", "tint", "field"] {
-            let touches = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
-            try Data().write(to: touches)
-            let ui = try launch(language: PartBApp.english, fixture: Self.form, more: ["-warraqTouchLog", touches.path, "-warraqWithout", way])
-            ui.waitForPage(containing: "الاسم")
-            tapToolbar(ui, "document.ai")
-            let autofill = ui.app.buttons["ai.autofill"]
-            XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
-            autofill.tap()
-            let accept = ui.app.switches[["sheet", "rows"].contains(way) ? "bare.sheet.locked" : "autofill.accept.الاسم الكامل"]
-            XCTAssertTrue(accept.waitForExistence(timeout: 30), "the switch is there: \(ui.tree)")
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
-            let knob = accept.switches.firstMatch
-            func said() -> [Substring] { ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n") }
-            var (missed, pressed) = (["0": 0, "1": 0], ["0": 0, "1": 0])
-            var late: [String] = []
-            var busy = ["0": 0, "1": 0]
-            var stacks: [[String]] = []
-            for _ in 1...16 {
-                let was = accept.value as? String ?? "?"
-                let before = said().count
-                (knob.exists ? knob : accept).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
-                let done = ui.poll(timeout: 2) { accept.value as? String != was }
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
-                pressed[was, default: 0] += 1
-                if !done { missed[was, default: 0] += 1 }
-                let new = said().dropFirst(before)
-                let up = new.first { $0.contains(": up") }?.split(separator: " ").dropFirst(2).first ?? "?"
-                late.append("\(was)\(done ? "" : " MISSED") \(up)")
-                for line in new where line.contains("STACK") {
-                    let stack = line.split(separator: "|", maxSplits: 1).last.map { String($0).components(separatedBy: " < ") } ?? []
-                    guard let top = stack.first, !top.contains("mach_msg"), stack.count > 1 else { continue }
-                    busy[was, default: 0] += 1
-                    if was == "0" { stacks.append(stack.map { $0.trimmingCharacters(in: .whitespaces) }) }
-                }
-            }
-            print("TOUCH without \(way): missed \(missed["0"] ?? 0) of \(pressed["0"] ?? 0) turning on, \(missed["1"] ?? 0) of \(pressed["1"] ?? 0) turning off; busy \(busy["0"] ?? 0) and \(busy["1"] ?? 0) times looked at")
-            print("TOUCH without \(way): ms late as the finger went: \(late.joined(separator: ", "))")
-            // How often each step was under way, the commonest first.
-            var counts: [String: Int] = [:]
-            for stack in stacks { for frame in Set(stack) { counts[frame, default: 0] += 1 } }
-            let common = counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(way == "nothing" ? 180 : 60).map { "\($0.value) \($0.key)" }
-            for start in stride(from: 0, to: common.count, by: 10) {
-                print("TOUCH \(way) steps \(start): \(common[start..<min(start + 10, common.count)].joined(separator: "; "))")
-            }
-            if way == "nothing" {
-                for (index, stack) in stride(from: 0, to: stacks.count, by: max(1, stacks.count / 6)).map({ stacks[$0] }).enumerated() {
-                    for start in stride(from: 0, to: min(stack.count, 60), by: 12) {
-                        print("TOUCH stack \(index).\(start): \(stack[start..<min(start + 12, stack.count)].joined(separator: " < "))")
-                    }
-                }
-            }
-            ui.app.terminate()
-        }
     }
 
     // MARK: - Without the model
