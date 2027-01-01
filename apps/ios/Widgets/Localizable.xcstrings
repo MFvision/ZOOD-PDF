@@ -72,7 +72,88 @@
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "ابحث مرة في التطبيق ليظهر البحث هنا." } } }
     },
     "Search for %@, %lld matches" : {
-      "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "البحث عن %1$@، %2$lld نتائج" } } }
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البحث عن %1$@، %#@matches@"
+          },
+          "substitutions": {
+            "matches": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "zero": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "لا نتائج"
+                    }
+                  },
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "نتيجة واحدة"
+                    }
+                  },
+                  "two": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "نتيجتان"
+                    }
+                  },
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg نتائج"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg نتيجة"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg نتيجة"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search for %1$@, %#@matches@"
+          },
+          "substitutions": {
+            "matches": {
+              "argNum": 2,
+              "formatSpecifier": "lld",
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg match"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg matches"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Opens the scanner." : {
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "يفتح الماسح." } } }

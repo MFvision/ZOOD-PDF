@@ -5,6 +5,8 @@
 //!   spreadsheet, a presentation, a web page, Markdown or text, typeset on
 //!   pages in the faces it passes.
 //! - `create.images`: pictures, one to a page (each page of a TIFF).
+//! - `create.mendText`: a PDF the system drew of a known text, its unnamed
+//!   letters named (`mend.rs`).
 use serde::Deserialize;
 use warraq_pdf::create::{
     create_document, create_from_pictures, Block, BlockAlign, BlockDir, CellBorders,
@@ -756,6 +758,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             }))?
             .with_blob(bytes))
         }
+        "mendText" => super::mend::call_static(json, blobs),
         _ => Err(CoreError::UnknownOp(format!("create.{name}"))),
     }
 }

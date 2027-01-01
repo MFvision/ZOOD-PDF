@@ -61,6 +61,53 @@ final class AnnotateTests: XCTestCase {
         model.close()
     }
 
+    /// A mark is laid over the page: the words printed under it still read,
+    /// search and copy as they did. (PDFKit writes the whole file again when
+    /// a mark is kept, and a form's printed Arabic came back in pieces after
+    /// Autofill went that way.)
+    func testAMarkLeavesThePrintedArabicAsItWas() async throws {
+        for name in ["acroform-pdflib-arabic-fields", "coretext-sfarabic-mixed-invoice"] {
+            let model = try await PartB.loadedModel(name, in: folder)
+            let original = model.bytes
+            let engine = try XCTUnwrap(model.engine)
+            let before = try await engine.textLines(page: 0).map(\.text)
+            XCTAssertFalse(before.isEmpty, name)
+            let editor = AnnotationEditor(model: model)
+            editor.addShape(.rectangle, in: CGRect(x: 20, y: 20, width: 40, height: 20), on: 0)
+            await editor.settle()
+            XCTAssertNil(editor.error, name)
+            XCTAssertEqual(try annotations(in: model.bytes).filter { $0.type == "Square" }.count, 1, name)
+            // Opened afresh, as the next person to get the file would.
+            let kept = try await Core.open(bytes: model.bytes, password: nil)
+            let after = try await kept.textLines(page: 0).map(\.text)
+            XCTAssertEqual(after, before, name)
+            XCTAssertTrue(model.bytes.starts(with: original), name)
+            XCTAssertLessThan(model.bytes.count - original.count, 20_000, "the mark alone is written: \(name)")
+            model.close()
+        }
+    }
+
+    /// Marks made faster than they are written are all kept, and one taken
+    /// off again leaves the others.
+    func testMarksMadeOneAfterAnotherAreAllKept() async throws {
+        let model = try await PartB.loadedModel("chrome-notonaskh-justified-3pages", in: folder)
+        let editor = AnnotationEditor(model: model)
+        for step in 0..<3 {
+            editor.addShape(.rectangle, in: CGRect(x: 40 + CGFloat(step) * 90, y: 60, width: 60, height: 40), on: step)
+        }
+        editor.addShape(.ellipse, in: CGRect(x: 40, y: 160, width: 60, height: 40), on: 0)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        XCTAssertEqual(try (0..<3).map { try annotations(in: model.bytes, page: $0).count }, [2, 1, 1])
+        XCTAssertEqual(editor.annotations.count, 4, "and shown")
+        editor.remove(try XCTUnwrap(editor.annotations.first { $0.annotation.type == "Square" }).annotation)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        XCTAssertEqual(try annotations(in: model.bytes, page: 0).map(\.type), ["Circle"])
+        XCTAssertEqual(try annotations(in: model.bytes, page: 1).count, 1)
+        model.close()
+    }
+
     func testShapesArrowAndNote() async throws {
         let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         let editor = AnnotationEditor(model: model)

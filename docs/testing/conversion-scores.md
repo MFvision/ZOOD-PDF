@@ -142,5 +142,7 @@ Said plainly, by direction. None of these is hidden by a test.
 - What a line is set in is found by its place on the page. Tried by hand on `mixed-looks.pdf`
   turned, cropped and shifted: the same words are found bold, red and larger. Text that stands
   sideways to the reader keeps one look.
-- The iPhone and iPad app has its own PDF to Word, Excel and PowerPoint code in Swift. It was
-  not changed here and still behaves as "Before".
+- The iPhone and iPad app had its own PDF to Word, Excel and PowerPoint code in Swift, which
+  behaved as "Before" or worse. Since 2026-12-31 it runs the computer's converter
+  (`apps/ios/PDFEditor/Export/OfficeConverter.swift`), so PDF to Office scores as here. Office to
+  PDF on the iPhone is Apple's own viewer and was not scored.

@@ -60,6 +60,8 @@ final class BatchRun {
     private(set) var steps: [BatchStep] = []
     /// The last run's counts, once it is over.
     private(set) var summary: Summary?
+    /// The files that ask for a password and whose results open without one.
+    private(set) var bare: Set<UUID> = []
     /// The system ended the background time: said plainly on the screen.
     private(set) var systemStopped = false
     /// How the run is being kept alive in the background.
@@ -129,6 +131,7 @@ final class BatchRun {
         isRunning = true
         systemStopped = false
         summary = nil
+        bare = []
         steps = options.steps
         stopReason = .cancelled
         for input in inputs { states[input.id] = .waiting }
@@ -219,6 +222,7 @@ final class BatchRun {
         if Task.isCancelled { return stopReason }
         do {
             let output = try Self.write(doc, for: input, in: options.outputFolder, suffix: options.suffix, taken: &taken)
+            if doc.opensBare { bare.insert(input.id) }
             return .done(output: output)
         } catch {
             return .failed(step: nil, .write(error.localizedDescription))

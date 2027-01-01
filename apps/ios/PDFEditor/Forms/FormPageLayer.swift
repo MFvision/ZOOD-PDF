@@ -22,7 +22,7 @@ final class FormPageLayer: UIView, UIGestureRecognizerDelegate {
     private let preview = CAShapeLayer()
     private var labels: [UILabel] = []
     private var handleViews: [UIView] = []
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
 
     private enum Drag {
@@ -187,8 +187,8 @@ final class FormPageLayer: UIView, UIGestureRecognizerDelegate {
         let point = gesture.location(in: self)
         switch gesture.state {
         case .began:
-            dragStart = point
-            drag = began(at: point, form: form)
+            dragStart = pan.start
+            drag = began(at: dragStart, form: form)
         case .changed:
             preview.path = previewPath(at: point, form: form)
         case .ended:
@@ -275,7 +275,7 @@ final class FormPageLayer: UIView, UIGestureRecognizerDelegate {
         guard let form, !form.working else { return false }
         if gesture === tap { return true }
         guard gesture === pan else { return true }
-        if case .none = began(at: gesture.location(in: self), form: form) { return false }
+        if case .none = began(at: pan.start, form: form) { return false }
         return true
     }
 

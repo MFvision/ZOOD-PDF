@@ -206,6 +206,18 @@ impl PdfDocument {
         self.redraw(&[font], fields, &BTreeSet::new(), None)
     }
 
+    /// `redraw_appearances` with more faces for what the first one lacks, as
+    /// in `fix_appearances_with`. Signs in fields that are not among
+    /// `fields` stay as they were drawn.
+    pub fn redraw_appearances_with(
+        &mut self,
+        faces: &[&[u8]],
+        fields: &BTreeSet<ObjectId>,
+    ) -> Result<AppearanceReport> {
+        let all: BTreeSet<ObjectId> = self.widget_ids().into_iter().collect();
+        self.redraw(faces, fields, &BTreeSet::new(), Some(&all))
+    }
+
     /// Whether a widget's appearance shows text in fonts the file carries:
     /// at least one embedded, and none that is neither embedded nor one of
     /// the standard fourteen. A browser's own drawing of Arabic — a system

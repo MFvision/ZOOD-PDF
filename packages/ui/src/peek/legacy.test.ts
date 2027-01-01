@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { peekKind } from './kind';
-import { LegacyError, containerStreams, legacyOfficePage, shortNumber } from './legacy';
+import { LegacyError, containerStreams, legacyOfficePage, legacyWorkbook, shortNumber } from './legacy';
 
 /**
  * Old Office files, made by LibreOffice from the fixtures of Create PDF
@@ -35,6 +35,37 @@ describe('Word, Excel and PowerPoint files of 1997 to 2003', () => {
     expect(page).toContain('<tr><td>الرواتب</td><td>125,000.50</td><td>62.5%</td><td>9/19/2026</td></tr>');
     expect(page).toContain('<td>المجموع</td><td>200,000.50</td>');
     expect(page).toContain('<h2>Summary</h2>');
+  });
+
+  it('an Excel file says what is not in its page: its charts and pictures', () => {
+    const plain = fixture('budget-ar.xls');
+    expect(legacyWorkbook(plain)).toEqual({ page: legacyOfficePage(plain), pictures: 0, truncated: false });
+    // The width of a column (12 bytes) made a chart, and another a picture.
+    let kind = 5;
+    for (let at = 0; at + 16 < plain.length && kind < 9; at += 1) {
+      if (plain[at] !== 0x7d || plain[at + 1] !== 0 || plain[at + 2] !== 12 || plain[at + 3] !== 0) continue;
+      plain.set([0x5d, 0, 12, 0, 0x15, 0, 0x12, 0, kind, 0], at);
+      kind += 3;
+    }
+    expect(kind).toBe(11);
+    expect(legacyWorkbook(plain)?.pictures).toBe(2);
+    expect(legacyWorkbook(fixture('report-ar.doc'))).toBeNull();
+    expect(legacyWorkbook(new Uint8Array(10))).toBeNull();
+  });
+
+  it('a chart inside a sheet is no part of its cells, and not the end of it', () => {
+    const plain = fixture('budget-ar.xls');
+    const page = legacyOfficePage(plain);
+    // The sheet's drawing (80 bytes) made a chart of its own: its start, a copy of a number, something else, its end.
+    const at = plain.findIndex((_, k) => plain[k] === 0xec && plain[k + 1] === 0 && plain[k + 2] === 80 && plain[k + 3] === 0);
+    expect(at).toBeGreaterThan(0);
+    const chart = new Uint8Array(84);
+    chart.set([0x09, 0x08, 16, 0, 0, 6, 0x20, 0], 0);
+    chart.set([0x03, 0x02, 14, 0], 20);
+    chart.set([0x01, 0x10, 38, 0], 38);
+    chart.set([0x0a, 0, 0, 0], 80);
+    plain.set(chart, at);
+    expect(legacyOfficePage(plain)).toBe(page);
   });
 
   it('a PowerPoint file gives each slide in order, title first', () => {

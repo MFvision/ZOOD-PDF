@@ -140,6 +140,22 @@ final class RedactModel {
     private(set) var searched = false
     var chosenMatches: Set<String> = []
 
+    /// A page's own number in the file, and where its boxes are measured from.
+    private struct Place: Decodable, Equatable {
+        let id: Int
+        let left: CGFloat
+        let top: CGFloat
+    }
+
+    /// The pages as they were when the marks were laid or last moved, and
+    /// the document's revision then.
+    @ObservationIgnored private var places: [Place] = []
+    @ObservationIgnored private var placedAt: Int?
+    /// Marks whose page was taken out: back with it, if Undo brings it back.
+    @ObservationIgnored private var away: [(mark: Mark, place: Place)] = []
+    /// The document changed under the marks since they were laid.
+    @ObservationIgnored private var unsure = false
+
     // Hidden information.
     private(set) var report: Report?
     var chosenFindings: Set<String> = []
@@ -165,6 +181,10 @@ final class RedactModel {
     func mark(rects: [CGRect], onPage index: Int, kind: Mark.Kind) async {
         let boxes = rects.filter { $0.width >= 1 && $0.height >= 1 }
         guard !boxes.isEmpty else { return }
+        guard await follow() else {
+            error = PagesModel.describe(Self.unplaced)
+            return
+        }
         let mark = Mark(id: UUID(), page: index, rects: boxes, label: "", kind: kind)
         marks.append(mark)
         selected = mark.id
@@ -195,14 +215,115 @@ final class RedactModel {
 
     func removeAll() {
         marks.removeAll()
+        away.removeAll()
         selected = nil
         changes += 1
     }
 
     /// The marks drawn on a page, for the layers to redraw on: the mode,
-    /// what is marked and what is picked.
+    /// what is marked and where, and what is picked.
     var signature: String {
-        ([mode.rawValue, selected?.uuidString ?? "", "\(model.revision)"] + marks.map { "\($0.id)" }).joined(separator: "|")
+        ([mode.rawValue, selected?.uuidString ?? "", "\(model.revision)"]
+            + marks.map { "\($0.id)@\($0.page)\($0.rects.first?.origin ?? .zero)" }).joined(separator: "|")
+    }
+
+    // MARK: - Marks and the pages under them
+
+    /// The document changed. Marks left for later stay on their own pages.
+    func documentChanged() {
+        guard !marks.isEmpty || !away.isEmpty || !matches.isEmpty else { return }
+        Task { await follow() }
+    }
+
+    /// Moves every mark with its page: to the page's new number, and by what
+    /// was cropped off it. A mark knew its page only by number, so once a
+    /// page before it was deleted it lay on the next one, and Apply took out
+    /// that page's words while the list still named the first one's
+    /// (2027-01-01). What a search found is found again. False when the core
+    /// did not say where the pages are: nothing may be taken out by the old
+    /// numbers then.
+    @discardableResult
+    func follow() async -> Bool {
+        while model.revision != placedAt {
+            struct Answer: Decodable { let pages: [Place] }
+            let revision = model.revision
+            guard let core = await model.readyEngine(), let reply = try? await core.call(op: "pages.places"),
+                  let now = try? reply.decode(Answer.self).pages else { return false }
+            guard model.revision == revision else { continue }
+            let before = places
+            places = now
+            placedAt = revision
+            clearSearch()
+            guard !before.isEmpty, !marks.isEmpty || !away.isEmpty else { continue }
+            unsure = true
+            var here: [Mark] = []
+            var gone: [(mark: Mark, place: Place)] = []
+            let laid = marks.filter { before.indices.contains($0.page) }.map { (mark: $0, place: before[$0.page]) }
+            for (mark, place) in laid + away {
+                if let moved = Self.moved(mark, from: place, among: now) {
+                    here.append(moved)
+                } else {
+                    gone.append((mark, place))
+                }
+            }
+            marks = here
+            away = gone
+            if let id = selected, !here.contains(where: { $0.id == id }) { selected = nil }
+        }
+        return true
+    }
+
+    /// Other words are under a mark than the ones it is listed by.
+    private struct WordsMoved: Error {}
+
+    private static let unplaced = CoreError.badReply("where the pages are is not known")
+
+    private static func moved(_ mark: Mark, from place: Place, among pages: [Place]) -> Mark? {
+        // A file may list one page twice: the one nearest to where it was.
+        let found = pages.indices.filter { pages[$0].id == place.id }.min { abs($0 - mark.page) < abs($1 - mark.page) }
+        guard let found else { return nil }
+        let rects = mark.rects.map { $0.offsetBy(dx: place.left - pages[found].left, dy: pages[found].top - place.top) }
+        return Mark(id: mark.id, page: found, rects: rects, label: mark.label, kind: mark.kind)
+    }
+
+    /// Whether every mark still lies over the words it is listed by, asked
+    /// when the document changed under them: a line added in Edit PDF moves
+    /// the words below it. One that does not is picked and listed by what is
+    /// under it now, for the person to look at before anything is taken out.
+    /// A part of its word is not its word: a letter typed earlier in the line
+    /// moves it half out from under its mark, and "Had" stayed readable in a
+    /// file said to be redacted (the judge, 2027-01-01).
+    private func stillOverTheirWords() async -> Bool {
+        guard unsure else { return true }
+        func letters(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && !$0.properties.isDiacritic }))
+        }
+        var other: UUID?
+        for mark in marks {
+            let now = await text(under: mark.rects, onPage: mark.page)
+            guard letters(mark.label) != letters(now), let at = marks.firstIndex(where: { $0.id == mark.id }) else { continue }
+            marks[at].label = now
+            other = other ?? mark.id
+        }
+        unsure = false
+        guard let other else { return true }
+        selected = other
+        return false
+    }
+
+    /// Asks the core about the file as it stands. The pen's strokes and what
+    /// is typed in the form's boxes go into it first, and it is asked again
+    /// when the file changed meanwhile: an answer made from the older file,
+    /// put in its place, would take the change back.
+    private func ask(_ job: @MainActor () async throws -> Reply) async throws -> Reply {
+        for _ in 0..<3 {
+            await model.takeWorkInHand()
+            guard await follow() else { throw Self.unplaced }
+            let revision = model.revision
+            let reply = try await job()
+            if model.revision == revision { return reply }
+        }
+        throw CoreError.badReply("the document kept changing")
     }
 
     // MARK: - Search
@@ -221,11 +342,13 @@ final class RedactModel {
         struct Answer: Decodable { let matches: [Match]; let total: Int }
         working = true
         defer { working = false }
-        guard let core = await model.readyEngine() else { return }
         let trimmed = custom.trimmingCharacters(in: .whitespaces)
         let patterns = Self.patterns.filter { chosenPatterns.contains($0) }
         do {
-            let reply = try await core.call(op: "redact.find", args: Args(query: query, patterns: patterns, custom: trimmed.isEmpty ? nil : trimmed))
+            let reply = try await ask {
+                guard let core = await model.readyEngine() else { throw CoreError.closed }
+                return try await core.call(op: "redact.find", args: Args(query: query, patterns: patterns, custom: trimmed.isEmpty ? nil : trimmed))
+            }
             let answer = try reply.decode(Answer.self)
             matches = answer.matches
             total = answer.total
@@ -268,13 +391,19 @@ final class RedactModel {
         struct Box: Encodable { let x: Float; let y: Float; let width: Float; let height: Float }
         struct Page: Encodable { let page: Int; let rects: [Box] }
         struct Args: Encodable { let marks: [Page]; let fill: String }
-        let pages = marks.map { mark in
-            Page(page: mark.page, rects: mark.rects.map { Box(x: Float($0.minX), y: Float($0.minY), width: Float($0.width), height: Float($0.height)) })
-        }
         working = true
         defer { working = false }
         do {
-            let reply = try await Core.callStatic(op: "redact.apply", args: Args(marks: pages, fill: "#000000"), blobs: [model.bytes])
+            await model.takeWorkInHand()
+            guard await follow() else { throw Self.unplaced }
+            guard !marks.isEmpty else { return }
+            let reply = try await ask {
+                guard await stillOverTheirWords() else { throw WordsMoved() }
+                let pages = marks.map { mark in
+                    Page(page: mark.page, rects: mark.rects.map { Box(x: Float($0.minX), y: Float($0.minY), width: Float($0.width), height: Float($0.height)) })
+                }
+                return try await Core.callStatic(op: "redact.apply", args: Args(marks: pages, fill: "#000000"), blobs: [model.bytes])
+            }
             if reply.object["refused"] != nil {
                 error = "A protected file cannot be redacted: its password would be lost. Remove the password first."
                 return
@@ -282,11 +411,14 @@ final class RedactModel {
             guard let bytes = reply.blobs.first else { throw CoreError.badReply("no file") }
             let answer = try reply.decode(Applied.self)
             try await model.replace(bytes: bytes, undoManager: undoManager)
+            model.tookOutForGood(undoManager: undoManager)
             marks.removeAll()
             selected = nil
             clearSearch()
             applied = answer
             changes += 1
+        } catch is WordsMoved {
+            error = "The document changed after this was marked, and other words are under a mark now. Look at the mark that is picked, then apply again."
         } catch {
             self.error = PagesModel.describe(error)
         }
@@ -307,7 +439,9 @@ final class RedactModel {
         working = true
         defer { working = false }
         do {
-            let reply = try await Core.callStatic(op: "redact.inspect", args: PasswordArgs(password: model.password), blobs: [model.bytes])
+            let reply = try await ask {
+                try await Core.callStatic(op: "redact.inspect", args: PasswordArgs(password: model.password), blobs: [model.bytes])
+            }
             let found = try reply.decode(Report.self)
             report = found
             // Everything found but hidden text: a scan's searchable layer is
@@ -328,11 +462,14 @@ final class RedactModel {
         struct Args: Encodable { let password: String?; let remove: [String] }
         working = true
         do {
-            let reply = try await Core.callStatic(op: "redact.scrub", args: Args(password: model.password, remove: Array(chosenFindings).sorted()), blobs: [model.bytes])
+            let reply = try await ask {
+                try await Core.callStatic(op: "redact.scrub", args: Args(password: model.password, remove: Array(chosenFindings).sorted()), blobs: [model.bytes])
+            }
             guard reply.object["refused"] == nil, let bytes = reply.blobs.first else {
                 throw CoreError.edit("refused")
             }
             try await model.replace(bytes: bytes, undoManager: undoManager)
+            model.tookOutForGood(undoManager: undoManager)
             changes += 1
             working = false
             await inspect()

@@ -106,8 +106,9 @@ One engine, one interface, thin hosts:
   (llama.cpp), Ask ZOOD, the quick tools and ring, the phone remote, cloud drives.
   `apps/extension` is Chrome MV3. `apps/android` is a small Java shell around the web build.
   `apps/ios` is a separate native SwiftUI app that shares only the engine: what the interface
-  does in TypeScript (PDF to Word, Excel and PowerPoint; the cloud drives) is written again in
-  Swift there, so a fix to one of those is made in both places.
+  does in TypeScript is written again in Swift there (the cloud drives), so a fix is made in both
+  places. PDF to Word, Excel and PowerPoint is not: the app runs `packages/ui/src/export` itself,
+  as one built file (`pnpm --filter @warraq/ui build:phone-converter` after a change there).
 - **Ask ZOOD** (desktop): the assistant behind a key tap in any app. It answers by the cheapest
   sure route first: a fixed command from the command book (`ask/book.ts`) or the settings book
   (`ask/settingsBook.ts`), then a small decision model that ranks options without writing a
@@ -181,6 +182,7 @@ Python 3 and Google Chrome.
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:core                 # engine -> packages/ui/src/core-wasm (needs wasm-pack)
+pnpm --filter @warraq/ui build:phone-converter   # src/export -> the iPhone app; after any change there
 pnpm dev:web                    # the web app with hot reload, http://localhost:5173
 pnpm --filter @warraq/desktop dev   # the desktop app (a Mac or Windows only)
 ```
@@ -277,8 +279,8 @@ private repository pays for GitHub Actions (Mac minutes most of all). From 2026-
 2026-11-25 every run ended within seconds, which is what a billing stop looks like; runs work
 again since 2026-12-01. If checks end at once with no log, say so, and run here what a Linux
 session can run. Do not push to start a build you do not need, and note that changing a
-workflow file starts that workflow where its own path is in its triggers (the two iPhone
-picture workflows run for up to two hours on a Mac).
+workflow file starts that workflow where its own path is in its triggers (the iPhone Library's
+pictures run for up to two hours on a Mac; the App Store's are started by hand only).
 
 Every workflow installs the same Rust version (`RUSTUP_TOOLCHAIN` at the top of each, and the
 `toolchain:` lines). Moving to a newer Rust is a job of its own: change the number in every
@@ -559,7 +561,9 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A model or voice the app can no longer download, because its maker replaced the file (2026-11-21, out for six weeks) | `scripts/ci/model-addresses.mjs`, in the first job of `desktop-release.yml`: every address, size and SHA-256, the iPhone's too |
 | A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
+| Something the app keeps of a file besides the file (the index, page 1's picture, Undo, marks not applied) still saying what was redacted or protected (2027-01-01, the iPhone) | `RedactLeftoversTests.swift`, `phone_redact.rs`; `library/ingest.test.ts` for the computer's index. A new thing kept: nothing stops it |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
+| The old code name in the App Store's pictures, from the test corpus (0.2.0) | `apps/web/src/storePictures.test.ts`: a picture shows only papers made for it (`scripts/ios/store-samples.mjs`) |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
 | The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
@@ -578,7 +582,8 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
 | A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
-| A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
+| A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
+| A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
 | Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |
 

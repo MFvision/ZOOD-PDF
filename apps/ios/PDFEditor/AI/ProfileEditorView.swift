@@ -18,8 +18,8 @@ struct ProfileEditorView: View {
             Section {
                 field("Name in Arabic", key: .nameArabic, content: .name)
                 field("Name in English", key: .nameEnglish, content: .name)
-                field("National ID or Iqama", key: .nationalID, content: .oneTimeCode, keyboard: .numberPad)
-                field("Phone", key: .phone, content: .telephoneNumber, keyboard: .phonePad)
+                field("National ID or Iqama", key: .nationalID, content: .oneTimeCode, keyboard: .digits)
+                field("Phone", key: .phone, content: .telephoneNumber, keyboard: UIDevice.current.userInterfaceIdiom == .pad ? .digits : .phonePad)
                 field("Email", key: .email, content: .emailAddress, keyboard: .emailAddress)
                 field("Address", key: .address, content: .fullStreetAddress)
                 field("Employer", key: .employer, content: .organizationName)

@@ -26,8 +26,13 @@ impl PdfDocument {
     /// the looks of its annotations do. Where that is in doubt an object
     /// counts as drawn: another page may not lose a picture.
     pub(super) fn drawn_by_pages(&self) -> HashSet<ObjectId> {
+        self.drawn_by(&self.pages)
+    }
+
+    /// The same of some of them.
+    pub(super) fn drawn_by(&self, pages: &[ObjectId]) -> HashSet<ObjectId> {
         let mut found = Found::default();
-        for page in &self.pages {
+        for page in pages {
             let content = self.content_as_one(*page).ok();
             self.draws(content.as_deref(), self.page_resources(*page), &mut found);
             for annot in self.annots_of(*page) {

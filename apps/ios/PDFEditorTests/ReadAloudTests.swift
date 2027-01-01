@@ -138,6 +138,34 @@ final class ReadAloudTests: XCTestCase {
         model.close()
     }
 
+    /// A call takes the sound: the reading is paused, and goes on after it.
+    func testACallPausesTheReadingAndItGoesOnAfterwards() async throws {
+        let model = DocumentModel(bytes: try fixture("chrome-notonaskh-justified-3pages"), name: "three")
+        await model.load()
+        let reader = ReadAloudController()
+        reader.start(model, from: 0)
+        try await settle(reader)
+        XCTAssertEqual(reader.state, .playing)
+        func tell(_ type: AVAudioSession.InterruptionType, _ options: AVAudioSession.InterruptionOptions = []) async throws {
+            NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [
+                AVAudioSessionInterruptionTypeKey: type.rawValue,
+                AVAudioSessionInterruptionOptionKey: options.rawValue,
+            ])
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        try await tell(.began)
+        XCTAssertEqual(reader.state, .paused, "the bar says what is so")
+        try await tell(.ended, .shouldResume)
+        XCTAssertEqual(reader.state, .playing)
+        // Paused by the person before the call: it stays paused after it.
+        reader.pause()
+        try await tell(.began)
+        try await tell(.ended, .shouldResume)
+        XCTAssertEqual(reader.state, .paused)
+        reader.stop()
+        model.close()
+    }
+
     func testGoesOnToTheNextPageAndBack() async throws {
         let model = DocumentModel(bytes: try fixture("chrome-notonaskh-justified-3pages"), name: "three")
         await model.load()

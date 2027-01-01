@@ -18,7 +18,12 @@ It reads every string literal in the Swift source, not a list of files:
   * a literal anywhere else that reads like a sentence must be too, unless
     NOT_SHOWN below says why nobody sees it;
   * an Arabic text must carry the same values as the English (`%@`, `%lld`):
-    a missing or swapped one shows the wrong thing, or stops the app.
+    a missing or swapped one shows the wrong thing, or stops the app;
+  * a number beside what it counts is right at 0, 1, 2, 3, 11 and 100, in both
+    languages: Home said "1 documents indexed" (2027-01-01). `--counts` prints
+    every one of them to be read;
+  * a text does not call the device an iPhone: on an iPad that is wrong
+    (23 did, 2026-12-31). "This device" is right on both.
 
 The source does not say whether `\\(x)` is a number or words, so a key's values
 are compared loosely here. The Mac build then runs the check again over what
@@ -73,9 +78,10 @@ NOT_SHOWN = [
     (r"AI/ZoodModelEngine", r"^ZOOD AI \(", "the model's file name and version"),
     (r"AI/AIEngine", r"^\0 \+ Apple Intelligence$|^Fake \(test\)$", "an engine's own name"),
     (r"AI/AskZood", r"^Person: ", "what the model is told"),
+    (r"Document/TouchLog", r", now \0\n?$|^(down|up|taken away|pinch|scroll view)\b", "what a test build writes down for a test"),
     (r"Edit/PageMarksSheet", r"^I, II, III$", "an example of the numbering itself"),
     (r"Library/LibraryFiles", r"^\.Recently Deleted$", "a folder's name on disk"),
-    (r"Settings/HelpCenterView", r"^ZOOD PDF \(iPhone\): |^\s*ZOOD PDF \0, core", "the subject and facts of the e-mail to ZOOD"),
+    (r"Settings/HelpCenterView", r"^ZOOD PDF \(\0\): |^\s*ZOOD PDF \0, core", "the subject and facts of the e-mail to ZOOD"),
 ]
 # Calls whose words go to the log, a file or another program.
 NOT_SHOWN_CALLS = re.compile(
@@ -91,6 +97,118 @@ SAME_IN_ARABIC = re.compile(
 )
 ARABIC = re.compile("[\u0600-\u06ff]")
 SPEC = re.compile(r"%(?:(\d+)\$)?(@|l{0,2}[diuf]|\.\d+l?f|arg)|\$\{(\w+)\}")  # `${name}`: a shortcut's own values
+
+
+# Numbers that are not a count of what stands beside them, or never small.
+NOT_COUNTED = {
+    "PDF/A-%@: all %lld checks passed.": "a level of PDF/A has dozens of checks",
+    "The password is too long. At most %lld bytes fit — about 63 Arabic letters, or 127 Latin ones.": "always 127",
+    "A scan holds %lld pages. Pictures left out: %lld. Save this scan, then scan the rest as a new one.": "always 50",
+    "A scan holds %lld pages. Pictures left out: %lld, and %lld more could not be read. Save this scan, then scan the rest as a new one.": "always 50",
+    "The first %lld of %lld are listed.": "said only of a long list",
+    "%lld by %lld pixels": "a picture's size",
+    "%lld × %lld pt": "a page's size",
+}
+COUNTS = (0, 1, 2, 3, 11, 100)
+# After a 1 in English: words that end in s and are not plural.
+SINGULAR_S = {"is", "was", "has", "looks", "holds", "takes", "this", "its", "status"}
+# After a number in Arabic: words that are not what is counted, or never change.
+NOT_A_NOUN = {"من", "في", "دون", "إلى", "غيرها", "محددة", "باتجاه", "على"}
+
+
+def form_of(language, n):
+    """The plural form a language gives a number (Unicode CLDR)."""
+    if language == "en":
+        return "one" if n == 1 else "other"
+    if n < 3:
+        return ("zero", "one", "two")[n]
+    return "few" if 3 <= n % 100 <= 10 else "many" if n % 100 >= 11 else "other"
+
+
+def spoken(key, localization, language, numbers):
+    """What the person reads, each number of the key in its place ("…" for words)."""
+
+    def fill(text, own=None):
+        places = iter(range(1, 20))
+
+        def value(m):
+            if m[2] == "arg":
+                return str(own)
+            at = int(m[1]) if m[1] else next(places)
+            return str(numbers[at]) if at in numbers else "…"
+
+        return SPEC.sub(value, text.replace("%%", "\1")).replace("\1", "%")
+
+    def pick(forms, n):
+        plural = forms["variations"]["plural"]
+        return plural.get(form_of(language, n), plural["other"])["stringUnit"]["value"]
+
+    if not localization:
+        return fill(key)
+    if "variations" in localization:
+        return fill(pick(localization, next(iter(numbers.values()))))
+    text = localization["stringUnit"]["value"]
+    for name, part in localization.get("substitutions", {}).items():
+        n = numbers[part["argNum"]]
+        # Filled at once: what is put in holds no place of its own.
+        text = text.replace(f"%#@{name}@", fill(pick(part, n), n))
+    assert "#@" not in text, f"a part that is not there: {key!r}"
+    return fill(text)
+
+
+def misread(language, said, n):
+    """What is wrong with a number beside what it counts."""
+    if language == "en":
+        # Of two words the second may be the verb: "1 file waits".
+        found = re.search(r"(?<![\d.])1 ([a-z]+)(?: ([a-z]+))?", said) if n == 1 else None
+        if found and (any(w and w.endswith("s") and w not in SINGULAR_S for w in found.groups()) or found[1] in ("look", "hold", "are", "were", "have")):
+            return "one is said as many"
+        return None
+    for number, noun in re.findall(r"(?<![\d.])(\d+) ([\u0621-\u0652]+)", said):
+        if noun in NOT_A_NOUN or int(number) != n:
+            continue
+        bare = re.sub("[\u064b-\u0652]", "", noun)
+        if n in (1, 2):
+            return "one and two are said with the noun alone"
+        if n == 11 and not noun.replace("ّ", "").endswith(("ًا", "ة")):
+            return "after eleven the noun is singular and accusative"
+        if n == 100 and noun.endswith("ًا"):
+            return "after a hundred the noun is singular and genitive"
+        if n == 3 and (noun.endswith("ًا") or bare in said_at_eleven(noun)):
+            return "after three the noun is plural"
+    return None
+
+
+def said_at_eleven(noun):
+    """The singular nouns that look the same after three as after eleven would
+    (they end in ة, or would have ًا): a plural is another word."""
+    bare = re.sub("[\u064b-\u0652]", "", noun)
+    return {bare} if bare.endswith("ة") or bare in SINGULAR_NOUNS else set()
+
+
+SINGULAR_NOUNS = {"تغيير", "موضع", "نوع", "ملف", "مستند", "عنصر", "حقل", "حرف", "سطر", "فحص", "بكسل", "اختلاف", "رد"}
+
+
+def counts(path, problems, show=False):
+    with open(path, encoding="utf8") as f:
+        strings = json.load(f)["strings"]
+    read = 0
+    for key, entry in strings.items():
+        places = [at for at, kind in specs(key).items() if kind == "d"]
+        if not places or key in NOT_COUNTED:
+            continue
+        for language in ("en", "ar"):
+            localization = entry.get("localizations", {}).get(language)
+            for place in places:
+                for n in COUNTS:
+                    said = spoken(key, localization, language, {at: n if at == place else 57 for at in places})
+                    read += 1
+                    if show:
+                        print(f"{language} {n:>3}: {said}")
+                    wrong = misread(language, said, n)
+                    if wrong:
+                        problems.append(f"{path}: {wrong} at {n}: {said!r}")
+    return read
 
 
 class Literal:
@@ -352,7 +470,8 @@ def why_not_shown(lit):
     return None
 
 
-def missing_in(sources, have):
+def missing_in(sources, have, misnamed=None):
+    misnamed = [] if misnamed is None else misnamed
     calls, names = own_views(sources)
     loosely = {loose(k) for k in have}
     # A shortcut's summary keeps its values' names, so "Open %@" is no translation of it.
@@ -370,6 +489,8 @@ def missing_in(sources, have):
             if not shown:
                 continue
             count += 1
+            if "iPhone" in lit.key and "iPad" not in lit.key:
+                misnamed.append(f"{path}:{lit.line}: {lit.key.replace(HOLE, '…')!r} says iPhone, also on an iPad: say \"this device\"")
             named = lit.callee == "Summary" and HOLE in lit.key
             if lit.key.replace("%%", "%") not in (of_shortcuts if named else loosely):
                 out.append((path, lit.line, lit.key))
@@ -441,8 +562,18 @@ def self_test():
     assert got == want, f"missed {want - got}, wrongly reported {got - want}"
     left = missing_in({"apps/ios/T.swift": 'Text("Shown \\(count) of \\(all)")'}, {"Shown %lld of %@"})[0]
     assert not left, left
+    said = []
+    missing_in({"apps/ios/T.swift": 'Text("Kept on this iPhone"); Text("On iPhone and iPad")'}, set(), said)
+    assert len(said) == 1, said
     assert specs("%1$@ in %2$lld") == specs("%@ in %lld") != specs("%2$@ in %1$lld")
     assert loose("Find ${text}") == f"Find {HOLE}" and specs("${a} in ${b}") == specs("${b}: ${a}") != specs("${a}")
+    for language, n, said, wrong in (
+        ("en", 1, "1 documents indexed", True), ("en", 1, "1 document indexed", False), ("en", 1, "Page … · 1 look different", True),
+        ("en", 1, "1 of 57 files", False), ("en", 1, "1 word added, 57 removed.", False), ("en", 1, "Page 1", False),
+        ("ar", 1, "1 مستند", True), ("ar", 2, "2 من 57 ملفًا", False), ("ar", 3, "3 تغيير في النص", True), ("ar", 3, "3 خطوة", True),
+        ("ar", 3, "3 خطوات", False), ("ar", 11, "11 ملف", True), ("ar", 11, "11 ملفًا", False), ("ar", 100, "100 ملفًا", True),
+    ):
+        assert bool(misread(language, said, n)) == wrong, said
     print("The check catches what it should.")
 
 
@@ -450,6 +581,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--stringsdata", help="the build's folder, where the compiler wrote its .stringsdata files")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--counts", action="store_true", help="print every text with a number, at each count")
     args = parser.parse_args()
     os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     self_test()
@@ -459,8 +591,9 @@ def main():
     problems, have, lost = [], {}, []
     for target, (folders, path) in TARGETS.items():
         have[target] = catalogue(f"{APP}/{path}", problems)
-        out, count = missing_in(sources_of(folders), have[target])
-        print(f"{target}: {count} texts in the source, {len(have[target])} in its catalogue.")
+        out, count = missing_in(sources_of(folders), have[target], problems)
+        read = counts(f"{APP}/{path}", problems, args.counts)
+        print(f"{target}: {count} texts in the source, {len(have[target])} in its catalogue, {read} counts read.")
         lost += [f"{p}:{n}: {k.replace(HOLE, '…')!r} has no Arabic in {target}" for p, n, k in out]
     for path in OTHER_CATALOGUES:
         catalogue(f"{APP}/{path}", problems)

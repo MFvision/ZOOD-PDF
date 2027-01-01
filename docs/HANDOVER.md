@@ -9,6 +9,30 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
+
+The places inside the file where a redacted word stayed were found and repaired in the engine
+(`warraq-pdf/src/redaction/leak_tests.rs`). The iPhone asks for the same thing its own way, and
+keeps things of its own round the file. Both were gone through.
+
+**Inside the file, on Linux.** `warraq-core/tests/phone_redact.rs` does what `RedactModel.swift`
+does with a page for each place (`tests/fixtures/redact/hidden-words`): the word was left in 22 of
+27 pages before the engine's repair, in one after it, a made-up page the test names with its reason.
+
+**Round the file, repaired.** A mark kept for later knew its page by number alone: after a page
+before it was deleted, moved or put in, or its page cropped, Apply took out other words
+(`pages.places`, `RedactModel.follow`). If the words themselves moved, Apply stops once and shows
+the mark. The Library's index, the phone's own search and the picture of page 1 (Home, widgets)
+kept the word until the app or the file was next opened (`LibraryModel.documentSaved`). A file given
+a password went on being found by its words, on the computer too (`LibraryIndexer`, `ingest.ts`).
+After Save, Undo brought the words back, though the app says it cannot. Pen strokes and words typed
+in a form's box a moment before Apply were not waited for. Read aloud stops when Redact opens, and a
+document made from a photo lets go of the photo.
+
+**Not run.** The Swift half was not compiled on Linux: `RedactLeftoversTests.swift` waits for a Mac
+run, and then for its old code to be seen failing. Redacting several files at once does not exist,
+on the phone or the computer: Batch only removes hidden information.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
@@ -324,6 +348,41 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
 
+## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
+
+After L126 the redaction code was read for other places where a word could stay in the file under the
+black box, with a small page for each (`redaction/leak_tests.rs`). Thirteen of the sixteen places
+did, and no longer do:
+
+- **Said again beside the word** (`/ActualText`, `/Alt`, `/E`), where that stood in a list of the
+  page's resources (written there, or an object of its own), or round a colour seen through a mask of
+  words, a box painted with words, a picture in the content, or a word drawn as shapes.
+- **Said in the structure** of a tagged file, where an element is written within the one above it, and
+  of a link, comment or field that was taken out.
+- **In the tags, besides** (found by the judge's 71 pages): an element's `/ID`, with the tree of all
+  names and the cells that name it as their heading; a table's `/Summary`; `/UserProperties`.
+- **What the page keeps and never shows:** forms, pictures and patterns in its list that nothing on it
+  draws, its `/Metadata`, its script (`/AA`). Where pages share one list, another page's still names them.
+- **An XFA form** holds its words and what was filled in a second time. Any redaction takes the XFA
+  part out; the plain form beside it stays.
+- **Not found under the mark:** a form that takes its stretch, its rise or its line spacing from the
+  page that draws it; a form whose `/Subtype` or `/Matrix` is kept in another object; a mask
+  that draws by the names of whatever sets it, looked at once for two of them.
+
+**Clean as they were:** a form on two pages redacted on both, a form that draws by the page's names,
+and what the structure says of a word, each element an object of its own.
+
+**Limits.** PDFium does not give a form the page's stretch and rise, as the rules and our own engine do:
+a mark drawn by hand over such words on a computer is over another place. None of 400 files has
+such a form. A mask with no list of names, which the page and a form both set for different drawings,
+leaves the form's drawing in the file, drawn nowhere. Bookmarks, the title and attachments are not
+under a mark, and Redact leaves them: a bookmark with the same words still says them.
+
+**Measured:** 728 redactions in real files and test files, before and after: the same picture and
+the same words left on every page; 18 files came out smaller, by an XFA part or by what nothing drew. Of the judge's 52 pages with the word
+under the mark none keeps it (6 before), and of 9 with it among the page's leftovers none (4 before). The computer, the web, several
+files at once and the iPhone all redact here. Run on Linux only.
+
 ## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
 
 A picture of one point, stretched over a large piece of the page, is how some programs paint a
@@ -383,6 +442,120 @@ with the engine built for the web, on Linux.
 - **A box whose pictures stand behind two references** (an object that only names another; no program
   we know writes one) showed its tick on the page and printed without it. Ours follows both for the
   pictures now, and one for everything else, as the page view does (row L58).
+
+## iPhone and iPad: work that is not saved yet is never lost or written over (2026-12-31)
+
+The break-test of the iPhone app (#166) proved nine ways to lose or spoil work (P1, P3 to P8, P24
+and P25 in its list). All are fixed on one branch on top of #165, each with a test in
+`PDFEditorTests/UnsavedWorkTests.swift` or `PDFEditorUITests/UnsavedWorkUITests.swift`.
+
+- **Signing in dark mode** saved a white signature on a white page: PencilKit turns black ink white
+  there. The canvases and the picture made from them are light always, and a signature an earlier
+  version kept in white is given back in black (`SignatureStore.readable`).
+- **Save over a newer version.** `DocumentModel.save` looks at the file first (`FileStamp`, then the
+  bytes) and throws `DocumentSaveError.changedElsewhere`; the screen asks: save mine as a copy,
+  replace, or cancel. Saving on leaving never asks twice: it keeps both, and says so.
+- **What is in hand counts as work.** Words in Edit PDF's field make `isEdited` true, and
+  `DocumentModel.takeWorkInHand` puts them, the pen's strokes and a change on its way into the
+  document before a save, a share, another tool, or leaving. A new tool that holds something on the
+  pages joins `DocumentScreen.holdsWork` and `takeWorkInHand`, and nothing else.
+- **Safety copies are written while the person works** (`UnsavedCopies`, about two seconds after a
+  change), not only as the app leaves the screen, and go when the document is saved or let go of.
+- **A file with unsaved work, opened again,** is the same document again (`LibraryModel.held(at:)`).
+- **Undo after Save** goes back to the page as it was: a step holds its bytes, never "as the file is".
+- **Deleting a file** lets go of that file's documents only. **Moving several** carries each star and
+  tag even when one is refused. A file in a folder of My documents is known as kept.
+- **The app lock lay under what was open.** It was drawn over the Library's own view, so a sheet or a
+  full screen left open stayed in front of it, and a document in a second iPad window, or one handed
+  over by Files or Mail, had no lock. `AppLock.shared` now puts a window of its own over each of the
+  app's windows, above alerts; VoiceOver and the keyboard stop at it. It locks when the whole app is
+  left, not when one of two windows is closed. `-warraqLockHolds 1` (Debug) keeps it shut in tests: a
+  simulator without a passcode turns the lock off by itself. Seen on the iPad simulator: an open sheet
+  (run 53095007260) and a second window (run 53067641212) are both covered.
+- **The page being worked on stays when the view gets another width** (an iPad turned, a list opened
+  beside the pages): `DocumentPDFView` puts the same place back in the middle (`remember`,
+  `putBack`). In Edit PDF a turn went from page 3 to page 2.
+- **A screen that stops answering in a test run** is written down as it happens: the Debug app beats
+  once a second (`App/MainPulse.swift`) and `scripts/ios/watch-stuck.sh` samples it when it stops.
+- **What is made of a protected file opens without its password** (L26 in the bug list), and nothing
+  said so. As on the computer, the new file stays open and the person is told, where the file is
+  handed over: Export, pages taken out or split, Quick tools, Batch, a presentation made from it, and
+  pages put into a document that asks for no password (`Protect.opensBare`). Nothing is said of a file
+  that opens for everybody and is only protected against changes. A new way to make a file from an
+  open document says it too: `Protect.asks(model.password)`. Batch works it out in one place,
+  `BatchEngine.run`, for every step. Passes on both simulators.
+- **After the app was ended with work unsaved, the person is told where it is until they put the line
+  away** (P35, `KeptCopiesBanner`): the app starts on the original, without the change, and the line
+  went after three seconds. It has Open and Close. The copy's name is in the app's language, "… (مسترجع)"
+  (P36). An iPad window closed with changes
+  not saved says so in the Library still on screen (`LibraryModel.keptFromAWindow`).
+- **A signature the device cannot keep still goes on the page** (`SignatureSheet`): it was thrown away,
+  and all that was said was a number. The person is asked, and places it this once.
+- **Tests asked for by hand (`only`) run in a signed app too**, so the Keychain answers as on a phone.
+- **Read aloud** reads a scanned page between pages with text off its picture (it was passed over and
+  nothing said), ends quietly after a blank last page, and is paused by a call, another app's sound or
+  headphones pulled out (the bar went on saying it was playing). `ReadAloudController.load`.
+  Since 2027-01-01 a page a person waits for is read before the library's own reading, which runs
+  only when the device has time. On loaded simulators the scanned page took 21 s on the iPhone and 9 s on
+  the iPad (run 53087769517).
+- **Turning an iPad** in Edit PDF could still go from page 3 to page 2: a turn is several new widths, and the
+  place was taken anew for each. It is held until a second after the last one, or until a finger touches the
+  page or another page is asked for. `DocumentPDFView.remember`. Passes on the iPad
+  simulator in markup, Edit, Redact and Prepare form (run 53087769517; the same test failed before it).
+- **The box words are typed in** (Edit PDF) grows with them; it kept the height of the old text, so the start of
+  a heading went out of sight as a word was added. `EditPageLayer.fit`. On the iPad
+  it went from 71 to 169 points high; the iPhone's test typed too little to need it; with more words it grows there too (run 53101259516).
+- **Library search** kept its first answer while files were still being read: a scan read a moment later
+  was not listed until the words were typed again. It asks again when the index changes. The test that a
+  scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
+  Passes on both (run 53087769517).
+- **A test that leaves a second window on the iPad spoils every test after it:** iPadOS brings the window back
+  with the app, in front, with its own document. 35 tests of run 53067641212 failed for that. The one
+  test that opens a window is a suite of its own now, `WindowUITests`, and runs last: in run 53095007260 the others passed again,
+  but for three with causes of their own.
+- **A row under the keyboard may still be called hittable** in a screen test, and the press types a letter:
+  the likely cause of a page mark that "was not removed" on the iPhone twice. `bringUp` keeps clear of the
+  keys now. The list of marks also no longer shows an answer older than the file. The mark is taken off on both
+  simulators now (run 53101259516).
+- **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
+  or the document is left; a file another app rewrites in place, without a new file, may not be
+  noticed while it is open. No real iPhone was tried.
+
+## iPhone and iPad: cloud copies, "Delete everything" and the scanner (2026-12-31, draft pull request 157)
+
+Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on a Mac before.
+
+- **Two cloud files of one name shared one copy** (P2). The copy's folder was named with the
+  first 60 letters of the file's key, and on a work OneDrive those name only the drive. It is a
+  hash of the whole key now (`CloudCenter.folderName`). Found by reading around it, and fixed
+  without having been seen failing: two quick saves were taken for someone else's change and left
+  a second file in the drive; opening a file again wrote the older version over a change not sent
+  yet (it is remembered now, `Link.waiting`, and sent when the app is next in front); a copy
+  forgot its drive file after an app update, because the link named iOS's own folder, which
+  moves; "saved as a copy beside it" was said when that had failed.
+- **"Delete everything" left things** (P23). It now takes every setting there is but "the welcome
+  was seen", the drawn signature, the certificates, the cloud copies and sign-ins, Sort's put-aside
+  originals, Word files and texts in My documents, unsaved work and copies made to share. The
+  question before it says so. A picture someone put in the folder with Files stays.
+- **Scanning.** Past 50 pages the app ended in book mode (P9); pages past 50, and pictures that
+  could not be read, were dropped in silence (P10): now they are counted and said. ID card mode
+  kept the first card only (P11): every card, or passport, is a page of its own.
+- After the first shared Mac run (53024763879, the iPad's part): the scanner took what it was opened
+  with twice (a spread gave four pages, an ID card two), most likely because SwiftUI built its view
+  twice around one session; the session now says once what was taken. "Delete everything" waits for
+  a Library run that is still reading, which wrote its index after the deleting. In run 53050106708
+  (`b9896024`) the spread and the ID card passed on the iPhone, and the waiting on both devices;
+  the iPad's screens were cut out of that log.
+- Found by reading on 2027-01-01: the scanner's Text sheet went on showing the words
+  of the pages as they were when a page was added, moved, removed or cut anew, with no way to read
+  again; and a page whose text could not be read was taken for a page with no words, in the sheet and
+  in the saved PDF. Both are said now (`testTheTextReadIsForgottenWhenThePagesChange`,
+  `testAPageThatCouldNotBeReadIsSaid`; both pass on both simulators in run 53087769517,
+  and fail on the older code).
+- Open: in that run the app closed by itself on the iPad while Settings was scrolled, just after the
+  sample files were read. Seen once, cause not found by reading; the next run prints its report.
+- Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
+- Not tried: a real OneDrive or Google Drive, a real phone's camera.
 
 ## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
 
@@ -726,7 +899,8 @@ dropped that hamza as if it were a vowel, so شؤون became شوون and was no
   not change is never read again, so its words would have stayed lost.
 - A word without a hamza is still another word: سوال does not find سؤال.
 - Not done: the text the page gives when it is copied or converted keeps ى and its hamza as the
-  file has them. The iPhone app has the same rule (`joinedLetters`), written here and not built.
+  file has them. The iPhone app has the same rule
+  (`FormLabel.joinTwoPartLetters`), for a form's labels and for what is asked of Ask ZOOD.
 ## Whose detail is it: a word ZOOD does not know leaves the box empty (A33, 2026-12-31)
 
 "Uncle mobile", «جوال العم» and "Applicant 2 mobile" were read as the person's own phone: the rule
@@ -917,8 +1091,7 @@ committed before its fix, failing there and passing after.
   about, or refused, in English in the Arabic app.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
-  next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
-  field there is as before.
+  next engine build; its ✓ came with PR 159 (below).
 - **Rows L3, L4, L8, J24 and J25** (same day, same branch, on version 1.0 as joined in PR 165):
   - Marks nested 100,000 deep are read as fast as marks side by side; with text inside them
     Accessibility had run out of memory (`standards/scan.rs`, `hayro_backend.rs`,
@@ -939,12 +1112,11 @@ committed before its fix, failing there and passing after.
     keep its `embed/journeys.ts` and page box when the two are joined.
   - The help guides' pictures were not retaken: one that shows a switched-off main button shows it
     in its old colour.
-- **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
-  `--fully-parallel`: its tests write to the same file names and read each other's files.
 - **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
   Its tests wrote to the same file names and read each other's files, which once looked like a
   signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
   just before Save, are kept by a test there.
+
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -1004,8 +1176,8 @@ committed before its fix, failing there and passing after.
   phone. The share sheet itself is not driven by a test.
 - Joined with PR 149 and PR 155 for version 1.0. The iPhone's word list now follows PR 155's rule
   too: a box that names somebody else is never filled with the person's details, whichever model
-  answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
-  asks (`fit.ts` on the desktop).
+  answers. A value too long for its box, and a date written as the box asks, came with PR 159
+  (below).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
 ## Faults left over from earlier builds (2026-12-31)
 
@@ -1029,6 +1201,45 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
   **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
   not pressed.
 
+## iPhone and iPad: page tools and making PDFs (2026-12-31, P12, P13, P16 to P20 and P27)
+
+The faults were shown on GitHub's Mac by `BreakTests` (pull request 166). `PDFEditorTests/PageToolsTests.swift`
+holds the test of each fix.
+
+- **Organize** runs one change after another (`PagesModel.perform`), and what is chosen or aimed at
+  follows its page through the changes before it (`PageChange`). Files brought in together keep
+  their order, a file with a password is asked about, one that cannot be read is named.
+- **Quick split** gives every page or says it failed; **Combine** (My files, Share, Shortcuts) names
+  every file it could not take: unreadable, or behind a password. **File names** are cut to
+  the 255 bytes a device takes (`Export/FileNames.swift`): 120 chosen pages listed in a name were refused.
+- **Sort with ZOOD**, found on the way: a long file was split into its first 40 pages and then put
+  aside. It now splits all of it, or leaves the file where it was and says so.
+- **A PDF from Word, Excel, PowerPoint, a web page or text** is made by the computer's own readers
+  (`packages/ui/src/create`, run by `Export/OfficeConverter.swift`), so its Arabic can be searched
+  and copied, and a text file in Windows-1256 opens. `Batch/MakePDF.swift` says what still goes the
+  old way, through the system's viewer: .doc, .ppt and .rtf. Their Arabic looked right and read back
+  wrong ("ا6وقع" for "الموقع", GitHub's simulator, row P33): Apple's writer leaves joined letters
+  without a name. The engine now names them by the file's own words (`create.mendText`), reads Apple's
+  way of writing a font's map, and reads a word drawn twice on itself once; a word that still cannot
+  be searched is told on the card. A face the iPhone lacks is followed by one it has. An .xls is made
+  by ZOOD's own reader with every sheet (the viewer gave the first alone), without its colours, which
+  the card says. **Tried:** the engine and the reader on Linux, with real PDFs of Apple's writer
+  whose names were taken out; the app on both simulators, as the next point says.
+- **The rest of that (2027-01-01).** GitHub's Mac has run it: every word reads right on both simulators
+  (run 53087769517), and one unreadable sign was left in the .doc and one in the .ppt. That was an empty
+  box the system draws, seen on the page too, where a page break and a slide's small bullet stood.
+  `MakePDF.swift` now takes the break out and writes the bullet as one the iPhone has, and the engine cuts a box left beside whole words from the page (tried on the two PDFs of that
+  run, kept in `tests/fixtures/legacy/iphone/`). Both files read
+  back clean on both simulators (run 53101259516). Before that: a page break or a
+  picture's place read back as an unreadable sign: it is a space now. A comma Apple left without a
+  name could be taken for a letter ("حساب،" read "حسابة"): a word that is whole without the sign
+  now speaks against that. The headings of an old Word table read as one word where their cells
+  touch: `MakePDF.swift` sets such cells a little apart before the page is drawn.
+- **After a change under `src/create` or `src/export`** run
+  `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
+- **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
+  and checked for syntax when this was written; the pull request says what a Mac has run since.
+
 ## The iPhone and iPad app in Arabic (2026-12-31, same branch)
 
 - About 200 texts had no Arabic, so an Arabic reader saw English: half of the tour, Help and its
@@ -1043,6 +1254,166 @@ Four entries of the bug list (H10, H12, H13, H14), each tried first on the branc
 - Ask ZOOD on the iPhone did not take "اكتب عرضًا تقديميًا عن …" for a presentation. It does.
 - What a cloud drive itself answers (Microsoft's or Google's own sentence) is still shown as it came,
   in English.
+
+## The iPad that stopped answering as a file opened (2026-12-31 and 2027-01-01, same branch)
+
+- A fault of iOS 26 itself: SwiftUI works out on a background queue how to compare its values, and
+  until that is ready a `NavigationSplitView` lays its window out without end, which starves that
+  queue. Four starts in seven on GitHub's simulated iPad, up to minutes; an empty split view does it
+  too (runs 53101532554, 53104648873). `Main` in `PDFEditorApp.swift` has the comparing done at once,
+  on an iPad only: 41 layouts at each of 7 starts, against 37 to 10,582 without it. In a Debug
+  build the start costs about 1.4 s more of processor time; in a Release build, which is what people
+  get, it costs nothing: quiet after 4.2 s against 4.5 s, 3.9 s computed against 5.0 s, the middle of
+  seven starts each on an iPad simulator with an empty Library (run 53118689873, measured
+  by commit 9e53286f). Not tried on a real iPad.
+- **For the App Store:** the setting's name (`AG_ASYNC_LAYOUTS`) is not documented by Apple. We know of
+  no refusal for it, and of no published app that says it ships it. If Apple objects, take `Main` out
+  and replace the split view with a `UISplitViewController` of our own.
+- Found on the way: held upright, a shared file opened beside the Library instead of taking the
+  screen. `LibraryShell` now chooses the columns before it builds them (`columns(for:)`).
+- Home and My documents made a bookmark for every row each time it was drawn; now only when it is used.
+- The number pad covered Cancel on Go to page on an iPad: fields for a number use `.digits`.
+- "رقم الفاتورة" (the invoice's number) opened Quick tools: رقم, حول, قسم and فصل are commands only when
+  a page or a file follows (`CommandBook.alsoWords`).
+- To look into such a stop again: `-warraqHoldups <file>` writes down each time the screen did not
+  answer, how much was computed and how often the window was laid out meanwhile. Under 100 times is
+  healthy on any Mac; thousands is a window that never settles.
+- **The iPad that stopped for good after a signature.** As the pages are replaced after a change (a
+  signature, a mark), the old pages' views give up the keyboard focus while SwiftUI is drawing, and
+  SwiftUI, asking who has it now, goes round in its own update. Giving the focus up first does not
+  stop it (run 53087270683). It took a third of a second most times, some two hundred rounds for
+  each signature, and was first left as it is. That was wrong: in run 53116808964 it went round 26
+  million times, the processor at 100%, on a calm Mac, and did not end. What was thought to be the
+  test program reading the log too slowly (run 53110368201) was the same. The new document, and a
+  new layout of the pages, are set once SwiftUI's update is over (`updateUIView` in `PDFKitView`), and
+  so are a change of tool and of Edit's field, which give the focus up as well.
+  `SignatureHoldUITests` reads the app's log and wants no round at all: none in 27 starts of the app on
+  the iPad (run 53122231783), and the separate checker passed it. Not tried on a real iPad.
+- An iPad started on its side with a document open, turned upright and turned back, kept the document
+  alone on the screen: the Library and its sidebar did not come back (same run). The columns are
+  asked for when the turn is over now (`showColumnsAtRest`), and passed on the iPad (run 53116808964).
+- "1 documents indexed" and 29 more texts with a number are right at every count, in both languages
+  (several said two or three numbers and needed a form for each). `check-arabic.py` reads them all at
+  0, 1, 2, 3, 11 and 100 on every pull request and found 122 readings wrong before; `--counts` prints them.
+  `CountTests` does the same in the built app, and passes on iPhone and iPad (run 53123327688).
+- The start test shows both ways: 8 of 8 starts settle with the repair, and 6 of 8 do not on the
+  commit before it, with up to 40,431 layouts (run 53121404382).
+- The `-warraqHoldups` file says each finger that reached the app and on what, for a press that did
+  nothing. Summarize on the iPhone and Close on the iPad each lost one press in a screen test. It did
+  not come back: 80 presses on Summarize, Done and Close, with the app kept busy in two ways, lost none
+  (`testAPressCountsWhileTheAppIsBusy`, the same run). What lost those two is not proven; the iPhone's
+  was on a Mac so loaded that the app stood for 12 s and was given 4 s of the processor. The switches are
+  another matter, a fault of the switch itself (`App/SwitchTaps.swift`).
+
+## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
+
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
+- Ask ZOOD on the iPhone took a tool's word anywhere for a command ("كم عدد سكان الرياض" opened the
+  scanner) and opened a file that shared any letters with what was said. A command must now be built
+  like one, and a file is opened only when every telling word of what was said is in its name
+  (`PDFEditor/AI/CommandBook.swift`, `CommandTests`). Rows P21 and P22 of the iPhone break-test.
+- With the largest letters, the words on small buttons broke in the middle and Arabic's joined
+  letters came apart (P28). Those rows now stand one under the other (`RowOrStack`).
+- On an iPad, 23 English texts called it an iPhone; they say "this device" now, and
+  `check-arabic.py` fails one that does not (P30). Redact and Prepare form had the keys of Reader
+  Mode and Pages; they are Command-Shift-R and Command-Shift-P now (P29).
+- The App Store pictures of 0.2.0 showed the old code name in the sample pages. They have papers of
+  their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
+  phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
+  `App Store screenshots` workflow; nothing goes to a store by itself.
+- Made ready on 2027-01-01, **not photographed yet** and not compiled on a Mac: the English pictures
+  show English papers (the guide and the poem stay Arabic on purpose), the signature is drawn by the
+  app in a Debug build (`signedForTheStore`) because a test's finger draws only straight lines, and
+  `apps/web/src/storePictures.test.ts` fails on a paper that was not made for the pictures. To take
+  them: start the workflow by hand on the joined branch, save the job's log, and run
+  `node scripts/ios/store-frames/frame.mjs --log job.log <out-dir>`. It gives the store's own sizes
+  and order (`order.json`) for iPhone, iPad and iPhone Duo, and stops if a picture is missing. The
+  framing was tried on stand-in pictures on Linux.
+
+## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
+
+Rows I1 to I5 and H11 of `docs/bugs/BUGS.md`, and two faults found on the way. Built on PR 154 and
+joined with PR 160. Each has a test committed before its fix.
+
+- **Autofill** (I1 to I5) follows the desktop's rules of PR 155: a box that names somebody else is
+  left empty (`AI/FormLabel.swift`), two boxes on one line each get their own label, a value too
+  long for its box is shown and not cut, and a date is written in the order the box asks
+  (`AI/FormBox.swift`). A date the form itself would refuse is not saved (`Forms/FormChecks.swift`).
+- **A box about somebody ZOOD does not know** (A33) takes nothing of the person's: beside a detail,
+  every word of the label must be known (`FormLabel.read`), as on the desktop. A box under another
+  person's heading ("Guarantor details") shows the person's detail turned off, with a line saying
+  why (`AI/FormSections.swift`). Arabic digits count as digits («المتقدم ٢» is the second applicant),
+  and so does a letter after a role ("Applicant B"). The rule and its words are the desktop's of
+  c4e02024 (PR 155): "Policy holder mobile", «جوال المقيم» and "WhatsApp number" are the person's,
+  a second or work number is not their first, and "Account holder mobile" asks for the mobile.
+  A page's title is not a heading: «تسجيل مراجع» and "Doctor visit form" say what the form is, but
+  "Clinic doctor" is the doctor (`FormLabel.title`, by the main word), and what stands under "For
+  clinic use" is the office's (`headsTheOffice`; the desktop's b553e625).
+- **Under a heading ZOOD does not know the box is asked, not turned on** (A35): "Notary",
+  «أمين الصندوق», "Bank teller", a name. The computer's rule as its checker passed it (cb244a63),
+  written again in `FormLabel.swift` and `FormSections.swift`. "Owner" or «المستأجر» is the person
+  only where nobody else on the form could be, on any of its pages. The iPhone tests'
+  answers were run through the computer's rule on Linux and agree; the Swift itself waits for a Mac run.
+- **Two parts of one form that ask for the same** (A37): "Patient" and "Insured" are each what a form
+  calls the person, so both had the person's name turned on. Now both are asked, unless one says
+  "your" or "applicant". With it, more names for the person (A36: "Declarant", «النزيل»), and
+  «الرئيسي» is "main", not a head. The computer's rule at 7161fbe4, which passed its checker.
+- «مقدم الطلب المشارك» and «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
+  "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. So is «المشترك», but «صاحب
+  الحساب المشترك» is the second where the form has «صاحب الحساب» too, and who takes part in a course or an
+  event is the person while the course is not (A39). «بيانات الدورة» and "Hospital details" head the thing
+  itself, whose name is asked (A40). They pass on GitHub's iPhone and iPad simulators (50 of 50 tests,
+  run 53071060584); no real phone tried.
+- **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
+  already, being the web build (`e2e/phone-forms.spec.ts`).
+- **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
+  too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
+  markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Measured on GitHub's
+  simulators: iOS 26.2, 26.4.1 and 26.5 all have it (there is no older one there); no real phone tried.
+- **Two fingers zoom the pages on iPhone and iPad** (simulators, run 53096906090), with and without a
+  tool. Nothing was changed in the app for it. An earlier note here blamed the iPad's simulator, and
+  that was wrong: the test's two fingers began 5 points apart and stayed within 22, which UIKit's own
+  scroll view leaves alone on an iPad as well. The test now opens them farther.
+- **A quick press on a switch always counts** (2027-01-01, `App/SwitchTaps.swift`). On the iPad's
+  simulator Autofill's ticks and "Scans only" stayed as they were under many quick presses. Cause:
+  since iOS 26 a switch begins to listen by a timer a moment after the finger lands. If the app is
+  busy just then and the finger is gone first, the press is dropped. What kept it busy, measured,
+  was the system working out where a keyboard's focus should go. ZOOD now looks on at every window
+  and turns a switch whose quick press was dropped; it takes no touch and leaves alone a press the
+  switch heard, a drag, and a finger that stops or scrolls a list. Run 53122389617, iPad: 13 of 16
+  quick presses lost without it, 0 of 16 with it, and 0 of 9 on Autofill's tick; the iPhone lost
+  none either way. Not tried on a real iPad. Before this is taken out for a newer iOS, run
+  `SwitchUITests` without it on an iPad.
+- **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
+  new fields began up to 14 points late, so the first letters could be left out.
+- **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
+  write PDFKit's own copy of the whole file, after which the page's printed Arabic could not be
+  searched or copied. They now go in through the core's `file.annotate`, as an update. Never put
+  PDFKit's `dataRepresentation()` into the person's file.
+- **A ✓ in a field or text box** is drawn: the app passes the core more faces (`AppFonts.more`).
+- **What is filled in on the page itself** (a box typed in, a square ticked, a list chosen from) is
+  in the file (`Forms/PageTyping.swift`). PDFKit keeps it in its own copy of the document, and
+  nothing read it back: no Save was offered and the words were lost. Whatever reads or replaces the
+  file calls `model.typing.keep()` first, as it settles the pen's strokes.
+- **Tried, and where:** the engine's half on Linux, the app's half in a simulator on GitHub's Mac;
+  the pull request says which runs passed. Nothing was tried on a real iPhone or iPad.
+- A pull request's run on GitHub tests the branch joined with its base, so a fault in the base's
+  newest commit shows up there as this branch's.
 
 ## Every feature that had no test now has one (2026-12-31, branch `claude/project-thread-cd0d5e`)
 
@@ -1114,25 +1485,6 @@ What the checker met while testing the second round (G12 to G14, and two tests):
 - Tests: the end of a text box is reached without a key (`caretToEnd`), as no key does it on both
   systems, and Ctrl+W is pressed where the page says it is on Windows.
 - Not tried on a real Mac or on Windows.
-
-## Pictures of several pages, and files left out, on the iPhone (2026-12-31, row J15)
-
-- A TIFF of many pages gave its first page only, and a file that could not
-  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
-  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
-  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
-  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
-- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
-  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
-  them was missing from the merged file, or a part from the split; it now does all or nothing
-  (by reading; there is no test for that one).
-- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
-  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
-- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
-  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
-  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
-  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
-  places. Each page of such a file is now read by itself; the test gives every page its own width.
 
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
@@ -1378,8 +1730,27 @@ a list or a table changed the lines round it. Not released.
   break-tests, only words and links that are underlined on the page were called so.
 - **Still so:** a dashed or double line is drawn plain, and a cell's own margins are not read; a
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
-  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
-  iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
+  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
+  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
+  tried on a real iPhone.
+- **PDF to Excel on the iPhone (row J14)** is right for the same reason: an Arabic table stands the right way
+  round, (100) is a number and 00123 stays 00123. Shown on Linux with the built file and the real engine
+  (`converter.test.ts`) on `tests/fixtures/export/arabic-table.pdf`; the app's own test of it,
+  `ExportTests/testAnArabicTableInExcelReadsAsItDoesOnThePage`, passes on both
+  simulators and fails on the older code (run 53101259516).
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -2345,8 +2716,8 @@ and saved Arabic showed as separate letters in other readers. What changed:
   (`prepare-form.spec.ts`). The real HR forms were used for checking only and are not in the
   repository: they hold employees' evaluations.
 - **Still open**: redrawn fields use Amiri (a serif face), which looks different from a form
-  set in a sans face; iPhone and Android do not run a form's own scripts (no recalculation
-  there at all); Ask ZOOD has no command for Flatten form.
+  set in a sans face; iPhone and Android do not run a form's own scripts (wrong about
+  Android, and the iPhone does since PR 159, 2026-12-31); Ask ZOOD has no command for Flatten form.
 
 ## Drop-downs and lists in forms (2026-12-21)
 The owner, filling HR forms on Windows: tick boxes work, a drop-down "when you select it, it

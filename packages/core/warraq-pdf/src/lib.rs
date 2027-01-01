@@ -1,4 +1,5 @@
 //! PDF object model, fonts and text operations for Warraq (read, modify, write).
+mod annotate;
 pub mod appearance;
 pub mod attachments;
 pub mod blocks;
@@ -42,10 +43,12 @@ pub mod text_walk;
 pub mod textless;
 pub mod tiff;
 pub mod tounicode;
+mod unnamed;
 pub mod word_lines;
 pub mod word_looks;
 mod word_shapes;
 
+pub use annotate::MarkAt;
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};
 pub use compress::{CompressOptions, CompressReport, Refusal};
@@ -71,6 +74,7 @@ pub use pages::{combine, Margins};
 pub use pagework::PageBefore;
 pub use redaction::{RedactMark, RedactReport, WaitingRedaction};
 pub use text_walk::{locate_show_runs, Matrix, ShowRun};
+pub use unnamed::Gap;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

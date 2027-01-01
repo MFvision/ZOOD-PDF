@@ -314,6 +314,11 @@ fn drive(bytes: Vec<u8>) {
     ] {
         let _ = call_static(op, args, one());
     }
+    let _ = call_static(
+        "create.mendText",
+        r#"{"text":"مرحبا بكم Hello page one"}"#,
+        vec![bytes.clone()],
+    );
     let _ = call_static("forms.flatten", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("pages.combine", "{}", vec![bytes.clone(), bytes.clone()]);
     let _ = call_static("compare.text", "{}", vec![bytes.clone(), bytes.clone()]);

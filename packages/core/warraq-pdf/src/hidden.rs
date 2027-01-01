@@ -1156,7 +1156,7 @@ impl PdfDocument {
         }
     }
 
-    fn acroform_mut(&mut self) -> Option<&mut Dictionary> {
+    pub(crate) fn acroform_mut(&mut self) -> Option<&mut Dictionary> {
         let form = self.doc.catalog().ok()?.get(b"AcroForm").ok()?.clone();
         match form {
             Object::Reference(id) => self.doc.get_dictionary_mut(id).ok(),

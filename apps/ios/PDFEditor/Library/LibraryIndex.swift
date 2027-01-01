@@ -138,7 +138,7 @@ struct TagRule: Codable, Identifiable, Hashable, Sendable {
     var id: String { tag + "|" + words.joined(separator: ",") }
 }
 
-struct LibraryStats: Decodable, Sendable {
+struct LibraryStats: Decodable, Hashable, Sendable {
     let documents: Int
     let pages: Int
     let words: Int

@@ -36,6 +36,19 @@ public struct TextLine: Codable, Sendable, Equatable {
     public let height: Float
     /// "rtl" or "ltr".
     public let direction: String
+    /// Where each char of `text` (a code point) was drawn, left to right:
+    /// only from `view.lines`, and empty for a turned line.
+    public let spans: [[Float]]?
+
+    public init(text: String, x: Float, y: Float, width: Float, height: Float, direction: String, spans: [[Float]]? = nil) {
+        self.text = text
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.direction = direction
+        self.spans = spans
+    }
 
     public var isRightToLeft: Bool { direction == "rtl" }
 }

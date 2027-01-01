@@ -202,7 +202,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (11), tools.spec:89; engine: `redaction/tests.rs`, `redact_pictures.rs` | looks on real Windows and Mac screens | low |
+| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (11), tools.spec:89; engine: `redaction/tests.rs`, `redaction/leak_tests.rs`, `redact_pictures.rs`, `phone_redact.rs` | looks on real Windows and Mac screens | low |
 | Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (15); engine: turned_pages.rs, redact_whole_words.rs, filled_blanks.rs | letters that stand inside each other go together | low |
 | Redact an area | Redact | **click spec**: tools.spec, redact-apply.spec | none found | low |
 | A photo, scan or plan under a mark: only the marked part is painted out  | Redact | engine: redact_pictures.rs, hostile.rs | the iPhone's own screen not tried | medium |

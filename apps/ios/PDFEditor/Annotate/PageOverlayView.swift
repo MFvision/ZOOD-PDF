@@ -74,7 +74,7 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
     private var redactLayer: RedactPageLayer?
     private var formLayer: FormPageLayer?
     private let preview = CAShapeLayer()
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     private var dragStart: CGPoint = .zero
     private var tool: AnnotationTool?
@@ -200,6 +200,9 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
     private func showCanvas() {
         if canvas == nil {
             let canvas = PKCanvasView(frame: bounds)
+            // The page is white in dark mode too, where PencilKit would draw
+            // the black pen white on it.
+            canvas.overrideUserInterfaceStyle = .light
             canvas.backgroundColor = .clear
             canvas.isOpaque = false
             canvas.drawingPolicy = PencilUse.shared.policy
@@ -308,7 +311,7 @@ final class PageOverlayView: UIView, PKCanvasViewDelegate, UIGestureRecognizerDe
         let point = gesture.location(in: self)
         switch gesture.state {
         case .began:
-            dragStart = point
+            dragStart = pan.start
             preview.strokeColor = editor.color.uiColor.cgColor
         case .changed:
             if tool.isTextMarkup {
