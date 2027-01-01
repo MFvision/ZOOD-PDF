@@ -880,7 +880,7 @@ impl Document {
             };
             let by = match start.block {
                 Some(id) => Some(Drawn::Block(id)),
-                None => lead_of(glyph).map(Drawn::Run),
+                None => drawn_in(glyph).map(|(_, lead)| Drawn::Run(lead)),
             };
             if let Some(by) = by {
                 let now = with_start(starts.get(&by).copied(), at);
