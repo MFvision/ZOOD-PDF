@@ -98,11 +98,11 @@ final class AIAndReadAloudTests: XCTestCase {
             defer { place = nameSwitch.frame }
             return nameSwitch.frame == place
         }
-        for attempt in 1...2 where nameSwitch.value as? String != "1" {
-            if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
-            let on = ui.poll(timeout: 10) { nameSwitch.value as? String == "1" }
-            print("TOUCH the name's switch, tap \(attempt): \(on), at \(nameSwitch.frame), in reach \(nameSwitch.isHittable)")
-        }
+        // On and off and on again with quick presses, each of which counts: an
+        // iPad busy as the finger came down lost one in two (App/SwitchTaps.swift).
+        let knob = nameSwitch.switches.firstMatch
+        let missed = SwitchPresses.missed(of: 9, on: nameSwitch, knob: knob)
+        XCTAssertEqual(missed, [], "every press turns the switch")
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")
         let id = ui.app.textFields["autofill.value.رقم الهوية"]
         XCTAssertTrue(ui.bringUp(id), "the ID number is proposed: \(ui.tree)")

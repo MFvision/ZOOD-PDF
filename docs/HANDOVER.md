@@ -143,16 +143,16 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   copies and every reading leaves them out; Find and redact takes them away with the word. Copying
   one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
   words drawn exactly over one another in one font count as one word. Tried on Linux only.
+  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
+  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
+  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
 - **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
   end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
-  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  the computer's panel used PDFium until L76). The page is settled before the box is painted, and a `Q` too
   many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
 - **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
   was handed, so its search result neither opened it nor asked for it. Each press now tries the file
   first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
-  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
-  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
-  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
 - **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
   words in it and the live words hidden over it, since the damaged files were mended. The picture
   is now drawn from the copy without its words (`open_renderer`).
@@ -176,8 +176,41 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **A browser test that waited for a file window now and then never got it (L102):** the test tool
   stopped listening between two windows, and the browser cancelled the second; the app had asked for
   it every time. `stayLocal` in `apps/web/e2e/helpers.ts` listens all through a test now.
+- **Escape in the viewer's Print window (L46) was still lost now and then:** seen once on GitHub with
+  ninety-four pieces in, and being repaired.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## Apply redactions goes through our own engine everywhere (2027-01-01, L68 and L76)
+
+Until now there were two redactions: the engine's own (iPhone, iPad, several files at once) and
+PDFium's in the page view (computer, web). PDFium writes a redacted page again from what it
+understood of it. Measured: one letter redacted on a page from InDesign turned the blue page black,
+titles with running colours went flat, and words in soft masks, comments, form fields and the file's
+private notes stayed in the file where another program reads them.
+
+- **Apply now asks the engine** (`redact.applyWaiting`), from the panel's button and from the one
+  beside a mark. The marks wait in the file as `/Redact` annotations, so the engine applies the
+  file's own; Acrobat's too. What comes back replaces the document in both holders, and the view
+  returns to where it was (`embed/samePlace.ts`).
+- **A mark drawn by hand takes every letter it touches,** as before; one put over found words takes
+  only those words.
+- **The engine now also clears** soft masks, patterns and graphics states (`redaction/walk.rs`).
+- **No copy stays behind the page's tags:** a tagged file points at its forms, and kept the old one
+  with the words (`forget_originals` in `redaction/mod.rs`).
+- **Nor in a list that other pages share:** many programs give every page one list of pictures, and the
+  redacted page's old picture stayed there, whole (`redaction/drawn.rs`).
+- **The colour behind words stays:** a word redacted in a dark table heading took the cell's colour with
+  it, and the white word beside it could not be seen. A plain shape now stays, cut off at the mark only
+  where the mark hides its end, as a bar's in a chart (`redaction/shapes.rs`). So do an arrow, a ribbon
+  and a frame behind words; what turns under the mark is drawn straight there.
+- **A picture used as a background** (a tiling pattern, as browsers print one) loses what the marks cover,
+  but not when a repeat of it is seen whole elsewhere: one cell draws every repeat, and the page's
+  background would be full of holes (`redaction/patterns.rs`, row L91).
+- **A comment or a filled field goes only when it lies under a mark** (`drop_annotations_over`), and a
+  banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
+- **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
+- **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
 
 ## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
 
@@ -195,8 +228,8 @@ with the engine built for the web, on Linux.
 - **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
   Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
   goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
-- **Letters of other words went along, in the computer app.** There the page view does the redacting,
-  and it takes every letter its box touches: in lines set close together (Google Docs, Word) the ي or
+- **Letters of other words went along, in the computer app.** There the page view did the redacting until
+  L76, and it took every letter its box touches: in lines set close together (Google Docs, Word) the ي or
   ن of the line above, and the ل of «الفاتورة» with «فاتورة». A mark is now fitted to what the letters
   paint (`Inks::fit` in `tools/redact.rs`): it holds all of its word, vowel signs under the line and
   the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by
@@ -1105,14 +1138,18 @@ joined with PR 160. Each has a test committed before its fix.
   "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. So is «المشترك», but «صاحب
   الحساب المشترك» is the second where the form has «صاحب الحساب» too, and who takes part in a course or an
   event is the person while the course is not (A39). «بيانات الدورة» and "Hospital details" head the thing
-  itself, whose name is asked (A40). Checked against the desktop's rule on Linux; not run
-  on a simulator yet.
+  itself, whose name is asked (A40). They pass on GitHub's iPhone and iPad simulators (50 of 50 tests,
+  run 53071060584); no real phone tried.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
   too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
   markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Measured on GitHub's
   simulators: iOS 26.2, 26.4.1 and 26.5 all have it (there is no older one there); no real phone tried.
+- **Two fingers zoom the pages on iPhone and iPad** (simulators, run 53096906090), with and without a
+  tool. Nothing was changed in the app for it. An earlier note here blamed the iPad's simulator, and
+  that was wrong: the test's two fingers began 5 points apart and stayed within 22, which UIKit's own
+  scroll view leaves alone on an iPad as well. The test now opens them farther.
 - **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
   new fields began up to 14 points late, so the first letters could be left out.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to

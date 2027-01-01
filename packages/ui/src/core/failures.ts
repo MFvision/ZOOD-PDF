@@ -49,6 +49,7 @@ export const FAILURE_KINDS = [
   'quitGuard',
   'radioJoin',
   'phonePageOld',
+  'redactApply',
 ] as const;
 
 export type FailureKind = (typeof FAILURE_KINDS)[number];

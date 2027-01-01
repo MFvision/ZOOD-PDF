@@ -35,6 +35,7 @@ import { HistoryEffects } from '../history/HistoryEffects';
 import { useLoadFailed } from './loadFailure';
 import { FailureNotices } from './FailureNotices';
 import { OpenCopyNotice } from './OpenCopyNotice';
+import { TookTooNotice } from '../redact/TookTooNotice';
 import { VersionsDialog } from '../history/VersionsDialog';
 import { WelcomeTour } from '../tour/Tour';
 import { useLiquidGlass } from '../styles/liquidGlass';
@@ -198,6 +199,7 @@ export function Shell() {
         )}
         <FailureNotices />
         <OpenCopyNotice />
+        <TookTooNotice />
         <HistoryEffects />
         <FontNotice />
         <UpdateBanner />

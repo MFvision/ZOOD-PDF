@@ -252,6 +252,8 @@ pub(super) struct Tiling {
     pub chosen: Vec<(Range<usize>, Range<usize>)>,
     /// What of it marks cover, on the page.
     under: Vec<Rect>,
+    /// There are more of them than are kept.
+    lost: bool,
     /// A repeat of it is seen whole, clear of every mark.
     open: bool,
     /// Something is painted with it, and something was that is taken out.
@@ -299,6 +301,7 @@ impl Tiling {
             matrix,
             chosen: Vec::new(),
             under: Vec::new(),
+            lost: false,
             open: false,
             painted: false,
             taken_out: false,
@@ -315,11 +318,14 @@ impl Tiling {
         marks: &Marks,
         looks: &mut usize,
     ) {
-        self.painted = true;
         let area = clip.map_or(*area, |c| both(&c.seen, area));
-        for m in marks.0.iter() {
+        for m in marks.boxes.iter() {
             let r = both(m, &area);
             if r[2] > r[0] && r[3] > r[1] && !self.under.contains(&r) {
+                if self.under.len() as i64 >= MAX_PLACES {
+                    self.lost = true;
+                    break;
+                }
                 self.under.push(r);
             }
         }
@@ -366,7 +372,7 @@ impl Tiling {
         if self.open || self.under.is_empty() {
             return None;
         }
-        let Some(cell) = &self.cell else {
+        let Some(cell) = self.cell.as_ref().filter(|_| !self.lost) else {
             return Some(Places::Unknown);
         };
         let mut places: Vec<Rect> = Vec::new();
@@ -393,14 +399,14 @@ impl Tiling {
                 }
             }
         }
-        (!places.is_empty()).then(|| Places::At(places.into()))
+        (!places.is_empty()).then_some(Places::At(places))
     }
 }
 
 /// What the marks cover of a pattern's cell.
 pub(super) enum Places {
     /// These boxes, on the page, over the first cell.
-    At(Rc<[Rect]>),
+    At(Vec<Rect>),
     /// Not to be told: nothing of the cell can be shown to be clear.
     Unknown,
 }

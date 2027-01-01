@@ -14,10 +14,11 @@ import type { FoundMatch, HiddenKind, HiddenReport, PatternKind } from './findin
 import './redact.css';
 
 /**
- * Redact: EmbedPDF's own marking and applying (ADR-0007), and two things it
- * does not do, by Warraq's core — find and redact, with the Arabic-aware
- * search and ready-made patterns, and Remove hidden information. Those two
- * are sections of the inspector with headings of their own (an `h4`: the
+ * Redact: EmbedPDF's own marking (ADR-0007), and by Warraq's core what it
+ * does not do, or not well: applying the marks (`applyRedactionsWith`; since
+ * 2027-01-01, PDFium spoiled the rest of some pages), find and redact, with
+ * the Arabic-aware search and ready-made patterns, and Remove hidden
+ * information. Those last two are sections of the inspector with headings of their own (an `h4`: the
  * inspector hides a panel's leading `h3`, which its header already shows).
  *
  * What they found belongs to the file they read: another file — or this

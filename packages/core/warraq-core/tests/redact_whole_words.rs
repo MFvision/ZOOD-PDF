@@ -9,7 +9,13 @@ use serde_json::{json, Value};
 use warraq_core::{call_static, Document};
 
 /// Each file, and words of its first page.
-const WORDS: [(&str, &[&str]); 6] = [
+const WORDS: [(&str, &[&str]); 7] = [
+    // A slide from an AI tool, its cards behind soft masks two forms deep: two
+    // of the three titles stayed in the file under their black boxes.
+    (
+        "fixtures/present/ai-slides.pdf",
+        &["Revenue", "Team", "Growth"],
+    ),
     (
         "corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
         &["الفصل", "المشكلة", "أشكال"],

@@ -82,7 +82,7 @@ One engine, one interface, thin hosts:
   surface, used as source by the web, desktop and extension hosts. EmbedPDF 2.15.1 (PDFium as
   WebAssembly, version pinned) shows the document and supplies the marking on the page for
   Comment, Fill & sign, Prepare form and Redact. The Rust engine does the document work of all
-  20 tools (`tools/tools.ts` says, tool by tool, which engine and why).
+  20 tools, applying redactions included (`tools/tools.ts` says, tool by tool, which engine and why).
 - **How a document moves.** `state/AppContext.tsx` keeps each open document as bytes and hands
   it between EmbedPDF and the engine. EmbedPDF writes files whole, so what it saves goes
   through the engine's `file.rebase`, which appends only the changed objects to the original.
