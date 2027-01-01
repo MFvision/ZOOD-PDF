@@ -24,11 +24,13 @@ const POLITE =
 /**
  * Words that say "not this" at the start of a clause. "Don't forget to
  * save" and «لا تنسى تحفظ» are a request, not a refusal; "don't you think…"
- * is a question.
+ * is a question. "Don't stop until it is done" is one too; "don't stop
+ * checking for updates" leaves a thing on, and turned it off (the third
+ * judge, 2027-01-01).
  */
 const NOT_EN =
   /^(?:i |we )?(?:do not|dont|don t|didn t|did not|never|no need to|not|no|stop asking to|i don t want(?: you)? to|i do not want(?: you)? to|i dont want(?: you)? to)(?: |$)/;
-const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|stop|miss)\b|^not only\b|^no (?:problem|worries)\b|^never ?mind\b/;
+const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|miss|stop(?= (?:until|till|before|now|here|there)\b|$))\b|^not only\b|^no (?:problem|worries)\b|^never ?mind\b/;
 /** «لا تحذف», «ولا تطبع», «ما ابي», «ما ابغى احفظ», «بلاش», «مو لازم», «لا داعي», «بدون ما». */
 const NOT_AR =
   /^(?:و|ف)?(?:لا|ما ابي|مابي|ما ابيك|ما ابغي|ما ابغا|مابغي|ما ابغاك|ما اريد|ما اريدك|ما بدي|ما ودي|ما له داعي|بلاش|مو لازم|مب لازم|لا داعي|لات\S+|بدون ما)(?: |$)/;
