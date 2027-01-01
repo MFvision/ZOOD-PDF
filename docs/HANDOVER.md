@@ -72,18 +72,18 @@ are of those days.
 - To look into such a stop again: `-warraqHoldups <file>` writes down each time the screen did not
   answer, how much was computed and how often the window was laid out meanwhile. Under 100 times is
   healthy on any Mac; thousands is a window that never settles.
-- Left as it is, on purpose: as the pages are replaced after a change (a signature, a mark), PDFKit
-  takes the keyboard focus for its new pages while SwiftUI is drawing, and SwiftUI writes "cycle
-  detected" to the log. It happens whether or not the page had the focus, and giving the focus up
-  first does not stop it (run 53087270683). Replacing the pages took at most a third of a second with
-  it, on GitHub's slow Mac. What stood still for longer was the test: in 154 of 156 samples the app
-  was waiting to write that word into the pipe the test program reads (run 53110368201, 08:32). On a
-  real iPad nobody reads that log and nothing waits (inferred). In a screen test the log goes to a
-  file now (`MainPulse`, pull request 171). Setting the document outside SwiftUI's update does stop
-  the word itself, if it is ever needed.
+- **The iPad that stopped for good after a signature.** As the pages are replaced after a change (a
+  signature, a mark), the old pages' views give up the keyboard focus while SwiftUI is drawing, and
+  SwiftUI, asking who has it now, goes round in its own update. Giving the focus up first does not
+  stop it (run 53087270683). It took a third of a second most times, some two hundred rounds for
+  each signature, and was first left as it is. That was wrong: in run 53116808964 it went round 26
+  million times, the processor at 100%, on a calm Mac, and did not end. What was thought to be the
+  test program reading the log too slowly (run 53110368201) was the same. The new document, and a
+  new layout of the pages, are set once SwiftUI's update is over (`updateUIView` in `PDFKitView`).
+  `SignatureHoldUITests` reads the app's log and wants no round at all. Syntax checked only.
 - An iPad started on its side with a document open, turned upright and turned back, kept the document
   alone on the screen: the Library and its sidebar did not come back (same run). The columns are
-  asked for when the turn is over now (`showColumnsAtRest`). Built, not run yet.
+  asked for when the turn is over now (`showColumnsAtRest`), and passed on the iPad (run 53116808964).
 - The same file says each finger that reached the app and on what, for a press that did nothing.
 
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
