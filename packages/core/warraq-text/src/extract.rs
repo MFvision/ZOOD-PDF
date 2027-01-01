@@ -4,6 +4,7 @@
 //! and the Unicode text each glyph maps to. Output: lines of LOGICAL text.
 use crate::bidi::Direction;
 use crate::normalize::{fold_presentation_forms, mirror_bracket};
+use unicode_bidi::{bidi_class, BidiClass};
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -573,6 +574,36 @@ fn unswap_brackets(line: &mut [Said], settled: impl Fn(&Said) -> bool) {
     }
 }
 
+/// Turns back round each pair that is inside out right about what it holds,
+/// `)1,100(`, whichever way the other signs of its font are: words that were
+/// recognised in a scan one by one are not all turned alike. The end of one
+/// pair and the start of another, «نعم» قال «لا», have their words on the other
+/// side. A sign that is `sure` stays.
+fn turn_about_words(line: &mut [Said], sure: impl Fn(&Said) -> bool) {
+    use BidiClass::{AL, AN, EN, ET, L, NSM, R};
+    let word = |said: &Said| matches!(bidi_class(said.c), L | R | AL | EN | AN | ET | NSM);
+    for (open, close) in PAIRS {
+        let brackets = matches!(open, '(' | '[' | '{');
+        let sign = |said: &Said| said.c == open || said.c == close;
+        let at: Vec<usize> = (0..line.len()).filter(|&k| sign(&line[k])).collect();
+        let mut from = 0;
+        while let Some(&[first, last]) = at.get(from..from + 2) {
+            from += 1;
+            let (before, held, after) = (&line[..first], &line[first + 1..last], &line[last + 1..]);
+            let about = held.first().is_some_and(|said| said.c != ' ')
+                && held.last().is_some_and(|said| said.c != ' ')
+                && held.iter().any(word)
+                && !before.last().is_some_and(word)
+                && !after.first().is_some_and(word);
+            let may = |k: usize| (brackets || line[k].turned) && !sure(&line[k]);
+            if line[first].c == close && line[last].c == open && about && may(first) && may(last) {
+                (line[first].c, line[last].c) = (open, close);
+                from += 1;
+            }
+        }
+    }
+}
+
 /// What draws a visual cluster: its font, and whether it says what was typed.
 #[derive(Clone, Copy)]
 struct By {
@@ -604,7 +635,8 @@ struct Signed {
 /// A font has one way: its glyphs are named once. What the pairs of a page
 /// say of it, those that stand on one line, goes for the signs whose other
 /// half is on the next: a long quotation, or the end of one and the start of
-/// another, which look like a pair that is inside out.
+/// another, which look like a pair that is inside out. What is drawn in it may
+/// have been turned before it was written ([`turn_about_words`]).
 fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>) {
     // How many lines of a font come out right, and how many backwards.
     let mut ways: std::collections::HashMap<u32, (usize, usize)> = Default::default();
@@ -631,9 +663,11 @@ fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>) {
                 said.c = mirror_bracket(said.c);
             }
         }
+        let sure = |said: &Said| by(said).is_some_and(|by| by.is_sure(said));
         unswap_brackets(&mut line, |said| {
-            by(said).is_some_and(|by| by.is_sure(said)) || said.turned && way(said).is_some()
+            sure(said) || said.turned && way(said).is_some()
         });
+        turn_about_words(&mut line, sure);
         if let Some((known, _)) = lines.get_mut(signed.number) {
             let (text, spans) = finish_line(&mapped(&line), drawn);
             match &mut known.turned {
@@ -1935,6 +1969,34 @@ mod tests {
     }
 
     /// In German the marks face each other, and are as they should be.
+    /// What a scan was read as, a word at a time: some amounts came with both of
+    /// their brackets turned.
+    #[test]
+    fn a_pair_that_is_inside_out_about_its_words_is_turned_back() {
+        for (on_the_page, read_as) in [
+            ("هاتف )45(", "هاتف (45)"),
+            (
+                "فاتورة الماء (يناير) )1,100(",
+                "فاتورة الماء (يناير) (1,100)",
+            ),
+            ("نسبة )15%( فقط", "نسبة (15%) فقط"),
+            (")الرئيسي( هنا", "(الرئيسي) هنا"),
+            ("قال »نعم« هنا", "قال «نعم» هنا"),
+            // The end of one and the start of another.
+            ("قال) ثم جلس (وسكت", "قال) ثم جلس (وسكت"),
+            ("البند (1)و(2)", "البند (1)و(2)"),
+            ("من (5%)،(7%) فقط", "من (5%)،(7%) فقط"),
+            ("نعم»، «لا", "نعم»، «لا"),
+        ] {
+            // Most of the page says that its font names each sign as it looks.
+            let mut lines = vec!["إيجار (1,250)", "ماء (450) ريال", "مدرسة «زود» هنا"];
+            lines.extend(["رسوم (120)", on_the_page]);
+            let read = read(&page_of(&lines, 0, |c| c));
+            assert_eq!(read.last().unwrap(), read_as, "{on_the_page}");
+            assert_eq!(read[..4], lines[..4]);
+        }
+    }
+
     #[test]
     fn marks_that_face_each_other_in_a_left_to_right_line_stay_so() {
         let line = "Er sagte »Nein« und ging.";
