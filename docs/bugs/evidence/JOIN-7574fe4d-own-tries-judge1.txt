@@ -1,0 +1,34 @@
+The joined version 1.0 at 7574fe4d (PR 165's head at 05:45 UTC, 2027-01-01): the first judge's own tries, run again
+Written 2027-01-01 06:57 UTC. Linux, web build, Playwright, one worker; the engine built from 7574fe4d (/tmp/wasm-join4).
+Joined since the last such run (00faca8d): Excel sides (A32), the Edit piece (L43, L51, L52), L55, scan reading (PR 152),
+Ctrl+F in a form (G21), headings over tables (L44), G14's test, L47 and L48. Not run on Windows, a Mac or an iPhone.
+
+engine build 0
+tree 7574fe4d, web build 0
+--- 1. the judge's own tries once: form Undo (judge-173, judge-l11), the other judge's (bt-judge173)
+  69 passed (7.6m)
+--- 2. timing tries 10 times each: quick Undo, linked-then-deleted, quick Delete
+  30 passed (5.3m)
+  40 passed (5.4m)
+--- 3. Escape (L46): the judge's tries 10 times each
+  50 passed (2.7m)
+--- 4. the builders' tests of what was joined: form-undo, browser-words, form-field-kinds, mark-keys
+  101 passed (11.4m)
+--- 5. saving and leaving: save-integrity, lifecycle
+  48 passed (5.5m)
+--- 6. Excel to PDF, sides of cells (A32): the judge's 80 cells, and the builder's tests with create, convert-quality
+  7 passed (14.7s)
+  25 passed (1.3m)
+--- 7. Edit text and search, as joined since: the builders' edit and search tests
+  8 passed (24.6s)
+=== done 06:44
+
+--- 8. the builders' Edit, search, tabs, Undo and Organize tests (edit-pdf, added-text, find-typing, edit-underline, tabs, undo, organize)
+tree 7574fe4d
+  110 passed (8.7m)
+=== done 06:53
+
+Excel sides, the judge's 80 cells: 74 as Excel's rule, 4 not known, 64 the same as LibreOffice: the same sides, cell by
+cell, as at the repair's own commit c7b1737d.
+Step 7 named two test files that do not exist (edit.spec.ts, search.spec.ts), so it ran redact-search only; step 8 made up for it.
+Total: 488 of 488 pass (69, 30, 40, 50, 101, 48, 7, 25, 8, 110).
