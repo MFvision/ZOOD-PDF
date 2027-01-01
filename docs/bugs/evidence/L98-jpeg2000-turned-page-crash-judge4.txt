@@ -1,0 +1,42 @@
+L98 and L99: a turned page with a JPEG 2000 picture crashes the engine; after a crash later pages are blank
+Fourth judge, 2027-01-01 07:20 to 07:38 UTC. Engine as WebAssembly, run in Node on Linux. NOT tried in the app itself yet,
+so what a person sees is not in this file. Found while judging L75 (a list that turned pages of 115 sample PDFs).
+
+File: tests/corpus/arabic/realworld/E_ia_bv056_arabic_manuscript_1924_ocr_text_layer.pdf
+      (a real scan from the Internet Archive: 36 pages, 72 JPEG 2000 pictures, a text layer from OCR)
+Scripts: /mnt/project-files/judge4/l75/crash.mjs, crash2.mjs, after_crash.mjs; the file ZOOD saved with page 1 turned:
+      /mnt/project-files/judge4/l75/ia-turned.pdf
+
+L98  node crash.mjs <core-wasm dir> <the file>
+  ok      draw page 1 912x1350
+  ok      page without text, page 1
+  ok      turn page 1 a quarter              (pages.rotate, quarterTurns 1)
+  panicked at hayro-jpeg2000-0.3.5/src/j2c/codestream.rs:150:30: attempt to divide by zero
+  THROWN  draw page 1 again                   RuntimeError: unreachable
+  THROWN  page without text again             Error: recursive use of an object detected ...
+  THROWN  save                                Error: recursive use of an object detected ...
+  So after the crash the open document answers nothing any more, not even Save.
+ node crash2.mjs (each line in a fresh engine):
+  the file as it is: page 1 at scales 0.1 to 3, pages 2, 3, 6, 36: all drawn
+  opened, saved at once, opened again, page 1 drawn: fine
+  page 1 turned a quarter, saved without drawing: fine (844,350 bytes, ia-turned.pdf)
+  ia-turned.pdf opened, page 1 drawn: CRASH;  its page 2: fine
+  page 2 turned, page 1 drawn: fine;  page 2 turned, page 2 drawn: CRASH
+  page 1 turned a HALF turn, drawn: fine
+  poppler and PDFium draw page 1 of ia-turned.pdf (98,724 and 79,913 dark dots; PDFium says rotation 90).
+ Builds that crash: 0a8fb27b, 0a7140e8 (PR 178), 83357312, 98b17b21, d2334d3c (L33's line), 43c9612f, 6fd4e061 (PR 176).
+ The released code (branch app, 2dd90d54) carries the same picture reader, hayro-jpeg2000 0.3.5; not run there.
+ Cause, read: codestream.rs divides the picture's width by the width asked for (image_width / target_width); for a
+ picture drawn turned a quarter the width asked for is 0.
+
+L99  node after_crash.mjs <core-wasm dir> yes|no
+  with the crash first: another file (a one-page browser print, 6,745 dark dots) opened and drawn again and again in
+  the same engine: right 9,999 times, blank from try 10,000 on, every time (21 of 21 more).
+  without the crash: 15,000 tries, never blank.
+  In my L75 list it showed after about 50 files: a scan with a footer added came out blank (whole page 2,157 dark
+  dots -> 0), with one build and not the other, which is how it looked like a fault of that repair. It is not.
+  Cause, read: vendor/hayro-interpret/src/interpret/mod.rs counts the content streams run "since the outermost one
+  began" per thread (WORK) and stops drawing at MAX_INTERPRETATIONS = 10,000. The count is set back when no
+  interpretation is active; a crash inside one leaves "active" at 1 for good (WebAssembly does not unwind), so the
+  count is never set back. A page of a browser-printed file with drawn-letter fonts runs one content stream per
+  letter, so there the limit is reached within a few pages.
