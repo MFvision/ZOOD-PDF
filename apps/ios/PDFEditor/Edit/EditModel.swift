@@ -363,7 +363,7 @@ final class EditModel {
             return
         }
         let automatic = automaticFont
-        let drawn = automatic ? closestFace : font
+        let drawn = automatic ? closestFace : font.able(toWrite: text)
         guard let face = drawn.bytes else {
             error = "The bundled font is missing."
             return
@@ -376,6 +376,7 @@ final class EditModel {
                 try await Self.replace(paragraph: index, page: page, with: text, face: face, automatic: automatic, in: core)
             }
             notice = Self.notice(for: result, drawnIn: drawn, automatic: automatic)
+                ?? (automatic && !result.fontSubstituted ? nil : Self.notice(for: text, drawnIn: drawn, chosen: automatic ? nil : font))
             cancel()
             edits += 1
         } catch {
@@ -401,13 +402,23 @@ final class EditModel {
     /// The face for a new line. It has no paragraph to match: its script
     /// chooses.
     private func lineFace(for text: String) -> EditFace {
-        automaticFont ? EditFace.closest(fontClass: nil, text: text, rightToLeft: false) : font
+        automaticFont ? EditFace.closest(fontClass: nil, text: text, rightToLeft: false) : font.able(toWrite: text)
+    }
+
+    /// What to say of the face words were drawn in: that the chosen one could
+    /// not write them, or that none the app carries has them all.
+    static func notice(for text: String, drawnIn face: EditFace, chosen: EditFace?) -> LocalizedStringKey? {
+        if let chosen, chosen != face {
+            return "\(chosen.name) does not have all the letters of this text, so it is written in \(face.name)."
+        }
+        if face.missing(in: text) > 0 { return "Some of its letters or signs are in none of the app's fonts, so they show as empty boxes." }
+        return nil
     }
 
     /// What is worth telling the person about a replacement: nothing when it
     /// simply fitted.
     static func notice(for result: ParagraphReplacement, drawnIn face: EditFace? = nil, automatic: Bool = false) -> LocalizedStringKey? {
-        if result.overflowed { return "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts." }
+        if result.overflowed { return "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter." }
         if result.shrunk { return "The new text was made smaller to fit the space it had." }
         // On Automatic a substitution is worth a word: the paragraph's own
         // font could not draw the new text. A chosen face is no surprise.
@@ -427,7 +438,8 @@ final class EditModel {
             cancel()
             return
         }
-        guard let face = lineFace(for: trimmed).bytes else {
+        let drawn = lineFace(for: trimmed)
+        guard let face = drawn.bytes else {
             error = "The bundled font is missing."
             return
         }
@@ -441,6 +453,7 @@ final class EditModel {
                 try await core.addText(page: page, x: Float(point.x), y: Float(point.y),
                                        size: size, text: trimmed, font: face, color: hex)
             }
+            notice = Self.notice(for: trimmed, drawnIn: drawn, chosen: automaticFont ? nil : font)
             cancel()
             placingArmed = false
             edits += 1
@@ -701,7 +714,8 @@ enum EditFace: String, CaseIterable, Identifiable {
     /// serif, a Naskh or a face nothing is known of, and Cairo for a sans;
     /// Latin takes Inter for a sans or an unknown face and Amiri for a
     /// serif. Amiri and Cairo both carry Latin, so mixed text follows its
-    /// Arabic; an emptied paragraph keeps the script it was written in.
+    /// Arabic; an emptied paragraph keeps the script it was written in. Where
+    /// that face lacks letters of the text, the one that has most of them.
     static func closest(fontClass: String?, text: String, rightToLeft: Bool) -> EditFace {
         let hasArabic = text.unicodeScalars.contains { scalar in
             switch scalar.value {
@@ -710,8 +724,8 @@ enum EditFace: String, CaseIterable, Identifiable {
             }
         }
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasArabic || (empty && rightToLeft) { return fontClass == "sans" ? .cairo : .amiri }
-        return fontClass == "serif" ? .amiri : .inter
+        if hasArabic || (empty && rightToLeft) { return (fontClass == "sans" ? .cairo : .amiri).able(toWrite: text) }
+        return (fontClass == "serif" ? .amiri : .inter).able(toWrite: text)
     }
 }
 

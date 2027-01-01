@@ -13,6 +13,13 @@ struct BatchDoc: Sendable, Equatable {
     var fileExtension = "pdf"
     /// It was made of a file that asks for a password, and opens without one.
     var opensBare = false
+    /// Pages (from zero) in which the text recognition read nothing.
+    var unread: [Int] = []
+
+    /// What is said of those pages, if there are any.
+    func unreadNote(locale: Locale) -> String? {
+        unread.isEmpty ? nil : String(localized: "No text could be read on these pages: \(MarkSpec.pagesLabel(unread)).", locale: locale)
+    }
 }
 
 /// Why a file of the batch was not done, in the interface's words. A broken
@@ -119,6 +126,7 @@ enum BatchEngine {
         // Here, for every step there is and the next one too: a step that
         // hands back a file with no password has taken it off.
         made.opensBare = !Protect.asks(made.password) && (doc.opensBare || Protect.asks(doc.password))
+        if made.unread.isEmpty { made.unread = doc.unread }
         return made
     }
 
@@ -268,7 +276,10 @@ enum BatchEngine {
         let chosen = try pages(step, count: count)
         if chosen.isEmpty { return doc }
         let form = markForm(step, locale: context.locale)
-        guard let font = form.font.bytes else { throw CoreError.badReply("the bundled font is missing") }
+        let mark = MarkSpec.spec(of: form, fileName: context.name, now: context.now, locale: context.locale)
+        guard let font = MarkSpec.face(of: form, spec: mark, fileName: context.name).bytes else {
+            throw CoreError.badReply("the bundled font is missing")
+        }
         struct Args: Encodable {
             let password: String?
             let mark: [String: JSONValue]
@@ -277,7 +288,7 @@ enum BatchEngine {
             let fontBlob = 1
         }
         let args = Args(password: doc.password,
-                        mark: MarkSpec.spec(of: form, fileName: context.name, now: context.now, locale: context.locale),
+                        mark: mark,
                         pages: chosen.count == count ? [] : chosen)
         let reply = try await Core.callStatic(op: "marks.add", args: args, blobs: [doc.bytes, font])
         guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("marks.add answered no file") }
@@ -300,8 +311,9 @@ enum BatchEngine {
     /// by the core as an invisible, shaped text layer — what the scanner does.
     static func ocr(_ doc: BatchDoc, scope: BatchStep.OCRScope, context: BatchContext) async throws -> BatchDoc {
         let wanted = TextRecognizer.languages(chosen: context.languages, supported: TextRecognizer.supportedLanguages())
-        let layers: [LayerPage] = try await withCore(doc) { core in
+        let (layers, unread): ([LayerPage], [Int]) = try await withCore(doc) { core in
             var layers: [LayerPage] = []
+            var unread: [Int] = []
             for index in 0..<(await core.pageCount) {
                 try Task.checkCancellation()
                 if scope == .blank {
@@ -311,24 +323,29 @@ enum BatchEngine {
                 let size = try await core.pageSize(index)
                 let scale = min(300 / 72, ocrLongSide / max(1, max(size.width, size.height)))
                 let page = try await core.renderPage(index, scale: scale)
-                guard let image = UIImage.from(rgba: page.rgba, width: page.width, height: page.height)?.cgImage else { continue }
+                guard let image = UIImage.from(rgba: page.rgba, width: page.width, height: page.height)?.cgImage else {
+                    unread.append(index)
+                    continue
+                }
                 let recognition = try await recognize(image, languages: wanted)
                 let words = recognition.words.map { word in
                     LayerWord(text: word.text, bbox: [Float(word.box.minX) / scale, Float(word.box.minY) / scale,
                                                       Float(word.box.maxX) / scale, Float(word.box.maxY) / scale])
                 }
-                if !words.isEmpty { layers.append(LayerPage(index: index, words: words, angle: 0)) }
+                if words.isEmpty { unread.append(index) } else { layers.append(LayerPage(index: index, words: words, angle: 0)) }
             }
-            return layers
+            return (layers, unread)
         }
-        // Nothing to read: the file goes on as it was.
-        if layers.isEmpty { return doc }
+        var same = doc
+        same.unread = unread
+        // Nothing was read: the file goes on as it was.
+        if layers.isEmpty { return same }
         let font = try ScanExporter.fontData()
         let reply = try await Core.callStatic(op: "ocr.add_text_layer",
                                               args: LayerArgs(password: doc.password, pages: layers, modified: ScanExporter.pdfDate(context.now)),
                                               blobs: [doc.bytes, font])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { return doc }
-        return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("ocr.add_text_layer answered no file") }
+        return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension, unread: unread)
     }
 
     /// Vision holds its thread for the whole page: a queue of its own.

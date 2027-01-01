@@ -125,7 +125,8 @@ enum QuickRunner {
             var step = BatchStep(kind: kind)
             configure(&step)
             let out = try await BatchEngine.run(step, on: doc, context: context)
-            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], note: out.opensBare ? bare() : nil)
+            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], 
+                               note: out.opensBare ? bare(out.unreadNote(locale: .current)) : out.unreadNote(locale: .current))
         }
         switch tool {
         case .compress:

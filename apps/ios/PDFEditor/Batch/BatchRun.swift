@@ -62,6 +62,8 @@ final class BatchRun {
     private(set) var summary: Summary?
     /// The files that ask for a password and whose results open without one.
     private(set) var bare: Set<UUID> = []
+    /// What is said of the pages no text could be read on, by file.
+    private(set) var unread: [UUID: String] = [:]
     /// The system ended the background time: said plainly on the screen.
     private(set) var systemStopped = false
     /// How the run is being kept alive in the background.
@@ -132,6 +134,7 @@ final class BatchRun {
         systemStopped = false
         summary = nil
         bare = []
+        unread = [:]
         steps = options.steps
         stopReason = .cancelled
         for input in inputs { states[input.id] = .waiting }
@@ -223,6 +226,7 @@ final class BatchRun {
         do {
             let output = try Self.write(doc, for: input, in: options.outputFolder, suffix: options.suffix, taken: &taken)
             if doc.opensBare { bare.insert(input.id) }
+            unread[input.id] = doc.unreadNote(locale: options.locale)
             return .done(output: output)
         } catch {
             return .failed(step: nil, .write(error.localizedDescription))

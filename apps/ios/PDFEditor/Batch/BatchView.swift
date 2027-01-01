@@ -187,7 +187,7 @@ struct BatchView: View {
     private var filesSection: some View {
         Section {
             ForEach(run.inputs) { input in
-                BatchFileRow(input: input, state: run.state(of: input), steps: run.steps.isEmpty ? steps : run.steps, bare: run.bare.contains(input.id))
+                BatchFileRow(input: input, state: run.state(of: input), steps: run.steps.isEmpty ? steps : run.steps, bare: run.bare.contains(input.id), unread: run.unread[input.id])
             }
             .onDelete { offsets in
                 for index in offsets { run.remove(run.inputs[index]) }
@@ -302,6 +302,7 @@ struct BatchFileRow: View {
     let steps: [BatchStep]
     /// Its result opens without the password the file asks for.
     var bare = false
+    var unread: String?
 
     var body: some View {
         HStack(spacing: Space.x4) {
@@ -348,7 +349,8 @@ struct BatchFileRow: View {
             return Text("Step \(step + 1) of \(steps.count): ") + Text(steps[step].kind.title)
         case let .done(output):
             let saved = Text("Saved as \(output.lastPathComponent)")
-            return bare ? saved + Text(verbatim: "\n") + Text("It opens without a password.") : saved
+            let open = bare ? saved + Text(verbatim: "\n") + Text("It opens without a password.") : saved
+            return unread.map { open + Text(verbatim: "\n" + $0) } ?? open
         case let .failed(step, failure):
             if let step, step < steps.count {
                 return Text("Not done at step \(step + 1), ") + Text(steps[step].kind.title) + Text(verbatim: ": ") + Text(failure.message)

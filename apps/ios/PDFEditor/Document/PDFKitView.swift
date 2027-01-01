@@ -67,6 +67,8 @@ struct PDFKitView: UIViewRepresentable {
     var reader: ReadAloudController? = nil
     /// Told what is filled in on the pages themselves.
     var typing: PageTyping? = nil
+    /// What the core reads under boxes of a page, for Copy.
+    var read: PageCopy.Reader?
 
     func makeUIView(context: Context) -> DocumentPDFView {
         let view = DocumentPDFView()
@@ -86,6 +88,7 @@ struct PDFKitView: UIViewRepresentable {
         view.onMarkup = { [weak editor] tool, selection in
             editor?.markup(selection, as: tool)
         }
+        view.read = read
         view.accessibilityIdentifier = "document.pdfView"
         // One element to UIKit's accessibility too: PDFKit's own text
         // elements (visual order for Arabic) stay out of the tree; the
@@ -448,6 +451,10 @@ private struct WeakView {
 /// words, then Highlight, Underline or Strike through, as in Books.
 final class DocumentPDFView: PDFView {
     var onMarkup: ((AnnotationTool, PDFSelection) -> Void)?
+    /// What the core reads under boxes of a page, for Copy.
+    var read: PageCopy.Reader?
+    /// The last Copy, until the clipboard has the text as it is read.
+    private(set) var copying: Task<Void, Never>?
     /// The interface's language (chosen in Settings, not always the system's).
     var locale: Locale = .current
     /// Edit PDF's arrow keys, with a keyboard: a point at a time over the
@@ -629,6 +636,26 @@ final class DocumentPDFView: PDFView {
         case UIKeyCommand.inputUpArrow: onNudge(0, -1, far)
         case UIKeyCommand.inputDownArrow: onNudge(0, 1, far)
         default: break
+        }
+    }
+
+    /// The selection goes to the clipboard at once as PDFKit has it, and a
+    /// moment later as it is read, unless something else was copied since.
+    override func copy(_ sender: Any?) {
+        guard let read, document?.allowsCopying == true,
+              let selection = currentSelection?.copy() as? PDFSelection,
+              let theirs = selection.string, !theirs.isEmpty else {
+            super.copy(sender)
+            return
+        }
+        let board = UIPasteboard.general
+        let arabic = PageCopy.hasArabic(theirs)
+        if arabic { board.string = theirs } else { super.copy(sender) }
+        // PDFKit may still be about to write what it copies itself.
+        let latest = board.changeCount + (arabic ? 0 : 1)
+        copying = Task {
+            guard let text = await PageCopy.text(of: selection, read: read), board.changeCount <= latest else { return }
+            board.string = text
         }
     }
 

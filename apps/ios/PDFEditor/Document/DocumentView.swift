@@ -587,7 +587,8 @@ struct DocumentView: View {
                            formSignature: tools?.preparing == true ? (tools?.form.signature ?? "") : "",
                            host: host,
                            highlights: search.highlighted, currentHighlight: showingSearch ? search.currentSelection : nil,
-                           currentPage: $model.currentPage, reader: reader, typing: model.typing)
+                           currentPage: $model.currentPage, reader: reader, typing: model.typing,
+                           read: { [weak model] page, boxes in await model?.reading(in: boxes, onPage: page) })
                     // Night mode: the pages inverted, hues turned back so a
                     // blue heading stays blue (the system's own smart invert).
                     .colorInvert(if: night)

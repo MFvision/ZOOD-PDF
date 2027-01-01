@@ -50,7 +50,7 @@ final class RedactModel {
     struct Mark: Identifiable, Equatable, Sendable {
         let id: UUID
         let page: Int
-        let rects: [CGRect]
+        var rects: [CGRect]
         var label: String
         let kind: Kind
 
@@ -130,6 +130,9 @@ final class RedactModel {
     var applied: Applied?
     /// Counts the changes made here, for the haptic and the tests.
     private(set) var changes = 0
+    /// The marks whose boxes the core is still fitting to their words:
+    /// applying waits for them, or it would go by the rough ones.
+    @ObservationIgnored private var fitting: [UUID: Task<Void, Never>] = [:]
 
     // The search.
     var query = ""
@@ -161,7 +164,10 @@ final class RedactModel {
     }
 
     /// Adds a mark over `rects` (stored space) and labels it with what the
-    /// core reads under it — in logical order, Arabic as it is read.
+    /// core reads under it — in logical order, Arabic as it is read. The boxes
+    /// of text come from the page view, as tall as its font says: the core
+    /// answers the ones that hold all of those words and nothing beside them,
+    /// the same as for words that were searched for.
     func mark(rects: [CGRect], onPage index: Int, kind: Mark.Kind) async {
         let boxes = rects.filter { $0.width >= 1 && $0.height >= 1 }
         guard !boxes.isEmpty else { return }
@@ -169,21 +175,50 @@ final class RedactModel {
         marks.append(mark)
         selected = mark.id
         changes += 1
-        let label = await text(under: boxes, onPage: index)
-        if let at = marks.firstIndex(where: { $0.id == mark.id }) {
+        let fit = Task {
+            let label: String
+            let own: [CGRect]
+            if kind == .text, let found = await words(in: boxes, onPage: index) {
+                (label, own) = found
+            } else {
+                (label, own) = (await text(under: boxes, onPage: index), boxes)
+            }
+            guard let at = marks.firstIndex(where: { $0.id == mark.id }) else { return }
             marks[at].label = label
+            marks[at].rects = own
+        }
+        fitting[mark.id] = fit
+        await fit.value
+        fitting[mark.id] = nil
+    }
+
+    /// The words with their letters in `rects`, and their own boxes
+    /// (`redact.words`); nil where the core reads none there.
+    private func words(in rects: [CGRect], onPage index: Int) async -> (text: String, rects: [CGRect])? {
+        struct Args: Encodable { let page: Int; let boxes: [Box] }
+        struct Answer: Decodable { let text: String; let rects: [StoredRect] }
+        guard let core = await model.readyEngine(),
+              let reply = try? await core.call(op: "redact.words", args: Args(page: index, boxes: rects.map(Box.init))),
+              let answer = try? reply.decode(Answer.self), !answer.rects.isEmpty else { return nil }
+        return (answer.text, answer.rects.map(\.cgRect))
+    }
+
+    /// A box as the core's redaction takes it.
+    private struct Box: Encodable {
+        let x: Float, y: Float, width: Float, height: Float
+
+        init(_ rect: CGRect) {
+            (x, y, width, height) = (Float(rect.minX), Float(rect.minY), Float(rect.width), Float(rect.height))
         }
     }
 
     /// What the core reads under boxes of a page (`view.text`): the chars
     /// whose middle is inside, one line of the page per line.
     func text(under rects: [CGRect], onPage index: Int) async -> String {
-        struct Box: Encodable { let x: Float; let y: Float; let width: Float; let height: Float }
         struct Args: Encodable { let page: Int; let boxes: [Box] }
         struct Answer: Decodable { let text: String }
         guard let core = await model.readyEngine() else { return "" }
-        let boxes = rects.map { Box(x: Float($0.minX), y: Float($0.minY), width: Float($0.width), height: Float($0.height)) }
-        let reply = try? await core.call(op: "view.text", args: Args(page: index, boxes: boxes))
+        let reply = try? await core.call(op: "view.text", args: Args(page: index, boxes: rects.map(Box.init)))
         return (try? reply?.decode(Answer.self).text)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
@@ -202,7 +237,7 @@ final class RedactModel {
     /// The marks drawn on a page, for the layers to redraw on: the mode,
     /// what is marked and what is picked.
     var signature: String {
-        ([mode.rawValue, selected?.uuidString ?? "", "\(model.revision)"] + marks.map { "\($0.id)" }).joined(separator: "|")
+        ([mode.rawValue, selected?.uuidString ?? "", "\(model.revision)"] + marks.map { "\($0.id) \($0.rects)" }).joined(separator: "|")
     }
 
     // MARK: - Search
@@ -265,14 +300,13 @@ final class RedactModel {
             error = "A protected file cannot be redacted: its password would be lost. Remove the password first."
             return
         }
-        struct Box: Encodable { let x: Float; let y: Float; let width: Float; let height: Float }
-        struct Page: Encodable { let page: Int; let rects: [Box] }
+        // An area takes every letter it crosses, as on the computer.
+        struct Page: Encodable { let page: Int; let rects: [Box]; let byHand: Bool }
         struct Args: Encodable { let marks: [Page]; let fill: String }
-        let pages = marks.map { mark in
-            Page(page: mark.page, rects: mark.rects.map { Box(x: Float($0.minX), y: Float($0.minY), width: Float($0.width), height: Float($0.height)) })
-        }
         working = true
         defer { working = false }
+        for fit in Array(fitting.values) { await fit.value }
+        let pages = marks.map { Page(page: $0.page, rects: $0.rects.map(Box.init), byHand: $0.kind == .area) }
         do {
             let reply = try await Core.callStatic(op: "redact.apply", args: Args(marks: pages, fill: "#000000"), blobs: [model.bytes])
             if reply.object["refused"] != nil {

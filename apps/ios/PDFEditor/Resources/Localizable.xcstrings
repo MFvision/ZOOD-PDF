@@ -1,6 +1,36 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ does not have all the letters of this text, so it is written in %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خط %1$@ لا يحتوي على كل حروف هذا النص، لذلك يُكتب بخط %2$@."
+          }
+        }
+      }
+    },
+    "No text could be read on these pages: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة النص في هذه الصفحات: %@."
+          }
+        }
+      }
+    },
+    "Some of its letters or signs are in none of the app's fonts, so they show as empty boxes.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض الحروف أو الرموز غير موجودة في خطوط التطبيق، لذلك تظهر مربعات فارغة."
+          }
+        }
+      }
+    },
     "“%@” takes %lld characters at most. Nothing was filled in.": {
       "localizations": {
         "ar": {
@@ -11179,12 +11209,12 @@
         }
       }
     },
-    "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts.": {
+    "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لا يتسع المكان هنا لكل النص الجديد، فصار فوق ما تحته أو خرج عن الصفحة. اختصره، أو انقل أحد النصين."
+            "value": "لا يتسع المكان هنا لكل النص الجديد، فصار فوق ما تحته أو خرج عن الصفحة. اختصره."
           }
         }
       }

@@ -232,6 +232,21 @@ final class BatchTests: XCTestCase {
         XCTAssertEqual(again.bytes, done.bytes)
     }
 
+    /// A page with nothing to read on it went by in silence.
+    func testPagesWithoutReadableTextAreNamed() async throws {
+        let scan = try PartB.fixture("scan-arial-200dpi-bilevel")
+        struct Insert: Encodable { let at: Int; let like: Int }
+        let core = try await Core.open(bytes: scan)
+        _ = try await core.call(op: "pages.insert_blank", args: Insert(at: 1, like: 0))
+        let two = try await core.save()
+        let done = try await BatchEngine.run(BatchStep(kind: .ocr), on: BatchDoc(bytes: two), context: context())
+        XCTAssertEqual(done.unread, [1], "the empty page")
+        XCTAssertTrue(done.unreadNote(locale: Locale(identifier: "en"))?.hasSuffix(": 2.") == true)
+        // Said at the end, whatever steps follow.
+        let after = try await BatchEngine.run(BatchStep(kind: .rotate), on: done, context: context())
+        XCTAssertEqual(after.unread, [1])
+    }
+
     func testDeletingEveryPageIsRefused() async throws {
         var delete = BatchStep(kind: .deletePages)
         delete.pages = "1-"
