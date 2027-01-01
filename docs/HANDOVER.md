@@ -112,8 +112,8 @@ joined with PR 160. Each has a test committed before its fix.
   "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. So is «المشترك», but «صاحب
   الحساب المشترك» is the second where the form has «صاحب الحساب» too, and who takes part in a course or an
   event is the person while the course is not (A39). «بيانات الدورة» and "Hospital details" head the thing
-  itself, whose name is asked (A40). Checked against the desktop's rule on Linux; not run
-  on a simulator yet.
+  itself, whose name is asked (A40). They pass on GitHub's iPhone and iPad simulators (50 of 50 tests,
+  run 53071060584); no real phone tried.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
