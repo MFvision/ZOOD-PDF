@@ -461,6 +461,13 @@ pub(super) struct Walker<'a> {
     masks: HashMap<MaskAt, Option<ObjectId>>,
     fonts: HashMap<ObjectId, Rc<Font>>,
     pub counts: Counts,
+    /// What was redrawn from a copy, or not at all, as the file had it: the
+    /// file may point at the original from elsewhere too, as its structure
+    /// does.
+    pub redrawn: Vec<(ObjectId, Option<ObjectId>)>,
+    /// Marked-content ids round text that was cut in a form, which has its
+    /// own numbers for them.
+    pub inner: BTreeSet<(ObjectId, i64)>,
     forms_left: usize,
     walking: Vec<ObjectId>,
 }
@@ -477,6 +484,8 @@ impl<'a> Walker<'a> {
             masks: HashMap::new(),
             fonts: HashMap::new(),
             counts: Counts::default(),
+            redrawn: Vec::new(),
+            inner: BTreeSet::new(),
             forms_left: MAX_FORMS,
             walking: Vec::new(),
         }
@@ -792,6 +801,9 @@ impl<'a> Walker<'a> {
                         let drawn = self.draw(x, &xobjects, resources, gs.ctm, depth);
                         self.masked = outer;
                         if let Some(drawn) = drawn? {
+                            // What is said of a drawing round it may say what
+                            // was taken out of it.
+                            open.iter().for_each(|k| mc[*k].cut = true);
                             dropped.insert((Group::XObject, x.to_vec()));
                             match drawn {
                                 Drawn::Gone => edits.push((op.range.clone(), Vec::new())),
@@ -1198,7 +1210,7 @@ impl<'a> Walker<'a> {
             .get(b"Subtype")
             .and_then(Object::as_name)
             .unwrap_or(b"");
-        match subtype {
+        let drawn = match subtype {
             b"Image" => {
                 let quad =
                     [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| ctm.apply(x, y));
@@ -1225,12 +1237,43 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
-            b"Form" => self.form(id, stream, resources, ctm, depth),
+            // Noted in there, as masks and patterns are.
+            b"Form" => return self.form(id, stream, resources, ctm, depth),
             _ => Ok(None),
+        };
+        if let Ok(Some(drawn)) = &drawn {
+            self.note(id, drawn);
+        }
+        drawn
+    }
+
+    /// Keeps what became of the object `id`.
+    fn note(&mut self, id: Option<ObjectId>, drawn: &Drawn) {
+        if let Some(id) = id {
+            let copy = match drawn {
+                Drawn::Copy(copy) => Some(*copy),
+                Drawn::Gone => None,
+            };
+            self.redrawn.push((id, copy));
         }
     }
 
     fn form(
+        &mut self,
+        id: Option<ObjectId>,
+        stream: Stream,
+        resources: &Dictionary,
+        ctm: Matrix,
+        depth: usize,
+    ) -> Result<Option<Drawn>> {
+        let drawn = self.form_walked(id, stream, resources, ctm, depth);
+        if let Ok(Some(drawn)) = &drawn {
+            self.note(id, drawn);
+        }
+        drawn
+    }
+
+    fn form_walked(
         &mut self,
         id: Option<ObjectId>,
         stream: Stream,
@@ -1294,6 +1337,9 @@ impl<'a> Walker<'a> {
             self.walking.pop();
         }
         let outcome = outcome?;
+        if let Some(id) = id {
+            self.inner.extend(outcome.mcids.iter().map(|n| (id, *n)));
+        }
         if outcome.content.is_none() && outcome.names.is_empty() {
             return Ok(None);
         }

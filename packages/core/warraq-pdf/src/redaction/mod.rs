@@ -102,6 +102,10 @@ pub struct WaitingRedaction {
     at: usize,
 }
 
+/// What was redrawn, by what the file had: on which page, and the copy that is
+/// drawn there now, if any is.
+type Redrawn = BTreeMap<ObjectId, Vec<(ObjectId, Option<ObjectId>)>>;
+
 /// What is to be done on one page, in its user space.
 #[derive(Default)]
 struct Work {
@@ -168,16 +172,18 @@ impl PdfDocument {
         let mut copy = self.detached_copy();
         let mut report = RedactReport::default();
         let mut gone: HashSet<ObjectId> = HashSet::new();
+        let mut redrawn = Redrawn::new();
         let mut applied = 0;
         for (page, work) in pages {
             let page_id = copy.page_id(page)?;
             report.pages += 1;
             applied += work.applied.len();
-            copy.redact_page(page_id, &work, &mut report, &mut gone)?;
+            copy.redact_page(page_id, &work, &mut report, &mut gone, &mut redrawn)?;
         }
         // A mark that was applied is not one of the page's own annotations.
         report.annotations = gone.len().saturating_sub(applied);
         copy.forget_fields_of(&mut gone);
+        copy.forget_originals(&redrawn);
         copy.unreach(&gone);
         for key in [b"Prev".as_slice(), b"XRefStm"] {
             copy.doc.trailer.remove(key);
@@ -356,6 +362,7 @@ impl PdfDocument {
         work: &Work,
         report: &mut RedactReport,
         gone: &mut HashSet<ObjectId>,
+        redrawn: &mut Redrawn,
     ) -> Result<()> {
         let mut looks = self.looks_of(page_id, &work.applied);
         let content = self.content_as_one(page_id)?;
@@ -363,6 +370,10 @@ impl PdfDocument {
         let mut walker = Walker::new(self, &work.marks, &work.letters);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
+        let inner = std::mem::take(&mut walker.inner);
+        for (original, copy) in std::mem::take(&mut walker.redrawn) {
+            redrawn.entry(original).or_default().push((page_id, copy));
+        }
         let mut content = outcome.content.unwrap_or(content);
         self.adopt(page_id, &content, &outcome.dropped, outcome.names)?;
         if let Some([r, g, b]) = work.fill {
@@ -384,9 +395,9 @@ impl PdfDocument {
             page.remove(b"PieceInfo");
         }
         self.drop_annotations_over(page_id, work, gone);
-        if !outcome.mcids.is_empty() {
+        if !outcome.mcids.is_empty() || !inner.is_empty() {
             let said: [&[u8]; 4] = [b"ActualText", b"Alt", b"E", b"T"];
-            self.forget_structure(page_id, &outcome.mcids, &said);
+            self.forget_structure(page_id, &outcome.mcids, &inner, &said);
         }
         Ok(())
     }
@@ -639,10 +650,119 @@ impl PdfDocument {
         }
     }
 
+    /// Makes the file forget what was redrawn: no page uses the originals any
+    /// more, but a tagged file's structure still pointed at each form it has
+    /// words in (`/Stm`, as Chrome writes them for see-through words) and kept
+    /// it in the file with the redacted words drawn whole (the judge of row
+    /// L68, 2027-01-01). Such a pointer is turned to the copy, and any other
+    /// to nothing. One that another page still draws stays as it is there.
+    fn forget_originals(&mut self, redrawn: &Redrawn) {
+        if redrawn.is_empty() {
+            return;
+        }
+        let drawn = self.reached_from_pages();
+        // Where a pointer to `original` from `page` is to lead: `None` to
+        // leave it, `Some(None)` to take it out.
+        let led = |original: &ObjectId, page: Option<ObjectId>| -> Option<Option<ObjectId>> {
+            let copies = redrawn.get(original)?;
+            let here = copies.iter().filter(|(p, _)| Some(*p) == page);
+            let there = copies.iter().filter(|_| !drawn.contains(original));
+            let mut found = here.chain(there).map(|(_, copy)| *copy).peekable();
+            found.peek()?;
+            Some(found.flatten().next())
+        };
+        // Whether the pointer is to go.
+        let turned = |d: &mut Dictionary, page: Option<ObjectId>| -> bool {
+            let key: &[u8] = if d.has(b"Stm") { b"Stm" } else { b"Obj" };
+            let Ok(original) = d.get(key).and_then(Object::as_reference) else {
+                return false;
+            };
+            let page = d.get(b"Pg").and_then(Object::as_reference).ok().or(page);
+            match led(&original, page) {
+                Some(Some(copy)) => d.set(key, Object::Reference(copy)),
+                Some(None) => return true,
+                None => {}
+            }
+            false
+        };
+        // What the elements hold that is an object of its own (a pointer, or a
+        // list of them), and the page of the element that holds it.
+        let mut held: Vec<(ObjectId, Option<ObjectId>)> = Vec::new();
+        let sift = |kids: &mut Vec<Object>, page, held: &mut Vec<_>| {
+            kids.retain_mut(|kid| match kid {
+                Object::Dictionary(kid) => !turned(kid, page),
+                Object::Reference(id) => {
+                    held.push((*id, page));
+                    true
+                }
+                _ => true,
+            });
+        };
+        for object in self.doc.objects.values_mut() {
+            crate::hidden::visit_dicts_mut(object, 0, &mut |d| {
+                let page = d.get(b"Pg").and_then(Object::as_reference).ok();
+                let whole = match d.get_mut(b"K") {
+                    Ok(Object::Array(kids)) => {
+                        sift(kids, page, &mut held);
+                        false
+                    }
+                    Ok(Object::Dictionary(kid)) => turned(kid, page),
+                    Ok(Object::Reference(id)) => {
+                        held.push((*id, page));
+                        false
+                    }
+                    _ => false,
+                };
+                if whole {
+                    d.remove(b"K");
+                }
+            });
+        }
+        let mut cut: HashSet<ObjectId> = HashSet::new();
+        let mut seen: HashSet<ObjectId> = HashSet::new();
+        while let Some((id, page)) = held.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match self.doc.objects.get_mut(&id) {
+                Some(Object::Array(kids)) => sift(kids, page, &mut held),
+                Some(Object::Dictionary(d)) if d.has(b"Stm") || d.has(b"Obj") => {
+                    if turned(d, page) {
+                        cut.insert(id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        cut.extend(redrawn.keys().filter(|id| !drawn.contains(id)));
+        self.cut_references_to(&cut);
+    }
+
+    /// Every object the pages reach.
+    fn reached_from_pages(&self) -> HashSet<ObjectId> {
+        let mut reached = HashSet::new();
+        let mut queue = self.pages.clone();
+        while let Some(id) = queue.pop() {
+            if reached.insert(id) {
+                if let Ok(object) = self.doc.get_object(id) {
+                    crate::hidden::collect_refs(object, &mut queue, 0);
+                }
+            }
+        }
+        reached
+    }
+
     /// Takes `keys` off every structure element that holds one of `mcids` on
-    /// the page, and off the elements above it: a replacement text or a title
-    /// there would still say what was cut.
-    fn forget_structure(&mut self, page_id: ObjectId, mcids: &BTreeSet<i64>, keys: &[&[u8]]) {
+    /// the page, or one of `inner` in a form drawn there, and off the elements
+    /// above it: a replacement text or a title there would still say what was
+    /// cut.
+    fn forget_structure(
+        &mut self,
+        page_id: ObjectId,
+        mcids: &BTreeSet<i64>,
+        inner: &BTreeSet<(ObjectId, i64)>,
+        keys: &[&[u8]],
+    ) {
         let held = |n: &i64| mcids.contains(n);
         let Some(root) = self
             .doc
@@ -682,7 +802,16 @@ impl PdfDocument {
             let mut path = above.clone();
             path.push(id);
             for kid in kids {
-                let holds = match &kid {
+                // A pointer to words may be an object of its own.
+                let own = match &kid {
+                    Object::Reference(r) => self
+                        .doc
+                        .get_object(*r)
+                        .ok()
+                        .filter(|own| matches!(own, Object::Dictionary(d) if d.has(b"MCID"))),
+                    _ => None,
+                };
+                let holds = match own.unwrap_or(&kid) {
                     Object::Integer(n) => page == Some(page_id) && held(n),
                     Object::Dictionary(d) => {
                         let on = d
@@ -694,7 +823,10 @@ impl PdfDocument {
                             && d.get(b"MCID")
                                 .ok()
                                 .and_then(|m| m.as_i64().ok())
-                                .is_some_and(|m| held(&m))
+                                .is_some_and(|m| match d.get(b"Stm") {
+                                    Ok(Object::Reference(form)) => inner.contains(&(*form, m)),
+                                    _ => held(&m),
+                                })
                     }
                     Object::Reference(r) => {
                         stack.push((*r, page, path.clone()));
