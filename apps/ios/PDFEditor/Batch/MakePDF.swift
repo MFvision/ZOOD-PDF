@@ -97,12 +97,40 @@ enum MakePDF {
     /// A face this device lacks (Sakkal Majalla, Calibri) is followed by one it
     /// has with Arabic letters. Left to itself the system takes its own face,
     /// which draws a letter and its dots apart, and "مرحبا" reads back "مرح*ٮا".
+    ///
+    /// Cells of a table whose words nearly touch are set a little apart: an old
+    /// Word file's headings read back as one word, "السعرالكميةالصنف".
     private static func prepare(_ web: WKWebView) async throws -> Page {
         let script = """
         (() => {
           const elements = [...document.querySelectorAll('body, body *')].slice(0, 50000);
           const faces = elements.map((one) => getComputedStyle(one).fontFamily);
           elements.forEach((one, k) => one.style && one.style.setProperty('font-family', faces[k] + ', "Times New Roman", Arial', 'important'));
+          // The words of each row's cells, from left to right, and the room a reader takes for a space between two.
+          const near = [];
+          for (const row of [...document.querySelectorAll('tr')].slice(0, 20000)) {
+            const cells = [...row.cells].slice(0, 200).map((cell) => {
+              const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              let left = Infinity, right = -Infinity, size = 0;
+              while (words.nextNode()) {
+                if (!words.currentNode.data.trim()) continue;
+                const range = document.createRange();
+                range.selectNode(words.currentNode);
+                const box = range.getBoundingClientRect();
+                left = Math.min(left, box.left);
+                right = Math.max(right, box.right);
+                size = Math.max(size, parseFloat(getComputedStyle(words.currentNode.parentElement).fontSize) || 0);
+              }
+              return { cell, left, right, size };
+            }).filter((one) => one.size > 0).sort((a, b) => a.left - b.left);
+            cells.slice(1).forEach((after, k) => {
+              const before = cells[k];
+              const short = 0.8 * Math.max(before.size, after.size) - (after.left - before.right);
+              if (short > 0) near.push([before.cell, 'paddingRight', short], [after.cell, 'paddingLeft', short]);
+            });
+          }
+          const more = near.slice(0, 50000).map(([cell, side, short]) => [cell, side, (parseFloat(getComputedStyle(cell)[side]) || 0) + Math.min(short, 40) / 2]);
+          more.forEach(([cell, side, room]) => cell.style.setProperty(side === 'paddingLeft' ? 'padding-left' : 'padding-right', room + 'px', 'important'));
           return JSON.stringify({ text: document.body ? document.body.innerText : '', sheets: document.querySelectorAll('.TabView').length });
         })()
         """

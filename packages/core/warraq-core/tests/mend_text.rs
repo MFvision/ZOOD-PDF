@@ -106,6 +106,44 @@ fn single_letters_too() {
     assert_eq!(text(&mended), text(&whole), "{taken} taken, {said}");
 }
 
+/// A page break or a picture's place is drawn as a sign of no name, beside
+/// words that are whole without it: it is no letter, and reads as a space. A
+/// comma stands in for one here. It was named "ة" at first: "العربي،" could be
+/// "العربية", and every other word with it ("حساب،") was not asked.
+#[test]
+fn a_sign_beside_whole_words_is_a_space_and_not_an_unreadable_one() {
+    for name in [
+        "coretext-geezapro-paragraphs",
+        "coretext-baghdad-persian-urdu",
+    ] {
+        let whole = file(name);
+        let sign = |c: char| ".،:؛".contains(c);
+        let (broken, taken) = without(&whole, |s| !s.is_empty() && s.chars().all(sign));
+        assert!(taken > 0, "{name}");
+        let (mended, said) = mend(broken, &truth(name));
+        let words = |t: String| -> Vec<String> {
+            t.replace(sign, " ")
+                .split_whitespace()
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(words(text(&mended)), words(text(&whole)), "{name}: {said}");
+        assert_eq!(said["unread"], 0, "{name}");
+    }
+}
+
+/// Inside a word it is not: a space there would make two words of it.
+#[test]
+fn a_sign_inside_a_word_is_left() {
+    let name = "coretext-albayan-tashkeel";
+    let (broken, taken) = without(&file(name), |s| s == "ـ");
+    assert!(taken > 0);
+    let parts = |pdf: &[u8]| text(pdf).split_whitespace().count();
+    let before = parts(&broken);
+    let (mended, said) = mend(broken, &truth(name).replace('ـ', ""));
+    assert_eq!(parts(&mended), before, "{said}");
+}
+
 #[test]
 fn what_the_words_do_not_settle_is_left_and_counted() {
     let whole = file("coretext-geezapro-paragraphs");

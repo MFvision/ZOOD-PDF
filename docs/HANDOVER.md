@@ -392,6 +392,11 @@ holds the test of each fix.
   by ZOOD's own reader with every sheet (the viewer gave the first alone), without its colours, which
   the card says. **Tried:** the engine and the reader on Linux, with real PDFs of Apple's writer
   whose names were taken out; the app's half is written and waits for a run on GitHub's Mac.
+- **The rest of that (2027-01-01), written and tried on Linux, not yet run on a Mac.** A page break or a
+  picture's place read back as an unreadable sign: it is a space now. A comma Apple left without a
+  name could be taken for a letter ("حساب،" read "حسابة"): a word that is whole without the sign
+  now speaks against that. The headings of an old Word table read as one word where their cells
+  touch: `MakePDF.swift` sets such cells a little apart before the page is drawn.
 - **After a change under `src/create` or `src/export`** run
   `pnpm --filter @warraq/ui build:phone-converter`: `converter.test.ts` fails when it was forgotten.
 - **Tried, and where:** the conversion itself on Linux with the real engine. The Swift was only read
