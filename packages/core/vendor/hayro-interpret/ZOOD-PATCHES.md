@@ -61,6 +61,13 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    than that for a "1" and nothing for a space, so a space that a browser left
    out could not be told from the white beside a letter (2027-01-01). Drawing
    is unchanged.
+12. **A letter that the page draws itself says its font.**
+   `Type3Glyph::postscript_name`, `font_weight`, `glyph_id` and
+   `font_cache_key` (`src/font/mod.rs`, `src/font/type3.rs`) give what an
+   outline letter's already did, the name and the weight from the font or its
+   descriptor. Chrome prints every variable font this way, and Edit could not
+   tell a heading from the cell under it by their size, weight or colour
+   (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7.

@@ -4,6 +4,10 @@ use super::columns::Row;
 
 /// A row's lines stand closer than its neighbours do, by at least this much.
 const LOOSER: f32 = 1.08;
+/// The lines of a cell stand at most this far apart, in ems, where no cell of
+/// the page says how far. Cairo's own spacing, the widest of the faces in
+/// common use, is 1.87.
+const WIDEST_SPACING: f32 = 1.9;
 /// A cell of more lines than this is prose.
 pub(super) const MOST_LINES: usize = 12;
 
@@ -130,6 +134,7 @@ fn grouped(rows: &[Row], steps: &[f32], limit: f32) -> Option<Vec<Option<usize>>
         return None;
     }
     trim(rows, &mut groups);
+    part_headings(rows, steps, &mut groups);
     let mut out = vec![None; rows.len()];
     for (n, group) in groups.into_iter().enumerate() {
         if of_table(&group) && (group.len() == 1 || is_row(&rows[group.clone()])) {
@@ -139,33 +144,13 @@ fn grouped(rows: &[Row], steps: &[f32], limit: f32) -> Option<Vec<Option<usize>>
     Some(out)
 }
 
-/// Lines of their own set close to a table, a title over it or a note under
-/// it, taken off its first row and its last.
+/// Notes of their own set close under a table, taken off its last row.
 fn trim(rows: &[Row], groups: &mut Vec<std::ops::Range<usize>>) {
     let of_table = |g: &std::ops::Range<usize>| rows[g.clone()].iter().any(Row::wide);
     let main = |g: &std::ops::Range<usize>| {
         let widest = g.clone().max_by_key(|k| (rows[*k].cells.len(), g.end - k));
         widest.unwrap_or(g.start)
     };
-    // Whether a row's cells begin above its fullest line: they are centred
-    // in it, or stand at its foot.
-    let above = groups
-        .iter()
-        .filter(|g| of_table(g) && main(g) > g.start)
-        .count();
-    if let Some(n) = groups.iter().position(of_table) {
-        let g = groups[n].clone();
-        let mut from = g.start;
-        while from < main(&g) && rows[from].cells.len() == 1 {
-            if above >= 2 && under_one(&rows[from], &rows[from + 1..g.end]) {
-                break;
-            }
-            from += 1;
-        }
-        if from > g.start {
-            groups.splice(n..=n, [g.start..from, from..g.end]);
-        }
-    }
     if let Some(n) = groups.iter().rposition(of_table) {
         let g = groups[n].clone();
         let mut to = g.end;
@@ -179,6 +164,50 @@ fn trim(rows: &[Row], groups: &mut Vec<std::ops::Range<usize>>) {
             groups.splice(n..=n, [g.start..to, to..g.end]);
         }
     }
+}
+
+/// A title over a table of a page, set closer to its first row than
+/// the rows are to one another, taken off that row. There is more room over
+/// it than over any row, if anything is, and it is no line of a cell: it is
+/// larger or smaller than they are, or stands farther over the row than the
+/// lines of a cell stand from each other. A column's title of two lines stays whole.
+fn part_headings(rows: &[Row], steps: &[f32], groups: &mut Vec<std::ops::Range<usize>>) {
+    // In points: in the size of a larger title the room over it is less.
+    let baseline = |k: usize| rows[k].line.y + rows[k].line.height / 1.2;
+    let room = |k: usize| baseline(k) - baseline(k - 1);
+    // The lines of a row over its first full one, each of one text.
+    let lead = |g: &std::ops::Range<usize>| {
+        let full = g.clone().find(|k| rows[*k].cells.len() > 1);
+        full.unwrap_or(g.start) - g.start
+    };
+    let of_rows = groups.iter().filter(|g| g.start > 0 && lead(g) == 0);
+    let mut over: Vec<f32> = of_rows.map(|g| room(g.start)).collect();
+    over.sort_by(f32::total_cmp);
+    let usual = over.get(over.len() / 2).copied();
+    let usual = usual.unwrap_or(f32::INFINITY);
+    let apart = |g: &std::ops::Range<usize>| {
+        lead(g) > 0 && (g.start == 0 || room(g.start) > usual * LOOSER)
+    };
+    // How far the lines of a cell stand from each other: twice as far as a
+    // cell of one line, centred beside them, stands from either.
+    let within = (groups.iter())
+        .flat_map(|g| g.start + usize::from(apart(g))..g.end.saturating_sub(1))
+        .map(|k| steps[k] * if steps[k] < 1.0 { 2.0 } else { 1.0 })
+        .filter(|step| *step >= 1.0)
+        .min_by(f32::total_cmp)
+        .map_or(WIDEST_SPACING, |within| within * LOOSER);
+    let parted = groups.iter().flat_map(|g| {
+        let is_title = |k: &usize| {
+            let (own, next) = (rows[*k].line.height, rows[k + 1].line.height);
+            (own - next).abs() > 0.05 * next || steps[*k] > within
+        };
+        let title = (g.start..g.start + lead(g)).rev().find(is_title);
+        match title.filter(|_| apart(g)) {
+            Some(k) => vec![g.start..k + 1, k + 1..g.end],
+            None => vec![g.clone()],
+        }
+    });
+    *groups = parted.collect();
 }
 
 /// Whether the one text of `line` is set as a cell of `others` is: against the same edge, or about the same middle.
