@@ -188,6 +188,8 @@ so a word added there is also somebody else's with a number or a letter after it
   `calledIn`, `calledOn`): they may be two people. "Your details" and "Applicant" stay ticked beside
   them, and so do the same person named twice and whoever signs at the end ("Employee declaration").
   The words beside a tick box are no heading there either.
+- «مقدم الطلب المشارك», «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
+  "Co-applicant" was. «المشارك» alone, or «الموظف المشارك», is who takes part: the person.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter

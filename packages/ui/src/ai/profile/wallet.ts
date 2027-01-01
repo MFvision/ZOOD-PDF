@@ -435,12 +435,13 @@ const PEOPLE = new Set(
 /** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
 const SELF = 'applicant borrower passenger traveller traveler member employee staff participant guest visitor customer client student trainee patient candidate requester requestor subscriber insured policyholder cardholder holder registrant attendee volunteer user citizen resident complainant claimant';
 const SELF_AR = 'متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه';
-/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
-const ROLE = `(?:${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
+/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني», «مقدم الطلب المشارك» (a «موظف مشارك» takes part, and is the person). The first is the person. */
+const WHO_APPLIES = '(?:ال|لل)?(?:متقدمه?|(?:مقدمه?|صاحبه?) (?:ال)?طلب)';
+const ROLE = `(?:${WHO_APPLIES}|${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
 const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
 /** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
 const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
-const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
+const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|${WHO_APPLIES} (?:ال)?مشاركه?|contact (?:[2-9]|[bc]))(?: |$)`);
 
 /** The one to call about something: «شخص الاتصال», "Billing contact". */
 const CONTACT_PERSON = /(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)/;
