@@ -156,6 +156,11 @@ fixed, each with a test that fails on the commit before its fix.
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
+- **"Turn a Word file into a PDF", said in Arabic**, opened the "default app" setting: «بي دي اف» was
+  read as three words, which only that setting's name has (`onePdf` in `ask/settingsBook.ts` makes it
+  one). Which way a file is turned is read by `turnedInto` in `ask/agent.ts`: the kind named last is
+  what is wanted, or the first when the last stands after "from". Before, any «بي دي اف» was taken for
+  "make a PDF", so "compress the PDF" and "a Word file from this PDF" were too.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
   The model's instructions, grammar and model were not changed, so the long exams were not run.
 - **Settings' search** finds a setting by its choices and by the other names people call it ("new

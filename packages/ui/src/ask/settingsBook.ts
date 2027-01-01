@@ -803,7 +803,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.defaultApp',
     kind: 'show',
-    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
+    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف', 'برنامج البي دي اف الافتراضي', 'زود يفتح ملفات البي دي اف', 'زود يفتح كل ملفات البي دي اف', 'ملفات البي دي اف تفتح في زود', 'البي دي اف يفتح في زود', 'البي دي اف يفتح بزود', 'ملفات البي دي اف تفتح مع زود', 'ملفات البي دي اف تفتح بزود', 'زود يفتح البي دي اف بدل', 'افتح ملفات البي دي اف بزود', 'افتح كل ملفات البي دي اف بزود'],
     desktop: true,
   },
   {
@@ -826,9 +826,21 @@ export interface SettingAsk {
   value: string | null;
 }
 
+// «بي دي اف», «البي دي اف», «للبي دي اف»: the letters of PDF, said in Arabic.
+const SPELLED_PDF = /(^| )(و?)(?:ال|لل|بال|ل|ب)?(?:بي دي ?ا?ف|بيدياف)(?:ات)?(?= |$)/g;
+
+/**
+ * PDF as one word. As three, they were the words of the default app's name
+ * and of nothing else: "turn a Word file into a PDF", said in Arabic, opened
+ * that setting (the third judge, 2027-01-01).
+ */
+function onePdf(said: string): string {
+  return said.replace(SPELLED_PDF, '$1$2pdf');
+}
+
 /** As compared: `normalize`d, with Arabic's "ال" and its joined prepositions off each word. */
 export function plain(text: string): string {
-  return normalize(text)
+  return onePdf(normalize(text))
     .split(' ')
     .map((word) => (word.length > 4 ? word.replace(/^(?:وال|بال|فال|كال|لل|ال)/, '') : word.replace(/^ال(?=..)/, '')))
     .join(' ');
