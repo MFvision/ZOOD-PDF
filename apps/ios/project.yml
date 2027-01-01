@@ -537,13 +537,21 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/store/store-invoice.pdf
         buildPhase: resources
+      - path: ../../tests/fixtures/store/store-invoice-en.pdf
+        buildPhase: resources
       - path: ../../tests/fixtures/store/store-leave.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-leave-en.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/store/store-poem.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/store/store-quote.pdf
         buildPhase: resources
+      - path: ../../tests/fixtures/store/store-quote-en.pdf
+        buildPhase: resources
       - path: ../../tests/fixtures/store/store-report.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-report-en.pdf
         buildPhase: resources
       # The signing test signs a corpus file with this before it launches the
       # app on it, so the interface is shown a real signature to report on.

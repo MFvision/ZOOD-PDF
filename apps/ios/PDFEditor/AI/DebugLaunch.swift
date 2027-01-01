@@ -1,4 +1,6 @@
 import Foundation
+import PencilKit
+import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
@@ -188,6 +190,76 @@ extension UIView {
     @objc fileprivate func warraqSetNeedsLayout() {
         if window?.rootViewController?.viewIfLoaded === self { DebugLaunch.asks.add() }
         warraqSetNeedsLayout()
+    }
+}
+#endif
+
+extension View {
+    /// `-warraqStoreShots 1`: the signature in the App Store's pictures, for
+    /// nobody's name. A screen test's finger draws straight lines only.
+    func signedForTheStore(_ drawing: Binding<PKDrawing>) -> some View {
+        #if DEBUG
+        return onGeometryChange(for: CGSize.self, of: { $0.size }, action: { size in
+            guard UserDefaults.standard.bool(forKey: "warraqStoreShots"), size.width > 100, drawing.wrappedValue.strokes.isEmpty else { return }
+            drawing.wrappedValue = StoreSignature.drawing(in: size)
+        })
+        #else
+        return self
+        #endif
+    }
+}
+
+#if DEBUG
+/// Five joined loops, the first and the fourth tall, leaning to the right, and
+/// a line under them.
+@MainActor
+private enum StoreSignature {
+    static func drawing(in size: CGSize) -> PKDrawing {
+        // On an iPad the sheet is wide: the signature keeps its shape.
+        let width = min(size.width, size.height * 1.9)
+        let left = (size.width - width) / 2
+        func place(_ point: CGPoint) -> CGPoint {
+            CGPoint(x: left + point.x * width, y: point.y * size.height)
+        }
+        return PKDrawing(strokes: [stroke(loops().map(place)), stroke(line().map(place))])
+    }
+
+    private static func loops() -> [CGPoint] {
+        (0...220).map { step -> CGPoint in
+            let t = Double(step) / 220
+            let turn = t * 2 * Double.pi * 5.25
+            let first = 0.30 * exp(-pow((t - 0.08) / 0.10, 2))
+            let fourth = 0.12 * exp(-pow((t - 0.62) / 0.07, 2))
+            let tall = (first + 0.10 + fourth) * min(1, (1 - t) / 0.12)
+            let y = 0.56 - tall * (1 - cos(turn)) * 0.625
+            let tail = max(0, t - 0.9)
+            let along = 0.11 + 0.60 * t + tail
+            let lean = (0.56 - y) * 0.16
+            return CGPoint(x: along + 0.04 * sin(turn) * (1 - 0.3 * t) + lean, y: y)
+        }
+    }
+
+    private static func line() -> [CGPoint] {
+        (0...80).map { step -> CGPoint in
+            let t = Double(step) / 80
+            return CGPoint(x: 0.20 + 0.64 * t, y: 0.70 + 0.035 * sin(Double.pi * t + 2.6) - 0.07 * t * t)
+        }
+    }
+
+    /// Thicker as the pen goes down the page, thin at both ends.
+    private static func stroke(_ points: [CGPoint]) -> PKStroke {
+        let last = points.count - 1
+        let path = points.enumerated().map { index, point -> PKStrokePoint in
+            let before = points[max(0, index - 1)]
+            let down = max(-1, min(1, Double(point.y - before.y) / 3))
+            let ends = min(1, Double(index + 6) / 14, Double(last - index + 5) / 14)
+            let thick = max(1.8, 2.6 + 1.5 * down) * ends
+            return PKStrokePoint(
+                location: point, timeOffset: Double(index) * 0.008, size: CGSize(width: thick, height: thick),
+                opacity: 1, force: 1, azimuth: 0, altitude: .pi / 2
+            )
+        }
+        return PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: path, creationDate: Date()))
     }
 }
 #endif

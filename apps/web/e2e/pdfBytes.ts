@@ -170,6 +170,7 @@ interface Pdfium {
   FPDFText_CountChars(text: number): number;
   FPDFText_GetText(text: number, start: number, count: number, into: number): number;
   FPDFText_GetUnicode(text: number, index: number): number;
+  FPDFText_GetCharBox(text: number, index: number, left: number, right: number, bottom: number, top: number): boolean;
   FPDFText_GetLooseCharBox(text: number, index: number, into: number): boolean;
   FPDFText_GetCharOrigin(text: number, index: number, x: number, y: number): boolean;
   pdfium: { HEAPU8: Uint8Array; wasmExports: { malloc(size: number): number; free(at: number): void } };
@@ -233,16 +234,19 @@ export interface Letter {
   top: number;
 }
 
-/** Every letter on a page of a saved file, the first unless it is said, spaces and line ends aside. */
-export async function lettersOf(path: string, index = 0): Promise<Letter[]> {
+/**
+ * Every letter on a page of a saved file, the first unless it is said, spaces and line ends aside. Each in the box its
+ * font gives all its letters or, `drawn`, in the one its own ink takes.
+ */
+export async function lettersOf(path: string, index = 0, drawn = false): Promise<Letter[]> {
   const lib = await pdfium();
   const { malloc, free } = lib.pdfium.wasmExports;
   const bytes = readFileSync(path);
   const at = malloc(bytes.length);
   lib.pdfium.HEAPU8.set(bytes, at);
   const doc = lib.FPDF_LoadMemDocument(at, bytes.length, '');
-  // Four numbers: left, top, right, bottom.
-  const box = malloc(16);
+  // Four numbers: left, top, right, bottom. Or, of its ink, four doubles: left, right, bottom, top.
+  const box = malloc(32);
   try {
     const page = doc && lib.FPDF_LoadPage(doc, index);
     if (!page) throw new Error(`PDFium cannot read page ${index + 1} of ${path}`);
@@ -250,7 +254,15 @@ export async function lettersOf(path: string, index = 0): Promise<Letter[]> {
     const letters: Letter[] = [];
     for (let n = 0; n < lib.FPDFText_CountChars(text); n += 1) {
       const char = String.fromCodePoint(lib.FPDFText_GetUnicode(text, n));
-      if (!char.trim() || !lib.FPDFText_GetLooseCharBox(text, n, box)) continue;
+      if (!char.trim()) continue;
+      if (drawn) {
+        if (!lib.FPDFText_GetCharBox(text, n, box, box + 8, box + 16, box + 24)) continue;
+        const side = new DataView(lib.pdfium.HEAPU8.slice(box, box + 32).buffer);
+        const [left, right, bottom, top] = [0, 8, 16, 24].map((n) => side.getFloat64(n, true)) as [number, number, number, number];
+        letters.push({ char, left, right, bottom, top });
+        continue;
+      }
+      if (!lib.FPDFText_GetLooseCharBox(text, n, box)) continue;
       const side = new DataView(lib.pdfium.HEAPU8.slice(box, box + 16).buffer);
       const [left, top, right, bottom] = [0, 4, 8, 12].map((n) => side.getFloat32(n, true)) as [number, number, number, number];
       letters.push({ char, left, right, bottom, top });

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, embedDocument, embedTiles, enterEditText, openPdf, pendingRedactions, test } from './helpers';
-import { callOn, core, lettersOf, readable, spellings, textOf } from './pdfBytes';
+import { callOn, core, lettersOf, pagesOf, readable, spellings, textOf } from './pdfBytes';
 
 const fixture = (path: string) => fileURLToPath(new URL(`../../../tests/fixtures/${path}`, import.meta.url));
 /** English in a standard font (its words literally in the content stream) and Arabic written by Warraq's core. */
@@ -23,6 +23,8 @@ const LAYERS = fixture('layers/layers.pdf');
 
 /** Names after ال, printed by Chrome in Amiri. */
 const AMIRI_NAMES = fixture('redact/names-after-al-amiri.pdf');
+/** Four forms filled in over lines of underscores, dots and dashes (tests/fixtures/search/make_filled_blanks.cjs). */
+const FILLED_LINES = fixture('search/filled-lines.pdf');
 const corpus = (path: string) => fileURLToPath(new URL(`../../../tests/corpus/arabic/${path}`, import.meta.url));
 
 /**
@@ -175,6 +177,35 @@ test.describe('Redact: find and redact', () => {
     }
     // And the names beside it are whole.
     expect(await count(saved, 'خ')).toBe(await count(AMIRI_NAMES, 'خ'));
+  });
+
+  // Read letter by letter with the line's signs between, no name or number
+  // that someone had filled in was found (L93, 2027-01-01).
+  test('what is filled in on a form\'s line is found, redacted and gone', async ({ page, stayLocal: _ }, info) => {
+    await page.goto('/');
+    await openPdf(page, FILLED_LINES);
+    await chooseTool(page, 'Redact');
+    await find(page, '0551234567');
+    await expect(results(page)).toHaveCount(4);
+    await find(page, 'سارة محمد العلي');
+    await expect(results(page)).toHaveCount(4);
+    await panel(page).getByRole('button', { name: 'Mark selected (4)' }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(4);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const saved = info.outputPath('saved.pdf');
+    await download.saveAs(saved);
+    // Read by PDFium, whose order is not ours: letters are counted, of all four pages.
+    const all = (await pagesOf(saved)).map(({ text }) => text).join('');
+    const count = (letter: string) => all.split(letter).length - 1;
+    for (const letter of ['ح', 'ر', 'ة']) expect(count(letter), letter).toBe(0);
+    // The س of «الاسم» stays, and every number.
+    expect(count('س')).toBe(4);
+    expect(count('7')).toBe(4);
   });
 
   test('a word whose hamza the file stores apart is found, redacted and gone', async ({ page, stayLocal: _ }) => {

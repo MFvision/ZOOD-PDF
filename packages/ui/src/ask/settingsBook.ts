@@ -52,6 +52,8 @@ export interface SettingEntry {
   desktop?: boolean;
   /** Its label is not one of its names (it is also a menu command's: "Earlier versions"). */
   unnamed?: boolean;
+  /** Its choices are words for other things ("open documents", "library"): it is asked for by its own name, never by a choice alone. */
+  byName?: boolean;
   /** It resets, deletes or clears: what it does, in Settings' own words. Only ever shown (`losing.ts`). */
   empties?: TKey;
   /** Kept by the host, not in the page's state: Settings opens afresh after a change, to show it. */
@@ -279,7 +281,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
       { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نفس النافذه'] },
       { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'own window', 'separate window', 'نافذه لحاله', 'نافذه لحالها', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
     ],
-    names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
+    names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open documents as', 'open files as', 'open my files as', 'open everything as', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
     desktop: true,
   },
   {
@@ -681,6 +683,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'prefs.aiScope',
     kind: 'choice',
+    byName: true,
     choices: [
       { value: 'document', label: 'ai.scope.document', words: ['this document', 'current document', 'هذا المستند', 'الملف الحالي'] },
       { value: 'open', label: 'ai.scope.open', words: ['open documents', 'all open', 'المستندات المفتوحه', 'الملفات المفتوحه'] },
@@ -979,7 +982,7 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
 function bareChoice(words: string, said: string, desktop: boolean): SettingAsk | null {
   if (said.split(' ').length > 6 || !BARE_VERB.test(`${normalize(words)} `)) return null;
   for (const entry of SETTINGS_BOOK) {
-    if (!entry.bare || (entry.desktop && !desktop)) continue;
+    if (!entry.bare || entry.byName || (entry.desktop && !desktop)) continue;
     const value = choiceSaid(entry, said);
     if (value) return { entry, value };
   }
@@ -990,7 +993,7 @@ function bareChoice(words: string, said: string, desktop: boolean): SettingAsk |
 const ITS_OWN_ASK = ['open documents', 'all open', 'رجع الملفات', 'اختار بنفسي'];
 /** `said` as `plain` leaves it. */
 export const asksItsOwn = (said: string) => {
-  const bare = said.replace(/^please | (?:please|لو سمحت)$/g, '');
+  const bare = said.replace(/^(?:please|ابي|ابغي|i want to|let me) | (?:please|لو سمحت)$/g, '');
   return ITS_OWN_ASK.some((name) => plain(name) === bare);
 };
 
@@ -1003,7 +1006,7 @@ function choiceAlone(words: string, said: string, desktop: boolean): SettingAsk 
   if (!asksAboutSetting(words) && !/^(?:read|reading|اقرا|القراءه)(?= |$)/.test(said)) return null;
   const found: SettingAsk[] = [];
   for (const entry of SETTINGS_BOOK) {
-    if (entry.kind !== 'choice' || (entry.desktop && !desktop)) continue;
+    if (entry.kind !== 'choice' || entry.byName || (entry.desktop && !desktop)) continue;
     const long = (entry.choices ?? []).filter((choice) => choiceNames(choice).some((name) => plain(name).includes(' ') && plain(name).length >= 8 && says(said, name)));
     if (long.length > 0) found.push({ entry, value: choiceSaid(entry, said) });
   }

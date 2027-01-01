@@ -372,6 +372,41 @@ fn rows_inside_one_frame_take_the_columns_of_their_heading() {
     assert_eq!(read(&page.table()), STAFF);
 }
 
+/// As Word's "list" styles: a shaded heading and one frame round it and its
+/// rows, whose sides stand a hair beside the shading's. Two such tables, one
+/// under the other, had their sides read as one line from the first to the
+/// second, and came out as one table (2027-01-01).
+#[test]
+fn two_framed_tables_with_shaded_headings_stay_two() {
+    let xs = edges(&[30.0, 60.0, 35.0, 45.0]);
+    for title in [None, Some("Second branch")] {
+        for aside in [-0.3, 0.0, 0.3] {
+            let mut page = Page::default();
+            let foot = 100.0 + 15.0 * STAFF.len() as f32;
+            for top in [100.0, foot + 20.0] {
+                page.grid(&xs, &[top, top + 15.0]);
+            }
+            for top in [100.0, foot + 20.0] {
+                let sides = [xs[0] + aside, xs[4] + aside];
+                page.grid(&sides, &[top + 0.2, top + foot - 100.0]);
+                write(&mut page, &xs, top, &STAFF);
+            }
+            if let Some(title) = title {
+                page.text(title, 52.0, foot + 13.0);
+            }
+            let items = page.items();
+            let tables: Vec<_> = (items.iter())
+                .filter_map(|i| match i {
+                    PageItem::Table(table) => Some(read(table)),
+                    PageItem::Line { .. } => None,
+                })
+                .collect();
+            assert_eq!(tables, [STAFF, STAFF], "{title:?} {aside}");
+            assert_eq!(items.len(), 2 + title.iter().len(), "{title:?} {aside}");
+        }
+    }
+}
+
 /// A shaded heading, and rules between the columns that run on under it.
 #[test]
 fn rules_down_under_a_shaded_heading_reach_to_their_ends() {

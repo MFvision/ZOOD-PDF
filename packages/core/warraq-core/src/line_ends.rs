@@ -582,16 +582,6 @@ impl Sheet {
                 (Some(a), Some(b)) => is_over(before, a, b) || is_under(a, b, after),
                 _ => false,
             };
-            if std::env::var("DB").is_ok() {
-                eprintln!(
-                    "{:?} {:?}>{:?} on {} ends {:?}",
-                    lines[k].text.chars().take(20).collect::<String>(),
-                    rows[k],
-                    rows[k + 1],
-                    runs_on[k],
-                    ends[k]
-                );
-            }
             if another || item || heading {
                 ends[k] = End::Apart;
             }

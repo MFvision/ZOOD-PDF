@@ -200,7 +200,10 @@ pub(crate) fn annotation_flags(doc: &Document, annot: &Dictionary) -> Option<i64
 /// are met by one and not the other, and the page's words are lost.
 fn shown_appearance<'a>(doc: &'a Document, annot: &'a Dictionary) -> Option<&'a lopdf::Stream> {
     let of = |dict: &'a Dictionary, key: &[u8]| dict.get(key).ok().map(|o| resolve(doc, o));
-    let normal = of(of(annot, b"AP")?.as_dict().ok()?, b"N")?;
+    // The one thing read through two references, as the page view reads it
+    // (row L58): the object named may only name another.
+    let pictures = resolve(doc, of(annot, b"AP")?);
+    let normal = of(pictures.as_dict().ok()?, b"N")?;
     let states = match normal {
         Object::Stream(only) => return Some(only),
         other => other.as_dict().ok()?,

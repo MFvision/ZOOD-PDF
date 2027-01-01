@@ -67,6 +67,7 @@ const READERS: Record<string, (s: string) => unknown> = {
   ordersIt: orders.ordersIt,
   asksToSayTo: orders.asksToSayTo,
   asksSomethingElse: elsewhere.asksSomethingElse,
+  saidInPassing: elsewhere.saidInPassing,
   asksOfAnother: elsewhere.asksOfAnother,
   strangeWords,
   asksToBeReminded: agent.asksToBeReminded,

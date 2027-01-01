@@ -2,19 +2,48 @@
 // workflow) with ZOOD's ground, logo and a caption, at the exact sizes App
 // Store Connect takes: iPhone 6.9" 1320x2868, iPad 13" 2064x2752.
 //   node scripts/ios/store-frames/frame.mjs <shots-dir> <out-dir>
-// <shots-dir>/<device>/<lang>/<name>.png  ->  <out-dir>/<device>/<lang>/<name>.png
+//   node scripts/ios/store-frames/frame.mjs --log <job.log> <out-dir>   the pictures out of the job's log
+// <shots-dir>/<device>/<lang>/<name>.png  ->  <out-dir>/<device>/<lang>/<place>-<name>.png
+// The place is the picture's place in the store (order.json). What the store
+// does not show is not framed; a picture that is missing stops the script.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(require('node:child_process').execSync('npm root -g').toString().trim() + '/playwright')); }
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const site = path.resolve(here, '../../../website/assets');
-const [shotsDir, outDir] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const fromLog = args[0] === '--log' ? args[1] : undefined;
+const outDir = fromLog ? args[2] : args[1];
+const shotsDir = fromLog ? picturesOf(fromLog) : args[0];
 const captions = JSON.parse(fs.readFileSync(path.join(here, 'captions.json'), 'utf8'));
+const order = JSON.parse(fs.readFileSync(path.join(here, 'order.json'), 'utf8'));
+
+/** The pictures the workflow wrote into its log, unpacked into a folder of their own. */
+function picturesOf(log) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'store-shots-'));
+  let open;
+  // GitHub puts the time before every line.
+  for (const line of fs.readFileSync(log, 'utf8').split('\n').map((l) => l.replace(/^\S+Z /, '').trimEnd())) {
+    const begin = /^STORE-PICTURES-BEGIN (\S+) ([0-9a-f]{64})$/.exec(line);
+    if (begin) open = { name: begin[1], sum: begin[2], lines: [] };
+    else if (open && line === `STORE-PICTURES-END ${open.name}`) {
+      const bytes = Buffer.from(open.lines.join(''), 'base64');
+      if (createHash('sha256').update(bytes).digest('hex') !== open.sum) throw new Error(`${open.name}: the log lost a part of it`);
+      execFileSync('tar', ['xf', '-', '-C', folder], { input: bytes });
+      open = undefined;
+    } else open?.lines.push(line);
+  }
+  if (open) throw new Error(`${open.name}: the log ends in the middle of it`);
+  return folder;
+}
 const b64 = (p) => fs.readFileSync(p).toString('base64');
 const font = b64(path.join(site, 'fonts/vazirmatn.woff2'));
 const svg = (f) => fs.readFileSync(path.join(site, 'brand', f), 'utf8').replace(/<\?xml[^>]*>/, '').replace(/<!--[\s\S]*?-->/g, '');
@@ -48,27 +77,34 @@ function html({ w, h, pad, shot, lang, lines, dark }) {
 }
 
 const browser = await chromium.launch();
-for (const device of fs.readdirSync(shotsDir)) {
-  // The iPhone Duo's inner screen shows the iPad layout (regular width), so
-  // its pictures are the iPad's, framed at the Duo's size.
+const jobs = fs.readdirSync(shotsDir).map((device) => ({ device, from: device }));
+if (jobs.length === 0) throw new Error('no pictures in there');
+// The iPhone Duo's inner screen shows the iPad layout (regular width), so its
+// pictures are the iPad's, framed at the Duo's size.
+const ipad = jobs.find(({ device }) => /ipad/i.test(device));
+if (ipad && !jobs.some(({ device }) => /duo/i.test(device))) jobs.push({ device: 'iPhone-Duo', from: ipad.device });
+const missing = [];
+for (const { device, from } of jobs) {
   const duo = /duo/i.test(device);
   const pad = duo || /ipad/i.test(device);
   const [w, h] = duo ? [2007, 2853] : pad ? [2064, 2752] : [1320, 2868];
-  for (const lang of fs.readdirSync(path.join(shotsDir, device))) {
-    const dir = path.join(shotsDir, device, lang);
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort()) {
-      const name = file.replace(/\.png$/, '');
-      const cap = captions[name];
-      if (!cap) { console.log('no caption for', name); continue; }
+  for (const lang of ['ar', 'en']) {
+    for (const [index, name] of order[pad ? 'iPad' : 'iPhone'].entries()) {
+      const shot = path.join(shotsDir, from, lang, `${name}.png`);
+      if (!fs.existsSync(shot)) { missing.push(`${from}/${lang}/${name}`); continue; }
       const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-      await page.setContent(html({ w, h, pad, shot: path.join(dir, file), lang, lines: cap[lang], dark: name.includes('dark') }));
-      await page.waitForTimeout(150);
+      await page.setContent(html({ w, h, pad, shot, lang, lines: captions[name][lang], dark: name.includes('dark') }));
+      await page.evaluate(() => document.fonts.ready);
+      // A caption that is too long ran under the device in November.
+      const [caption, top] = await page.evaluate(() => [document.querySelector('h1').getBoundingClientRect().bottom, document.querySelector('.dev').getBoundingClientRect().top]);
+      if (caption > top) throw new Error(`${device}/${lang}/${name}: the caption runs under the picture`);
       const out = path.join(outDir, device, lang);
       fs.mkdirSync(out, { recursive: true });
-      await page.screenshot({ path: path.join(out, file) });
+      await page.screenshot({ path: path.join(out, `${String(index + 1).padStart(2, '0')}-${name.slice(3)}.png`) });
       await page.close();
       console.log('framed', device, lang, name);
     }
   }
 }
 await browser.close();
+if (missing.length > 0) throw new Error(`not photographed: ${missing.join(', ')}`);

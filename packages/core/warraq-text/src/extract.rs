@@ -917,6 +917,155 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
     found
 }
 
+/// As many blanks in a row as no gap between two words has: room that was left
+/// to write in. One wide one is a gap: in a scan's text layer each is as wide
+/// as the paper between its two words.
+const ROOM: usize = 3;
+/// Letters no further apart than this are of one text that is written there.
+const ONE_TEXT: f32 = 0.4;
+
+/// A sign forms are ruled with, a line or dots to write on.
+fn is_rule(c: &Cluster) -> bool {
+    let mut signs = c.text.chars();
+    let ruled = |sign| {
+        matches!(
+            sign,
+            '_' | '.' | '…' | '·' | '-' | '\u{2010}'..='\u{2015}' | '＿'
+        )
+    };
+    signs
+        .next()
+        .is_some_and(|first| ruled(first) && signs.all(|c| c == first))
+}
+
+/// As wide as this, what is between two letters is a space between words.
+const WORDS_APART: f32 = 0.15;
+
+/// Leaves out a line's blanks that have letters written over them. A
+/// form's field is a row of underlined spaces, of underscores or of dots
+/// ("Name: ______"), and what is filled in is drawn on top: put in order by
+/// place alone, each letter of it stood between two of the blanks, "S a r a"
+/// or "S_a_r_a", and a number was read from its other end. Where letters stand
+/// there is no blank to be seen; the rest of the row is read as it is.
+fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32) {
+    let clusters = line.as_slice();
+    if !clusters.iter().any(|c| is_space(c) || is_rule(c)) {
+        return;
+    }
+    let mut hidden = vec![false; clusters.len()];
+    // Spaces that stay between two words written there.
+    let mut spaces: Vec<(usize, f32, f32)> = vec![];
+    // When each was drawn, and the blanks that were drawn one after another,
+    // all alike but for spaces among them: the first and the last of them.
+    let drawn = |c: &Cluster| bases.partition_point(|b| *b < c.ci);
+    let mut order: Vec<(usize, usize)> = clusters
+        .iter()
+        .enumerate()
+        .map(|(k, c)| (drawn(c), k))
+        .collect();
+    order.sort_unstable();
+    let mut room: Vec<Option<(usize, usize)>> = vec![None; clusters.len()];
+    let mut row: Vec<usize> = vec![];
+    let mut sign = None;
+    let mut close = |row: &mut Vec<usize>| {
+        let own = || row.iter().map(|k| &clusters[*k]);
+        let count = |of: fn(&Cluster) -> bool| -> usize {
+            own()
+                .filter(|c| of(c))
+                .map(|c| c.text.chars().count())
+                .sum()
+        };
+        if let (true, Some(first), Some(last)) = (
+            count(is_space) >= ROOM || count(is_rule) >= ROOM,
+            row.first(),
+            row.last(),
+        ) {
+            let all = Some((drawn(&clusters[*first]), drawn(&clusters[*last])));
+            row.iter().for_each(|k| room[*k] = all);
+        }
+        row.clear();
+    };
+    let mut before = None;
+    for (at, k) in order {
+        let c = &clusters[k];
+        let own = is_rule(c).then(|| c.text.chars().next()).flatten();
+        let other = own.is_some() && sign.is_some() && own != sign;
+        if other || before.is_some_and(|b| at - b > 1) {
+            close(&mut row);
+            sign = None;
+        }
+        if own.is_some() || is_space(c) {
+            row.push(k);
+            sign = sign.or(own);
+        } else {
+            close(&mut row);
+            sign = None;
+        }
+        before = Some(at);
+    }
+    close(&mut row);
+    // What stands before each on the line and after it, those blanks aside.
+    let mut after: Vec<Option<usize>> = vec![None; clusters.len()];
+    let mut next = None;
+    for k in (0..clusters.len()).rev() {
+        after[k] = next;
+        if room[k].is_none() {
+            next = Some(k);
+        }
+    }
+    let mut before: Option<(usize, f32)> = None;
+    for (k, c) in clusters.iter().enumerate() {
+        let Some((first, last)) = room[k] else {
+            let reach = before.map_or(f32::MIN, |(_, reach)| reach);
+            before = Some((k, reach.max(c.to)));
+            continue;
+        };
+        // A sign of the row that the text begins or ends on.
+        let under = |o: Option<usize>| {
+            o.map(|o| &clusters[o]).is_some_and(|o| {
+                !is_space(o) && o.to.min(c.to) - o.from.max(c.from) > 0.5 * (c.to - c.from)
+            })
+        };
+        if is_rule(c) && (under(before.map(|(a, _)| a)) || under(after[k])) {
+            hidden[k] = true;
+            continue;
+        }
+        let (Some((a, reach)), Some(b)) = (before, after[k]) else {
+            continue;
+        };
+        // Between what was drawn before the blanks and what was drawn after
+        // them they are a gap, however close the two stand.
+        let (one, other) = (drawn(&clusters[a]), drawn(&clusters[b]));
+        let of_one_side = (one < first && other < first) || (one > last && other > last);
+        // And under letters that stand as close as those of one text.
+        let gap = clusters[b].from - reach;
+        hidden[k] = of_one_side && gap <= ONE_TEXT * size;
+        // Two words apart keep one of the blanks between them: the pen may
+        // have been moved from one to the other with no space drawn.
+        let apart = gap > WORDS_APART * size && !is_space(&clusters[a]) && !is_space(&clusters[b]);
+        let first = spaces.last().is_none_or(|(_, from, _)| *from != reach);
+        if hidden[k] && apart && first {
+            spaces.push((k, reach, clusters[b].from));
+        }
+    }
+    for (k, from, to) in spaces {
+        hidden[k] = false;
+        let (x, adv, text) = (from, to - from, " ".to_string());
+        let (size, ci) = (line[k].size, line[k].ci);
+        line[k] = Cluster {
+            x,
+            adv,
+            from,
+            to,
+            size,
+            text,
+            ci,
+        };
+    }
+    let mut hidden = hidden.into_iter();
+    line.retain(|_| !hidden.next().unwrap_or(false));
+}
+
 /// Group glyphs into lines, order clusters by position, attach marks, and
 /// convert each line to logical order.
 const PLACEHOLDER: &str = "\u{FFFD}";
@@ -1695,6 +1844,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         for c in clusters.iter_mut() {
             c.text = recompose_dots(&c.text);
         }
+        drop_blanks_under_letters(&mut clusters, &all_bases, size);
         // 3. visual string with spaces on gaps
         let median_adv = {
             let mut a: Vec<f32> = clusters
@@ -2972,6 +3122,80 @@ mod tests {
             }
         }
         out
+    }
+
+    /// A row of blanks at `x`, 2 wide each, and words drawn letter by letter.
+    fn drawn_in_turn(pieces: &[(&str, f32)]) -> String {
+        let mut glyphs = vec![];
+        for (text, x) in pieces {
+            let mut x = *x;
+            for c in text.chars() {
+                let advance = if c == ' ' { 2.0 } else { 5.0 };
+                glyphs.push(PositionedGlyph {
+                    x,
+                    y: 50.0,
+                    angle: 0.0,
+                    size: 10.0,
+                    advance,
+                    text: Some(c.to_string()),
+                    gid: 0,
+                    font: 0,
+                    typed: false,
+                });
+                x += advance;
+            }
+        }
+        texts(&glyphs).join("|")
+    }
+
+    #[test]
+    fn letters_over_a_row_of_blanks_are_one_word() {
+        let blanks = " ".repeat(20);
+        for (pieces, read) in [
+            // The form first and what is filled in after it, and the other
+            // way round; two fields, each after its name or all at the end.
+            (
+                &[("Name:", 0.0), (&blanks, 25.0), ("Sara Ali", 31.0)][..],
+                "Name:   Sara Ali",
+            ),
+            (
+                &[("Sara", 31.0), ("Name:", 0.0), (&blanks, 25.0)],
+                "Name:   Sara          ",
+            ),
+            (
+                &[
+                    ("A:", 0.0),
+                    (&blanks, 10.0),
+                    ("B:", 50.0),
+                    (&blanks, 60.0),
+                    ("one", 10.0),
+                    ("two", 62.0),
+                ],
+                "A: one             B: two",
+            ),
+            // One letter in a field, and a row that is a gap between words,
+            // though the next one begins over its end.
+            (&[(&blanks, 0.0), ("x", 10.0)], "x"),
+            (&[("one", 0.0), ("    ", 15.0), ("two", 17.0)], "one two"),
+            // A line of signs: what shows of it stays, before and after.
+            (
+                &[("Name:", 0.0), ("________", 25.0), ("Sara", 31.0)],
+                "Name:_Sara___",
+            ),
+            (
+                &[("A:", 0.0), ("........", 10.0), ("551", 10.0)],
+                "A:551.....",
+            ),
+            // Signs in their own text, and a page number after its dots.
+            (&[("so...", 0.0), ("on", 25.0)], "so...on"),
+            (&[("One", 0.0), (".....", 15.0), ("12", 40.0)], "One.....12"),
+            // Two blanks are no field.
+            (&[("one", 0.0), ("  ", 15.0), ("two", 16.0)], "one two"),
+        ] {
+            let squeezed = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+            let said = drawn_in_turn(pieces);
+            assert_eq!(squeezed(&said), squeezed(read), "{pieces:?}: {said:?}");
+        }
     }
 
     /// A browser that prints in a variable font leaves out a space that stands

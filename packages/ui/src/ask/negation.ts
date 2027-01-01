@@ -30,11 +30,11 @@ const POLITE =
  */
 const NOT_EN =
   /^(?:i |we )?(?:do not|dont|don t|didn t|did not|never|no need to|not|no|stop asking to|i don t want(?: you)? to|i do not want(?: you)? to|i dont want(?: you)? to)(?: |$)/;
-const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|miss|stop(?= (?:until|till|before|now|here|there)\b|$))\b|^not only\b|^no (?:problem|worries)\b|^never ?mind\b/;
+const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|miss|stop(?= (?:until|till|before|now|here|there)\b|$))\b|^not only\b|^no (?:problem|worries|rush|hurry|pressure|stress|big deal|need to (?:rush|hurry|worry))\b|^never ?mind\b/;
 /** «لا تحذف», «ولا تطبع», «ما ابي», «ما ابغى احفظ», «بلاش», «مو لازم», «لا داعي», «بدون ما». */
 const NOT_AR =
   /^(?:و|ف)?(?:لا|ما ابي|مابي|ما ابيك|ما ابغي|ما ابغا|مابغي|ما ابغاك|ما اريد|ما اريدك|ما بدي|ما ودي|ما له داعي|بلاش|مو لازم|مب لازم|لا داعي|لات\S+|بدون ما)(?: |$)/;
-const NOT_AR_FINE = /^(?:و|ف)?لا (?:تنسي|تنسا|تنس|تنساني|تخاف|تشيل هم)(?: |$)|^(?:و|ف)?لا شي$/;
+const NOT_AR_FINE = /^(?:و|ف)?لا (?:تنسي|تنسا|تنس|تنساني|تخاف|تشيل هم|تستعجل|تستعجلي|عجله|باس|مشكله|تتعب نفسك)(?: |$)|^(?:و|ف)?لا شي$/;
 
 /** What the person does not do: a reason beside a request, not a thing to leave undone. */
 const OF_ONESELF = /^(?:i|we) (?:never|do not|dont|don t) (?:\S+ )?(?:use|need|like|see|read|know|care|trust|understand|have|remember|notice|get)\b(?! you)/;

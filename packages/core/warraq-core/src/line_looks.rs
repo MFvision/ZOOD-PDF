@@ -25,6 +25,12 @@ const MOST_SIZE: f32 = 100.0;
 /// The widest blank a line under words runs on over, in their size: a few
 /// spaces. Past that it is there to be written on.
 const MOST_BLANK: f32 = 1.5;
+/// The gap that may be between two pieces of one drawn line, and how far they
+/// may lie over each other, in points.
+pub(crate) const GAP: f32 = 0.6;
+const MOST_OVER: f32 = 1.0;
+/// The most lines that lie over each other at one place and are told apart.
+const MAX_OVER: usize = 16;
 /// The most lines beside one line of text asked whether they are its own.
 const MAX_WORD_LINES: usize = 200;
 
@@ -471,37 +477,108 @@ fn alike(a: &LineRun, b: &LineRun) -> bool {
 
 /// Lines from the top down, those that carry on from each other as one: a
 /// table's rule is drawn a cell at a time, and an underline a word at a time.
+/// Where several lie over each other (underlined words set down on a line that
+/// was there) each of them is one too, beside what they make together: of them
+/// all only one is the words' own (L84).
 fn joined(mut lines: Vec<LookLine>) -> Vec<LookLine> {
     let row = |l: &LookLine| (l.y * 4.0).round() as i64;
     lines.sort_by(|a, b| {
         let across = a.from.total_cmp(&b.from);
         across.then(row(a).cmp(&row(b)))
     });
-    let mut out: Vec<LookLine> = Vec::with_capacity(lines.len());
+    // Each with its pieces, from left to right.
+    let mut out: Vec<(LookLine, Vec<LookLine>)> = Vec::with_capacity(lines.len());
     // The line met last in each row. Two that stand side by side at nearly one
     // height may be in two rows, and pieces of one line too.
     let mut last: BTreeMap<(Option<[u8; 3]>, i64), usize> = BTreeMap::new();
     for l in lines {
         let at = row(&l);
         let goes_on = |k: &usize| {
-            let before: &LookLine = &out[*k];
-            (before.y - l.y).abs() < 0.3 && l.from - before.to < 0.6
+            let before: &LookLine = &out[*k].0;
+            (before.y - l.y).abs() < 0.3 && l.from - before.to < GAP
         };
         let near = (-2..=2).filter_map(|off| last.get(&(l.color, at + off)).copied());
         let nearest = near.filter(goes_on).min_by(|a, b| {
-            let off = |k: &usize| (out[*k].y - l.y).abs();
+            let off = |k: &usize| (out[*k].0.y - l.y).abs();
             off(a).total_cmp(&off(b))
         });
         if let Some(k) = nearest {
-            out[k].to = out[k].to.max(l.to);
-            out[k].thick = out[k].thick.max(l.thick);
+            lengthen(&mut out[k].0, &l);
+            out[k].1.push(l);
         } else {
             last.insert((l.color, at), out.len());
-            out.push(l);
+            out.push((l, vec![l]));
         }
     }
-    out.sort_by(|a, b| a.y.total_cmp(&b.y));
-    out
+    let mut all: Vec<LookLine> = Vec::with_capacity(out.len());
+    for (whole, pieces) in out {
+        let strands = strands(pieces.iter().map(|l| (l.from, l.to)));
+        let mut each: Vec<Option<LookLine>> = vec![None; pieces.len()];
+        for (piece, strand) in pieces.iter().zip(strands) {
+            match &mut each[strand] {
+                Some(line) => lengthen(line, piece),
+                none => *none = Some(*piece),
+            }
+        }
+        let as_long = |l: &LookLine| l.from - whole.from < 0.05 && whole.to - l.to < 0.05;
+        all.extend(each.into_iter().flatten().filter(|l| !as_long(l)));
+        all.push(whole);
+    }
+    all.sort_by(|a, b| a.y.total_cmp(&b.y));
+    all
+}
+
+fn lengthen(line: &mut LookLine, by: &LookLine) {
+    line.to = line.to.max(by.to);
+    line.thick = line.thick.max(by.thick);
+}
+
+/// Which line each of these pieces is of, numbered from 0. They lie at one
+/// height, each from where to where, in the order they begin. A piece carries
+/// on the line that ends the nearest to where it begins, or is one drawn
+/// twice; one that begins in the middle of another is of another line.
+pub(crate) fn strands(pieces: impl Iterator<Item = (f32, f32)>) -> Vec<usize> {
+    let pieces: Vec<(f32, f32)> = pieces.collect();
+    // The piece each is the same as, of those just before it.
+    let mut same: Vec<usize> = Vec::with_capacity(pieces.len());
+    for (n, (from, to)) in pieces.iter().enumerate() {
+        let near = (n.saturating_sub(MAX_OVER)..n).rev().map(|k| same[k]);
+        let again = near
+            .map(|k| (k, pieces[k]))
+            .find(|(_, (a, b))| (a - from).abs() < GAP && (b - to).abs() < GAP);
+        same.push(again.map_or(n, |(k, _)| k));
+    }
+    // What ends where another begins, the nearest first.
+    let once = || (0..pieces.len()).filter(|n| same[*n] == *n);
+    let mut ends: Vec<(f32, usize)> = once().map(|n| (pieces[n].1, n)).collect();
+    ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut meet: Vec<(f32, usize, usize)> = vec![];
+    for n in once() {
+        let (from, to) = pieces[n];
+        let first = ends.partition_point(|(end, _)| from - end >= GAP);
+        let near = ends.get(first..).unwrap_or_default().iter().take(MAX_OVER);
+        let near = near.take_while(|(end, _)| end - from < MOST_OVER);
+        // A short one may end so near to where it begins itself.
+        let before = near.filter(|(end, k)| *k != n && pieces[*k].0 < from && *end < to);
+        meet.extend(before.map(|(end, k)| ((end - from).abs(), *k, n)));
+    }
+    meet.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut before: Vec<Option<usize>> = vec![None; pieces.len()];
+    let mut goes_on = vec![false; pieces.len()];
+    for (_, k, n) in meet {
+        if before[n].is_none() && !goes_on[k] {
+            (before[n], goes_on[k]) = (Some(k), true);
+        }
+    }
+    let mut of: Vec<usize> = Vec::with_capacity(pieces.len());
+    let mut lines = 0;
+    for n in 0..pieces.len() {
+        // Both stand before it.
+        let known = Some(same[n]).filter(|k| *k != n).or(before[n]);
+        of.push(known.map_or(lines, |k| of[k]));
+        lines += usize::from(known.is_none());
+    }
+    of
 }
 
 /// The lines that end at no upright one.
@@ -641,6 +718,38 @@ mod tests {
         }
         // Further apart than one line's pieces are they are two.
         assert_eq!(found(&[(10.0, 20.0, 50.0), (20.0, 30.0, 50.5)]).len(), 2);
+    }
+
+    #[test]
+    fn lines_that_lie_over_each_other_are_told_apart() {
+        for (pieces, of) in [
+            // Side by side, a word at a time; and with a blank between them.
+            (&[(0.0, 20.0), (20.3, 50.0)][..], &[0, 0][..]),
+            (&[(0.0, 20.0), (22.0, 50.0)], &[0, 1]),
+            // One on another: past both its ends, past one, and as it is.
+            (&[(0.0, 90.0), (20.0, 50.0)], &[0, 1]),
+            (&[(0.0, 40.0), (20.0, 50.0)], &[0, 1]),
+            (&[(0.0, 40.0), (0.1, 40.2)], &[0, 0]),
+            // Both in pieces, and one drawn whole, then again in pieces.
+            (
+                &[(0.0, 30.0), (20.0, 35.0), (30.0, 60.0), (35.2, 50.0)],
+                &[0, 1, 0, 1],
+            ),
+            (&[(0.0, 60.0), (0.0, 30.0), (30.0, 60.0)], &[0, 1, 1]),
+            // One begins just where a piece of another ends: nearer is its own.
+            (&[(0.0, 50.7), (50.0, 90.0), (50.7, 99.0)], &[0, 1, 0]),
+            // Too short to tell where it is from where it was.
+            (&[(0.0, 0.2), (0.1, 0.3), (0.2, 0.4)], &[0, 0, 0]),
+            (&[], &[]),
+        ] {
+            assert_eq!(strands(pieces.iter().copied()), of, "{pieces:?}");
+        }
+        // A page of nothing else is soon told.
+        let many = || (0..20_000).map(|n| (n as f32 / 1000.0, 500.0 - n as f32 / 1000.0));
+        let began = std::time::Instant::now();
+        assert_eq!(strands(many()).len(), 20_000);
+        assert_eq!(strands((0..20_000).map(|_| (1.0, 9.0))), vec![0; 20_000]);
+        assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
     }
 
     #[test]

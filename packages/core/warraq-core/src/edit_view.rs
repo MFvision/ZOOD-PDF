@@ -608,6 +608,26 @@ impl EditText {
             .map(|_| (left, top, right - left, bottom - top))
     }
 
+    /// Where the letters of the text close under text `at` begin, in its frame.
+    fn under(&self, at: usize) -> Option<f32> {
+        let own = self.held.get(at)?;
+        let (x, y, w, h) = own.bbox;
+        let (size, _) = own.first();
+        let close = |h: &&HeldText| {
+            let (ox, oy, ow, _) = h.bbox;
+            ox < x + w && ox + ow > x && oy > y + 0.5 * size
+        };
+        let others = self.held.iter().enumerate();
+        others
+            .filter(|(k, other)| *k != at && other.upright == own.upright)
+            .map(|(_, other)| other)
+            .filter(close)
+            // The tallest letters stop short of the top of their line.
+            .map(|other| other.bbox.1 + 0.15 * other.first().0)
+            .filter(|top| *top >= y + h - 0.35 * size)
+            .min_by(f32::total_cmp)
+    }
+
     /// How each letter of a text stands on the page.
     pub fn seen(&self, at: usize) -> Vec<SeenLine> {
         let (Some(para), Some(how)) = (self.paragraphs.get(at), self.held.get(at)) else {
@@ -631,14 +651,26 @@ impl EditText {
 
     /// A text, how it is held, and the box round all of the page's level
     /// text.
-    pub fn take(mut self, at: usize) -> (Paragraph, HeldText, Option<Rect>) {
-        let around = self.level_text();
+    pub fn take(mut self, at: usize) -> (Paragraph, HeldText, Around) {
+        let around = Around {
+            text: self.level_text(),
+            under: self.under(at),
+        };
         (
             self.paragraphs.swap_remove(at),
             self.held.swap_remove(at),
             around,
         )
     }
+}
+
+/// What stands round a text on its page.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Around {
+    /// The box round all of the page's level text, this one too.
+    pub text: Option<Rect>,
+    /// Where the letters of the text close under it begin, in its frame.
+    pub under: Option<f32>,
 }
 
 /// The box round a box that is turned.

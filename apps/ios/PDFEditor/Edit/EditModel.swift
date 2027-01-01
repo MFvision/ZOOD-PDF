@@ -407,7 +407,7 @@ final class EditModel {
     /// What is worth telling the person about a replacement: nothing when it
     /// simply fitted.
     static func notice(for result: ParagraphReplacement, drawnIn face: EditFace? = nil, automatic: Bool = false) -> LocalizedStringKey? {
-        if result.overflowed { return "The new text is longer than the space it had; the rest is past the page." }
+        if result.overflowed { return "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts." }
         if result.shrunk { return "The new text was made smaller to fit the space it had." }
         // On Automatic a substitution is worth a word: the paragraph's own
         // font could not draw the new text. A chosen face is no surprise.
