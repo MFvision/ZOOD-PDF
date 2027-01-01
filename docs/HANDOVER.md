@@ -1738,6 +1738,131 @@ a list or a table changed the lines round it. Not released.
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
   by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
+  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
+- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
+  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
+  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
+  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
+  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
+  writing stay native. A fix to `src/export` reaches the iPhone with
+  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
+  that was forgotten, and compares the files part by part with the computer's. A file with no
+  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
+  own viewer and was not changed. On GitHub's Mac all 14 conversion
+  tests pass on an iPhone simulator (run 53024763879); the converter's later changes (H24, H28)
+  were compared on Linux only. Charts on slides are drawn by Apple's viewer too. Not tried on a
+  real iPhone.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
+- **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
+  and others read "الرشكة" for "الشركة" and "السالم" for "السلام" in PDFs made here, so search and
+  copy were wrong everywhere but in ZOOD. They take a right-to-left word as it stands and turn it
+  round letter by letter, and a glyph that says two letters, or is pulled under its neighbour,
+  comes out in the wrong order. `/ActualText` does not help. Every such letter now has a glyph of
+  its own in the embedded font (`warraq-pdf/src/letters.rs`), with the same drawing. It covers all
+  that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
+  text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
+  Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
+  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. The
+  checker read 1,922 words of its own with six readers and passed it. Still so: a haraka on the
+  last letter of a word ("جداً") comes out beside its word in MuPDF and in Firefox's reader, which
+  hang a mark on whatever was drawn before it. The other order was tried and breaks every reader.
+  Not tried in Adobe Acrobat or Apple's Preview.
+- **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
+  in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
+- **A small line close under or over a large one** (H27) is read as its own line, in every tool that
+  reads text: "Annual Report 2026" with a tight caption came out letter by letter mixed. 469 PDFs
+  read before and after: 5 differ, 3 of them repaired, one gained a space, one is a manuscript's
+  broken OCR, broken in both.
+- **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
+  runs through several cells of a right-to-left row was written in its table and again under it.
+  Words doubled on pages with tables: 364 before, 16 now, none lost.
+  The checker sent back 22 rows of one guide whose words the page parts elsewhere than its cells
+  do; that repair then lost the numbers beside a chart, which stand level with its table and say
+  what one of its cells says. Now only the cells a line really runs through can take it, piece by
+  piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
+  checker's charts among them, and their letters counted against the page's: none lost.
+- **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
+- **A table's last row written once more** (H33), when the text beside it stands a little lower, when
+  the row is thinner than its words, or when a cell's words run out over its edge. What a cell's text
+  is drawn over now counts as the cell, and lower words are cut from the line they were read into.
+  261 PDFs converted before and after: five differ, each by the doubled words alone.
+- **Two tables one under the other with lines only under their rows** (H34) were read as one, and
+  the second one's heading went into its first cell ("Branches by city Name"). The room over the
+  heading tells them apart now (`tables/stacked.rs`), with no lines at all too; a heading row of two
+  lines with no line over it was torn off its table, and stays. 168 pages made as the checker's:
+  all right; 266 PDFs, 731 pages, read before and after: none changed.
+  That cut a statement apart at the titles of its parts ("Current assets") when they had room over
+  them, and a table close under another was still taken into it (H35). What FOLLOWS a title tells
+  now (`tables/headed.rs`): headings of columns begin a table, a row of figures goes on with this
+  one. Of 1,287 pages made for it 1,281 are read right (601 before H34), and of 640 new ones 612
+  (280 before); one of the 731 real pages changed, for the better. A column title of several lines
+  keeps its first line there too: of 480 pages with such titles 344 are right (86 before), the rest
+  mostly titles set against the foot or the top of their row. Still wrong besides: plain titles in
+  tight tables without lines, and two tables of words alone whose headings look like any row.
+- **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
+  of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
+  the 2- raised. 405 PDFs read before and after: only such lines changed.
+- **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
+  not be added up; now it is a number shown with its sign. It was also lost from every PDF made
+  here, because no bundled face had it, and words put on a page, edited text and headers drew an
+  empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
+  Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
+  same files. A sign or an emoji none of them has is still an empty box in added text, and the app
+  now says so. The sign read from a scan was not tried.
+- **A search hit opens at its page, however long the file takes** (L25). Two causes. A zoom set just
+  after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
+  tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
+  took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
+  file was already open: a page asked for now waits until the file is loaded, five minutes at most,
+  and stays with that file: another one opened meanwhile was sent to its page.
+  A file that did not open at all (damaged, its password not given, a Word file no PDF could be made
+  of) left its page to the next one too: the page is now part of opening (`OpenOptions.page`).
+  Linux web build only; the slow file is a fast one held back, not a real long one.
+- **A damaged file picked for a Library hit** (L62, web app) was kept for it, so the next press said
+  "damaged" again and the good one could not be given. A file that does not open is let go of.
+- **Two faults in files with a wrong index** (L66, L67; made-up files only, none from a person yet).
+  A stream with no end written took in the object after it, a page, so deleting page 2 took two
+  (`Ends::data` in `mend.rs` ends it where PDFium does). And a change saved to such a file was not
+  on the screen when it also held a text left open: our index led back to the wrong one. It is now
+  saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
+  60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
+- **A page that read otherwise than it looks** (L125; made-up files only). Content whose length is
+  wrong and that holds the word `endobj` or `endstream` itself: PDFium ends it at the first, so the
+  screen ends there, and the text read, Extract, Flatten and PDF/A went on past it. Both readers of
+  the engine stop there now (`recover_stream_length` in `vendor/lopdf`, `first_end` in
+  `vendor/hayro-syntax`; the rule is the one of `Ends::data`). Asked of PDFium: 23 of the checker's
+  50 files differed and none does now; of 3,000 made at random 545, and 1. Of 6,000 three differ
+  still, whose content also says `9 0 obj`, as if an object began there. All 335 PDFs of this
+  repository that were asked read as before. Beside it, in a file with a password, a wrong
+  length lost the last byte of what was protected when it looked like a line end (7 pieces of 2,000
+  could not be opened): kept now, as L69 did where the length was missing.
+- **Column titles of several lines in a table without lines** (L108): an Excel sheet saved as PDF
+  without grid lines, or a Word table without borders. Its rows stand as close as the lines of a
+  title, so each line of the titles came out as a row of its own in Word and Excel: all 180 such
+  tables made with LibreOffice, all right now. `tables/titled.rs` tells titles from the rows under
+  them by what they hold (words over figures, or other letters) and how they stand (each line under
+  the last, all ending, beginning or centred at one height). The checker sent the first repair back:
+  a row of words whose name runs over two lines ("Water / pumps", "Closed", "Jeddah") was taken for
+  titles, and the row over it fell out of the table. A name alone is no row of titles now, nor is a
+  row under one in the same letters. Such names at the foot of their row, as Excel sets them, went
+  to the row over them ("Paint Window"); they go to their own where small letters tell (`wrapped` in
+  `columns.rs`), and stay lines of their own where nothing does, in Arabic. Of the checker's 1,180
+  tables 441 are right, 284 before, and none that was right is wrong; of 720 untidy sheets made at
+  random, 255 of 453 with long titles and no full grid are right in every row, 113 before. 731 real
+  pages: none changed. Still wrong: a title whose first or last line stands alone at the first
+  column is taken for the table's name or a part's; the title of a part set at the far end of the
+  table can go into the last title; Arabic titles that fill their columns to the last point can
+  still run together. Linux only; not one sheet saved by Microsoft's Excel.
+- **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
+  in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
+  Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
+  says which ("Inter does not have all the letters of this text, so it is written in Cairo").
+  `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
+  compares it with the files). The iPhone has the same rule in Swift (`EditFace.orBetter`); its
+  tests pass on GitHub's iPhone simulator (run 53069371507). Still so: one text is written in one font, so Arabic and Russian in the same line leave
+  boxes for one of them, and the app says so.
+- **The same letter twice** ("ججه" in Amiri, some pairs in Nastaliq) is read twice by MuPDF too.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
