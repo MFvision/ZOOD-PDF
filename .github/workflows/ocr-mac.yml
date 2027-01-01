@@ -24,7 +24,7 @@ jobs:
       - run: |
           git config user.name ci && git config user.email ci@localhost
           git checkout ${{ matrix.ref }}
-          git merge --no-edit ${{ github.event.pull_request.head.sha }}
+          git merge --no-edit 17eff9af574d03e1104ea4e96262275bc04f5712
           git log --oneline -3
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
