@@ -220,6 +220,8 @@ export const SOMETHING_ELSE: readonly string[] = [
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
 export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['can you please make the app dark', 'theme'], ['turn on dark mdoe', 'theme'], ['I would like the app in Arabic please', 'lang'], ['bigger icons', 'iconSize'], ['turn off the glow', 'glow'], ['speak the answers aloud', 'talkBack'],
+  // Settings named with a word of everyone's day (`LOOSE` in fuzzy.ts).
+  ['start on the home page', 'startWith'], ['show the home screen first', 'startWith'], ['night reading please', 'nightReading'], ['sections on home', 'home|page'], ['القراءة الليلية', 'nightReading'],
   ['change your voice', 'voice'], ['reduce motion', 'reduceMotion'], ['where can I change the language?', 'lang'], ['open the privacy settings', 'page'],
   ['خل التطبيق داكن عشان عيوني توجعني', 'theme'], ['غير الثيم لو سمحت', 'theme'], ['لا تتكلم', 'talkBack'], ['غير الصوت', 'voice'], ['افتح الملفات في نفس النافذة', 'openIn'], ['ابغى البرنامج بالإنجليزي', 'lang'],
   // With a reason, a name, a comparison or a word no setting has beside it: one such word turned them away (the tester and the third judge, 2026-12-31).
