@@ -226,6 +226,8 @@ pub fn edit_paragraphs(
     let loose = evenly_loose(&pieces);
     // The column each piece went into.
     let mut home_of: Vec<usize> = vec![];
+    // Whether a text begins with it, whatever is over it there.
+    let mut begins: Vec<bool> = vec![];
     for (
         i,
         Piece {
@@ -288,6 +290,16 @@ pub fn edit_paragraphs(
             });
         }
         home_of.push(at);
+        // Running text that has the room to itself on some lines stands closer
+        // than this, or as far apart all through; the cells of a table may not.
+        let above = columns[at].members.last();
+        begins.push(above.is_some_and(|&at_above| {
+            let above = &pieces[at_above];
+            let together = above.cut == *cut || cell[i].is_some() && cell[i] == cell[at_above];
+            let gap = piece.y - above.line.y;
+            let even = columns[at].pitch.is_some_and(|pitch| gap <= 1.05 * pitch);
+            !together && !even && gap >= BESIDE * size
+        }));
         let column = &mut columns[at];
         let wider = |(x0, x1): (f32, f32)| (x0.min(own.0), x1.max(own.1));
         if let Some(last) = column.members.last().map(|&at| &pieces[at].line) {
@@ -318,7 +330,14 @@ pub fn edit_paragraphs(
     for column in &columns {
         let end = start + column.members.len();
         for range in paragraphs_in(&lines[start..end], true) {
-            paragraphs.push(paragraph_of(&lines, start + range.start..start + range.end));
+            let mut from = start + range.start;
+            for at in from + 1..start + range.end {
+                if begins[column.members[at - start]] {
+                    paragraphs.push(paragraph_of(&lines, from..at));
+                    from = at;
+                }
+            }
+            paragraphs.push(paragraph_of(&lines, from..start + range.end));
         }
         start = end;
     }
@@ -459,6 +478,8 @@ fn split_at_gutters(line: &TextLine) -> Vec<TextLine> {
 /// of one that is set loosely all through.
 const CLOSE: f32 = 2.2;
 const LOOSE: f32 = 3.2;
+/// And the lines of running text that is set beside something else.
+const BESIDE: f32 = 1.9;
 /// How many times as far as the lines over them two lines are apart when one
 /// text ends between them.
 const FURTHER: f32 = 1.25;

@@ -84,6 +84,10 @@ const WHOLE: f32 = 2.0;
 /// one of them is. Two that are the same are as large as each other, nearly.
 const ALIKE: (f32, f32, f32) = (0.3, 0.12, 1.6);
 const SAME: f32 = 1.05;
+/// What stands beside two rows of a table is no further from their height than
+/// this, and as far from the one as from the other but for so much, in the size
+/// of their letters.
+const LEVEL: (f32, f32) = (0.3, 0.06);
 /// Letters of a line as long as a paragraph's, and as short as a name's.
 const LONG: usize = 40;
 const SHORT: usize = 24;
@@ -408,6 +412,24 @@ fn ends_sentence(text: &str) -> bool {
         .ends_with(['.', '؟', '?', '!', '۔', ':', '…'])
 }
 
+/// Whether a sentence ends within a line, and the next one begins there and
+/// does not end with it: so running text does, and hardly ever a cell. What
+/// stands before the stop is a word, and no number or short form of one; and
+/// after it is no small letter.
+fn is_running(text: &str) -> bool {
+    let stops = ['.', '؟', '?', '!', '۔'];
+    let word = |word: &str| word.chars().filter(|c| c.is_alphabetic()).count() >= 4;
+    let begins = |word: &str| {
+        !word
+            .chars()
+            .find(|c| c.is_alphabetic())
+            .is_some_and(char::is_lowercase)
+    };
+    let words = text.split_whitespace();
+    let mut pairs = words.clone().zip(words.skip(1));
+    !ends_sentence(text) && pairs.any(|(a, b)| a.ends_with(stops) && word(a) && begins(b))
+}
+
 /// How many letters a line has, its spaces too.
 fn length(line: &TextLine) -> usize {
     line.text.trim().chars().count()
@@ -551,6 +573,16 @@ impl Sheet {
                 (Some(a), Some(b)) => is_over(before, a, b) || is_under(a, b, after),
                 _ => false,
             };
+            if std::env::var("DB").is_ok() {
+                eprintln!(
+                    "{:?} {:?}>{:?} on {} ends {:?}",
+                    lines[k].text.chars().take(20).collect::<String>(),
+                    rows[k],
+                    rows[k + 1],
+                    runs_on[k],
+                    ends[k]
+                );
+            }
             if another || item || heading {
                 ends[k] = End::Apart;
             }
@@ -591,14 +623,36 @@ impl Sheet {
                 .any(|(table, _)| self.cells.drawn.contains(table))
         };
         let asked = |k: usize| in_other_rows(&rows[k], &rows[k + 1]) && !drawn(k) && !drawn(k + 1);
-        // Had the next word no room?
-        let full: Vec<bool> = (0..count)
-            .map(|k| asked(k) && self.room_after(&lines[k], page) < takes(&lines[k + 1]))
-            .collect();
         let first = |k: usize| lines[k + 1].text.trim_start().chars().next();
         let near = |on: &[bool], k: usize| {
             k.checked_sub(1).is_some_and(|n| on[n]) || on.get(k + 1) == Some(&true)
         };
+        // Had the next word no room? In a script without capitals the cells of
+        // a column may all be nearly as long as its longest and look as if they
+        // went on: only what stands there tells.
+        let room: Vec<bool> = (0..count)
+            .map(|k| {
+                let line = &lines[k];
+                let cased = first(k).is_some_and(|c| c.is_lowercase() || c.is_uppercase());
+                let reach = page.reach_of(line).filter(|_| cased);
+                let room = self.paper_after(line, page);
+                asked(k) && reach.map_or(room, |reach| room.min(reach)) < takes(&lines[k + 1])
+            })
+            .collect();
+        // Nor are they rows of a table, unless a sentence ends in the middle
+        // of one of them: then that is running text, as far as it goes on.
+        let mut runs: Vec<bool> = (0..count)
+            .map(|k| room[k] && (is_running(&lines[k].text) || is_running(&lines[k + 1].text)))
+            .collect();
+        for k in 1..count {
+            runs[k] |= room[k] && runs[k - 1];
+        }
+        for k in (1..count).rev() {
+            runs[k - 1] |= room[k - 1] && runs[k];
+        }
+        let full: Vec<bool> = (0..count)
+            .map(|k| room[k] && (runs[k] || !self.stays_level(lines, rows, k, page)))
+            .collect();
         // In the middle of a sentence, as far as the letters say. One line of
         // it may be as short as a name, next to another that is not.
         let goes_on: Vec<bool> = (0..count)
@@ -630,13 +684,54 @@ impl Sheet {
             .collect()
     }
 
-    /// How much room there is after the last word of a line: to what stands
-    /// there, or to where the longest of the lines under and over it end.
-    fn room_after(&self, line: &TextLine, page: &Beside) -> f32 {
+    /// How much free paper there is after the last word of a line.
+    fn paper_after(&self, line: &TextLine, page: &Beside) -> f32 {
         let (left, right) = self.paper_beside(line, page);
-        let rtl = line.direction == Direction::Rtl;
-        let paper = if rtl { left } else { right };
-        page.reach_of(line).map_or(paper, |reach| paper.min(reach))
+        if line.direction == Direction::Rtl {
+            left
+        } else {
+            right
+        }
+    }
+
+    /// Whether something stands beside a text before its line `k` ends and
+    /// again from the next one on, each time as high against it: the rows of a
+    /// table do, whose cells begin level or have their middles so. What stands
+    /// beside running text goes its own way.
+    fn stays_level(
+        &self,
+        lines: &[TextLine],
+        rows: &[Vec<(usize, usize)>],
+        k: usize,
+        page: &Beside,
+    ) -> bool {
+        let same = |a: usize, b: usize| rows[a].iter().any(|row| rows[b].contains(row));
+        let from = (1..=k).rev().take_while(|n| same(n - 1, k)).last();
+        let to = (k + 2..lines.len()).take_while(|n| same(k + 1, *n)).last();
+        let above = self.levels(&lines[from.map_or(k, |n| n - 1)..=k], page);
+        let below = self.levels(&lines[k + 1..=to.unwrap_or(k + 1)], page);
+        let near = |a: f32, b: f32| a.abs() <= LEVEL.0 && (a - b).abs() <= LEVEL.1;
+        let mut pairs = above.iter().flat_map(|a| below.iter().map(move |b| (a, b)));
+        pairs.any(|(a, b)| near(a.0, b.0) || near(a.1, b.1))
+    }
+
+    /// How much lower than these lines of one row what stands beside them
+    /// begins, and has its middle, in their size.
+    fn levels(&self, own: &[TextLine], page: &Beside) -> Vec<(f32, f32)> {
+        let (Some(first), Some(last)) = (own.first(), own.last()) else {
+            return vec![];
+        };
+        let (top, foot, size) = (first.y, last.y + last.height, first.height / 1.2);
+        let edges = own.iter().map(|l| (l.x, l.x + l.width));
+        let (x0, x1) = edges.fold((f32::MAX, f32::MIN), |(l, r), (x0, x1)| {
+            (l.min(x0), r.max(x1))
+        });
+        let apart = |b: &Bounds| b[0] >= x1 - 0.5 || b[2] <= x0 + 0.5;
+        let level = page.lines.between(top, foot);
+        (level.map(|(_, (b, _))| b).filter(|b| apart(b)))
+            .map(|b| ((b[1] - top) / size, (b[1] + b[3] - top - foot) / 2.0 / size))
+            .take(MAX_CELLS)
+            .collect()
     }
 
     /// The bullets of these lines that are shapes or pictures and no letters:
@@ -1176,6 +1271,25 @@ mod tests {
         // A line of the page's own that is as wide as its text.
         let wide = line(&"word ".repeat(18), 72.0, 40.0);
         ends_on(&sheet(), &lines(texts, x), &[wide])
+    }
+
+    #[test]
+    fn a_sentence_that_ends_within_a_line_shows_running_text() {
+        for runs in [
+            "within four days each month. Cut the cost of",
+            "في أربعة أيام كل شهر. وخفضت كلفة التوريد",
+        ] {
+            assert!(is_running(runs), "{runs}");
+        }
+        for cell in [
+            "goods that were not opened are taken back",
+            "goods are taken back. them too",
+            "Repairs are free for two years. Bring the receipt.",
+            "the 3. Floor of no. 5 and St. James",
+            "",
+        ] {
+            assert!(!is_running(cell), "{cell}");
+        }
     }
 
     #[test]
