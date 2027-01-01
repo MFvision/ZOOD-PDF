@@ -62,8 +62,8 @@ const WEAK = new Set(
       'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
       // And those a choice is made of, which everyone says all day: "say it again" set the page order ("As the
       // document says"), and "none of them" stopped the keeping of versions (the third judge, 2027-01-01).
-      'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure ' +
-      'انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
+      'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure system systems ' +
+      'نظام انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
   ),
 );
 
