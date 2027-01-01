@@ -12,89 +12,82 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 04:22 UTC, 01-01; 325 rows; recounted row by row at 04:22)
+## Count (updated 04:29 UTC, 01-01; 328 rows; recounted row by row at 04:29)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 252 | 9 (C13, C14, C15, C16, C17, C18, J17, K20, P40) | 16 | 33 | 2 (L57, L58) | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 261 | 3 (J17, K20, P40) | 15 | 34 | 2 (L57, L58) | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
-## Most serious open (kept by the checker, 04:17 UTC, 01-01)
+## Most serious open (kept by the checker, 04:29 UTC, 01-01)
 
 1. **P34, iPad: the app stops answering** after a signature is placed and in Redact. Two causes are known now (the window's columns; the document swapped while a page holds the keyboard) and both must be mended. P1 and P5 (a white signature in dark mode, typed words lost) wait for the iPad's screens; P35 (work kept when the app is ended) passes since 03:53 UTC.
-2. **C21, C20 and C13 to C18: scans read wrong.** In the scan reading version 1.0 holds, a scanned amount can be saved broken (49,810.11 as «49 1») with no page named as unclear, and about 1 value in 4 on pages of dates and numbers made of ones is wrong. The third repair names those pages, but saves some dates that begin with 11 as another date (C20) and fails on GitHub's Mac, so C13 to C18 are sent back.
+2. **C22: scans, what is left.** The fourth repair of scan reading passes since 04:28 UTC on Linux and on GitHub's Mac (C13 to C18, C20, C21: 3,009 of 3,412 values right against 2,442 before, unnamed wrong pages 12 against 118). Left, all old and worse before: a few values saved wrong with no page named (11,100.00 as 11,700.00 in a black-and-white ruled table, amounts in brackets, the time 1:10, Arabic ١١). No fix yet.
 3. **L56: Find and Redact on a page turned sideways** (Chrome's Arabic): the boxes lie beside the word, so a redaction can cover the wrong letters (118 of 3,507 boxes in 45 files). Measured by its finder; being fixed.
 4. **G21: Ctrl+F in a form** puts the cursor in the form's first field, so the words searched for are typed over what the field held. A fix is built and waits for the fourth judge.
 5. **L60 and L33, Edit text:** in a PDF from Google Docs with slanted words a corrected line disappears from the page (L60, found 04:14 UTC, older than tonight's work; no fix yet), and correcting one word takes the bold and the colour off the rest of its line (L33, built, comes next). L43 (a phone number's spaces) passes since 04:14 UTC.
 6. **K35: Ask ZOOD says "I am deleting the old files" and offers to compress instead.** Nothing is deleted, but the sentence is false. Being fixed.
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (53)
+## Open faults people will meet, in order of harm (46)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
 **Work lost, something wrong saved or said with no warning, or the app stops**
 
-1. L60: Edit text in a Google Docs PDF with slanted words: a corrected line disappears from the page. *being fixed*
-2. L56: On a page turned sideways with Chrome's Arabic, Find and Redact put their boxes beside the word: a redaction can cover the wrong letters. *being fixed*
-3. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
-4. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *fix built, waiting for a judge*
-5. P1: iPhone and iPad: a signature drawn in dark mode is white, the page is saved looking unsigned. *fix built, waiting for a judge*
-6. C21: Scan: an amount is saved broken (49,810.11 as «49 1») and no page is named; in what 1.0 holds. *being fixed*
-7. C13: Scan: wrong amounts saved, nothing said (1/2 as 172, 99.9 as 9959). *sent back*
-8. C17: Scan: Arabic numbers saved as Latin letters, nothing said. *sent back*
-9. C18: Scan: a page of wrong lengths is no longer named as unclear. *sent back*
-10. C20: Scan: a date that begins with 11 is saved as another date (third repair only). *being fixed*
-11. C14: Scan: a column of «لا» answers is not read, nothing said. *sent back*
-12. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *being fixed*
-13. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
-14. G21: Ctrl+F in a form puts the cursor in the form's first field: the search words are typed over what it held. *fix built, waiting for a judge*
-15. K35: Ask ZOOD: says "I am deleting them now" and offers another act (nothing is deleted). *being fixed*
+1. C22: Scans: a few values are still saved wrong with no page named (11,100.00 as 11,700.00; amounts in brackets; the time 1:10); old, and worse in the reading 1.0 held. *being fixed*
+2. L60: Edit text in a Google Docs PDF with slanted words: a corrected line disappears from the page. *being fixed*
+3. L56: On a page turned sideways with Chrome's Arabic, Find and Redact put their boxes beside the word: a redaction can cover the wrong letters. *being fixed*
+4. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
+5. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *fix built, waiting for a judge*
+6. P1: iPhone and iPad: a signature drawn in dark mode is white, the page is saved looking unsigned. *fix built, waiting for a judge*
+7. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *being fixed*
+8. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
+9. G21: Ctrl+F in a form puts the cursor in the form's first field: the search words are typed over what it held. *fix built, waiting for a judge*
+10. K35: Ask ZOOD: says "I am deleting them now" and offers another act (nothing is deleted). *being fixed*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-16. P33: iPhone: a PDF made from an old Office file reads an Arabic comma as a letter when copied or searched (mend built, waits for a Mac run). *fix built, waiting for a judge*
-17. P55: iPad Edit: adding a word to a heading hides the start of the line while typing. *being fixed*
-18. L61: Edit text: correcting a word of a numbered or bulleted list item moves its words against the number. *being fixed*
-19. H34: PDF to Word and Excel: two tables with only lines under their rows are read as one, the second heading in its first cell. *being fixed*
-20. K42: Ask ZOOD: "nothing" or «ولا شي» said in passing switches off what one tap of its key does, with a tick. *being fixed*
-21. L53: Organize: pages dragged onto another tab are not copied when that tab is clicked before they arrive. *fix built, waiting for a judge*
-22. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
-23. J26: A picture over 40 megapixels (a phone's 48 MP photo) cannot be made into a PDF, and the message does not say why. *being fixed*
-24. K37: Ask ZOOD (8 GB computers): a letter asked for in Arabic is written in English. *being fixed*
-25. K36: Ask ZOOD (8 GB computers): Arabic small talk is answered with two example sentences. *being fixed*
-26. K40: Ask ZOOD: a passing sentence with "say" in it changes the two-page order, with a tick. *being fixed*
-27. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
-28. C15: Scan: Latin codes alone in an Arabic table are saved as Arabic numbers. *sent back*
-29. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
-30. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
-31. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
-32. P52: iPhone and iPad, not proven: the Library search does not list a file whose reading ends after the words were typed. *being fixed*
-33. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *sent back*
-34. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
-35. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
-36. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
-37. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
-38. P54: iPhone and iPad, by reading: the Text sheet kept old words after pages changed. *fix built, waiting for a judge*
+11. P33: iPhone: a PDF made from an old Office file reads an Arabic comma as a letter when copied or searched (mend built, waits for a Mac run). *fix built, waiting for a judge*
+12. P55: iPad Edit: adding a word to a heading hides the start of the line while typing. *being fixed*
+13. L61: Edit text: correcting a word of a numbered or bulleted list item moves its words against the number. *being fixed*
+14. H34: PDF to Word and Excel: two tables with only lines under their rows are read as one, the second heading in its first cell. *being fixed*
+15. K42: Ask ZOOD: "nothing" or «ولا شي» said in passing switches off what one tap of its key does, with a tick. *being fixed*
+16. L53: Organize: pages dragged onto another tab are not copied when that tab is clicked before they arrive. *fix built, waiting for a judge*
+17. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
+18. J26: A picture over 40 megapixels (a phone's 48 MP photo) cannot be made into a PDF, and the message does not say why. *being fixed*
+19. K37: Ask ZOOD (8 GB computers): a letter asked for in Arabic is written in English. *being fixed*
+20. K36: Ask ZOOD (8 GB computers): Arabic small talk is answered with two example sentences. *being fixed*
+21. K40: Ask ZOOD: a passing sentence with "say" in it changes the two-page order, with a tick. *being fixed*
+22. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
+23. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
+24. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
+25. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
+26. P52: iPhone and iPad, not proven: the Library search does not list a file whose reading ends after the words were typed. *being fixed*
+27. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *sent back*
+28. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
+29. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
+30. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+31. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+32. P54: iPhone and iPad, by reading: the Text sheet kept old words after pages changed. *fix built, waiting for a judge*
 
 **Small**
 
-39. K43: Ask ZOOD: a few rare wordings still change or show a setting that was not asked for. *being fixed*
-40. L59: Edit text: an underline is lost when its words are moved to the height of another underline close by and then corrected. *being fixed*
-41. L62: Library (web): a damaged file picked for a hit is remembered, so the good one is never asked for. *being fixed*
-42. L54: Edit: in a CV with a side column a paragraph is cut into several texts. *being fixed*
-43. L44: Edit text: a heading and the first cell under it can be one text. *being fixed*
-44. G18: One page at a time, slow computer: a page key right after one the other way sometimes does nothing. *fix built, waiting for a judge*
-45. G20: Ctrl+F and typing at once: the first letter goes to the page. *fix built, waiting for a judge*
-46. D9: Vowelled Arabic dragged to the page's edge loses its last mark for one other reader (6 of 605). *being fixed*
-47. C16: Scan: in an Arabic line 5-7 is saved as 7-5 and a number joins the next word. *sent back*
-48. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-49. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
-50. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
-51. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *fix built, waiting for a judge*
-52. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-53. L6: 54 help guide PDFs name the website's old address. *being fixed*
+33. K43: Ask ZOOD: a few rare wordings still change or show a setting that was not asked for. *being fixed*
+34. L59: Edit text: an underline is lost when its words are moved to the height of another underline close by and then corrected. *being fixed*
+35. L62: Library (web): a damaged file picked for a hit is remembered, so the good one is never asked for. *being fixed*
+36. L54: Edit: in a CV with a side column a paragraph is cut into several texts. *being fixed*
+37. L44: Edit text: a heading and the first cell under it can be one text. *being fixed*
+38. G18: One page at a time, slow computer: a page key right after one the other way sometimes does nothing. *fix built, waiting for a judge*
+39. G20: Ctrl+F and typing at once: the first letter goes to the page. *fix built, waiting for a judge*
+40. D9: Vowelled Arabic dragged to the page's edge loses its last mark for one other reader (6 of 605). *being fixed*
+41. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+42. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
+43. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
+44. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *fix built, waiting for a judge*
+45. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+46. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (8)
 
@@ -612,6 +605,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 04:29 UTC: count moved for the second judge: **C13 to C18, C20 and C21 from sent back and being fixed to passed** (PR 152 at `1f284e25`), new row C22 under being fixed (serious, people will meet it, old). L47 and L48 are with the third judge.
 - 2027-01-01 04:29 UTC: **L55 PASS at `c4b891bc`** (PR 169; the computer extra judge; 3 of 5 tests fail before, 5 of 5 after; neighbours 97 of 98, the one fails without the repair too). New rows from it: **H34, people will meet it** (two tables with only lines under their rows are read as one in Word and Excel, 112 of 112 pages) and L62 (small, rare, web only: a damaged file picked for a Library hit is remembered). L53 is with the checker; the fourth judge's unrun test for it is used too.
 - 2027-01-01 04:28 UTC: second judge. **PR 152 at `1f284e25` PASSES: C13, C14, C15, C16, C17, C18, C20, C21**, on Linux and on GitHub's Mac (run 53079085315, 36 of 36, read by the judge). 300 pages: 3,009 of 3,412 values right against 2,442 for the reading 1.0 held; 1 page worse (named); unnamed wrong pages 12 against 118. C19 stays open for its small named leftovers; the silent leftovers, all old, are **new row C22** (people will meet it in ordinary scans). `evidence/PR152-round4-1f284e25-judge2.txt`.
 - 2027-01-01 04:22 UTC: **the checker's own tries on the joined version 1.0 at `00faca8d` all pass** (`evidence/JOIN-00faca8d-own-tries-judge1.txt`; Linux): form Undo and the other judge's tries 69 of 69, the timing tries 70 of 70 (the one that failed on `02495a28` among them), Escape 50 of 50, the builders' form and key tests 98 of 98, save-integrity and lifecycle 48 of 48. From the Edit thread: the Edit piece is joined with 1.0's `2e585ae3` as `a0108796` and handed to the joining thread; L60 is with the Edit thread; L33 is built (`83357312`, with L44's `0777c05a`), its last runs are going; new row **L61, people will meet it** (correcting a word of a list item moves its words against the number; six of seven tests fail today).
