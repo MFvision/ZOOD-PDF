@@ -941,7 +941,7 @@ fn a_tool_works_on_the_page_the_screen_shows() {
 /// words in it, and the live ones were hidden over it (bug list, L75).
 #[test]
 fn the_picture_behind_the_words_has_no_words_in_it() {
-    let ink = |rgba: &[u8]| rgba.chunks_exact(4).filter(|dot| dot[0] < 128).count();
+    let ink = |rgba: &[u8]| rgba.iter().step_by(4).filter(|red| **red < 128).count();
     let wrong: Vec<String> = every_case()
         .into_iter()
         .flat_map(|(name, bytes)| {
