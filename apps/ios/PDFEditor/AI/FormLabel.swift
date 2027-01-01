@@ -723,14 +723,16 @@ enum FormLabel {
     /// is, is asked there.
     private static let holder = "(^| )(policy holder|card holder|(?:ال)?مؤمن له|(?:ال)?مؤمن عليه|صاحب الحساب|صاحبه الحساب|صاحب الوثيقه|صاحب البطاقه)(?= |$)"
     /// One of several who ask together: "Applicant 2", "Applicant B", «المتقدم
-    /// الثاني», «الطرف ب». The first is the person. Not the start of
-    /// "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)".
+    /// الثاني», «الطرف ب», «مقدم الطلب المشارك» (a «موظف مشارك» takes part, and
+    /// is the person). The first is the person. Not the start of "Applicant
+    /// e-mail" or "Applicant D.O.B.", nor of "(10 digits)".
     private static let oneOfSeveral: String = {
         func oneOf(_ words: String) -> String { words.split(whereSeparator: \.isWhitespace).joined(separator: "|") }
-        let role = "(?:\(oneOf(selfEnglish))|party|person|(?:ال|لل)?(?:\(oneOf(selfArabic))|شخص|طرف))"
+        let whoApplies = "(?:ال|لل)?(?:متقدمه?|(?:مقدمه?|صاحبه?) (?:ال)?طلب)"
+        let role = "(?:\(whoApplies)|\(oneOf(selfEnglish))|party|person|(?:ال|لل)?(?:\(oneOf(selfArabic))|شخص|طرف))"
         let another = "(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))"
         let numbered = "(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])"
-        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|contact (?:[2-9]|[bc]))(?: |$)"
+        return "(?:^| )(?:\(another) \(role)|\(role) (?:\(another)|(?:no |number |رقم )?\(numbered))|\(whoApplies) (?:ال)?مشاركه?|contact (?:[2-9]|[bc]))(?: |$)"
     }()
     /// The one to call about something: «شخص الاتصال», "Billing contact".
     private static let contactPerson = "(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)"
