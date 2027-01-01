@@ -277,18 +277,24 @@ export function piecesIn(page: GreyLine, word: LineWord): number {
 }
 
 const RANGE = /^(?:(\d{1,3})-(\d{1,3})|([٠-٩]{1,3})-([٠-٩]{1,3}))$/;
+/** Groups of digits of one kind, the last of them beginning with a 0 and the first not. */
+const PHONE_TURNED = /^(?:[1-9]\d*(?:-\d+)*-0\d+|[١-٩][٠-٩]*(?:-[٠-٩]+)*-٠[٠-٩]+)$/;
+/** A date written from its year, 2027-02-01. */
+const YEAR_FIRST = /^\d{4}-\d\d-\d\d$/;
 const LETTERS = /[\u0621-\u064A]{2}/;
 
 /**
  * The words of a line with its ranges written from their beginning. Print sets
  * «من 5-7 أيام» with the 5 on the right, where the Arabic reader starts, and a
  * word is read from its left end: «7-5». Beside Arabic words, or in Arabic
- * digits, a range that falls is one that was turned. Longer numbers, phones
- * among them, stay as they stand.
+ * digits, a range that falls is one that was turned. So is a telephone number
+ * («٠١١-٢٢٢-٣٣٤٤») that ends in the group beginning with its 0: a search for
+ * it found nothing. Other long numbers stay as they stand.
  */
 export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   const arabic = line.some((word) => LETTERS.test(word.text));
   return line.map((word) => {
+    if (PHONE_TURNED.test(word.text) && (/[٠-٩]/.test(word.text) || (arabic && !YEAR_FIRST.test(word.text)))) return { ...word, text: word.text.split('-').reverse().join('-') };
     const [, a, b, c, d] = RANGE.exec(word.text) ?? [];
     const [from, to] = [a ?? c, b ?? d];
     if (!from || !to || (a && !arabic)) return word;
