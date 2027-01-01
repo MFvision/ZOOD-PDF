@@ -168,7 +168,31 @@ final class ScanSession {
     private(set) var isErrorAboutPagesLeftOut = false
     /// The PDF just written, and the text just read.
     private(set) var savedURL: URL?
-    private(set) var recognizedText: String?
+    ///
+    /// The text belongs to the pages it was read from, in their order: after a
+    /// page is added, moved, removed or cut anew it is no longer theirs, and
+    /// the sheet asks to read again. It went on showing the old words, with no
+    /// way to read the new page (2027-01-01).
+    var recognizedText: String? { reading?.pages == pagesAsTheyAre ? reading?.text : nil }
+    /// Pages that could not be read at all, which is not the same as a page
+    /// with no words on it. Said, never passed over.
+    var unreadPages: Int { reading?.pages == pagesAsTheyAre ? reading?.failed ?? 0 : 0 }
+
+    /// What was read, and the pages it was read from.
+    private struct Reading {
+        let pages: [String]
+        let text: String
+        let failed: Int
+    }
+    private var reading: Reading?
+
+    /// Every page in its order, as it is now: `version` goes up with each change.
+    private var pagesAsTheyAre: [String] {
+        pages.map { "\($0.id) \($0.version)" } + [idKind.map { "\($0)" } ?? "pages"]
+    }
+
+    /// Reads the words of a picture: Vision, or a test's stand-in.
+    @ObservationIgnored var reader: @Sendable (CGImage, [String]) throws -> Recognition = { try TextRecognizer.recognize($0, languages: $1) }
     /// ID and passport modes: the page of the PDF the chosen picture is on,
     /// as the stage shows it. Only that one is kept drawn (each is some 35 MB);
     /// the others are drawn as the PDF is made (`outputs`).
@@ -519,9 +543,16 @@ final class ScanSession {
         outputs().compactMap { $0.picture() }
     }
 
+    /// What one page of the PDF gave. `recognition` is nil when it could not be read.
+    private struct PageRead: Sendable {
+        let recognition: Recognition?
+        let angle: Double
+    }
+
     /// Reads one page of the PDF with Vision, straightened first when its
     /// lines still slant.
-    nonisolated private static func read(_ picture: CGImage, languages: [String]) -> (recognition: Recognition, angle: Double) {
+    nonisolated private static func read(_ picture: CGImage, languages: [String],
+                                         with reader: @Sendable (CGImage, [String]) throws -> Recognition) -> PageRead {
         var angle = ScanPipeline.skewAngle(of: picture)
         var target = picture
         if abs(angle) >= 0.4, let level = ScanPipeline.render(ScanPipeline.rotated(CIImage(cgImage: picture), counterClockwiseDegrees: -angle)) {
@@ -529,7 +560,7 @@ final class ScanSession {
         } else {
             angle = 0
         }
-        return ((try? TextRecognizer.recognize(target, languages: languages)) ?? .empty, angle)
+        return PageRead(recognition: try? reader(target, languages), angle: angle)
     }
 
     /// The pipeline has finished on every page.
@@ -543,25 +574,32 @@ final class ScanSession {
     func recognize() async {
         try? await settled()
         let languages = readingLanguages
-        var results: [(recognition: Recognition, angle: Double)] = []
+        let reader = reader
+        let before = pagesAsTheyAre
+        var results: [PageRead] = []
         for output in outputs() {
-            let read = await Task.detached(priority: .userInitiated) { () -> (recognition: Recognition, angle: Double) in
-                guard let picture = output.picture() else { return (.empty, 0) }
-                return ScanSession.read(picture, languages: languages)
+            let read = await Task.detached(priority: .userInitiated) { () -> PageRead in
+                guard let picture = output.picture() else { return PageRead(recognition: nil, angle: 0) }
+                return ScanSession.read(picture, languages: languages, with: reader)
             }.value
             results.append(read)
         }
-        keep(results)
+        keep(results, of: before)
     }
 
-    private func keep(_ results: [(recognition: Recognition, angle: Double)]) {
+    /// Keeps what was read from the pages as they were in `before`; changed
+    /// since then, it is nobody's.
+    private func keep(_ results: [PageRead], of before: [String]) {
+        guard before == pagesAsTheyAre else { return }
         if !mode.composesOnePage {
             for (index, result) in results.enumerated() where index < pages.count {
                 pages[index].recognition = result.recognition
                 pages[index].recognitionAngle = result.angle
             }
         }
-        recognizedText = results.map(\.recognition.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        reading = Reading(pages: before,
+                          text: results.compactMap { $0.recognition?.text }.filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                          failed: results.filter { $0.recognition == nil }.count)
     }
 
     /// Writes the pages as a PDF into the Documents folder, with the text
@@ -577,17 +615,19 @@ final class ScanSession {
         // Let the pipeline finish on every page first.
         try await settled()
         let languages = ocrEnabled ? readingLanguages : nil
+        let reader = reader
+        let before = pagesAsTheyAre
         var sheets: [ScanExporter.Sheet] = []
         // One page at a time, so only one card's drawing is held at once.
         for output in outputs() {
             let sheet = try await Task.detached(priority: .userInitiated) { () throws -> ScanExporter.Sheet in
                 guard let picture = output.picture() else { throw ScanError.noPicture }
-                let read = languages.map { ScanSession.read(picture, languages: $0) }
+                let read = languages.map { ScanSession.read(picture, languages: $0, with: reader) }
                 return try ScanExporter.sheet(picture, recognition: read?.recognition, angle: read?.angle ?? 0)
             }.value
             sheets.append(sheet)
         }
-        if ocrEnabled { keep(sheets.map { (recognition: $0.recognition ?? .empty, angle: $0.angle) }) }
+        if languages != nil { keep(sheets.map { PageRead(recognition: $0.recognition, angle: $0.angle) }, of: before) }
         busyMessage = "Making the PDF…"
         let title = name.isEmpty ? Self.defaultName(locale: locale) : name
         let made = try await ScanExporter.makePDF(sheets: sheets, title: title)

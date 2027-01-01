@@ -111,7 +111,14 @@ Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on
 - After the first shared Mac run (53024763879, the iPad's part): the scanner took what it was opened
   with twice (a spread gave four pages, an ID card two), most likely because SwiftUI built its view
   twice around one session; the session now says once what was taken. "Delete everything" waits for
-  a Library run that is still reading, which wrote its index after the deleting. Not run yet.
+  a Library run that is still reading, which wrote its index after the deleting. In run 53050106708
+  (`b9896024`) the spread and the ID card passed on the iPhone, and the waiting on both devices;
+  the iPad's screens were cut out of that log.
+- Found by reading on 2027-01-01, **not run yet**: the scanner's Text sheet went on showing the words
+  of the pages as they were when a page was added, moved, removed or cut anew, with no way to read
+  again; and a page whose text could not be read was taken for a page with no words, in the sheet and
+  in the saved PDF. Both are said now (`testTheTextReadIsForgottenWhenThePagesChange`,
+  `testAPageThatCouldNotBeReadIsSaid`).
 - Open: in that run the app closed by itself on the iPad while Settings was scrolled, just after the
   sample files were read. Seen once, cause not found by reading; the next run prints its report.
 - Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
