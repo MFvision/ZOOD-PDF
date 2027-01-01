@@ -378,6 +378,7 @@ mod tests {
                 gid: c as u32,
                 font: 0,
                 typed: false,
+                told: None,
             })
             .collect()
     }

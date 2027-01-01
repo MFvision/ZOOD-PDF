@@ -57,6 +57,7 @@ impl Page {
                 gid: 0,
                 font: self.font,
                 typed: false,
+                told: None,
             });
         }
     }

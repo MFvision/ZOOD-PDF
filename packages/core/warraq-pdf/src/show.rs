@@ -49,9 +49,18 @@ fn is_space(g: &ShapedGlyph) -> bool {
     !g.text.is_empty() && g.text.chars().all(char::is_whitespace)
 }
 
-/// The line's words and spaces; a right-to-left word letter by letter. Each
-/// has `/ActualText` when its glyphs alone would not read back as it (a
-/// cluster of more than one glyph, a glyph the ToUnicode map gives other
+/// Whether the one on the right is the next in the text after the one on the
+/// left, or the one before it. Where two directions meet it is neither: of
+/// «العربية سهلة, he said» the comma is seen beside the first word, and follows
+/// the second. Written as one word they were copied as «العربية,» (2027-01-01).
+fn follow_on(left: &ShapedGlyph, right: &ShapedGlyph) -> bool {
+    left.offset + left.text.len() == right.offset || right.offset + right.text.len() == left.offset
+}
+
+/// The line's words and spaces; a right-to-left word letter by letter. A word
+/// ends at a space, and where its letters no longer follow one another in the
+/// text. Each has `/ActualText` when its glyphs alone would not read back as it
+/// (a cluster of more than one glyph, a glyph the ToUnicode map gives other
 /// text, a glyph moved off the line) and it has no glyph of its own.
 pub(crate) fn spans(subset: &FontSubset, shaper: &Shaper, glyphs: &[ShapedGlyph]) -> Vec<Span> {
     let mut out = Vec::new();
@@ -126,6 +135,10 @@ pub(crate) fn spans(subset: &FontSubset, shaper: &Shaper, glyphs: &[ShapedGlyph]
                 letter: None,
             });
         } else {
+            let before = word.last().map(|last| &glyphs[last.start]);
+            if before.is_some_and(|before| !follow_on(before, &glyphs[cluster.start])) {
+                end_word(&mut word, &mut out);
+            }
             word.push(cluster);
         }
     }
@@ -361,6 +374,19 @@ mod tests {
         let shaper = Shaper::new(AMIRI).unwrap();
         let glyphs = shaper.shape_line("العدد123");
         assert_eq!(typed(&glyphs), "العدد123");
+    }
+
+    #[test]
+    fn a_word_ends_where_what_stands_beside_it_is_of_another_place() {
+        // The comma is seen beside the first of the two Arabic words, and comes
+        // after the second.
+        for text in ["Street: لكن الخير, Riyadh", "في Office، الخير"] {
+            let (_, _, ops) = shown(text);
+            let said: Vec<String> = (ops.iter().filter(|op| op.operator == "BDC"))
+                .map(|op| format!("{:?}", op.operands))
+                .collect();
+            assert!(said.is_empty(), "{text}: {said:?}");
+        }
     }
 
     #[test]

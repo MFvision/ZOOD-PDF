@@ -1,0 +1,146 @@
+0	half	ltr	1. Parties
+0	half	rtl	١. الأطراف
+0	half	ltr	This agreement is made between Al Nakheel Trading Company, called the First Party, and the employee named below, called the Second Party.
+0	half	rtl	أبرم هذا العقد بين شركة النخيل للتجارة ويشار إليها بالطرف الأول، والموظف المذكور أدناه ويشار إليه بالطرف الثاني.
+0	half	ltr	Duties
+0	half	rtl	المهام
+0	half	ltr	The Second Party shall work as an IT Support Engineer, and shall keep the systems of the First Party running, such as SAP and Microsoft 365.
+0	half	rtl	يعمل الطرف الثاني بوظيفة مهندس دعم فني، ويحافظ على تشغيل أنظمة الطرف الأول مثل SAP وMicrosoft 365، ويرفع تقريراً كل أسبوع.
+0	half	ltr	3. Salary
+0	half	rtl	٣. الراتب
+0	half	ltr	The First Party shall pay a basic salary of SAR 9,500 each month, and a housing allowance of 25% of it
+0	half	rtl	يدفع الطرف الأول راتباً أساسياً قدره 9,500 ريال شهرياً، وبدل سكن بنسبة 25% منه
+0	half	ltr	Term
+0	half	rtl	المدة
+0	half	ltr	The term of this agreement is one year from 1 March 2027. It is renewed by itself unless one of the parties says otherwise in writing 60 days before it ends.
+0	half	rtl	مدة هذا العقد سنة واحدة تبدأ من 1 مارس 2027، ويتجدد تلقائياً ما لم يخطر أحد الطرفين الآخر كتابةً قبل نهايته بستين يوماً.
+1	half	rtl	١. الأطراف
+1	half	ltr	1. Parties
+1	half	rtl	أبرم هذا العقد بين شركة النخيل للتجارة ويشار إليها بالطرف الأول، والموظف المذكور أدناه ويشار إليه بالطرف الثاني.
+1	half	ltr	This agreement is made between Al Nakheel Trading Company, called the First Party, and the employee named below, called the Second Party.
+1	half	rtl	المهام
+1	half	ltr	Duties
+1	half	rtl	يعمل الطرف الثاني بوظيفة مهندس دعم فني، ويحافظ على تشغيل أنظمة الطرف الأول مثل SAP وMicrosoft 365، ويرفع تقريراً كل أسبوع.
+1	half	ltr	The Second Party shall work as an IT Support Engineer, and shall keep the systems of the First Party running, such as SAP and Microsoft 365.
+1	half	rtl	٣. الراتب
+1	half	ltr	3. Salary
+1	half	rtl	يدفع الطرف الأول راتباً أساسياً قدره 9,500 ريال شهرياً، وبدل سكن بنسبة 25% منه
+1	half	ltr	The First Party shall pay a basic salary of SAR 9,500 each month, and a housing allowance of 25% of it
+1	half	rtl	المدة
+1	half	ltr	Term
+1	half	rtl	مدة هذا العقد سنة واحدة تبدأ من 1 مارس 2027، ويتجدد تلقائياً ما لم يخطر أحد الطرفين الآخر كتابةً قبل نهايته بستين يوماً.
+1	half	ltr	The term of this agreement is one year from 1 March 2027. It is renewed by itself unless one of the parties says otherwise in writing 60 days before it ends.
+2	half	rtl	اسم الموظف
+2	half	any	محمد سالم العتيبي
+2	half	ltr	Employee name
+2	half	rtl	رقم الهوية
+2	half	any	1020304050
+2	half	ltr	ID number
+2	half	rtl	الجنسية
+2	half	any	سعودي
+2	half	ltr	Nationality
+2	half	rtl	القسم
+2	half	any	Information Technology
+2	half	ltr	Department
+2	half	rtl	المسمى الوظيفي
+2	half	any	IT Support Engineer
+2	half	ltr	Job title
+2	half	rtl	تاريخ المباشرة
+2	half	any	12 March 2026
+2	half	ltr	Date of joining
+2	half	rtl	الجوال
+2	half	any	0500000000
+2	half	ltr	Mobile
+2	half	rtl	البريد الإلكتروني
+2	half	any	info@example.com
+2	half	ltr	E-mail
+2	half	rtl	الراتب
+2	half	any	9,500.00
+2	half	ltr	Salary
+2	half	rtl	المدير المباشر
+2	half	any	Sara Al-Harbi
+2	half	ltr	Manager
+3	half	ltr	Employee name
+3	half	any	محمد سالم العتيبي
+3	half	rtl	اسم الموظف
+3	half	ltr	ID number
+3	half	any	1020304050
+3	half	rtl	رقم الهوية
+3	half	ltr	Nationality
+3	half	any	سعودي
+3	half	rtl	الجنسية
+3	half	ltr	Department
+3	half	any	Information Technology
+3	half	rtl	القسم
+3	half	ltr	Job title
+3	half	any	IT Support Engineer
+3	half	rtl	المسمى الوظيفي
+3	half	ltr	Date of joining
+3	half	any	12 March 2026
+3	half	rtl	تاريخ المباشرة
+3	half	ltr	Mobile
+3	half	any	0500000000
+3	half	rtl	الجوال
+3	half	ltr	E-mail
+3	half	any	info@example.com
+3	half	rtl	البريد الإلكتروني
+3	half	ltr	Salary
+3	half	any	9,500.00
+3	half	rtl	الراتب
+3	half	ltr	Manager
+3	half	any	Sara Al-Harbi
+3	half	rtl	المدير المباشر
+4	row	rtl	الذاكرة	16 GB
+4	row	rtl	القرص	512 GB SSD
+4	row	rtl	تاريخ التسليم	12 March 2026
+4	row	rtl	وقت الحضور	9:30 AM
+4	row	rtl	درجة الحرارة	25°C
+4	row	rtl	المعالج	Intel Core i7
+4	row	rtl	الشاشة	27 inch
+4	row	rtl	النظام	Windows 11 Pro
+4	row	rtl	الوزن	1.4 kg
+4	row	rtl	السرعة	100 Mbps
+4	row	rtl	آخر تحديث	3 June 2027
+4	row	rtl	الضمان	24 شهراً
+4	row	rtl	المعيار	ISO 27001
+4	row	rtl	الانصراف	4:00 PM
+4	row	rtl	الطراز	Galaxy S24
+5	row	ltr	Memory	16 GB
+5	row	ltr	Disk	512 GB SSD
+5	row	ltr	Delivered	12 March 2026
+5	row	ltr	Arrival	9:30 AM
+5	row	ltr	Heat	25°C
+5	row	ltr	System	Windows 11 Pro
+5	row	ltr	Weight	1.4 kg
+5	row	ltr	Standard	ISO 27001
+5	row	ltr	Model	Galaxy S24
+6	line	rtl	16 GB
+6	line	rtl	512 GB SSD
+6	line	rtl	12 March 2026
+6	line	rtl	9:30 AM
+6	line	rtl	25°C
+6	line	rtl	Intel Core i7
+6	line	rtl	27 inch
+6	line	rtl	Windows 11 Pro
+6	line	rtl	1.4 kg
+6	line	rtl	100 Mbps
+6	line	rtl	3 June 2027
+6	line	rtl	24 شهراً
+6	line	rtl	ISO 27001
+6	line	rtl	4:00 PM
+6	line	rtl	Galaxy S24
+7	row	rtl	الذاكرة	16 GB
+8	row	rtl	القرص	512 GB SSD
+9	row	rtl	تاريخ التسليم	12 March 2026
+10	row	rtl	وقت الحضور	9:30 AM
+11	row	rtl	درجة الحرارة	25°C
+12	row	rtl	المعالج	Intel Core i7
+13	row	rtl	الشاشة	27 inch
+14	row	rtl	النظام	Windows 11 Pro
+15	row	rtl	الوزن	1.4 kg
+16	row	rtl	السرعة	100 Mbps
+17	row	rtl	آخر تحديث	3 June 2027
+18	row	rtl	الضمان	24 شهراً
+19	row	rtl	المعيار	ISO 27001
+20	row	rtl	الانصراف	4:00 PM
+21	row	rtl	الطراز	Galaxy S24
