@@ -14,6 +14,7 @@ import {
   tieRows,
   toolVerdict,
   withBestPick,
+  withoutExamples,
   claimsAnAct,
   onlyAnswered,
   tallyWords,
@@ -72,6 +73,34 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault('Paris hosted the games in 2024. The capital of France is Paris, and it has two million people in it, and many museums as well.', 'where were the games', 'en')).toBeNull();
     expect(answerVerdict('example', 'en')).toMatchObject({ end: 'failed' });
     expect(answerVerdict('example', 'ar').note).toMatch(/[؀-ۿ]/);
+  });
+
+  // The real lighter model (2027-01-01): a colleague's worry answered with two examples, one under the other. Each
+  // was known alone, and together they were taken for an answer.
+  it('knows its examples one after another, and beside an answer', () => {
+    const two = '- عاصمة فرنسا هي باريس.\n- لا أستطيع معرفة الطقس الآن من هنا.';
+    const worried = 'عندي اجتماع مع المدير بكرة وأنا متوتر';
+    expect(answerFault(two, worried, 'ar')).toBe('example');
+    expect(withoutExamples(two, worried)).toBe('');
+    expect(withoutExamples('لا أستطيع معرفة الطقس الآن من هنا.', worried)).toBe('');
+    expect(withoutExamples('The capital of France is Paris. I cannot know the weather from here now.', 'I am nervous about my interview')).toBe('');
+    const mixed = '1. عاصمة فرنسا هي باريس.\n2. جهّز ثلاث نقاط للاجتماع. خذ نفسًا عميقًا قبله.';
+    expect(answerFault(mixed, worried, 'ar')).toBe('example');
+    expect(withoutExamples(mixed, worried)).toBe('2. جهّز ثلاث نقاط للاجتماع. خذ نفسًا عميقًا قبله.');
+    expect(withoutExamples('Take a deep breath. The capital of France is Paris. You know your work.', 'I am nervous')).toBe('Take a deep breath. You know your work.');
+  });
+
+  it('leaves the same words alone where they answer', () => {
+    for (const [said, asked] of [
+      ['لا أستطيع معرفة الطقس الآن من هنا.', 'كم درجة الحرارة في جدة الآن؟'],
+      ['لا أستطيع معرفة الطقس الآن من هنا. في الشتاء تكون جدة معتدلة.', 'هل أحتاج مظلة اليوم؟'],
+      ['I cannot know the weather from here now.', 'should I take a jacket to the beach today?'],
+      ['The capital of France is Paris.\nThe capital of Japan is Tokyo.', 'capitals of France and Japan'],
+      ['1. Breathe.\n\n2. Write three points.', 'I am nervous'],
+    ] as const) {
+      expect(answerFault(said, asked, 'en'), said).toBeNull();
+      expect(withoutExamples(said, asked)).toBe(said);
+    }
   });
 
   it('turns a fault into a cross with its reason, and no fault into an answer: words are no deed, so no tick', () => {
