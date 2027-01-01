@@ -263,6 +263,47 @@ jobs:
           path: ${{ runner.temp }}/sums
           retention-days: 30
 
+  # The same update on a Mac.
+  update-mac:
+    name: update from ${{ inputs.old || '0.4.45' }} (Mac)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'renewed-apple')) }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      OLD: ${{ inputs.old || '0.4.45' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/old.dmg" "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v$OLD/ZOOD-PDF-$OLD-mac.dmg"
+          OLD_DMG="$RUNNER_TEMP/old.dmg" node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-update-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
   # A fresh Mac, and only what a person can do there.
   plain-mac:
     name: a fresh Mac, as a person
@@ -296,7 +337,7 @@ jobs:
 
   # One list, one answer.
   verdict:
-    needs: [what, engine, clicks, plain, update, mac, plain-mac]
+    needs: [what, engine, clicks, plain, update, mac, update-mac, plain-mac]
     if: ${{ !cancelled() && needs.what.result == 'success' }}
     runs-on: ubuntu-latest
     steps:

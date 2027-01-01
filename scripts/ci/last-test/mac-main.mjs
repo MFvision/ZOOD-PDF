@@ -8,6 +8,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
@@ -61,7 +62,7 @@ async function click(role, name, times = 1) {
 }
 /** By its name alone, where a part of it may be out of sight. */
 const press = async (role, name) => { const one = await see(role, name); await ask({ do: 'press', role: one.r, name: one.n }); await sleep(400); };
-const KEY = { enter: 36, tab: 48, escape: 53, a: 0, s: 1, f: 3, p: 35, right: 124 };
+const KEY = { enter: 36, tab: 48, escape: 53, a: 0, s: 1, f: 3, p: 35, right: 124, comma: 43, q: 12 };
 const key = async (name, keys = {}) => { await ask({ do: 'key', code: KEY[name], ...keys }); await sleep(250); };
 const type = (text) => ask({ do: 'type', text });
 
@@ -221,6 +222,86 @@ const THINGS = {
     must(first.result.images.length > 0 || words.length > 20, 'something is on the printed sheet');
   },
 };
+
+/* ---- the update from the version people have: OLD_DMG names its disk image */
+const DATA = join(homedir(), 'Library/Application Support/app.warraq.desktop');
+function everyFile(root, at = root, found = {}) {
+  for (const one of existsSync(at) ? readdirSync(at, { withFileTypes: true }) : []) {
+    const path = join(at, one.name);
+    if (one.isDirectory()) everyFile(root, path, found);
+    else if (one.isFile()) found[path.slice(root.length + 1)] = createHash('sha256').update(readFileSync(path)).digest('hex');
+  }
+  return found;
+}
+const versionOf = (app) => execFileSync('defaults', ['read', `${app}/Contents/Info`, 'CFBundleShortVersionString'], { encoding: 'utf8' }).trim();
+const signedBy = (app) => (spawnSync('codesign', ['-dv', app], { encoding: 'utf8' }).stderr.match(/TeamIdentifier=(.*)/) ?? [])[1] ?? 'nobody';
+async function myDetails() {
+  await key('comma', { cmd: true });
+  await press('AXButton', 'My details');
+  await sleep(1000);
+}
+if (process.env.OLD_DMG) {
+  for (const name of Object.keys(THINGS)) delete THINGS[name];
+  THINGS['the update keeps everything a person had'] = async () => {
+    const fresh = join(work, 'new.app');
+    execFileSync('ditto', [APP, fresh]);
+    const disk = join(work, 'old');
+    execFileSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', disk, process.env.OLD_DMG]);
+    rmSync(APP, { recursive: true, force: true });
+    execFileSync('ditto', [join(disk, readdirSync(disk).find((one) => one.endsWith('.app'))), APP]);
+    execFileSync('hdiutil', ['detach', disk]);
+    console.log(`the old version: ${versionOf(APP)}, signed by team ${signedBy(APP)}; the new one: ${versionOf(fresh)}, signed by team ${signedBy(fresh)}`);
+
+    // The old version, used: a file on its third page, My details, a signature, models and voices.
+    await open(fixture('corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf'));
+    await click('AXTextField', 'Current page');
+    await key('a', { cmd: true });
+    await type('3');
+    await key('enter');
+    await myDetails();
+    await click('AXTextField', 'Name (English)');
+    await type('Salem Test Alnajdi');
+    await press('AXButton', 'Save my details');
+    await sleep(1500);
+    await key('escape');
+    await tool('Fill & sign');
+    await press('AXButton', 'Create a signature');
+    await press('AXButton', 'Type');
+    await click('AXTextField', /John Smith/);
+    await type('Test Signer');
+    await press('AXButton', 'Save');
+    for (const folder of ['models', 'voices']) {
+      mkdirSync(join(DATA, folder), { recursive: true });
+      writeFileSync(join(DATA, folder, 'kept-by-the-update.bin'), Buffer.alloc(3_000_000, folder));
+    }
+    // The page's own storage reaches the disk up to a minute after a change.
+    await sleep(75_000);
+    await key('q', { cmd: true });
+    await until('the old version to end', () => spawnSync('pgrep', ['-x', 'warraq-desktop']).status !== 0, 30_000);
+    const was = everyFile(DATA);
+    console.log(`kept by the old version: ${Object.keys(was).join(', ')}`);
+
+    // The update, as the app's updater does it: the new app in the old one's place, and started again.
+    rmSync(APP, { recursive: true, force: true });
+    execFileSync('ditto', [fresh, APP]);
+    execFileSync('open', ['-a', APP]);
+    await until('a window', async () => (await tree()).some((one) => one.r === 'AXWindow'), 60_000);
+    await sleep(6000);
+    await ask({ do: 'front' });
+    const now = everyFile(DATA);
+    for (const name of Object.keys(was).filter((one) => /^(models|voices)|signatures/.test(one))) must(now[name] === was[name], `${name} is as it was`);
+    // What is new since the old version is told once: closed as a person closes it.
+    if ((await tree()).some((one) => is(one, 'AXButton', /^(Skip|Close|Done)/))) await key('escape');
+    await see('AXRadioButton', 'chrome-notonaskh-justified-3pages', 60_000);
+    await until('page 3 again', async () => (await tree()).some((one) => is(one, 'AXTextField', 'Current page') && one.v === '3'));
+    await tool('Fill & sign');
+    await press('AXButton', 'Place signature');
+    await see('AXImage', 'Signature');
+    await key('escape');
+    await myDetails();
+    await until('My details as they were', async () => (await tree()).some((one) => one.r === 'AXTextField' && one.v === 'Salem Test Alnajdi'));
+  };
+}
 
 const describe = (seen) => seen.filter((one) => one.n || one.v || /Button|Field|Area|Window|Sheet|Image/.test(one.r)).map((one) => `  ${one.r} "${one.n}"${one.v ? ` = ${one.v.slice(0, 60)}` : ''} [${one.b.map(Math.round)}]`).join('\n');
 const results = [];
