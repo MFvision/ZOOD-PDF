@@ -220,6 +220,8 @@ describe('English where Arabic failed', () => {
     expect(betterReading(one('22,144.29', 79), one('22,144.28', 60))).toBe(true);
     expect(betterReading(one('22,144.29', 63), one('0522144290', 80))).toBe(false);
     expect(betterReading(one('خالد', 60), one('22,144.29', 63))).toBe(false);
+    expect(betterReading([w('48', 0, 40, 70), w('1', 60, 100, 70)], one('49,810.11', 60))).toBe(false);
+    expect(betterReading(one('49,810.11', 60), [w('48', 0, 40, 70), w('1', 60, 100, 70)])).toBe(true);
     // Two strokes taken for one, in a date.
     expect(maybeEleven(one('1/11/2026', 94))).toBe(true);
     expect(maybeEleven(one('11/12/2026', 94))).toBe(false);

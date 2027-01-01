@@ -442,7 +442,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
     const measured = settleLengths(spelled.byLine);
     const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
-    const numbers = numberCells(measured.byLine);
+    const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear);
     if (numbers.length === 0) return { byLine: measured.byLine, unclear };
     let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
     // The English model makes «aM» of a 911 in some faces, and then has nothing to say: the other one is asked.

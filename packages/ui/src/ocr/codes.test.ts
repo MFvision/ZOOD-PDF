@@ -53,9 +53,13 @@ it('what two cuts agree on stands against digits, and a 1 against an l', () => {
 
 it('a number alone in its cell is what most of its readings say, and told of where none bears it out', () => {
   const byLine = [[cell('99.8', 0, 89)], [cell('211', 1, 87)], [cell('24/7', 2, 82)], [cell('57', 3, 96)], [cell('12', 4, 80), cell('قلم', 4, 90, 300)]];
+  // Of a garbled one too, where it was hardly read at all.
+  expect(numberCells([[cell('\u200F111آ]آ111\u200E', 0, 0)], [cell('B2210', 1, 93)]])).toEqual([0]);
   // The 4 of 47 was a quotation mark.
   expect(numberCells([[cell('"7', 0, 61)]])).toEqual([0]);
   const cells = numberCells(byLine);
+  // 57 was read surely, but more digits stand in its print.
+  expect(numberCells(byLine, (word) => word.text === '57')).toEqual([0, 1, 2, 3]);
   expect(cells).toEqual([0, 1, 2]);
   const { byLine: out, open } = settleNumbers(byLine, cells, [[[cell('99.8', 0, 89)], [], [cell('24/7', 2, 70)]], [[cell('59.9', 0, 57)], [], []], [[cell('99.9', 0, 93)], [], []]]);
   expect(out.map(([word]) => word!.text)).toEqual(['99.9', '211', '24/7', '57', '12']);
@@ -63,6 +67,20 @@ it('a number alone in its cell is what most of its readings say, and told of whe
   // The Arabic model, asked for that one: two of its three readings agree.
   const last = settleNumbers(out, open, [[[cell('911', 1, 85)]], [[cell('211', 1, 60)]], [[cell('911', 1, 81)]]]);
   expect([last.byLine[1]![0]!.text, last.open]).toEqual(['911', []]);
+});
+
+it('of two readings that differ by one of two 1s side by side, the one with both is the number', () => {
+  const read = (...of: [string, number][]) => {
+    const [first, ...others] = of.map(([text, confidence]) => cell(text, 0, confidence));
+    return settleNumbers([[first!]], [0], others.map((other) => [[other]])).byLine[0]![0]!.text;
+  };
+  expect(read(['11/11/2026', 89], ['11/11/2026', 89], ['1/11/2026', 87], ['1/11/2026', 92])).toBe('11/11/2026');
+  expect(read(['100', 82], ['100', 83], ['100', 81], ['1100', 94])).toBe('1100');
+  expect(read(['100', 95], ['100', 95], ['1100', 79], ['1100', 74])).toBe('1100');
+  expect(read(['100', 85], ['1100', 70])).toBe('100');
+  expect(read(['211', 88], ['911', 90], ['911', 93])).toBe('911');
+  // The same digits again do not make a garbled number a good one.
+  expect(settleNumbers([[cell('111آ]آ111', 0, 0)]], [0], [[[cell('111111', 0, 54)]]]).open).toEqual([0]);
 });
 
 it('Latin letters in a column of short Arabic words are a «نعم», or told of', () => {

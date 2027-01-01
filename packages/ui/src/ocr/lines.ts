@@ -494,6 +494,11 @@ export function betterReading(again: readonly LineWord[], before: readonly LineW
     const [whole, other] = WHOLE.test(a.text) ? [a, b] : [b, a];
     if (digits(whole.text) > digits(other.text)) return whole === a;
   }
+  // Nor for pieces of it: «48 1» at 70 for «49,810.11» at 60.
+  const pieces = (line: readonly LineWord[], whole: LineWord | null | undefined) =>
+    !!whole && WHOLE.test(whole.text) && line.length > 1 && line.every((w) => NUMBER.test(w.text)) && line.reduce((sum, w) => sum + digits(w.text), 0) < digits(whole.text);
+  if (pieces(again, b)) return false;
+  if (pieces(before, a)) return true;
   if (a && b && b.confidence >= 85 && lostSign(a.text, b.text)) return false;
   if (a && b && a.confidence >= 85 && lostSign(b.text, a.text)) return true;
   const ones = (text: string) => text.replace(/11/g, '1');

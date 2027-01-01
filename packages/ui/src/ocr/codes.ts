@@ -184,11 +184,25 @@ export function settleStrays(byLine: readonly LineWord[][], cells: readonly numb
 export const NUMBER_SIGNS = '0123456789.,/:-';
 /** A number in a cell that is read right is read this surely: 99.8 off a 99.9 came at 89, 211 off a 911 at 87 (2026-12-31). */
 const SURE_NUMBER = 94;
+/** Three digits and more with something else among them: «111آ]آ111» at 0 was what came of 1,111.11, and nothing said so. */
+const GARBLED = /^(?=(?:\D*\d){3})(?=.*[^\d.,/:\u200E\u200F-]).*\d[\u200E\u200F]*$/;
 
-/** The lines that hold one number and no more, not read as surely as numbers are. */
-export function numberCells(byLine: readonly LineWord[][]): number[] {
-  return byLine.flatMap(([word, more], k) => (word && !more && /^["“”'`|]?\d[\d.,/:-]*$/.test(word.text) && word.confidence < SURE_NUMBER ? [k] : []));
+/**
+ * The lines that hold one number and no more, not read as surely as numbers
+ * are, or `short` of a digit by its print: 100 was read at 95 where 1100 stands.
+ */
+export function numberCells(byLine: readonly LineWord[][], short: (word: LineWord, line: number) => boolean = () => false): number[] {
+  return byLine.flatMap(([word, more], k) => (word && !more && (GARBLED.test(word.text) ? word.confidence < 40 : /^["“”'`|]?\d[\d.,/:-]*$/.test(word.text) && (word.confidence < SURE_NUMBER || short(word, k))) ? [k] : []));
 }
+
+/** Whether `less` is `more` with one of two 1s side by side left out: 100 for 1100, 1/11/2026 for 11/11/2026. */
+function lostOne(less: string, more: string): boolean {
+  if (more.length !== less.length + 1) return false;
+  for (let k = more.indexOf('11'); k >= 0; k = more.indexOf('11', k + 1)) if (more.slice(0, k) + more.slice(k + 1) === less) return true;
+  return false;
+}
+/** So sure of a number with both its 1s is enough, or two readings of it at 60, however sure the one without is: 1100 came at 82 to 96 where 100 came at 81 to 94. */
+const BOTH_ONES = 80;
 
 /**
  * The number in each of `cells` as most of its readings tell, each counted by
@@ -203,12 +217,15 @@ export function settleNumbers(byLine: readonly LineWord[][], cells: readonly num
   cells.forEach((line, k) => {
     const word = byLine[line]![0]!;
     const others = again.flatMap((reading) => (reading[k]?.length === 1 && /\d$/.test(reading[k]![0]!.text) && reading[k]![0]!.confidence >= 40 ? reading[k]! : []));
-    const bears = (one: LineWord) => others.filter((other) => figures(other) === figures(one)).length;
-    const best = [...others]
+    const bears = (one: LineWord) => others.filter((other) => figures(other) === figures(one) || lostOne(other.text, one.text)).length;
+    // Two strokes side by side are read as one; one read as two was not seen on some 400 pages. A Mac made 1/11/2026 of a date read right at first (2027-01-01).
+    const both = others.filter((other) => lostOne(word.text, other.text) && other.confidence >= 60);
+    const whole = both.filter((other) => other.confidence >= BOTH_ONES || both.length >= 2).sort((a, b) => b.confidence - a.confidence)[0];
+    const best = whole ?? [...others]
       .sort((a, b) => b.confidence - a.confidence)
-      .find((other) => figures(other) !== figures(word) && ((other.confidence >= 90 && other.confidence > word.confidence && bears(other) >= bears(word)) || (other.confidence >= 85 && bears(other) >= 2 && bears(other) > bears(word))));
+      .find((other) => figures(other) !== figures(word) && !lostOne(other.text, word.text) && ((other.confidence >= 90 && other.confidence > word.confidence && bears(other) >= bears(word)) || (other.confidence >= 85 && bears(other) >= 2 && bears(other) > bears(word))));
     if (best) out[line] = [{ ...word, text: best.text, confidence: best.confidence }];
-    else if (bears(word) === 0) open.push(line);
+    else if (bears(word) === 0 || GARBLED.test(word.text)) open.push(line);
   });
   return { byLine: out, open };
 }
