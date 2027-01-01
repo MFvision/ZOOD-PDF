@@ -3,7 +3,7 @@
 name: Scan reading on Apple silicon
 on:
   pull_request:
-    paths: ['.github/workflows/ocr-mac.yml']
+    paths: ['.github/workflows/ocr-mac.yml', '.github/ocr-mac/**']
 permissions:
   contents: read
 env:
@@ -26,6 +26,9 @@ jobs:
           git checkout ${{ matrix.ref }}
           git merge --no-edit 17eff9af574d03e1104ea4e96262275bc04f5712
           git log --oneline -3
+          mkdir -p /tmp/mac && for f in move.py say.py zz-moved.spec.ts; do git show ${{ github.event.pull_request.head.sha }}:.github/ocr-mac/$f > /tmp/mac/$f; done
+          python3 /tmp/mac/say.py && cp /tmp/mac/zz-moved.spec.ts apps/web/e2e/
+          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q pillow pypdf && /tmp/py/bin/python /tmp/mac/move.py tests/fixtures/ocr/signs.pdf /tmp/moved.pdf
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
@@ -34,6 +37,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with: { tool: wasm-pack }
       - run: uname -m && pnpm install --frozen-lockfile && pnpm build:core && pnpm --filter @warraq/web build
-      - run: pnpm --filter @warraq/web exec playwright test e2e/ocr.spec.ts --repeat-each=2
+      - run: pnpm --filter @warraq/web exec playwright test e2e/zz-moved.spec.ts --trace off
         env:
+          ZZ: /tmp/moved.pdf
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
