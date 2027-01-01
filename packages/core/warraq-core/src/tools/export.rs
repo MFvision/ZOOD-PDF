@@ -24,7 +24,7 @@ use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
 use crate::line_looks::{main_run, LineRun, PageLooks};
-use crate::tables::{cut_at_cells, page_items, LineCell, PageItem, TableCell};
+use crate::tables::{cut_at_cells, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -125,15 +125,8 @@ fn dir(d: Direction) -> &'static str {
 /// edited in parts, and cuts none at a narrow gap.
 fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
     let lines = doc.edit_view(page, crate::Reading::Page)?.lines;
-    let (read, glyphs) = doc.lines_and_glyphs(page)?;
-    let items = page_items(&read, &glyphs, &doc.drawing(page)?.rules);
-    let tables: Vec<_> = items
-        .iter()
-        .filter_map(|item| match item {
-            PageItem::Table(table) => Some(table),
-            PageItem::Line { .. } => None,
-        })
-        .collect();
+    let found = doc.page_tables(page)?;
+    let tables: Vec<_> = found.tables().map(|(table, _)| table).collect();
     Ok(cut_at_cells(lines, &tables))
 }
 
@@ -146,15 +139,13 @@ pub fn call(
     match name {
         "tables" => {
             let a: Page = args(json)?;
-            let (lines, glyphs) = doc.lines_and_glyphs(a.page)?;
-            let rules = doc.drawing(a.page)?.rules;
             let cells = |cells: &[LineCell]| -> Vec<Value> {
                 cells
                     .iter()
                     .map(|c| json!({ "text": c.text, "x0": c.x0, "x1": c.x1, "direction": dir(c.direction) }))
                     .collect()
             };
-            let items: Vec<Value> = page_items(&lines, &glyphs, &rules)
+            let items: Vec<Value> = (doc.page_tables(a.page)?.items)
                 .iter()
                 .map(|item| match item {
                     PageItem::Table(t) => {

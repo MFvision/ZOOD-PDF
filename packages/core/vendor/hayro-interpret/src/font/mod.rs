@@ -222,6 +222,14 @@ impl<'a> Type3Glyph<'a> {
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
     }
+
+    /// How far the pen moves past this glyph, in thousandths of the text's
+    /// size, as the font's `/Widths` and `/FontMatrix` have it. Nothing where
+    /// they give it no width.
+    pub fn advance_width(&self) -> Option<f32> {
+        let width = self.font.glyph_width(u8::try_from(self.char_code).ok()?);
+        Some(width.abs()).filter(|w| w.is_finite() && *w > 0.0)
+    }
 }
 
 impl CacheKey for Type3Glyph<'_> {

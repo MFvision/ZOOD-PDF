@@ -14,6 +14,9 @@ pub mod blanks;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod ground;
+mod in_picture;
+mod line_ends;
 mod line_looks;
 mod room;
 pub mod tables;
@@ -21,6 +24,7 @@ mod text;
 pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+mod word_lines;
 
 pub use text::{ParagraphFont, ParagraphReplacement};
 pub use tools::{call_static, Reply};
@@ -152,6 +156,8 @@ pub struct Document {
     render: Box<dyn RenderDoc>,
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
     edit_cache: edit_view::Cache,
+    /// The page last looked at for tables, and what was found on it.
+    tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
     textless: std::cell::RefCell<Option<Textless>>,
     /// The page last looked at for an edit, as it is drawn (`page_seen`),
     /// with its text and without.
@@ -178,6 +184,7 @@ impl Document {
             render,
             lines_cache: Default::default(),
             edit_cache: Default::default(),
+            tables: Default::default(),
             textless: Default::default(),
             seen: Default::default(),
         })
@@ -565,6 +572,7 @@ impl Document {
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
+        self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
         &mut self.pdf
@@ -596,13 +604,20 @@ impl Document {
     /// document as it was opened. Every mutating operation must call this, or the
     /// user would edit a page and see no change until they saved and reopened.
     pub fn refresh_after_edit(&mut self) -> Result<(), CoreError> {
+        self.show_anew().map(drop)
+    }
+
+    /// The same, giving back the renderer there was, which shows the document
+    /// as it was before.
+    pub(crate) fn show_anew(&mut self) -> Result<Box<dyn RenderDoc>, CoreError> {
         let bytes = self.pdf.save_to_vec()?;
-        self.render = open_renderer(&self.pdf, bytes, None)?;
+        let render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
+        self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
-        Ok(())
+        Ok(std::mem::replace(&mut self.render, render))
     }
 }
 

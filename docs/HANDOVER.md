@@ -632,8 +632,9 @@ the 50 pass there. What the 10 found:
 Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
 only; not on Windows, macOS or a phone.
 
-## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
-The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows row):
+## Faults left over from earlier builds, the second round (2026-12-31)
+
+G6, G7, H5, H9, H15, H16, H18 and one Windows row, the same day as the first round above:
 
 - **End and Home always arrive** (`embed/readingKeys.ts`), pressed in the middle of Page Up's glide
   too, and so does the key pressed straight after them: for about a tenth of a second the browser
@@ -656,7 +657,10 @@ The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows ro
 - **Tried, and where:** Linux only. The open command was checked in what the real installer
   compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
   **Not tried** on Windows or on a Mac.
-- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+
+## Pictures of several pages, and files left out, on the iPhone (2026-12-31, row J15)
+
+- A TIFF of many pages gave its first page only, and a file that could not
   be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
   share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
   named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
@@ -703,11 +707,8 @@ Built is not released: each part goes into version 1.0 once a checker has passed
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
   page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
-  same day: see "A scanned form is filled in from My details" above.*
-  same day, the engine's part only: `forms.detect` looks into the page's picture
-  (`packages/core/API.md`, "Blanks on a scanned form"; its scores are in
-  `docs/testing/scanned-forms.md`). The screen that offers what it finds is made on another
-  branch: nothing of it shows in the app yet.*
+  same day: see "A scanned form is filled in from My details" above; how well the places are
+  found is in `docs/testing/scanned-forms.md`.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
@@ -813,13 +814,56 @@ released.
   is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
   before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
   while the page catches up: it stood as far off as the first drag had gone.
-- **Limits.** An underline or a link box drawn with the words stays where it was when they are
-  moved. Two spaces in a row become one in the document's own text. A block with a set width that
+- **Limits.** A link box drawn with the words stays where it was when they are moved (a line
+  under them goes along since the next day: see the next section). Two spaces in a row become one
+  in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
 - **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
   WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
+
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L43 and D8)
+
+Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
+a list or a table changed the lines round it. Not released.
+
+- **A line ends where its writer ended it (L31).** Edit took lines close under one another for one
+  running text, so "Gate 4" and "Riyadh 11564" came out on one line, and the cells under a
+  corrected one slid up out of their rows. `warraq-core/src/line_ends.rs` now tells of every line
+  whether it ran out of room or was ended there: by the room the next word would have had, by
+  numbers and bullets before the words (a letter, or a small shape as browsers draw them), by what
+  stands beside the line, and by how the sentence goes on. An ended line is a `\n` in the text
+  `paragraphs` gives, and each cell of a table is a text of its own (`tables/prose.rs`). Made to
+  be broken by another checker: 152 of 152 texts whole on its pages, and of 554 corrections on 90
+  fresh pages 16 touch another line, where 79 did.
+- **Words stand on what is behind them (L32).** A word corrected in a dark heading row came out
+  white on a white patch. What the words stand on is looked for where they are (`ground.rs`), and a
+  longer word may run on over its band, and past it where it can still be read.
+- **A line under words, or through them, goes with them.** Moved, sized, corrected or deleted:
+  the line the page draws for them is found in the page's own content (`word_lines.rs`, in
+  `warraq-pdf` and in `warraq-core`), and new words get it where the old ones had it. A table's
+  rules, and the line of a form that an answer is written on, stay.
+- **A space that the program left out is read (L43).** Chrome, for a font with several weights in
+  one file, and Google Docs leave out spaces; only the distance between the letters shows them.
+  "011 555 0199" was read from its wrong end and written so into the page as soon as another word
+  of its line was corrected. The reader now compares a gap with the spaces the page does draw
+  (`spaces_left_out` in `warraq-text/src/extract.rs`). This reading is everyone's: search, export,
+  read aloud and Ask ZOOD too.
+- **The keyboard** stays with a text that is added right after another was deleted. A text grabbed
+  again before the page has caught up with its last move sets out from where it is now (D8).
+- **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
+  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
+  Tests: `edit_lines.rs`, `edit_ground.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
+  `edit-underline.spec.ts` and `added-text.spec.ts`.
+- **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
+  beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
+  it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
+  can still be cut or joined wrongly (16 of the 554 above). Columns closer than 1.6 times the size
+  of their letters are read as one. On a band that changes colour a longer word wraps. A heading
+  set very wide and alone in its line is read letter by letter.
+- **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
+  in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 
 ## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
 
@@ -900,60 +944,6 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
-
-## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
-
-"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
-released.
-
-- **What a person can do now, in Edit** (text they added and the document's own alike). A click
-  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
-  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
-  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
-  typed on the page itself, in the face, the size and the lines they will have, and a handle on
-  the end edge says how wide the lines run. A longer correction runs on at its own size where it
-  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
-  moved; they can be deleted.
-- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
-  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
-  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
-  tools keep above the text, off the place that comes next, and what is typed right after a click
-  on the next place is typed there.
-- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
-  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
-  "Type on the page" stays on from one text to the next, and its button in the panel says so.
-- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
-  nowhere in particular, but never while something is open over the pages: a window, a menu, a
-  pop-over, the slides while presenting, or one of the viewer's own menus and windows
-  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
-  took the text away behind the open Print window, and Backspace, which turns back a page while
-  presenting, did the same.
-- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
-  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
-  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
-  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
-  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
-  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
-  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
-  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
-  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
-- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
-  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
-  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
-  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
-  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
-  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
-  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
-  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
-  second is an older fault (measured: a slowed browser misses it without this work too), repaired
-  in pull request 163.
-- **Limits.** An underline or a link box drawn with the words stays where it was when they are
-  moved. Two spaces in a row become one in the document's own text. A block with a set width that
-  is corrected on the iPhone, which sends no width, can still shrink.
-- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
-  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
-  Swift was not compiled here.
-- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
 ## Conversions and scans (2026-12-31, PR #152)
 
@@ -1045,54 +1035,6 @@ unread. Not released.
   `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
   compares it with the files). The iPhone's half is not joined yet. Still so: one text is written in one font, so Arabic and Russian in the same line leave
   boxes for one of them, and the app says so.
-
-## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
-
-"When you click on the scissors to cut things out, it does not open the document for you to cut
-it." Not released.
-
-- **What it does now.** The window behind the ring's Extract pages is the document: every page,
-  large enough to know. A click chooses a page and another leaves it out, Shift-click takes the
-  stretch, pressing and sweeping takes what it passes, Ctrl+A takes them all; the arrows, Space
-  and Shift do the same by keyboard, a tap and a swipe along the row by touch. The typed list
-  stays, small, and is the same choice in words. The button says what will happen ("Extract 3
-  pages") and Enter does it. In Split the scissors stand between the pages: click there to cut.
-  Resize and Watermark take their pages the same way. In Arabic the pages run from the right.
-- **How it is built.** One component, `quick/PagePicker.tsx`, for all four; what it works out is
-  in plain functions beside it (`pageWork.ts`: the tool's options are the one truth, and the
-  pages and the list are both read from them; `cuts.ts`, `picking.ts`, `pageGrid.ts`,
-  `pageQueue.ts`). Only the rows near the view are in the window and drawn, nearest first, two at
-  a time, in at most 64 MB. `QuickPreview.tsx` and its twelve pictures are gone.
-- **With it:** the window opens at 920 by 720, or smaller where the screen is (`quick.rs`); a long
-  file opens sooner on the desktop, since the sizes of its pages are asked for 64 at a time
-  (`core/host-tauri.ts`; not timed on a PC); a file that has gone is said to be gone, in the batch
-  too, where it used to say that the result could not be saved; Rotate, Resize and Watermark no
-  longer say what is not so about "every page"; one more step in the Help guide, with a moving
-  picture of the real window.
-- **Run on Linux:** `e2e/scissors.spec.ts`, 31 of 31. It drives the real window over the real
-  engine through a stand-in for the desktop host (`e2e/quickWindow.ts`, new: nothing had ever
-  clicked in this window), runs the job and reads the pages of the file that comes out. Its first
-  25 all failed on the old window. Frames while 300 and 500 pages are scrolled and swept, in
-  headless Chromium with no graphics card on a busy machine: the middle one 16.7 ms; at 100% none
-  of 975 over 50 ms, at 200% five of 900, the longest 133 ms.
-- **Not tried:** the ring, the window's own frame and size, and pages drawn by PDFium. They exist
-  only in the desktop app, which was not built. `quick.rs` compiled and its tests passed on Linux
-  in a small crate of its own with the rest of the app stood in for.
-- **Found while it was checked, and fixed after** (rows A31, G9 and G10 of `docs/bugs/BUGS.md`,
-  branch `fix/scissors-leftovers`). Several files, and one of them shorter than the pages chosen:
-  the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
-  in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
-  in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
-  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
-  own Extract and Split, nor by Combine.
-- **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
-- **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
-  the engine's page list loses that page while the renderer still counts and draws it, so a tool
-  that takes pages by number works on the page after the one asked for. Run with a made-up file:
-  Extract gave page 4 for page 3, Delete took page 4 away for page 3. `page_count` in
-  `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
-- **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
-  (crop), which the ring does not have.
 
 ## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
 

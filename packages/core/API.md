@@ -12,7 +12,8 @@ export class RenderedPage { readonly width: number; readonly height: number; rea
 export class TextLine   { readonly text: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly direction: "rtl" | "ltr"; free(): void; }
 
 export class ParagraphInfo {
-  readonly index: number; readonly text: string;
+  readonly index: number;
+  readonly text: string;                       // its lines run on as one, with a space between them; `\n` where its writer ended a line (an address, a letter's head)
   readonly x: number; readonly y: number; readonly width: number; readonly height: number;
   readonly direction: "rtl" | "ltr";
   readonly alignment: "start" | "end" | "center" | "justify";
