@@ -205,6 +205,21 @@ describe('smart form fill', () => {
     it('a participant, and the first of two who apply, are the person', () => {
       for (const heading of ['المشارك', 'بيانات المشارك', 'الموظف المشارك', 'الطالب المشارك', 'مقدم الطلب الأول', 'مقدم الطلب الرئيسي', 'مقدم الطلب', 'صاحب الطلب']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
     });
+    // A39: «المشترك» is "joint" too, and a subscriber by itself, who is the person.
+    it.each([
+      ['مقدم الطلب', 'مقدم الطلب المشترك'], ['مقدم الطلب', 'مقدمة الطلب المشتركة'], ['المتقدم', 'المتقدم المشترك'], ['العميل', 'العميل المشترك'], ['العميل', 'العميل المشارك'],
+      ['صاحب الحساب', 'صاحب الحساب المشترك'], ['صاحب الحساب', 'صاحب الحساب المشارك'], ['المؤمن له', 'المؤمن له المشترك'],
+    ])('under «%s» the person\'s own are ticked, and under «%s» asked, in either order', (first, second) => {
+      expect(asked([first, ...all], [second, ...all])).toEqual([[false, false], [true, true]]);
+      expect(asked([second, ...all], [first, ...all])).toEqual([[true, true], [false, false]]);
+    });
+    it('a subscriber, and who takes part in something, are the person; the thing itself is not', () => {
+      const own = ['المشترك', 'بيانات المشترك', 'صاحب الحساب المشترك', 'المتدرب المشارك في البرنامج', 'المشارك في الفعالية', 'المشاركة في الورشة', 'الموظف المشارك في المسابقة'];
+      for (const heading of own) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Program participant', 'Event attendee', 'Participant in the workshop', 'Course participants']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Program', 'Event', 'Course', 'Program coordinator', 'Event host']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['البرنامج', 'الفعالية', 'منسق البرنامج', 'المتحدث في الفعالية']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+    });
     it('only what both ask for is asked', () => {
       expect(asked(['Patient', 'Name:', 'Email:'], ['Insured', 'Name:', 'Mobile:'])).toEqual([[true, false], [true, false]]);
     });
