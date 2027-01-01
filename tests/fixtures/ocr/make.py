@@ -10,7 +10,8 @@ numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
 dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then four blank sheets with dirt
 signs.pdf     two-column lists: amounts with points and strokes (Cairo), yes and no, codes in Latin letters; ranges and amounts inside lines of Arabic; then lists again: Arabic sevens, yes and no in Cairo, whole numbers
-lengths.pdf   two-column lists of lengths, areas and weights with their units, then lengths inside lines of Arabic
+lengths.pdf   two-column lists of lengths, areas and weights with their units, then lengths inside lines of Arabic, then two lists more: in frames, and in other units
+percents.pdf  two-column lists: amounts under zero, percents, amounts that begin with a point, all of them in brackets; then percents inside lines of Arabic and of English, and a list with dashes alone
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
 import io, os, random, zlib
@@ -62,7 +63,7 @@ def columns(name):
 ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس']
 
 
-def listed(quantities, latin, face=None, direction=None, ruled=False):
+def listed(quantities, latin, face=None, direction=None, ruled=False, close=False):
     im = Image.new('L', (W, H), 255)
     d = ImageDraw.Draw(im)
     arabic = ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42)
@@ -73,6 +74,9 @@ def listed(quantities, latin, face=None, direction=None, ruled=False):
         if ruled:  # the cell's lines, close to the number
             x0, y0, _, y1 = d.textbbox((400, 260 + 120 * k), quantity, font=face_here)
             d.rectangle((x0 - 14, y0 - 22, x0 + 330, y1 + 22), outline=0, width=2)
+        if close:  # all four of them
+            x0, y0, x1, y1 = d.textbbox((400, 260 + 120 * k), quantity, font=face_here)
+            d.rectangle((x0 - 9, y0 - 12, x1 + 9, y1 + 12), outline=0, width=2)
     return im
 
 
@@ -176,4 +180,16 @@ write('lengths.pdf', [listed(['120م', '85م', '200م', '4م', '310م', '95م', 
                       listed(['12كم', '4كم', '350كم', '18كم', '7كم', '90كم', '11كم', '40كم', '5كم', '3كم', '111كم', '6كم'], False),
                       listed(['2.5م', '3م', '1.75م', '4م', '0.5م', '12م', '3.25م', '6م', '10م', '8.5م', '2م', '1.2م'], False, cairo),
                       listed(['50kg', '25kg', '5kg', '4kg', '10kg', '100kg', '75kg', '1kg', '30kg', '7kg', '11kg', '20kg'], True),
-                      page(['المساحة 120م شرقا', 'مساحة الأرض 450م وعرضها 15م', 'الطول 25م والعرض 18م', 'المسافة 12كم من المدينة', 'الوزن 50كغ لكل كيس', 'على عمق 2.5م تقريبا'])])
+                      page(['المساحة 120م شرقا', 'مساحة الأرض 450م وعرضها 15م', 'الطول 25م والعرض 18م', 'المسافة 12كم من المدينة', 'الوزن 50كغ لكل كيس', 'على عمق 2.5م تقريبا']),
+                      # In a frame of its own «120كم» was «0كم», and «12طن» was «2طن».
+                      listed(['15كم', '120كم', '8كم', '3.5كم', '250كغ', '12كغ', '1.5كغ', '75كغ', '40كم', '9كغ', '110كم', '500كغ'], False, close=True),
+                      listed(['30سم', '120سم', '5طن', '20لتر', '12طن', '45سم', '200لتر', '3طن', '60سم', '8لتر', '75سم', '40طن'], False, cairo)])
+# «15%» was saved as 1596 in a table and as 9015 in a sentence, -7 as 7 and .5 as 5 (2027-01-01).
+write('percents.pdf', [listed(['-7', '-1,250.00', '350', '-45.5', '1,100.00', '-110', '-3', '62', '-999', '-0.5', '15', '-12'], True),
+                       listed(['15%', '7%', '100%', '2.5%', '50%', '20%', '4%', '75%', '12.5%', '5%', '33%', '0.5%'], True),
+                       listed(['.5', '.75', '1.5', '.25', '7', '.1', '.05', '12', '.9', '3.25', '.33', '.6'], True),
+                       listed(['(15%)', '(-7)', '40', '(2.5%)', '12', '(-350)', '(8%)', '95', '(60%)', '(-45)', '7', '(100%)'], True),
+                       page(['ضريبة القيمة المضافة 15% من المبلغ', 'نسبة الإنجاز 75% هذا الشهر', 'خصم 2.5% على الطلب', 'بنسبة 100% من العقد', 'الدفعة الأولى 30% والثانية 70%', 'حصة الشريك 49% فقط']),
+                       page(['VAT is 15% of the total', 'About 75% is done this month', 'A discount of 2.5% on each order', 'It covers 100% of the work', 'First 30% and then 70% later', 'The share is 49% only']),
+                       # A dash alone, for none, was left out.
+                       listed(['-', '12', '7', '-', '350', '40', '-', '95', '1,200', '15', '-', '62'], True)])

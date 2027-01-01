@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Box, GreyLine, LineWord } from './lines';
-import { measuredCells, measuredWords, settleMeasured } from './units';
+import { looseCells, measuredCells, measuredWords, printedUnits, settleMeasured, withUnits } from './units';
 
 /** What stands in a cell, from the left: a digit, a unit of one piece, a small raised digit, a point, or white. */
 type Ink = 'digit' | 'unit' | 'wide' | 'raised' | 'point' | 'space';
@@ -18,7 +18,7 @@ describe('lengths with their unit', () => {
         x += wide + 4;
       };
       for (const what of row) {
-        if (what === 'digit') ink(12, 10, 38);
+        if (what === 'digit') ink(14, 10, 38);
         else if (what === 'unit') ink(20, 20, 46, true);
         else if (what === 'wide') ink(38, 14, 46, true);
         else if (what === 'raised') ink(8, 8, 22);
@@ -58,6 +58,46 @@ describe('lengths with their unit', () => {
       ['4كم', '7كم', '3كم', '2م', '8م', '0'],
     );
     expect(cells.map(({ line, unit, digits }) => [line, unit, digits])).toEqual([[3, 'كم', 2], [4, 'كم', 2], [5, 'كم', 2]]);
+  });
+  it('are kilometres where the print is, whatever they were read as', () => {
+    const named = (rows: readonly (readonly Ink[])[], texts: readonly string[]) => {
+      const { page, boxes } = column(rows);
+      const { byLine, changed, unclear } = printedUnits(page, boxes, texts.map((text, k) => [word(text, k)]));
+      return [byLine.map(([one]) => one!.text), changed, unclear];
+    };
+    // On a Mac every «كم» of a table came back as «م», and nothing was said.
+    expect(named([['wide', 'digit', 'digit'], ['wide', 'digit'], ['unit', 'digit', 'digit']], ['12م', '4م', '15م'])).toEqual([['12كم', '4كم', '15م'], 0, 0]);
+    // A digit is missing beside it: another may touch the unit, so it is only told of.
+    expect(named([['wide', 'digit']], ['24م'])).toEqual([['24م'], 0, 1]);
+    // No unit ends in «ع» but one misread; letters that are none at all among lengths are told of, a flat's number is not.
+    expect(named([['unit', 'digit'], ['unit', 'digit'], ['wide', 'digit'], ['wide', 'digit']], ['4م', '6م', '7ذع', '7ذطغ'])).toEqual([['4م', '6م', '7كغ', '7ذطغ'], 1, 1]);
+    expect(named([['unit', 'digit'], ['unit', 'digit']], ['4أ', '6ب'])).toEqual([['4أ', '6ب'], 0, 0]);
+  });
+  it('are told from the number by how they hang, in a frame as well, and read alone', () => {
+    // «12طن» was «2طن» and «5ملم» "plos": no two cells of the column were read with the unit.
+    const { page, boxes } = column([['wide', 'digit', 'digit'], ['wide', 'digit', 'digit', 'digit'], ['wide', 'digit'], ['digit', 'digit']]);
+    const [x0, y0, , y1] = boxes[1]!;
+    boxes[1] = [x0, y0, 124, y1];
+    for (let y = y0; y < y1; y += 1) for (let x = x0 + 2; x < 122; x += 1) if (y === y0 || y === y1 - 1 || x < x0 + 4 || x >= 120) page.data[y * page.width + x] = 0;
+    const lines = [[word('2طن', 0)], [word('0م', 1)], [word('plos', 2)], [word('15', 3)]];
+    const cells = looseCells(page, boxes, lines, []);
+    expect(cells.map(({ line, digits, unit }) => [line, digits, unit])).toEqual([[0, 2, ''], [1, 3, ''], [2, 1, '']]);
+    // Read as it stands, or taken already, it is left alone; words that hang are no lengths.
+    expect(looseCells(page, boxes, [[word('12طن', 0)], [word('120طن', 1)], [word('5طن', 2)], [word('15', 3)]], [])).toEqual([]);
+    expect(looseCells(page, boxes, lines, cells).length).toBe(0);
+    expect(looseCells(page, boxes, [[word('باب', 0)], [word('سور', 1)], [word('دار', 2)], [word('دور', 3)]], [])).toEqual([]);
+    const read = (...texts: [string, number][]) => texts.map(([text, sure]) => [[word(text, 0, undefined, sure)]]);
+    expect(withUnits(cells.slice(0, 1), read(['طن', 94], ['قطن', 33], ['', 0])).map(({ unit }) => unit)).toEqual(['طن']);
+    // Read as nothing known, it is named by what it looks like, and told of; where that is no unit, left out.
+    expect(withUnits(cells.slice(0, 1), read(['8', 90], ['كُ', 0], ['x', 90])).map(({ unit, guessed }) => [unit, guessed])).toEqual([['كم', true]]);
+    expect(withUnits(cells.slice(0, 1), read(['8', 90], ['لا', 41], ['x', 90]))).toEqual([]);
+    expect(withUnits(cells.slice(0, 1).map((cell) => ({ ...cell, looks: 'م' })), read(['8', 90], ['كُ', 0], ['x', 90]))).toEqual([]);
+  });
+  it('are put right in Latin letters by what they look like', () => {
+    const { page, boxes } = column([['digit', 'digit', 'digit', 'unit'], ['digit', 'digit', 'digit', 'digit'], ['digit', 'digit', 'unit', 'raised']]);
+    const { byLine, changed } = printedUnits(page, boxes, [[word('2509', 0)], [word('2509', 1)], [word('10m?', 2)]]);
+    expect(byLine.map(([one]) => one!.text)).toEqual(['250g', '2509', '10m²']);
+    expect(changed).toBe(2);
   });
   it('see a power and a point', () => {
     const cells = told([['raised', 'unit', 'digit'], ['raised', 'unit', 'digit', 'digit'], ['raised', 'unit', 'digit', 'point', 'digit']], ['4م', '5م', '25م']);
