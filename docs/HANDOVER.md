@@ -1018,7 +1018,8 @@ holds the test of each fix.
   each signature, and was first left as it is. That was wrong: in run 53116808964 it went round 26
   million times, the processor at 100%, on a calm Mac, and did not end. What was thought to be the
   test program reading the log too slowly (run 53110368201) was the same. The new document, and a
-  new layout of the pages, are set once SwiftUI's update is over (`updateUIView` in `PDFKitView`).
+  new layout of the pages, are set once SwiftUI's update is over (`updateUIView` in `PDFKitView`), and
+  so are a change of tool and of Edit's field, which give the focus up as well.
   `SignatureHoldUITests` reads the app's log and wants no round at all. Syntax checked only.
 - An iPad started on its side with a document open, turned upright and turned back, kept the document
   alone on the screen: the Library and its sidebar did not come back (same run). The columns are

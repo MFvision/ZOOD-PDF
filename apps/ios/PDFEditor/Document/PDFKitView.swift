@@ -125,9 +125,11 @@ struct PDFKitView: UIViewRepresentable {
         // focus: a question that leads back to this update. It went round in
         // it, and an iPad stopped answering for good after a signature was
         // placed (run 53116808964: 26 million rounds written down in its log
-        // and the processor at 100%). So these are done once the update is
-        // over, with all that follows from them, and with what is newest then.
-        guard view.document === document, coordinator.layout == layout else {
+        // and the processor at 100%). A tool put away gives the focus up too,
+        // and so does Edit PDF's field as it closes. So these are done once
+        // the update is over, with all that follows from them, and with what
+        // is newest then.
+        guard movesNoFocus(in: view, by: coordinator) else {
             guard !coordinator.waits else { return }
             coordinator.waits = true
             DispatchQueue.main.async { [weak view] in
@@ -140,6 +142,15 @@ struct PDFKitView: UIViewRepresentable {
         show(in: view, by: coordinator)
     }
 
+    /// Whether `show` leaves the keyboard's focus where it is.
+    private func movesNoFocus(in view: DocumentPDFView, by coordinator: Coordinator) -> Bool {
+        view.document === document && coordinator.layout == layout && view.isInMarkupMode == marking
+            && coordinator.tool == tool && coordinator.editor === editor
+            && coordinator.edit === edit && coordinator.editSignature == editSignature
+    }
+
+    private var marking: Bool { tool != nil || edit != nil || redact != nil || form != nil }
+
     /// Brings the PDFView to what this value says.
     private func show(in view: DocumentPDFView, by coordinator: Coordinator) {
         // On iOS 26 PDFKit switches a page's view off for touches and answers
@@ -148,7 +159,6 @@ struct PDFKitView: UIViewRepresentable {
         // 2026-12-31). In its markup mode it lets them through. Only while a
         // tool is in hand: with none, selecting, links and a form's boxes are
         // PDFKit's own.
-        let marking = tool != nil || edit != nil || redact != nil || form != nil
         if view.isInMarkupMode != marking { view.isInMarkupMode = marking }
         if view.document !== document {
             // The bytes changed (an edit): show the same place in the new
