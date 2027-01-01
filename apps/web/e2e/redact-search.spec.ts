@@ -38,7 +38,9 @@ const NEIGHBOURS: [what: string, file: string, word: string, times: number | str
   ['the letter it is joined to', 'generated/chrome-windows-arial-tahoma-times.pdf', 'فاتورة', 2],
   ['the next word, in Nastaliq', 'generated/chrome-nastaliq-urdu-prose.pdf', 'میں', 2],
   ['its own vowel signs under the line', 'generated/coretext-albayan-tashkeel.pdf', 'اللهِ', 1],
-  ['its own vowel sign that leans out of it', 'generated/coretext-albayan-tashkeel.pdf', 'كِتَابٍ', 'كِتَابَكِتَابًكِتَابٌكِتَابٍ'],
+  // Found inside «الْكِتَابَ» too, whose ل stays. Its sukun stands right between
+  // the two and goes with the ك: no sign of a redacted letter may be left.
+  ['its own vowel sign that leans out of it', 'generated/coretext-albayan-tashkeel.pdf', 'كِتَابٍ', 'ْكِتَابَكِتَابًكِتَابٌكِتَابٍ'],
 ];
 
 const panel = (page: Page) => page.locator('.pane-end');
