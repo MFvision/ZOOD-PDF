@@ -10,6 +10,7 @@ numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
 dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then four blank sheets with dirt
 signs.pdf     two-column lists: amounts with points and strokes (Cairo), yes and no, codes in Latin letters; ranges and amounts inside lines of Arabic; then lists again: Arabic sevens, yes and no in Cairo, whole numbers
+lengths.pdf   two-column lists of lengths, areas and weights with their units, then lengths inside lines of Arabic
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
 import io, os, random, zlib
@@ -169,3 +170,10 @@ write('signs.pdf', [listed(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500
                     ImageChops.offset(listed(['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'], True), 2, 2),
                     # Inside the lines of a table 11,100.00 was saved as 11,700.00, and brackets were turned round or lost.
                     ImageChops.offset(listed(['110', '(1,100)', '11,100.00', '(11)', '1110', '(45)', '1100', '(110)', '211.10', '(7.50)', '71', '(1,711)'], True, ruled=True), 2, 2)], grey=True)
+# «120م» was saved as «0م» and «120م²» as «0م», and not every such page was named (2027-01-01).
+write('lengths.pdf', [listed(['120م', '85م', '200م', '4م', '310م', '95م', '140م', '7م', '1100م', '60م', '45م', '250م'], False),
+                      listed(['120م²', '85م²', '200م²', '4م²', '310م²', '95م²', '140م²', '7م²', '1100م²', '60م²', '45م²', '250م²'], False, cairo),
+                      listed(['12كم', '4كم', '350كم', '18كم', '7كم', '90كم', '11كم', '40كم', '5كم', '3كم', '111كم', '6كم'], False),
+                      listed(['2.5م', '3م', '1.75م', '4م', '0.5م', '12م', '3.25م', '6م', '10م', '8.5م', '2م', '1.2م'], False, cairo),
+                      listed(['50kg', '25kg', '5kg', '4kg', '10kg', '100kg', '75kg', '1kg', '30kg', '7kg', '11kg', '20kg'], True),
+                      page(['المساحة 120م شرقا', 'مساحة الأرض 450م وعرضها 15م', 'الطول 25م والعرض 18م', 'المسافة 12كم من المدينة', 'الوزن 50كغ لكل كيس', 'على عمق 2.5م تقريبا'])])
