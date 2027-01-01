@@ -25,6 +25,7 @@ use crate::document::decode_text_string;
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::show::{show_line, ShownLine};
 
+mod bare;
 mod faces;
 use crate::{Error, PdfDocument, Result};
 use faces::{beyond_standard, comb_units, Faces, Shaped};
@@ -728,6 +729,7 @@ impl PdfDocument {
         let mut combo = false;
         let mut chosen = None;
         let mut comb = None;
+        let mut named = false;
         let (text, comment, multiline) = match dict.get(b"Subtype").ok()?.as_name().ok()? {
             b"Widget" => {
                 let kind = self.field_value(id, b"FT")?;
@@ -736,16 +738,27 @@ impl PdfDocument {
                     .field_value(id, b"Ff")
                     .and_then(|f| f.as_i64().ok())
                     .unwrap_or(0);
-                if field_flags & FLAG_PASSWORD != 0 {
+                let forced = !forced.is_empty() && self.within(id, forced);
+                if field_flags & FLAG_PASSWORD != 0 && !forced {
                     return None;
                 }
                 // A list with nothing chosen has no `/V` and still has rows.
                 let held = match self.field_value(id, b"V") {
+                    // A button with a name on it has no value: it shows that.
+                    _ if kind == b"Btn" && forced && field_flags & bare::FLAG_PUSH != 0 => {
+                        named = true;
+                        let looks = self.resolve(dict.get(b"MK").ok()?);
+                        self.resolve(looks.as_dict().ok()?.get(b"CA").ok()?)
+                    }
                     Some(value) => value,
                     None if kind == b"Ch" && field_flags & FLAG_COMBO == 0 => Object::Null,
                     None => return None,
                 };
                 let value = match (kind, held) {
+                    (b"Btn", Object::String(name, _)) if named => decode_text_string(&name),
+                    (b"Tx", Object::String(bytes, _)) if field_flags & FLAG_PASSWORD != 0 => {
+                        "*".repeat(decode_text_string(&bytes).chars().count().min(MAX_OPTIONS))
+                    }
                     (b"Tx", Object::String(bytes, _)) => decode_text_string(&bytes),
                     (b"Ch", Object::String(bytes, _)) if field_flags & FLAG_COMBO != 0 => {
                         combo = true;
@@ -806,7 +819,11 @@ impl PdfDocument {
         let formatted = shown.as_ref().is_some_and(|s| s.text != text);
         let red = shown.as_ref().is_some_and(|s| s.red);
         let text = shown.map(|s| s.text).unwrap_or(text);
-        let force = !comment && !forced.is_empty() && self.within(id, forced);
+        let force = if comment {
+            forced.contains(&id)
+        } else {
+            !forced.is_empty() && self.within(id, forced)
+        };
         // Signs and letters the standard fonts lack, when there are faces
         // for them and one has each: half a value drawn is no better.
         // So are letters the form's own font was cut from: a font embedded
@@ -885,6 +902,7 @@ impl PdfDocument {
         }
         .or_else(|| self.form_default(b"Q").and_then(|q| q.as_i64().ok()));
         let align = match q {
+            _ if named => Align::Center,
             Some(1) => Align::Center,
             Some(2) => Align::Right,
             // An explicit left is honoured; no /Q at all means the start of
@@ -922,7 +940,7 @@ impl PdfDocument {
             comb,
             signs_only: !otherwise,
             signs_drawn,
-            order: faces.order(arabic || !signs_drawn),
+            order: faces.order(arabic || !(signs_drawn || force)),
             chosen,
             stamp,
             old,
@@ -1432,22 +1450,44 @@ fn layout(faces: &Faces, job: &Job) -> (f32, Vec<Line>) {
         return (size, lines);
     }
 
+    // Each word is measured once, and a line taken to be as wide as its words
+    // and the spaces between them; only one that comes near the edge is set to
+    // see. Setting the line anew for each word, at each size tried, took a
+    // second for a page of text (2027-01-01).
+    let text = job.text.replace('\r', "");
+    let wide = |text: &str| width_at_one(&shape_line(text).glyphs);
+    let space = wide(" ");
+    let paragraphs: Vec<Vec<(&str, f32)>> = text
+        .split('\n')
+        .map(|paragraph| paragraph.split(' ').map(|w| (w, wide(w))).collect())
+        .collect();
     let wrap = |size: f32| -> Vec<String> {
+        let near = inner * 0.02 + 0.5;
         let mut texts: Vec<String> = Vec::new();
-        for paragraph in job.text.replace('\r', "").split('\n') {
+        for paragraph in &paragraphs {
             let mut current = String::new();
-            for word in paragraph.split(' ') {
-                let candidate = if current.is_empty() {
-                    word.to_string()
+            let mut so_far = 0.0;
+            for (word, width) in paragraph {
+                if current.is_empty() {
+                    current.push_str(word);
+                    so_far = *width;
+                    continue;
+                }
+                let before = current.len();
+                current.push(' ');
+                current.push_str(word);
+                let about = (so_far + space + width) * size;
+                let past = if (about - inner).abs() < near {
+                    wide(&current) * size > inner
                 } else {
-                    format!("{current} {word}")
+                    about > inner
                 };
-                if !current.is_empty()
-                    && width_at_one(&shape_line(&candidate).glyphs) * size > inner
-                {
+                if past {
+                    current.truncate(before);
                     texts.push(std::mem::replace(&mut current, word.to_string()));
+                    so_far = *width;
                 } else {
-                    current = candidate;
+                    so_far += space + width;
                 }
             }
             texts.push(current);

@@ -270,6 +270,9 @@ pub(crate) fn open_renderer(
 pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
+    /// The document with a picture for each comment and answer that holds
+    /// none, which `render` leaves out; made when such a page is asked for.
+    drawn: std::cell::OnceCell<(PdfDocument, Box<dyn RenderDoc>)>,
     lines_cache: std::cell::RefCell<HashMap<(usize, Reading), Vec<TextLine>>>,
     /// Where the letters stand that a page read so far draws twice, and a
     /// reading has once (`second_copies`); nothing for a page with none.
@@ -301,6 +304,7 @@ impl Document {
         Ok(Self {
             pdf,
             render,
+            drawn: Default::default(),
             lines_cache: Default::default(),
             twice: Default::default(),
             edit_cache: Default::default(),
@@ -326,7 +330,25 @@ impl Document {
         index: usize,
         scale: f32,
     ) -> Result<warraq_render::Bitmap, CoreError> {
-        Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
+        Ok(self.shown(index)?.1.render(index, scale.clamp(0.05, 8.0))?)
+    }
+
+    /// The document page `index` is drawn and read from as a person sees it,
+    /// with its renderer: this one, unless a mark on the page leaves the
+    /// drawing to its reader (`PdfDocument::has_bare_marks`).
+    fn shown(&self, index: usize) -> Result<(&PdfDocument, &dyn RenderDoc), CoreError> {
+        if !self.pdf.has_bare_marks(index) {
+            return Ok((&self.pdf, self.render.as_ref()));
+        }
+        if self.drawn.get().is_none() {
+            let mut copy = self.pdf.with_marks_drawn()?;
+            let render = open_renderer(&self.pdf, copy.save_to_vec()?, None)?;
+            let _ = self.drawn.set((copy, render));
+        }
+        Ok(match self.drawn.get() {
+            Some((copy, render)) => (copy, render.as_ref()),
+            None => (&self.pdf, self.render.as_ref()),
+        })
     }
 
     /// A page drawn by the engine that reads it, whatever paints it for a
@@ -339,7 +361,7 @@ impl Document {
         index: usize,
         scale: f32,
     ) -> Result<warraq_render::Bitmap, CoreError> {
-        Ok(self.render.look(index, scale.clamp(0.05, 8.0))?)
+        Ok(self.shown(index)?.1.look(index, scale.clamp(0.05, 8.0))?)
     }
 
     /// A page as it is drawn, for an edit that looks at what is round the
@@ -427,7 +449,7 @@ impl Document {
 
     /// What each glyph of the page is set in, in the same space as `text_lines`.
     pub(crate) fn looks(&self, index: usize) -> Result<warraq_render::Looks, CoreError> {
-        Ok(self.render.looks(index)?)
+        Ok(self.shown(index)?.1.looks(index)?)
     }
 
     /// The text of Warraq's page marks on the page only, which
@@ -441,7 +463,8 @@ impl Document {
     /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
     /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
     pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<LetterInk>>, CoreError> {
-        let (glyphs, marked, inks) = self.render.inked_glyphs(index)?;
+        let (pdf, render) = self.shown(index)?;
+        let (glyphs, marked, inks) = render.inked_glyphs(index)?;
         if inks.is_empty() {
             return Ok(vec![]);
         }
@@ -458,7 +481,12 @@ impl Document {
                 None => moves_the_pen(g).then(|| middle(g)),
             })
             .collect();
-        let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
+        let page = self.glyph_sets(
+            index,
+            pdf,
+            (glyphs, marked),
+            &[Reading::Content, Reading::Marks],
+        )?;
         let mut out = vec![];
         for set in page.sets {
             // Each glyph's line, by its place in the set.
@@ -569,22 +597,22 @@ impl Document {
     /// other page none is. Other programs' artifacts — Word's running heads
     /// and footers, say — are the page's text like the rest.
     fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
-        let (glyphs, marked) = self.render.marked_glyphs(index)?;
-        self.glyph_sets(index, glyphs, marked, readings)
+        let (pdf, render) = self.shown(index)?;
+        self.glyph_sets(index, pdf, render.marked_glyphs(index)?, readings)
     }
 
-    /// `read_glyph_sets`, of a page already read.
+    /// `read_glyph_sets`, of a page already read from `pdf`.
     fn glyph_sets(
         &self,
         index: usize,
-        mut glyphs: Vec<PositionedGlyph>,
-        marked: warraq_render::MarkedGlyphs,
+        pdf: &PdfDocument,
+        (mut glyphs, marked): (Vec<PositionedGlyph>, warraq_render::MarkedGlyphs),
         readings: &[Reading],
     ) -> Result<PageGlyphs, CoreError> {
         let object = |by: &u32| marked.objects.get(*by as usize).copied();
         let drawn_in: Option<Vec<u32>> = marked.drawn_by.iter().map(object).collect();
         warraq_text::tell_those_drawn_in_one_go(&mut glyphs, &drawn_in.unwrap_or_default());
-        let sequences = self.pdf.marked_content(index).filter(|sequences| {
+        let sequences = pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
         });
@@ -900,6 +928,7 @@ impl Document {
     pub(crate) fn show_anew(&mut self) -> Result<Box<dyn RenderDoc>, CoreError> {
         let bytes = self.pdf.save_to_vec()?;
         let render = open_renderer(&self.pdf, bytes, None)?;
+        self.drawn.take();
         self.lines_cache.borrow_mut().clear();
         self.twice.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();

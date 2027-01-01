@@ -662,6 +662,7 @@ impl Document {
         self.pdf_mut().put_back(before);
         if let Some(shown) = shown {
             self.render = shown;
+            self.drawn.take();
         }
         read
     }

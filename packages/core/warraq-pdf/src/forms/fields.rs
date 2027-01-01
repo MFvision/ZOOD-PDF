@@ -825,7 +825,7 @@ impl PdfDocument {
     }
 
     /// The same for an array.
-    fn update_array(
+    pub(crate) fn update_array(
         &mut self,
         owner: ObjectId,
         key: &[u8],
@@ -1644,7 +1644,7 @@ fn calculation_order(
 
 /// The matrix of a widget's appearance on a page turned by `turn`, so what
 /// it draws stands upright as the page is shown (`/MK /R`).
-fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
+pub(crate) fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
     let m: [f32; 6] = match turn {
         90 => [0.0, 1.0, -1.0, 0.0, h, 0.0],
         180 => [-1.0, 0.0, 0.0, -1.0, w, h],
@@ -1654,7 +1654,7 @@ fn rotation_matrix(turn: i64, w: f32, h: f32) -> Option<Object> {
     Some(Object::Array(m.iter().map(|v| Object::Real(*v)).collect()))
 }
 
-fn form_xobject(w: f32, h: f32, matrix: Option<Object>, content: Vec<u8>) -> Stream {
+pub(crate) fn form_xobject(w: f32, h: f32, matrix: Option<Object>, content: Vec<u8>) -> Stream {
     let mut dict = Dictionary::from_iter([
         ("Type", Object::Name(b"XObject".to_vec())),
         ("Subtype", Object::Name(b"Form".to_vec())),
@@ -1691,7 +1691,7 @@ fn empty_appearance(w: f32, h: f32, text: bool, matrix: Option<Object>) -> Strea
 }
 
 /// A circle round `(cx, cy)` as four Bézier quarters.
-fn circle(cx: f32, cy: f32, r: f32) -> String {
+pub(crate) fn circle(cx: f32, cy: f32, r: f32) -> String {
     let k = 0.5523 * r;
     let p = |x: f32, y: f32| format!("{x:.2} {y:.2}");
     format!(
@@ -1728,7 +1728,7 @@ fn radio_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream 
 
 /// A check box's appearance: a tick when on, nothing when off. Drawn as a
 /// path, so it needs no font in any reader.
-fn check_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream {
+pub(crate) fn check_appearance(w: f32, h: f32, on: bool, matrix: Option<Object>) -> Stream {
     let content = if on {
         let s = w.min(h);
         let (ox, oy) = ((w - s) / 2.0, (h - s) / 2.0);

@@ -363,6 +363,9 @@ impl PdfDocument {
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {
             copy.doc.trailer.remove(key);
         }
+        // What only says what it is gets its picture first, while a field
+        // still has the script it shows its value by.
+        copy.draw_bare_marks_in(None, true, &|_| true)?;
         // Scripts and automatic actions.
         let mut actions = 0;
         for object in copy.doc.objects.values_mut() {

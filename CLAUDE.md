@@ -157,7 +157,7 @@ scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks
                           open-a-file check of the built app, and dry-run/, which tries that
                           check on Linux against a stand-in app), support/ (guide pictures
                           and PDFs), icon/, windows/ (Store package), bench/ (speed and memory),
-                          fonts/ (signs added to the bundled faces)
+                          fonts/ (signs added to the bundled faces; the engine's own two small ones)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
                           architecture-assessment.md (rebuild or repair, measured), decisions/
                           (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,

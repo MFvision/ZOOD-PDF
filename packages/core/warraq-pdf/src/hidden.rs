@@ -942,6 +942,7 @@ impl PdfDocument {
         self.has_pages()?;
         let mut copy = self.detached_copy();
         copy.fix_arabic_appearances(font)?;
+        copy.draw_bare_answers(Some(font))?;
         let gone = copy.flatten_forms(true);
         copy.unreach(&gone);
         copy.remove_scripts();
@@ -983,6 +984,7 @@ impl PdfDocument {
             gone.extend(copy.remove_hidden_layers());
         }
         if remove.contains(&Hidden::Forms) {
+            copy.draw_bare_answers(None)?;
             gone.extend(copy.flatten_forms(false));
         }
         gone.extend(copy.remove_annotations(|subtype| {
@@ -1301,6 +1303,14 @@ impl PdfDocument {
             }
         }
         fields
+    }
+
+    /// An answer with no picture of its own would go with its field: it is
+    /// given one, for `flatten_forms` to keep.
+    fn draw_bare_answers(&mut self, arabic: Option<&[u8]>) -> Result<usize> {
+        self.draw_bare_marks_in(arabic, true, &|annot| {
+            name_of(annot.get(b"Subtype").ok()) == Some(b"Widget")
+        })
     }
 
     /// Draws each form field's appearance into its page, then removes the

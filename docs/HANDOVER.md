@@ -91,10 +91,44 @@ The picture of the Redact tool in the Help guide shows the note from before.
   is not (read in its source). Smart-card modules were held to full paths and known folders already.
 - **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
 - Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
+## Answers and comments that hold no picture of their own (2027-01-01, L159 and L174 of `docs/bugs/BUGS.md`)
+
+A field may say its answer, and a highlight its colour and corners, and leave the drawing (`/AP`) to the
+reader. Forms filled in by a company's own system often come so. PDFium draws them, so they were on the
+screen; our own drawing and reading left them out. Found while the computer app's pictures were compared.
+
+- **Lost for good.** "Flatten form" and "Remove hidden information" (forms) took an English answer, a
+  drop-down's choice and a tick away with the field, on every system; an Arabic answer was kept, by the
+  redrawing before it. A PDF/A or PDF/X copy lost them too, and a text box as well.
+- **Missing.** In a browser and on the iPhone: pictures of pages (Export, Compare, Home, the Library), and
+  on every system what is read from a page: its text, search, Word and Excel, Ask AI.
+- **The repair**, one for all: `warraq-pdf/src/appearance/bare.rs` gives each a picture from what it says.
+  For drawing and reading that is a copy, made only when a page with such a mark is asked for
+  (`Document::shown`); for the others it is in the new file. The file that was opened is not touched.
+  PDF/A had a drawing of its own for some kinds; it is gone.
+- **Two small faces** (Cairo and Inter, cut to their letters, 110 KB) are in the engine for it:
+  `scripts/fonts/field-faces.py`.
+- **Limits:** 20,000 marks in a file, 20,000 bytes of one answer, a million of all. Left out as PDFium leaves
+  them out: a stamp or an attached file's pin with no picture, and a link's frame. A picture that is
+  older than its answer is still believed in a file that does not ask for new ones. The side panel's small pages are EmbedPDF's own.
+- A long answer is fitted to its box about three times faster (`layout`): each word is measured once.
+
+- **The picture left behind.** A program that fills in a form may leave the picture of the empty field, or of the
+  answer before, and ask for new ones (`/NeedAppearances`). Our drawing showed the old one; PDFium drew the answer
+  again in a font of its own, Arabic letter by letter. Both paint ours now.
+- **Arabic choices of a list, backwards in the Mac app's pictures (L174).** PDFium's own again, and gone with it.
+
+Every PDF of this repository but one made for speed was drawn and read before and after (612 pages): six pages
+changed, each with such a mark on it.
+
+25 kinds in `warraq-core/tests/bare_marks.rs`, and `apps/web/e2e/bare-marks.spec.ts` clicks the two ways an
+answer was lost. Of the nine engine tests six failed before (one of them only with PDFium painting); what is
+hidden, what redact takes and the time limit were right or quick, and are held so. Linux only.
+
 ## The computer app's pictures of a page: forms and scans as in a browser (2027-01-01, L145 of `docs/bugs/BUGS.md`)
 
-The Windows and Mac apps paint a page with PDFium wherever a person is shown a picture of it: Print
-on Windows, Present, Export to pictures, the quick tools, Compare. The engine's tests are run with
+The Mac app paints a page with PDFium wherever a person is shown a picture of it: Present, Export to
+pictures, the quick tools, Compare. (The Windows installer carries no PDFium, so there it is our own drawing.) The engine's tests are run with
 our own drawing, so nobody had run them that way; 61 failed. This is the part about pictures; what
 the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 
@@ -197,6 +231,7 @@ ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an
 - **Tests.** `e2e/form-own-font.spec.ts` (an answer, a drop-down, the frame and side; the first two on the page and in the saved file;
   all three fail before),
   `letters_a_forms_own_font_was_cut_from_are_drawn` in `appearance.rs`. Linux only.
+or a Mac. What our own drawing left out is the section above this one.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
