@@ -65,6 +65,9 @@ What the checker met while testing the second round (G12 to G14, and two tests):
   A page gone to is looked at again when the view lies still and brought to the middle: keys in one
   breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
   strip stays where it is left.
+- **A key counts from the page gone to (G18)**, until the view rests there. On a slow computer a jump
+  arriving late said the page before, and Page Up with the right arrow a quarter of a second later
+  came out as one key (about 1 run of eight keys in 44 at a quarter of the speed; 0 of 132 after).
 - **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
   `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
   leaves the strip alone.
