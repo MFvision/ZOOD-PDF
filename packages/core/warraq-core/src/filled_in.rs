@@ -223,7 +223,7 @@ fn answers(
             .collect()
     };
     // Over the row: most of its letters are. One of an answer's must hide a
-    // sign; an "l" or a full stop in a run of its own hides none.
+    // sign; one between two dots hides none.
     let over = |drawn: &Drawn| -> bool {
         let own = letters(drawn);
         let within = |(from, to): &&(f32, f32)| (left..=right).contains(&((from + to) / 2.0));
@@ -231,7 +231,9 @@ fn answers(
     };
     let hides = |drawn: &Drawn| -> bool {
         letters(drawn).iter().any(|(from, to)| {
-            let sign = |(l, r): &(f32, f32)| to.min(*r) - from.max(*l) > 0.5 * (r - l);
+            // A "…" is wider than a letter, which may stand within one.
+            let sign =
+                |(l, r): &(f32, f32)| to.min(*r) - from.max(*l) > 0.5 * (r - l).min(to - from);
             row.signs.iter().any(sign)
         })
     };
@@ -261,13 +263,17 @@ fn answers(
         // runs of its own where each word is one.
         while let Some((&next, drawn)) = runs.iter().find(|(run, drawn)| {
             let close = NEXT_WORD * size;
+            let goes_on = |rightwards: bool| {
+                let written = own.iter().filter_map(|run| runs.get(run));
+                next_word(glyphs, written, drawn, rightwards)
+            };
             let past_right = drawn.to > right
                 && drawn.from >= left
-                && (drawn.from < right || to > right)
+                && (drawn.from < right || to > right || to + close > right && goes_on(true))
                 && drawn.from - to <= close;
             let past_left = drawn.from < left
                 && drawn.to <= right
-                && (drawn.to > left || from < left)
+                && (drawn.to > left || from < left || from - close < left && goes_on(false))
                 && from - drawn.to <= close;
             !blank(drawn)
                 && !own.contains(run)
@@ -291,4 +297,32 @@ fn answers(
         answer.sort_unstable();
         found(answer);
     }
+}
+
+/// Whether a word that stands wholly past the end of a line, beside an answer
+/// that ends on it, goes on with the answer: it is in the same font, and
+/// nothing is drawn between the two. What a form prints after the line is not
+/// ("____ (in full)"): to the right, the next word is drawn after the answer.
+fn next_word<'a>(
+    glyphs: &[PositionedGlyph],
+    written: impl Iterator<Item = &'a Drawn>,
+    drawn: &Drawn,
+    rightwards: bool,
+) -> bool {
+    let ends = |of: &Drawn| Some((*of.glyphs.first()?, *of.glyphs.last()?));
+    let Some((first, last)) = ends(drawn) else {
+        return false;
+    };
+    let (mut from, mut to) = (usize::MAX, 0);
+    let mut same_font = false;
+    for run in written {
+        if let Some((a, b)) = ends(run) {
+            (from, to) = (from.min(a), to.max(b));
+            same_font |= glyphs[a].font == glyphs[first].font;
+        }
+    }
+    let nothing = |between: &[PositionedGlyph]| between.iter().all(is_blank);
+    let after = to < first && nothing(&glyphs[to + 1..first]);
+    let before = last < from && nothing(&glyphs[last + 1..from]);
+    same_font && (after || before && !rightwards)
 }
