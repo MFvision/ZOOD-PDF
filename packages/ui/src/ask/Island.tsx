@@ -66,6 +66,8 @@ import {
   answersItNow,
   detailLeftOut,
   fitWindowText,
+  replyFault,
+  replyPrompt,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
 import { recall } from './memory';
@@ -424,7 +426,7 @@ function baseName(path: string): string {
 }
 
 /** Why a draft waits, by what it waits for; the two with details in their words are said where they are shown. */
-const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder', notArabic: 'ask.heldNotArabic', notEnglish: 'ask.heldNotEnglish' } as const;
+const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder', notArabic: 'ask.heldNotArabic', notEnglish: 'ask.heldNotEnglish', echo: 'ask.heldEcho' } as const;
 
 type Phase =
   | { kind: 'idle' }
@@ -467,7 +469,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish' | 'echo';
       unsure?: string;
       /** What the window asks the person for and the reply leaves out (`detailLeftOut`). */
       missing?: string;
@@ -1196,13 +1198,13 @@ function Island() {
    * the window that it leaves out, said beside it. Written or shown, it is never a thing done: its
    * line gets no tick and says that nothing was sent.
    */
-  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | null = null, missing = '') => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | 'echo' | null = null, missing = '') => {
     const placed = { kind: 'placed' as const, words, say, text, app, ...(missing ? { missing } : {}) };
     if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
     if (TERMINAL.test(app)) return setPhase({ ...placed, held: 'terminal' });
     if (quotes) return setPhase({ ...placed, held: 'library' });
     if (unsure.length > 0) return setPhase({ ...placed, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
-    if (wrong) return setPhase({ ...placed, held: wrong === 'ar' ? 'notArabic' : 'notEnglish' });
+    if (wrong) return setPhase({ ...placed, held: wrong === 'echo' ? wrong : wrong === 'ar' ? 'notArabic' : 'notEnglish' });
     if (reply && speaksAsAssistant(text)) return setPhase({ ...placed, held: 'assistant' });
     if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ ...placed, held: 'order' });
     await act(mine, 'ask_paste', { text });
@@ -1282,6 +1284,26 @@ function Island() {
         return draft && { ...draft, text: withoutStrayDash(draft.text, '') };
       };
       let result = await write(id);
+      let fault = result?.kind === 'reply' ? replyFault(result.text, text, context.style) : null;
+      if (result && fault) {
+        // Their own words sent back, or the wrong language: asked once more with a few lines of its own, and never pasted unseen.
+        uiLog(`ask: the draft is no reply (${fault}): writing it once more`);
+        const into = fault === 'notArabic' ? 'ar' : fault === 'notEnglish' ? 'en' : arabicShare(text) > 0.5 ? 'ar' : 'en';
+        const messages = [
+          { role: 'system' as const, content: replyPrompt(into) },
+          { role: 'user' as const, content: `The message they received:\n<message>\n${fitWindowText(text, 1600)}\n</message>\n\nWrite the person's reply in ${into === 'ar' ? 'Arabic' : 'English'}.` },
+        ];
+        const again = await still(mine, think(`${id.slice(0, -'-draft'.length)}-plain-draft`, { model: brain.id, messages, grammar: null, maxTokens: 400, contextTokens: 8192 }, DECISION_MS)).catch((error: unknown) => {
+          if (era.current !== mine) throw error;
+          uiLog(`ask: the second draft failed: ${String(error)}`);
+          return null;
+        });
+        const reply = again && !again.cutOff && !again.timedOut ? withoutStrayDash(cleanAnswer(again.text), '') : '';
+        if (reply && !reply.startsWith('{') && replyFault(reply, text, context.style) === null) {
+          result = { ...result, text: reply };
+          fault = null;
+        }
+      }
       let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : null;
       if (missing) {
         // Asked for their number, and the reply passes over it: written once more with the question, or said beside it.
@@ -1300,7 +1322,7 @@ function Island() {
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
-        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, null, missing?.question);
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, fault === null ? null : fault === 'echo' ? fault : fault === 'notArabic' ? 'ar' : 'en', missing?.question);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -1993,7 +2015,7 @@ function Island() {
         if (era.current !== mine) return;
         const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = wanting === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
-        if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
+        if ((nextFault === null && !(felt && tellsTheDate(next.text))) || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
           fault = nextFault;
         }

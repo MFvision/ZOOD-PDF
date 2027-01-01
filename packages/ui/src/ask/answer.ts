@@ -135,7 +135,7 @@ export function translatorPrompt(into: 'ar' | 'en'): string {
  * for: «تعبان اليوم وعندي ثلاث اجتماعات» was answered with the date and "work begins at three in the morning".
  */
 export function tellsTheDate(answer: string): boolean {
-  return /\b20\d\d\b|\btoday(?:['’]?s date)? is\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,|اليوم هو|تاريخ اليوم|التاريخ(?: هو)?/i.test(answer);
+  return /\b20\d\d\b|\btoday['’]?s date is\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,|\btoday is (?:the )?(?:\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|اليوم هو (?:يوم )?(?:ال(?:[اأ]حد|[اإ]ثنين|ثلاثاء|[اأ]ربعاء|خميس|جمع[ةه]|سبت)|[\d٠-٩])|تاريخ اليوم|التاريخ(?: هو)? [\d٠-٩]/i.test(answer);
 }
 
 /** Words about how the person feels. */

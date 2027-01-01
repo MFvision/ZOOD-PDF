@@ -284,7 +284,7 @@ const ADDS = ['watermark', 'numbers', 'sign'] as const;
  */
 export function toolsNamed(words: string): AskTool[] {
   const said = normalize(words);
-  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said));
+  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'compress' && WANTED_SMALLER.test(plainOf(words))));
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
