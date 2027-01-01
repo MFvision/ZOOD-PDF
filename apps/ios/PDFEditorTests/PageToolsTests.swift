@@ -297,8 +297,8 @@ extension BatchTests {
     /// "وتحته"), and an .xls gave its first sheet alone.
     func testOldOfficeFilesMadePDFsReadBack() async throws {
         let cases: [(name: String, ending: String, says: [String])] = [
-            ("report-ar", "doc", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "المجموع", "لأن قسمها"]),
-            ("report-ar", "rtf", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "المجموع", "لأن قسمها"]),
+            ("report-ar", "doc", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "السعر الكمية الصنف", "المجموع", "لأن قسمها"]),
+            ("report-ar", "rtf", ["التقرير السنوي", "مكتبة", "مقدمة", "وتحته خط", "وملوّن", "الموقع", "البند الأول", "المبيعات", "السعر الكمية الصنف", "المجموع", "لأن قسمها"]),
             ("budget-ar", "xls", ["الميزانية", "الرواتب", "125,000.50", "المجموع", "Summary"]),
             ("slides-ar", "ppt", ["أرقام الربع", "المبيعات", "المدينة", "ملاحظة مهمة"]),
         ]
@@ -325,9 +325,11 @@ extension BatchTests {
         print("BREAK old-office \(name): \(PDFDocument(data: made.bytes)?.pageCount ?? 0) pages, unread \(made.unread), first sheet only \(made.firstSheetOnly): \(read.prefix(700))")
         let missing = says.filter { !read.contains($0) }
         XCTAssertEqual(missing, [], name)
+        // A page break or a picture's place is no letter.
+        XCTAssertFalse(read.contains("\u{FFFD}"), name)
         XCTAssertEqual(made.unread, 0, name)
         XCTAssertFalse(made.firstSheetOnly, name)
-        if !missing.isEmpty || made.unread > 0 {
+        if !missing.isEmpty || made.unread > 0 || read.contains("\u{FFFD}") {
             // The file itself, to be looked into where there is no Mac: a line of the log holds a thousand letters.
             let all = Array(made.bytes.base64EncodedString().utf8)
             for from in stride(from: 0, to: min(all.count, 400_000), by: 900) {
