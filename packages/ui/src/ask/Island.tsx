@@ -124,7 +124,7 @@ import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
 import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, FEELING_PROMPT, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
+import { ANSWER_PROMPT, FEELING_PROMPT, letterPrompt, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -138,6 +138,8 @@ import {
   fileVerdict,
   answered,
   nothingWritten,
+  opensWithTheRequest,
+  withoutStrayDash,
   onlyAnswered,
   researchVerdict,
   rowNames,
@@ -1276,7 +1278,8 @@ function Island() {
             DECISION_MS,
           ),
         );
-        return readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+        const draft = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+        return draft && { ...draft, text: withoutStrayDash(draft.text, '') };
       };
       let result = await write(id);
       let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : null;
@@ -1977,8 +1980,8 @@ function Island() {
       const source = translation && (translation.text || fitWindowText(text, roomy ? 2400 : 1200));
       return translation && source && (how === 'language' || how === 'off') ? { system: translatorPrompt(translation.into), words: source } : null;
     };
-    // Told how someone feels, the lighter model read today's date and the time out.
-    if (fault === null && saysAFeeling(whole) && tellsTheDate(got.text)) fault = 'example';
+    // Told how someone feels, the lighter model read today's date and the time out, or said the feeling back.
+    if (fault === null && saysAFeeling(whole) && (tellsTheDate(got.text) || opensWithTheRequest(got.text, whole))) fault = 'example';
     const again = secondTry(fault, got.timedOut);
     if (again && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog(`ask: the answer did not hold (${fault ?? ''}): writing it once more`);
@@ -2429,13 +2432,34 @@ function Island() {
       windowText.current ??= readWindow().catch(() => '');
       return writtenInAnother(one.text, words, language, await still(mine, windowText.current));
     };
+    /** The letter alone, asked for in a few lines of their own (`letterPrompt`). */
+    const letter = async (): Promise<Decision | null> => {
+      const done = await think(
+        `${id}-blank-think`,
+        {
+          model: model.id,
+          messages: [
+            { role: 'system', content: letterPrompt(languageAsked(words) ?? languageOf(words)) },
+            { role: 'user', content: words },
+          ],
+          grammar: null,
+          maxTokens: 500,
+          contextTokens: 4096,
+          screen: false,
+        },
+        DECISION_MS,
+      );
+      wanted(mine);
+      const written = cleanAnswer(done.text);
+      return done.timedOut || done.cutOff || !written ? null : { ...decision!, say: '', text: written };
+    };
     // Nothing in the draft to read: asked once more, and never pasted as if it were one.
     if (decision.act === 'write' && nothingWritten(decision.text, words)) {
       uiLog('ask: the draft had no words in it: asking once more');
       const again =
         skipping.current || timeLeft(stepClock(), Date.now()) <= RETRY_NEEDS_MS
           ? null
-          : await decide(`${id}-blank-think`, retryLine('blank', languageOf(words))).catch((error: unknown) => {
+          : await ((text || screen) && (asksForReply(words) || pointsHere(words)) ? decide(`${id}-blank-think`, retryLine('blank', languageOf(words))) : letter()).catch((error: unknown) => {
               if (era.current !== mine || skipping.current) throw error;
               uiLog(`ask: the second writing failed: ${String(error)}`);
               return null;
@@ -2460,6 +2484,7 @@ function Island() {
         wrong = null;
       }
     }
+    if (decision.act === 'write') decision.text = withoutStrayDash(decision.text, words);
     if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
     // What it writes beside something that is done or shown never says more than was done (`checks.ts`).

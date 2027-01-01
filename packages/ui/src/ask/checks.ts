@@ -106,13 +106,42 @@ const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
 ];
 const plainSentence = (sentence: string) => normalize(sentence).replace(/^[\s\d.)•*-]+/, '').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
 
-/** The request said back: «خايف من المقابلة بكرة» was answered with the same words (the real model, 2027-01-01). "Good morning" may be. */
-const onlyRepeats = (written: string, asked: string) => plainSentence(asked).split(' ').length >= 3 && plainSentence(written) === plainSentence(asked);
+/** How many letters apart two short texts are: the first 200 of each, which is more than a request worth saying back. */
+function lettersApart(a: string, b: string): number {
+  const [one, two] = [[...a.slice(0, 200)], [...b.slice(0, 200)]];
+  let row = two.map((_, i) => i + 1);
+  one.forEach((letter, i) => {
+    let corner = i;
+    let left = i + 1;
+    row = row.map((above, k) => {
+      left = Math.min(above + 1, left + 1, corner + (letter === two[k] ? 0 : 1));
+      corner = above;
+      return left;
+    });
+  });
+  return row.at(-1) ?? one.length;
+}
+
+/** The request said back, with a letter or two changed on the way: «مبسوط اليوم» came back as «مبسط اليوم» (the real model, 2027-01-01). "Good morning" may be. */
+function onlyRepeats(written: string, asked: string): boolean {
+  const [said, words] = [plainSentence(written), plainSentence(asked)];
+  return words.split(' ').length >= 3 && Math.abs(said.length - words.length) <= 3 && lettersApart(said, words) <= Math.min(3, words.length / 8);
+}
+
+/** An answer that opens with the request itself and then goes on: looked at only where a feeling was told. */
+export const opensWithTheRequest = (written: string, asked: string): boolean => onlyRepeats(written.trim().split(/\n|(?<=[.!?؟])\s/)[0] ?? '', asked);
 
 /** A sign asked for by its name is a text of its own: "type a dash". */
 const A_SIGN = /\b(?:dash|hyphen|arrow|symbol|bullet|star|dot|line|check ?mark|tick|bracket|emoji)s?\b|شرطه|سهم|رمز|نقطه|خط(?= |$)|علامه|نجمه|قوس|ايموجي/;
 /** A draft with nothing in it to read: a lone "- " was pasted for «اكتب اعتذار للمدير عن الغياب», and called the draft (the real model, 2027-01-01). */
 export const nothingWritten = (text: string, asked: string): boolean => !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text) && !(text.trim() && A_SIGN.test(normalize(asked)));
+
+/** A draft without the "- " the lighter model puts before "Dear…": a dash on the first line alone begins no list. */
+export function withoutStrayDash(text: string, asked: string): string {
+  const lines = text.split('\n');
+  const dash = /^\s*[-•*]\s+(?=\S)/;
+  return dash.test(lines[0] ?? '') && !lines.slice(1).some((line) => dash.test(line)) && !A_SIGN.test(normalize(asked)) ? text.replace(dash, '') : text;
+}
 
 /**
  * What an answer says beside the examples of its instructions: each line

@@ -138,7 +138,7 @@ export function tellsTheDate(answer: string): boolean {
 
 /** Words about how the person feels. */
 const FEELS =
-  /\b(?:nervous|anxious|worried|scared|afraid|stressed|tired|exhausted|sad|upset|overwhelmed|lonely|frustrated|burned out|burnt out|hopeless)\b|متوتر|قلقان|(?:^| )قلق|خايف|خائف|تعبان|مرهق|زعلان|حزين|متضايق|مضغوط|زهقان|طفشان|محبط|مهموم|مكتئب/;
+  /\b(?:nervous|anxious|worried|scared|afraid|stressed|tired|exhausted|sad|upset|overwhelmed|lonely|frustrated|burned out|burnt out|hopeless|excited|(?:i m|i am|so|feel|feeling) (?:\S+ )?(?:happy|glad|proud))\b|مبسوط|فرحان|متحمس|فخور|(?:انا|اني) سعيد|متوتر|قلقان|(?:^| )قلق|خايف|خائف|تعبان|مرهق|زعلان|حزين|متضايق|مضغوط|زهقان|طفشان|محبط|مهموم|مكتئب/;
 
 /** Whether the person says how they feel. */
 export function saysAFeeling(words: string): boolean {
@@ -155,6 +155,17 @@ export function saysAFeeling(words: string): boolean {
  */
 export const FEELING_PROMPT =
   'You are Ask ZOOD, a kind and capable assistant. The person tells you how they feel, or what is ahead of them. Say something kind, and give one or two things that help with exactly that, in two or three plain sentences. Never say that you have done something.';
+
+/**
+ * The whole instructions of a second try at a letter whose first try had no
+ * words in it. Asked again with the long instructions, the lighter model
+ * began an apology for an absence and went on about a file it had updated;
+ * with these lines it keeps to what was asked (the real model, 2027-01-01).
+ * A reply to what is on the screen keeps the long ones: they hold the screen.
+ */
+export function letterPrompt(language: 'ar' | 'en'): string {
+  return `You write a letter or message for the person. The person is the sender and it is about the person: "I" is the person. It goes to the one they name. Write it in ${language === 'ar' ? 'Arabic' : 'English'}, polite and short: a greeting to that one, two or three sentences that say exactly what was asked for, and a closing. Write only the message, and [ ] where a name, a date or a reason is missing.`;
+}
 
 // What a model that thinks may leave in front of its answer.
 const THOUGHT = /<think>[\s\S]*?<\/think>\s*/g;
