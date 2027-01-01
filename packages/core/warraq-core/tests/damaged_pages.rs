@@ -643,7 +643,7 @@ fn a_stream_with_no_end_of_its_own_stops_at_the_end_of_its_object() {
     };
     let right = format!("/Length {}", content(HURT).len());
     for length in [right.as_str(), "", "/Length 7", "/Length 900000"] {
-        for end in ["", "\nendstreams", "\n.endstream", "\nendobj"] {
+        for end in ["", "\nendstreams", "\n.endstream", "\nendobj", "endstream"] {
             let sound = hurt(length, end);
             for bytes in [misplaced(&sound, |_, at| at + 7), sound] {
                 let pages = sheets(bytes.clone()).unwrap();

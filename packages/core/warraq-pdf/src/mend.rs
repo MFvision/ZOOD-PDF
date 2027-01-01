@@ -496,18 +496,27 @@ impl<'a> Ends<'a> {
             }
         }
         let (streams, objects) = self.found.get_or_insert_with(|| {
-            let blank = |at: Option<usize>| {
-                let beside = at.and_then(|at| bytes.get(at));
-                beside.is_none_or(|b| is_space(*b))
+            let blank = |at: usize| bytes.get(at).is_none_or(|b| is_space(*b));
+            // Data with no line end after it has its `endstream` right at it.
+            let last = |after: usize| {
+                let rest = bytes.get(after..).unwrap_or_default();
+                let near = &rest[..rest.len().min(MAX_PADDING)];
+                let blanks = near.iter().take_while(|b| is_space(**b)).count();
+                let next = &rest[blanks..];
+                next.is_empty() || next.starts_with(b"endobj")
             };
-            let all = |word: &[u8]| {
+            let all = |word: &[u8], ends_data: bool| {
                 let places = bytes.windows(word.len()).enumerate();
                 let places = places.filter(|(_, w)| *w == word).map(|(at, _)| at);
                 places
-                    .filter(|at| blank(at.checked_sub(1)) && blank(Some(at + word.len())))
+                    .filter(|at| {
+                        let after = at + word.len();
+                        blank(after)
+                            && (at.checked_sub(1).is_none_or(blank) || ends_data && last(after))
+                    })
                     .collect()
             };
-            (all(b"endstream"), all(b"endobj"))
+            (all(b"endstream", true), all(b"endobj", false))
         });
         let first = |of: &[usize]| of.get(of.partition_point(|&at| at < start)).copied();
         let end = match (first(streams), first(objects)) {
