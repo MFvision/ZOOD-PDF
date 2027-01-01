@@ -15,6 +15,7 @@ import {
   toolVerdict,
   withBestPick,
   withoutExamples,
+  nothingWritten,
   claimsAnAct,
   onlyAnswered,
   tallyWords,
@@ -391,6 +392,20 @@ describe('a claim of having done something', () => {
     expect(tallyWords(['done', 'answered', 'failed'], 3, 'en')).toBe('1 done, 1 answered, of 3');
     expect(tallyWords(['answered', 'failed'], 2, 'en')).toBe('1 answered, of 2');
     expect(tallyWords(['done', 'answered'], 2, 'ar')).toMatch(/[؀-ۿ]/);
+  });
+});
+
+describe('nothing said', () => {
+  it('is a draft with no words in it, unless a sign was asked for', () => {
+    for (const text of ['', '- ', '...', '—\n—']) expect(nothingWritten(text, 'اكتب اعتذار للمدير عن الغياب'), text).toBe(true);
+    for (const text of ['نعم', 'OK', '5', '👍']) expect(nothingWritten(text, 'write a reply'), text).toBe(false);
+    expect(nothingWritten('—', 'type a dash')).toBe(false);
+    expect(nothingWritten('', 'type a dash')).toBe(true);
+  });
+  it('is the request said back, and not a greeting returned', () => {
+    expect(answerFault('- خايف من المقابلة بكرة.', 'خايف من المقابلة بكرة', 'ar')).toBe('example');
+    expect(answerFault('صباح الخير', 'صباح الخير', 'ar')).toBeNull();
+    expect(answerFault('طبيعي تخاف. راجع نقطتين ونم بدري.', 'خايف من المقابلة بكرة', 'ar')).toBeNull();
   });
 });
 
