@@ -313,13 +313,15 @@ jobs:
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
+              # As text whatever is in it: one odd character a page held, and
+              # grep said "Binary file matches" in place of every result.
               # Every result first. Some four hundred lines of TOUCH came before
               # them once, and half the iPad's results were cut (2027-01-01).
-              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|HOLDUPS|SCAN-NUMBERS|COPY |Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
-              grep "TOUCH" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -200 || true
-              grep "^BREAK old-office-file" "only-$kind.log" || true
+              grep -aE "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|HOLDUPS|SCAN-NUMBERS|COPY |Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -avE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep -a "TOUCH" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -200 || true
+              grep -a "^BREAK old-office-file" "only-$kind.log" || true
               # The log can be read only when the whole job is over; these sooner.
-              grep -hE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
+              grep -ahE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
             done
             xcrun simctl shutdown "$device" || true
           done

@@ -25,6 +25,11 @@ final class PageCopyTests: XCTestCase {
         return view
     }
 
+    /// A text on one line of the log, a control character as `¤`.
+    private func line(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.replacingOccurrences(of: "\n", with: " | ").unicodeScalars.map { $0.value < 32 || $0.value == 127 ? "¤" : $0 }))
+    }
+
     /// The lines of a text, without the spaces, which two readers count apart.
     private func lines(_ text: String) -> [String] {
         text.split(separator: "\n").map { $0.filter { !$0.isWhitespace } }.filter { !$0.isEmpty }
@@ -36,12 +41,12 @@ final class PageCopyTests: XCTestCase {
             let view = try view(model)
             let page = try XCTUnwrap(view.document?.page(at: 0))
             let all = try XCTUnwrap(page.selection(for: page.bounds(for: .cropBox)))
-            print("COPY \(name) PDFKit: \((all.string ?? "").replacingOccurrences(of: "\n", with: " | "))")
+            print("COPY \(name) PDFKit: \(line(all.string ?? ""))")
             view.setCurrentSelection(all, animate: false)
             view.copy(nil)
             await view.copying?.value
             let copied = try XCTUnwrap(UIPasteboard.general.string)
-            print("COPY \(name) ZOOD: \(copied.replacingOccurrences(of: "\n", with: " | "))")
+            print("COPY \(name) ZOOD: \(line(copied))")
             let core = try await Core.open(bytes: model.bytes)
             let read = try await core.textLines(page: 0).map(\.text).joined(separator: "\n")
             XCTAssertEqual(Set(lines(copied)), Set(lines(read)), name)
@@ -64,7 +69,7 @@ final class PageCopyTests: XCTestCase {
         let box = try XCTUnwrap(reply.decode(Found.self).matches.first?.rects.first).cgRect
         let user = PageSpace.userRect(fromStored: box, in: PageSpace.Frame(page: page))
         let words = try XCTUnwrap(page.selection(for: user.insetBy(dx: 0, dy: 2)))
-        print("COPY part PDFKit: \(words.string ?? "")")
+        print("COPY part PDFKit: \(line(words.string ?? ""))")
         view.setCurrentSelection(words, animate: false)
         view.copy(nil)
         await view.copying?.value
@@ -82,7 +87,7 @@ final class PageCopyTests: XCTestCase {
             let all = try XCTUnwrap(page.selection(for: page.bounds(for: .cropBox)))
             let theirs = all.string ?? ""
             let ours = await PageCopy.text(of: all) { page, boxes in await model.reading(in: boxes, onPage: page) }
-            print("COPY \(name) \(ours == nil ? "stays PDFKit's" : "is ours"): \((ours ?? theirs).replacingOccurrences(of: "\n", with: " | ").prefix(700))")
+            print("COPY \(name) \(ours == nil ? "stays PDFKit's" : "is ours"): \(line(ours ?? theirs).prefix(700))")
             let digits = { (text: String) in text.filter { $0.isNumber || ".,-/%".contains($0) }.sorted() }
             if let ours, PageCopy.hasArabic(ours) { XCTAssertEqual(digits(ours), digits(theirs), name) }
         }
