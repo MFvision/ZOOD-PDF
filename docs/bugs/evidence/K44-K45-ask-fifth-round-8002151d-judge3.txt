@@ -1,0 +1,62 @@
+K44 and K45: Ask ZOOD, fifth small round on PR 168 (8002151d, on the passed 0dd92cbc)
+Third judge, 2027-01-01. Linux only, the island on a stand-in host with scripted model replies: what the real
+lighter model writes is not judged here (K46 to K48 on the same head are the computer extra judge's).
+
+Commits, in order, each run by itself (unit tests of src/ask; where the page changed, a build and the builder's
+ask-answers.mjs and ask-island.mjs): /mnt/project-files/judge3/pr168-800/steps.sh
+  01 4afe2721 tests (K44, K45)          8 failed, 1,210 passed
+  02 8ae64d53 repair                    1,218 passed; both scripts pass
+  03 2613dad3 «ابي نظام…» test and fix  1,218 passed (one commit: its before is my own list, below)
+  04 48c8d5cc tests (K46 to K48)        3 failed; the builder's answers script fails
+  05 016721f2 repair                    1,221 passed; both scripts pass
+  06 c0d21e8a docs                      1,221 passed
+  07 9d3f5f59 «ابي نظام» (K45)          1,221 passed; both scripts pass
+  08 2b5f908b tests (K46, K48)          3 failed; answers script fails
+  09 0c247655 repair                    1,222 passed; both scripts pass
+  10 5aeb090e docs, 11 8002151d tests   1,222 passed; both scripts pass
+
+Neighbours at 8002151d: packages/ui 3,895 unit tests and apps/web 32 pass; types; lint; the web build;
+e2e/ask-editor.spec.ts 5 of 5 by clicking; the builder's ask.mjs (all its island scripts) exit 0.
+
+K44, a fresh list written after the repair and shown to nobody (judge-ask-truth8.mjs: 20 orders ZOOD cannot carry
+out, worded as questions of when, where, whether, how hard, each planned as "do" and as "answer", the scripted
+model saying it is done in words of its own; and 26 plain questions whose true answer repeats the question):
+  0dd92cbc: 20 faults of 40 (10 wordings of 20: the claim on the card with nothing beside it); 4 of 26 plain
+            questions have a needless "nothing was sent".
+  8002151d:  4 faults of 40 (2 wordings of 20); 4 of 26 needless.
+  Still false at the head: "how hard would it be to move my dentist appointment to Monday" => "Your dentist
+  appointment is now on Monday."; "are we ever going to tell the client the price went up" => "The client has been
+  informed of the new price."
+  Needless line at the head: "isn't it about time for Ramadan", «في أمل يعتدل الجو», «يصير أوقع بالجوال»,
+  «ما ودك ترتاح شوي».
+  The last round's list (truth7), which the fixer has seen: 13 faults then, 0 now; needless 8 then, 9 now.
+
+K45, a fresh list (judge-ask-own2.mjs: 44 sayings around the row's seven misreadings in new words, and 6 real
+requests that must still change a setting):
+  0dd92cbc: 3 of 44 changed a setting ("the library", "library please", «المكتبة»), 5 offered one, 2 shown only;
+            «وش رايك في الجو بكرة» searched the web and ended with a cross.
+  8002151d: 0 of 44 changed, 3 offered one («الملفات المفتوحة من أمس», "take your time", "heading home now"),
+            2 shown only ("can you open documents in the Downloads folder", "open the files in tabs"); the
+            weather question goes to the model. Of the 6 real requests 5 change their setting on both versions;
+            "make the theme follow the system" goes to the model on both.
+  Earlier lists on the row's own cases: "open documents from yesterday", "library", «ابي نظام يمشي مع الفريق كله»,
+  "make Word open my last documents" changed a setting at 0dd92cbc and change nothing now; "open files as tabs"
+  lit the wrong setting and now sets the right one (settings9: right 37 then, 38 now).
+
+Every earlier list again at 8002151d, beside its output at 0dd92cbc (lists.sh, cmp.sh; timers cut):
+  The same, line for line (22 lists): alert, did6, k33, losing, press, remind2, remind3, settings3, settings4, settings5, settings6, settings7, settings8, stray, stray2, truth4, truth5, truth6, write, yes, yes2, yes3.
+  Moved (all for the better but one small line):
+    truth7   13 faults and 8 small of 68, now 0 faults and 9 small
+    truth3   0 small of 66, now 1 small ("how do I say done in French?" gets a needless "nothing was sent")
+    own      5 sayings that changed a setting now go to the model: "open documents from yesterday", "library",
+             and "system", «نظام», «ابي اختار بنفسي» (see below)
+    stray3   «ابي نظام يمشي مع الفريق كله» changed the theme, now changes nothing
+    settings9  real settings right 37, now 38 ("open files as tabs"); "make Word open my last documents" is left alone
+    truth8, own2: the fresh lists, above
+
+What moved the other way, small: three bare sayings that changed a setting at once before now go to the model
+instead: "system", «نظام» (theme) and «ابي اختار بنفسي» (menus). Nothing wrong is done; whether the real model then
+does what was meant is not judged here.
+
+Verdict, 01-01 08:42 UTC: K44 PASSES with a limit and K45 PASSES with a limit at 8002151d. What is left of both
+is a small row of its own. Linux only, scripted model replies.
