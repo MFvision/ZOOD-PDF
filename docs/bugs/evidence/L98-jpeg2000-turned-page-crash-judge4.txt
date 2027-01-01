@@ -53,3 +53,12 @@ IN THE APP (07:42 UTC): web build at 0a7140e8, Chromium on Linux (judge4-l98.spe
     page 2: "The pages could not be changed."
  L99 in the app: another file opened afterwards in the same sitting (a Word export, 2 pages) had its tiles drawn
  right. The limit of 10,000 was not reached in these short tries, so L99 is not seen in the app yet, only in the engine.
+
+L99 IN THE APP (07:47 UTC), same build: SEEN. (judge4-l98.spec.ts, the two "L99 in the app" tests; picture
+l99-app-blank-tiles.png)
+ With ia-turned.pdf opened first and Organize pages chosen on it (the crash of L98), then a browser-printed file
+ (tests/corpus/arabic/generated/chrome-variablefont-type3-notonaskh-justified.pdf, 3 pages) opened and Organize pages
+ chosen, again and again: its page tiles are right the first two times (1,572 grey dots in tile 1) and BLANK from the
+ third time on, all three pages white.
+ Without the crash file: right 12 times of 12.
+ So one such scan opened in a sitting makes the page tiles of other files blank a few pages later.
