@@ -141,6 +141,7 @@ import {
   tieRows,
   toolVerdict,
   withBestPick,
+  withoutExamples,
 } from './checks';
 import { IN_SETTINGS, problemWords } from './problems';
 import type { Problem } from './problems';
@@ -1940,13 +1941,21 @@ function Island() {
         if (era.current !== mine) return;
         const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = language === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
-        if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'language' && nextFault === 'language' && closer)) {
+        if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
           fault = nextFault;
         }
       } catch (error) {
         if (era.current !== mine) return;
         uiLog(`ask: the second writing failed: ${String(error)}`);
+      }
+    }
+    if (fault === 'example') {
+      // Still an example of its instructions in it: what else it says is the answer, when it says anything else.
+      const rest = withoutExamples(cleanAnswer(got.text), whole, before);
+      if (rest) {
+        got = { ...got, text: rest };
+        fault = null;
       }
     }
     const decision = answerDecision(got.text);

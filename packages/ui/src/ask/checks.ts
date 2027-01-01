@@ -98,12 +98,40 @@ export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
  * The examples a model is given in its instructions (`ANSWER_PROMPT`), and
  * what a request that they do answer has in it. A small model hands one over
  * as the answer now and then: «احكي لي عن غزوة أحد» got "The capital of France
- * is Paris" (the real model, 2026-12-31).
+ * is Paris" (the real model, 2026-12-31), and a colleague's worry got that and
+ * "I can't know the weather", one under the other (2027-01-01).
  */
 const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
-  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capital|eiffel)\b|فرنس|باريس|عاصم|ايفل/],
+  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capitals?|eiffel)\b|فرنس|باريس|عاصم|عواصم|ايفل/],
   [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
+  [
+    /^(?:لا (?:استطيع|يمكنني) معرفه (?:الطقس|درجه الحراره) الان من هنا|i (?:cannot|can not|can t) (?:know|check|see|tell) the weather (?:right )?(?:from here(?: (?:right )?now)?|now from here))$/,
+    /\b(?:weather|temperature|degrees|forecast|rain|raining|hot|cold|warm|sunny|wind|windy|humid|storm|snow|dust|umbrella|jacket|coat|outside|outdoors?|beach|trip|picnic|walk|wear)\b|طقس|حراره|درج|جو(?= |$)|الجو|مطر|امطار|غبار|رياح|برد|بارد|حار|رطوب|شمس|مظل|جاكيت|البس|بحر|رحله|كشته|طلعه|مشي/,
+  ],
 ];
+const plainSentence = (sentence: string) => normalize(sentence).replace(/^[\s\d.)•*-]+/, '').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * What an answer says beside the examples of its instructions: each line
+ * and sentence is looked at by itself, and one that is an example and
+ * answers nothing here is taken out. The answer as it is when none is, and
+ * nothing when that is all there was. `before`: as in `answerFault`.
+ */
+export function withoutExamples(written: string, asked: string, before = ''): string {
+  const about = normalize(`${before} ${asked}`);
+  const strays = (words: string) => EXAMPLES.some(([example, answers]) => example.test(plainSentence(words)) && !answers.test(about));
+  if (strays(written)) return '';
+  let found = false;
+  const lines = written.split('\n').map((line) => {
+    const sentences = line.split(/(?<=[.!?؟])\s+/);
+    // "1. عاصمة…": the number is no sentence, and goes with what it numbers.
+    const kept = sentences.filter((one, i) => !strays(one) && !(/^\s*\d+[.)]$/.test(one) && sentences[i + 1] !== undefined && strays(sentences[i + 1]!)));
+    if (kept.length === sentences.length) return line;
+    found = true;
+    return kept.length ? kept.join(' ') : null;
+  });
+  return found ? lines.filter((line) => line !== null).join('\n').trim() : written;
+}
 
 /**
  * Whether an answer holds: something was written, the engine was not
@@ -121,9 +149,7 @@ export function answerFault(
   if (!text) return 'empty';
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
-  const said = normalize(text).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  const about = normalize(`${how.before ?? ''} ${asked}`);
-  if (EXAMPLES.some(([example, answers]) => example.test(said) && !answers.test(about))) return 'example';
+  if (withoutExamples(text, asked, how.before) !== text) return 'example';
   if (OTHER_LANGUAGE.test(normalize(asked))) return null;
   const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
   const latin = text.match(LATIN_LETTER)?.length ?? 0;
