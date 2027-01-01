@@ -366,6 +366,7 @@
   "edit.fontAuto": "Automatic",
   "edit.fontResolved": "Font for this paragraph",
   "edit.fontShrunk": "The new text was made smaller to fit the paragraph's box.",
+  "edit.textOver": "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts.",
   "edit.fontUsed.bundled": "This paragraph is set in {wanted}, which the file carries only in part, and the new text needs letters it does not have. The closest face the app carries, {name}, was embedded instead; the replaced text may look different from the rest of the page.",
   "edit.fontUsed.bundledUnknown": "The paragraph's own font could not draw the new text, so the closest face the app carries, {name}, was embedded instead. The replaced text may look different from the rest of the page.",
   "edit.fontUsed.chosen": "The face chosen in the Edit panel, {name}, was embedded in place of the paragraph's own font. The replaced text may look different from the rest of the page.",

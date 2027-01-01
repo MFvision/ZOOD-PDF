@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
+
+More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
+next item, and nobody was told. Of 216 texts made longer on the judge's pages 73 stood on the next one; 1 does now, and
+there no size fits.
+
+- **The sum was wrong.** Smaller letters leave their first row on its line, and it was counted as if it had moved up with
+  them, so the answer was "it fits" in 62 of the 73 (`fit` in `warraq-pdf/src/ops.rs`). The row goes up now when the
+  text needs it, never further than the letters got smaller.
+- **In a list set close, the next item's first letters were taken for the text's own tails** and were no limit
+  (`under` in `warraq-core/src/edit_view.rs`, `room.rs`).
+- **Rows with air between them come closer first** (to 1.15 of the letters' size), so the letters stay larger.
+- **When no size down to six tenths fits, it is said** in the yellow line above the pages (`edit.textOver`), until the
+  text is made shorter or taken back. The iPhone said that the rest was "past the page"; it says the same now.
+
+Tests: `edit_room.rs`, `ops.rs`, `edit-room.spec.ts`. What is under a text is never moved down to make room: that is
+left to the person, as before. Run on Linux only; the iPhone's words were changed and not built.
+
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 
 One letter corrected in an item of a list moved its words against the number and its other rows to

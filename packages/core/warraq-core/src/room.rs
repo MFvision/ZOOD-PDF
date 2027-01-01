@@ -52,6 +52,9 @@ pub(crate) struct Asked {
     pub across: f32,
     /// The box round the page's level text, this paragraph's too.
     pub text: Option<Rect>,
+    /// Where the letters of the text close under it begin: what is drawn from
+    /// there down is not a tail of its own.
+    pub under: Option<f32>,
 }
 
 /// The page as drawn, looked at in the paragraph's frame.
@@ -145,6 +148,13 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         return Ok(nothing_more);
     }
 
+    // Round its own letters and their tails. In a list set close the letters
+    // of the next item begin there too, and taken for its own they were no
+    // limit: a longer item was set over them.
+    let tails = h + 0.35 * size;
+    let tails = asked.under.map_or(tails, |under| tails.min(under - y));
+    let foot = tails.max(0.0) + 0.35 * size;
+
     let bitmap = doc.page_seen(index, true)?;
     let mut seen = Seen {
         px: bitmap.width as f32 / page_width,
@@ -153,7 +163,7 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         page: bitmap,
         upright: asked.upright,
         free: vec![],
-        own: vec![(x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size)],
+        own: vec![(x - slack, y - 0.35 * size, w + 2.0 * slack, foot)],
     };
     // As they are drawn, with the shade at their edges.
     let drawn = asked.lines.iter();

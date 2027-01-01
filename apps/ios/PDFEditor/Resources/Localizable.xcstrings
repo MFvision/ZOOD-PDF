@@ -10005,12 +10005,12 @@
         }
       }
     },
-    "The new text is longer than the space it had; the rest is past the page.": {
+    "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "النص الجديد أطول من المساحة المتاحة له؛ وما زاد خرج عن الصفحة."
+            "value": "لا يتسع المكان هنا لكل النص الجديد، فصار فوق ما تحته أو خرج عن الصفحة. اختصره، أو انقل أحد النصين."
           }
         }
       }
