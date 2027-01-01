@@ -101,11 +101,29 @@ describe('every workflow', () => {
     const folder = fileURLToPath(new URL('../../ios/PDFEditorUITests', import.meta.url));
     const suites = readdirSync(folder)
       .filter((name) => name.endsWith('.swift'))
-      .flatMap((name) => [...readFileSync(join(folder, name), 'utf8').matchAll(/^(?:final )?class (\w+): XCTestCase/gm)].map((m) => m[1] ?? ''));
+      .flatMap((name) => [...readFileSync(join(folder, name), 'utf8').matchAll(/^(final )?class (\w+): (\w*TestCase)\b/gm)])
+      // A class that is not final and that others are made from holds no tests of its own.
+      .filter((m, _, all) => m[1] || !all.some((other) => other[3] === m[2]))
+      .map((m) => m[2] ?? '');
     expect(suites.length).toBeGreaterThan(20);
     expect(
       suites.filter((suite) => !asked.has(suite) && !pictures.includes(suite)),
       'Add the suite to a SUITES list in ios-compile.yml: until then it runs nowhere.',
     ).toEqual([]);
+  });
+
+  it('that runs the test of a second iPad window runs it last', () => {
+    // iPadOS brings the window back with the app, in front: 33 tests after it
+    // looked at its document instead of their own (2027-01-01).
+    const compile = workflows.find(({ name }) => name === 'ios-compile.yml')?.text ?? '';
+    const lists = [...compile.matchAll(/SUITES="([^"]+)"/g)].map((m) => (m[1] ?? '').split(' '));
+    expect(lists.filter((list) => list.includes('WindowUITests')).map((list) => list.at(-1))).toEqual(['WindowUITests']);
+    const folder = fileURLToPath(new URL('../../ios/PDFEditorUITests', import.meta.url));
+    const opens = readdirSync(folder)
+      .filter((name) => name.endsWith('.swift'))
+      .flatMap((name) => readFileSync(join(folder, name), 'utf8').split(/^(?=(?:final )?class )/m))
+      .filter((part) => part.includes('"Open in New Window"'))
+      .map((part) => /class (\w+)/.exec(part)?.[1]);
+    expect(opens, 'A test that opens a second window belongs in WindowUITests.').toEqual(['WindowUITests']);
   });
 });
