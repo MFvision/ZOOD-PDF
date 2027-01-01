@@ -238,6 +238,7 @@ enum FormLabel {
         if !details, matches(key, sentence) { return false }
         if ["other", "اخري"].contains(key) || matches(text, noWords) || matches(text, #"[?؟]|^\s*(?:[Aa][Bb][Oo][Uu][Tt]|عن)\s"#) { return false }
         if matches(key, notThem) || (matches(key, staffOf) && said.contains { holds(staff, $0) }) { return true }
+        if headsAThing(key) { return true }
         let left = leftOf(key)
         // A longer line is something to read, but for "Name and signature of
         // the approving authority".
@@ -612,15 +613,28 @@ enum FormLabel {
         تاليه ادناه اعلاه فقط اختر نعم لا يناير فبراير مارس ابريل مايو يونيو يوليو اغسطس سبتمبر اكتوبر نوفمبر ديسمبر
         محرم صفر رجب شعبان رمضان شوال احد اثنين ثلاثاء اربعاء خميس جمعه سبت
         """)
-    /// Who takes part in something, by what it is: "Event participant",
-    /// «المشارك في الدورة». An event by itself has a name of its own, which is
-    /// not the person's.
+    /// Who takes part in something or pays for it, by what it is: "Event
+    /// participant", «المشارك في الدورة», «المشترك في الخدمة». The thing by
+    /// itself has a name of its own, which is not the person's.
     private static let takesPart: String = {
-        let held = "(?:program|programme|event|workshop|course|competition|conference|seminar)"
-        let who = "(participants?|attendees?|registrants?)"
-        return "(?<= )(?:\(held) \(who)|\(who) (?:in|of) (?:the )?\(held)|"
-            + "((?:ال)?مشاركه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط))(?= )"
+        let held = "(?:program|programme|event|workshop|course|competition|conference|seminar|service|insurance|club)"
+        let who = "(participants?|attendees?|registrants?|subscribers?|members?)"
+        return "(?<= )(?:\(held) \(who)|\(who) (?:in|of|to) (?:the )?\(held)|"
+            + "((?:ال)?(?:مشارك|مشترك)ه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط|خدمه|تامين|نادي|نظام|باقه|صندوق)"
+            + "(?: (?:ال)?(?:طبي|صحي|تدريبي)ه?)?)(?= )"
     }()
+    /// Words that are ordinary on a form («طلب دورة», "Hospital visit") and
+    /// with nothing but `ofAThing` beside them head the thing itself: under
+    /// «بيانات الدورة» «الاسم» is the course's.
+    private static let itsOwn = list("clinic hospital centre center building عياده مستشفي مجمع مركز مستوصف مبني دوره دورات")
+    private static let ofAThing = list("""
+        details detail information info data the date schedule required بيانات معلومات تفاصيل تاريخ جدول مطلوبه
+        تدريبيه مهنيه اولي ثانيه ثالثه اولا ثانيا ثالثا رابعا خامسا
+        """)
+    private static func headsAThing(_ key: String) -> Bool {
+        let words = key.split(separator: " ").map(String.init).filter { matches($0, #"\p{L}"#) }
+        return words.contains { holds(itsOwn, $0) } && words.allSatisfy { holds(itsOwn, $0) || holds(ofAThing, $0) }
+    }
     /// Said in more than one word, each of which could head something else.
     private static let nothingInIt: String = #"(?<= )(?:(?:other|additional|further) (?:information|info|details|data|notes|comments|remarks)|"#
         + #"(?:section|part|step|page|annex|appendix) (?:one|two|three|four|five|[ivx]+)|date and time|"#
