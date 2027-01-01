@@ -67,6 +67,10 @@ const MAX_CELLS: usize = 32;
 const RUNNING: usize = 4;
 const INDENT: f32 = 6.0;
 const MAX_COLUMNS: usize = 200;
+/// The smallest and the largest bullet that is a shape, and how far before its
+/// item's words it stands at most, in their size.
+const BULLET: (f32, f32) = (0.1, 1.2);
+const BEFORE: f32 = 2.5;
 /// Letters of a line as long as a paragraph's, and as short as a name's.
 const LONG: usize = 40;
 const SHORT: usize = 24;
@@ -168,6 +172,9 @@ pub(crate) struct Sheet {
     /// Its upright rules, and its pictures.
     pub uprights: Shelf<()>,
     pub pictures: Shelf<()>,
+    /// Its small shapes and its pictures: a browser draws the bullets of a
+    /// list as these, and the boxes to tick.
+    pub marks: Shelf<()>,
     pub cells: Rc<Cells>,
     pub looks: PageLooks,
     /// How many letters have been looked at for how a line is set.
@@ -417,7 +424,7 @@ impl Sheet {
             return vec![End::Full; lines.len().saturating_sub(1)];
         }
         let mut ends = vec![End::Full; lines.len() - 1];
-        self.part(lines, &mut ends);
+        self.part(lines, page, &mut ends);
         let mut from = 0;
         for k in 0..lines.len() {
             if ends.get(k).is_none_or(|end| *end == End::Apart) {
@@ -431,10 +438,15 @@ impl Sheet {
     /// Marks where a text of its own begins: in another cell of a table, at
     /// a list's next item, under a heading and over one, and past more space
     /// than there is between the lines of the text.
-    fn part(&self, lines: &[TextLine], ends: &mut [End]) {
+    fn part(&self, lines: &[TextLine], page: &Beside, ends: &mut [End]) {
         let rows: Vec<Vec<(usize, usize)>> = lines.iter().map(|l| self.cells.rows_of(l)).collect();
         let looks: Vec<Option<Look>> = lines.iter().map(|l| self.look(l)).collect();
-        let markers: Vec<Option<Marker>> = lines.iter().map(|l| list_marker(&l.text)).collect();
+        let rtl = whole_paragraph(lines).is_some_and(|text| text.direction == Direction::Rtl);
+        let marker = |line: &TextLine| {
+            let drawn = || self.bullet_of(line, rtl, page).map(|_| Marker::Bullet);
+            list_marker(&line.text).or_else(drawn)
+        };
+        let markers: Vec<Option<Marker>> = lines.iter().map(marker).collect();
         // A number or a dash may begin a line by chance, but not two.
         let known: Vec<Marker> = [Marker::Bullet, Marker::Dash, Marker::Count]
             .into_iter()
@@ -477,6 +489,34 @@ impl Sheet {
         }
     }
 
+    /// Where the bullet of an item begins that is a shape or a picture beside
+    /// this line, and no letter of it: how far before its words.
+    fn bullet_of(&self, line: &TextLine, rtl: bool, page: &Beside) -> Option<f32> {
+        let size = line.height / 1.2;
+        let (x0, x1) = (line.x, line.x + line.width);
+        // Level with the letters, and not with what hangs under them.
+        let (top, foot) = (baseline(line) - 0.85 * size, baseline(line) + 0.1 * size);
+        let shapes = self.marks.between(top, foot).filter_map(|(_, (b, _))| {
+            let [left, over, right, under] = *b;
+            let large = (right - left).max(under - over) / size;
+            let off = if rtl { left - x1 } else { x0 - right };
+            ((top..=foot).contains(&((over + under) / 2.0))
+                && (BULLET.0..=BULLET.1).contains(&large)
+                && (-0.1 * size..=BEFORE * size).contains(&off))
+            .then_some(if rtl { right - x1 } else { x0 - left })
+        });
+        let off = shapes.min_by(f32::total_cmp)?;
+        // Other words between the two have it for their own.
+        let between = |(from, to): (f32, f32)| {
+            if rtl {
+                from > x1 - 0.5 && from < x1 + off
+            } else {
+                to < x0 + 0.5 && to > x0 - off
+            }
+        };
+        (!page.level_with(line).any(between)).then_some(off)
+    }
+
     fn look(&self, line: &TextLine) -> Option<Look> {
         if !may_look(&self.looked, self.looks.level_with(line)) {
             return None;
@@ -502,6 +542,11 @@ impl Sheet {
         // beside it.
         let sides = |line: &TextLine| (line.x - x, x + width - (line.x + line.width));
         let free = |(left, right): (f32, f32)| match text.alignment {
+            // Of two lines the one may stand under the middle of the other by
+            // chance: with all its paper on one side it is set out from there.
+            Alignment::Center if lines.len() == 2 && left.max(right) > 4.0 * left.min(right) => {
+                left.max(right)
+            }
             Alignment::Center => 2.0 * left.min(right),
             Alignment::End if rtl => right,
             Alignment::End => left,
@@ -540,7 +585,11 @@ impl Sheet {
             }
         }
         let full = ends.len() - open.len() - count(ends, End::Ended);
-        let item = list_marker(&lines[0].text).is_some();
+        let item = match list_marker(&lines[0].text) {
+            Some(_) => Some(None),
+            None => self.bullet_of(&lines[0], rtl, page).map(Some),
+        };
+        let hangs = |line: &TextLine| item.map(|bullet| hangs(&lines[0], bullet, line, rtl));
         // What is told of one line tells of the next: twice is enough.
         for _ in 0..2 {
             let ended = count(ends, End::Ended);
@@ -554,7 +603,7 @@ impl Sheet {
             };
             open.retain(|&k| {
                 signs.roomy = roomy[k];
-                signs.item = item.then(|| hangs(&lines[0], &lines[k + 1], rtl));
+                signs.item = hangs(&lines[k + 1]);
                 signs.loose = is_loose(&lines[k], &lines[k + 1]);
                 let ended = likely_ended(&lines[k], &lines[k + 1], &signs);
                 if ended {
@@ -573,7 +622,7 @@ impl Sheet {
                 let paragraph = runs_on(k + 1) || k.checked_sub(1).is_some_and(runs_on);
                 is_loose(&lines[k], &lines[k + 1])
                     || (paragraph && ends_sentence(&lines[k].text))
-                    || (item && hangs(&lines[0], &lines[k + 1], rtl) != Hangs::Inside)
+                    || hangs(&lines[k + 1]).is_some_and(|at| at != Hangs::Inside)
             })
             .collect();
         for k in apart {
@@ -646,13 +695,22 @@ enum Hangs {
     Outside,
 }
 
-fn hangs(item: &TextLine, line: &TextLine, rtl: bool) -> Hangs {
+/// Where a line begins that may belong to an item, which begins with its
+/// marker, or after a `bullet` that is no letter of it, so far before it.
+fn hangs(item: &TextLine, bullet: Option<f32>, line: &TextLine, rtl: bool) -> Hangs {
     let half = 0.5 * line.height / 1.2;
     let within = if rtl {
         item.x + item.width - (line.x + line.width)
     } else {
         line.x - item.x
     };
+    if let Some(off) = bullet {
+        return match within {
+            _ if within >= -half => Hangs::Inside,
+            _ if within >= -off - half => Hangs::Under,
+            _ => Hangs::Outside,
+        };
+    }
     if within > half {
         return Hangs::Inside;
     }
@@ -797,6 +855,7 @@ mod tests {
             width: 600.0,
             uprights: Shelf::new([]),
             pictures: Shelf::new([]),
+            marks: Shelf::new([]),
             cells: Rc::default(),
             looks: PageLooks::new(Looks::default(), None),
             looked: Cell::new(0),
@@ -921,6 +980,64 @@ mod tests {
         // One number at a line's start may be there by chance.
         let chance = format!("{} in", "wordy ".repeat(14).trim());
         assert_eq!(ends(&[&chance, "2. of the list above"], 72.0), [Full]);
+    }
+
+    /// A bullet that is a shape is as good as one that is a letter, where it
+    /// stands close before the words and nothing stands between them.
+    #[test]
+    fn an_item_begins_beside_a_bullet_that_is_a_shape() {
+        use End::{Apart, Ended, Full};
+        let long = "wordy ".repeat(14);
+        let list = lines(&[&long, "goes on", "Short one", "Last"], 90.0);
+        // A bullet as large as a small letter, its middle a third of the size
+        // over the baseline of the line.
+        let bullet = |x: f32, row: f32| {
+            let middle = 110.0 + 14.0 * row - 3.5;
+            ([x, middle - 2.0, x + 4.0, middle + 2.0], ())
+        };
+        let with = |marks: Vec<(Bounds, ())>, others: &[TextLine]| {
+            let sheet = Sheet {
+                marks: Shelf::new(marks),
+                ..sheet()
+            };
+            let wide = line(&"word ".repeat(18), 72.0, 40.0);
+            let others: Vec<TextLine> = others.iter().cloned().chain([wide]).collect();
+            ends_on(&sheet, &list, &others)
+        };
+        let beside = |x: f32| [0.0, 2.0, 3.0].map(|row| bullet(x, row)).to_vec();
+        assert_eq!(with(beside(78.0), &[]), [Full, Apart, Apart]);
+        // None, or so far off that they are about something else.
+        assert_eq!(with(vec![], &[]), [Full, Ended, Ended]);
+        assert_eq!(with(beside(50.0), &[]), [Full, Ended, Ended]);
+        // Those of the text before this one: its words stand between.
+        let before: Vec<TextLine> = (0..4).map(|row| line("ab", 76.0, row as f32)).collect();
+        assert_eq!(with(beside(70.0), &before), [Full, Ended, Ended]);
+        // A box round a word, and a speck.
+        let sized = |half: f32| {
+            let marks = beside(78.0).into_iter().map(|([x, y, ..], ())| {
+                let (x, y) = (x + 4.0 - 2.0 * half, y + 2.0);
+                ([x, y - half, x + 2.0 * half, y + half], ())
+            });
+            marks.collect()
+        };
+        assert_eq!(with(sized(2.0), &[]), [Full, Apart, Apart]);
+        assert_eq!(with(sized(7.0), &[]), [Full, Ended, Ended]);
+        assert_eq!(with(sized(0.3), &[]), [Full, Ended, Ended]);
+    }
+
+    #[test]
+    fn two_lines_centred_by_chance_are_no_centred_text() {
+        let foot = line(&"word ".repeat(18), 72.0, 40.0);
+        // A heading, and the first cell of a table under it, a little further in.
+        let heading = [line("Prices", 72.0, 0.0), line("Item", 77.0, 1.0)];
+        let on = |text: &[TextLine]| ends_on(&sheet(), text, std::slice::from_ref(&foot));
+        assert_eq!(on(&heading), [End::Ended]);
+        // In the middle of the page there is as much on either side.
+        let centred = [
+            line("Long words here", 262.5, 0.0),
+            line("Item", 290.0, 1.0),
+        ];
+        assert_eq!(on(&centred), [End::Ended]);
     }
 
     #[test]

@@ -637,6 +637,7 @@ mod tests {
                 })
                 .collect(),
             uprights: uprights.to_vec(),
+            ..Looks::default()
         };
         let runs = PageLooks::new(looks, None).runs(&line("a bc d", 10.0));
         runs.iter()
@@ -692,6 +693,7 @@ mod tests {
                 color: Some([0, 0, 0]),
             }],
             uprights: vec![],
+            ..Looks::default()
         };
         let mut own = line(text, 10.0);
         own.y = 10.0;

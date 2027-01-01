@@ -734,12 +734,16 @@ impl Document {
             }
         };
         let upright = drawing.rules.iter().filter(|r| !r.horizontal);
+        let pictures = || drawing.pictures.iter().map(|at| (*at, ()));
+        let mut looks = self.looks(index)?;
+        let marks = std::mem::take(&mut looks.marks);
         Ok(Sheet {
             width: self.page_size(index)?.0,
             uprights: Shelf::new(upright.map(|r| ([r.at, r.from, r.at, r.to], ()))),
-            pictures: Shelf::new(drawing.pictures.iter().map(|at| (*at, ()))),
+            pictures: Shelf::new(pictures()),
+            marks: Shelf::new(marks.into_iter().map(|at| (at, ())).chain(pictures())),
             cells: cells.clone(),
-            looks: PageLooks::new(self.looks(index)?, None),
+            looks: PageLooks::new(looks, None),
             looked: Cell::default(),
         })
     }
