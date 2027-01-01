@@ -624,6 +624,79 @@ fn changed(op: &str, args: &str, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
     doc.save().map_err(|e| e.to_string())
 }
 
+/// In a file with a wrong index, a stream whose end is not said took in the
+/// object after it, page 3: the tools had no such page, and deleting page 2
+/// took both (L67). PDFium ends it at `endobj`, also where `endstream` has
+/// other letters beside it, and shows all four pages of every one of these.
+#[test]
+fn a_stream_with_no_end_of_its_own_stops_at_the_end_of_its_object() {
+    let hurt = |length: &str, end: &str| {
+        let mut o = objects();
+        let own = content(HURT);
+        o[page_object(HURT)] = [
+            format!("<< {length} >>\nstream\n").as_bytes(),
+            &own,
+            end.as_bytes(),
+        ]
+        .concat();
+        file(&o)
+    };
+    let right = format!("/Length {}", content(HURT).len());
+    for length in [right.as_str(), "", "/Length 7", "/Length 900000"] {
+        for end in ["", "\nendstreams", "\n.endstream", "\nendobj"] {
+            let sound = hurt(length, end);
+            for bytes in [misplaced(&sound, |_, at| at + 7), sound] {
+                let pages = sheets(bytes.clone()).unwrap();
+                assert_eq!(pages, [1, 2, 3, 4], "{length:?} {end:?}");
+                let left = changed("pages.delete", r#"{"pages":[1]}"#, bytes).unwrap();
+                assert_eq!(sheets(left).unwrap(), [1, 3, 4], "{length:?} {end:?}");
+            }
+        }
+    }
+}
+
+/// A file whose index is wrong is saved with one that stands alone. It led
+/// back to the wrong one, which the screen's engine checks first: it then went
+/// through the whole file instead, and a string left open in there took in
+/// all that had been appended, so the change was not on the screen (L66).
+#[test]
+fn a_file_with_a_wrong_index_is_saved_with_a_whole_one() {
+    let mut open = objects();
+    open.push(b"(a text left open".to_vec());
+    let open = misplaced(&file(&open), |n, at| at + 7 * usize::from(n == 1));
+    let cases = wrong_index()
+        .into_iter()
+        .chain([("a text left open", open)]);
+    for (name, bytes) in cases {
+        let length = bytes.len();
+        let saved = changed("pages.rotate", r#"{"pages":[1],"quarterTurns":1}"#, bytes).unwrap();
+        assert_eq!(sheets(saved.clone()).unwrap(), [1, 2, 3, 4], "{name}");
+        let update = String::from_utf8_lossy(&saved[length.min(saved.len())..]).into_owned();
+        assert!(!update.contains("/Prev"), "{name}: {update}");
+        let Some((_, table)) = update.split_once("\nxref\n") else {
+            continue;
+        };
+        let mut number = 0;
+        let mut told = 0;
+        for line in table.lines().take_while(|line| *line != "trailer") {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            match parts[..] {
+                [first, _] => number = first.parse().unwrap(),
+                [at, _, kind] => {
+                    let at: usize = at.parse().unwrap();
+                    let header = format!("{number} 0 obj");
+                    let stands = saved[at..].starts_with(header.as_bytes());
+                    assert!(kind == "f" || stands, "{name}: object {number} at {at}");
+                    told += 1;
+                    number += 1;
+                }
+                _ => panic!("{name}: {line}"),
+            }
+        }
+        assert!(told > 2 * PAGES, "{name}: {told} objects");
+    }
+}
+
 #[test]
 fn every_page_is_read() {
     each(&[1, 2, 3, 4], Ok);
