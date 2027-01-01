@@ -62,10 +62,10 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed-ended.spec.ts b/apps/web/e2e/installed-ended.spec.ts
 new file mode 100644
-index 00000000..483ed2cb
+index 00000000..2616927c
 --- /dev/null
 +++ b/apps/web/e2e/installed-ended.spec.ts
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,87 @@
 +import { expect, test } from '@playwright/test';
 +import type { Page } from '@playwright/test';
 +import { chooseTool, corpus, openPdf } from './helpers';
@@ -79,7 +79,7 @@ index 00000000..483ed2cb
 + * which WebView2 writes to the disk in its own time (2027-01-01).
 + */
 +test.skip(!INSTALLED, 'ends the installed app');
-+test.setTimeout(300_000);
++test.setTimeout(420_000);
 +
 +const pane = (page: Page) => page.locator('.pane-end');
 +const embed = (page: Page) => page.locator('embedpdf-container');
@@ -113,6 +113,8 @@ index 00000000..483ed2cb
 +    // Loaded once more, now that the welcome tour counts as seen: it lay over the first window.
 +    await page.goto('/');
 +    page.setDefaultTimeout(30_000);
++    // And long enough that this itself is on the disk: ended a second later, the tour came back and lay over the next round.
++    await page.waitForTimeout(75_000);
 +    // Each of the four is the last thing done in its own round, so that none is given more time than it says.
 +    const late: Record<string, boolean> = {};
 +    let now = page;
@@ -835,10 +837,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..ae1ee8ea
+index 00000000..e9627574
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,340 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -964,6 +966,9 @@ index 00000000..ae1ee8ea
 +  if (way === 'the X') await hands('close');
 +  if (way === 'sign-out') said = `, told to ${await hands('signout')} windows`;
 +  if (way === 'Quit') {
++    // Out of Settings first, which lies over the menu.
++    await app!.page.keyboard.press('Escape');
++    await pause(500);
 +    await app!.page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
 +    await app!.page.getByRole('menuitem', { name: /^Quit/ }).click().catch(() => undefined);
 +  }
