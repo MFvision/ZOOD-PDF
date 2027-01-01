@@ -1,5 +1,5 @@
 PR 152, second round (rows C13 to C16, and C7 from GitHub's Mac logs), head 9338e190.
-Second judge, 2027-01-01 00:06 to 00:30 UTC. Linux only (web build, headless Chrome); the Mac part is read from GitHub's logs.
+Second judge, 2027-01-01 00:06 to 00:25 UTC. Linux only (web build, headless Chrome); the Mac part is read from GitHub's logs.
 Taken over from the first judge, whose fresh pages (judge-finds/pr152-attack4) and earlier pages (pr152-attack2, pr152-attack3) are used.
 
 VERDICT: SENT BACK at 9338e190. The four faults are repaired on the pages they were proven on, but two things got
