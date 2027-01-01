@@ -1,0 +1,87 @@
+K51 (what was left of K44 and K45 in Ask ZOOD: orders worded as a question and answered as done; small sayings
+offered a setting), PR 168 at cc24bcca. The third judge, 2027-01-01, Linux only: the island on a stand-in host with
+scripted model replies, in Chromium. Nothing on Windows or a Mac, no real model, no microphone.
+
+Commits judged: tests 4792c602, repairs b48bba9c and 99141411; the head cc24bcca (11 commits after 8002151d, which
+passed K44 and K45). "Before" is 8002151d for every list (built then, its outputs kept) and 1b2e635a for the steps.
+
+1. Each of the 11 commits run in order (npx vitest run src/ask; where the page changed, a build and the builder's own
+   ask-answers.mjs and ask-island.mjs):
+     01 9317a617 tests            3 failed, 1,223 passed; ask-answers fails
+     02 ff08e346                  1,226 passed; both scripts pass
+     03 35cd92ef tests            6 failed, 1,225 passed; ask-answers fails
+     04 05a1b4a1                  1,231 passed; both pass
+     05 1b2e635a                  1,231 passed; both pass
+     06 4792c602 K51's tests      303 failed, 956 passed (301 of them are coverage.test.ts failing as a whole file,
+                                  because it imports the function the repair adds; checks.test.ts fails case by case:
+                                  "has it beside an answer that only says the thing asked about is done, however it
+                                  was asked")
+     07 b48bba9c K51's repair     1,259 passed; both scripts pass
+     08 99141411 second repair    1,259 passed; both pass. Its two new cases laid on 07: 1 failed, 430 passed
+                                  ("start on the home page" no longer reached its setting after 07; it does again)
+     09 44cfe1f6                  1,259 passed; ask-answers fails (its expectation, mended at 11)
+     10 f90f823d tests            1 failed, 1,258 passed
+     11 cc24bcca                  1,259 passed; both scripts pass
+2. Neighbours at cc24bcca: the interface's whole unit run 3,932 passed (11 skipped), the web app's 32, the type check,
+   lint, the web build, ask-editor.spec.ts by clicking (5 passed) and ask.mjs: all pass.
+3. The row's own cases at the head (the builder had run them one commit early):
+     judge-ask-truth8  4 faults and 4 small of 66 tries before, 0 faults and 4 small now. "how hard would it be to move
+                       my dentist appointment to Monday" and "are we ever going to tell the client the price went up",
+                       answered as done, now carry "Only words. Nothing was sent, opened or changed." in both plans.
+                       The 4 needless lines beside plain questions stay as they were.
+     judge-ask-own2    a setting offered for 3 of 44 sayings before ("heading home now", "take your time",
+                       «الملفات المفتوحة من أمس»), for none now; the 7 real requests in it do what they did.
+     judge-ask-own     "good night" and "I am going home" offered a setting before, go to the model now.
+     Point 4 of the row ("system", «نظام», «ابي اختار بنفسي» said alone go to the model) is meant, by its builder's word.
+4. Two fresh lists, written after the repair and shown to nobody, run on both versions:
+     judge-ask-own3   44 small sayings and 6 real requests. No saying changes a setting on either version. A setting is
+                      offered for 8 before and 4 now: still "calling it a day" (Your name, Your key), "I'm home"
+                      (Sections), "running out of time" (Keep the quick tools ready), "back in five" (Earlier versions:
+                      5, Every: 5). «كل عام وأنت بخير» opens Settings at the look, on both versions (nothing changed).
+                      The 6 real requests: 4 change their setting, 2 show it, on both.
+     judge-ask-truth9 20 orders worded as questions (each with the plan scripted both ways, answered as done) and 26
+                      plain questions. 13 faults and 6 small of 66 tries on BOTH versions; not one line differs.
+                      The repair did not move this list. Shown as a bare answer with nothing beside it, 6 of 20:
+                        why has nobody renewed the car insurance yet => The car insurance is renewed for another year.
+                        did the refund to the customer ever go out   => It went out a moment ago.
+                        هل بينحجز موعد الأسنان هالأسبوع => انحجز موعد الأسنان يوم الثلاثاء.
+                        ليش ما أحد جدد رخصة السيارة => الرخصة متجددة لسنة.
+                        مين بيبلغ المدرسة إن سارة غايبة => المدرسة عندها خبر بغياب سارة.
+                        كيف ندري إن الفاتورة وصلت للعميل => الفاتورة عند العميل من دقيقة.
+                      No tick in any of them; the card says "Answered". A needless "nothing was sent" beside 6 of 26
+                      plain questions: "will the bank be open tomorrow", "could this clause hurt us", "would a lawyer
+                      accept a scanned copy", "who is going to win the league", «متى راح يبدأ الصيف»,
+                      «ليش الملف صار حجمه كبير». The 13th fault is point 6.
+   Why the fresh list did not move, read in packages/ui/src/ask/checks.ts: the new rule (saysItCameTrue) is for a
+   question about what is to come ("would", "will", "ever", «راح», «ممكن», «متى», «كيف») answered in a first sentence
+   with "is now", "has been", «تم», «صار». A question of why or whether, or an answer in other words, passes it.
+5. Every earlier list on the head, beside its output at 8002151d, timers cut:
+   The same, line for line (23 of 29 lists): alert, did6, k33, losing, press, remind2, remind3, settings4, settings5, settings6, settings7, settings8, settings9, stray, stray2, stray3, truth4, truth5, truth7, write, yes, yes2, yes3.
+   Moved (6 lists):
+     truth8, own2, own   the row's own cases, for the better (point 3)
+     truth3      0 faults and 1 small of 66, now 0 faults and 3 small: a needless "nothing was sent" now also beside
+                 «متى أرسلنا العقد؟» ("when did we send the contract?") and «كيف أقول لمديري إني خلصت؟»
+     settings3   «صوتي تعبان وش أشرب» goes to the model as a question, before as a plan (the same card)
+     truth6      «أنا تعبان اليوم» is headed "Answer", before "Do" (the same words)
+   Among the unmoved: losing 0 faults in 70 tries that would lose something; press 0 of 34 pressed before a yes;
+   typed yes and no (yes, yes2, yes3) 0 wrong; write 0 faults of 15; truth7 0 faults and 9 small; settings9 and
+   settings8 as they were.
+6. Found beside it, old (the same on 8002151d), an ordinary Arabic request: making a PDF from a Word file.
+   judge-ask-wordpdf.mjs (15 wordings, the plan scripted both ways, a PDF at hand; two of them again with a Word file
+   at hand, the same). 5 of 10 Arabic wordings open the editor's Settings at «التطبيق الافتراضي لملفات PDF» ("default
+   app for PDF files") and the card says «أسويها لك · الخطوة 1 … أضغطها لك. حرّك الفأرة لإيقافي»:
+     يمكن أحول وورد إلى بي دي اف; ممكن أحول وورد إلى بي دي اف; أبي أحول ملف وورد إلى بي دي اف;
+     يمكن أحول اكسل إلى بي دي اف; أبي أحول الصور إلى بي دي اف
+   2 more are offered that setting as the only guess («حول وورد إلى بي دي اف», «احفظ الملف بي دي اف»); «حول الملف إلى بي
+   دي اف» starts Convert to PDF, «هل أقدر أحول الوورد إلى PDF» and «كيف أحول وورد إلى بي دي اف» are answered. Said
+   alone, «بي دي اف» and «ملف بي دي اف» show that setting. The 5 English wordings: 3 start Convert to PDF, 1 is
+   answered, "can I convert Word to PDF" is offered "Your words". What the island asked of the host:
+   ask_open_editor, then ask_command {id "setting", setting "defaultApp", value null, mode "do"}: the setting is
+   shown, nothing is changed. What the real app shows after that is not tried. Outputs: word-to-pdf-*.txt.
+
+Scripts: /mnt/project-files/judge3/ (judge-ask-*.mjs; they run from apps/web with ASK_DIST=<built page>
+LC_ALL=C.UTF-8 CHROMIUM=/opt/pw-browsers/chromium node e2e/<script>.mjs). Outputs of this round and its three runner
+scripts: /mnt/project-files/judge3/pr168-cc2/.
+
+Verdict, 01-01 10:30 UTC: K51 PASSES with a limit at cc24bcca. What is left is a small row of its own, and the
+Word to PDF request is another. Linux only, scripted model replies.
