@@ -4,9 +4,10 @@
 //! cloning each level's resources — recursively: a hostile tree thousands of
 //! levels deep overflows the stack, which in WebAssembly is a trap that ends
 //! the engine, not an error. Such a file is drawn from a copy with a flat page
-//! tree, which draws the same: every page keeps what it inherited. Other
-//! hostile shapes are bounded inside the vendored hayro crates
-//! (`packages/core/vendor/*/ZOOD-PATCHES.md`).
+//! tree, which draws the same: every page keeps what it inherited. So is a file
+//! that was damaged and put right as it was read (`crate::mend`), or the two
+//! would count its pages differently. Other hostile shapes are bounded inside
+//! the vendored hayro crates (`packages/core/vendor/*/ZOOD-PATCHES.md`).
 use crate::document::PdfDocument;
 use crate::{Error, Result};
 use lopdf::{Document, Object, ObjectId};
@@ -59,7 +60,7 @@ impl PdfDocument {
     /// `None` when the file's own are safe for it (see the module's notes).
     /// Plaintext, like `save_to_vec`.
     pub fn for_rasterizer(&self) -> Result<Option<Vec<u8>>> {
-        if self.page_tree_depth(MAX_RENDER_TREE_DEPTH) <= MAX_RENDER_TREE_DEPTH {
+        if !self.mended && self.page_tree_depth(MAX_RENDER_TREE_DEPTH) <= MAX_RENDER_TREE_DEPTH {
             return Ok(None);
         }
         let mut doc = self.doc.clone();
@@ -92,6 +93,9 @@ impl PdfDocument {
                     d.set(key, value);
                 }
                 d.set("Parent", Object::Reference(root));
+                // hayro goes by the name, not by what the object holds: a page
+                // that calls itself `/Pages` would be passed over.
+                d.set("Type", Object::Name(b"Page".to_vec()));
             }
         }
         let kids: Vec<Object> = self.pages.iter().map(|&p| Object::Reference(p)).collect();

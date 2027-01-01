@@ -1,6 +1,6 @@
 import { fitted, tooLong } from '../ai/profile/fit';
 import type { Box } from '../ai/profile/fit';
-import { fieldTarget, headsAnUnknown, headsTheOffice, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, titleAbout } from '../ai/profile/wallet';
+import { fieldTarget, headsAParty, headsAnUnknown, headsTheCompany, headsTheOffice, isLetterhead, isPaid, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, rolesIn, titleAbout } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import type { PageRect, Proposal } from './formTypes';
 
@@ -92,6 +92,8 @@ export function piecesOf(words: readonly PageWord[]): Piece[] {
   return pieces;
 }
 
+/** What a company's part of a form asks that My details holds as the person's: where they work, and as what. */
+const OF_WORK = new Set<string>(['employer', 'crNumber', 'vatNumber', 'jobTitle', 'employeeNo']);
 /** A title has at most a number and a date above it. */
 const TITLE_PLACES = 3;
 
@@ -107,30 +109,95 @@ const IN_CARE = /(^| )(student|pupil|patient|(ال|لل)?(طالب|طالبه|ت
 /** …and the word that says one does: a school's slip asks for the child's name and the guardian's signature. */
 const CARER = /(^| )(guardian|parent|parents|(و|ل|ال|لل)?ولي (ال)?امر\p{L}*)( |$)/u;
 
+/** "Name and signature of the approving authority" holds the label "Name" and says whose. */
+const MORE_THAN_A_LABEL = 4;
+
+type Role = ReturnType<typeof rolesIn>[number] | 'paid';
+
+/** The short lines of a page that are no place's label, from the top down. */
+function headingsOf(places: readonly Placed[], words: readonly PageWord[]): Piece[] {
+  const labels = places.map((place) => ` ${labelKey(labelOf(place))} `).filter((label) => label.trim());
+  const isLabel = (piece: Piece) => {
+    const said = labelKey(piece.text);
+    return said !== '' && labels.some((label) => label.includes(` ${said} `) || (` ${said} `.includes(label) && said.split(' ').length - label.trim().split(' ').length < MORE_THAN_A_LABEL));
+  };
+  return piecesOf(words)
+    .filter((piece) => piece.words <= HEADING_WORDS && /\p{L}{2}/u.test(piece.text) && !isLabel(piece))
+    .sort((a, b) => a.box[1] - b.box[1]);
+}
+
+/** Everybody a page names who might be the person filling it in: see `rolesIn`. */
+export function rolesOf(places: readonly Placed[], words: readonly PageWord[]): Set<Role> {
+  const said: Role[] = headingsOf(places, words).filter((piece) => !isLetterhead(piece.text)).flatMap((piece) => rolesIn(piece.text));
+  for (const place of places) {
+    const label = labelOf(place);
+    const reads = readLabel(label, {});
+    // "Employer" asks the tenant where they work; "Seller name" says there is a seller. «المستفيد» with an account is whoever is paid.
+    if (reads === 'other' || namesTheFiller(label)) said.push(...rolesIn(label));
+    else if (reads?.startsWith('bank.')) said.push('paid');
+  }
+  return new Set(said);
+}
+
+/** Long enough that a page read in the wrong language does not come to it by chance. */
+const A_WORD = /[a-z]{4}|[\u0621-\u064a]{3}/i;
+const ARABIC = /[\u0621-\u064a]{3}/;
+/** A heading that was made out, and whether what follows it is the person's whatever stands above: a title, "Personal details". A title is one near the top only. */
+export interface Understood {
+  box: PageRect;
+  title: boolean;
+  settles: boolean;
+}
+const settles = (text: string): boolean => titleAbout(text) !== undefined || (namesTheFiller(text) && !headsTheOffice(text) && !headsAnUnknown(text));
+/**
+ * Where a page's headings were made out. A scan is read in more than one
+ * language, and in the wrong one «طلب إجازة» is "la] Lb": a word nobody
+ * knows, which had every value on an Arabic page asked (2026-12-31).
+ */
+export function understoodOn(places: readonly Placed[], words: readonly PageWord[]): Understood[] {
+  return headingsOf(places, words)
+    .filter((piece) => A_WORD.test(piece.text) && (titleAbout(piece.text) !== undefined || !headsAnUnknown(piece.text) || isLetterhead(piece.text)))
+    .map((piece) => ({ box: piece.box, title: titleAbout(piece.text) !== undefined && (headsAnUnknown(piece.text) || namesAnotherPerson(piece.text)), settles: settles(piece.text) }));
+}
+/** `box` is on the line of `piece` and as wide as most of it. */
+const covers = (box: PageRect, piece: PageRect): boolean =>
+  Math.abs(middle(box) - middle(piece)) < Math.max(height(box), height(piece)) * 0.6 && Math.min(box[2], piece[2]) - Math.max(box[0], piece[0]) > (piece[2] - piece[0]) * 0.6;
+
+/**
+ * What of a scan's reading is no word at all, going by its other readings:
+ * Latin letters where another has Arabic (the English reader makes "Gow 3a
+ * doy" of «إذن رحلة»), and a scrap such as "LJ" for a box that no other
+ * reading has. Where the Arabic is there it is looked at for itself.
+ */
+function nonsenseIn(pieces: readonly Piece[], others: readonly Piece[]): Understood[] {
+  if (others.length === 0) return [];
+  return pieces
+    .filter((piece) => {
+      const there = others.filter((one) => covers(one.box, piece.box));
+      return A_WORD.test(piece.text) ? !ARABIC.test(piece.text) && there.some((one) => ARABIC.test(one.text)) : !there.some((one) => labelKey(one.text) === labelKey(piece.text));
+    })
+    .map(({ box }) => ({ box, title: false, settles: false }));
+}
+
 /**
  * The places of a page that are about somebody else (`'other'`), and those
  * that may be (`'maybe'`): what the headings, the line and the places just
- * above say. `words` are the page's own, or what was read off its scan.
+ * above say. `words` are the page's own, or what was read off its scan;
+ * `roles` is who the whole form names, for a form of several pages, and
+ * `read` what another reading of the page made of its headings.
  */
-export function aboutOthers(places: readonly Placed[], words: readonly PageWord[]): Map<string, 'other' | 'maybe'> {
+export function aboutOthers(places: readonly Placed[], words: readonly PageWord[], roles: ReadonlySet<Role> = rolesOf(places, words), read: readonly Understood[] = []): Map<string, 'other' | 'maybe'> {
   const out = new Map<string, 'other' | 'maybe'>();
   const mark = (place: Placed, as: 'other' | 'maybe') => {
     if (out.get(place.id) !== 'other') out.set(place.id, as);
   };
-  const labels = places.map((place) => ` ${labelKey(labelOf(place))} `).filter((label) => label.trim());
-  const isLabel = (piece: Piece) => {
-    const said = labelKey(piece.text);
-    return said !== '' && labels.some((label) => label.includes(` ${said} `) || ` ${said} `.includes(label));
-  };
-  const headings = piecesOf(words)
-    .filter((piece) => piece.words <= HEADING_WORDS && /\p{L}{2}/u.test(piece.text) && !isLabel(piece))
-    .sort((a, b) => a.box[1] - b.box[1]);
+  const headings = headingsOf(places, words);
 
   // From the top down: the short lines since the last place are the heading of those that follow.
   const written = places.filter((place) => place.kind !== 'checkbox').sort((a, b) => a.rect[3] - b.rect[3]);
   let next = 0;
   let last: PageRect | null = null;
-  const sections: { other: boolean; unknown: boolean; title: boolean; places: Placed[] }[] = [];
+  const sections: { other: boolean; unknown: boolean; company: boolean; title: boolean; places: Placed[] }[] = [];
   for (const place of written) {
     const group: Piece[] = [];
     while (next < headings.length && middle(headings[next]!.box) < place.rect[3]) {
@@ -141,13 +208,23 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
     }
     if (sections.length === 0 || (group.length > 0 && !(last && sameRow(last, place.rect)))) {
       // Near the top of the page the title stands among them.
-      const about = group.map((piece) => (written.indexOf(place) < TITLE_PLACES ? titleAbout(piece.text) : undefined));
-      const heads = group.filter((_, at) => about[at] === undefined);
+      const top = written.indexOf(place) < TITLE_PLACES;
+      const about = group.map((piece) => (top ? titleAbout(piece.text) : undefined));
       // "For office use only" beside a title is a box of its own: what is under the title, or "Personal details", is not in it.
-      const own = group.reduce((found, piece, at) => (about[at] !== undefined || (namesTheFiller(piece.text) && !headsTheOffice(piece.text)) ? at : found), -1);
+      const own = group.reduce((found, piece, at) => (about[at] !== undefined || (titleAbout(piece.text) === undefined && settles(piece.text)) ? at : found), -1);
+      const heads = group.filter((_, at) => about[at] === undefined);
+      // Under a title, or what is said to be the person's, only what comes after it counts. The name over the first part is that of whoever made the form.
+      const after = group.filter((piece, at) => at > own && about[at] === undefined && !(sections.length === 0 && isLetterhead(piece.text)));
+      // "Owner" is the person where nobody else on the form could be.
+      const parties = heads.map((piece) => headsAParty(piece.text));
+      const alone = (party: number) => [...roles].every((role) => role === party || (role === 'paid' && !isPaid(party)));
+      const madeOut = (piece: Piece) =>
+        places.some((one) => one.kind === 'checkbox' && Math.abs(middle(piece.box) - middle(one.rect)) < Math.max(height(one.rect), height(piece.box)) * 0.7) ||
+        read.some((one) => (top || !one.title) && (covers(one.box, piece.box) || (one.settles && middle(one.box) > middle(piece.box) && middle(one.box) < place.rect[3])));
       sections.push({
-        other: heads.some((piece) => namesAnotherPerson(piece.text)) || group.some((piece, at) => at > own && about[at] === undefined && headsTheOffice(piece.text)),
-        unknown: heads.some((piece) => headsAnUnknown(piece.text)),
+        other: heads.some((piece, at) => parties[at] === null && namesAnotherPerson(piece.text)) || after.some((piece) => headsTheOffice(piece.text)),
+        unknown: after.some((piece) => headsAnUnknown(piece.text) && !madeOut(piece)) || parties.some((party) => party !== null && !alone(party)),
+        company: heads.some((piece) => headsTheCompany(piece.text)),
         title: about.includes('maybe') && !heads.some((piece) => namesTheFiller(piece.text)),
         places: [],
       });
@@ -155,7 +232,7 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
     const section = sections.at(-1)!;
     section.places.push(place);
     if (section.other) mark(place, 'other');
-    else if (section.unknown || (section.title && !namesTheFiller(labelOf(place)))) mark(place, 'maybe');
+    else if (section.unknown || ((section.title || section.company) && !namesTheFiller(labelOf(place)) && !(section.company && OF_WORK.has(readLabel(labelOf(place), {}) ?? '')))) mark(place, 'maybe');
     last = place.rect;
   }
 
@@ -199,11 +276,17 @@ export function offersFor(
 ): Map<string, Offer> {
   const offers = new Map<string, Offer>();
   const others = new Map<string, 'other' | 'maybe'>();
-  for (const page of new Set(places.map((place) => place.page))) {
-    const here = places.filter((place) => place.page === page);
+  const read = [...new Set(places.map((place) => place.page))].map((page) => {
     const readings = wordsOf(page);
-    for (const words of readings.length > 0 ? readings : [[]]) {
-      for (const [id, as] of aboutOthers(here, words)) if (others.get(id) !== 'other') others.set(id, as);
+    return { here: places.filter((place) => place.page === page), readings: readings.length > 0 ? readings : [[]] };
+  });
+  const roles = new Set(read.flatMap(({ here, readings }) => readings.flatMap((words) => [...rolesOf(here, words)])));
+  for (const { here, readings } of read) {
+    const understood = readings.flatMap((words) => understoodOn(here, words));
+    const pieces = readings.map(piecesOf);
+    for (const [at, words] of readings.entries()) {
+      const nonsense = nonsenseIn(pieces[at]!, pieces.filter((_, other) => other !== at).flat());
+      for (const [id, as] of aboutOthers(here, words, roles, [...understood, ...nonsense])) if (others.get(id) !== 'other') others.set(id, as);
     }
   }
   const said = new Map<string, number>();

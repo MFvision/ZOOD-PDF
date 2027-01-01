@@ -159,6 +159,8 @@ final class ScanSession {
     /// Something that went wrong, shown once: one of the app's own messages
     /// (a key of the String Catalog), or the system's.
     var error: LocalizedStringKey?
+    /// Said when pages were added without some of what was chosen.
+    var note: LocalizedStringKey?
     /// The PDF just written, and the text just read.
     private(set) var savedURL: URL?
     private(set) var recognizedText: String?

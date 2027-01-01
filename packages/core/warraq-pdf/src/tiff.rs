@@ -11,7 +11,7 @@
 use hayro_ccitt::{DecodeSettings, DecoderContext, EncodingMode};
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::picture::{jpeg_is_whole, Picture, PictureInfo, PicturePages};
+use crate::picture::{Picture, PictureInfo, PicturePages};
 use crate::{Error, Result};
 
 /// Pages taken of one TIFF. A real one of the size a picture may have (64 MB)
@@ -424,8 +424,11 @@ fn fax_line_ends(data: &[u8]) -> u32 {
     ends
 }
 
-/// A strip of fax data as rows of bits, 1 for white, and how many of its rows
-/// were read.
+/// Rows looked for past a fax strip's last: a whole strip has none.
+const ROWS_TOO_MANY: u32 = 4;
+
+/// A strip of fax data as rows of bits, 1 for white, and how many rows were
+/// read — more than `rows` where damage has made more of them.
 fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
     let encoding = match l.compression {
         4 => EncodingMode::Group4,
@@ -439,11 +442,11 @@ fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
         row: vec![0; row_bytes],
         rows: Vec::with_capacity(row_bytes * rows as usize),
         at: 0,
-        limit: row_bytes * rows as usize,
+        limit: row_bytes * (rows + ROWS_TOO_MANY) as usize,
     };
     let mut ctx = DecoderContext::new(DecodeSettings {
         columns,
-        rows,
+        rows: rows + ROWS_TOO_MANY,
         end_of_block: true,
         end_of_line: l.compression == 3,
         // Modified Huffman (compression 2) starts every row on a byte. T.4 can
@@ -587,6 +590,8 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
         let mut chunk = if fax {
             let (rows, read) = ccitt(data, l, t4, l.tile_height);
             progress.whole &= read >= rows_here;
+            // A strip with no length of its own runs on into the next.
+            progress.whole &= read <= l.tile_height || len == u32::MAX as usize;
             // Group 3 reads on through damage, line after wrong line; but the
             // marks between its lines are then too few. (Some writers leave
             // the first or the last one out, and some leave out all of them.)
@@ -598,8 +603,10 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
         } else if l.compression == 7 {
             // Read whole each time, and pages may share it.
             progress.take(data.len() as u64)?;
-            progress.whole &= jpeg_is_whole(data);
-            jpeg_chunk(data, tables, l)?
+            let chunk = jpeg_chunk(data, tables, l)?;
+            // After the decoder, which refuses one of more than 100 scans.
+            progress.whole &= crate::jpeg::is_whole(data, tables);
+            chunk
         } else {
             let mut bytes = inflate(data, l.compression, want)?;
             // Fewer bytes than its rows take, or more than a whole strip has:

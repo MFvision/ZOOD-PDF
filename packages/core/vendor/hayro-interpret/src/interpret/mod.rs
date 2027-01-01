@@ -230,7 +230,8 @@ pub fn interpret_annotations<'a>(
 
 /// ZOOD PDF: an annotation's flags as PDFium reads them: a negative number as
 /// the bits it stands for, a whole one that does not fit 32 bits as no flags,
-/// and a real cut to its whole part, or to the most 31 bits hold. Upstream drew a box whose flags are negative.
+/// and a real cut to its whole part, or to the most 31 bits hold.
+/// Upstream drew a box whose flags are negative.
 /// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
 /// the marks in a box are met by one and not the other.
 fn annotation_flags(annot: &Dict<'_>) -> u32 {

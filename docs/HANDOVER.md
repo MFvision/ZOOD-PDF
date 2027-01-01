@@ -70,6 +70,15 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
   as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
   A field renamed and then deleted comes back with Undo under its new name.
+- **What the judges found after that** (rows L19, L37, L38, L39), fixed the same night: Undo of the
+  first choice in a question worked only for its first button, and not at all in a drop-down. Two
+  fields that shared a name in the file became one at Save after a rename that had been undone. A
+  mark like ours that came with a file hid its field and lost it at the next save: each run of the
+  page view now signs its marks, and the engine compares with the file as it was opened
+  (`forms.fix_appearances` takes `view`). The box for the most characters spoke English in Arabic.
+  All in `e2e/form-undo.spec.ts`, `e2e/browser-words.spec.ts`, `settle.rs` and `drawn_states.rs`.
+  In a file over 150 MB, which is saved without that comparison, a mark that came with it is
+  still taken for ours.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
   side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather
@@ -216,6 +225,21 @@ so a word added there is also somebody else's with a number or a letter after it
   guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
 - The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
   gets nothing, unless the title or "Personal details" stands between it and the field.
+- Only a heading ZOOD knows is ticked (A35, `headsAnUnknown`). A list of trades never ended: 24 of the
+  checker's 74 headings still ticked the person's own name ("Notary", «أمين الصندوق»). So it is the
+  ordinary words that are listed (`THINGS`), and under any other heading the values are shown and asked.
+  If an ordinary heading asks, add its word there; never one that may be somebody ("reference",
+  "approval", "family") or has a name or a telephone of its own ("hotel", "course").
+- "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
+  form could be. With a seller, an applicant or a company named on any page, they are asked
+  (`rolesIn`). A label "Owner name" is still left empty.
+- Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
@@ -378,6 +402,10 @@ committed before its fix, failing there and passing after.
     in its old colour.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+- **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
+  Its tests wrote to the same file names and read each other's files, which once looked like a
+  signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
+  just before Save, are kept by a test there.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -523,6 +551,22 @@ The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows ro
 - **Tried, and where:** Linux only. The open command was checked in what the real installer
   compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
   **Not tried** on Windows or on a Mac.
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
@@ -630,6 +674,15 @@ released.
     browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
     faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
     page needs the whole page shown first.
+- **At the edge of the page** (row D5, fixed after the check): a text stops a hundredth of a point
+  inside it. It used to stop on the edge itself, and the file rounded it to 0.0001 pt past: whole to
+  look at, but programs that leave out what is off the page read "age" for "Page". Measured with the
+  engine and poppler, every text of 25 pages (made-up and real, upright and turned) dragged three
+  times to each edge: a letter was lost in 96 of 826 saved files before and in 6 of 605 after. Those
+  six are two fully vowelled Arabic lines whose last mark the font draws from a point 1 pt off the
+  page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
+  the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
+  offered where the letters would end past the edge by however little.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
