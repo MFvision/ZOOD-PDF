@@ -109,7 +109,7 @@ import { asksToSee, leftToThePerson, takesAway } from './losing';
 import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
-import { FOLLOW_UP_MS, answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, readAgainAs, safeSite, settledAnswer, siteAsked, siteName, stillFresh } from './followUp';
+import { FOLLOW_UP_MS, answerLanguages, asksBack, historyMessages, isClearYes, isNo, isYes, offeredUrl, readAgainAs, safeSite, settledAnswer, siteAsked, siteName, stillFresh } from './followUp';
 import { habitRefused, refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
@@ -849,6 +849,11 @@ function Island() {
       const run = plan.current;
       if (run) setPlanView(viewOf(run));
       setPhase(question.phase);
+      // "Why not?", "sure?", «افتحه»: near a yes and not one, so the question stays, and is asked once more.
+      if (!isClearYes(words)) {
+        aloud(question.phase.kind === 'guide' && question.phase.away ? `${question.phase.say}. ${question.phase.away} ${translate(languageOf(question.phase.words), 'ask.guide.confirmAway')}` : translate(languageOf(words), 'ask.guide.confirmAway'), spoken);
+        return true;
+      }
       if (question.phase.kind === 'confirm') doIt(question.phase.decision, question.phase.profile);
       else answer('next');
       return true;

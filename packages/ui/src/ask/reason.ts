@@ -18,9 +18,11 @@ import { JUDGED, strangeWords } from './vocabulary';
 const WHY_EN = [
   String.raw`\b(?:because|cause|cuz|coz|since|so that|in case|otherwise)\b`,
   String.raw`\bso (?:i|my|it|they|we|people)\b`,
+  // "In Arabic even when the PDF is English", "my last files, not the empty home": what it is not, or whatever else is so.
+  String.raw`\b(?:even|no matter) (?:when|if|though|what|where)\b|\balthough\b|(?<!\b(?:is|are|do|does|did|if|or|why)) not (?:the|my|an?) (?=\S)`,
   String.raw`(?<!\b(?:i|you|we|would|d|id|looks?|feels?|don t|dont)) (?:like|just like|the way) (?=\S)`,
 ];
-const WHY_AR = [String.raw`(?:^| )(?:عشان|علشان|لان|لاني|لانه|لانها|لانهم|بسبب|حتي ما|زي|مثل|كاني|كانه) (?=\S)`];
+const WHY_AR = [String.raw`(?:^| )(?:عشان|علشان|لان|لاني|لانه|لانها|لانهم|بسبب|حتي ما|حتي لو|حتي اذا|مو ال(?=\S+ )|مو|زي|مثل|كاني|كانه) (?=\S)`];
 
 /** People, times and tasks something is done for: they have no settings of their own. "For the wedding" is not among them. */
 const PEOPLE =
@@ -63,6 +65,8 @@ const ACTS_JOINED = new RegExp(String.raw`(?: (?:and|then|also|plus|ثم|بعد�
 
 /** «أفتح عقد واحد»: "I open", by its hamza; without it, «افتح» asks for it. Said out, as it is lost once normalized. */
 const I_DO_AR = /(\S\s+)أ(?=(?:فتح|شتغل|سوق|ستخدم|شوف|قر[أا]|كتب|حتاج|نسى|طبع|داوم|سمع|ركز|لبس|سافر|درس|دور|قارن|حس|عرف|قدر|رسم|كلم|خاف|ضيع|راجع|كره|حب|تعب|سكره|نام|داوم)(?:ه|ها|هم)?(?:\s|$))/g;
+/** "The web search for the assistant", «بحث الإنترنت حق المساعد»: whose it is, and never the assistant itself, which was turned off (the third judge, 2026-12-31). */
+const WHOSE = /(?<= \S+ \S+) (?:for|of|in|from|حق|حقت|مال|تبع|في) (?:the (?:voice )?assistant|ask zood|(?:ال)?مساعد(?: ال?صوتي)?|اسال زود)$/;
 const saidOut = (words: string) => normalize(words.slice(0, 500).replace(I_DO_AR, '$1انا ا'));
 
 /** How many things `words` ask to be done. */
@@ -147,7 +151,8 @@ export function asksForASetting(words: string): boolean {
 let last: { words: string; said: { whole: string; asked: string } } | null = null;
 
 function asked(words: string): { whole: string; asked: string } {
-  const whole = saidOut(words);
+  const first = saidOut(words);
+  const whole = first.replace(WHOSE, '');
   if (!whole) return { whole: words, asked: words };
   const arabic = /[ء-ي]/.test(whole);
   let said = whole;
@@ -156,6 +161,8 @@ function asked(words: string): { whole: string; asked: string } {
     if (at > 0 && said.slice(0, at).trim().includes(' ')) said = said.slice(0, at).trim();
   }
   said = arabic ? said.replace(FOR_TASK_AR, '') : said.replace(FOR_PEOPLE_EN, '').replace(FOR_TASK_EN, '');
+  // "From now on", «من اليوم»: always so, which every setting is.
+  said = said.replace(/ (?:from (?:now|today) on|from now|من اليوم|من الحين|من اليوم ورايح|من الحين ورايح|من الان)$/, '');
   const judged = said.replace(JUDGED_LAST, '');
   if (judged.includes(' ')) said = judged.replace(/(?: (?:it|they|this|that))? (?:is|are)$/, '');
   // "Call me Abu Khalid": the name is any word; never "call me a taxi" or "call me back".
@@ -166,5 +173,5 @@ function asked(words: string): { whole: string; asked: string } {
     const next = turned ? (/^ ?(?:on|off|up|down)\b/.test(turned[3]!) ? `${turned[2]}${turned[3]} ${turned[1]}` : `${turned[2]} ${turned[1]}${turned[3]}`) : null;
     said = askedPart(said, arabic) ?? next ?? said;
   }
-  return { whole: all, asked: said === whole ? words : said };
+  return { whole: all, asked: said === first ? words : said };
 }

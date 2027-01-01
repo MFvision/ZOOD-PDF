@@ -325,6 +325,29 @@ export function isYes(words: string): boolean {
   );
 }
 
+/**
+ * What lets something be done that was asked about first ("Should I do
+ * it?"): only a plain yes. `isYes` also takes words that agree to an offer,
+ * and those are not an answer to this: "open it" and «افتحه» may be a new
+ * request, "why not?", "right?", "sure?" and «أي؟» (which?) ask something
+ * back, and 24 of 75 such answers let versions be deleted (the third judge,
+ * 2026-12-31).
+ */
+const CLEAR_YES = new Set([
+  'yes', 'yeah', 'yea', 'yep', 'yup', 'sure', 'ok', 'okay', 'ok go', 'alright', 'do it', 'do that', 'go ahead', 'go for it', 'go on', 'please do', 'of course', 'definitely', 'absolutely',
+  'نعم', 'ايوه', 'ايوا', 'ايه', 'اي', 'اية', 'اكيد', 'تمام', 'طيب', 'يلا', 'يالله', 'اوكي', 'اوك', 'ماشي', 'سوها', 'سويها', 'نفذ', 'نفذها',
+]);
+
+/** A plain yes to "Should I do it?", and nothing that asks, waits or says more. */
+export function isClearYes(words: string): boolean {
+  if (/[?؟]/.test(words)) return false;
+  const said = short(words);
+  if (CLEAR_YES.has(said)) return true;
+  // "Sure, go ahead", «يلا سوها»: two of them.
+  const parts = said.split(' ');
+  return parts.length <= 5 && parts.some((_, at) => at > 0 && CLEAR_YES.has(parts.slice(0, at).join(' ')) && CLEAR_YES.has(parts.slice(at).join(' ')));
+}
+
 /** "No", «لا شكرًا»: what was offered is not wanted. */
 export function isNo(words: string): boolean {
   const said = short(words);

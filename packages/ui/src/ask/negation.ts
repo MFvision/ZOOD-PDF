@@ -1,7 +1,7 @@
 import { normalize } from '../ai/chat/commands';
 import { namesAnother } from './elsewhere';
 import { acts, withoutWhy } from './reason';
-import { settingAsked, settingEntry, switchOf } from './settingsBook';
+import { settingAsked, settingEntry, settingFirst, switchOf } from './settingsBook';
 import type { SettingAsk } from './settingsBook';
 import type { TKey } from '../i18n/messages';
 
@@ -64,6 +64,8 @@ export function refusal(words: string): 'all' | 'some' | null {
     .split(CLAUSES)
     .map((clause) => clause.trim())
     .filter((clause) => `${normalize(clause)} `.replace(POLITE, '').trim() !== '');
+  // "Start with my last files, not the empty home": what a setting is not, and nothing to leave undone.
+  if (clauses.length === 2 && /^not (?:the|my|an?) /.test(clauseWords(clauses[1]!)) && settingFirst(clauses[0]!)) return null;
   const negated = clauses.filter(negatedClause).length;
   if (negated === 0) return null;
   // "No, open the settings": a bare "no" first corrects; it does not refuse what follows.

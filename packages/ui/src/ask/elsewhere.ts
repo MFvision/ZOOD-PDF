@@ -110,6 +110,10 @@ export function asksSomethingElse(words: string): boolean {
 const PROGRAM_EN = String.raw`(?:(?:microsoft|ms|google|apple) )?(?:outlook|gmail|e-?mail app|excel|word|power ?point|onenote|teams|slack|skype|webex|chrome|safari|firefox|edge|whatsapp|telegram|signal|snapchat|instagram|facebook|twitter|linkedin|tiktok|youtube|netflix|spotify|maps|photoshop|figma|canva|notion|notepad|calculator|task manager|control panel|the (?:browser|terminal|start menu|taskbar|app store))`;
 const OF_ANOTHER_EN = new RegExp(
   [
+    // "Start from the last page" is about the file in front, not about how ZOOD opens.
+    String.raw`^(?:start|begin) (?:\S+ ){0,2}(?:first|last|second|next) page\b`,
+    // "Open my last tabs when Edge starts": its own start, not ZOOD's.
+    String.raw`\b(?:when|once|after|if|whenever|every time) ${PROGRAM_EN} (?:is |gets )?(?:starts?|opens?|opened|started|launch(?:es|ed)?|runs?|running|closes?|closed)\b`,
     String.raw`\b(?:in|inside|on|of|from|for|my|the|open|launch|start|close|quit) (?:my |the |this )?${PROGRAM_EN}\b(?! (?:count|list|by word|files?|documents?|sheets?)\b)`,
     String.raw`\b(?:outlook|gmail|excel|powerpoint|teams|chrome|safari|firefox|whatsapp|telegram|youtube|router|modem|wi-?fi|bluetooth) (?:settings?|preferences|options|app|window|tab)s?\b`,
     String.raw`\b(?:english|arabic|french|urdu|other|on-?screen) keyboard\b|\bkeyboard (?:language|layout|input|to (?:english|arabic))\b|\bkeyboard(?:'s)? (?:light|backlight)\b`,
@@ -126,6 +130,8 @@ const PROGRAM_AR = String.raw`(?:اوتلوك|جيميل|اكسل|وورد|بو�
 const THING_AR = String.raw`(?:كيبورد|راوتر|مودم|واي فاي|وايفاي|بلوتوث|موسيقي|اغنيه|راديو|تلفزيون|مكيف|انوار|سياره|منبه|نغمه)`;
 const OF_ANOTHER_AR = new RegExp(
   [
+    String.raw`^(?:ابدا|ابدي) (?:\S+ )?(?:ب|من )?(?:اول|اخر|ثاني) صفحه(?= |$)`,
+    String.raw`(?:^| )(?:لما|اذا|وقت ما|كل ما|بعد ما|عند) \S+ (?:ال)?${PROGRAM_AR}(?= |$)`,
     String.raw`(?:^| )(?:في|ب|من|علي|حق|حقت|مال|داخل|تطبيق|برنامج|افتح|شغل|سكر|اقفل|قفل) ?(?:ال)?${PROGRAM_AR}(?= |$)`,
     // «البوربوينت» with its article is the program; «حوله وورد» is ZOOD's own tool.
     String.raw`(?:^| )(?:بال|ال)${PROGRAM_AR}(?= |$)`,

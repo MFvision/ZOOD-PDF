@@ -106,9 +106,9 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     kind: 'choice',
     choices: [
       { value: 'home', label: 'prefs.startWith.home', words: ['home', 'home screen', 'رئيسيه', 'شاشه رئيسيه'] },
-      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات', 'اخر ملف', 'رجع الملفات'] },
+      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'ابدا بملفاتي', 'ابدا باخر ملف', 'ابدا باخر الملفات', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات', 'اخر ملف', 'رجع الملفات'] },
     ],
-    names: ['where i left off', 'كان مفتوح', 'كانت مفتوحه', 'open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
+    names: ['where i left off', 'ابدا بملفاتي', 'ابدا باخر ملفاتي', 'ابدا بالرئيسيه', 'كان مفتوح', 'كانت مفتوحه', 'open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
   },
   {
     id: 'quitAsks',
@@ -409,6 +409,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'quick.settings.background',
     kind: 'toggle',
     names: [
+      'stop running in the background',
       'keep the quick tools ready',
       'keep zood ready',
       'start at login',
@@ -600,7 +601,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     choices: [
       { value: 'spoken', label: 'ask.settings.talkBack.spoken', words: ['when i speak', 'when i talk', 'only when i speak', 'عندما اتكلم', 'لما اتكلم', 'لما اكلمك'] },
       { value: 'always', label: 'ask.settings.talkBack.always', words: ['always', 'دائما', 'دايم', 'دايما'] },
-      { value: 'never', label: 'ask.settings.talkBack.never', words: ['never', 'ابدا'] },
+      { value: 'never', label: 'ask.settings.talkBack.never', words: ['never', 'صوت ابدا', 'صوتي ابدا', 'تتكلم ابدا', 'كلام ابدا'] },
     ],
     on: 'always',
     off: 'never',
@@ -614,7 +615,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'ask.settings.doForMe',
     kind: 'toggle',
     host: true,
-    names: ['let ask zood do it for me', 'do it for me setting', 'do it for me', 'clicking for me', 'التنفيذ عني', 'التنفيذ عنك', 'التنفيذ بدالي'],
+    names: ['طف سوها عني', 'شغل سوها عني', 'let ask zood do it for me', 'do it for me setting', 'do it for me', 'clicking for me', 'التنفيذ عني', 'التنفيذ عنك', 'التنفيذ بدالي'],
     desktop: true,
   },
   {
@@ -623,7 +624,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'ask.settings.web',
     kind: 'toggle',
     host: true,
-    names: ['search the internet setting', 'ask zood internet search', 'web search', 'internet search', 'البحث في الانترنت', 'البحث في النت'],
+    names: ['search the internet setting', 'ask zood internet search', 'web search', 'internet search', 'بحث الانترنت', 'بحث النت', 'البحث في الانترنت', 'البحث في النت'],
     desktop: true,
   },
   {
@@ -807,7 +808,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'about',
     label: 'updates.check',
     kind: 'show',
-    names: ['check for updates', 'look for updates', 'updates', 'what version', 'which version', 'my version', 'update the app', 'new version', 'any updates', 'تحديثات', 'التحديثات', 'تحديث التطبيق', 'نسخه جديده', 'اصدار جديد'],
+    names: ['شيك علي التحديثات', 'شيك التحديثات', 'شوف التحديثات', 'check for updates', 'look for updates', 'updates', 'what version', 'which version', 'my version', 'update the app', 'new version', 'any updates', 'تحديثات', 'التحديثات', 'تحديث التطبيق', 'نسخه جديده', 'اصدار جديد'],
     desktop: true,
   },
   // Pages of their own
@@ -840,7 +841,7 @@ function says(said: string, name: string): boolean {
 const ON =
   /\b(?:turn(?:ed)? (?:it )?on|switch(?:ed)? (?:it )?on|enable|enabled|activate|show|start|allow|let|bring back|put back|add|put)\b|(?:^| )on$|(?:^| )(?:شغل|شغلي|تشغيل|فعل|فعلي|تفعيل|اظهر|اظهار|ابدا|اسمح|رجع)(?= |$)/;
 const OFF =
-  /\b(?:turn(?:ed)? (?:it )?off|switch(?:ed)? (?:it )?off|disable|disabled|deactivate|hide|stop|remove|get rid of|no more|don'?t|do not|without)\b|(?:^| )off$|(?:^| )(?:طفي|اطفي|طف|اطف|وقف|اوقف|ايقاف|الغ|الغي|الغاء|عطل|تعطيل|اخف|اخفي|اخفاء|بدون|شيل|امسح|لا تخلي|ما ابي|ما ابغي|ما ابغى|لا)(?= |$)/;
+  /\b(?:turn(?:ed)? (?:it )?off|switch(?:ed)? (?:it )?off|disable|disabled|deactivate|hide|stop|remove|get rid of|no more|don'?t|do not|without|put (?:\S+ ){1,4}away|(?:keep|stay|stays|leave) (?:\S+ ){0,4}(?:closed|hidden|shut))\b|(?:^| )off$|(?:^| )(?:طفي|اطفي|طف|اطف|وقف|اوقف|ايقاف|الغ|الغي|الغاء|عطل|تعطيل|اخف|اخفي|اخفاء|بدون|شيل|امسح|لا تخلي|ما ابي|ما ابغي|ما ابغى|لا)(?= |$)/;
 
 /** What a verb on its own asks of a switch: "on", "off", or nothing said. */
 export function switchOf(words: string): 'on' | 'off' | null {

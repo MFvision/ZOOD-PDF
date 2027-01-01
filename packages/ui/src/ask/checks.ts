@@ -236,7 +236,29 @@ export function onlyAnswered(said: string, asked: string, toDo = false): 'claim'
   if (asksForWords(asked)) return null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
-  return claims || toDo ? 'words' : null;
+  return claims || toDo || restates(said, asked) ? 'words' : null;
+}
+
+/** Advice, an offer or a guess: not said as a thing that is so. */
+const ADVISES = /\b(?:can|could|should|would|may|might|try|perhaps|maybe|let me|please|you (?:need|have) to|if)\b|(?:^|\s)(?:يمكن|يمكنك|تقدر|ممكن|حاول|جرب|لازم|ربما|يمكنني|اقدر|اذا|لو)(?=\s|$)/;
+/** Words too common to tell what a sentence is about. */
+const COMMON = /^(?:the|and|for|was|were|has|have|had|are|been|with|from|that|this|your|now|its|our|his|her|they|them|على|الى|الي|علي|هذا|هذه|هذي|تم|كان|كانت|الان|الحين)$/;
+/** A word as two forms of it are compared: «للوزارة» and «الوزارة», "rents" and "rent". */
+const stem = (word: string) => word.replace(/^(?:و|ف)?(?:بال|لل|ال|ب|ل)(?=[ء-ي]{3,})/, '').replace(/(?:ed|es|s|ing)$/, '');
+
+/**
+ * A thing asked for in a way no rule knows for an order ("the rent is due
+ * today, take care of it", «خالد للحين ما وصله المحضر»), and answered by one
+ * short sentence that says of it how it now is: "The rent is paid.". What is
+ * said beside it is true of small talk as well, so it is not kept narrow.
+ */
+function restates(said: string, asked: string): boolean {
+  if (/[?؟]\s*$/.test(asked) || /[?؟]/.test(said) || said.length > 160) return false;
+  const sentences = said.split(/(?<=[.!])\s+|\n+/).map((one) => normalize(one)).filter(Boolean);
+  if (sentences.length > 2 || sentences.some((one) => NOT_DONE.test(one) || ADVISES.test(one))) return false;
+  const about = new Set(normalize(asked).split(' ').filter((word) => word.length > 2 && !COMMON.test(word)).map(stem));
+  if (about.size < 3) return false;
+  return (sentences[0] ?? '').split(' ').some((word) => word.length > 2 && !COMMON.test(word) && about.has(stem(word)));
 }
 
 /* ------------------------------------------------------------------- search */

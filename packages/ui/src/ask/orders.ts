@@ -86,9 +86,11 @@ const WISHES_EN = new RegExp(
 );
 const WISHES_AR =
   /^(?:لازم|المفروض|مفروض|ياليت|يا ليت|ليت|ضروري|يجب|الافضل)(?: ان)? (?!(?:اعرف|افهم)(?= |$))(?!ا(?!ل)[ء-ي]+(?: |$))\S+|^(?:ابي|ابغي|نبي|نبغي|اريد|نريد|احتاج|ودي|ودنا)(?: ان)? (?:هذا |هذي |هذه )?ال\S+ (?:\S+ )?[يت][ء-ي]{2,}(?= |$)/;
+/** Put as a question, and meant as an order: "how about transferring 500 to Noura", «وش رايك تحول …». */
+const SUGGESTS = /^(?:how|what) about (?!explaining|telling|helping|checking|reading|using|saying|writing)\S+ing\b|^(?:(?:وش|ايش|شو) راي?ك(?: لو)?|ما رايك(?: لو)?) ت(?!قول|شوف|كتب|نصح)[ء-ي]{2,} \S/;
 const wishes = (asked: string) => {
   const said = normalize(asked).replace(/^(?:(?:hey|hi|zood|please|لو سمحت|يا زود|زود) )+/, '');
-  return WISHES_EN.test(said) || WISHES_AR.test(said);
+  return SUGGESTS.test(said) || WISHES_EN.test(said) || WISHES_AR.test(said);
 };
 
 /** The calendar is written in, not written: "add it to my calendar" and «احجز موعد» are orders, though `asksAboutWords` keeps them from the settings. */
@@ -98,6 +100,7 @@ const CALENDAR = /\b(?:calendar|reminder|deadline|to-?do)s?\b|تقويم|الم�
 export function asksForWords(asked: string): boolean {
   const said = strip(asked);
   if (AND_DO.test(said) || GIVES_FILE.test(said)) return false;
+  if (SUGGESTS.test(normalize(asked))) return false;
   if (wishes(asked) && !/^(?:should|is|are|do|does)\b/.test(normalize(asked)) && !(/[ء-ي]/.test(asked) && /[?؟]/.test(asked))) return false;
   if (asksBack(asked)) return true;
   if (asksForText(asked) || asksAboutWords(asked.replace(CALENDAR, ' '))) return true;
