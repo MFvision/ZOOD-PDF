@@ -658,6 +658,19 @@ fixed, each with a test that fails on the commit before its fix.
   one). Which way a file is turned is read by `turnedInto` in `ask/agent.ts`: the kind named last is
   what is wanted, or the first when the last stands after "from". Before, any «بي دي اف» was taken for
   "make a PDF", so "compress the PDF" and "a Word file from this PDF" were too.
+- **Every tool, asked for as staff would** (2027-01-01): 279 requests in everyday Arabic, formal Arabic
+  and English, 38 things to do. About 40 touched a setting: «دور الصفحات لليمين» changed the reading
+  direction, «حط اسم الشركة فوق كل صفحة» opened the name ZOOD calls the person by. Two causes. One word in
+  common was enough, so words of the document (page, name, number, bigger, order) now point to no
+  setting by themselves when the request is about a page or a file, unless a setting's own name is
+  said whole (`OF_THE_DOCUMENT`, `ask/fuzzy.ts`). And something done to what is on the page is never a
+  setting (`asksOfThePage`, `ask/elsewhere.ts`): a command of ZOOD's may do it. Now none of the 279
+  does. Of 112 written after the rule 6 still did, and were repaired too; of 91 real settings
+  written for this none was lost.
+- **The wrong tool.** «شيل الباسورد من الملف» put a password on, because «الباسورد» was not known with its
+  article, and "without a password" was read as wanting one; «خل الملفات كلها في بي دي اف واحد» made a PDF
+  of each instead of joining them. Both in `TOOL_NAMES`, `ask/agent.ts`. Not tried: the real model,
+  which still chooses for the wordings that name no tool.
 - **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
   now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.

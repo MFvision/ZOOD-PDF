@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
+import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -62,7 +62,7 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
-  const ofThePage = false as boolean;
+  const ofThePage = asksOfThePage(words);
   const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || saidInPassing(words) || asksOfAnother(words);
   if (!question && (about || ofThePage || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
