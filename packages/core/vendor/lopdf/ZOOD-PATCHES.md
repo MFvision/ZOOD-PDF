@@ -5,7 +5,7 @@ Used through `[patch.crates-io]` in `packages/core/Cargo.toml`, in
 `packages/core/fuzz/Cargo.toml` and in `apps/desktop/src-tauri/Cargo.toml`. Every
 PDF is hostile input, and 0.45.0 reads what a place in the index leads to as often
 as it is asked, however long it is: a file of two megabytes took a minute to open
-(bug list, L41). A file that is not made for it never meets these limits. In
+(bug list, L41 and L48). A file that is not made for it never meets these limits. In
 `src/reader.rs` unless it says otherwise, each marked `ZOOD`:
 
 1. **A header near its place.** `MAX_OBJECT_HEADER` (256 bytes): a place whose
@@ -22,6 +22,11 @@ as it is asked, however long it is: a file of two megabytes took a minute to ope
 5. **Remarks.** `MAX_COMMENTS` (`src/parser/mod.rs`): remarks are passed over for 16
    times the file's size while it is loaded. Objects can each start in the remark
    of the one before.
+6. **A file with no index.** `scan_object_markers` looks for an `endstream` no more
+   once none is left, and `payload_end_by_length` looks back no further than
+   `MAX_HINT` for a stream's dictionary (L48).
+
+Two of the limits are counted for one thread, so the `rayon` feature stays off.
 
 What is left out by 1, 4 or 5 is looked for again by `warraq-pdf/src/mend.rs`, which
 goes through the file once.

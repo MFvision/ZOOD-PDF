@@ -424,8 +424,8 @@ pub fn face_of_name(base: &str) -> Option<OriginalFace> {
     })
 }
 
-/// The face a font dictionary describes; `None` when it names none (a
-/// Type 3 font, a dictionary that is not a font).
+/// The face a font dictionary describes; `None` when it names none (most
+/// Type 3 fonts, a dictionary that is not a font).
 pub fn face_of(doc: &Document, font: &Dictionary) -> Option<OriginalFace> {
     // A composite font's descriptor is its descendant's.
     let descendant = font
@@ -470,15 +470,20 @@ pub fn face_of(doc: &Document, font: &Dictionary) -> Option<OriginalFace> {
         .and_then(|f| number(doc, f))
         .map(|f| f as i64)
         .unwrap_or(0);
-    let weight = name
-        .weight
-        .or_else(|| {
-            descriptor
-                .and_then(|d| d.get(b"FontWeight").ok())
-                .and_then(|w| number(doc, w))
-                .filter(|w| (100.0..=900.0).contains(w))
-                .map(|w| ((w / 100.0).round() as u16) * 100)
-        })
+    let said = descriptor
+        .and_then(|d| d.get(b"FontWeight").ok())
+        .and_then(|w| number(doc, w))
+        .filter(|w| (100.0..=900.0).contains(w))
+        .map(|w| ((w / 100.0).round() as u16) * 100);
+    // A browser draws the letters of a variable font itself, in a Type 3
+    // font, and calls each weight of it by the name of the regular one.
+    let drawn = font.get(b"Subtype").and_then(|s| s.as_name());
+    let named = match name.weight {
+        Some(400) if drawn.is_ok_and(|s| s == b"Type3") => said,
+        weight => weight,
+    };
+    let weight = named
+        .or(said)
         // Bit 19, ForceBold.
         .unwrap_or(if flags & (1 << 18) != 0 { 700 } else { 400 });
     let angle = descriptor
@@ -697,6 +702,31 @@ mod tests {
         };
         let face = face_of(&doc, &font).unwrap();
         assert_eq!((face.weight, face.class), (700, FaceClass::Sans));
+    }
+
+    #[test]
+    fn a_variable_font_a_browser_drew_is_as_bold_as_it_says() {
+        let mut doc = Document::new();
+        for (subtype, name, said, weight) in [
+            ("Type3", "AAAAAA+Cairo-Regular", 700, 700),
+            ("Type3", "AAAAAA+Cairo-Regular", 400, 400),
+            // The name of a weight of its own is believed, as elsewhere.
+            ("Type3", "AAAAAA+Cairo-Bold", 400, 700),
+            ("TrueType", "AAAAAA+Cairo-Regular", 700, 400),
+        ] {
+            let descriptor = doc.add_object(dictionary! {
+                "Type" => "FontDescriptor", "FontName" => name, "FontWeight" => said,
+            });
+            let font = dictionary! {
+                "Type" => "Font", "Subtype" => subtype, "FontDescriptor" => descriptor,
+            };
+            let face = face_of(&doc, &font).unwrap();
+            assert_eq!(
+                (face.family.as_str(), face.weight),
+                ("Cairo", weight),
+                "{name} {said}"
+            );
+        }
     }
 
     #[test]
