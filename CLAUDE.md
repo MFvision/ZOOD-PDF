@@ -106,8 +106,9 @@ One engine, one interface, thin hosts:
   (llama.cpp), Ask ZOOD, the quick tools and ring, the phone remote, cloud drives.
   `apps/extension` is Chrome MV3. `apps/android` is a small Java shell around the web build.
   `apps/ios` is a separate native SwiftUI app that shares only the engine: what the interface
-  does in TypeScript (PDF to Word, Excel and PowerPoint; the cloud drives) is written again in
-  Swift there, so a fix to one of those is made in both places.
+  does in TypeScript is written again in Swift there (the cloud drives), so a fix is made in both
+  places. PDF to Word, Excel and PowerPoint is not: the app runs `packages/ui/src/export` itself,
+  as one built file (`pnpm --filter @warraq/ui build:phone-converter` after a change there).
 - **Ask ZOOD** (desktop): the assistant behind a key tap in any app. It answers by the cheapest
   sure route first: a fixed command from the command book (`ask/book.ts`) or the settings book
   (`ask/settingsBook.ts`), then a small decision model that ranks options without writing a
@@ -153,6 +154,7 @@ apps/ios/                 SwiftUI app: PDFEditor/, WarraqCore/ (Swift wrapper), 
 website/                  the public site, help pages, and api/support (PHP relay)
 tests/corpus/arabic/      the Arabic corpus with truth text; tests/acid/ scores it
 tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OFL faces
+tests/readers/            asks other programs' readers what our Arabic says
 scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
                           open-a-file check of the built app, and dry-run/, which tries that
                           check on Linux against a stand-in app), support/ (guide pictures
@@ -181,6 +183,7 @@ Python 3 and Google Chrome.
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:core                 # engine -> packages/ui/src/core-wasm (needs wasm-pack)
+pnpm --filter @warraq/ui build:phone-converter   # src/export -> the iPhone app; after any change there
 pnpm dev:web                    # the web app with hot reload, http://localhost:5173
 pnpm --filter @warraq/desktop dev   # the desktop app (a Mac or Windows only)
 ```
@@ -577,7 +580,9 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
 | A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
-| A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
+| A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
+| Arabic ZOOD writes that only ZOOD reads right (H25: every test asked our own reader, which forgave it) | `warraq-core/tests/other_readers.rs` reads it as other programs do, every pair of letters in ten fonts. A new way of writing text into a PDF goes through `show.rs` and gets a case there |
+| A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
 | Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |
 

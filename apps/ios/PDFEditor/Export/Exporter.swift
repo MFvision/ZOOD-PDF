@@ -40,16 +40,11 @@ enum Exporter {
         return url
     }
 
-    /// Word: each page as it looks (`DocxLayout`, the default), or the
-    /// core's paragraphs as flowing text (`DocxWriter`).
+    /// Word: each page as it looks (the default), or its paragraphs and
+    /// tables as flowing text.
     static func word(_ model: DocumentModel, layout: Bool = true) async throws -> URL {
         guard let core = await model.readyEngine() else { throw CoreError.closed }
-        let data: Data
-        if layout {
-            data = DocxLayout.docx(pages: try await DocxLayout.pages(of: core), title: model.name)
-        } else {
-            data = DocxWriter.docx(pages: try await DocxWriter.pages(of: core), title: model.name)
-        }
+        let data = try await OfficeConverter.file(layout ? .word : .wordText, of: core, name: model.name)
         let url = try folder().appending(path: "\(model.name).docx")
         try data.write(to: url)
         return url
@@ -63,7 +58,7 @@ enum Exporter {
         for index in 0..<count {
             let text = try await core.extractText(page: index)
             if index > 0 { out += "\n\n" }
-            out += String(localized: "Page \(index + 1)", locale: locale) + "\n\n" + DocxWriter.clean(text)
+            out += String(localized: "Page \(index + 1)", locale: locale) + "\n\n" + PlainText.clean(text)
         }
         let url = try folder().appending(path: "\(model.name).txt")
         try out.write(to: url, atomically: true, encoding: .utf8)

@@ -258,7 +258,7 @@ enum BatchEngine {
         let chosen = try pages(step, count: count)
         if chosen.isEmpty { return doc }
         let form = markForm(step, locale: context.locale)
-        guard let font = form.font.bytes else { throw CoreError.badReply("the bundled font is missing") }
+        guard let font = MarkSpec.face(for: form, fileName: context.name, now: context.now).bytes else { throw CoreError.badReply("the bundled font is missing") }
         struct Args: Encodable {
             let password: String?
             let mark: [String: JSONValue]
@@ -346,15 +346,18 @@ enum BatchEngine {
         try await withCore(doc) { core in
             switch format {
             case .word:
-                let pages = try await DocxWriter.pages(of: core)
-                guard pages.contains(where: { $0.paragraphs.contains { !$0.text.isEmpty } }) else { throw BatchFailure.noText }
-                return BatchDoc(bytes: DocxWriter.docx(pages: pages, title: context.name), password: nil, fileExtension: "docx")
+                do {
+                    let bytes = try await OfficeConverter.file(.wordText, of: core, name: context.name, locale: context.locale)
+                    return BatchDoc(bytes: bytes, password: nil, fileExtension: "docx")
+                } catch is OfficeConverter.NoText {
+                    throw BatchFailure.noText
+                }
             case .text:
                 var out = ""
                 var any = false
                 let count = await core.pageCount
                 for index in 0..<count {
-                    let text = DocxWriter.clean(try await core.extractText(page: index))
+                    let text = PlainText.clean(try await core.extractText(page: index))
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { any = true }
                     if index > 0 { out += "\n\n" }
                     out += String(localized: "Page \(index + 1)", locale: context.locale) + "\n\n" + text

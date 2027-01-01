@@ -46,6 +46,8 @@ const MAX_HEADER: usize = 256;
 /// The most blanks between a stream's data and its `endstream`. Each of many
 /// streams can have its length end in the same long stretch of them.
 const MAX_PADDING: usize = 1024;
+/// Data protected with AES is whole blocks of this many bytes.
+const AES_BLOCK: usize = 16;
 /// Objects numbered past this are not looked for: a file may claim any number,
 /// and the index is as long as the highest one.
 const MAX_LOST_NUMBER: u32 = 8_388_607;
@@ -145,7 +147,7 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
 }
 
 /// `lopdf` counts every offset from the header, wherever it stands.
-fn header_at(file: &[u8]) -> usize {
+pub(crate) fn header_at(file: &[u8]) -> usize {
     file.windows(5).position(|w| w == b"%PDF-").unwrap_or(0)
 }
 
@@ -427,26 +429,62 @@ fn is_number(word: &[u8]) -> bool {
 pub(crate) fn mend(doc: &mut Document, file: &[u8], found: bool) -> bool {
     let bytes = &file[header_at(file)..];
     let mut ends = Ends::new(bytes);
+    ends.in_blocks = in_blocks(doc);
     let objects = mend_objects(doc, &mut ends);
     mend_streams(doc, &mut ends);
     mend_members(doc, found) || objects
+}
+
+/// Whether the file is protected with AES, whose streams are whole blocks.
+/// Asked before it is decrypted, when the loader may have hidden the entry
+/// under a small letter (`crypt::load_mended`).
+fn in_blocks(doc: &Document) -> bool {
+    let entry = [b"encrypt".as_slice(), b"Encrypt"]
+        .into_iter()
+        .find_map(|key| doc.trailer.get(key).ok());
+    let inside = |of: &Object| {
+        let (_, object) = doc.dereference(of).ok()?;
+        object.as_dict().ok().cloned()
+    };
+    let filters = entry
+        .and_then(inside)
+        .and_then(|encrypt| inside(encrypt.get(b"CF").ok()?));
+    filters.is_some_and(|filters| {
+        filters.iter().any(|(_, filter)| {
+            inside(filter).is_some_and(|filter| {
+                filter
+                    .get(b"CFM")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|method| method.starts_with(b"AESV"))
+            })
+        })
+    })
 }
 
 /// Where streams can end, found once: looking from each stream to the end of
 /// the file would take minutes on a file of a hundred thousand streams.
 struct Ends<'a> {
     bytes: &'a [u8],
-    /// Every `endstream` and `endobj`, in order, once one is needed.
+    /// Every `endstream` and `endobj` that is a whole word, in order, once one
+    /// is needed.
     found: Option<(Vec<usize>, Vec<usize>)>,
+    /// The streams are protected with AES, in blocks of 16 bytes.
+    in_blocks: bool,
 }
 
 impl<'a> Ends<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, found: None }
+        Self {
+            bytes,
+            found: None,
+            in_blocks: false,
+        }
     }
 
     /// The data of the stream starting at `start`: `length` bytes when the
-    /// word `endstream` comes next after them, else up to where it does stand.
+    /// word `endstream` comes next after them, else up to the first
+    /// `endstream` or `endobj` that stands as a word of its own, as on the
+    /// screen: one with no `endstream` took the text of the next (L67).
     fn data(&mut self, start: usize, length: Option<usize>) -> Option<&'a [u8]> {
         let bytes = self.bytes;
         if let Some(data) = length.and_then(|n| bytes.get(start..start.checked_add(n)?)) {
@@ -458,25 +496,47 @@ impl<'a> Ends<'a> {
             }
         }
         let (streams, objects) = self.found.get_or_insert_with(|| {
-            let all = |word: &[u8]| {
-                bytes
-                    .windows(word.len())
-                    .enumerate()
-                    .filter(|(_, w)| *w == word)
-                    .map(|(at, _)| at)
+            let blank = |at: usize| bytes.get(at).is_none_or(|b| is_space(*b));
+            // Data with no line end after it has its `endstream` right at it.
+            let last = |after: usize| {
+                let rest = bytes.get(after..).unwrap_or_default();
+                let near = &rest[..rest.len().min(MAX_PADDING)];
+                let blanks = near.iter().take_while(|b| is_space(**b)).count();
+                let next = &rest[blanks..];
+                next.is_empty() || next.starts_with(b"endobj")
+            };
+            let all = |word: &[u8], ends_data: bool| {
+                let places = bytes.windows(word.len()).enumerate();
+                let places = places.filter(|(_, w)| *w == word).map(|(at, _)| at);
+                places
+                    .filter(|at| {
+                        let after = at + word.len();
+                        blank(after)
+                            && (at.checked_sub(1).is_none_or(blank) || ends_data && last(after))
+                    })
                     .collect()
             };
-            (all(b"endstream"), all(b"endobj"))
+            (all(b"endstream", true), all(b"endobj", false))
         });
-        // With no `endstream` at all, the object's own end is the data's.
         let first = |of: &[usize]| of.get(of.partition_point(|&at| at < start)).copied();
-        let end = first(streams).or_else(|| first(objects))?;
+        let end = match (first(streams), first(objects)) {
+            (Some(stream), Some(object)) => stream.min(object),
+            (stream, object) => stream.or(object)?,
+        };
         let data = bytes.get(start..end)?;
         // One line end before the word belongs to the file, not to the data.
         let cut = match data {
             [.., b'\r', b'\n'] => 2,
             [.., b'\r' | b'\n'] => 1,
             _ => 0,
+        };
+        // Protected data ends in any byte, and one that looks like half a line
+        // end went with it: one byte short it cannot be opened, and its page
+        // came out blank, 1 time in 75 (L69). Whole blocks tell which it is.
+        let whole = |cut: &usize| (data.len() - cut).is_multiple_of(AES_BLOCK);
+        let cut = match self.in_blocks {
+            true => (0..=cut).rev().find(whole).unwrap_or(cut),
+            false => cut,
         };
         Some(&data[..data.len() - cut])
     }
@@ -765,7 +825,7 @@ fn has_number(doc: &Document, number: u32) -> bool {
 }
 
 /// `12 0 obj` at `at`: the number, and where the object itself starts.
-fn object_header(bytes: &[u8], at: usize) -> Option<(ObjectId, usize)> {
+pub(crate) fn object_header(bytes: &[u8], at: usize) -> Option<(ObjectId, usize)> {
     let window = bytes.get(at..)?;
     let mut reader = Reader::new(&window[..window.len().min(MAX_HEADER)]);
     // Not `skip_space`, which passes over comments: macOS lists an object it
@@ -1339,6 +1399,34 @@ mod tests {
 
     fn read(s: &str) -> Option<Object> {
         Reader::new(s.as_bytes()).object()
+    }
+
+    #[test]
+    fn protected_data_keeps_a_last_byte_that_looks_like_a_line_end() {
+        let of = |last: &[u8], line: &str, in_blocks: bool| {
+            let mut file = vec![b'x'; 32 - last.len()];
+            file.extend_from_slice(last);
+            file.extend_from_slice(format!("{line}endstream").as_bytes());
+            let mut ends = Ends::new(&file);
+            ends.in_blocks = in_blocks;
+            ends.data(0, None).map(<[u8]>::len)
+        };
+        for (last, line) in [
+            (&b"\r"[..], "\n"),
+            (b"\r", ""),
+            (b"\n", ""),
+            (b"\r\n", ""),
+            (b"\n", "\n"),
+            (b"\r", "\r\n"),
+            (b"x", "\n"),
+            (b"x", "\r\n"),
+            (b"x", ""),
+        ] {
+            assert_eq!(of(last, line, true), Some(32), "{last:?} {line:?}");
+        }
+        // Without a password nothing tells, and it is read as it always was.
+        assert_eq!(of(b"\r", "\n", false), Some(31));
+        assert_eq!(of(b"x", "\r\n", false), Some(32));
     }
 
     /// What `lopdf` reads, this reads the same.

@@ -949,6 +949,16 @@
         "ar": { "stringUnit": { "state": "translated", "value": "اسأل %@ عن مستندي" } }
       }
     },
+    "%@ does not have all the letters of this text, so it is written in %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خط %1$@ لا يحتوي على كل حروف هذا النص، لذلك يُكتب بخط %2$@."
+          }
+        }
+      }
+    },
     "%@ is in My documents.": {
       "localizations": {
         "ar": {

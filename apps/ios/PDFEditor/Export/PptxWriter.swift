@@ -3,9 +3,9 @@ import Foundation
 /// PowerPoint, written by hand like the Word export, the same parts the
 /// desktop writes (packages/ui/src/export/pptx.ts): one master, one blank
 /// layout, a theme; each slide a picture behind (a page drawn without its
-/// text) and text boxes on it. Used by PDF → PowerPoint (each page a slide,
-/// its text editable where it was) and by "make a presentation" (a title
-/// slide and slides of points, laid out in ZOOD's look).
+/// text) and text boxes on it. Used by "make a presentation" (a title slide
+/// and slides of points, laid out in ZOOD's look). PDF → PowerPoint is not
+/// made here: OfficeConverter runs the computer's own converter.
 enum PptxWriter {
     struct Text {
         /// Points from the slide's top-left corner.

@@ -85,6 +85,23 @@ final class MarkSpecTests: XCTestCase {
         }
     }
 
+    func testAMarkIsDrawnInAFaceThatHasItsLetters() {
+        func face(_ change: (inout MarkSpec.Form) -> Void) -> EditFace {
+            var form = MarkSpec.Form()
+            form.font = .inter
+            change(&form)
+            return MarkSpec.face(for: form, fileName: "عقد الإيجار.pdf", now: Date(timeIntervalSince1970: 1_790_000_000))
+        }
+        XCTAssertEqual(face { $0.watermarkText = "Draft" }, .inter)
+        XCTAssertEqual(face { $0.kind = .header; $0.slots = ["Approved", "", "{page} / {pages}"] }, .inter)
+        XCTAssertEqual(face { $0.watermarkText = "مسودة" }, .cairo)
+        XCTAssertEqual(face { $0.kind = .footer; $0.slots = ["", "معتمد", ""] }, .cairo)
+        XCTAssertEqual(face { $0.kind = .header; $0.slots = ["{file}", "", ""] }, .cairo, "the file's own name")
+        XCTAssertEqual(face { $0.kind = .header; $0.slots = ["{page}", "", ""]; $0.numerals = .arabic }, .cairo)
+        XCTAssertEqual(face { $0.kind = .pageNumber; $0.numberFormat = .pageOfArabic }, .cairo)
+        XCTAssertEqual(face { $0.kind = .bates; $0.batesPrefix = "أ-" }, .cairo)
+    }
+
     func testAPdfDateIsTheFormatAPdfWants() {
         XCTAssertEqual(MarkSpec.pdfDate(Date(timeIntervalSince1970: 0)), "D:19700101000000Z")
     }
