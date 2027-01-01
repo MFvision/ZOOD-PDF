@@ -114,8 +114,12 @@ final class BreakTests: XCTestCase {
             controller.rootView = show(tool)
             try await Task.sleep(for: .seconds(1))
             let view = try XCTUnwrap(host.view)
-            for markup in [false, true] {
-                view.isInMarkupMode = markup
+            // First as the app itself sets PDFKit's markup mode for the tool
+            // (that is what counts), then off and on, for the log alone: off,
+            // iOS 26 gives the touch to PDFKit's own page.
+            for forced in [nil, false, true] as [Bool?] {
+                if let forced { view.isInMarkupMode = forced }
+                let markup = view.isInMarkupMode
                 try await Task.sleep(for: .milliseconds(300))
                 let page = try XCTUnwrap(pdf.page(at: 0))
                 let point = view.convert(CGPoint(x: page.bounds(for: .cropBox).midX, y: page.bounds(for: .cropBox).midY), from: page)
@@ -127,8 +131,8 @@ final class BreakTests: XCTestCase {
                     if at is PageOverlayView { reached = true }
                     hit = at.superview
                 }
-                say("touch-on-page", "iOS \(UIDevice.current.systemVersion), \(tool.rawValue), PDFKit's markup mode \(markup): reaches the tool \(reached): \(chain.joined(separator: " < "))")
-                if !markup { XCTAssertTrue(reached, "\(tool.rawValue): a finger on the page reaches the tool in hand") }
+                say("touch-on-page", "iOS \(UIDevice.current.systemVersion), \(tool.rawValue), PDFKit's markup mode \(markup)\(forced == nil ? ", as the app sets it" : ""): reaches the tool \(reached): \(chain.joined(separator: " < "))")
+                if forced == nil { XCTAssertTrue(reached, "\(tool.rawValue): a finger on the page reaches the tool in hand") }
             }
             view.isInMarkupMode = false
         }
