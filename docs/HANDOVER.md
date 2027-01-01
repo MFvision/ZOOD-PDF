@@ -9,6 +9,39 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
+
+**L54.** In a CV with a side column a paragraph came apart into a text for each of its lines, so a longer correction of one
+ran into the margin and the others made no room. Three causes, all measured:
+
+- A line with nothing beside it in the other column counted as a line across the page, and the next one as another
+  column's. It is its column's now when it fits between what stands beside the column (`edit_paragraphs`).
+- Two columns at one line spacing look like a table without rules. A sentence that goes on through the "rows" of such a
+  table, in lines that had no room for the next word, is one text (`runs_through` in `line_ends.rs`). A table whose rows
+  are drawn keeps its cells whatever they say.
+- What stands beside one line of a text ends the room of its other lines too: a narrow text lost its line ends when a
+  correction beside it took another line.
+
+The first repair (`f2ce4281`) was sent back: it took the sentences in a column of a table that draws nothing for one text, in
+Arabic and, where cells begin with a small letter, in English, and correcting one wrote all the rows again as running
+words. Two lines with something beside them at one height are two rows now (`stays_level`), unless a sentence ends in the
+middle of one of them (`is_running`); and in a script without capitals only what stands beside a line says that it is full,
+not how long the other lines are.
+
+On 192 made-up pages (CVs, news, tables; 1,440 paragraphs) 258 were cut before and 126 are now: 64 on pages with no space
+between the paragraphs, where both columns stand in step as a table's do, 48 in tables (the same as before), 14 in Arabic
+CVs. That is the side it errs on: a cut paragraph is a nuisance, a table whose rows run together is wrong. On 600 tables of
+chance sentences in one line each no more cells share a text than before the repair, but for three; on 300 more whose cells
+run over several lines 632 do, and 610 did before (older: such a table is often not seen at all). Of 770 other PDFs 22
+read differently, each better, seven of our own help guides among them, where a picture stands beside the text.
+
+**L59.** An underline was lost when its words were moved to within a hair of the height of another underline, to the left of
+it, and then corrected: the two were read as one long line, under nobody's words (`joined` in `line_looks.rs`). 16 of 704
+tries before, none now.
+
+Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
+letters' size from the next is read as running lines (older; 124 cells on the same pages).
+
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
 Correcting the first cell of a table without rules could set the heading over it anew, in another
@@ -61,6 +94,28 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   opening a file and Quit wait for them (`pageCopies` in `state/AppContext.tsx`). Before, the tab
   clicked at once had no new pages and the copy was given up. On a long file the click waits until
   they are there. Linux, web build.
+- **Titles with a soft shadow (L65):** Chrome writes a shadow as a second copy of the words, and
+  they were read, searched and exported as "AAnnnnuuaall". `warraq-text/src/copies.rs` finds the
+  copies and every reading leaves them out; Find and redact takes them away with the word. Copying
+  one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
+  words drawn exactly over one another in one font count as one word. Tried on Linux only.
+- **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
+  end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
+  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
+- **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
+  was handed, so its search result neither opened it nor asked for it. Each press now tries the file
+  first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
+  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
+  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
+  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
+- **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
+  words in it and the live words hidden over it, since the damaged files were mended. The picture
+  is now drawn from the copy without its words (`open_renderer`).
+- **A Library result on the desktop opened an old copy:** a file added in this session was opened
+  from the copy in memory, so pages deleted and saved came back in the tab, and the next Save would
+  have written them over the work. A file with a path is now read from it each time
+  (`library-desktop.spec.ts`, with a stand-in host on Linux; not tried on Windows or a Mac).
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -945,7 +1000,7 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
-## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43 and D8)
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43, L60 and D8)
 
 Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
 a list or a table changed the lines round it. Not released.
@@ -973,6 +1028,15 @@ a list or a table changed the lines round it. Not released.
   words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
   another font of the text made heavier, or in the font the host gives. In the sample files 47
   texts have such words, and every one of them lost some of it before.
+- **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
+  face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
+  no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
+  through a mask of its letters, and does the same. Edit wrote the new words as the unseen ones
+  were: they were in the file, and nobody could see them. What is seen is tied to its words now
+  (`word_shapes.rs` in `warraq-pdf`), by standing right before them, or by the letters in its mask.
+  It goes with them when they are moved, made larger or deleted, and new words have its colours
+  and are as heavy. Where nothing tells whose a drawing is, and over a scan, what was there is
+  covered and the new words have the colour the page shows; they were black, on a dark band too.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word
@@ -982,9 +1046,10 @@ a list or a table changed the lines round it. Not released.
 - **The keyboard** stays with a text that is added right after another was deleted. A text grabbed
   again before the page has caught up with its last move sets out from where it is now (D8).
 - **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
-  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
-  Tests: `edit_lines.rs`, `edit_ground.rs`, `edit_looks.rs`, `undrawn_spaces.rs`, `text_blocks.rs`,
-  and in a browser `edit-underline.spec.ts`, `edit-looks.spec.ts` and `added-text.spec.ts`.
+  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, `words-as-shapes.pdf`,
+  `gradient-titles.pdf`, and the scripts that make them. Tests: `edit_lines.rs`, `edit_ground.rs`,
+  `edit_looks.rs`, `edit_unseen.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
+  `edit-underline.spec.ts`, `edit-looks.spec.ts`, `edit-unseen.spec.ts` and `added-text.spec.ts`.
 - **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
   beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
   it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
@@ -994,7 +1059,11 @@ a list or a table changed the lines round it. Not released.
   Of the looks (L33): letters set wider apart or stretched are drawn as the font has them; where the
   only font given is a bold one, plain Arabic words beside bold ones come bold; two figures over
   each other (SO₄²⁻) come beside each other, each on its own side; and of a text with more than 64
-  looks the rest are drawn as most of it.
+  looks the rest are drawn as most of it. Of words shown as drawings (L60): where the drawing does
+  not stand right before them, the new ones are not made heavy. Titles whose letters are a clip that
+  colours are painted through (`7 Tr`) are not read at all, so they cannot be found or corrected.
+  Words that are made heavier look more so on a screen of few dots (100%) than at 200% or in print:
+  the viewer draws no outline thinner than one dot.
 - **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
   in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 

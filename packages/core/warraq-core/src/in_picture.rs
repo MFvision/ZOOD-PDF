@@ -82,6 +82,28 @@ impl Ink {
 }
 
 impl Document {
+    /// The colour of the words in a box of the page, set at `size`, as the
+    /// page without its text shows them: each part from 0 to 1.
+    pub(crate) fn colour_in_picture(
+        &self,
+        index: usize,
+        (x, y, w, h): Rect,
+        size: f32,
+    ) -> Option<[f32; 3]> {
+        let page = self.page_seen(index, false).ok()?;
+        let (width, _) = self.page_size(index).ok()?;
+        if page.width == 0 || page.height == 0 || !(width > 0.0 && w > 0.0 && h > 0.0) {
+            return None;
+        }
+        let px = page.width as f32 / width;
+        let picture = Drawn(&page);
+        let at = |x: f32, y: f32| Some(picture.colour((x * px) as i64, (y * px) as i64));
+        let pad = (PAST.0 * size).max(PAST.1);
+        let ground = Ground::of(at, (x, y, w, h), pad, 2.0 / px)?;
+        let words = ground.words(at, (x, y, w, h), 1.0 / px)?;
+        Some(words.map(|v| v / 255.0))
+    }
+
     /// Whether the words in a box of the page, set at `size`, are in the
     /// picture under them as well, and what to paint over them there. Over a
     /// photo nothing is covered, rather than paint a box on it.

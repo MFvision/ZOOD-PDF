@@ -433,10 +433,38 @@ impl<'a> PageFonts<'a> {
     }
 
     /// Whether what a paragraph's text says is not what is seen: its every
-    /// run is invisible, the text layer a scan carries over its picture.
+    /// run is unseen, as in the text layer a scan carries over its picture, or
+    /// what is seen in their place is not theirs alone.
     pub fn hidden(&self, held: &Held) -> bool {
         let runs = self.runs_of(held);
-        !runs.is_empty() && runs.iter().all(|k| self.page.runs[*k].ink.hidden())
+        let its = self.page.shapes_of(&runs);
+        let shape = |k: &usize| self.page.runs[*k].shape;
+        let unseen = |k: &usize| shape(k).is_none() && self.page.hidden(&self.page.runs[*k].ink);
+        runs.iter().filter_map(shape).any(|of| !its.contains(&of))
+            || (!runs.is_empty() && runs.iter().all(unseen))
+    }
+
+    /// Whether all that is unseen of a paragraph is drawn as shapes of its
+    /// own, which go where its words go (`word_shapes`).
+    pub fn in_shapes(&self, held: &Held) -> bool {
+        let runs = self.runs_of(held);
+        let its = self.page.shapes_of(&runs);
+        let seen = |k: &usize| {
+            let run = &self.page.runs[*k];
+            match run.shape {
+                Some(shape) => its.contains(&shape),
+                None => !self.page.hidden(&run.ink),
+            }
+        };
+        !its.is_empty() && runs.iter().all(seen)
+    }
+
+    /// Whether only the drawn page tells what colour some of a paragraph's
+    /// words are.
+    pub fn colourless(&self, held: &Held) -> bool {
+        let runs = self.runs_of(held);
+        let of = |k: &usize| self.page.colourless(&self.page.runs[*k]);
+        runs.iter().any(of)
     }
 
     /// Whether a picture is drawn where all of a paragraph's runs start,

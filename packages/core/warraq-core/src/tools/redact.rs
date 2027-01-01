@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use warraq_pdf::Hidden;
-use warraq_text::{find_in_lines, SearchNormalization, TextLine};
+use warraq_text::{find_in_lines, PositionedGlyph, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
 use super::{args, Reply};
@@ -207,6 +207,45 @@ pub(crate) fn match_boxes(line: &TextLine, start: usize, end: usize) -> Vec<Rect
         open = true;
     }
     pieces.iter().map(|(_, quads)| bounds(quads)).collect()
+}
+
+/// A box round letters, made to reach round the second copies of them too:
+/// what a mark leaves of a title's shadow can still be read. The letters are
+/// those in `r`, the box as the line has it: the one fitted to what they paint
+/// (`Inks::fit`) may no longer hold the middle of each. The shadow goes even
+/// where a letter beside the word goes with it.
+fn with_copies(fitted: Rect, r: Rect, copies: &[((f32, f32), PositionedGlyph)]) -> Rect {
+    let first = copies.partition_point(|((_, y), _)| *y < r.y);
+    let (mut left, mut top) = (fitted.x, fitted.y);
+    let (mut right, mut foot) = (left + fitted.width, top + fitted.height);
+    for (at, copy) in copies[first..]
+        .iter()
+        .take_while(|((_, y), _)| *y <= r.y + r.height)
+        .filter(|((x, _), _)| (r.x..=r.x + r.width).contains(x))
+    {
+        for (x, y) in crate::glyph_corners(copy) {
+            (left, right) = (left.min(x), right.max(x));
+            (top, foot) = (top.min(y), foot.max(y));
+        }
+        // And what the copy paints, which can lie outside its own box as the
+        // letter's own does: as far from the letters as the copy stands.
+        let (mx, my) = crate::glyph_middle(copy);
+        let (dx, dy) = (mx - at.0, my - at.1);
+        (left, right) = (
+            left.min(fitted.x + dx),
+            right.max(fitted.x + fitted.width + dx),
+        );
+        (top, foot) = (
+            top.min(fitted.y + dy),
+            foot.max(fitted.y + fitted.height + dy),
+        );
+    }
+    Rect {
+        x: left,
+        y: top,
+        width: right - left,
+        height: foot - top,
+    }
 }
 
 /// A box from the page as shown (after `/Rotate`, `shown` its size) to the
@@ -428,7 +467,9 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
         // watermark), which carry names and numbers as much as the page.
         let body = doc.text_lines(page)?;
         let first_mark = body.len();
-        let lines: Vec<TextLine> = body.into_iter().chain(doc.mark_lines(page)?).collect();
+        // A shadowed title is on the page twice, and is read once.
+        let (marks, copies) = doc.mark_lines_and_copies(page)?;
+        let lines: Vec<TextLine> = body.into_iter().chain(marks).collect();
         let shown = doc.page_size(page)?;
         let rotation = doc.pdf.page_rotation(page).unwrap_or(0);
         let texts: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
@@ -464,8 +505,10 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
             }
             let rects = match_boxes(&lines[li], start, end)
                 .into_iter()
-                .map(|r| inks.as_ref().map_or(r, |inks| inks.fit(r, li, &lines[li])))
-                .map(|r| unrotate(r, rotation, shown))
+                .map(|r| {
+                    let fitted = inks.as_ref().map_or(r, |inks| inks.fit(r, li, &lines[li]));
+                    unrotate(with_copies(fitted, r, &copies), rotation, shown)
+                })
                 .collect();
             found.push(Found {
                 page,

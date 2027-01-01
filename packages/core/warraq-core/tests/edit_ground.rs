@@ -22,7 +22,8 @@ fn fixture(name: &str) -> Vec<u8> {
 }
 
 /// A page of 300 by 200 points drawing `content` in Helvetica (F1), with a
-/// picture (Im0) of a pixel to each point: `at(x, y)` from its top left.
+/// picture (Im0) of a pixel to each point, `at(x, y)` from its top left, and a
+/// state (G0) of no strength.
 fn page(content: &str, at: Option<fn(usize, usize) -> Colour>) -> Document {
     let picture: Vec<u8> = at.map_or(vec![], |at| {
         let places = (0..200).flat_map(|y| (0..300).map(move |x| (x, y)));
@@ -33,7 +34,8 @@ fn page(content: &str, at: Option<fn(usize, usize) -> Colour>) -> Document {
         "<< /Type /Catalog /Pages 2 0 R >>",
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources \
-         << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> >> >>",
+         << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> \
+         /ExtGState << /G0 << /ca 0 >> >> >> >>",
     ]
     .map(|s| s.as_bytes().to_vec())
     .to_vec();
@@ -231,4 +233,28 @@ fn words_in_a_picture_are_covered_in_what_they_stand_on() {
     let over = [30.0, 85.0, 110.0, 90.0];
     let paper = share(&doc, 0, over, WHITE);
     assert!(paper > 0.95, "{paper} of the paper over it is white");
+}
+
+/// The words of a scan, and those of a picture, are unseen over it: nothing in
+/// the file says what colour they have. New ones are written in the colour
+/// that is seen there, light on a dark band, and not in black.
+#[test]
+fn new_words_over_a_picture_have_the_colour_of_those_in_it() {
+    for unseen in ["3 Tr", "/G0 gs"] {
+        let content = format!(
+            "q 300 0 0 200 0 0 cm /Im0 Do Q {unseen} BT /F1 12 Tf 0 g 30 98 Td (Item and number) Tj ET"
+        );
+        let mut doc = page(&content, Some(heading_in_a_picture));
+        let (band, light) = ([30, 50, 90], [240, 240, 240]);
+        let [x0, y0, x1, y1] = correct(&mut doc, 0, "Item and number", "Item or name");
+        let words = [x0, y0 + 1.0, x1, y1 - 2.0];
+        let (said, dark) = (share(&doc, 0, words, light), share(&doc, 0, words, band));
+        assert!(
+            said > 0.1,
+            "{unseen}: {said} of it is as light as the words"
+        );
+        assert!(dark > 0.5, "{unseen}: {dark} of it is the band");
+        let black = share(&doc, 0, words, [0, 0, 0]);
+        assert!(black < 0.01, "{unseen}: {black} of it is black");
+    }
 }
