@@ -86,6 +86,8 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
 - **Read aloud** reads a scanned page between pages with text off its picture (it was passed over and
   nothing said), ends quietly after a blank last page, and is paused by a call, another app's sound or
   headphones pulled out (the bar went on saying it was playing). `ReadAloudController.load`.
+  Since 2027-01-01 a page a person waits for is read before the library's own reading, which runs
+  only when the device has time. Written, not run yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.

@@ -49,10 +49,10 @@ struct ScannerPageTextReader: PageTextReading {
         let waiting = Task.currentPriority > .utility
         return try await withCheckedThrowingContinuation { continuation in
             // Vision holds its thread for the whole page: a queue of its own.
-            // The index reads in its own time. Read aloud and the summaries
-            // have a person waiting, and were read at the index's pace: with
-            // the device busy, Read aloud stood silent before a scanned page
-            // for more than half a minute (2027-01-01).
+            // The index reads in its own time; Read aloud and the summaries
+            // have a person waiting, and go first. (On a very busy test Mac
+            // a scanned page was not read in half a minute, 2027-01-01. That
+            // this pace was the cause is likely, not proven.)
             Self.queue.async(qos: waiting ? .userInitiated : .utility, flags: .enforceQoS) {
                 do {
                     let recognition = try TextRecognizer.recognize(sendable.image, languages: wanted)
