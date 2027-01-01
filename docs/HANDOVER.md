@@ -176,6 +176,8 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **A browser test that waited for a file window now and then never got it (L102):** the test tool
   stopped listening between two windows, and the browser cancelled the second; the app had asked for
   it every time. `stayLocal` in `apps/web/e2e/helpers.ts` listens all through a test now.
+- **Escape in the viewer's Print window (L46) was still lost now and then:** seen once on GitHub with
+  ninety-four pieces in, and being repaired.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
