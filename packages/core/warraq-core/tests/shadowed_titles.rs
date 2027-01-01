@@ -245,3 +245,58 @@ fn a_selection_says_when_it_is_drawn_twice() {
         }
     }
 }
+
+/// `shadowed-numbers.pdf`: for each font the plain page, then one for each
+/// kind of shadow and outline.
+const LOOKS: usize = 9;
+
+/// Figures in groups, vowels and stretched words: a space between two numbers
+/// has its own shadow, and was there twice, so a search missed the number.
+#[test]
+fn figures_and_vowels_with_a_shadow_are_read_as_without() {
+    let doc = open(&fixture("shadowed-numbers.pdf"));
+    assert_eq!(doc.page_count() % LOOKS, 0);
+    let wrong: Vec<String> = (0..doc.page_count())
+        .flat_map(|page| {
+            let plain = lines(&doc, page - page % LOOKS);
+            let read = lines(&doc, page);
+            let lost: Vec<String> = (plain.iter())
+                .filter(|line| !read.contains(line))
+                .map(|line| format!("page {}: {line:?} is not in {read:?}", page + 1))
+                .collect();
+            assert!(plain.len() >= 8, "page {}: {plain:?}", page + 1);
+            lost
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A phone number that "Find and redact" passes over stays in the file, and
+/// nothing says so.
+#[test]
+fn a_phone_number_with_a_shadow_is_found_and_redacted() {
+    let bytes = fixture("shadowed-numbers.pdf");
+    let mut doc = open(&bytes);
+    let pages = doc.page_count();
+    let mut marks: Vec<Value> = vec![];
+    for (query, each) in [("055 555 5555", 2), ("٠١١ ٢٢٢ ٣٣٤٤", 1)] {
+        let asked = json!({ "query": query, "pages": (0..pages).collect::<Vec<_>>() });
+        let found = doc.call("redact.find", &asked.to_string(), vec![]).unwrap();
+        let found: Value = serde_json::from_str(&found.json).unwrap();
+        let found = found["matches"].as_array().unwrap();
+        for page in 0..pages {
+            let on = found.iter().filter(|m| m["page"] == page).count();
+            assert_eq!(on, each, "{query} on page {}", page + 1);
+        }
+        marks.extend((found.iter()).map(|m| json!({ "page": m["page"], "rects": m["rects"] })));
+    }
+    let marks = json!({ "marks": marks }).to_string();
+    let out = call_static("redact.apply", &marks, vec![bytes]).unwrap();
+    let after = open(&out.blobs[0]);
+    for page in 0..pages {
+        let left = lines(&after, page).join("\n");
+        let count = |words: &str| left.matches(words).count();
+        assert_eq!(count("555"), 2, "page {}: {left}", page + 1);
+        assert_eq!(count("٣٣٤٤"), 0, "page {}: {left}", page + 1);
+    }
+}
