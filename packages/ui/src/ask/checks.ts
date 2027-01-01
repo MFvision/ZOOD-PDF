@@ -106,6 +106,14 @@ const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
 ];
 const plainSentence = (sentence: string) => normalize(sentence).replace(/^[\s\d.)•*-]+/, '').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/** The request said back: «خايف من المقابلة بكرة» was answered with the same words (the real model, 2027-01-01). "Good morning" may be. */
+const onlyRepeats = (written: string, asked: string) => plainSentence(asked).split(' ').length >= 3 && plainSentence(written) === plainSentence(asked);
+
+/** A sign asked for by its name is a text of its own: "type a dash". */
+const A_SIGN = /\b(?:dash|hyphen|arrow|symbol|bullet|star|dot|line|check ?mark|tick|bracket|emoji)s?\b|شرطه|سهم|رمز|نقطه|خط(?= |$)|علامه|نجمه|قوس|ايموجي/;
+/** A draft with nothing in it to read: a lone "- " was pasted for «اكتب اعتذار للمدير عن الغياب», and called the draft (the real model, 2027-01-01). */
+export const nothingWritten = (text: string, asked: string): boolean => !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text) && !(text.trim() && A_SIGN.test(normalize(asked)));
+
 /**
  * What an answer says beside the examples of its instructions: each line
  * and sentence is looked at by itself, and one that is an example and
@@ -115,7 +123,7 @@ const plainSentence = (sentence: string) => normalize(sentence).replace(/^[\s\d.
 export function withoutExamples(written: string, asked: string, before = ''): string {
   const about = normalize(`${before} ${asked}`);
   const strays = (words: string) => EXAMPLES.some(([example, answers]) => example.test(plainSentence(words)) && !answers.test(about));
-  if (strays(written)) return '';
+  if (strays(written) || onlyRepeats(written, asked)) return '';
   let found = false;
   const lines = written.split('\n').map((line) => {
     const sentences = line.split(/(?<=[.!?؟])\s+/);

@@ -294,7 +294,8 @@ export function readDraft(json: string, notes = ''): Draft | null {
         .filter((idea) => idea.length > 0)
         .slice(0, 3)
     : [];
-  if (raw.kind === 'reply' && text) return { kind: 'reply', say, text, ideas: [] };
+  // A lone "- " is no reply: the lighter model wrote one, and it was pasted (2027-01-01).
+  if (raw.kind === 'reply' && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text)) return { kind: 'reply', say, text, ideas: [] };
   if (say || ideas.length) return { kind: 'suggest', say, text: '', ideas };
   return null;
 }
