@@ -143,6 +143,7 @@ struct LibraryShell: View {
     /// Ask ZOOD, Quick tools, Sort, the cloud drives, Help: one screen at a time.
     @State private var screen: LibraryScreen?
     @State private var restored = false
+    @State private var placed: UUID?
     /// The welcome tour: shown once, the first time the app is opened, and
     /// from Settings whenever it is asked for again.
     @AppStorage(SettingsKey.onboardingSeen) private var onboardingSeen = false
@@ -417,6 +418,18 @@ struct LibraryShell: View {
             if DebugLaunch.trying("openlate") { try? await Task.sleep(for: .seconds(1)) }
             restoreScene()
         }
+        .task {
+            // The document put away and opened again, as from the Library.
+            guard DebugLaunch.trying("reopen") else { return }
+            try? await Task.sleep(for: .seconds(8))
+            guard let url = library.opened?.url else { return DebugLaunch.count("TOOK nothing open") }
+            for _ in 1...8 {
+                library.opened = nil
+                try? await Task.sleep(for: .seconds(1.5))
+                library.open(url: url)
+                try? await Task.sleep(for: .seconds(3))
+            }
+        }
     }
 
     // MARK: - iPad
@@ -488,7 +501,9 @@ struct LibraryShell: View {
             // wide enough for Home's cards two abreast, never a strip.
             .modifier(LibraryColumn(half: halves ? width / 2 : nil, roomy: width >= 1300))
         } detail: {
-            if let opened = library.opened {
+            if library.opened != nil, DebugLaunch.trying("shown"), placed != library.opened?.id {
+                Surface.underPage
+            } else if let opened = library.opened {
                 DocumentView(model: opened)
                     .id(opened.id)
                     // A way to put the document away: on an iPad nothing
@@ -512,8 +527,9 @@ struct LibraryShell: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onChange(of: library.opened?.id) {
-            arrangeBook()
+        .onChange(of: library.opened?.id, initial: true) { was, _ in
+            if was != library.opened?.id { arrangeBook() }
+            if DebugLaunch.trying("shown") { Task { @MainActor in placed = library.opened?.id } }
         }
         // Another section starts from its own first screen.
         .onChange(of: sectionID) {

@@ -98,22 +98,14 @@ final class ArrivalsUITests: XCTestCase {
             let source = try XCTUnwrap(Bundle(for: ArrivalsUITests.self).url(forResource: fixture, withExtension: "pdf"))
             for k in 1...5 { try FileManager.default.copyItem(at: source, to: library.appending(path: "\(fixture)-\(k).pdf")) }
         }
-        for _ in 1...3 {
-            for change in ["beside", "beside,nofocus", "beside,nosearch", "beside,nobar", "beside,notitle"] {
-                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: change, importing: library)
+        for language in ["en", "ar", "en"] {
+            for change in ["reopen", "reopen,late", "reopen,shown"] {
+                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language, trying: change, importing: library)
                 // Nothing is asked of the app: a question to it takes its time too.
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 20))
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 65))
                 app.terminate()
             }
         }
-        // On its side all three columns stand beside each other.
-        XCUIDevice.shared.orientation = .landscapeLeft
-        for change in ["side", "side,nofocus", "side", "side,nofocus"] {
-            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: change, importing: library)
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 20))
-            app.terminate()
-        }
-        XCUIDevice.shared.orientation = .portrait
     }
 
     /// The Library's columns after the document is put away, the sidebar
