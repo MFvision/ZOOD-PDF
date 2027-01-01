@@ -1,3 +1,4 @@
+import notify
 import XCTest
 
 /// Quick presses on a switch, and which of them did nothing.
@@ -78,19 +79,18 @@ final class SwitchUITests: XCTestCase {
         let list = form.frame
         var (met, turned) = (0, [String]())
         for flick in 0..<20 where met < 6 {
-            let up = flick.isMultiple(of: 2)
-            let (from, to) = (list.minY + list.height * (up ? 0.7 : 0.35), list.minY + list.height * (up ? 0.35 : 0.7))
-            let left = list.minX + list.width * 0.3
-            // The flick, then the finger a moment later while the list glides.
-            let moves = (0...6).map { Fingers.Point(at: CGPoint(x: left, y: from + (to - from) * CGFloat($0) / 6), when: Double($0) * 0.016) }
-            let down = 0.3 + Double(flick % 5) * 0.07
             let spot = CGPoint(x: across, y: list.minY + list.height * (0.4 + 0.05 * CGFloat(flick % 4)))
-            try Fingers.play([moves, [.init(at: spot, when: down), .init(at: spot, when: down + 0.07)]])
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
+            let tap = try TapInAGlide(at: spot, after: Double(flick % 5) * 0.1)
+            tap.waitForTheGlide()
+            if flick.isMultiple(of: 2) { form.swipeUp(velocity: .fast) } else { form.swipeDown(velocity: .fast) }
+            let played = XCTWaiter().wait(for: [tap.played], timeout: 5) == .completed
+            tap.stop()
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
             let lines = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map(String.init)
             try Data().write(to: log)
+            print("TOUCH flick \(flick): \(played ? "the tap was played" : "no glide was told of") \(tap.came)")
             lines.forEach { print("TOUCH flick \(flick): \($0)") }
-            guard lines.contains(where: { $0.hasPrefix("down on a switch, gliding") }) else { continue }
+            guard lines.contains(where: { $0.contains(" a switch, gliding") }) else { continue }
             met += 1
             if lines.contains("the switch turned") { turned.append("flick \(flick)") }
         }
@@ -100,47 +100,86 @@ final class SwitchUITests: XCTestCase {
     }
 }
 
-/// Fingers whose every moment the test sets. XCTest's own touches wait until
-/// the app is at rest, so none of them can land on a list that still glides.
-/// This is how WebDriverAgent and Maestro play theirs; in tests only.
-@MainActor
-private enum Fingers {
-    struct Point {
-        let at: CGPoint
-        let when: Double
-    }
-
+/// A tap that lands while a list glides. XCTest's own touches wait until the
+/// app is at rest, and a flick and a tap played as one record came in a burst
+/// that scrolled nothing (run 53128678519). So XCTest flicks, the app says
+/// when its list begins to glide, and this plays the tap from a queue of its
+/// own, the way XCTest plays its touches. In tests only.
+private final class TapInAGlide: @unchecked Sendable {
     struct Unavailable: Error {}
 
     private typealias Alloc = @convention(c) (AnyClass, Selector) -> Unmanaged<NSObject>
     private typealias InitRecord = @convention(c) (NSObject, Selector, NSString, Int) -> Unmanaged<NSObject>
     private typealias InitFinger = @convention(c) (NSObject, Selector, CGPoint, Double) -> Unmanaged<NSObject>
-    private typealias Move = @convention(c) (NSObject, Selector, CGPoint, Double) -> Void
     private typealias Lift = @convention(c) (NSObject, Selector, Double) -> Void
-    private typealias Play = @convention(c) (NSObject, Selector, UnsafeMutableRawPointer?) -> Bool
+    private typealias Answer = @convention(block) (Bool, NSError?) -> Void
+    private typealias Play = @convention(c) (NSObject, Selector, NSObject, @escaping Answer) -> Void
+    private static let play = NSSelectorFromString("synthesizeEvent:completion:")
 
-    /// Each finger by its points, the one that lands first first. It lifts
-    /// where and when its last point says.
-    static func play(_ fingers: [[Point]]) throws {
-        let record = try make("XCSynthesizedEventRecord")
+    let played = XCTestExpectation(description: "the tap was played")
+    private let record: NSObject
+    private let player: NSObject
+    private let after: Double
+    private let queue = DispatchQueue(label: "tap in a glide", qos: .userInteractive)
+    // All below is used on the queue alone.
+    private var token: Int32 = 0
+    private var glides: TimeInterval?
+    private var tries = 0
+    private var said = ""
+
+    /// Lands `after` seconds into the glide, for as long as a quick tap.
+    @MainActor
+    init(at spot: CGPoint, after: Double) throws {
+        guard let player = (XCUIDevice.shared as NSObject).value(forKey: "eventSynthesizer") as? NSObject,
+              player.responds(to: Self.play) else { throw Unavailable() }
+        let blank = try Self.make("XCSynthesizedEventRecord")
         let named = NSSelectorFromString("initWithName:interfaceOrientation:")
-        let event = unsafeBitCast(record.method(for: named), to: InitRecord.self)(record, named, "fingers", 1).takeRetainedValue()
-        for finger in fingers {
-            guard let first = finger.first, let last = finger.last else { continue }
-            let path = try make("XCPointerEventPath")
-            let down = NSSelectorFromString("initForTouchAtPoint:offset:")
-            let touch = unsafeBitCast(path.method(for: down), to: InitFinger.self)(path, down, first.at, first.when).takeRetainedValue()
-            let move = NSSelectorFromString("moveToPoint:atOffset:")
-            for point in finger.dropFirst() {
-                unsafeBitCast(touch.method(for: move), to: Move.self)(touch, move, point.at, point.when)
+        let record = unsafeBitCast(blank.method(for: named), to: InitRecord.self)(blank, named, "tap", 1).takeRetainedValue()
+        let path = try Self.make("XCPointerEventPath")
+        let down = NSSelectorFromString("initForTouchAtPoint:offset:")
+        let finger = unsafeBitCast(path.method(for: down), to: InitFinger.self)(path, down, spot, 0).takeRetainedValue()
+        let lift = NSSelectorFromString("liftUpAtOffset:")
+        unsafeBitCast(finger.method(for: lift), to: Lift.self)(finger, lift, 0.07)
+        _ = record.perform(NSSelectorFromString("addPointerEventPath:"), with: finger)
+        self.record = record
+        self.player = player
+        self.after = after
+    }
+
+    /// Waits for the app to say that its list glides, and taps then.
+    func waitForTheGlide() {
+        queue.sync {
+            _ = notify_register_dispatch("app.warraq.glide", &token, queue) { [weak self] _ in
+                guard let self, glides == nil else { return }
+                glides = ProcessInfo.processInfo.systemUptime
+                queue.asyncAfter(deadline: .now() + after) { self.tap() }
             }
-            let lift = NSSelectorFromString("liftUpAtOffset:")
-            unsafeBitCast(touch.method(for: lift), to: Lift.self)(touch, lift, last.when + 0.005)
-            _ = event.perform(NSSelectorFromString("addPointerEventPath:"), with: touch)
         }
-        let play = NSSelectorFromString("synthesizeWithError:")
-        guard event.responds(to: play) else { throw Unavailable() }
-        guard unsafeBitCast(event.method(for: play), to: Play.self)(event, play, nil) else { throw Unavailable() }
+    }
+
+    func stop() {
+        queue.sync { _ = notify_cancel(token) }
+    }
+
+    /// When the tap was taken, and after how many tries.
+    var came: String { queue.sync { said } }
+
+    /// XCTest holds on to its flick for a moment after the finger is gone and
+    /// refuses every other touch until then, so it is asked again.
+    private func tap() {
+        tries += 1
+        let since = ProcessInfo.processInfo.systemUptime - (glides ?? 0)
+        unsafeBitCast(player.method(for: Self.play), to: Play.self)(player, Self.play, record) { [self] _, error in
+            let why = error?.localizedDescription
+            queue.async { [self] in
+                if why != nil, since < 1.5 {
+                    queue.asyncAfter(deadline: .now() + 0.02) { self.tap() }
+                    return
+                }
+                said = "\(Int(since * 1000)) ms into the glide, try \(tries)\(why.map { ", refused: \($0)" } ?? "")"
+                played.fulfill()
+            }
+        }
     }
 
     /// Made and not yet set up: what sets it up takes it over.

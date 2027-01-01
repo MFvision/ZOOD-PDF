@@ -1,4 +1,5 @@
 #if DEBUG
+import notify
 import PDFKit
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -115,11 +116,22 @@ final class TouchLog: UIGestureRecognizer {
         Self.write(line, to: file)
     }
 
+    /// The file a test named.
+    private static let named: URL? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-warraqTouchLog"), arguments.indices.contains(flag + 1) else { return nil }
+        return URL(filePath: arguments[flag + 1])
+    }()
+
     /// A line from elsewhere in the app, for a test that named the file.
     static func say(_ what: String) {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let flag = arguments.firstIndex(of: "-warraqTouchLog"), arguments.indices.contains(flag + 1) else { return }
-        write("\(what)\n", to: URL(filePath: arguments[flag + 1]))
+        if let named { write("\(what)\n", to: named) }
+    }
+
+    /// Tells the test that a list begins to glide, the moment it does: a test
+    /// that waited a set time came before the flick or after the glide.
+    static func glideBegins() {
+        if named != nil { notify_post("app.warraq.glide") }
     }
 
     private static func write(_ line: String, to file: URL) {
