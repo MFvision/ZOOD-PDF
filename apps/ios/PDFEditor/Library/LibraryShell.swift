@@ -469,7 +469,7 @@ struct LibraryShell: View {
             // deleted and "See all" open in this column, with a way back,
             // and the column beside it stays the document's. (Without the
             // stack they took the document's column and hid what was opened.)
-            NavigationStack(path: $columnPath) {
+            LibraryStack(path: $columnPath) {
                 // The actions sit with the content, where the design target
                 // puts them, and where they are in portrait too (the sidebar
                 // is then an overlay).
@@ -543,6 +543,7 @@ struct LibraryShell: View {
     /// the Library comes back when it is closed. Wider screens keep their
     /// columns as the person left them.
     private func noteColumns() {
+        DebugLaunch.tally("shell")
         DebugLaunch.note("body-\(columnVisibility)-restored-\(restored)-open-\(library.opened != nil)")
     }
 
@@ -866,7 +867,7 @@ struct SearchHost<Content: View>: View {
                 content
             }
         }
-        .searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
+        .modifier(Searchable(query: $query, presented: $presented))
         .onSubmit(of: .search) {
             Task {
                 let result = await library.search(query, filters: filters)
@@ -1101,6 +1102,37 @@ extension View {
 /// to itself the split view gives it under 300 points, narrower than any
 /// iPhone. (The least stays 320: with less, iPadOS fits the sidebar in on
 /// an iPad held upright and the Library becomes a strip.)
+/// MEASURING: the Library column with and without its stack, or only a word.
+private struct LibraryStack<Content: View>: View {
+    @Binding var path: NavigationPath
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let _ = DebugLaunch.tally("stack")
+        if DebugLaunch.trying("text") {
+            Text(verbatim: "Library")
+        } else if DebugLaunch.trying("nostack") {
+            content
+        } else {
+            NavigationStack(path: $path) { content }
+        }
+    }
+}
+
+/// MEASURING: the Library column with and without its search field.
+private struct Searchable: ViewModifier {
+    @Binding var query: String
+    @Binding var presented: Bool
+
+    func body(content: Content) -> some View {
+        if DebugLaunch.trying("nosearch") {
+            content
+        } else {
+            content.searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
+        }
+    }
+}
+
 private struct LibraryColumn: ViewModifier {
     let half: CGFloat?
     /// A 13-inch iPad on its side has room for a wider column.

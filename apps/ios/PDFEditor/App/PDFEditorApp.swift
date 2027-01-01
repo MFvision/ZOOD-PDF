@@ -17,6 +17,7 @@ struct PDFEditorApp: App {
     }
 
     var body: some Scene {
+        let _ = DebugLaunch.tally("app")
         WindowGroup(id: "library") {
             LibraryShell()
                 .appEnvironment()
@@ -32,7 +33,7 @@ struct PDFEditorApp: App {
             .appEnvironment()
         }
         .commands {
-            DocumentCommands()
+            if !DebugLaunch.trying("nocommands") { DocumentCommands() }
         }
     }
 }

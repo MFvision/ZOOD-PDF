@@ -33,6 +33,13 @@ enum DebugLaunch {
         #endif
     }
 
+    /// How often a part of the app was computed again during a hold.
+    static func tally(_ what: String) {
+        #if DEBUG
+        asks.tally(what)
+        #endif
+    }
+
     static func trying(_ name: String) -> Bool {
         (UserDefaults.standard.string(forKey: "warraqTry") ?? "").split(separator: ",").contains(Substring(name))
     }
@@ -48,7 +55,7 @@ enum DebugLaunch {
         var count: Int { lock.withLock { total } }
         func add() {
             let inHold = lock.withLock { total += 1; last = Date(); return total - start }
-            guard [150, 300, 301, 302, 303, 304, 305, 2000, 2001, 2002].contains(inHold) else { return }
+            guard [150, 300, 301, 2000].contains(inHold) else { return }
             if inHold == 300 { lock.withLock { burst = Date() } }
             let stack = Thread.callStackSymbols.dropFirst(2).prefix(60).map { line in
                 String(line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).first?.prefix(75) ?? "")
@@ -68,9 +75,15 @@ enum DebugLaunch {
                 return String(format: " BURST %.2f s ", last.timeIntervalSince(burst)) + stacks.joined(separator: " || ")
             }
         }
+        private var tallies: [String: Int] = [:]
+        func tally(_ what: String) { lock.withLock { tallies[what, default: 0] += 1 } }
         private var notes: [String] = []
         func say(_ what: String) { lock.withLock { if notes.count < 30 { notes.append(what + "@\(total)") } } }
-        func said() -> String { lock.withLock { defer { notes = [] }; return notes.isEmpty ? "" : " [" + notes.joined(separator: ", ") + "]" } }
+        func said() -> String { lock.withLock {
+                defer { notes = []; tallies = [:] }
+                let counted = tallies.sorted { $0.key < $1.key }.map { "\($0.key)x\($0.value)" }.joined(separator: " ")
+                return " TALLY(" + counted + ")" + (notes.isEmpty ? "" : " [" + notes.joined(separator: ", ") + "]")
+            } }
     }
 
     private static func countAsks() {
