@@ -1025,6 +1025,102 @@ mod tests {
         assert_eq!(with(sized(0.3), &[]), [Full, Ended, Ended]);
     }
 
+    /// An icon beside the middle of a text, or the dots of a frame round it:
+    /// taken for bullets, they cut it in two.
+    #[test]
+    fn what_stands_beside_a_text_is_not_always_a_bullet() {
+        use End::{Apart, Full};
+        // A shape as large as `size`, its middle a third of the letters' size
+        // over the baseline of the row.
+        let shape = |x: f32, row: f32, size: f32| {
+            let middle = 110.0 + 14.0 * row - 3.5;
+            let half = size / 2.0;
+            ([x - half, middle - half, x + half, middle + half], ())
+        };
+        let ends = |texts: &[&str], marks: Vec<(Bounds, ())>| {
+            let sheet = Sheet {
+                marks: Shelf::new(marks),
+                ..sheet()
+            };
+            let wide = line(&"word ".repeat(18), 72.0, 40.0);
+            ends_on(&sheet, &lines(texts, 90.0), &[wide])
+        };
+        let full = "wordy ".repeat(14).trim().to_string();
+        let full = full.as_str();
+        let text = [full, full, full, "goes on"];
+        let beside = |rows: &[f32]| rows.iter().map(|row| shape(80.0, *row, 9.0)).collect();
+        // Beside one line of it that is not the first, or between two.
+        for row in [1.0, 1.5, 2.0, 3.0] {
+            assert_eq!(ends(&text, beside(&[row])), [Full; 3], "row {row}");
+        }
+        // Two such texts one under another, each with its own.
+        let both = [full, full, "goes on", full, full, "goes on"];
+        let ends_of_both = ends(&both, beside(&[1.0, 4.0]));
+        assert_eq!([ends_of_both[0], ends_of_both[3]], [Full, Full]);
+        // Dots all along it: close to each other, out of step with its lines,
+        // and one more between each two of them.
+        for apart in [0.4, 0.8, 1.05, 0.5] {
+            let dots = (0..12).map(|k| shape(80.0, apart * k as f32, 3.0));
+            assert_eq!(ends(&text, dots.collect()), [Full; 3], "{apart} apart");
+        }
+
+        // A list is one all the same: when it goes on from another page, when
+        // it stands under a line of its own, on a picture as large as the
+        // page, and with icons on a tile.
+        let list = ["the rest of it", full, "goes on", "Short one"];
+        assert_eq!(ends(&list, beside(&[1.0, 3.0])), [Apart, Full, Apart]);
+        let short = ["What we sell:", "Pens", "Paper", "Glue"];
+        assert_eq!(ends(&short, beside(&[1.0, 2.0, 3.0])), [Apart; 3]);
+        // The longest line of a text is full whatever it says.
+        assert_eq!(ends(&[full, "pens"], beside(&[0.0, 1.0])), [Apart]);
+        // The middle of the picture is beside a bullet.
+        let mut on_a_picture: Vec<_> = beside(&[1.0, 3.0]);
+        on_a_picture.push(([-220.0, -180.0, 380.0, 420.0], ()));
+        assert_eq!(ends(&list, on_a_picture), [Apart, Full, Apart]);
+        let tiles = [1.0, 3.0].map(|row| [shape(78.0, row, 9.0), shape(78.0, row, 16.0)]);
+        assert_eq!(ends(&list, tiles.concat()), [Apart, Full, Apart]);
+    }
+
+    /// A sign drawn between the words begins a line by chance; the bullet of
+    /// an item that is set in with its words does not.
+    #[test]
+    fn a_sign_among_the_words_is_no_bullet() {
+        use End::{Apart, Full};
+        let full = "wordy ".repeat(14).trim().to_string();
+        let sign = |row: f32| {
+            let middle = 110.0 + 14.0 * row - 3.5;
+            ([72.0, middle - 3.0, 78.0, middle + 3.0], ())
+        };
+        let ends = |above: &str| {
+            let mut text = lines(&[&full, above, &full, "goes on"], 72.0);
+            for row in [0, 2] {
+                text[row] = line(&full, 82.0, row as f32);
+            }
+            let sheet = Sheet {
+                marks: Shelf::new([sign(0.0), sign(2.0)]),
+                ..sheet()
+            };
+            ends_on(&sheet, &text, &[line(&"word ".repeat(18), 72.0, 40.0)])
+        };
+        let filled = format!("{full} of");
+        assert_eq!(ends(&filled), [Full, Full, Full]);
+        assert_eq!(ends("goes on"), [Full, Apart, Full]);
+
+        // Two lines that both begin with it, and one more between the words.
+        let text = lines(&[&full, "goes on for a while"], 82.0);
+        let on = |signs: Vec<(Bounds, ())>| {
+            let sheet = Sheet {
+                marks: Shelf::new(signs),
+                ..sheet()
+            };
+            ends_on(&sheet, &text, &[line(&"word ".repeat(18), 72.0, 40.0)])
+        };
+        let ([x0, top, x1, foot], ()) = sign(1.0);
+        let among = ([x0 + 45.0, top, x1 + 45.0, foot], ());
+        assert_eq!(on(vec![sign(0.0), sign(1.0), among]), [Full]);
+        assert_eq!(on(vec![sign(0.0), sign(1.0)]), [Apart]);
+    }
+
     #[test]
     fn two_lines_centred_by_chance_are_no_centred_text() {
         let foot = line(&"word ".repeat(18), 72.0, 40.0);

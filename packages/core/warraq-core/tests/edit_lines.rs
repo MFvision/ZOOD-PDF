@@ -8,7 +8,7 @@
 //! `tests/fixtures/edit/line-ends.pdf` holds a letter and two tables in
 //! English and in Arabic, and `line-ends.txt` what was typed on each page;
 //! `browser-lists.pdf` lists whose bullets are shapes and no letters, as a
-//! browser prints them.
+//! browser prints them; `beside-a-text.pdf` shapes beside a text that are none.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -115,7 +115,7 @@ fn with_a_word_twice(line: &str) -> String {
 
 #[test]
 fn edit_knows_every_line_its_writer_ended() {
-    for name in ["line-ends", "browser-lists"] {
+    for name in ["line-ends", "browser-lists", "beside-a-text"] {
         let doc = open(&fixture(&format!("edit/{name}.pdf")));
         for (page, typed) in typed(name).into_iter().enumerate() {
             let found = texts(&doc, page).into_iter().flatten();
@@ -124,16 +124,32 @@ fn edit_knows_every_line_its_writer_ended() {
     }
 }
 
+/// The texts of a file that hold more than one of those typed.
+fn shared(name: &str) -> Vec<Vec<String>> {
+    let doc = open(&fixture(&format!("edit/{name}.pdf")));
+    let pages = (0..doc.page_count()).flat_map(|page| texts(&doc, page));
+    pages.filter(|text| text.len() > 1).collect()
+}
+
 /// A browser draws the bullet of an item as a shape beside its first line.
 #[test]
 fn an_item_with_a_drawn_bullet_is_a_text_of_its_own() {
-    let doc = open(&fixture("edit/browser-lists.pdf"));
-    for page in [0, 1] {
-        let shared: Vec<_> = (texts(&doc, page).into_iter())
-            .filter(|text| text.len() > 1)
-            .collect();
-        assert_eq!(shared, Vec::<Vec<String>>::new(), "page {}", page + 1);
+    assert_eq!(shared("browser-lists"), Vec::<Vec<String>>::new());
+}
+
+/// An icon beside the middle of a text or beside its last line, a frame of
+/// dots and a column of them are no bullets, and the text goes on past them:
+/// cut there, its first line was pushed far past the others by the next word.
+#[test]
+fn a_shape_beside_a_text_does_not_cut_it() {
+    let doc = open(&fixture("edit/beside-a-text.pdf"));
+    for (page, typed) in typed("beside-a-text").into_iter().enumerate() {
+        let found = texts(&doc, page);
+        let whole = |text: &String| found.contains(&vec![text.clone()]);
+        let cut: Vec<&String> = typed.iter().filter(|text| !whole(text)).collect();
+        assert_eq!(cut, Vec::<&String>::new(), "page {}: {found:?}", page + 1);
     }
+    assert_eq!(shared("beside-a-text"), Vec::<Vec<String>>::new());
 }
 
 #[test]
@@ -229,6 +245,16 @@ fn correcting_an_item_with_a_drawn_bullet_leaves_the_others() {
 #[test]
 fn correcting_an_arabic_item_with_a_drawn_bullet_leaves_the_others() {
     each_line_corrected("browser-lists", 1);
+}
+
+#[test]
+fn correcting_a_text_beside_a_shape_leaves_the_others() {
+    each_line_corrected("beside-a-text", 0);
+}
+
+#[test]
+fn correcting_an_arabic_text_beside_a_shape_leaves_the_others() {
+    each_line_corrected("beside-a-text", 1);
 }
 
 /// The lines of a paragraph still make room for each other.
