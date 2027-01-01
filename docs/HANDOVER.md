@@ -1192,15 +1192,19 @@ a list or a table changed the lines round it. Not released.
   the last, all ending, beginning or centred at one height). The checker sent the first repair back:
   a row of words whose name runs over two lines ("Water / pumps", "Closed", "Jeddah") was taken for
   titles, and the row over it fell out of the table. A name alone is no row of titles now, nor is a
-  row under one in the same letters. Such names at the foot of their row, as Excel sets them, went
-  to the row over them ("Paint Window"); they go to their own where small letters tell (`wrapped` in
-  `columns.rs`), and stay lines of their own where nothing does, in Arabic. Of the checker's 1,180
-  tables 441 are right, 284 before, and none that was right is wrong; of 720 untidy sheets made at
-  random, 255 of 453 with long titles and no full grid are right in every row, 113 before. 731 real
-  pages: none changed. Still wrong: a title whose first or last line stands alone at the first
-  column is taken for the table's name or a part's; the title of a part set at the far end of the
-  table can go into the last title; Arabic titles that fill their columns to the last point can
-  still run together. Linux only; not one sheet saved by Microsoft's Excel.
+  row under one in the same letters. He sent the second back too: of 1,320 new tables 14 that were
+  right were wrong, 11 of them with a name of two lines at the TOP of its row, as Word and web
+  pages set it, which fell apart where I had looked for Excel's names at the FOOT. What tells the
+  two: a name stands a hair nearer to the row it is of (`nearer_side` in `columns.rs`; Word's rows
+  are as close as its lines, or up to 0.3 of a point off). Then small letters, and where nothing
+  tells, the top. The name of a table and a note under its titles ran into them as well: not now.
+  Of 7,300 tables made for it (Word and Excel files printed by LibreOffice, pages printed by
+  Chrome, and the checkers' own) 2,324 were right in every row before, 3,787 now, and none that was
+  right is wrong. 961 pages of this repository's PDFs: the last repair changed none. Still wrong: a
+  title whose first or last line stands alone at the first column is taken for the table's name or
+  a part's; the title of a part set at the far end of the table can go into the last title; Arabic
+  titles that fill their columns to the last point can run together; names at the foot of rows
+  exactly as close as lines, and in no small letters, go to the row over them, as before. Linux only; not one sheet saved by Microsoft's Excel.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app

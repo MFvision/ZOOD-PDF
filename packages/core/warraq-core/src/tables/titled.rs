@@ -5,7 +5,7 @@
 use super::columns::{bands, Row};
 use super::headed::{is_figure, is_year};
 use super::stacked::is_set_apart;
-use super::wraps::{had_no_room, rows_by_spacing, WIDEST_SPACING};
+use super::wraps::{had_no_room, rows_by_spacing, LOOSER, WIDEST_SPACING};
 use super::{ink, LineCell};
 use warraq_text::Direction;
 
@@ -33,6 +33,9 @@ const SET: f32 = 0.3;
 const TOUCH: f32 = 0.1;
 /// Two titles side by side stand this much further apart than two words.
 const WIDER: f32 = 1.15;
+/// Two rows stand this much further apart than two lines of one, where that
+/// says anything.
+const APART: f32 = 1.04;
 /// A title begins or ends where the rows' texts do to this much of an em:
 /// letters of another weight have other room beside them.
 const EDGE: f32 = 0.1;
@@ -113,11 +116,20 @@ pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
             continue;
         }
         let parted = part(&rows[at - over..at], &cells[at - over..at], under);
+        let later = |at: usize| &cells[at..cells.len().min(at + MOST_ROWS)];
         // The title of a part of the table may come between, or two.
         let parts = (at - over..at).rev();
         let parts = parts.take_while(|k| parted[k + over - at].len() == 1);
         let ends = (at - parts.count().min(MOST_OF_PARTS)..=at).rev();
+        // A row their room tells is one whole, or no row of titles.
+        let within = |k: usize| {
+            let of = |k: usize| told.get(k).copied().flatten();
+            k > 0 && of(k).is_some() && of(k) == of(k - 1)
+        };
         let fits = |k: usize, end: usize, told: bool| {
+            if within(k) || within(end) {
+                return None;
+            }
             let bold = (k..end).all(|k| is_set_apart(&rows[k], &rows[at]));
             let set = Set { bold, told };
             let cells = &parted[k + over - at..end + over - at];
@@ -128,8 +140,12 @@ pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
                 .is_some_and(|over_it| {
                     parted[over_it + over - at].len() > 1 && !is_set_apart(&rows[over_it], &rows[k])
                 });
-            let fits =
-                !one_more && (bold || figures[at]) && are_titles(&rows[k..end], cells, under, set);
+            // Nor are the first lines of a cell whose row goes on at its foot,
+            // as those of other rows do further down.
+            let begins_row = !bold && !told && goes_on_so(cells, later(at));
+            let fits = !(one_more || begins_row)
+                && (bold || figures[at])
+                && are_titles(&rows[k..end], cells, under, set);
             fits.then_some(k..end)
         };
         let by_room = ends.clone().find_map(|end| {
@@ -187,9 +203,10 @@ fn part(rows: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>]) -> Vec<V
             (left.filter(|_| right.is_none()), right)
         })
         .collect();
-    let lines = rows.iter().zip(cells);
+    let baseline = |r: &Row| r.line.y + r.line.height / 1.2;
+    let lines = rows.iter().zip(cells).enumerate();
     lines
-        .map(|(row, cells)| {
+        .map(|(k, (row, own))| {
             let gaps = gaps_of(row);
             let mut cuts: Vec<(f32, f32)> = (columns.windows(2).zip(sides.windows(2)))
                 .filter_map(|(w, sides)| {
@@ -210,17 +227,37 @@ fn part(rows: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>]) -> Vec<V
                     };
                     wide.or_else(|| between.iter().copied().find(at_side))
                 })
-                .filter(|(a, b)| cells.iter().any(|c| c.x0 < *a && c.x1 > *b))
+                .filter(|(a, b)| own.iter().any(|c| c.x0 < *a && c.x1 > *b))
                 .collect();
-            if cuts.is_empty() {
-                return cells.clone();
+            // One text that no wide gap parts, right over a line with a title for
+            // each column, and not over all of them, is the name of the table:
+            // unless it stands as close to that line as the next one does.
+            let words = |(a, b): &(f32, f32)| b - a <= WIDER * word;
+            let down = |k: usize| Some(baseline(rows.get(k + 1)?) - baseline(&rows[k]));
+            let over_one = cells.get(k + 1).is_some_and(|c| c.len() == columns.len())
+                && down(k + 1).is_none_or(|next| down(k) > Some(next * APART));
+            let over_few = own.len() == 1 && cuts.len() + 1 < columns.len();
+            let name = over_one && over_few && cuts.iter().all(words);
+            if cuts.is_empty() || name {
+                return own.clone();
             }
-            let inner = cells.windows(2).map(|w| (w[0].x1, w[1].x0));
+            let inner = own.windows(2).map(|w| (w[0].x1, w[1].x0));
             cuts.extend(inner);
             cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
             row.parted_at(&cuts)
         })
         .collect()
+}
+
+/// Whether the lines of `titles` but the first are all one text in one column,
+/// and so is a line `further` down.
+fn goes_on_so(titles: &[Vec<LineCell>], further: &[Vec<LineCell>]) -> bool {
+    let over = |a: &LineCell, b: &LineCell| a.x0 < b.x1 && b.x0 < a.x1;
+    let Some([first]) = titles.get(1).map(Vec::as_slice) else {
+        return false;
+    };
+    let alone = |line: &Vec<LineCell>| matches!(line.as_slice(), [own] if over(own, first));
+    titles[1..].iter().all(alone) && further.iter().any(alone)
 }
 
 /// How lines that may be titles are set.
@@ -278,6 +315,14 @@ fn are_titles(lines: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>], s
             down > 0.6 * size && down <= WIDEST_SPACING * size / 1.2
         })
     };
+    // They stand as far apart as each other. Lines closer than they are to the
+    // first are those of a row, whose other cells stand at its foot.
+    let steps = (1..lines.len()).map(|k| (middle_of(k) - middle_of(k - 1)) / size);
+    let rest = steps.clone().skip(1).fold(f32::MIN, f32::max);
+    let lone = cells[1..].iter().all(|c| c.len() == 1);
+    if lone && lines.len() > 2 && steps.into_iter().next() > Some(rest * LOOSER) {
+        return false;
+    }
     // Each set to one side of its column or about its middle, as letters go:
     // some reach over their edge.
     let even = |t: &Title| {
