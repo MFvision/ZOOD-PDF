@@ -1,5 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { capability } from './embedControl';
+import { capability, embedScroller } from './embedControl';
 
 /**
  * "One page at a time" shows one page, in the middle of the window.
@@ -14,7 +14,20 @@ import { capability } from './embedControl';
  * The distances are EmbedPDF's own, in points of the page, so zooming in and
  * out works as before; they are measured again when the window, the pages or
  * their turn change, and the view then stays on its page.
+ *
+ * And a page gone to is looked at again once the view lies still. Several
+ * things move the view in the same tenth of a second (a turn's glide, the jump
+ * before it arriving late, a window made smaller), and the last to arrive won:
+ * Home and the right arrow at once left page 2 up to 65 pixels beside the
+ * middle, with the next page in the window, in half the tries (2026-12-31).
  */
+
+/** The view lies still when nothing has moved it for this long. */
+const REST_MS = 150;
+/** Found in its place, the page is looked at once more after this long: on a slow computer the last jump comes late. */
+const SURE_MS = 500;
+/** How many times a page is brought back before it is left where it is. */
+const MOST_TIMES = 6;
 
 interface Size {
   width: number;
@@ -91,6 +104,7 @@ interface Viewport {
   forDocument(documentId: string): { getMetrics(): View; scrollTo(to: Place & { behavior: ScrollBehavior }): void };
   getMetrics(): View;
   onViewportResize(listener: (event: { documentId: string }) => void): () => void;
+  onScrollChange(listener: (event: { documentId: string }) => void): () => void;
 }
 
 const HORIZONTAL = 'horizontal';
@@ -139,7 +153,8 @@ export function installPageStrip(registry: PluginRegistry): () => void {
   const layOut = plugin?.computeLayout;
   const refresh = plugin?.refreshDocumentLayout;
   const jump = plugin?.scrollToPage;
-  if (!plugin || !layOut || !refresh || !jump || !plugin.getStrategy || !plugin.getDocumentState || !plugin.getCoreDocument) return () => undefined;
+  const start = plugin?.startPageChange;
+  if (!plugin || !layOut || !refresh || !jump || !start || !plugin.getStrategy || !plugin.getDocumentState || !plugin.getCoreDocument) return () => undefined;
   if (!zoom?.computeZoomForMode || !viewport || !views) return () => undefined;
 
   /** The window onto a document, or null while it has no size (not drawn yet, or a tab behind). */
@@ -198,12 +213,67 @@ export function installPageStrip(registry: PluginRegistry): () => void {
     };
   };
 
+  /** The page last gone to, until it has come to rest in its place or the person moves the strip by hand. */
+  let asked: { documentId: string; page: number; times: number; seen: boolean } | null = null;
+  let look: ReturnType<typeof setTimeout> | undefined;
+  const lookIn = (ms: number) => {
+    clearTimeout(look);
+    look = setTimeout(settle, ms);
+  };
+  const settle = () => {
+    if (!asked) return;
+    const { documentId, page } = asked;
+    const state = plugin.getDocumentState?.(documentId);
+    const scroller = embedScroller();
+    const view = viewOf(documentId);
+    const scale = plugin.getCoreDocument?.(documentId)?.scale;
+    if (state?.strategy !== HORIZONTAL || !scroller || !view || !scale || asked.times >= MOST_TIMES) {
+      asked = null;
+      return;
+    }
+    if (!fits(state.virtualItems, page, scale, view)) {
+      // Zoomed in, where it is read from its edge; or the zoom is still to follow the window.
+      asked.times += 1;
+      lookIn(SURE_MS);
+      return;
+    }
+    const to = plugin.getStrategy?.(documentId).getScrollPositionForPage(page, state.virtualItems, scale, 0);
+    const x = Math.min(to?.x ?? scroller.scrollLeft, scroller.scrollWidth - scroller.clientWidth);
+    if (Math.abs(scroller.scrollLeft - x) > 1.5 || state.currentPage !== page) {
+      asked.times += 1;
+      asked.seen = false;
+      start.call(plugin, documentId, page, 'instant');
+      viewport.forDocument(documentId).scrollTo({ x, y: scroller.scrollTop, behavior: 'instant' });
+      lookIn(REST_MS);
+    } else if (asked.seen) asked = null;
+    else {
+      asked.seen = true;
+      lookIn(SURE_MS);
+    }
+  };
+  // Every way to a page begins here: the keys, the buttons, the page box, a link, a search result.
+  const begin: typeof start = function (documentId, page, behavior) {
+    asked = isStrip(documentId) ? { documentId, page, times: 0, seen: false } : null;
+    if (asked) lookIn(REST_MS);
+    start.call(plugin, documentId, page, behavior);
+  };
+  /** The strip moved by hand stays where it is left. */
+  const byHand = (event: Event) => {
+    if (!asked) return;
+    // Up and down, the wheel turns the page (singlePage.ts).
+    if (event instanceof WheelEvent && !event.shiftKey && Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    const scroller = embedScroller();
+    if (scroller && event.composedPath().includes(scroller)) asked = null;
+  };
+  const HANDS = ['wheel', 'pointerdown', 'touchstart'] as const;
+
   /** The width of the window each document was last laid out for. */
   const laidFor = new Map<string, number>();
   const relay: typeof refresh = function (documentId) {
     const before = plugin.getDocumentState?.(documentId);
     const wasStrip = before?.strategy === HORIZONTAL && laidFor.has(documentId);
-    const page = before?.currentPage ?? 1;
+    // Not the page the view reports while a turn is under way: that can still be the one before.
+    const page = (asked?.documentId === documentId ? asked.page : before?.currentPage) ?? 1;
     const from = before && wasStrip ? middleOf(before.virtualItems, page) : null;
     const width = laidFor.get(documentId);
     refresh.call(plugin, documentId);
@@ -222,7 +292,7 @@ export function installPageStrip(registry: PluginRegistry): () => void {
       ? to * scale + (plugin.getStrategy?.(documentId).viewportGap ?? 0) - view.clientWidth / 2
       : view.scrollLeft + (to - from) * scale - (view.clientWidth - width) / 2;
     // Measured from the old place, the page there is taken for the one in view, and kept if a turn was under way.
-    if (after?.currentPage !== page) plugin.startPageChange?.(documentId, page, 'instant');
+    if (wasStrip || after?.currentPage !== page) begin(documentId, page, 'instant');
     const left = Math.max(0, x);
     if (Math.abs(left - view.scrollLeft) < 1) return;
     // The view itself moves a frame later. Told at once, as EmbedPDF's own zoom does it: what is worked out
@@ -256,11 +326,23 @@ export function installPageStrip(registry: PluginRegistry): () => void {
   plugin.computeLayout = strip;
   plugin.refreshDocumentLayout = relay;
   plugin.scrollToPage = goTo;
+  plugin.startPageChange = begin;
+  for (const hand of HANDS) window.addEventListener(hand, byHand, { capture: true, passive: true });
+  const still = viewport.onScrollChange(({ documentId }) => {
+    if (asked?.documentId !== documentId) return;
+    asked.seen = false;
+    lookIn(REST_MS);
+  });
   const off = viewport.onViewportResize(({ documentId }) => {
     if (isStrip(documentId)) relay(documentId);
   });
   return () => {
     off();
+    still();
+    clearTimeout(look);
+    asked = null;
+    for (const hand of HANDS) window.removeEventListener(hand, byHand, true);
+    if (plugin.startPageChange === begin) plugin.startPageChange = start;
     if (plugin.computeLayout === strip) plugin.computeLayout = layOut;
     if (plugin.refreshDocumentLayout === relay) plugin.refreshDocumentLayout = refresh;
     if (plugin.scrollToPage === goTo) plugin.scrollToPage = jump;
