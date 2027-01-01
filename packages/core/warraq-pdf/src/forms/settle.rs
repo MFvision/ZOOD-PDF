@@ -12,7 +12,9 @@
 //! hidden and set aside, and Undo takes the mark off again; a linked one is
 //! given the other's name. Here, as the file leaves the view, it is carried
 //! out: what was set aside goes, boxes of one name become one field, and no
-//! mark is left. A form with no mark in it is not touched.
+//! mark is left. A form with no mark in it is not touched, and a mark that
+//! stood in the file as it was opened is no mark of ours: a field was lost to
+//! one at the next save (2026-12-31).
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use lopdf::{Dictionary, Object, ObjectId};
@@ -62,6 +64,15 @@ fn without(items: &mut Vec<Object>, gone: &HashSet<ObjectId>) -> bool {
     let before = items.len();
     items.retain(|o| o.as_reference().map_or(true, |id| !gone.contains(&id)));
     items.len() != before
+}
+
+/// What a mark says. The view begins each with the letters of its own run and
+/// a colon, by which it knows its own from one that came with the file.
+fn said(mark: &str) -> &str {
+    match mark.split_once(':') {
+        Some((run, rest)) if run.bytes().all(|b| b.is_ascii_alphanumeric()) => rest,
+        _ => mark,
+    }
 }
 
 impl PdfDocument {
@@ -232,14 +243,25 @@ impl PdfDocument {
 
     /// Carries out what the view marked on the form's boxes, and takes every
     /// mark off. How many marks there were: with none, nothing is changed.
-    pub fn settle_fields(&mut self) -> usize {
+    /// `opened` is the file as the view was given it: a mark that stood there
+    /// is left alone, and so are fields that shared a name there already.
+    pub fn settle_fields(&mut self, opened: Option<&PdfDocument>) -> usize {
+        let came_with_it = |id: &ObjectId, mark: &[u8]| {
+            opened
+                .and_then(|o| o.doc.get_dictionary(*id).ok())
+                .and_then(|d| d.get(MARK).ok()?.as_str().ok())
+                .is_some_and(|theirs| theirs == mark)
+        };
         let marked: Vec<(ObjectId, Vec<u8>)> = self
             .doc
             .objects
             .iter()
             .filter_map(|(id, object)| {
                 let mark = object.as_dict().ok()?.get(MARK).ok()?.as_str().ok()?;
-                Some((*id, decode_text_string(mark).into_bytes()))
+                if came_with_it(id, mark) {
+                    return None;
+                }
+                Some((*id, said(&decode_text_string(mark)).as_bytes().to_vec()))
             })
             .collect();
         if marked.is_empty() {
@@ -252,12 +274,12 @@ impl PdfDocument {
             .filter(|(_, mark)| mark.starts_with(b"one") || mark.starts_with(b"away "))
             .map(|(id, _)| *id)
             .collect();
-        self.join_linked(&names);
         let aside: HashSet<ObjectId> = marked
             .iter()
             .filter(|(_, mark)| mark.starts_with(b"away "))
             .map(|(id, _)| *id)
             .collect();
+        self.join_linked(&names, &aside, opened);
         self.take_out(&aside);
         for (id, mark) in &marked {
             self.settle_limit(*id);
@@ -406,8 +428,22 @@ impl PdfDocument {
         }
     }
 
-    /// Fields of one name and kind, one of them marked, become one field.
-    fn join_linked(&mut self, marked: &BTreeSet<ObjectId>) {
+    /// Fields of one name and kind, one of them marked, become one field: but
+    /// not when all of them shared it in the file as it was opened. One of
+    /// those renamed and, by Undo, given its name back made Save join two
+    /// fields nobody had linked (2026-12-31).
+    fn join_linked(
+        &mut self,
+        marked: &BTreeSet<ObjectId>,
+        aside: &HashSet<ObjectId>,
+        opened: Option<&PdfDocument>,
+    ) {
+        let before: HashMap<ObjectId, (String, Vec<u8>)> = opened
+            .map(PdfDocument::terminals)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|field| (field.id, (field.name, field.kind)))
+            .collect();
         let mut groups: Vec<Vec<Terminal>> = Vec::new();
         let mut at: HashMap<(String, Vec<u8>), usize> = HashMap::new();
         for field in self.terminals() {
@@ -434,7 +470,13 @@ impl PdfDocument {
                 .iter()
                 .flat_map(|f| &f.boxes)
                 .any(|b| marked.contains(b));
-            if group.len() > 1 && touched {
+            let as_opened = group.iter().all(|field| {
+                before
+                    .get(&field.id)
+                    .is_some_and(|(name, kind)| *name == field.name && *kind == field.kind)
+                    && !field.boxes.iter().any(|b| aside.contains(b))
+            });
+            if group.len() > 1 && touched && !as_opened {
                 self.join(&group);
             }
         }
@@ -737,8 +779,54 @@ mod tests {
     #[test]
     fn a_form_with_no_mark_is_not_touched() {
         let mut doc = open();
-        assert_eq!(doc.settle_fields(), 0);
+        assert_eq!(doc.settle_fields(None), 0);
         assert_eq!(doc.save_incremental().unwrap(), own());
+    }
+
+    #[test]
+    fn a_mark_that_came_with_the_file_is_not_ours() {
+        let mut arrived = open();
+        set_aside(&mut arrived, "City");
+        let arrived = arrived.save_to_vec().unwrap();
+        let opened = PdfDocument::open(arrived.clone(), None).unwrap();
+        let mut doc = PdfDocument::open(arrived.clone(), None).unwrap();
+        assert_eq!(doc.settle_fields(Some(&opened)), 0);
+        // Another field deleted takes only itself along; then this one too.
+        set_aside(&mut doc, "Town");
+        assert_eq!(doc.settle_fields(Some(&opened)), 1);
+        assert_eq!(doc.terminals().len(), opened.terminals().len() - 1);
+        let city = boxes(&doc, "zood-away-1")[0];
+        mark(&mut doc, city, "k3x9:away 4 City", None);
+        assert_eq!(doc.settle_fields(Some(&opened)), 1);
+        assert_eq!(doc.terminals().len(), opened.terminals().len() - 2);
+    }
+
+    #[test]
+    fn fields_that_shared_a_name_already_stay_as_they_were() {
+        let mut twins = open();
+        let town = boxes(&twins, "Town")[0];
+        let field = twins.doc.get_dictionary_mut(town).unwrap();
+        field.set("T", Object::string_literal("City"));
+        let twins = twins.save_to_vec().unwrap();
+        let opened = PdfDocument::open(twins.clone(), None).unwrap();
+        // One renamed, and given its name back by Undo.
+        let mut doc = PdfDocument::open(twins.clone(), None).unwrap();
+        mark(&mut doc, town, "k3x9:one", Some("City"));
+        doc.settle_fields(Some(&opened));
+        let after = form(&mut doc);
+        assert_eq!(line(&after, "City"), ["City=Riyadh (1)", "City=Jeddah (1)"]);
+        // A third given their name is a link somebody made: one field of all.
+        let mut doc = PdfDocument::open(twins.clone(), None).unwrap();
+        let total = boxes(&doc, "Total")[0];
+        mark(&mut doc, total, "k3x9:one", Some("City"));
+        doc.settle_fields(Some(&opened));
+        assert_eq!(line(&form(&mut doc), "City").len(), 1);
+        // The one with the answer deleted: the other box keeps the answer.
+        let mut doc = PdfDocument::open(twins, None).unwrap();
+        let city = boxes(&doc, "City")[0];
+        mark(&mut doc, city, "k3x9:away 4 ", None);
+        doc.settle_fields(Some(&opened));
+        assert_eq!(line(&form(&mut doc), "City"), ["City=Riyadh (1)"]);
     }
 
     #[test]
@@ -749,7 +837,7 @@ mod tests {
         for name in ["Total", "person.first", "person.last"] {
             set_aside(&mut doc, name);
         }
-        assert_eq!(doc.settle_fields(), 3);
+        assert_eq!(doc.settle_fields(None), 3);
         assert!(!doc.doc.objects.contains_key(&total));
         let order = doc.list_of(&doc.acroform().unwrap(), b"CO");
         assert!(order.is_empty(), "{order:?}");
@@ -767,13 +855,13 @@ mod tests {
         let mut doc = open();
         let card = boxes(&doc, "Pay")[1];
         mark(&mut doc, card, "away 4 ", None);
-        doc.settle_fields();
+        doc.settle_fields(None);
         assert_eq!(line(&form(&mut doc), "Pay"), ["Pay=/Off (1)"]);
         // Another than the chosen one: the choice stays.
         let mut doc = open();
         let cash = boxes(&doc, "Pay")[0];
         mark(&mut doc, cash, "away 4 ", None);
-        doc.settle_fields();
+        doc.settle_fields(None);
         assert_eq!(line(&form(&mut doc), "Pay"), ["Pay=/card (1)"]);
     }
 
@@ -783,7 +871,7 @@ mod tests {
         let city = boxes(&doc, "City")[0];
         let town = boxes(&doc, "Town")[0];
         mark(&mut doc, city, "one", Some("Town"));
-        doc.settle_fields();
+        doc.settle_fields(None);
         let field = doc
             .doc
             .get_dictionary(city)
@@ -818,7 +906,7 @@ mod tests {
             .unwrap()
             .set("T", Object::string_literal("Town"));
         mark(&mut doc, news, "back", None);
-        doc.settle_fields();
+        doc.settle_fields(None);
         assert_eq!(
             line(&form(&mut doc), "Town"),
             ["Town=Riyadh (1)", "Town=Jeddah (1)"]
@@ -846,7 +934,7 @@ mod tests {
             .unwrap()
             .set("T", Object::string_literal("Pay"));
         mark(&mut doc, red, "one", None);
-        doc.settle_fields();
+        doc.settle_fields(None);
         let all = boxes(&doc, "Pay");
         let states: BTreeSet<String> = all.iter().flat_map(|b| doc.on_states(*b)).collect();
         assert_eq!((all.len(), states.len()), (4, 4), "{states:?}");
@@ -887,7 +975,7 @@ mod tests {
             .set("Parent", field);
         doc.doc.get_dictionary_mut(city).unwrap().set("MaxLen", 9);
         mark(&mut doc, city, "limit", None);
-        doc.settle_fields();
+        doc.settle_fields(None);
         assert!(!doc.doc.get_dictionary(total).unwrap().has(b"MaxLen"));
         let limit = doc
             .doc
@@ -909,7 +997,7 @@ mod tests {
             let id = boxes(&doc, name)[0];
             mark(&mut doc, id, mark_, None);
             doc.doc.get_dictionary_mut(id).unwrap().set("F", 0);
-            doc.settle_fields();
+            doc.settle_fields(None);
             assert_eq!(
                 doc.doc.get_dictionary(id).unwrap().has(b"F"),
                 kept,
@@ -950,7 +1038,7 @@ mod tests {
         for id in [red, person, colour] {
             mark(&mut doc, id, "away 4 x", None);
         }
-        doc.settle_fields();
+        doc.settle_fields(None);
         doc.save_to_vec().unwrap();
     }
 
@@ -976,7 +1064,7 @@ mod tests {
             .set("Kids", kids);
         doc.change_form(b"Fields", |f| f.push(parent.into()));
         let started = std::time::Instant::now();
-        assert_eq!(doc.settle_fields(), 8_000);
+        assert_eq!(doc.settle_fields(None), 8_000);
         assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
         assert_eq!(boxes(&doc, "many.same").len(), 8_000);
     }

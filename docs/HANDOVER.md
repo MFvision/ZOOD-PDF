@@ -38,9 +38,7 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
 - **Known and waiting:** the pull request's table of what is not in, and the open rows of the bug
-  list. Once in the whole browser run of 950dadbe, on GitHub's machine, Escape did not close the
-  viewer's Print window (`mark-keys.spec.ts`, 916 others passed); more than 50 tries on Linux did
-  not repeat it and the cause is not known.
+  list.
 - **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
   page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
   open documents, as the comments' panel has tabs too.
@@ -104,6 +102,23 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
   as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
   A field renamed and then deleted comes back with Undo under its new name.
+- **What the judges found after that** (rows L19, L37, L38, L39), fixed the same night: Undo of the
+  first choice in a question worked only for its first button, and not at all in a drop-down. Two
+  fields that shared a name in the file became one at Save after a rename that had been undone. A
+  mark like ours that came with a file hid its field and lost it at the next save: each run of the
+  page view now signs its marks, and the engine compares with the file as it was opened
+  (`forms.fix_appearances` takes `view`). The box for the most characters spoke English in Arabic.
+  All in `e2e/form-undo.spec.ts`, `e2e/browser-words.spec.ts`, `settle.rs` and `drawn_states.rs`.
+  Undo pressed while an answer, a new name or a link was still being written took back the step
+  before it (row L42, and the same for ticks and choices on a slow computer): `stepInView` in
+  `AppContext.tsx` now waits for the view to have written, as Save does.
+  In a file over 150 MB, which is saved without that comparison, a mark that came with it is
+  still taken for ours.
+- **A key that was lost** (GitHub's full run of 2027-01-01: the Print window stayed open after
+  Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
+  before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
+  the test in `e2e/mark-keys.spec.ts` presses in that very moment and fails every time without
+  them. That this is what happened on GitHub is inferred: it was not seen to fail here by itself.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
   side by side one read another's file (seen as "redacted words still there"). Each has its own now.
 - **Not done:** while options are being changed the page view answers with an option's words rather

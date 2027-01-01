@@ -80,6 +80,7 @@ const t = sayAll([
   'Guest',
   'transparent',
   'px',
+  '0 (unlimited)',
   'Field name must not be empty.',
   'That field name is used by multiple fields. Choose a unique name.',
   'That field name is already used by a different widget type.',
@@ -724,6 +725,17 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find,
     replace: find.replace('required:', 'title:"",required:'),
   })),
+  {
+    why: 'the browser puts no words of its own over a box for a number',
+    find: 'j("input",{type:"number",',
+    replace: 'j("input",{title:"",type:"number",',
+    count: 3,
+  },
+  {
+    why: 'the box for the most characters a field takes spoke English, and so did the browser over it',
+    find: 'Be("input",{type:"number",min:"0",class:Gk,value:c||"",placeholder:"0 (unlimited)",',
+    replace: `Be("input",{type:"number",title:"",min:"0",class:Gk,value:c||"",placeholder:${t('0 (unlimited)')},`,
+  },
   // What is changed about one box of a field is changed about its others too
   // (the buttons of a question, fields linked by name). EmbedPDF made that a
   // step of its own in Undo's list, after the person's: Undo took back the
@@ -747,6 +759,22 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: 'Undo of a change to a mark puts back all that it changed',
     find: 'const l=Object.fromEntries(Object.keys(n).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
     replace: 'const l=Object.fromEntries(Object.keys(a).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
+  },
+  // EmbedPDF's windows and menus began to listen for Escape only after they had
+  // been drawn (`Me`, useEffect, which waits for the next picture): up to 50 ms
+  // on a busy computer. An Escape in between was lost, and the Print window
+  // stayed open (GitHub's full run, 2027-01-01). `Pe` is useLayoutEffect: they
+  // listen from the moment they are there. The sheet a phone has for a menu
+  // is drawn only after it listens, and needs nothing.
+  {
+    why: 'Escape closes one of its windows from the moment it is on the screen',
+    find: 'Me(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
+    replace: 'Pe(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())}',
+  },
+  {
+    why: 'the same for its menus',
+    find: 'Me(function(){var e=function(e){"Escape"===e.key&&i()}',
+    replace: 'Pe(function(){var e=function(e){"Escape"===e.key&&i()}',
   },
 ];
 
@@ -805,7 +833,8 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     // "Analyst" chosen, then emptied, stayed "Analyst"). A key that types
     // nothing will not do: PDFium wrote it after the words as a stray
     // character. 262144 is the Edit flag of a choice field (ISO 32000-1,
-    // table 230).
+    // table 230). One that takes no words is given its answer straight: Undo
+    // of the first choice in it did nothing (2026-12-31).
     why: "words typed into a drop-down that takes the person's own were never written to the form",
     find:
       'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
@@ -820,6 +849,9 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'this.pdfiumModule.pdfium.stringToUTF16(typed, typedPtr, typedLength); ' +
       'this.pdfiumModule.FORM_ReplaceSelection(formHandle, pageCtx.pagePtr, typedPtr); this.memoryManager.free(typedPtr); ' +
       'this.pdfiumModule.FORM_OnChar(formHandle, pageCtx.pagePtr, 8, 0); }\\n' +
+      '              if (selectedIndex < 0 && (field.flag & 262144) === 0) { this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
+      'this.withWString(field.value ?? "", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)); ' +
+      'return PdfTaskHelper.resolve(true); }\\n' +
       '              if (selectedIndex >= 0) {\\n' +
       '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
   },
@@ -851,17 +883,25 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     // so anything changed about it made it `person.person.first`.
     // With other boxes under its name a box set aside keeps it: they need it.
     // One renamed while it is aside (Undo pressed twice in one breath: the
-    // name, then the field) has the name it is given back with changed.
+    // name, then the field) has the name it is given back with changed, or,
+    // where others share it, its own name as if it were there.
+    // A mark begins with letters of this run of the view's own: one like it
+    // that came with the file is not ours. Such a field was not shown, and
+    // was gone at the next save (2026-12-31).
     why: 'how a form field is set aside and given back',
     find: 'MEMORY: MEMORY_LIMITS\\n};\\nconst ',
     replace:
       'MEMORY: MEMORY_LIMITS\\n};\\n' +
-      'function fieldIsAside(engine, box) { return (engine.getAnnotString(box, "ZoodField") ?? "").startsWith("away "); }\\n' +
-      'function markBox(engine, box, mark) { const was = engine.getAnnotString(box, "ZoodField") ?? ""; ' +
-      'if (!was || mark === "one") engine.setAnnotString(box, "ZoodField", was.endsWith("-") ? mark + "-" : mark); }\\n' +
+      'function markOf(engine, box) { const mark = engine.getAnnotString(box, "ZoodField") ?? ""; ' +
+      'return engine.zoodSession && mark.startsWith(engine.zoodSession) ? mark.slice(engine.zoodSession.length) : ""; }\\n' +
+      'function setMark(engine, box, mark) { engine.zoodSession ??= Math.random().toString(36).slice(2, 10) + ":"; ' +
+      'engine.setAnnotString(box, "ZoodField", engine.zoodSession + mark); }\\n' +
+      'function fieldIsAside(engine, box) { return markOf(engine, box).startsWith("away "); }\\n' +
+      'function markBox(engine, box, mark) { const was = markOf(engine, box); ' +
+      'if (!was || mark === "one") setMark(engine, box, was.endsWith("-") ? mark + "-" : mark); }\\n' +
       'function nameAside(engine, box, name) { if (!fieldIsAside(engine, box)) return false; ' +
-      'const [, flags, ...was] = engine.getAnnotString(box, "ZoodField").split(" "); ' +
-      'if (was.join(" ")) engine.setAnnotString(box, "ZoodField", "away " + flags + " " + name); return true; }\\n' +
+      'const [, flags, ...was] = markOf(engine, box).split(" "); ' +
+      'if (!was.join(" ")) return false; setMark(engine, box, "away " + flags + " " + name); return true; }\\n' +
       'function fullName(engine, form, box) { const pdf = engine.pdfiumModule; ' +
       'return readString(pdf.pdfium, (buffer, length) => pdf.FPDFAnnot_GetFormFieldName(form, box, buffer, length), pdf.pdfium.UTF16ToString) ?? ""; }\\n' +
       'function nameField(engine, form, box, name) { const pdf = engine.pdfiumModule; ' +
@@ -880,16 +920,16 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'const flags = pdf.FPDFAnnot_HasKey(box, "F") ? pdf.FPDFAnnot_GetFlags(box) : -1; ' +
       'const name = pageCtx.withFormHandle((form) => { if (pdf.FPDFAnnot_GetFormControlCount(form, box) !== 1) return ""; ' +
       'const full = fullName(engine, form, box); nameField(engine, form, box, full.slice(0, full.lastIndexOf(".") + 1) + "zood-away-" + id); return full; }); ' +
-      'engine.setAnnotString(box, "ZoodField", "away " + flags + " " + name); ' +
+      'setMark(engine, box, "away " + flags + " " + name); ' +
       'return !!pdf.FPDFAnnot_SetFlags(box, Math.max(0, flags) | 2); ' +
       '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
       'function giveFieldBack(engine, pageCtx, id) { const pdf = engine.pdfiumModule; ' +
       'const box = engine.getAnnotationByName(pageCtx.pagePtr, id); if (!box) return false; ' +
       'try { if (!fieldIsAside(engine, box)) return false; ' +
-      'const [, flags, ...words] = engine.getAnnotString(box, "ZoodField").split(" "); const name = words.join(" "); ' +
+      'const [, flags, ...words] = markOf(engine, box).split(" "); const name = words.join(" "); ' +
       'if (name) pageCtx.withFormHandle((form) => nameField(engine, form, box, name)); ' +
       'pdf.FPDFAnnot_SetFlags(box, Math.max(0, Number(flags))); ' +
-      'engine.setAnnotString(box, "ZoodField", Number(flags) < 0 ? "back-" : "back"); return true; ' +
+      'setMark(engine, box, Number(flags) < 0 ? "back-" : "back"); return true; ' +
       '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
       'const ',
   },
@@ -915,15 +955,18 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     // PDFium turns a radio button on, never off: Undo of the first choice in
     // a question left it chosen (2026-12-31). The question is given the answer
     // "Off" instead, which takes the choice off every button of it; the button
-    // is left first, or PDFium puts back what it held as it is left.
+    // is left first, or PDFium puts back what it held as it is left. Undo asks
+    // this of the question's first button, whichever one was chosen: that it
+    // is off already says nothing, only an answer of "Off" does.
     why: 'Undo of the first choice among radio buttons takes the choice off',
-    find: 'if (currentlyChecked !== desiredChecked) {\\n                const kReturn = 13;\\n',
+    find: 'field.value === annotation.exportValue;\\n              if (currentlyChecked !== desiredChecked) {\\n',
     replace:
-      'if (currentlyChecked !== desiredChecked) {\\n' +
-      '                if (!desiredChecked && field.type === PDF_FORM_FIELD_TYPE.RADIOBUTTON) { this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
+      'field.value === annotation.exportValue;\\n' +
+      '              if (field.type === PDF_FORM_FIELD_TYPE.RADIOBUTTON && !desiredChecked && (currentlyChecked || !field.value || field.value === "Off")) { ' +
+      'this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
       'this.withWString("Off", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)); ' +
       'return PdfTaskHelper.resolve(true); }\\n' +
-      '                const kReturn = 13;\\n',
+      '              if (currentlyChecked !== desiredChecked) {\\n',
   },
   {
     // How many characters a field takes could be set and never taken off, by
