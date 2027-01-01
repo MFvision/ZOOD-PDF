@@ -62,14 +62,33 @@ const TEXT =
 // Something set out or told in words. "Start with the first point and explain it" opened the setting
 // for how ZOOD starts, and «معلومات عن فتح مكة» was offered the ones with "open" in them (2026-12-31).
 const TOLD =
-  /\b(?:explain|elaborate)\b|^(?:please )?(?:make|create|build|give|write|draw|prepare)(?: me| us)? (?:an? |the )?(?:\S+ )?(?:list|table|summary|outline|timeline|comparison) (?:of|with|for|from) (?!contents\b)|(?:^| )(?:معلومات|نبذ[هة]|تفاصيل) عن (?=\S)|^(?:حدثني|حدثنا|كلمني|خبرني|اخبرني|تكلم|تحدث|سولف|احك|احكي)(?: لي)? (?:عن|على) (?=\S)|^(?:سو|سوي|اعمل|جهز|عطني|اعطني|ابي|ابغى)(?: لي)? (?:ال)?(?:جدول|قائم[هة]|ملخص|مقارن[هة]) (?=\S)/;
+  /\b(?:explain|elaborate)\b|^(?:please )?(?:make|create|build|give|write|draw|prepare)(?: me| us)? (?:an? |the )?(?:\S+ )?(?:list|table|summary|outline|timeline|comparison|plan|schedule|routine|itinerary) (?:of|with|for|from) (?!contents\b)|(?:^| )(?:معلومات|نبذ[هة]|تفاصيل) عن (?=\S)|^(?:حدثني|حدثنا|كلمني|خبرني|اخبرني|تكلم|تحدث|سولف|احك|احكي)(?: لي)? (?:عن|على) (?=\S)|^(?:سو|سوي|اعمل|جهز|عطني|اعطني|ابي|ابغى)(?: لي)? (?:ال)?(?:جدول|قائم[هة]|ملخص|مقارن[هة]|خط[هة]) (?=\S)/;
 /** Made as a file by a tool, not written in the answer. */
 const AS_FILE = /\b(?:excel|xlsx|word|docx|power ?point|pptx|pdf|file)\b|اكسل|وورد|بوربوينت|ملف/;
+
+// A part of a text to be written, and text given to be worked on. "Start with an introduction" opened the
+// setting for how ZOOD starts, "order these numbers: 3 1 2" was offered three, and "add a closing line here"
+// waited under "I can't do that for you" (the tester, 2026-12-31).
+const WORKED = new RegExp(
+  [
+    String.raw`^(?:please )?(?:add|put|insert|include|write|give|start|begin|open|end|finish|close)(?: me| it)?(?: (?:with|by|on))?(?: \S+){0,3}? (?:introductions?|intro|conclusions?|bullet points|(?:closing|opening|ending|thank[- ]?you|polite) (?:line|remark|words|note))\b`,
+    String.raw`^(?:please )?(?:turn|change|put|make|convert|rewrite|order|sort|arrange|rank|count|add up|sum|round|correct|shorten|expand|simplify|capitali[sz]e|alphabeti[sz]e|reverse) (?:this|these|that|those|it|the following)(?! (?:on|off)\b)(?: (?!pages?\b|files?\b|pdfs?\b|documents?\b|tabs?\b|slides?\b)[^\s:]+){0,6} ?: ?\S`,
+    String.raw`\b(?:past|present|future) (?:tense|perfect|continuous)\b|\b(?:in)?to bullet points\b|\bpassive voice\b`,
+    String.raw`^و?(?:ضيف|اضف|حط|ابد[اي]|ابدئي|اختم|اختمي|انه|سو|سوي|عطني|اعطني|ابي|ابغى)(?: لي)? (?:ب|بال|ال)?(?:مقدم[هة]|خاتم[هة]|افتتاحي[هة]|تمهيد)(?= |$)`,
+    String.raw`^و?(?:رتب|حول|غير|صحح|عد|اجمع|اعكس|قرب|اختصر|بسط|خل)(?: لي)? (?:هذا|هذه|هذي|ذي|التالي|الاتي)(?: (?!(?:ال)?(?:صفح|ملف|مستند|تبويب))[^\s:]+){0,6} ?: ?\S`,
+    // «اكتبها بالعربي»: the text in front, in Arabic; no setting writes.
+    String.raw`^(?:لو سمحت |ممكن )?و?(?:اكتب|اكتبي|تكتب|صيغ|ترجم)(?:ه|ها|هم)(?: لي)? (?:بال|بلغ|ب)\S+`,
+    String.raw`(?:^| )(?:للماضي|للمضارع|لصيغ[هة] الماضي|بصيغ[هة] الماضي|على شكل نقاط)(?= |$)`,
+  ].join('|'),
+);
+
+/** "Hide the greeting", "stop greeting me": ZOOD's own words on its first screen, not a greeting to write. */
+const ITS_GREETING = /^(?:please )?(?:turn|switch|hide|show|stop|disable|enable|remove|keep)\b.*\bgreetings?\b|\bgreetings?\b.*\b(?:turn|switch) it (?:on|off)$|\bgreetings?\b.*\b(?:hide|stop|remove|disable) it$/;
 
 /** Whether what is asked for is itself something to write or say: "a polite sentence to…", «عطني نكتة», "a list of what is done". */
 export function asksForText(words: string): boolean {
   const said = simple(words);
-  return !SETTING.test(said) && (TEXT.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
+  return !SETTING.test(said) && !ITS_GREETING.test(said) && (TEXT.test(said) || WORKED.test(said) || (TOLD.test(said) && !AS_FILE.test(said)));
 }
 
 const READ_OUT =
@@ -110,6 +129,7 @@ export function pointsHere(words: string): boolean {
 export function asksAGeneralQuestion(words: string): boolean {
   const said = simple(words).replace(/[.!…]+$/, '');
   if (!said || SETTING.test(said) || HERE.test(said)) return false;
-  if (asksAboutWords(words) || asksToReadOut(words)) return false;
-  return QUESTION.test(said) || asksTheWorld(words) || TEXT.test(said);
+  // "Type my usual greeting": wanted where the person writes, not as an answer.
+  if (asksAboutWords(words) || asksToReadOut(words) || /^(?:please )?(?:type|insert|paste) /.test(said)) return false;
+  return QUESTION.test(said) || asksTheWorld(words) || (TEXT.test(said) && !ITS_GREETING.test(said));
 }

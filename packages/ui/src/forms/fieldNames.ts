@@ -56,12 +56,17 @@ type Outcome = { outcome: 'renamed' | 'no-op' | 'kept' } | { outcome: 'conflict'
 interface Step {
   execute(): void;
   undo(): void;
+  metadata: object;
+}
+interface History {
+  register(step: Step, topic: string): void;
+  purgeByMetadata(is: (metadata: unknown) => boolean, topic: string): void;
 }
 
 /** The form plugin itself: what its capability calls, and what is worked with here. */
 interface FormPlugin {
   FORM_HISTORY_TOPIC: string;
-  history?: { forDocument(documentId: string): { register(step: Step, topic: string): void } } | null;
+  history?: { forDocument(documentId: string): History } | null;
   engine: {
     renameWidgetField(doc: CoreDocument, page: Page, box: FieldBox, name: string): PdfTask<boolean>;
     setFormFieldState(doc: CoreDocument, page: Page, box: FieldBox, field: Field): PdfTask<boolean>;
@@ -234,11 +239,20 @@ export function installFieldNames(
     return boxesOf(found);
   };
 
-  /** The step of Undo for work that is done already. */
-  const keep = (documentId: string, again: () => Promise<unknown>, back: () => Promise<unknown>) => {
+  /**
+   * Does `again` as a step of Undo. The step stands in Undo's list before the
+   * work begins: it took its place once the work was done, and a field deleted
+   * in between came before its own new name there, so Undo took back the name
+   * and left the field deleted (2026-12-31). An Undo pressed meanwhile waits
+   * its turn. Work that fails leaves no step.
+   */
+  const asStep = async (documentId: string, again: () => Promise<void>, back: () => Promise<unknown>) => {
     let first = true;
-    plugin.history?.forDocument(documentId).register(
+    const metadata = {};
+    const history = plugin.history?.forDocument(documentId);
+    history?.register(
       {
+        metadata,
         execute: () => {
           if (first) first = false;
           else void inTurn(again).catch(onlyLogged('Redo of a field’s name'));
@@ -247,21 +261,34 @@ export function installFieldNames(
       },
       plugin.FORM_HISTORY_TOPIC,
     );
+    try {
+      await again();
+    } catch (error) {
+      history?.purgeByMetadata((one) => one === metadata, plugin.FORM_HISTORY_TOPIC);
+      throw error;
+    }
   };
 
   /** A new name for the field `id` is a box of, and for its every box: files hold fields that are one only by their name. */
   const giveName = async (documentId: string, id: string, name: string) => {
     const all = plugin.getFieldGroup(id, documentId);
-    const before = boxesOf(await read(documentId, all));
-    const again = () => write(documentId, named(before, name), all, null);
+    // As they are this moment, not once PDFium has answered: one of them may be deleted by then.
+    const before = all.flatMap(({ annotationId }) => plugin.resolveWidgetAnnotation(annotationId, documentId) ?? []);
     const back = () => write(documentId, named(before), all, null);
-    const got = (await again())[0]?.field.name ?? name;
-    // Below another field its name is longer than what was typed, and can be one that is there.
-    if (got !== name && plugin.findConflictingFieldGroups(got, id, documentId).size > 0) {
-      await back();
-      throw new Error(say('otherGroup'));
-    }
-    keep(documentId, again, back);
+    let asked = false;
+    await asStep(
+      documentId,
+      async () => {
+        const got = (await write(documentId, named(before, name), all, null))[0]?.field.name ?? name;
+        // Below another field its name is longer than what was typed, and can be one that is there.
+        if (!asked && got !== name && plugin.findConflictingFieldGroups(got, id, documentId).size > 0) {
+          await back();
+          throw new Error(say('otherGroup'));
+        }
+        asked = true;
+      },
+      back,
+    );
   };
 
   /** Links the field of `id` to the one of `withId`; with `step`, as a step of Undo. */
@@ -276,13 +303,17 @@ export function installFieldNames(
     if (problem) throw new Error(say(problem));
     const name = target.field.name;
     const linked = (now: FieldBox[]) => (now.every((box) => box.field.name === name) ? linkedAnswers(now, ours, others) : now);
-    const again = () => write(documentId, named(ours, name), all, linked);
     const back = () => write(documentId, named([...ours, ...others]), all, () => [...ours, ...others]);
-    if ((await again()).some((box) => box.field.name !== name)) {
-      await back();
-      throw new Error(say('otherGroup'));
-    }
-    if (step) keep(documentId, again, back);
+    let asked = false;
+    const again = async () => {
+      const now = await write(documentId, named(ours, name), all, linked);
+      if (!asked && now.some((box) => box.field.name !== name)) {
+        await back();
+        throw new Error(say('otherGroup'));
+      }
+      asked = true;
+    };
+    await (step ? asStep(documentId, again, back) : again());
   };
 
   /** A promise, as EmbedPDF waits for one; its words for a failure are shown under the name. */

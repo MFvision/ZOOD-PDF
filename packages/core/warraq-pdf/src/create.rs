@@ -3001,6 +3001,8 @@ pub struct PictureReport {
     pub pages: usize,
     /// The pictures (by index) that could not be read, left out.
     pub left_out: Vec<usize>,
+    /// The pictures (by index) with more pixels than are taken, left out.
+    pub too_large: Vec<usize>,
     /// The pictures (by index) of which some pages, or parts of them, could
     /// not be read: a scan's damaged pages, or a file cut off half way.
     pub cut_short: Vec<usize>,
@@ -3019,9 +3021,16 @@ pub fn create_from_pictures(
     let mut pages = Vec::new();
     let mut report = PictureReport::default();
     for (k, bytes) in pictures.iter().enumerate() {
-        let Ok(placed) = add_picture_pages(&mut doc, bytes) else {
-            report.left_out.push(k);
-            continue;
+        let placed = match add_picture_pages(&mut doc, bytes) {
+            Ok(placed) => placed,
+            Err(Error::Edit(why)) if why == crate::picture::TOO_LARGE => {
+                report.too_large.push(k);
+                continue;
+            }
+            Err(_) => {
+                report.left_out.push(k);
+                continue;
+            }
         };
         if !placed.whole {
             report.cut_short.push(k);
@@ -3087,6 +3096,9 @@ pub fn create_from_pictures(
                 annots: Vec::new(),
             });
         }
+    }
+    if pages.is_empty() && report.left_out.is_empty() && !report.too_large.is_empty() {
+        return Err(Error::Edit(crate::picture::TOO_LARGE.into()));
     }
     if pages.is_empty() {
         return Err(Error::Edit(

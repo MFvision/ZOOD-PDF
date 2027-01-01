@@ -495,6 +495,7 @@ export const arabicHardCoded: Record<string, string> = {
   transparent: 'بلا لون',
   // After a number: "1 بكسل".
   px: ' بكسل',
+  '0 (unlimited)': '0 (بلا حد)',
   'Field name must not be empty.': 'اكتب اسمًا للحقل.',
   'That field name is used by multiple fields. Choose a unique name.': 'هذا الاسم مستخدم في أكثر من حقل. اختر اسمًا آخر.',
   'That field name is already used by a different widget type.': 'هذا الاسم مستخدم لحقل من نوع آخر. اختر اسمًا آخر.',

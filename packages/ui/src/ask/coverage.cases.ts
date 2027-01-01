@@ -131,6 +131,9 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
+  'open my last tabs when Edge starts', 'start from the last page', 'ابدأ باخر صفحة', 'اكتبها بالعربي مو الإنجليزي', 'افتح تبويباتي الأخيرة لما يشتغل ايدج', 'send the contract, not the annex', 'raise the salary of the assistant to 5000', 'راتب المساعد',
+  'open the contract even if it is locked', 'stop the apps running in the background on my phone', 'شوف تحديثات المشروع من خالد',
   // Words asked for, that share one with a setting ("start with", "list", فتح, تكلم).
   'start with the first point and explain it', 'make a list of what is done and what is not', 'تكلم عن الحرب العالمية الأولى', 'معلومات عن فتح مكة', 'حدثني عن معركة بدر', 'سو لي جدول بالفواتير',
   'send this file to Ahmed by email', 'email this to Ahmed', 'send the last file to Sara', 'forward this email to my manager',
@@ -155,5 +158,98 @@ export const SOMETHING_ELSE: readonly string[] = [
   // The checker's (2026-12-31): six of these were still taken for a setting.
   'a polite sentence to tell my manager the report is ready', 'tell Ahmed the files are ready', 'show me my recent emails', 'reset my password for the bank',
   'change the language of this email to Arabic', 'غير لغة هذا الإيميل للعربي', 'clear my recent emails', 'change my password on Outlook', 'make the font of this email bigger', 'خل الخط أكبر في الرسالة',
+  // Text to be written or worked on (the tester, 2026-12-31): "start with an introduction" opened the setting for how ZOOD starts, the rest were offered one.
+  'start with an introduction', 'start with a joke', 'turn this into past tense: I send the file', 'order these numbers: 3 1 2', 'sort these names: Sara, Ali, Omar', 'add a closing line here', 'add a conclusion', 'make a plan for my day', 'make this into bullet points',
+  'ضيف مقدمة لهذا التقرير', 'ابدأ بمقدمة قصيرة', 'رتب هذه الأرقام: ٣ ١ ٢', 'حول هذه الجملة للماضي: أرسل الملف', 'ضيف خاتمة', 'سو لي خطة ليومي',
+  // Another program's, or the computer's own (the third judge, 2026-12-31): "open a new window in Excel" set how ZOOD opens files, and
+  // "switch to the English keyboard" its language. The second line of each language was written after, by hand, to see what the rule misses.
+  'switch to the English keyboard', 'open a new window in Excel', 'set my status to away in Teams', 'show the sidebar in Outlook', 'make the picture in this email bigger', 'book me a table at the restaurant',
+  'open a new tab in Chrome', 'change the background in PowerPoint to dark', 'turn on dark mode in WhatsApp', 'make the text bigger in Word', 'reset the router settings', 'turn off the wifi', 'change my desktop wallpaper', 'change the keyboard language to Arabic', 'use dark mode on YouTube', 'zoom in on the picture in this email', 'open Outlook settings', 'close the tabs in Safari', 'who wrote the book of songs',
+  'حوّل الكيبورد للعربي', 'غير خلفية البوربوينت للون داكن', 'رجّع إعدادات الراوتر الافتراضية', 'كبّر الصورة في الإيميل', 'صوتي تعبان وش أشرب', 'من كتب كتاب الأيام', 'افتح نافذة جديدة في الإكسل',
+  'غير لغة لوحة المفاتيح للإنجليزي', 'شغل الوضع الداكن في الواتساب', 'كبر الخط في الوورد', 'افتح تبويب جديد في كروم', 'غير خلفية الجهاز', 'افتح إعدادات الأوتلوك', 'طف البلوتوث', 'مين كتب هذا الكتاب', 'بطني يوجعني وش آكل',
+  // A word that is in none of ZOOD's settings, in requests that name no other program (`vocabulary.ts`). Written by hand, to try the rule.
+  'turn the brightness down', 'mute the call', 'change my ringtone', 'change the theme in VS Code', 'reset my iPhone', 'the text on this website is tiny', 'clear my browser history', 'remove the background from this photo', 'change language in Duolingo', 'start with a question about sales', 'hide the desktop icons', 'switch windows to dark mode', 'update Windows', 'open two windows side by side',
+  'خفف سطوع الشاشة', 'غير توقيع الإيميل', 'وين أقرب صيدلية', 'بدل لغة الجوال', 'ابدأ بسؤال عن المبيعات', 'امسح سجل المتصفح', 'غير نغمة الجوال',
+  'wake me up at 6', 'set a reminder for 5 pm to send the report', 'نبهني الساعة خمس', 'صحني الساعة ست', 'ذكرني بعد ساعة',
   'get this file to Ahmed', 'وصّل الملف لأحمد', 'عطه الملف', 'بلغ أحمد إن الملفات جاهزة', 'وريني آخر الإيميلات', 'غير كلمة المرور حقت البنك',
+  // About the phone, the computer, the keyboard or the room, in a setting's own words (2026-12-31).
+  'turn off windows updates', 'خل الجوال ليلي', 'change the language of my keyboard', 'mute my phone', 'make my phone dark',
+  'clear my browser history', 'turn on dark mode on my iphone', 'make my computer sleep at night', 'change the brightness of my screen', 'stop my laptop from sleeping',
+  'turn up the volume of my computer', 'pause windows updates for a week', 'disable windows animations', 'make the mouse pointer bigger', 'change my windows password',
+  'connect my headphones', 'turn off notifications on my phone', 'change the language of my phone to English', 'change the wallpaper to something blue', 'set windows to dark mode',
+  'turn on night light in windows', 'uninstall an app from my computer', 'free up space on my disk', 'restart my computer', 'show the hidden files in explorer',
+  'change the font in my email signature', 'change the theme in VS Code', 'reset my iPhone', 'change the colour of the title in this slide', 'put my computer in dark mode',
+  'turn off the printer', 'make the subtitles bigger', 'change the theme of my wordpress site', 'turn on captions in the meeting', 'what theme should I pick for the wedding',
+  'the dark chocolate cake recipe', 'which gold price today', 'خل الكمبيوتر داكن', 'وقف تحديثات الويندوز', 'غير لغة الجوال',
+  'خل جوالي صامت', 'طفي إشعارات الجوال', 'كبر خط الجوال', 'غير لغة الكيبورد', 'اطفي الطابعة',
+  'كبر المؤشر', 'خل اللابتوب ما ينام', 'غير لون العنوان في الشريحة', 'وضع الليل في الايفون', 'كم سعر الذهب اليوم',
+  'سو نسخة احتياطية للجوال', 'طف نور الغرفة', 'وين أقرب صيدلية', 'امسح النموذج', 'امسح سجل المتصفح',
+  'make the living room darker', 'order the gold ring for my wife', 'rename my wifi network', 'change the shortcut on my desktop', 'turn off my alarm',
+  'change the voice of my GPS', 'my phone screen is too bright', 'خفف إضاءة الشاشة', 'غير نغمة الجوال', 'ارفع صوت الكمبيوتر',
+  'reset it', 'delete everything', 'امسح كل شي', 'turn on do not disturb', 'make the background of this photo darker',
+  'change the language of the movie to English', 'turn off the lights the glare hurts my eyes', 'find me a dark blue suit', 'make my iphone text bigger my eyesight is weak', 'change the voice on my alexa',
+  'turn off auto save in excel because it is slow', 'set the theme of the party to gold', 'change the tab colour in my spreadsheet', 'hide the icons on my desktop', 'turn on the dark theme in outlook',
+  'restore my phone from a backup', 'restart windows', 'speed up my computer', 'change the shortcut for copy in word', 'turn off animations on my android',
+  'make the logo on my website larger', 'open a new tab in the browser', 'scan my computer for viruses', 'طف إشعارات الواتساب', 'خل شاشة الجوال أغمق',
+  'غير صوت المنبه', 'كبر الخط في الآيفون', 'شغل الوضع الليلي في ويندوز', 'وقف الموسيقى تزعجني', 'غير لون الجدار للرمادي',
+  'سرع الكمبيوتر', 'اشتر خاتم ذهبي لزوجتي', 'خل السيارة تشتغل', 'غير اسم الشبكة', 'امسح الصور من الجوال',
+  'قفل الكمبيوتر', 'ترجم الفيلم للعربي', 'turn on the flashlight', 'dim the lights in my office', 'switch my phone to silent I am in a meeting',
+  'change the language on netflix', 'make the video louder I cannot hear', 'open the garage door', 'set the oven to 200', 'change the font of this website',
+  'turn off autocorrect on my keyboard', 'reset my router because the internet is slow', 'hide the taskbar it annoys me', 'close all windows on my desktop', 'turn on the subtitles',
+  'make this photo black and white', 'use gold paper for the cover', 'change my profile picture on teams', 'turn off read receipts in outlook', 'which theme park is best for kids',
+  'start the washing machine', 'change my flight to Sunday', 'turn down the heating it is hot', 'what does dark matter mean', 'شغل المكيف الجو حار',
+  'غير لغة الواتساب', 'خفف صوت التلفزيون', 'طف شاشة الكمبيوتر', 'خل الايميل يرد تلقائي', 'افتح باب الكراج',
+  'غير موعد الرحلة', 'شغل القرآن بصوت العفاسي', 'خل الفيديو يشتغل أسرع', 'وش أحسن لون للمجلس', 'حدث الايفون',
+  'اقفل الشبابيك الجو غبار', 'غير ثيم الايفون',
+  'turn the volume down my son is sleeping', 'change the subject of this email', 'lower the blinds the sun is strong', 'make the table in this document wider', 'switch to the other monitor',
+  'change my email signature to blue', 'turn on the projector for the meeting', 'close the tabs in edge I have too many', 'set my out of office message', 'make my desktop icons smaller',
+  'turn off location on my phone', 'change the password of the wifi', 'increase the font size on the website', 'record my screen', 'turn off the laptop at midnight',
+  'change the language in Teams for my colleague', 'mute the meeting my dog is barking', 'what is the best theme for a kids party', 'put the phone on vibrate', 'turn off spell check in word',
+  'قصر على الصوت الولد نايم', 'غير موضوع الإيميل', 'نزل الستارة الشمس قوية', 'كبر الجدول في هذا المستند', 'غير توقيع الإيميل للون الأزرق',
+  'سكر التبويبات في ايدج', 'طف الموقع في الجوال', 'غير كلمة سر الشبكة', 'سجل الشاشة', 'اكتم الاجتماع',
+  'خل الجوال اهتزاز', 'طف التدقيق الإملائي في وورد', 'غير لغة التيمز', 'كبر الشاشة الثانية',
+  'my keyboard types in Arabic, switch it to English', 'غير تحية البريد الصوتي', 'change my voicemail greeting',
+];
+
+/** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
+export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
+  ['can you please make the app dark', 'theme'], ['turn on dark mdoe', 'theme'], ['I would like the app in Arabic please', 'lang'], ['bigger icons', 'iconSize'], ['turn off the glow', 'glow'], ['speak the answers aloud', 'talkBack'],
+  ['change your voice', 'voice'], ['reduce motion', 'reduceMotion'], ['where can I change the language?', 'lang'], ['open the privacy settings', 'page'],
+  ['خل التطبيق داكن عشان عيوني توجعني', 'theme'], ['غير الثيم لو سمحت', 'theme'], ['لا تتكلم', 'talkBack'], ['غير الصوت', 'voice'], ['افتح الملفات في نفس النافذة', 'openIn'], ['ابغى البرنامج بالإنجليزي', 'lang'],
+  // With a reason, a name, a comparison or a word no setting has beside it: one such word turned them away (the tester and the third judge, 2026-12-31).
+  ['stop the animations they make me dizzy', 'reduceMotion'], ['وقف الحركات تدوخني', 'reduceMotion'], ['change the shortcut to right alt', 'ringShortcut|tapKey|shortcuts'], ['my name is wrong change it', 'userName'],
+  ['use the gold theme', 'look|theme|premium'], ['أبغى شكل ذهبي', 'look|theme|premium'], ['make the app dark my head aches', 'theme'], ['turn off the glow it distracts me', 'glow'],
+  ['the icons are tiny for my grandpa make them bigger', 'iconSize'], ['change the accent to purple', 'accent'], ['set the accent colour to teal', 'accent'], ['make the buttons bigger I have fat fingers', 'iconSize'],
+  ['stop talking back it is embarrassing in meetings', 'talkBack'], ['dont speak the answers my colleagues are sleeping', 'talkBack'], ['use a woman voice', 'voice'], ['change the voice to a man', 'voice'],
+  ['put the tabs on the left side like chrome', 'tabPosition'], ['hide the sidebar it is ugly', 'pagePanel|toolsPanel|sidebarTools'], ['save automatically every five minutes in case of a power cut', 'autosave'], ['turn off animation because my laptop is old', 'reduceMotion'],
+  ['transparency gives me a headache turn it off', 'reduceTransparency'], ['use the ctrl key instead of alt for asking', 'tapKey|askKeys'], ['my name is spelled wrongly', 'userName'], ['call me Abu Khalid', 'userName'],
+  ['turn off the ring it pops up constantly', 'ring'], ['open files in tabs like a browser', 'openIn'], ['switch the interface language to English my boss is foreign', 'lang'], ['arabic interface please for my father', 'lang'],
+  ['keep the earlier versions for longer', 'versions'], ['the greeting is childish turn it off', 'greeting'], ['خل الوضع داكن راسي يعورني', 'theme'], ['طف التوهج يشتتني', 'glow'],
+  ['كبر الأيقونات ما أشوفها', 'iconSize'], ['غير اللون إلى بنفسجي', 'accent|look'], ['لا تتكلم الناس نايمين', 'talkBack'], ['اسمي غلط غيره', 'userName'],
+  ['غير الاختصار إلى كنترول', 'ringShortcut|tapKey|shortcuts|askKeys'], ['الشفافية تزعجني طفها', 'reduceTransparency'], ['خل الواجهة عربي عشان ابوي', 'lang'], ['رجع الثيم الفاتح الداكن كئيب', 'theme'],
+  ['طف الترحيب مزعج', 'greeting'], ['شيل الشريط الجانبي زحمة', 'pagePanel|toolsPanel|sidebarTools'], ['افتح الملفات بتبويبات زي المتصفح', 'openIn'], ['turn on dark mode the white burns my eyes', 'theme'],
+  ['use the silver look', 'look|theme|premium'], ['turn on the green theme', 'look|theme|premium|accent'], ['larger icons please my eyesight is weak', 'iconSize'], ['turn off the welcome message it wastes time', 'greeting'],
+  ['please stop the animation I get seasick', 'reduceMotion'], ['read the answers aloud because I am driving', 'talkBack'], ['set the ask key to right ctrl', 'tapKey|askKeys|oneTap'], ['my name shows up incorrectly fix it', 'userName'],
+  ['open each file in a new tab so I dont get lost', 'openIn'], ['show the pages two at a time like a book', 'pageLayout'], ['change the language to Arabic for my mother', 'lang'], ['make the ring bigger I keep missing it', 'ringSize'],
+  ['stop updating automatically my internet is expensive', 'checkUpdates'], ['use a male voice', 'voice'], ['the see through windows look awful turn off transparency', 'reduceTransparency'], ['خل الثيم داكن الأبيض يحرق عيوني', 'theme'],
+  ['وقف الترحيب كل يوم يضيع وقتي', 'greeting'], ['وقف الحركة تلوع كبدي', 'reduceMotion'], ['خل الأيقونات كبيرة نظري ضعيف', 'iconSize'], ['غير لون التطبيق إلى أخضر', 'accent|look|theme'],
+  ['خل التطبيق انجليزي مديري أجنبي', 'lang'], ['صغر الحلقة تغطي الشاشة', 'ringSize'], ['اسمي مكتوب خطأ عدله', 'userName'], ['go dark mode it is late', 'theme'],
+  ['the pages are too small when I open a file fit the width', 'openZoom'], ['open everything in one window my screen gets messy', 'openIn'], ['my eyes are sensitive use night reading', 'nightReading'], ['change the shortcut because it clashes with teams', 'shortcut|ring|tapKey|askKeys'],
+  ['quit asks me every time and I hate it', 'quitAsks'], ['set the theme to match windows', 'theme'], ['the ring covers my drawing disable it', 'ring'], ['switch everything to arabic my parents use it', 'lang'],
+  ['stop saving my chats I am paranoid', 'keepChats'], ['الثيم الأبيض يعمي خله اسود', 'theme'], ['كبر الحلقة يدي كبيرة', 'ringSize'], ['خل اللغة انجليزية الموظف هندي', 'lang'],
+  ['شغل وضع القراءة الليلية عندي صداع', 'nightReading'], ['طف التحديثات النت ضعيف', 'checkUpdates'], ['وقف حفظ المحادثات ما أبي أحد يشوفها', 'keepChats'], ['غير صوتك إلى رجل', 'voice'],
+  ['خل الأزرار أكبر أصابعي عريضة', 'iconSize'], ['استخدم المظهر الزجاجي يعجبني', 'look'],
+  // The wrong one was changed at once (the third judge, 2026-12-31): «ابدأ» is "start", not «أبدًا», and the assistant's web search is not the assistant.
+  ['ابدأ بملفاتي الأخيرة مو الرئيسية الفاضية', 'startWith=reopen'], ['start with my last files, not the empty home', 'startWith=reopen'], ['uh can you like switch off the web search thing for the assistant', 'askWeb=off'], ['answer me in Arabic even when the PDF is English', 'answerLanguage=ar'], ['put the tools panel away when I open a file', 'toolsPanel=off'],
+  ['طف بحث الإنترنت حق المساعد', 'askWeb=off'], ['turn off the web search for the assistant', 'askWeb=off'], ['turn off the assistant', 'askOn=off'], ['ابدأ بالرئيسية مو ملفاتي القديمة', 'startWith=home'], ['dark mode, not the light one', 'theme=dark'], ['use dark mode even when Windows is light', 'theme=dark'],
+  ['جاوبني بالعربي مو بالإنجليزي', 'answerLanguage=ar'], ['keep the bubble hidden', 'bubble=off'], ['stop running in the background, the battery dies', 'background=off'], ['call me Abu Faisal from now on', 'userName'], ['شيك على التحديثات الحين قبل رحلتي', 'checkNow'], ['طف سوّها عني', 'doForMe=off'],
+  ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
+  // Written after the rule, to try it: 25 of 30 at first.
+  ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],
+  ['stop reading the answers I am on a train', 'talkBack'], ['I would like bigger icons for my old eyes', 'iconSize'], ['use the blue accent it matches our brand', 'accent'], ['stop the motion I feel sick', 'reduceMotion'],
+  ['autosave every 5 minutes I lost a file once', 'autosave'], ['ask before quitting I close it by accident', 'quitAsks'], ['hide the welcome message nobody reads it', 'greeting'], ['keep more recent files I open hundreds', 'recentLimit|keepRecent'],
+  ['open pdfs in separate windows I compare drawings', 'openIn'], ['show two pages at once these are blueprints', 'pageLayout'], ['the app is in the wrong language switch it to Arabic', 'lang'], ['bubble off it blocks my excel sheet', 'bubble'],
+  ['خل الأيقونات أكبر الشاشة بعيدة', 'iconSize'], ['غير اللغة للإنجليزي السكرتير ما يعرف عربي', 'lang'], ['طف الحركة أحس بدوخة', 'reduceMotion'], ['خله داكن أنا في السرير', 'theme'],
+  ['لا تقرأ الجواب أنا في القطار', 'talkBack'], ['حط التبويبات على الجنب كثيرة علي', 'tabPosition'], ['اسألني قبل الخروج أسكره بالغلط', 'quitAsks'], ['احفظ تلقائي كل خمس دقايق ضاع علي ملف', 'autosave'],
+  ['اللون الأزرق يناسب شعارنا غير لون التطبيق له', 'accent'], ['اخف الفقاعة تغطي الجدول', 'bubble'], ['افتح كل ملف في نافذة أقارن المخططات', 'openIn'], ['طف التحية ما أحد يقراها', 'greeting'],
 ];

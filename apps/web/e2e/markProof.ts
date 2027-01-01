@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import ar from '../../../packages/ui/src/i18n/ar.json' with { type: 'json' };
 import en from '../../../packages/ui/src/i18n/en.json' with { type: 'json' };
-import { activeMode, openPdf, pageBox, showWholePage } from './helpers';
+import { activeMode, openPdf, pageBox, showWholePage, test } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -203,7 +203,8 @@ export async function save(page: Page, name: string): Promise<string> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: /^(Save|حفظ)$/ }).click(),
   ]);
-  const path = `test-results/${name}.pdf`;
+  // In the test's own folder: two run side by side read each other's file (2026-12-31).
+  const path = test.info().outputPath(`${name}.pdf`);
   await download.saveAs(path);
   return path;
 }

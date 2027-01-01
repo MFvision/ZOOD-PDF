@@ -17,6 +17,8 @@ import { installReadingOrder } from './embedText';
 import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
+import { installPageStrip } from './pageStrip';
+import { onePageAtATime } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
 import { installSteadyZoom } from './steadyZoom';
@@ -500,6 +502,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           });
           // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
           const words = installTextTool(registry);
+          // One page at a time shows one page, however wide the window (pageStrip.ts).
+          const strip = installPageStrip(registry);
           // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
           const jumps = linkJumpsIn(registry);
           // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -524,6 +528,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             steady();
             words();
             jumps.stop();
+            strip();
             reach();
             word();
             line();
@@ -537,7 +542,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
           });
           edgeRef.current?.stop();
-          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
+          // Not in the strip of "One page at a time": the right edge there is the last page's, and an Arabic
+          // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
+          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
           onRegistry?.(registry);
           openInTurn(registry, bytes, name, password);
         }}

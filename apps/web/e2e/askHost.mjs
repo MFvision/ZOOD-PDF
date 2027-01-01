@@ -190,7 +190,8 @@ export function host(scenario) {
         case 'profile_get':
           return JSON.stringify(wallet);
         case 'ask_transcribe':
-          return scenario.words ?? '';
+          // `heard`: what it hears when held to a language, by the languages sent ("ar", "ar,en").
+          return scenario.heard?.[(args.langs ?? []).join()] ?? scenario.words ?? '';
         case 'ask_point_last':
           return scenario.point ?? null;
         case 'ask_think':

@@ -172,15 +172,20 @@ fn draw_form<'a>(
 
 /// An annotation's flags (ISO 32000-2, table 167), `None` when it says none,
 /// read as the renderer reads them (`annotation_flags` in
-/// `vendor/hayro-interpret`) and as PDFium does: through a reference, a real
-/// cut to its whole part, a negative number as the bits it stands for, and
-/// what does not fit 32 bits as no flags. Every reader of `/F` asks here. Each
+/// `vendor/hayro-interpret`) and as PDFium does: through a reference, but not
+/// through two; a negative number as the bits it stands for; a whole one that
+/// does not fit 32 bits as no flags; and a real cut to its whole part, or to
+/// the most 31 bits hold. Every reader of `/F` asks here. Each
 /// read it alone, and one that did not follow a reference left a paper-only
 /// box out of what was printed (row L28, 2026-12-31).
 pub(crate) fn annotation_flags(doc: &Document, annot: &Dictionary) -> Option<i64> {
-    let number = match resolve(doc, annot.get(b"F").ok()?) {
+    let written = match annot.get(b"F").ok()? {
+        Object::Reference(id) => doc.objects.get(id)?,
+        own => own,
+    };
+    let number = match written {
         Object::Integer(whole) => *whole,
-        Object::Real(real) => *real as i64,
+        Object::Real(real) => i64::from(*real as i32),
         _ => return None,
     };
     let bits = u32::try_from(number).or_else(|_| i32::try_from(number).map(|n| n as u32));

@@ -258,7 +258,7 @@ impl PdfDocument {
         }
         // An object made here takes a number neither of the two has used.
         theirs.doc.max_id = theirs.doc.max_id.max(self.doc.max_id);
-        theirs.settle_fields();
+        theirs.settle_fields(Some(self));
         for (id, object) in &theirs.doc.objects {
             if storage_only(object) {
                 continue;

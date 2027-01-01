@@ -17,6 +17,7 @@ import { onlyLogged } from '../core/failures';
 import { isQuickWindow, onHostEvent, quickClose, quickJob, quickNote, quickOpenInEditor, quickOutcome, quickSettled } from '../core/host-tauri';
 import type { QuickJob } from '../core/host-tauri';
 import { I18nProvider } from '../i18n/I18nProvider';
+import type { TKey } from '../i18n/messages';
 import { useI18n } from '../i18n/useT';
 import { defaultLook, readPreferences } from '../state/preferences';
 import { ALL_PAGES } from '../batch/pages';
@@ -30,7 +31,7 @@ import { pageWork, picksOf } from './pageWork';
 import { ALL_TOOLS_ICON, findQuickTool, isPdfName, toolsFor, windowOptions } from './plan';
 import type { QuickTool } from './plan';
 import { PagesList, QuickPages } from './QuickPages';
-import { runQuick, wantsPassword } from './runQuick';
+import { runQuick, takenAgain, wantsPassword } from './runQuick';
 import { useShownFile } from './shownFile';
 import { counted, doWords } from './words';
 
@@ -82,6 +83,8 @@ function QuickWindow() {
   /** A run came back for passwords: from then on only those are asked for, and the pages are not shown again. */
   const [unlocking, setUnlocking] = useState(false);
   const stopper = useRef<AbortController | null>(null);
+  /** The passwords runs were given in this window: each may open another of its files. */
+  const typed = useRef<string[]>([]);
   /** Every file this window's runs have made, for whoever started it (`quickOutcome`). */
   const madeAll = useRef<string[]>([]);
   /** How each file ended, across a run and its tries again. */
@@ -152,6 +155,7 @@ function QuickWindow() {
         files: keys.map((key) => list[key]!),
         options: withOptions,
         password: password || undefined,
+        earlier: typed.current,
         onePdf,
         client,
         lang,
@@ -170,9 +174,10 @@ function QuickWindow() {
     } finally {
       stopper.current = null;
     }
-    // A protected file: ask for its password, then run again for those files alone.
+    if (password && !typed.current.includes(password)) typed.current.push(password);
+    // A protected file: ask for its password, then run again with it.
     const locked = [...finals.entries()].filter(([, state]) => wantsPassword(state)).map(([key]) => key);
-    setRetry(locked);
+    setRetry(takenAgain(picked, locked, keys));
     if (locked.length > 0) setUnlocking(true);
     setPhase(locked.length > 0 ? 'options' : 'done');
     const ended = [...finals.values()];
@@ -194,10 +199,10 @@ function QuickWindow() {
     if (tool && ready) void run(tool, options, retry.length > 0 ? retry : undefined);
   };
 
-  /** Runs the tool again on the files that failed, and only those. */
+  /** Runs the tool again on the files that failed. */
   const tryAgain = () => {
     const failed = [...states.entries()].filter(([, state]) => state.state === 'failed').map(([key]) => key);
-    if (tool && failed.length > 0) void run(tool, options, failed);
+    if (tool && failed.length > 0) void run(tool, options, takenAgain(tool, failed, [...states.keys()]));
   };
 
   /** A tool chosen or named: the editor's own opens there; one that needs nothing runs now. */
@@ -261,14 +266,11 @@ function QuickWindow() {
       case 'done':
         return t('batch.state.done', { output: state.output });
       case 'failed':
-        return t(state.key, { ...state.params, message: state.message ?? '' });
+        return t(BELOW[state.key] ?? state.key, state.params);
       case 'cancelled':
         return t('batch.state.cancelled');
     }
   };
-
-  /** The engine's own words for a failure, kept to the tooltip (they are in the log too). */
-  const failedDetail = (state: FileState | undefined) => (state?.state === 'failed' ? state.message : undefined);
 
   const stateIcon = (state: FileState | undefined) => {
     switch (state?.state) {
@@ -303,9 +305,7 @@ function QuickWindow() {
       <span className="quick-file-name" dir="auto" title={item.path}>
         {item.name}
       </span>
-      <span className="quick-file-note" title={failedDetail(states.get(key))}>
-        {states.has(key) ? describe(states.get(key)) : formatSize(item.size, lang)}
-      </span>
+      <span className="quick-file-note">{states.has(key) ? describe(states.get(key)) : formatSize(item.size, lang)}</span>
     </>
   );
 
@@ -493,6 +493,12 @@ function QuickWindow() {
     </main>
   );
 }
+
+/** The batch's words for a password point up, to its box above the files; here the box is under them. */
+const BELOW: Partial<Record<TKey, TKey>> = {
+  'batch.error.needsPassword': 'quick.needsPassword',
+  'batch.error.wrongPassword': 'quick.wrongPassword',
+};
 
 /** Whether a file came out whole: done, and nothing asked for was left out. Only then is it "All done". */
 const wentWell = (state: FileState) => state.state === 'done' && !state.leftOut?.length;

@@ -1235,6 +1235,99 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         }
         b
     });
+    // The engine looks for objects that an index has at the wrong place.
+    let with_table = |mut b: Vec<u8>, places: &mut dyn Iterator<Item = usize>| {
+        let start = b.len();
+        let rows: Vec<usize> = places.collect();
+        b.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", rows.len() + 1).as_bytes(),
+        );
+        for at in &rows {
+            b.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+        }
+        b.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+                rows.len() + 1
+            )
+            .as_bytes(),
+        );
+        b
+    };
+    let three = format!("%PDF-1.7\n1 0 obj\n{CATALOG}\nendobj\n2 0 obj\n{PAGES1}\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n");
+    // Places that are not objects' own, or many places of one: each was read
+    // through from there, and a file of two megabytes took a minute (L41).
+    let from = three.len();
+    let many = |filler: Vec<u8>, places: &mut dyn Iterator<Item = usize>| {
+        let mut b = three.clone().into_bytes();
+        b.extend_from_slice(&filler);
+        b.push(b'\n');
+        let at = |n: &str| three.find(n).unwrap();
+        let own = [at("1 0 obj"), at("2 0 obj"), at("3 0 obj")];
+        with_table(b, &mut own.into_iter().chain(places))
+    };
+    const MEGABYTE: usize = 1 << 20;
+    add("50 000 places in a megabyte of blanks", {
+        many(vec![b' '; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places in a number of a million digits", {
+        many(vec![b'1'; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places of one remark of a megabyte", {
+        many(vec![b'%'; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places of one long object", {
+        let list = format!("4 0 obj [{}]\nendobj", "1 ".repeat(MEGABYTE / 8));
+        many(list.into_bytes(), &mut (0..50_000).map(|_| from))
+    });
+    add("50 000 objects, each in the remark of the one before", {
+        let each = "4 0 obj %".repeat(50_000) + &" ".repeat(MEGABYTE);
+        many(each.into_bytes(), &mut (0..50_000).map(|k| from + 9 * k))
+    });
+    add("20 000 streams that all end at one place", {
+        let mut each = String::new();
+        let mut places = vec![];
+        for n in 4..20_004usize {
+            places.push(from + each.len());
+            let length = 1 + (20_003 - n) * 45 + MEGABYTE;
+            // Forty-five bytes each.
+            each.push_str(&format!(
+                "{n:05} 0 obj\n<< /Length {length:<11}>>\nstream\n\n"
+            ));
+        }
+        each.push_str(&"x".repeat(MEGABYTE));
+        each.push_str("endstream endobj");
+        many(each.into_bytes(), &mut places.into_iter())
+    });
+    add("20 000 streams whose length is one long list", {
+        let mut each = format!("4 0 obj [{}]\nendobj\n", "1 ".repeat(MEGABYTE / 8));
+        let mut places = vec![from];
+        for n in 5..20_005 {
+            places.push(from + each.len());
+            each.push_str(&format!(
+                "{n} 0 obj<</Length 4 0 R>>stream\nx\nendstream endobj\n"
+            ));
+        }
+        many(each.into_bytes(), &mut places.into_iter())
+    });
+    add("a wrong index and 200 000 streams that never end", {
+        let b = three.clone() + &"stream\n".repeat(200_000);
+        with_table(b.into_bytes(), &mut (0..3).map(|_| 5))
+    });
+    add("a wrong index of 60 000 objects", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\nnull\nendobj\n"));
+        }
+        with_table(b.into_bytes(), &mut (1..60_000).map(|_| 5))
+    });
+    add("no index and 60 000 objects that say they are one", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\n<</Type/XRef>>\nendobj\n"));
+        }
+        b.into_bytes()
+    });
     add("names with every escape", file_of(&[s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R /#00#zz#f #/ #ff#FF /MediaBox [/#41 (\\\\\\0777\\) 1e99999 -.e-.] >>")]));
     add(
         "strings unterminated and octal overflow",

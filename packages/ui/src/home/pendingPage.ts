@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { installEarlyMoves } from '../embed/earlyMoves';
 import { useAppState, useServices } from '../state/AppContext';
 
 /**
@@ -18,6 +19,15 @@ let pendingHere = false;
 let sentTo = false;
 let asked = 0;
 /**
+ * What the person did to move the view while the page asked for was waited for
+ * (`onceThere`). It moved the page then on screen, and was gone when the view
+ * went to the page: 40 asked for as a file opened, Page Down three times, and
+ * page 40 was on screen (the fourth check, 2026-12-31).
+ */
+let early: (() => void)[] = [];
+/** More than a hand does in the seconds a file takes to settle, a trackpad's many small turns included. */
+const MOST_EARLY = 500;
+/**
  * Until when a page asked for waits: EmbedPDF sets a file's opening zoom a
  * moment after it opens, and a page gone to before that is lost (the view
  * goes back to page 1 while the page box, told the page it was sent to,
@@ -34,6 +44,8 @@ export function requestPage(page: number, here = false): void {
   pending = page;
   pendingHere = here;
   sentTo = false;
+  // Another page now: what was pressed counted from the one before.
+  early = [];
   asked += 1;
   for (const listener of listeners) listener();
 }
@@ -84,18 +96,52 @@ export function useHeadedPage(): number | null {
   return useSyncExternalStore(subscribe, headedPage, headedPage);
 }
 
+/**
+ * A page is waited for and the view not sent there yet: `move` is done once it
+ * is there, and counts from it. False when none is, and it can be done now.
+ */
+export function onceThere(move: () => void): boolean {
+  if (pending === null || sentTo) return false;
+  if (early.length < MOST_EARLY) early.push(move);
+  return true;
+}
+
+/** Set while EmbedPDF's view is up (`embed/journeys.ts`): `onceThere` for a page the view has been sent to. */
+let onItsWay: ((move: () => void) => boolean) | null = null;
+
+export function setOnItsWay(keep: ((move: () => void) => boolean) | null): void {
+  onItsWay = keep;
+}
+
+/** The view is on its way to a page not on screen yet: it goes there at once, and `move` is done then. */
+export function onceArrived(move: () => void): boolean {
+  return onItsWay?.(move) ?? false;
+}
+
+/** The view is sent to the page asked for. */
+export function pageSent(): void {
+  sentTo = true;
+}
+
+/** The page asked for is let go of, and what was pressed meanwhile is done if the view is there. */
+function letGo(there: boolean): void {
+  pending = null;
+  const moves = there ? early : [];
+  early = [];
+  for (const listener of listeners) listener();
+  for (const move of moves) move();
+}
+
 /** The file on screen is being left: what was asked for in it goes with it. */
 export function forgetWantedHere(): void {
   if (!pendingHere || pending === null) return;
-  pending = null;
-  for (const listener of listeners) listener();
+  letGo(false);
 }
 
 /** The person moves the view after it was sent to the page: it is not sent back there. */
 export function letGoOnceSent(): void {
   if (pending === null || !sentTo) return;
-  pending = null;
-  for (const listener of listeners) listener();
+  letGo(true);
 }
 
 /**
@@ -127,6 +173,7 @@ export function PendingPage(): null {
   const wanted = useSyncExternalStore(subscribe, read, read);
   const goToPage = services.goToPage;
   const pageInView = services.pageInView;
+  useEffect(() => installEarlyMoves(onceThere, onceArrived), []);
   // Only once the file's bytes are there to draw: before that a page asked
   // for moves nothing, and the count alone would say it had arrived.
   const pages = state.view === 'viewer' && services.documentBytes !== null ? (state.document?.pageCount ?? 0) : 0;
@@ -161,12 +208,11 @@ export function PendingPage(): null {
       }
       if (arrived || left <= 0) {
         clearInterval(timer);
-        pending = null;
-        for (const listener of listeners) listener();
+        letGo(arrived);
         return;
       }
       sent += 1;
-      sentTo = true;
+      pageSent();
       goToPage(wanted, 'instant');
     }, 250);
     return () => clearInterval(timer);

@@ -154,6 +154,10 @@ pub struct Settings {
     pub shortcut: String,
     /// The chosen model reads pictures and the person lets it see the screen.
     pub sees: bool,
+    /// "Let it see the screen": off, no window is looked at, by a picture or
+    /// by its words (`eyes`).
+    #[serde(default = "yes")]
+    pub looks: bool,
     /// The tap key is watched: twice drafts a reply, once opens typing.
     #[serde(default)]
     pub taps: bool,
@@ -181,6 +185,7 @@ impl Default for Settings {
             enabled: false,
             shortcut: String::new(),
             sees: false,
+            looks: true,
             taps: false,
             tap_key: String::new(),
             tap_to_type: true,
@@ -193,6 +198,37 @@ impl Default for Settings {
 
 fn yes() -> bool {
     true
+}
+
+/// What may be looked at when Ask ZOOD is called.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Eyes {
+    /// The window in front is captured, for its name and its words.
+    window: bool,
+    /// The picture itself may go to the model.
+    picture: bool,
+}
+
+/// Nothing at all once the person turned "Let it see the screen" off. A tap
+/// (`tapped`: typing, or twice for a reply) used to take the picture without
+/// asking that switch, and showed it to a model that sees (2026-12-31).
+fn eyes(settings: &Settings, tapped: bool) -> Eyes {
+    if !settings.looks {
+        return Eyes::default();
+    }
+    if tapped {
+        return Eyes {
+            window: true,
+            picture: true,
+        };
+    }
+    // The picture goes to a model that sees; the window's words are read
+    // for a text model when the person let the taps read the window.
+    let picture = settings.enabled && settings.sees;
+    Eyes {
+        window: picture || (settings.enabled && settings.taps),
+        picture,
+    }
 }
 
 /// How Settings asks for the taps.
@@ -235,6 +271,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             saved.enabled,
             Some(saved.shortcut),
             saved.sees,
+            Some(saved.looks),
             Some(taps),
             Some(saved.glow),
             saved.microphone,
@@ -320,6 +357,7 @@ pub fn ask_configure<R: Runtime>(
     enabled: bool,
     shortcut: Option<String>,
     sees: bool,
+    looks: Option<bool>,
     taps: Option<TapChoice>,
     glow: Option<bool>,
     microphone: Option<String>,
@@ -341,6 +379,7 @@ pub fn ask_configure<R: Runtime>(
         enabled,
         shortcut: keys.clone(),
         sees,
+        looks: looks.unwrap_or(settings.looks),
         taps: taps.on,
         tap_key: tap::TapKey::from_name(&taps.key).name().to_string(),
         tap_to_type: taps.to_type,
@@ -466,13 +505,11 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
         return;
     }
     let state = app.state::<AskState>();
-    // The picture goes to a model that sees; the window's words are read
-    // for a text model when the person let the taps read the window.
-    let (sees, reads, glow) = state
+    let (eyes, glow) = state
         .settings
         .lock()
-        .map(|s| (s.enabled && s.sees, s.enabled && s.taps, s.glow))
-        .unwrap_or((false, false, true));
+        .map(|s| (eyes(&s, false), s.glow))
+        .unwrap_or((Eyes::default(), true));
     let (turn, failed) = {
         let _opening = state.opening.lock().unwrap_or_else(|e| e.into_inner());
         if state
@@ -548,18 +585,18 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
     hide_point(app);
     guide::stop_watching();
     // The window in front before the island is on it.
-    let shot = if sees || reads {
+    let shot = if eyes.window {
         eye::capture_front()
             .map_err(|e| debug_log(format!("ask: {e}")))
             .ok()
     } else {
         None
     };
-    let looked = sees && shot.is_some();
+    let looked = eyes.picture && shot.is_some();
     if let (Ok(mut moment), Some(shot)) = (state.moment.lock(), shot) {
         moment.window = Some((shot.app, shot.title));
         moment.sharp = Some(shot.sharp);
-        if sees {
+        if eyes.picture {
             moment.screen = Some(shot.screen);
         }
     }
@@ -650,9 +687,18 @@ fn summoned<R: Runtime>(app: &AppHandle<R>, tap: tap::Tap, asked: bool) {
     guide::stop_watching();
     let front = focus::remember();
     let monitor = monitor_at_pointer(app);
-    let shot = eye::capture_front()
-        .map_err(|e| debug_log(format!("ask: {e}")))
-        .ok();
+    let eyes = state
+        .settings
+        .lock()
+        .map(|s| eyes(&s, true))
+        .unwrap_or_default();
+    let shot = if eyes.window {
+        eye::capture_front()
+            .map_err(|e| debug_log(format!("ask: {e}")))
+            .ok()
+    } else {
+        None
+    };
     let looked = shot.is_some();
     let (app_name, title) = shot
         .as_ref()
@@ -1917,6 +1963,47 @@ mod tests {
         assert!(old.tap_speaks && old.glow && !old.tap_to_type);
         let choice: TapChoice = serde_json::from_str(r#"{"on":true,"key":"right-alt"}"#).unwrap();
         assert!(choice.to_type && !choice.speak);
+    }
+
+    #[test]
+    fn nothing_is_looked_at_once_the_person_turned_it_off() {
+        let on = Settings {
+            enabled: true,
+            sees: true,
+            taps: true,
+            ..Settings::default()
+        };
+        for tapped in [false, true] {
+            assert_eq!(
+                eyes(&on, tapped),
+                Eyes {
+                    window: true,
+                    picture: true
+                }
+            );
+            // The interface sends `sees` off with it; a tap never asked either.
+            for sees in [false, true] {
+                let off = Settings {
+                    looks: false,
+                    sees,
+                    ..on.clone()
+                };
+                assert_eq!(eyes(&off, tapped), Eyes::default());
+            }
+        }
+        let reads = Settings { sees: false, ..on };
+        assert_eq!(
+            eyes(&reads, false),
+            Eyes {
+                window: true,
+                picture: false
+            }
+        );
+        // Settings kept before the switch was sent: as they were.
+        let old: Settings =
+            serde_json::from_str(r#"{"enabled":true,"shortcut":"x","sees":false,"taps":true}"#)
+                .unwrap();
+        assert!(old.looks);
     }
 
     #[test]

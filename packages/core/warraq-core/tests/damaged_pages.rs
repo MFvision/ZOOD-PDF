@@ -232,9 +232,193 @@ fn branch(kind: &str) -> Vec<u8> {
     file(&o)
 }
 
+/// A page's list of contents that names more than its contents (row L35).
+/// PDFium passes over what is not there and draws the rest.
+fn contents_lists() -> Vec<(&'static str, Vec<u8>)> {
+    let content = page_object(HURT) + 1;
+    let sound = page("/Type /Page", HURT, "");
+    let one = format!("/Contents {content} 0 R");
+    assert!(sound.contains(&one));
+    let with = |list: &str| with_page(sound.replace(&one, &format!("/Contents {list}")));
+    let mut apart = objects();
+    apart[page_object(HURT) - 1] = sound
+        .replace(&one, &format!("/Contents {} 0 R", apart.len() + 1))
+        .into_bytes();
+    apart.push(format!("[99 0 R {content} 0 R null]").into_bytes());
+    vec![
+        (
+            "contents naming an object that is not there",
+            with(&format!("[99 0 R {content} 0 R]")),
+        ),
+        (
+            "contents with null and a number",
+            with(&format!("[null 5 {content} 0 R]")),
+        ),
+        (
+            "contents naming what is no content",
+            with(&format!("[1 0 R {content} 0 R]")),
+        ),
+        ("a list of contents kept apart", file(&apart)),
+    ]
+}
+
+/// The file's own index saying the wrong place for objects: bytes put in or
+/// taken out by hand, or by a program that rewrote the line ends (row L34).
+/// PDFium shows all four pages of every one of them.
+fn wrong_index() -> Vec<(&'static str, Vec<u8>)> {
+    let sound = file(&objects());
+    let page = page_object(HURT);
+    let contained = in_a_container("/Length");
+    vec![
+        ("every place 1 too far", misplaced(&sound, |_, at| at + 1)),
+        ("every place 7 too far", misplaced(&sound, |_, at| at + 7)),
+        (
+            "every place past the end",
+            misplaced(&sound, |_, at| at + 100_000),
+        ),
+        ("every place 0", misplaced(&sound, |_, _| 0)),
+        (
+            "the catalogue's place",
+            misplaced(&sound, |n, at| at + 7 * usize::from(n == 1)),
+        ),
+        (
+            "the page tree's place",
+            misplaced(&sound, |n, at| at + 7 * usize::from(n == 2)),
+        ),
+        (
+            "one page's place, which PDFium leaves blank",
+            misplaced(&sound, |n, at| at + 7 * usize::from(n == page)),
+        ),
+        (
+            "every object said to be free",
+            replaced(&sound, " n \n", " f \n"),
+        ),
+        ("a table that is not where it is said", nowhere(&sound)),
+        (
+            "every place in a compressed index",
+            in_a_container_at("/Length", 7),
+        ),
+        ("a compressed index that is not found", nowhere(&contained)),
+    ]
+}
+
+/// A file kept inside this one, or words that look like one: an older page
+/// with other words, and another catalogue. None of it is this file's, so with
+/// the index wrong it must not be taken for it (row L40: the tools wrote page
+/// 2 with the words kept inside, and said done). PDFium shows the four pages
+/// of every one of these, as they are.
+fn a_file_inside() -> Vec<(&'static str, Vec<u8>)> {
+    let (page_of, content_of) = (page_object(HURT), page_object(HURT) + 1);
+    let mut inner = format!("{content_of} 0 obj\n").into_bytes();
+    let other = b"BT /F1 24 Tf 60 700 Td (Another) Tj ET";
+    inner.extend_from_slice(&stream(&format!("/Length {}", other.len()), other));
+    inner.extend_from_slice(
+        format!(
+            "\nendobj\n{page_of} 0 obj\n{}\nendobj\n1 0 obj\n<< /Type /Catalog /Pages 99 0 R >>\nendobj\n\
+             trailer\n<< /Root 1 0 R /Size 2 >>\n",
+            page("/Type /Page", PAGES, "")
+        )
+        .as_bytes(),
+    );
+    let long = format!("/Length {}", inner.len());
+    let around = |before: &str, after: &str| {
+        let mut out = before.as_bytes().to_vec();
+        out.extend_from_slice(&inner);
+        out.extend_from_slice(after.as_bytes());
+        out
+    };
+    let with = |kept: Vec<u8>| {
+        let mut o = objects();
+        o.push(kept);
+        file(&o)
+    };
+    let in_stream = with(stream(&long, &inner));
+    let in_string = with(around("(", ")"));
+    let padded = with(around(
+        &format!("<< {long} >>\nstream\n"),
+        &format!("{}\nendstream", " ".repeat(300)),
+    ));
+    let far = |file: &[u8]| misplaced(file, |_, at| at + 7);
+    vec![
+        ("in a stream", far(&in_stream)),
+        ("in a stream, no index", nowhere(&in_stream)),
+        ("in a stream with blanks at its end", far(&padded)),
+        ("in a string", far(&in_string)),
+        ("in a string, no index", nowhere(&in_string)),
+        (
+            "in a string in a dictionary",
+            far(&with(around("<< /A [ 1 (", ") ] >>"))),
+        ),
+        (
+            "in a string between objects",
+            far(&before_the_table(&file(&objects()), &around("(", ")\n"))),
+        ),
+        ("the catalogue's place wrong, and a page's an older one", {
+            // An update gave the page's content anew; the table was not told.
+            let mut o = objects();
+            o[content_of - 1] = stream(&format!("/Length {}", other.len()), other);
+            let words = content(HURT);
+            let mut newer = format!("{content_of} 0 obj\n").into_bytes();
+            newer.extend_from_slice(&stream(&format!("/Length {}", words.len()), &words));
+            newer.extend_from_slice(b"\nendobj\n");
+            misplaced(&before_the_table(&file(&o), &newer), |n, at| {
+                at + 7 * usize::from(n == 1)
+            })
+        }),
+    ]
+}
+
+/// `file` with `more` put in before its table, which is still found.
+fn before_the_table(file: &[u8], more: &[u8]) -> Vec<u8> {
+    let at = file.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
+    let out = [&file[..at], more, &file[at..]].concat();
+    let said = |at: usize| format!("startxref\n{at}\n");
+    replaced(&out, &said(at), &said(at + more.len()))
+}
+
+/// `file` saying that its index is where there is none.
+fn nowhere(file: &[u8]) -> Vec<u8> {
+    let at = file.windows(10).rposition(|w| w == b"startxref\n").unwrap();
+    let mut out = file[..at].to_vec();
+    out.extend_from_slice(b"startxref\n33\n%%EOF\n");
+    out
+}
+
+/// `file` with the places in its table changed: an object's number and place.
+fn misplaced(file: &[u8], to: impl Fn(usize, usize) -> usize) -> Vec<u8> {
+    let text = std::str::from_utf8(file).unwrap();
+    let table = text.rfind("\nxref\n").unwrap();
+    let mut number = 0;
+    let mut out = text[..table].to_string();
+    for line in text[table..].split_inclusive('\n') {
+        if line.ends_with(" n \n") || line.ends_with(" f \n") {
+            if number > 0 {
+                let at = to(number, line[..10].parse().unwrap());
+                out.push_str(&format!("{at:010}{}", &line[10..]));
+            } else {
+                out.push_str(line);
+            }
+            number += 1;
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.into_bytes()
+}
+
+fn replaced(file: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let text = std::str::from_utf8(file).unwrap();
+    text.replace(from, to).into_bytes()
+}
+
 /// The pages kept in an object stream, the way most programs write them today;
 /// its length goes by the key `length`.
 fn in_a_container(length: &str) -> Vec<u8> {
+    in_a_container_at(length, 0)
+}
+
+/// The same, with every place in its index `off` too far.
+fn in_a_container_at(length: &str, off: usize) -> Vec<u8> {
     let mut o = objects();
     let (mut index, mut body) = (String::new(), String::new());
     for n in 1..=PAGES {
@@ -270,7 +454,7 @@ fn in_a_container(length: &str) -> Vec<u8> {
             continue;
         }
         table.push(1);
-        table.extend_from_slice(&(out.len() as u32).to_be_bytes());
+        table.extend_from_slice(&((out.len() + off) as u32).to_be_bytes());
         table.push(0);
         out.extend_from_slice(format!("{number} 0 obj\n").as_bytes());
         out.extend_from_slice(object);
@@ -297,6 +481,9 @@ fn in_a_container(length: &str) -> Vec<u8> {
 fn every_case() -> Vec<(&'static str, Vec<u8>)> {
     let mut all = no_length();
     all.extend(dropped_page());
+    all.extend(contents_lists());
+    all.extend(wrong_index());
+    all.extend(a_file_inside());
     all
 }
 
@@ -433,7 +620,12 @@ fn a_change_saved_to_the_file_keeps_every_page() {
             r#"{"pages":[1],"quarterTurns":1}"#,
             bytes.clone(),
         )?;
-        assert!(saved.starts_with(&bytes), "the opened bytes are kept");
+        // An index that is nowhere cannot be added to: the file is written whole.
+        let nowhere = bytes.ends_with(b"startxref\n33\n%%EOF\n");
+        assert!(
+            nowhere || saved.starts_with(&bytes),
+            "the opened bytes are kept"
+        );
         Ok(saved)
     });
 }
@@ -480,4 +672,123 @@ fn a_protected_file_is_no_different() {
         let got = sheets(reply.blobs.swap_remove(0));
         assert_eq!(got, Ok(vec![1, 2, 3, 4]), "{name}");
     }
+}
+
+#[test]
+fn hidden_information_is_removed_and_every_page_kept() {
+    each(&[1, 2, 3, 4], |bytes| {
+        made("redact.scrub", r#"{"remove":["metadata"]}"#, vec![bytes])
+    });
+}
+
+#[test]
+fn a_password_goes_on_and_every_page_stays() {
+    for (name, bytes) in every_case() {
+        let locked = made("protect.set", r#"{"openPassword":"zood"}"#, vec![bytes])
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let doc = Document::open(locked, Some("zood")).unwrap();
+        assert_eq!(doc.page_count(), PAGES, "{name}");
+        let text = doc.extract_text(HURT).unwrap();
+        assert!(text.contains(&words(HURT + 1)), "{name}: {text}");
+    }
+}
+
+/// A file with a password whose index is wrong: read, changed and saved, it
+/// still wants its password, and still has every page.
+#[test]
+fn a_protected_file_with_a_wrong_index_stays_protected() {
+    let locked = made(
+        "protect.set",
+        r#"{"openPassword":"zood","ownerPassword":"owner"}"#,
+        vec![file(&objects())],
+    )
+    .unwrap();
+    // The table is text, the objects are not: each place is changed where it is.
+    let table = locked
+        .windows(6)
+        .rposition(|w| w == b"\nxref\n")
+        .expect("a table");
+    let mut hurt = locked.clone();
+    let mut at = table;
+    while at + 20 <= hurt.len() {
+        if hurt[at + 10..].starts_with(b" 00000 n") {
+            let place = std::str::from_utf8(&hurt[at..at + 10]).unwrap();
+            let place = format!("{:010}", place.parse::<usize>().unwrap() + 7);
+            hurt[at..at + 10].copy_from_slice(place.as_bytes());
+            at += 18;
+        } else {
+            at += 1;
+        }
+    }
+    assert_ne!(hurt, locked);
+    let mut doc = Document::open(hurt.clone(), Some("zood")).unwrap();
+    doc.call("pages.delete", r#"{"pages":[2]}"#, vec![])
+        .unwrap();
+    let saved = doc.save().unwrap();
+    assert!(saved.starts_with(&hurt), "the opened bytes are kept");
+    assert!(Document::open(saved.clone(), None).is_err(), "no password");
+    let doc = Document::open(saved, Some("zood")).unwrap();
+    let on: Vec<String> = (0..doc.page_count())
+        .map(|i| doc.extract_text(i).unwrap().trim().to_string())
+        .collect();
+    assert_eq!(on, [words(1), words(2), words(4)]);
+}
+
+/// Where no page can be found at all, the tools that write a file whole say
+/// so. They wrote a file of 94 bytes that nothing opens, and called it done.
+#[test]
+fn a_file_with_no_pages_is_never_written() {
+    let lost = replaced(&file(&objects()), "/Root 1 0 R", "/Root 99 0 R");
+    for (op, args, blobs) in [
+        ("forms.flatten", "{}", vec![lost.clone(), font()]),
+        (
+            "redact.scrub",
+            r#"{"remove":["metadata"]}"#,
+            vec![lost.clone()],
+        ),
+    ] {
+        let got = made(op, args, blobs);
+        assert!(
+            got.as_ref().is_err_and(|e| e.starts_with("E_EDIT")),
+            "{op}: {got:?}"
+        );
+    }
+}
+
+/// A page whose size cannot be used is shown 612 by 792 points, as PDFium
+/// shows it. The engine took the number for one of millions of points, and a
+/// box drawn over the words blacked out nothing (row L35).
+#[test]
+fn a_page_with_no_usable_size_has_the_usual_one() {
+    let wrong: Vec<String> = [
+        "[0 0 612 79200000000000000000000000]",
+        "[0 0 -79200000000000000000000000 792]",
+        "[0 0 0 0]",
+        "[0 0 612]",
+        "[0 0 612 /Tall]",
+        "99 0 R",
+    ]
+    .into_iter()
+    .filter_map(|size| {
+        let sound = page("/Type /Page", HURT, "");
+        let at = sound.find("/MediaBox").unwrap();
+        let end = at + sound[at..].find(']').unwrap() + 1;
+        let hurt = format!("{}/MediaBox {size}{}", &sound[..at], &sound[end..]);
+        let bytes = with_page(hurt);
+        let got = Document::open(bytes.clone(), None)
+            .unwrap()
+            .page_size(HURT - 1)
+            .unwrap();
+        // The words stand 700 points up: 92 from the top of 792.
+        let redacted = made(
+            "redact.apply",
+            r#"{"marks":[{"page":1,"rects":[{"x":40,"y":60,"width":400,"height":50}]}]}"#,
+            vec![bytes],
+        )
+        .and_then(sheets);
+        (got != (612.0, 792.0) || redacted != Ok(vec![1, 0, 3, 4]))
+            .then(|| format!("{size}: {got:?}, redacted {redacted:?}"))
+    })
+    .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

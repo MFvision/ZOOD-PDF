@@ -29,6 +29,17 @@ struct Password {
     password: Option<String>,
 }
 
+/// What `forms.fix_appearances` is told.
+#[derive(Deserialize, Default)]
+struct Drawn {
+    #[serde(default)]
+    password: Option<String>,
+    /// The bytes come from the page view, which marks what it did to a form.
+    /// In any other file such a mark came with it and says nothing.
+    #[serde(default)]
+    view: bool,
+}
+
 /// Distinguishes a key set to `null` (`Some(None)`) from one left out (`None`).
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
@@ -542,7 +553,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
         // what changed since is redrawn. Any after that (the third may be
         // empty) are faces for letters and signs the first one lacks.
         "fix_appearances" => {
-            let a: Password = args(json)?;
+            let a: Drawn = args(json)?;
             let (Some(pdf), Some(font)) = (blobs.next(), blobs.next()) else {
                 return Err(CoreError::Args(
                     "forms.fix_appearances takes the PDF and a font".into(),
@@ -561,7 +572,11 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .collect();
             // Fields the view set aside or linked: carried out before anything
             // reads the form (`warraq_pdf::forms`, `settle.rs`).
-            let settled = doc.settle_fields();
+            let settled = if a.view {
+                doc.settle_fields(opened.as_ref())
+            } else {
+                0
+            };
             let report = doc.fix_appearances_with(&faces, opened.as_ref())?;
             let answer = |fixed: bool| {
                 serde_json::json!({

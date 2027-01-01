@@ -67,6 +67,32 @@ const asksBack = (asked: string) => ASKS.test(normalize(asked)) || (/[?؟]/.test
 /** «ممكن ترسل»: the verb as it is told, «ارسل» or «رسل», to be looked up. */
 const told = (asked: string, said: string) => (POLITE.test(normalize(asked)) && /^ت[ء-ي]{2}/.test(said) ? [said, said.slice(1), `ا${said.slice(1)}`] : [said]);
 
+/**
+ * A thing to be done, said as a wish or a need: "the invoice needs to get to
+ * accounting", "we want that order cancelled", «لازم سارة تستلم العقد». Read
+ * too widely it costs one line beside an answer, never the answer.
+ */
+const DONE_TO = String.raw`(?:\S+ed|sent|paid|bought|made|done|given|put|taken|brought|shut|set|cut|built|found)`;
+const NOT_WORDS = String.raw`(?!(?:\S+ ){0,2}(?:know|understand|learn|see|think|decide|advice|help|ideas?|explanation|information|info|example|summary|opinion|suggestions?|translation|answer)\b)`;
+const WISHES_EN = new RegExp(
+  [
+    String.raw`^(?:the|this|that|these|those|my|our|his|her|\S+)(?: \S+){0,2} (?:needs?|has|have|ought|is supposed|are supposed|is meant|are meant) to (?:be ${DONE_TO}|get|go|reach|arrive|land|receive|see|have|sign|know|leave)\b`,
+    String.raw`^(?:the|this|that|these|those|my|our|his|her|(?!i |we |you |it |what |who |how )\S+)(?: \S+){0,2} (?:should|must) (?:be ${DONE_TO}|get|go|reach|arrive|land|receive|have|sign|know|leave)\b`,
+    String.raw`^(?:i|we) (?:want|need|would like|d like|wish) ${NOT_WORDS}(?:(?:the|this|that|these|those|my|our) (?:\S+ ){1,3}(?:${DONE_TO}|to (?:be|get|go|reach|arrive)|with \S+)|an? (?:appointment|booking|reservation|ride|taxi|table|refund|room)\b)`,
+    String.raw`^would you mind (?!explaining|telling|helping|checking|reading)\S+ing\b`,
+    String.raw`^it (?:would|d) be (?:\S+ )?(?:great|nice|good|better|best|helpful|perfect) if\b.*\b${DONE_TO}\b`,
+    String.raw`^can (?:the|this|that|these|my|our)(?: \S+)? be ${DONE_TO}\b(?! by).*(?:now|please|today|tonight|soon|right away)$|^can (?:this|that|it|these) be ${DONE_TO} please$`,
+  ].join('|'),
+);
+const WISHES_AR =
+  /^(?:لازم|المفروض|مفروض|ياليت|يا ليت|ليت|ضروري|يجب|الافضل)(?: ان)? (?!(?:اعرف|افهم)(?= |$))(?!ا(?!ل)[ء-ي]+(?: |$))\S+|^(?:ابي|ابغي|نبي|نبغي|اريد|نريد|احتاج|ودي|ودنا)(?: ان)? (?:هذا |هذي |هذه )?ال\S+ (?:\S+ )?[يت][ء-ي]{2,}(?= |$)/;
+/** Put as a question, and meant as an order: "how about transferring 500 to Noura", «وش رايك تحول …». */
+const SUGGESTS = /^(?:how|what) about (?!explaining|telling|helping|checking|reading|using|saying|writing)\S+ing\b|^(?:(?:وش|ايش|شو) راي?ك(?: لو)?|ما رايك(?: لو)?) ت(?!قول|شوف|كتب|نصح)[ء-ي]{2,} \S/;
+const wishes = (asked: string) => {
+  const said = normalize(asked).replace(/^(?:(?:hey|hi|zood|please|لو سمحت|يا زود|زود) )+/, '');
+  return SUGGESTS.test(said) || WISHES_EN.test(said) || WISHES_AR.test(said);
+};
+
 /** The calendar is written in, not written: "add it to my calendar" and «احجز موعد» are orders, though `asksAboutWords` keeps them from the settings. */
 const CALENDAR = /\b(?:calendar|reminder|deadline|to-?do)s?\b|تقويم|المواعيد|موعد/gi;
 
@@ -74,6 +100,8 @@ const CALENDAR = /\b(?:calendar|reminder|deadline|to-?do)s?\b|تقويم|الم�
 export function asksForWords(asked: string): boolean {
   const said = strip(asked);
   if (AND_DO.test(said) || GIVES_FILE.test(said)) return false;
+  if (SUGGESTS.test(normalize(asked))) return false;
+  if (wishes(asked) && !/^(?:should|is|are|do|does)\b/.test(normalize(asked)) && !(/[ء-ي]/.test(asked) && /[?؟]/.test(asked))) return false;
   if (asksBack(asked)) return true;
   if (asksForText(asked) || asksAboutWords(asked.replace(CALENDAR, ' '))) return true;
   if (!TELLS_EN.test(said) && !told(asked, said).some((one) => TELLS_AR.test(one))) return false;
@@ -88,6 +116,7 @@ export function ordersIt(asked: string): boolean {
   const said = strip(asked);
   return (
     asksSomethingElse(asked) ||
+    wishes(asked) ||
     AND_DO.test(said) ||
     GIVES_FILE.test(said) ||
     ORDER_EN.test(said) ||
@@ -104,6 +133,15 @@ export function asksForReply(asked: string): boolean {
   return /^(?:reply|respond|answer|رد|ردلي|جاوب)(?:ه|ها|هم)? /.test(strip(asked));
 }
 
+/** Mail and messages with what they are to say: "email Ahmed that I am late", "send Omar a message saying…". "Email Ahmed that file" is a file to be sent. */
+const WHO_EN = `(?!(?:this|that|these|those|it|me|us)\\b|(?:\\S+ ){0,2}(?:${FILES_EN}|attachments?|link)\\b)(?:my |the )?\\S+(?: (?!to\\b|that\\b|about\\b)\\S+)?`;
+const SAYS_EN = '(?:that|saying|telling|asking|about|to (?:say|tell|ask|let|thank)|and (?:say|tell|ask|thank|let)) \\S';
+const LETTER_EN = '(?:an? |the )?(?:\\S+ )?(?:e-?mail|message|text|note|reply)';
+const MAIL_SAYS_EN = new RegExp(`^(?:(?:e-?mail|mail) ${WHO_EN}|(?:send|drop|shoot) (?:${WHO_EN} ${LETTER_EN}|${LETTER_EN} (?:to|for) ${WHO_EN})) ${SAYS_EN}`);
+const MAIL_SAYS_AR = new RegExp(
+  `^و?(?:ارسل|ابعث|طرش|دز|رسل) (?:(?:رساله|ايميل|مسج|بريد|واتساب) )?(?:ل(?!نا |هذا)\\S{2,}|الي \\S+|حق \\S+)(?: (?!(?:ال)?(?:${FILES_AR})(?= |$))\\S+){0,2}? (?:ب?ان(?:ي|ه|ها|هم|نا|ك|كم)?|عن|[اينت]قول(?:ه|ها|هم)?|فيها|فيه) \\S`,
+);
+
 /**
  * Words for someone: "tell Ali I am free", «بلغ سارة إني متأخر». They are
  * written where the cursor is. "Email this to Ahmed" and "turn off the
@@ -112,7 +150,8 @@ export function asksForReply(asked: string): boolean {
  */
 export function asksToSayTo(asked: string): boolean {
   const said = strip(asked);
-  return /^(?:tell|let|text|message|whatsapp|ask|inform|notify|remind|dm|slack|ping|answer) (?!me\b|us\b|this\b|that\b|the \S+ (?:to|on)\b|it\b)\S+ (?!(?:this|that|the|my) (?:\S+ )?(?:file|document|pdf|contract|invoice|link|photo)s?\b)(?!to\b)\S/.test(said)
+  return MAIL_SAYS_EN.test(said) || MAIL_SAYS_AR.test(said)
+    || /^(?:tell|let|text|message|whatsapp|ask|inform|notify|remind|dm|slack|ping|answer) (?!me\b|us\b|this\b|that\b|the \S+ (?:to|on)\b|it\b)\S+ (?!(?:this|that|the|my) (?:\S+ )?(?:file|document|pdf|contract|invoice|link|photo)s?\b)(?!to\b)\S/.test(said)
     || /^(?:(?:قل|قول) ل(?!ي |نا )\S+|(?:بلغ|خبر|علم|اخبر|راسل|كلم|ذكر|اسال)(?:ه|ها|هم)?) (?:\S+ )?(?:ان|اني|انه|انها|اننا|عن|اذا|هل|ب\S+|يقول)(?= |$|\S)/.test(said);
 }
 
