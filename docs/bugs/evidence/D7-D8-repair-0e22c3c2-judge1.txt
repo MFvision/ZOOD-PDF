@@ -132,3 +132,18 @@ tree 0e22c3c2, web build exit 0
 --- neighbours
   134 passed (10.9m)
 === done 00:42
+
+===== 2027-01-01 01:13 UTC: the corrected test, 7e530d52 (one test file on top of 0e22c3c2; the app is unchanged) =====
+The fixer's reading of the 4 failures in 42: on a busy machine the click that places the text is tried again, which
+leaves the page half way down and the text close to the top of the view; there the page comes along under the hand, as
+it is meant to, by 10 px, so the text lands 10 px further on the page and still where the hand let it go (which is why
+line 992 passed). Not rerun by me as such; what I ran is the corrected test, which brings the text to the middle of the
+view before it measures. Its checks are the same as before (read in the diff: 7 lines added, 1 moved, none loosened).
+
+  the corrected test, 40 times, one browser, another browser run going on beside it      40 of 40
+  the same, 40 times, four browsers at once                                              40 of 40
+  the group it is in, with D7's tests                                                    8 of 8
+  (the app's code is 0e22c3c2, so the runs above stand: fast try 30 of 30, edge test 20 of 20, D7's tests 40 of 40,
+   my own tries 40 of 40, 134 neighbours)
+
+VERDICT: D7 and D8 PASS at 7e530d52 (D7: 34dcf70c, 24c9c6c8; D8: 435c7abc, 0e22c3c2, 7e530d52). Linux web build only.
