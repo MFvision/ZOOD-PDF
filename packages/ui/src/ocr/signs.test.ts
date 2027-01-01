@@ -96,3 +96,41 @@ it('a range is written from its beginning where the line is read from the right'
   expect(read('هاتف', '050-1234567')).toBe('هاتف 050-1234567');
   expect(read('من', '5-7', 'أيام')).toBe('من 5-7 أيام');
 });
+
+it('a 1 that was read for two is put back where two stand', () => {
+  /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
+  const drawn = (print: string, rule = false): GreyLine => {
+    const page: GreyLine = { width: 30 + 20 * print.length, height: 44, data: new Uint8Array((30 + 20 * print.length) * 44).fill(255) };
+    const ink = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) page.data.fill(0, y * page.width + x0, y * page.width + x1);
+    };
+    let x = 12;
+    for (const c of print) {
+      if (c === '/') for (let y = 10; y < 30; y += 1) ink(x + Math.round((8 * (29 - y)) / 19), y, x + Math.round((8 * (29 - y)) / 19) + 2, y + 1);
+      else if (c === ',') ink(x, 28, x + 3, 35);
+      else if (c === '.') ink(x, 27, x + 3, 30);
+      else ink(x, 10, x + (c === '1' ? 6 : 13), 30);
+      x += c === '/' ? 14 : c === '1' || c === ',' || c === '.' ? 10 : 17;
+    }
+    if (rule) ink(4, 4, 6, 40);
+    return page;
+  };
+  const read = (page: GreyLine, text: string) => {
+    const { word, unclear } = withSigns(page, { text, box: [2, 0, page.width - 2, 44], confidence: 90, line: 0 }, [0, 0, page.width, 44]);
+    return [word.text, unclear];
+  };
+  expect(read(drawn('11/11/2026'), '1/11/2026')).toEqual(['11/11/2026', true]);
+  expect(read(drawn('11/12/2026'), '1/12/2026')).toEqual(['11/12/2026', true]);
+  expect(read(drawn('1,111.11'), '11111')).toEqual(['1,111.11', true]);
+  expect(read(drawn('1100'), '100')).toEqual(['1100', true]);
+  // Strokes alone are read as letters. Real ones are wide, and stay.
+  expect(read(drawn('11,111'), 'nm')).toEqual(['11,111', true]);
+  expect(read(drawn('111'), 'm')).toEqual(['111', true]);
+  expect(read(drawn('11,111'), '11آ11')).toEqual(['11,111', true]);
+  expect(read(drawn('11/11/11'), '1]11')).toEqual(['11/11/11', true]);
+  expect(read(drawn('101'), '1آ1')).toEqual(['1آ1', false]);
+  expect(read(drawn('00'), 'mm')).toEqual(['mm', false]);
+  // Another digit is missing, or a rule of the table stands beside the number: it stays, and is told of.
+  expect(read(drawn('911'), '11')).toEqual(['11', true]);
+  expect(read(drawn('12', true), '12')[0]).toBe('12');
+});

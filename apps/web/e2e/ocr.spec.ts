@@ -307,8 +307,8 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
       return Array.from({ length: (to ?? from!) - from! + 1 }, (_, k) => from! + k);
     });
     if (lines(text[2]).join() !== codes.join()) expect(named).toContain(3);
-    // Beside the lengths of page 8 an item's name is not always read whole, and the page is then named.
-    expect(named.filter((n) => ![3, 8, 9].includes(n))).toEqual([]);
+    // Beside the lengths of page 8 an item's name is not always read whole, and a 1 put back on page 10 was read by nobody: both may be named.
+    expect(named.filter((n) => ![3, 8, 9, 10].includes(n))).toEqual([]);
     // Every seven was a V for a while, and a «نعم» in Cairo a «poi»; 911 came back as 211.
     expect(lines(text[4])).toEqual(rows(['٧', '١٧', '٧٥', '٧', '٨٧', '٧', '١٧', '٧٧', '٥٧', '٧', '٧١', '١٧']));
     expect(lines(text[5])).toEqual(rows(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم']));
@@ -320,6 +320,11 @@ const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
     expect(lengths.join()).not.toContain('p');
     expect(`${text[7]}${text[8]}`).not.toMatch(/p\d/);
     expect(named).toContain(9);
+    // 11/11/2026 was saved as 1/11/2026 on a Mac, and here with the page moved by a pixel: two 1s read as one.
+    const ones = ['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'];
+    for (const row of rows(ones).slice(0, 8)) expect(lines(text[9])).toContain(row);
+    // 11,111 was saved as «nm» and nothing said so: what is not read right names the page.
+    if (lines(text[9]).join() !== rows(ones).join()) expect(named).toContain(10);
     // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
     for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
   });
