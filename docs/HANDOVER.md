@@ -50,6 +50,24 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
 or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
 its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
+## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
+
+With last time's tab coming back, a second file (a double-click, Open, a drop, another tab, several files chosen
+together) had its tab and its name in front while the page still showed the document from before. What was then done on
+the page was done to that one. Save wrote the new file without it and said "saved". In 0.4.45, tried on its own code,
+Save asks where to save, suggests the file just opened, and writes the older document into it: five pages became the
+other file's three.
+
+- **The cause**, in every version since 2026-09-18: EmbedPDF keeps the `onReady` it was first given, and ours opened
+  the file of that first moment, whatever had come since (`embed/EmbedViewer.tsx`). It opens the one asked for now.
+- **The second lock** (`state/docTruth.ts`, `readView`): a change made in the view while it has not loaded the file in
+  front was made to another document. Save, and everything else that reads the file, waits until the page shows the
+  right one, and after 45 s says "Not saved". The view's document is known by its name there, and no other is read.
+
+Tests: `e2e/right-document.spec.ts`, which holds the view back until the second file is in front (on a fast computer the
+view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
+installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
+by it.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

@@ -359,7 +359,7 @@ export interface AppServices {
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
   embedOpened: () => void;
   /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
-  embedLoaded: (bytes: ArrayBuffer) => void;
+  embedLoaded: (bytes: ArrayBuffer, id: string) => void;
   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
   viewFailed: (firstOpen: boolean) => void;
   /** Runs one of the EmbedPDF viewer's registered commands (ADR-0007). */
@@ -2087,7 +2087,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * EmbedPDF has loaded the bytes it was given: from here its own copy is
    * the one to read. Until then the bytes themselves are (`docTruth.ts`).
    */
-  const embedLoaded = useCallback((bytes: ArrayBuffer) => truth.viewLoaded(bytes), [truth]);
+  const embedLoaded = useCallback((bytes: ArrayBuffer, id: string) => truth.viewLoaded(bytes, id), [truth]);
 
   /** EmbedPDF opened a file: a switch back to it is complete. */
   const embedOpened = useCallback(() => {
@@ -2128,6 +2128,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       onHistory: setEmbedHistory,
       onChange: () => {
+        truth.viewChanged();
         truth.changed();
         // Something drawn or filled in: what had been undone before it can no
         // longer be redone, or the redo would put back a file without it.
@@ -2338,6 +2339,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // to bytes it has not loaded, so they are the file. This used to wait
     // for the view, up to 20 s, and then asked it anyway: on a 95-page file
     // Save wrote the page that had just been deleted (2026-12-21).
+    // Unless something was done there all the same: then the page showed
+    // another document than the one in front. Save waits until it shows the
+    // right one, or says it could not save; it never says "saved" of a file
+    // without what the person just did.
+    if (truth.viewStrayed()) await truth.whenViewCaughtUp(HANDOVER_LIMIT_MS);
     const behind = truth.viewBehind<ArrayBuffer>();
     // A copy: the caller may hand its bytes to the engine, which takes them over.
     if (behind) return { bytes: behind.slice(0), generation: truth.generation() };
@@ -2350,6 +2356,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // tool down before then discards them — a first attempt at this did exactly
     // that — so while a drawing tool is active, Save waits the strokes out.
     const id = provides<{ getActiveDocumentId(): string | null }>('document-manager')?.getActiveDocumentId();
+    // Another document on the page than the one in front: its bytes are never this file's.
+    if (!truth.viewShows(id ?? null)) throw new NotCurrentError();
     if (id) {
       const scope = provides<{
         forDocument(documentId: string): {
