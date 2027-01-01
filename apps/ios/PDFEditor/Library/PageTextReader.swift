@@ -46,9 +46,14 @@ struct ScannerPageTextReader: PageTextReading {
         let supported = TextRecognizer.supportedLanguages()
         let wanted = TextRecognizer.languages(chosen: languages, supported: supported)
         let sendable = SendableImage(image)
+        let waiting = Task.currentPriority > .utility
         return try await withCheckedThrowingContinuation { continuation in
             // Vision holds its thread for the whole page: a queue of its own.
-            Self.queue.async {
+            // The index reads in its own time. Read aloud and the summaries
+            // have a person waiting, and were read at the index's pace: with
+            // the device busy, Read aloud stood silent before a scanned page
+            // for more than half a minute (2027-01-01).
+            Self.queue.async(qos: waiting ? .userInitiated : .utility, flags: .enforceQoS) {
                 do {
                     let recognition = try TextRecognizer.recognize(sendable.image, languages: wanted)
                     let ordered = TextRecognizer.readingOrder(recognition.lines)

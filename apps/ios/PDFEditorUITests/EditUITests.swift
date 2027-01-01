@@ -223,8 +223,15 @@ final class EditUITests: XCTestCase {
             return removes.count > 0
         }, "the header is listed on the document: \(ui.tree)")
 
-        // And off the list once it is removed.
-        removes.firstMatch.tap()
+        // And off the list once it is removed. A tap is lost while the list
+        // still moves, or while the button waits for the work before it to end
+        // (iPhone, 2027-01-01).
+        let remove = removes.firstMatch
+        XCTAssertTrue(ui.bringUp(remove), "its button is in reach: \(ui.tree)")
+        XCTAssertTrue(ui.poll(timeout: 30) { remove.isEnabled && remove.isHittable }, "and can be pressed")
+        var at = CGRect.null
+        _ = ui.poll(timeout: 10) { defer { at = remove.frame }; return remove.frame == at }
+        remove.tap()
         XCTAssertTrue(ui.poll(timeout: 90) { removes.count == 0 },
                       "and taken off again: \(ui.tree)")
     }
