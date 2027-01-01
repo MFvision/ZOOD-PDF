@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 00:33 UTC, 01-01; 274 rows; recounted row by row at 00:33)
+## Count (updated 00:39 UTC, 01-01; 276 rows; recounted row by row at 00:39)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 183 | 11 (C13, C14, C15, C16, D7, G14, J17, K20, K28, K29, L19) | 20 | 48 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 5 (D6, H14, J13, L18, P46) |
+| 184 | 11 (C13, C14, C15, C16, D7, H28, J17, K20, K28, K29, L19) | 21 | 48 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 5 (D6, H14, J13, L18, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
