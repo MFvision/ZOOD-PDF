@@ -159,3 +159,55 @@ fn a_vowel_sign_that_leans_out_of_its_word_is_marked_with_it() {
         assert!(long > 31.5, "turned {quarters}: {long} points");
     }
 }
+
+/// A sign that stands right between a letter that goes and one that stays goes
+/// with its own. Asked for «كِتَابَ», the redaction took the sukun of the ل of
+/// «الْكِتَابَ» too; asked for «ال» it must take it (L132, 2027-01-01).
+#[test]
+fn a_sign_between_two_letters_goes_with_its_own() {
+    let file = page("corpus/arabic/generated/coretext-albayan-tashkeel.pdf");
+    let sukuns = |file: &[u8]| {
+        let glyphs = Document::open(file.to_vec(), None)
+            .unwrap()
+            .glyphs(0)
+            .unwrap();
+        glyphs
+            .iter()
+            .filter(|g| g.text.as_deref() == Some("\u{652}"))
+            .count()
+    };
+    for quarters in 0..4 {
+        let mut doc = Document::open(file.clone(), None).unwrap();
+        let turn = json!({ "pages": [0], "quarterTurns": quarters }).to_string();
+        doc.call("pages.rotate", &turn, vec![]).unwrap();
+        let file = doc.save().unwrap();
+        let mut doc = Document::open(file.clone(), None).unwrap();
+        let query = json!({ "query": "كِتَابَ" }).to_string();
+        let found = doc.call("redact.find", &query, vec![]).unwrap();
+        let found: Value = serde_json::from_str(&found.json).unwrap();
+        let matches = found["matches"].as_array().unwrap();
+        // The one inside a longer word: its letters end where the ل begins.
+        let inside: Vec<&Value> = matches
+            .iter()
+            .filter(|m| m["before"].as_str().unwrap().ends_with("الْ"))
+            .collect();
+        assert_eq!(inside.len(), 1, "turned {quarters}");
+        let rects = inside[0]["rects"].as_array().unwrap();
+        let apply = |rects: &Value| {
+            let marks = json!({ "marks": [{ "page": 0, "rects": rects }] }).to_string();
+            let out = call_static("redact.apply", &marks, vec![file.clone()]).unwrap();
+            out.blobs[0].clone()
+        };
+        let had = sukuns(&file);
+        assert_eq!(sukuns(&apply(&json!(rects))), had, "turned {quarters}");
+        // 6.3 points on from there are the ل and the ا.
+        let r = &rects[0];
+        let [x, y, w, h] = ["x", "y", "width", "height"].map(|k| r[k].as_f64().unwrap());
+        let article = json!([{ "x": x + w + 0.2, "y": y, "width": 6.3, "height": h }]);
+        assert_eq!(
+            sukuns(&apply(&article)),
+            had - 1,
+            "turned {quarters}: the ل goes"
+        );
+    }
+}
