@@ -1573,9 +1573,17 @@ test.describe('search', () => {
     // The pages answer the wheel while the search runs or once it is in.
     const at = await overPages(page);
     await page.mouse.move(at.x, at.y);
-    const before = await scrolled(page);
-    await page.mouse.wheel(0, 600);
-    await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before.top);
+    // When the matches come in, the view goes to the first one. Once on GitHub that fell in the same moment as
+    // the turn of the wheel and took its place: then the wheel is turned once more, as a person would.
+    const wheelMoves = async () => {
+      const before = await scrolled(page);
+      await page.mouse.wheel(0, 600);
+      return expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before.top);
+    };
+    await wheelMoves().catch(async () => {
+      expect((await searchOf(page)).total, 'the matches came in while the wheel was turned').toBeGreaterThan(0);
+      await wheelMoves();
+    });
     // Every page has the word more than once.
     await expect.poll(async () => (await searchOf(page)).total, { timeout: 30_000 }).toBeGreaterThanOrEqual(100);
     const from = (await searchOf(page)).at;
