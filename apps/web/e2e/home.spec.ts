@@ -131,6 +131,29 @@ test.describe('the home screen', () => {
     await expect(documentStatus(page)).toContainText('Page 3 of 3', { timeout: 60_000 });
   });
 
+  test('a hit opens at its page however long the file takes to come on screen', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    await home(page);
+    await indexFiles(page, [INVOICE, THREE]);
+    await page.getByRole('button', { name: 'Back to all tools' }).click();
+    // A long file on a slow computer: the page was asked for 20 seconds long, then forgotten (L25).
+    await page.route(/pdfium[^/]*\.wasm/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 24_000));
+      await route.continue();
+    });
+    await page.reload();
+    await searchBox(page).fill('الثالث');
+    const hit = results(page).getByRole('button', { name: 'Open chrome-notonaskh-justified-3pages.pdf at page 3' });
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    const chosen = Date.now();
+    await chooser.setFiles(THREE);
+    await expect.poll(() => embedTiles(page), { timeout: 60_000 }).toBeGreaterThan(0);
+    // The wait was really longer than the 20 seconds.
+    expect(Date.now() - chosen).toBeGreaterThan(21_000);
+    await expect(documentStatus(page)).toContainText('Page 3 of 3');
+  });
+
   test('files added with New folder open from their folder with one click; a Word file becomes a PDF', async ({ page, stayLocal: _ }) => {
     test.setTimeout(300_000);
     await home(page);
