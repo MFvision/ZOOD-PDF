@@ -126,3 +126,33 @@ jobs:
           name: clicks-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/clicks
           retention-days: 7
+
+  mac:
+    name: the main things in the installed app (Mac)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'mac')) }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
+      - run: node last-test/scripts/ci/last-test/mac-look.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD/tests/fixtures/redact/contract.pdf"
