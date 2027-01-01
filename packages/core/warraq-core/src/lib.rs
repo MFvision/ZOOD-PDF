@@ -286,6 +286,37 @@ impl Document {
         Ok(reconstruct_lines(&self.read_glyphs(index, Reading::Marks)?))
     }
 
+    /// What the page's letters paint, line by line: for each of `text_lines`
+    /// and then each of `mark_lines`, the boxes of its letters' ink, in page
+    /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
+    /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
+    pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<[f32; 4]>>, CoreError> {
+        let inks = self.render.inks(index)?;
+        if inks.is_empty() {
+            return Ok(vec![]);
+        }
+        let page = self.read_glyph_sets(index, &[Reading::Content, Reading::Marks])?;
+        let mut out = vec![];
+        for set in page.sets {
+            // Each glyph's line, by its place in the set.
+            let mut line_of: Vec<Option<usize>> = vec![None; set.glyphs.len()];
+            let lines = warraq_text::lines_and_glyphs(&set.glyphs);
+            for (k, (_, members)) in lines.iter().enumerate() {
+                for g in members {
+                    line_of[*g] = Some(out.len() + k);
+                }
+            }
+            out.resize(out.len() + lines.len(), vec![]);
+            for (drawn, home) in set.from {
+                let line = home.and_then(|h| line_of.get(h).copied().flatten());
+                if let (Some(line), Some(Some(ink))) = (line, inks.get(drawn)) {
+                    out[line].push(*ink);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
         if let Some(l) = self.lines_cache.borrow().get(&(index, reading)) {
             return Ok(l.clone());

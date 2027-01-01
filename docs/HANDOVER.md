@@ -63,9 +63,14 @@ with the engine built for the web, on Linux.
 - **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
   Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
   goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
-- **Not solved by this:** in the computer app the page view does the redacting, and it takes every
-  letter its box touches: in lines set close together (a Google Docs file) the ل and ن of the line
-  above go too. Urdu in Nastaliq stands higher than the box, and its first letters stay.
+- **Letters of other words went along, in the computer app.** There the page view does the redacting,
+  and it takes every letter its box touches: in lines set close together (Google Docs, Word) the ي or
+  ن of the line above, and the ل of «الفاتورة» with «فاتورة». A mark is now fitted to what the letters
+  paint (`Inks::fit` in `tools/redact.rs`): it holds all of its word, vowel signs under the line and
+  the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by
+  one, 36 took something else along before and 6 do now, where letters stand inside each other (Urdu,
+  and two lines that overlap): there the word goes and its neighbour with it. None of a word stays.
+  A mark drawn by hand, a slanted line and a scan's invisible text are as they were.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
 

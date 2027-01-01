@@ -236,6 +236,151 @@ pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
     }
 }
 
+/// What the letters of a page paint, to fit a match's boxes to them.
+struct Inks {
+    /// Each line's, in the order `find` has the lines; empty when unknown.
+    lines: Vec<Vec<[f32; 4]>>,
+    /// The page's pictures, and where the letters stand that none of them hides.
+    pictures: Vec<[f32; 4]>,
+    letters: Vec<(f32, f32)>,
+}
+
+impl Inks {
+    fn of(doc: &Document, page: usize, lines: usize) -> Result<Inks, CoreError> {
+        let inks = doc.line_inks(page)?;
+        // Lines read another way are not these lines: nothing is fitted.
+        if inks.len() != lines {
+            return Ok(Inks {
+                lines: vec![],
+                pictures: vec![],
+                letters: vec![],
+            });
+        }
+        let drawing = doc.drawing(page)?;
+        Ok(Inks {
+            lines: inks,
+            pictures: drawing.pictures,
+            letters: drawing.letters,
+        })
+    }
+
+    /// `r`, a box of a match on line `li`, made to reach every letter of the
+    /// match and no letter beside it.
+    ///
+    /// The box is as tall as the size of the letters says. In lines set close
+    /// together that reached the tails of the line above, and the page view
+    /// takes out every letter a box touches: one word redacted in a Google
+    /// Docs file took the ل and the ن above it along, and a word in brackets
+    /// its bracket. In Nastaliq a word climbs out of the box, and its first
+    /// letters stayed in sight (2027-01-01).
+    fn fit(&self, r: Rect, li: usize, line: &TextLine) -> Rect {
+        let Some(own) = self.lines.get(li) else {
+            return r;
+        };
+        let boxed = [r.x, r.y, r.x + r.width, r.y + r.height];
+        // Text under a picture is not what one sees there: the picture is, and
+        // its words are as tall as they are. Text over one is as any other.
+        let seen = |(x, y): &(f32, f32)| {
+            (boxed[0] - 1.0..=boxed[2] + 1.0).contains(x)
+                && (boxed[1] - 1.0..=boxed[3] + 1.0).contains(y)
+        };
+        if self.pictures.iter().any(|p| meet(p, &boxed)) && !self.letters.iter().any(seen) {
+            return r;
+        }
+        // Along the line and across it: x and y, or y and x where the line
+        // runs up or down the page. Of a slanting one, whose boxes are square
+        // to the page, nothing is said.
+        let (along, across, size) = match &line.turned {
+            None => (0, 1, line.height / 1.2),
+            Some(turned) => {
+                let (s, c) = turned.angle.sin_cos();
+                match (s.abs() < 1e-3, c.abs() < 1e-3) {
+                    (true, _) => (0, 1, turned.size),
+                    (_, true) => (1, 0, turned.size),
+                    _ => return r,
+                }
+            }
+        };
+        // How far outside the box a letter of the line has its middle: one
+        // that is hardly out may be a letter of the match that leans.
+        let out = |i: &[f32; 4]| {
+            let middle = (i[along] + i[along + 2]) / 2.0;
+            (boxed[along] - middle).max(middle - boxed[along + 2])
+        };
+        let word: Vec<[f32; 4]> = own.iter().filter(|i| out(i) <= 0.0).copied().collect();
+        let beside: Vec<[f32; 4]> = own
+            .iter()
+            .filter(|i| out(i) > 0.03 * size)
+            .copied()
+            .collect();
+        let others: Vec<[f32; 4]> = (self.lines.iter().enumerate())
+            .filter(|(k, _)| *k != li)
+            .flat_map(|(_, inks)| inks)
+            .copied()
+            .collect();
+        if word.is_empty() {
+            return r;
+        }
+        // Across first, as far as the letters paint but never more than this
+        // past the line, whatever a font draws; then along.
+        let mut fitted = boxed;
+        for i in &word {
+            fitted[across] = fitted[across].min(i[across] - CLEAR);
+            fitted[across + 2] = fitted[across + 2].max(i[across + 2] + CLEAR);
+        }
+        let reach = 2.0 * size;
+        fitted[across] = fitted[across].max(boxed[across] - reach);
+        fitted[across + 2] = fitted[across + 2].min(boxed[across + 2] + reach);
+        draw_in(&mut fitted, across, &word, &others);
+        draw_in(&mut fitted, along, &word, &beside);
+        Rect {
+            x: fitted[0],
+            y: fitted[1],
+            width: fitted[2] - fitted[0],
+            height: fitted[3] - fitted[1],
+        }
+    }
+}
+
+/// Left between a box and a letter it must not touch, in points. The page view
+/// measures a letter some tenths of a point wider than it is: at a tenth, the ا
+/// that follows «الملف» in «الملفات» still went with it, at four it stays.
+const CLEAR: f32 = 0.4;
+
+fn meet(a: &[f32; 4], b: &[f32; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// Brings in the two sides of `boxed` along `axis` (0 for x, 1 for y), off the
+/// `others` it meets, as far as it still holds the middle of every letter of
+/// `word`: the page view takes out a letter that a box touches, the engine's
+/// own redaction, the iPhone's, one whose middle it holds. Another that stands
+/// through the word's own letters stays in: no box takes them and leaves it.
+fn draw_in(boxed: &mut [f32; 4], axis: usize, word: &[[f32; 4]], others: &[[f32; 4]]) {
+    let (mut latest, mut earliest) = (f32::MAX, f32::MIN);
+    let (mut first, mut last) = (f32::MAX, f32::MIN);
+    for i in word {
+        let middle = (i[axis] + i[axis + 2]) / 2.0;
+        latest = latest.min(middle);
+        earliest = earliest.max(middle);
+        first = first.min(i[axis]);
+        last = last.max(i[axis + 2]);
+    }
+    // One that only just touches counts as met: see `CLEAR`.
+    let [x0, y0, x1, y1] = *boxed;
+    let whole = [x0 - CLEAR, y0 - CLEAR, x1 + CLEAR, y1 + CLEAR];
+    for i in others.iter().filter(|i| meet(i, &whole)) {
+        let (after, before) = (i[axis + 2] + CLEAR, i[axis] - CLEAR);
+        if i[axis] + i[axis + 2] < first + last {
+            if after <= latest {
+                boxed[axis] = boxed[axis].max(after);
+            }
+        } else if before >= earliest {
+            boxed[axis + 2] = boxed[axis + 2].min(before);
+        }
+    }
+}
+
 fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
     let mut finders: Vec<Finder> = vec![];
     for name in &a.patterns {
@@ -270,6 +415,8 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
         let shown = doc.page_size(page)?;
         let rotation = doc.pdf.page_rotation(page).unwrap_or(0);
         let texts: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
+        // Read when the page has a match: it costs drawing every letter.
+        let mut inks: Option<Inks> = None;
         // (line, first char, end char, kind)
         let mut hits: Vec<(usize, usize, usize, &'static str)> = vec![];
         if !query.is_empty() {
@@ -295,8 +442,12 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
             }
             let chars: Vec<char> = texts[li].chars().collect();
             let slice = |from: usize, to: usize| -> String { chars[from..to].iter().collect() };
+            if inks.is_none() {
+                inks = Some(Inks::of(doc, page, lines.len())?);
+            }
             let rects = match_boxes(&lines[li], start, end)
                 .into_iter()
+                .map(|r| inks.as_ref().map_or(r, |inks| inks.fit(r, li, &lines[li])))
                 .map(|r| unrotate(r, rotation, shown))
                 .collect();
             found.push(Found {
