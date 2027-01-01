@@ -98,23 +98,18 @@ final class AIAndReadAloudTests: XCTestCase {
             defer { place = nameSwitch.frame }
             return nameSwitch.frame == place
         }
-        // Three ways of pressing it, each said in the log with what stands
-        // there: on an iPad two taps in a row did nothing (run 53060640317).
+        // On, off and on again, each press said in the log with what the
+        // switch itself made of it: on an iPad the first one or two did nothing
+        // (runs 53060640317 and 53071060584), though they landed on it.
         let knob = nameSwitch.switches.firstMatch
-        let ways: [(name: String, press: () -> Void)] = [
-            ("a tap", { if knob.exists { knob.tap() } else { nameSwitch.tap() } }),
-            ("a press on the knob", { (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.15) }),
-            ("a press at the row's end", { nameSwitch.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).press(forDuration: 0.15) }),
-        ]
-        for way in ways where nameSwitch.value as? String != "1" {
-            way.press()
-            let on = ui.poll(timeout: 10) { nameSwitch.value as? String == "1" }
-            print("TOUCH the name's switch, \(way.name): \(on), at \(nameSwitch.frame), knob \(knob.exists ? "\(knob.frame) in reach \(knob.isHittable)" : "none")")
-            for line in ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").suffix(12) { print("TOUCH   \(way.name) | \(line)") }
-            print("TOUCH sheets' edges: \(ui.app.debugDescription.components(separatedBy: "PopoverDismissRegion").count - 1)")
-            guard !on else { break }
-            for line in ui.app.debugDescription.split(separator: "\n") where ["Switch", "Sheet", "Keyboard", "autofill", "Alert", "Popover", "Window"].contains(where: line.contains) {
-                print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(200))")
+        for (round, wanted) in ["1", "0", "1"].enumerated() {
+            for press in 1...4 where nameSwitch.value as? String != wanted {
+                let before = ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").count
+                (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: press % 2 == 1 ? 0.1 : 0.3)
+                let done = ui.poll(timeout: 5) { nameSwitch.value as? String == wanted }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
+                print("TOUCH round \(round), press \(press): \(done), at \(knob.frame)")
+                for line in ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").dropFirst(before) { print("TOUCH   \(round).\(press) | \(line)") }
             }
         }
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")

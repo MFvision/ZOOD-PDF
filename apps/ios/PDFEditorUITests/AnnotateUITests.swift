@@ -180,11 +180,11 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
     }
 
-    /// PDFKit's own view of the same file, with nothing of ZOOD's on it, let
-    /// go of "as wide as the screen" before any finger comes.
-    func testTwoFingersZoomPDFKitsOwnView() throws {
-        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqPlainPages", "free"])
-        XCTAssertTrue(fingers.zoom("on PDFKit's own view"), "PDFKit's own view zooms")
+    /// The same fingers on a plain scroll view, with nothing of PDFKit's or
+    /// ZOOD's: whether the machine zooms at all.
+    func testTwoFingersZoomAPlainScrollView() throws {
+        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqPlainPages", "scroll"])
+        XCTAssertTrue(fingers.zoom("on a plain scroll view"), "a plain scroll view zooms")
     }
 
     /// Two fingers on the pages, and what the app says of them: it writes down

@@ -444,6 +444,10 @@ final class DocumentPDFView: PDFView {
 
     /// The pinch of PDFKit's scroll view, which it makes anew with a layout.
     private weak var pinch: UIGestureRecognizer?
+    /// How far the pages were zoomed, and what the pinch counted, when two
+    /// fingers began; and whether ZOOD zooms for them.
+    private var atPinch: (zoom: CGFloat, count: CGFloat, steps: Int)?
+    private var zoomsItself = false
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -453,15 +457,44 @@ final class DocumentPDFView: PDFView {
         pinch = found
     }
 
-    /// Two fingers let go of "as wide as the screen". PDFKit does this by
-    /// itself on an iPhone; on an iPad of iOS 26.4 its own view, with nothing
-    /// of ZOOD's on it, stays fitted under the fingers and never grows
-    /// (measured on a simulator, 2027-01-01).
+    /// Two fingers zoom also where PDFKit leaves the pages standing. On an
+    /// iPad's simulator of iOS 26.4 its scroll view counts the pinch (1.7 to
+    /// 3.3) and never grows, in a view of its own with nothing of ZOOD's on it
+    /// too (measured 2027-01-01). Where PDFKit follows the fingers, as on an
+    /// iPhone, this does nothing.
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
-        guard gesture.state == .began, autoScales else { return }
-        let scale = scaleFactor
+        guard let scroller = documentView?.superview as? UIScrollView else { return }
+        if gesture.state == .began {
+            atPinch = (scroller.zoomScale, gesture.scale, 0)
+            zoomsItself = false
+            return
+        }
+        guard gesture.state == .changed || gesture.state == .ended, let atPinch, atPinch.count > 0, atPinch.zoom > 0 else { return }
+        let smallest = max(minScaleFactor, scaleFactorForSizeToFit / 2)
+        let wanted = min(max(atPinch.zoom * gesture.scale / atPinch.count, smallest), maxScaleFactor)
+        if !zoomsItself {
+            // Not at the first step: PDFKit may still be about to follow.
+            self.atPinch?.steps += 1
+            guard atPinch.steps >= 2, scroller.zoomScale == atPinch.zoom, abs(wanted / atPinch.zoom - 1) > 0.05 else { return }
+            zoomsItself = true
+        }
+        zoom(to: wanted, around: gesture.location(in: self), in: scroller)
+    }
+
+    /// Zooms, and keeps what is under the fingers under them.
+    private func zoom(to scale: CGFloat, around place: CGPoint, in scroller: UIScrollView) {
+        let page = self.page(for: place, nearest: true)
+        let held = page.map { convert(place, to: $0) }
         autoScales = false
         scaleFactor = scale
+        guard let page, let held else { return }
+        layoutDocumentView()
+        let now = convert(held, from: page)
+        let inset = scroller.adjustedContentInset
+        let farthest = CGPoint(x: max(-inset.left, scroller.contentSize.width - scroller.bounds.width + inset.right),
+                               y: max(-inset.top, scroller.contentSize.height - scroller.bounds.height + inset.bottom))
+        scroller.contentOffset = CGPoint(x: min(max(scroller.contentOffset.x + now.x - place.x, -inset.left), farthest.x),
+                                         y: min(max(scroller.contentOffset.y + now.y - place.y, -inset.top), farthest.y))
     }
 
     private var toolLayerRefs: [WeakView] = []

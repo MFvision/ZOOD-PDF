@@ -14,9 +14,11 @@ final class TouchLog: UIGestureRecognizer {
     private weak var pinch: UIGestureRecognizer?
     private var moves = 0
     private var steps = 0
+    private weak var pressed: UISwitch?
     private static var plainWindow: UIWindow?
+    private static let plainZoom = PlainZoom()
 
-    static func watch(_ pages: PDFView) {
+    static func watch(_ pages: UIView) {
         let arguments = ProcessInfo.processInfo.arguments
         guard let flag = arguments.firstIndex(of: "-warraqTouchLog"), arguments.indices.contains(flag + 1) else { return }
         let log = TouchLog(target: nil, action: nil)
@@ -24,7 +26,7 @@ final class TouchLog: UIGestureRecognizer {
         log.cancelsTouchesInView = false
         log.delaysTouchesEnded = false
         pages.addGestureRecognizer(log)
-        let file = plainWindow == nil && arguments.contains("-warraqPlainPages") ? pages.document?.dataRepresentation() : nil
+        let file = plainWindow == nil && arguments.contains("-warraqPlainPages") ? (pages as? PDFView)?.document?.dataRepresentation() : nil
         Task {
             try? await Task.sleep(for: .seconds(3))
             guard let window = pages.window else { return }
@@ -36,9 +38,10 @@ final class TouchLog: UIGestureRecognizer {
             window.addGestureRecognizer(all)
             // The middle of the pages, for two fingers to come down in: a
             // pinch on the whole page began on the bar above it. It takes no
-            // touch of its own.
+            // touch of its own. Clear of the pen's palette at the pages' foot:
+            // a finger on it was one finger on the page.
             let area = pages.convert(pages.bounds, to: window)
-            let middle = UIView(frame: area.insetBy(dx: area.width * 0.2, dy: area.height * 0.2))
+            let middle = UIView(frame: area.insetBy(dx: area.width * 0.2, dy: area.height * 0.32))
             middle.isUserInteractionEnabled = false
             middle.isAccessibilityElement = true
             middle.accessibilityIdentifier = "touch.middle"
@@ -47,23 +50,19 @@ final class TouchLog: UIGestureRecognizer {
             // everything, with nothing of ZOOD's on it. What fails there too
             // is PDFKit's or the simulator's.
             guard plainWindow == nil, let file, let scene = window.windowScene else { return }
+            // "scroll": not even PDFKit, but a plain scroll view that zooms.
+            let bare = arguments.contains("scroll")
             let plain = PDFView()
             plain.autoScales = true
             plain.document = PDFDocument(data: file)
             let controller = UIViewController()
-            controller.view = plain
+            controller.view = bare ? plainZoom.make(window.bounds) : plain
             let over = UIWindow(windowScene: scene)
             over.windowLevel = .alert + 1
             over.rootViewController = controller
             over.isHidden = false
             plainWindow = over
-            if arguments.contains("free") {
-                plain.layoutIfNeeded()
-                let scale = plain.scaleFactor
-                plain.autoScales = false
-                plain.scaleFactor = scale
-            }
-            watch(plain)
+            watch(controller.view)
         }
     }
 
@@ -74,7 +73,6 @@ final class TouchLog: UIGestureRecognizer {
         super.touchesBegan(touches, with: event)
         // PDFKit makes its scroll view anew with the layout, so it is asked
         // for at each touch.
-        let scroller = (view as? PDFView)?.documentView?.superview as? UIScrollView
         if let found = scroller?.pinchGestureRecognizer, found !== pinch {
             found.addTarget(self, action: #selector(pinched(_:)))
             pinch = found
@@ -82,8 +80,10 @@ final class TouchLog: UIGestureRecognizer {
         (moves, steps) = (0, 0)
         var on: [String] = []
         var at = touches.first?.view
-        while let one = at, on.count < 8 {
-            on.append("\(type(of: one))")
+        pressed = nil
+        while let one = at {
+            if on.count < 8 { on.append("\(type(of: one))") }
+            if pressed == nil { pressed = one as? UISwitch }
             at = one.superview
         }
         note("down, \(numberOfTouches) here, \(event.allTouches?.count ?? 0) on the screen at \(places(event)) on \(on.joined(separator: " < "))")
@@ -112,14 +112,17 @@ final class TouchLog: UIGestureRecognizer {
     }
 
     private func lifted(_ how: String, _ event: UIEvent) {
-        note("\(how) at \(places(event)) after \(moves) moves")
+        let busy = (event.allTouches?.first?.gestureRecognizers ?? []).filter { $0 !== self && $0.state != .possible && $0.state != .failed }
+        note("\(how) at \(places(event)) after \(moves) moves\(switched)\(busy.isEmpty ? "" : ", heard by \(busy.map { "\(type(of: $0)) \($0.state.rawValue)" }.joined(separator: ", "))")")
         let down = (event.allTouches ?? []).contains { $0.phase != .ended && $0.phase != .cancelled }
         guard !down else { return }
         state = .failed
         // A zoom let go of settles after the fingers are gone.
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
-            self?.note("at rest")
+            try? await Task.sleep(for: .seconds(0.3))
+            if let self, self.pressed != nil { self.note("a moment later\(self.switched)") }
+            try? await Task.sleep(for: .seconds(0.7))
+            if let self { self.note("at rest\(self.switched)") }
         }
     }
 
@@ -133,11 +136,20 @@ final class TouchLog: UIGestureRecognizer {
         note("pinch \(gesture.state == .began ? "began" : "ended") by \(gesture.scale) after \(steps) steps")
     }
 
+    /// The switch under the finger, as UIKit has it.
+    private var switched: String { pressed.map { ", switch \($0.isOn ? "on" : "off")\($0.isTracking ? " held" : "")\($0.window == nil ? " gone" : "")" } ?? "" }
+
+    private var scroller: UIScrollView? {
+        (view as? PDFView)?.documentView?.superview as? UIScrollView ?? view as? UIScrollView
+    }
+
     /// One line, which ends with how far the pages are zoomed.
     private func note(_ what: String) {
         guard let file else { return }
-        guard let pages = view as? PDFView else { return write("window: \(what)\n", to: file) }
-        let scroller = pages.documentView?.superview as? UIScrollView
+        guard let pages = view as? PDFView else {
+            if let scroller { return write("\(what), a plain scroll view, now \(scroller.zoomScale)\n", to: file) }
+            return write("window: \(what)\n", to: file)
+        }
         let inner = scroller.map { "scroll view \($0.zoomScale) of \($0.minimumZoomScale) to \($0.maximumZoomScale)\($0.isZooming ? " zooming" : "")" } ?? "no scroll view"
         let line = "\(what), \(inner), \(pages.autoScales ? "fitted" : "free"), from \(pages.minScaleFactor) to \(pages.maxScaleFactor), now \(pages.scaleFactor)\n"
         write(line, to: file)
@@ -149,5 +161,26 @@ final class TouchLog: UIGestureRecognizer {
         _ = try? handle.seekToEnd()
         try? handle.write(contentsOf: Data(line.utf8))
     }
+}
+
+/// UIKit's own zooming, with nothing of PDFKit's.
+@MainActor
+private final class PlainZoom: NSObject, UIScrollViewDelegate {
+    private let sheet = UIView()
+
+    func make(_ bounds: CGRect) -> UIScrollView {
+        let scroller = UIScrollView(frame: bounds)
+        scroller.maximumZoomScale = 5
+        scroller.minimumZoomScale = 0.2
+        scroller.backgroundColor = .systemBackground
+        sheet.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 2)
+        sheet.backgroundColor = .systemTeal
+        scroller.addSubview(sheet)
+        scroller.contentSize = sheet.frame.size
+        scroller.delegate = self
+        return scroller
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? { sheet }
 }
 #endif
