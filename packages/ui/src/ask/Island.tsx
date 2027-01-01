@@ -62,6 +62,8 @@ import {
   unprovenDetails,
   unprovenMoney,
   todayWords,
+  answerThisToo,
+  detailLeftOut,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
 import { recall } from './memory';
@@ -462,6 +464,8 @@ type Phase =
       app: string;
       held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish';
       unsure?: string;
+      /** What the window asks the person for and the reply leaves out (`detailLeftOut`). */
+      missing?: string;
     }
   | { kind: 'ideas'; draft: Draft }
   | {
@@ -1183,19 +1187,21 @@ function Island() {
    * the person as an assistant: it is not a message to send. Nor is what is
    * written for "turn off the Wi-Fi" or "email this to Ahmed", which only
    * their own hands can do; nor a text in another language than it was
-   * asked for in (`wrong`: the one it was to be in). Written or shown, it is never a thing done: its
+   * asked for in (`wrong`: the one it was to be in). `missing`: a question of
+   * the window that it leaves out, said beside it. Written or shown, it is never a thing done: its
    * line gets no tick and says that nothing was sent.
    */
-  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | null = null) => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | null = null, missing = '') => {
+    const placed = { kind: 'placed' as const, words, say, text, app, ...(missing ? { missing } : {}) };
     if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
-    if (TERMINAL.test(app)) return setPhase({ kind: 'placed', words, say, text, app, held: 'terminal' });
-    if (quotes) return setPhase({ kind: 'placed', words, say, text, app, held: 'library' });
-    if (unsure.length > 0) return setPhase({ kind: 'placed', words, say, text, app, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
-    if (wrong) return setPhase({ kind: 'placed', words, say, text, app, held: wrong === 'ar' ? 'notArabic' : 'notEnglish' });
-    if (reply && speaksAsAssistant(text)) return setPhase({ kind: 'placed', words, say, text, app, held: 'assistant' });
-    if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ kind: 'placed', words, say, text, app, held: 'order' });
+    if (TERMINAL.test(app)) return setPhase({ ...placed, held: 'terminal' });
+    if (quotes) return setPhase({ ...placed, held: 'library' });
+    if (unsure.length > 0) return setPhase({ ...placed, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
+    if (wrong) return setPhase({ ...placed, held: wrong === 'ar' ? 'notArabic' : 'notEnglish' });
+    if (reply && speaksAsAssistant(text)) return setPhase({ ...placed, held: 'assistant' });
+    if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ ...placed, held: 'order' });
     await act(mine, 'ask_paste', { text });
-    setPhase({ kind: 'placed', words, say, text, app });
+    setPhase(placed);
   };
 
   /**
@@ -1248,30 +1254,47 @@ function Island() {
         today: todayWords(),
         language: uiLang === 'ar' ? ('ar' as const) : ('en' as const),
       };
-      const done = await still(
-        mine,
-        think(
-          id,
-          {
-            model: brain.id,
-            messages: [
-              { role: 'system', content: draftSystemPrompt(context) },
-              { role: 'user', content: draftUserMessage(context, previous) },
-            ],
-            grammar: draftGrammar(),
-            maxTokens: 700,
-            contextTokens: 8192,
-            screen: sees,
-          },
-          DECISION_MS,
-        ),
-      );
-      const result = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+      const write = async (call: string, extra = '') => {
+        const done = await still(
+          mine,
+          think(
+            call,
+            {
+              model: brain.id,
+              messages: [
+                { role: 'system', content: draftSystemPrompt(context) },
+                { role: 'user', content: [draftUserMessage(context, previous), extra].filter(Boolean).join('\n\n') },
+              ],
+              grammar: draftGrammar(),
+              maxTokens: 700,
+              contextTokens: 8192,
+              screen: sees,
+            },
+            DECISION_MS,
+          ),
+        );
+        return readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+      };
+      let result = await write(id);
+      let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : '';
+      if (missing) {
+        // Asked for their number, and the reply passes over it: written once more with the question, or said beside it.
+        uiLog('ask: the draft left a question out: writing it once more');
+        const again = await write(`${id.slice(0, -'-draft'.length)}-again-draft`, answerThisToo(missing)).catch((error: unknown) => {
+          if (era.current !== mine) throw error;
+          uiLog(`ask: the second draft failed: ${String(error)}`);
+          return null;
+        });
+        if (again?.kind === 'reply' && !detailLeftOut(again.text, text)) {
+          result = again;
+          missing = '';
+        }
+      }
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
-        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true);
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, null, missing);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -2421,7 +2444,7 @@ function Island() {
     else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
     if (decision.act === 'write') {
       const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
-      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong);
+      return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong, asksForReply(words) ? detailLeftOut(decision.text, text) : '');
     }
     if (decision.act === 'tool')
       return setPhase({
@@ -3936,6 +3959,11 @@ function Island() {
             </>
           ) : (
             <p className="ask-detail">{t(mac ? 'ask.placedHintMac' : 'ask.placedHint')}</p>
+          )}
+          {phase.missing && (
+            <p className="ask-detail ask-missing" dir="auto">
+              {t('ask.draftMissing', { question: phase.missing })}
+            </p>
           )}
           <div className="ask-actions">
             {phase.held && phase.held !== 'terminal' && (

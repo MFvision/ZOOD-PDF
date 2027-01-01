@@ -3331,6 +3331,7 @@
   "ask.heldOrder": "I can't do that for you, and these are only words, so they wait for you. Nothing was pasted, sent or changed.",
   "ask.heldNotArabic": "It did not come out in Arabic, so it waits for you. Ask for it again, or paste it as it is. Nothing was pasted or sent.",
   "ask.heldNotEnglish": "It did not come out in English, so it waits for you. Ask for it again, or paste it as it is. Nothing was pasted or sent.",
+  "ask.draftMissing": "It does not answer this: “{question}”",
   "ask.heldPaste": "Paste it",
   "ask.typeTitle": "What should I do?",
   "ask.typePlaceholder": "Reply that I'm free on Thursday… · Summarise this page… · Compress the selected files…",
