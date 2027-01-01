@@ -291,17 +291,29 @@ const LETTERS = /[\u0621-\u064A]{2}/;
  * («٠١١-٢٢٢-٣٣٤٤») that ends in the group beginning with its 0: a search for
  * it found nothing. Other long numbers stay as they stand. So does one in the
  * digits 0 to 9 after a Latin word, which print sets from the left in an Arabic
- * line too: «المرجع Ref 2026-045» was saved as 045-2026.
+ * line too: «المرجع Ref 2026-045» was saved as 045-2026. The reader may name
+ * that word after the number, or read it as figures, so a long one is turned
+ * only right after an Arabic word, with no Latin one or bare figures on its left.
  */
 export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   const arabic = line.some((word) => LETTERS.test(word.text));
+  const isLatin = (text: string) => /\p{Script=Latin}\P{L}*$/u.test(text);
   let latin = false;
+  let before = '';
   return line.map((word) => {
-    const last = word.text.match(/\p{L}/gu)?.at(-1);
-    if (last) latin = /\p{Script=Latin}/u.test(last);
-    const fromRight = /[٠-٩]/.test(word.text) || (arabic && !latin);
-    if (!fromRight) return word;
-    if (PHONE_TURNED.test(word.text) && !YEAR_FIRST.test(word.text)) return { ...word, text: word.text.split('-').reverse().join('-') };
+    const last = before;
+    if (/[\p{L}\p{N}]/u.test(word.text)) before = word.text;
+    if (/\p{L}/u.test(word.text)) latin = isLatin(word.text);
+    const arabicDigits = /[٠-٩]/.test(word.text);
+    if (!arabicDigits && (!arabic || latin)) return word;
+    const onLeft = () => line.filter((other) => other.box[0] < word.box[0]).sort((a, b) => b.box[0] - a.box[0])[0]?.text ?? '';
+    const afterArabic = () => /\p{Script=Arabic}\P{L}*$/u.test(last) && !/[٠-٩\d]/.test(last) && !isLatin(onLeft()) && !/^\d+$/.test(onLeft());
+    const turned = PHONE_TURNED.test(word.text) && !YEAR_FIRST.test(word.text);
+    if (turned && (arabicDigits || afterArabic())) {
+      // The next one, beside it, is after the same word.
+      before = last;
+      return { ...word, text: word.text.split('-').reverse().join('-') };
+    }
     const [, a, b, c, d] = RANGE.exec(word.text) ?? [];
     const [from, to] = [a ?? c, b ?? d];
     if (!from || !to) return word;
