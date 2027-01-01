@@ -395,7 +395,7 @@ describe('an order hidden in a hope, a need or a complaint', () => {
       for (const toDo of [false, true]) expect([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
   });
 
-  // Written without a look at the rule, with answers that share no word with the request: of these 61, 24 had nothing beside them while the order's words were what was looked for.
+  // Written without a look at the rule, with answers that share no word with the request: of 62 such, 47 had nothing beside them while the order's words were what was looked for.
   it('has it where neither the order nor the answer is in words a list could know', () => {
     for (const [asked, said] of [
       ['the driver is still at the gate, nobody let him in', 'He is inside now.'], ['Huda never got her payslip', 'It went out this morning.'], ['these invoices keep piling up', 'All settled.'], ['the lights in the meeting room are on again', 'Off.'], ['my mother wants to hear from me', 'She got your message.'],
