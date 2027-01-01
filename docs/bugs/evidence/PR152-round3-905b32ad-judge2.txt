@@ -1,0 +1,65 @@
+PR 152, third round: head 905b32ad, one commit on 9338e190 (the round sent back for C17 and C18).
+Second judge, 2027-01-01 00:59 to 01:23 UTC. Linux only (web build, headless Chrome). GitHub's Apple-silicon run of
+this head (53065314889) was still going when this was written; two earlier heads of the work failed there.
+
+VERDICT: PASS on Linux at 905b32ad for C13, C14, C15, C16, C17, C18. C19 is repaired in part and stays open, small.
+To be joined only once the Mac run of 905b32ad has passed.
+
+How it was run: as in PR152-round2-9338e190-judge2.txt. "before" is the tree with packages/ui/src/ocr as at 97042f1e,
+the head that is joined in 1.0; no engine file differs. Read files: /mnt/project-files/judge-finds/pr152-round3/.
+
+1. The builder's tests
+   unit, src/ocr, with the ocr code of 9338e190 and the head's tests: 13 failed. On the head: 111 passed, 2 skipped
+   (the measuring suite).
+   browser, ocr.spec.ts:297 "points and strokes, yes and no, sevens, codes and lengths keep what the page says":
+   with the ocr folder of 9338e190 it fails at the page of sevens; on the head it passes. Its page of sevens has the
+   same twelve numbers as the first judge's attack3 page 11, so fresh pages were needed (3).
+
+2. The 84 earlier pages (values right; before = 97042f1e's code, then 9338e190, then 905b32ad)
+                         before     9338e190    905b32ad
+   attack2  grey         121        139         141  of 164
+   attack2  b/w          125        134         135
+   attack3  grey         137        144         166  of 168
+   attack3  b/w          135        159         167
+   attack4  grey          67         75          85  of 96
+   attack4  b/w           61         72          85
+   sparse                 39         39          39  of 43
+   C17: attack3 page 11 (٧ ١٧ ٧٥ ٨٧ …, grey): 11 of 12 before, 0 at 9338e190, 12 of 12 now; b/w 12 of 12.
+   C18: attack4 page 4 (lengths «4م», «15م»): named again on both copies ("4-5, 8"); 6 and 7 of 12 right (3 before).
+        «4م», «40م», «2كم», «7كغ», «6م/ث» are still wrong, on a page that is named.
+   No page of the 84 has fewer values right than before the work.
+   Wrong values on pages the notice does not name, each older than the work and better now than before:
+   attack4 b/w page 7, the English name Ivy saved as IV (9 of 12 before, 11 now).
+
+3. Fresh pages the builder has not seen (judge-finds/pr152-attack5: attack5.pdf grey, attack5b.pdf b/w, 9 pages,
+   108 values each; make_attack5.py, truth5.json)
+                                                        before  ->  905b32ad     (grey, b/w)
+   1 Arabic numbers made only of 1 5 7 8, Cairo          10, 7   ->  11, 12
+   2 the same, Vazirmatn                                  8, 10  ->  12, 10
+   3 Roman numbers in an Arabic table, Inter              0, 0   ->   7, 0     named both times
+   4 Arabic sevens with one true code AV among them      12, 9   ->  12, 12
+   5 codes made of A, V and I in an Arabic table          4, 4   ->   5, 6     named now (the grey copy was not before)
+   6 lengths with an Arabic unit letter, Noto Naskh       5, 5   ->   6, 8     named
+   7 lengths in Arabic digits with a unit letter          0, 0   ->   0, 0     named
+   8 Arabic fives and fifties                            10, 11  ->  12, 11
+   9 a column of yes and no, Vazirmatn                   12, 12  ->  12, 12
+   total                                                 61, 58  ->  77, 71   of 108
+   No page is worse. Pages named: grey 2-3, 5-7; b/w 2-3, 5-8.
+   One wrong value on a page not named: grey page 1, ١١ saved as ١ (that page had two wrong before, not named either).
+
+4. The nine fresh grey pages moved by (1,0), (0,1), (2,1), (1,2) pixels, on the head
+   pages 1, 2, 4 (Arabic numbers of 1 5 7 8, sevens with a true code): 11 or 12 of 12 in every copy.
+   pages 6, 8, 9: within one of the unmoved reading. page 3 (Roman numbers): 7 unmoved, 0 in all four moved
+   copies; the page is named in all five. Totals 77, 70, 73, 71, 71 of 108. Every page with a wrong value is
+   named in the moved copies.
+
+5. Neighbours on the head: ocr, create, batch, library-ingest, reading-pages 34 passed; save-integrity,
+   lifecycle, organize, quick-convert 57 passed. 0 failed.
+
+6. What is left (row C19, all on made-up hard pages): lengths «4م», «40م», «2كم», «7كغ» and every length in
+   Arabic digits («٤م»): wrong, named. Roman numbers I, II, III and codes made of A, V, I: wrong, named. L and S
+   alone, A5 as AS, X, XI: not read, named. "12m" as 1200, "4 m", "6 m/s", "4m2": wrong, named. Ivy as IV and
+   ١١ as ١: wrong on a page not named (one value each).
+
+Not run: Windows, a real Mac, the iPhone's own reader; the builder's count over its 48 real pages (it says 2
+words fewer of 6,205, not rerun by it after its last change, and not by me).
