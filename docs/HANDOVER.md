@@ -713,25 +713,6 @@ G6, G7, H5, H9, H15, H16, H18 and one Windows row, the same day as the first rou
   compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
   **Not tried** on Windows or on a Mac.
 
-## Pictures of several pages, and files left out, on the iPhone (2026-12-31, row J15)
-
-- A TIFF of many pages gave its first page only, and a file that could not
-  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
-  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
-  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
-  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
-- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
-  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
-  them was missing from the merged file, or a part from the split; it now does all or nothing
-  (by reading; there is no test for that one).
-- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
-  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
-- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
-  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
-  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
-  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
-  places. Each page of such a file is now read by itself; the test gives every page its own width.
-
 What the checker met while testing the second round (G12 to G14, and two tests):
 
 - **"One page at a time" shows one page (G14).** A window wider than the page had the next page in
@@ -754,6 +735,25 @@ What the checker met while testing the second round (G12 to G14, and two tests):
 - Tests: the end of a text box is reached without a key (`caretToEnd`), as no key does it on both
   systems, and Ctrl+W is pressed where the page says it is on Windows.
 - Not tried on a real Mac or on Windows.
+
+## Pictures of several pages, and files left out, on the iPhone (2026-12-31, row J15)
+
+- A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
 
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
@@ -881,7 +881,7 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
-## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L43 and D8)
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43 and D8)
 
 Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
 a list or a table changed the lines round it. Not released.
@@ -902,6 +902,13 @@ a list or a table changed the lines round it. Not released.
   the line the page draws for them is found in the page's own content (`word_lines.rs`, in
   `warraq-pdf` and in `warraq-core`), and new words get it where the old ones had it. A table's
   rules, and the line of a form that an answer is written on, stay.
+- **Bold, red, larger and raised words stay so (L33).** One letter corrected in "Date: 1 May" took
+  the bold off "Date:", because a text was written again in what most of it is set in. Each word is
+  now drawn as the one it stands for was: its font, colour, size, lean, outline, and how high it
+  stands (`word_looks.rs` and `said.rs` in `warraq-pdf`; `carry.rs` in `warraq-core` compares the
+  words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
+  another font of the text made heavier, or in the font the host gives. In the sample files 47
+  texts have such words, and every one of them lost some of it before.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word
@@ -912,14 +919,18 @@ a list or a table changed the lines round it. Not released.
   again before the page has caught up with its last move sets out from where it is now (D8).
 - **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
   `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
-  Tests: `edit_lines.rs`, `edit_ground.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
-  `edit-underline.spec.ts` and `added-text.spec.ts`.
+  Tests: `edit_lines.rs`, `edit_ground.rs`, `edit_looks.rs`, `undrawn_spaces.rs`, `text_blocks.rs`,
+  and in a browser `edit-underline.spec.ts`, `edit-looks.spec.ts` and `added-text.spec.ts`.
 - **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
   beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
   it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
   can still be cut or joined wrongly (16 of the 554 above). Columns closer than 1.6 times the size
   of their letters are read as one. On a band that changes colour a longer word wraps. A heading
   set very wide and alone in its line is read letter by letter.
+  Of the looks (L33): letters set wider apart or stretched are drawn as the font has them; where the
+  only font given is a bold one, plain Arabic words beside bold ones come bold; two figures over
+  each other (SO₄²⁻) come beside each other, each on its own side; and of a text with more than 64
+  looks the rest are drawn as most of it.
 - **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
   in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 

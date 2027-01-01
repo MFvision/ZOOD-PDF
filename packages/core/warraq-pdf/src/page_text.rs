@@ -151,6 +151,15 @@ impl Ink {
     }
 }
 
+/// How strongly something is painted, and how it mixes with what it is
+/// painted on; `None` where it simply covers it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Strength {
+    pub fill: f32,
+    pub stroke: f32,
+    pub blend: Option<Object>,
+}
+
 /// One show operator, placed on the page.
 #[derive(Debug, Clone)]
 pub(crate) struct Run {
@@ -444,6 +453,53 @@ impl PageText {
         resolve(doc, self.find(doc, at.stream, b"ExtGState", name)?)
             .as_dict()
             .ok()
+    }
+
+    /// How strongly a run is painted. A transparency group is painted as one
+    /// with the strength outside it, and what is in it starts again from
+    /// full.
+    pub fn strength(&self, doc: &lopdf::Document, ink: &Ink) -> Strength {
+        let mut own = Strength {
+            fill: 1.0,
+            stroke: 1.0,
+            blend: None,
+        };
+        for at in ink.general.iter() {
+            let Some(state) = self.state(doc, *at) else {
+                continue;
+            };
+            let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(doc, v));
+            let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
+            own.fill = share(b"ca").unwrap_or(own.fill);
+            own.stroke = share(b"CA").unwrap_or(own.stroke);
+            if let Some(blend) = held(b"BM") {
+                let covers =
+                    matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
+                own.blend = (!covers).then(|| blend.clone());
+            }
+        }
+        if let Some(outside) = &ink.outside {
+            let outer = self.strength(doc, outside);
+            own.fill *= outer.fill;
+            own.stroke *= outer.fill;
+            own.blend = own.blend.or(outer.blend);
+        }
+        own
+    }
+
+    /// How thick the lines a run is outlined with are, in page units.
+    pub fn outline_of(&self, doc: &lopdf::Document, run: &Run) -> f32 {
+        let set = |at: &At| -> Option<f32> {
+            let op = self.op(*at)?;
+            if op.is("w") {
+                return op.number(0);
+            }
+            resolve(doc, self.state(doc, *at)?.get(b"LW").ok()?)
+                .as_float()
+                .ok()
+        };
+        let width = run.ink.general.iter().rev().find_map(set);
+        width.unwrap_or(1.0) * run.ctm.scale()
     }
 
     /// The properties of a marked-content sequence, written in place or
