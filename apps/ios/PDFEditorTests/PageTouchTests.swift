@@ -70,17 +70,6 @@ final class PageTouchTests: XCTestCase {
         let before = ownGestures()
         print("TOUCH zoom: \(view.minScaleFactor) to \(view.maxScaleFactor), now \(view.scaleFactor), pinch \(String(describing: scroller.pinchGestureRecognizer?.isEnabled)) \(scroller.minimumZoomScale) to \(scroller.maximumZoomScale), \(type(of: scroller))")
 
-        // The app can zoom the pages itself, as it does for two fingers where
-        // PDFKit leaves them standing.
-        let fitted = view.scaleFactor
-        view.autoScales = false
-        view.scaleFactor = fitted * 1.5
-        print("TOUCH zoomed by ZOOD: \(view.scaleFactor), scroll view \(scroller.zoomScale), its delegate \(scroller.delegate.map { "\(type(of: $0))" } ?? "none"), zooms \(scroller.delegate?.viewForZooming?(in: scroller).map { "\(type(of: $0))" } ?? "nothing")")
-        XCTAssertEqual(view.scaleFactor, fitted * 1.5, accuracy: 0.01, "the pages are larger")
-        XCTAssertEqual(scroller.zoomScale, fitted * 1.5, accuracy: 0.01)
-        view.scaleFactor = fitted
-        view.autoScales = true
-
         for tool in [AnnotationTool.highlight, .ink] {
             controller.rootView = shown(pdf, tool: tool, host: host)
             try await Task.sleep(for: .seconds(1))

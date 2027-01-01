@@ -98,18 +98,19 @@ final class AIAndReadAloudTests: XCTestCase {
             defer { place = nameSwitch.frame }
             return nameSwitch.frame == place
         }
-        // On, off and on again, each press said in the log with what the
-        // switch itself made of it: on an iPad the first one or two did nothing
-        // (runs 53060640317 and 53071060584), though they landed on it.
+        // On and off and on again, pressed as long as a finger presses. A tap
+        // of no length at all did nothing on an iPad's simulator, though it
+        // landed on the switch (runs 53060640317 and 53071060584). A press that
+        // is missed says in the log what the switch made of it.
         let knob = nameSwitch.switches.firstMatch
-        for (round, wanted) in ["1", "0", "1"].enumerated() {
-            for press in 1...4 where nameSwitch.value as? String != wanted {
-                let before = ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").count
-                (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: press % 2 == 1 ? 0.1 : 0.3)
+        func said() -> [Substring] { ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n") }
+        for (round, wanted) in ["1", "0", "1", "0", "1"].enumerated() {
+            for press in 1...3 where nameSwitch.value as? String != wanted {
+                let before = said().count
+                (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
                 let done = ui.poll(timeout: 5) { nameSwitch.value as? String == wanted }
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
                 print("TOUCH round \(round), press \(press): \(done), at \(knob.frame)")
-                for line in ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").dropFirst(before) { print("TOUCH   \(round).\(press) | \(line)") }
+                if !done { said().dropFirst(before).forEach { print("TOUCH   \(round).\(press) | \($0)") } }
             }
         }
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")

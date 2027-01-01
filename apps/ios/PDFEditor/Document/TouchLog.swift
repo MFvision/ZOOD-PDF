@@ -15,8 +15,8 @@ final class TouchLog: UIGestureRecognizer {
     private var moves = 0
     private var steps = 0
     private weak var pressed: UISwitch?
-    private static var plainWindow: UIWindow?
-    private static let plainZoom = PlainZoom()
+    private static var bareWindow: UIWindow?
+    private static let bare = BareScroll()
 
     static func watch(_ pages: UIView) {
         let arguments = ProcessInfo.processInfo.arguments
@@ -26,7 +26,6 @@ final class TouchLog: UIGestureRecognizer {
         log.cancelsTouchesInView = false
         log.delaysTouchesEnded = false
         pages.addGestureRecognizer(log)
-        let file = plainWindow == nil && arguments.contains("-warraqPlainPages") ? (pages as? PDFView)?.document?.dataRepresentation() : nil
         Task {
             try? await Task.sleep(for: .seconds(3))
             guard let window = pages.window else { return }
@@ -46,22 +45,17 @@ final class TouchLog: UIGestureRecognizer {
             middle.isAccessibilityElement = true
             middle.accessibilityIdentifier = "touch.middle"
             window.addSubview(middle)
-            // `-warraqPlainPages`: PDFKit's own view of the same file over
-            // everything, with nothing of ZOOD's on it. What fails there too
-            // is PDFKit's or the simulator's.
-            guard plainWindow == nil, let file, let scene = window.windowScene else { return }
-            // "scroll": not even PDFKit, but a plain scroll view that zooms.
-            let bare = arguments.contains("scroll")
-            let plain = PDFView()
-            plain.autoScales = true
-            plain.document = PDFDocument(data: file)
+            // `-warraqBareScroll`: a scroll view of UIKit's over everything,
+            // with nothing of PDFKit's or ZOOD's in it. Fingers that do not
+            // zoom that one say nothing of ZOOD.
+            guard arguments.contains("-warraqBareScroll"), bareWindow == nil, let scene = window.windowScene else { return }
             let controller = UIViewController()
-            controller.view = bare ? plainZoom.make(window.bounds) : plain
+            controller.view = bare.make(window.bounds)
             let over = UIWindow(windowScene: scene)
             over.windowLevel = .alert + 1
             over.rootViewController = controller
             over.isHidden = false
-            plainWindow = over
+            bareWindow = over
             watch(controller.view)
         }
     }
@@ -147,7 +141,7 @@ final class TouchLog: UIGestureRecognizer {
     private func note(_ what: String) {
         guard let file else { return }
         guard let pages = view as? PDFView else {
-            if let scroller { return write("\(what), a plain scroll view, now \(scroller.zoomScale)\n", to: file) }
+            if let scroller { return write("\(what), a bare scroll view, now \(scroller.zoomScale)\n", to: file) }
             return write("window: \(what)\n", to: file)
         }
         let inner = scroller.map { "scroll view \($0.zoomScale) of \($0.minimumZoomScale) to \($0.maximumZoomScale)\($0.isZooming ? " zooming" : "")" } ?? "no scroll view"
@@ -165,7 +159,7 @@ final class TouchLog: UIGestureRecognizer {
 
 /// UIKit's own zooming, with nothing of PDFKit's.
 @MainActor
-private final class PlainZoom: NSObject, UIScrollViewDelegate {
+private final class BareScroll: NSObject, UIScrollViewDelegate {
     private let sheet = UIView()
 
     func make(_ bounds: CGRect) -> UIScrollView {

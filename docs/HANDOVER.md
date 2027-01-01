@@ -120,6 +120,10 @@ joined with PR 160. Each has a test committed before its fix.
   too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
   markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Measured on GitHub's
   simulators: iOS 26.2, 26.4.1 and 26.5 all have it (there is no older one there); no real phone tried.
+- **Two fingers on an iPad's simulator do not zoom, and that is the simulator** (iOS 26.4.1, GitHub's
+  Mac): UIKit's own scroll view, with nothing of PDFKit's or ZOOD's in it, counts the pinch and stands
+  still too (run 53089341680). On the iPhone's simulator the pages zoom in and back with each tool.
+  So nothing was changed in the app; zooming on a real iPad waits for the owner's try.
 - **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
   new fields began up to 14 points late, so the first letters could be left out.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
