@@ -199,3 +199,29 @@ P9  ZBreakCrashTests.testABookScannedPastTheLimitDoesNotEndTheApp passes on the 
     with the limit that the iPad's screen tests of scanning are reread when their job ends.
 P2, P3, P4, P6, P7  the reread at a full run that was agreed: UnsavedWorkTests 22 of 22 on the
     iPhone and on the iPad. They stay passed.
+
+================================================================================================
+Part 3. 2027-01-01 04:30 UTC. The same run 53067641212 (8991b284): job iPad screens (164327437306),
+log copy /mnt/project-files/iphone-joined/run4/ipad-screens.log. Read from the log, nothing run by
+the judge. 63 tests: 43 passed, 20 failed (counted by a script). iPad older tests (164327437304)
+was still running.
+
+P1 on the iPad
+  UnsavedWorkUITests.testASignatureMadeInDarkModeShowsOnThePage (the builder's): FAILED
+    UnsavedWorkUITests.swift:119: XCTAssertGreaterThan failed: ("5213") is not greater than ("5257")
+    - a signature made in dark mode shows on the page
+  BreakUITests.testASignatureMadeInDarkModeShowsOnThePage (the tester's): FAILED
+    PartBSupport.swift:158: Failed to get matching snapshots: Timed out while evaluating UI query.
+  Both pass on the iPhone in the same run. Sent back for the iPad.
+P5 on the iPad
+  testWordsTypedInEditAreNotDroppedByAnotherButton: BreakUITests FAILED (BreakUITests.swift:155,
+    XCTAssertTrue failed - the words typed are kept, or asked about); UnsavedWorkUITests passed.
+  testWordsTypedInEditSurviveTheAppClosing: UnsavedWorkUITests FAILED (UnsavedWorkUITests.swift:174,
+    XCTUnwrap failed ... - the field opens); BreakUITests passed.
+  Both pass on the iPhone in both copies. Not passed on the iPad.
+Other failures of this job, not tests of rows P1 to P9: UnsavedWorkUITests.testAChangeSurvivesTheAppEndingInFront;
+IPadDocumentUITests 3 of 11 (a page cropped from the markup bar, a turn of the iPad, two pages side by side);
+AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool; OpensWithoutTests 4 of 6 and OpensWithoutUITests 3 of 3;
+BreakTests.testCombiningTwoFilesThatCannotBeReadSaysBoth; CommandTests.testANounThatLooksLikeACommandIsForTheModel;
+PagePlaceTests.testTheTopStaysTheTop; ReadAloudTests.testACallPausesTheReadingAndItGoesOnAfterwards.
+P9: ScanTests are not in this job; the limit written in the row stands until the last iPad job ends.
