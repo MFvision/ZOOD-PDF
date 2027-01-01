@@ -84,6 +84,9 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    1 and the forms of 2 are kept for the thread, and in WebAssembly a crash
    unwinds nothing, so after one crash later pages lost forms and then came out
    blank, in every file (bug L99, 2027-01-01).
+16. **What a box shows can be asked.** `annotation_flags` and `shown_appearance`
+   of 6 and 7 are public: `warraq-render/src/fields.rs` asks which boxes of a
+   form PDFium would leave unpainted (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and

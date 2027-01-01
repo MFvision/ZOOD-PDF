@@ -26,6 +26,30 @@ are of those days.
   is not (read in its source). Smart-card modules were held to full paths and known folders already.
 - **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
 - Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
+## The computer app's pictures of a page: forms and scans as in a browser (2027-01-01, L145 of `docs/bugs/BUGS.md`)
+
+The Windows and Mac apps paint a page with PDFium wherever a person is shown a picture of it: Print
+on Windows, Present, Export to pictures, the quick tools, Compare. The engine's tests are run with
+our own drawing, so nobody had run them that way; 61 failed. This is the part about pictures; what
+the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
+
+- **Forms.** PDFium paints only the boxes it knows as fields. A tick in a file with no form, or in a
+  box with no name or no state said, was missing; an empty drop-down with no picture of its own got
+  a grey arrow. `warraq-render/src/fields.rs` finds those boxes, and they are laid on PDFium's page
+  from our own drawing. Every other box stays PDFium's.
+- **Reading a scan.** OCR was given PDFium's picture there and ours in a browser, where every repair
+  of it was tried. Six scanned pages of the corpus, read both ways with the same reader: other words
+  on three of them, 543 and 540 in all. OCR asks for `ocr.look` now, which is ours everywhere.
+- **One row short.** A page whose height does not come out even was drawn a row of points shorter
+  than in a browser, squeezed by that much.
+- The scan cut by the page's corner, the references of `golden.rs` and the scans beside a redaction
+  mark were right; their tests ask our own drawing now, and the last also that a person is shown
+  the redacted page as it is.
+
+675 pages of this repository's PDFs drawn both ways: 15 files looked otherwise, 6 do now: one in a single
+spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
+or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
+its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

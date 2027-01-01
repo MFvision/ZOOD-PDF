@@ -6,6 +6,8 @@ pub mod hayro_backend;
 mod looks;
 pub use looks::{GlyphLook, LookLine, Looks};
 #[cfg(feature = "pdfium")]
+mod fields;
+#[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
 use std::sync::Arc;

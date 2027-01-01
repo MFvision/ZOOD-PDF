@@ -18,6 +18,16 @@ fn drawn(file: &[u8]) -> Bitmap {
         .unwrap()
 }
 
+/// The same as the engine's own reader draws it on every system. What paints
+/// the page in the computer app (PDFium) has some rare pictures otherwise than
+/// they are, so what a redaction did to one is asked of the reader.
+fn seen(file: &[u8]) -> Bitmap {
+    Document::open(file.to_vec(), None)
+        .unwrap()
+        .look_at_page(0, 1.0)
+        .unwrap()
+}
+
 /// `file` with the box `[x, y, width, height]` of its first page redacted
 /// (from the page's upper left corner).
 fn redacted(file: &[u8], [x, y, width, height]: [u32; 4]) -> Vec<u8> {
@@ -250,14 +260,21 @@ fn a_photo_keeps_its_colours_beside_the_mark() {
 fn assert_kept(pages: impl IntoIterator<Item = (&'static str, Vec<u8>)>) {
     let mut wrong = vec![];
     for (name, file) in pages {
-        let before = drawn(&file);
+        let before = seen(&file);
         let quarters = [(40, 60), (160, 60), (40, 160), (160, 160)].map(|(x, y)| at(&before, x, y));
         assert!(
             quarters[0] != quarters[1] && quarters[0] != quarters[2],
             "{name}: the picture is on the page to begin with: {quarters:?}"
         );
         let mark = [80, 80, 40, 40];
-        let after = drawn(&redacted(&file, mark));
+        let out = redacted(&file, mark);
+        let after = seen(&out);
+        // And a person is shown that page, edges of the picture apart.
+        let (shown, otherwise) = told_apart(&after, &drawn(&out), mark, 3);
+        assert!(
+            shown > 0.99 && otherwise < 1000,
+            "{name}: {shown:.2}, {otherwise}"
+        );
         let (black, elsewhere) = told_apart(&before, &after, mark, 3);
         if black < 0.99 || elsewhere > 0 {
             wrong.push(format!(

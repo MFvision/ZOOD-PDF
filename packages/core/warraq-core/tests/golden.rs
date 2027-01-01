@@ -45,7 +45,8 @@ fn thumbnail(path: &Path) -> Option<(usize, Vec<u8>)> {
     let doc = warraq_core::Document::open(std::fs::read(path).ok()?, password_for(&stem)).ok()?;
     let (w, _) = doc.page_size(0).ok()?;
     let scale = WIDTH as f32 / w.max(1.0);
-    let bmp = doc.render_page(0, scale).ok()?;
+    // Our own engine's drawing on every system, which the references are.
+    let bmp = doc.look_at_page(0, scale).ok()?;
     let (bw, bh) = (bmp.width as usize, bmp.height as usize);
     if bw == 0 || bh == 0 {
         return None;

@@ -65,7 +65,7 @@ impl PdfiumDoc {
     fn paint(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
         let (width, height) = self.text.page_size(index)?;
         // Refused before PDFium allocates anything (`MAX_PIXELS`).
-        crate::bitmap_size(width, height, scale)?;
+        let (across, down) = crate::bitmap_size(width, height, scale)?;
         let d = self.doc()?;
         if d.pages().len() as usize != self.text.page_count() {
             return Err(RenderError::Page(index));
@@ -78,18 +78,27 @@ impl PdfiumDoc {
         if (w - width).abs() > 1.0 || (h - height).abs() > 1.0 {
             return Err(RenderError::Page(index));
         }
-        let across = (w * scale).floor().max(1.0) as i32;
+        // Both sides, or the page is a row shorter than the same one drawn by
+        // the reader, whose boxes are laid on it below.
+        let (across, down) = (across.max(1), down.max(1));
+        let size = PdfRenderConfig::new().set_target_size(across as i32, down as i32);
         let img = p
-            .render_with_config(&PdfRenderConfig::new().set_target_width(across))
+            .render_with_config(&size)
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
             .as_image()
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
             .to_rgba8();
-        Ok(Bitmap {
+        let mut page = Bitmap {
             width: img.width(),
             height: img.height(),
             rgba: img.into_raw(),
-        })
+        };
+        let boxes = crate::fields::left_to_us(&self.text.pdf, index);
+        if !boxes.is_empty() {
+            let ours = self.text.render(index, scale)?;
+            crate::fields::lay(&mut page, &ours, &boxes, scale);
+        }
+        Ok(page)
     }
 }
 

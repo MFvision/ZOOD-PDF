@@ -238,7 +238,7 @@ pub fn interpret_annotations<'a>(
 /// Upstream drew a box whose flags are negative.
 /// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
 /// the marks in a box are met by one and not the other.
-fn annotation_flags(annot: &Dict<'_>) -> u32 {
+pub fn annotation_flags(annot: &Dict<'_>) -> u32 {
     let Some(number) = annot.get::<Number>(F) else {
         return 0;
     };
@@ -258,7 +258,7 @@ fn annotation_flags(annot: &Dict<'_>) -> u32 {
 /// the first kind only, so ticks and chosen radio buttons were missing from
 /// every page this engine draws. With no `/AS`, the field's value is the
 /// state, as PDFium has it, and "Off" when there is no picture for that.
-fn shown_appearance<'a>(annot: &Dict<'a>, ap: &Dict<'a>) -> Option<Stream<'a>> {
+pub fn shown_appearance<'a>(annot: &Dict<'a>, ap: &Dict<'a>) -> Option<Stream<'a>> {
     if let Some(only) = ap.get::<Stream<'_>>(N) {
         return Some(only);
     }

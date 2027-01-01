@@ -196,7 +196,7 @@ fn dot_mark_from_outline(data: &[u8], gid: u32) -> Option<(char, (f32, f32))> {
 }
 
 pub struct HayroDoc {
-    pdf: Pdf,
+    pub(crate) pdf: Pdf,
 }
 
 impl HayroDoc {
