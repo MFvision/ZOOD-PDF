@@ -71,6 +71,7 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+
 ## Pages asked for in the wrong file, and protected files with a page lost (2027-01-01, L63 and L69)
 
 - A Library hit whose file had become shorter sent the next file opened to the hit's page. The page
