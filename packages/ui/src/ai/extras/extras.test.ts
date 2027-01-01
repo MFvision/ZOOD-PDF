@@ -197,6 +197,14 @@ describe('smart form fill', () => {
       expect(asked(['Your details', ...both], ['Patient', ...both])).toEqual([[false, false], [true, true]]);
       expect(asked(['المستفيد من الخدمة'], ['بيانات المريض', ...all], ['مقدم الطلب', ...all])).toEqual([[], [true, true], [false, false]]);
     });
+    // A38: in English "Co-applicant" was known; «المشارك» alone is a participant, who is the person.
+    it.each(['مقدم الطلب المشارك', 'بيانات مقدم الطلب المشارك', 'مقدمة الطلب المشاركة', 'المتقدم المشارك', 'مقدم الطلب الثاني', 'مقدم الطلب الإضافي', 'مقدم طلب ثان', 'مقدم الطلب 2', 'مقدم الطلب (ب)', 'صاحب الطلب الثاني', 'صاحب الحساب المشارك', 'المؤمن له المشارك', 'الموظف الثاني'])(
+      'under «مقدم الطلب» the person\'s own are ticked, and under «%s» asked',
+      (second) => expect(asked(['مقدم الطلب', ...all], [second, ...all])).toEqual([[false, false], [true, true]]),
+    );
+    it('a participant, and the first of two who apply, are the person', () => {
+      for (const heading of ['المشارك', 'بيانات المشارك', 'الموظف المشارك', 'الطالب المشارك', 'مقدم الطلب الأول', 'مقدم الطلب الرئيسي', 'مقدم الطلب', 'صاحب الطلب']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+    });
     it('only what both ask for is asked', () => {
       expect(asked(['Patient', 'Name:', 'Email:'], ['Insured', 'Name:', 'Mobile:'])).toEqual([[true, false], [true, false]]);
     });
