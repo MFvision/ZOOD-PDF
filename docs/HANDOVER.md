@@ -69,6 +69,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
   was handed, so its search result neither opened it nor asked for it. Each press now tries the file
   first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
+  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
+  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
+  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
