@@ -1328,6 +1328,27 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         }
         b.into_bytes()
     });
+    // With no index at all, where each of many things is looked for to the
+    // file's end: one to two minutes each (L48).
+    let unindexed = |filler: &str| [three.as_bytes(), filler.as_bytes()].concat();
+    let numbered = |body: &str| {
+        (4..50_004)
+            .map(|n| format!("{n} 0 obj{body}"))
+            .collect::<String>()
+    };
+    add("no index and 50 000 strings that never end", {
+        unindexed(&(numbered(" (\n") + &"a".repeat(MEGABYTE)))
+    });
+    add(
+        "no index, many stream ends, then 50 000 streams with none",
+        {
+            let ends = "endstream ".repeat(MEGABYTE / 10);
+            unindexed(&(ends + &numbered("\n<< /A 1 >>\nstream\nx\n")))
+        },
+    );
+    add("no index and 200 000 trailers", {
+        unindexed(&"trailer\n<< /Root 1 0 R /Size 4 >>\n".repeat(200_000))
+    });
     add("names with every escape", file_of(&[s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R /#00#zz#f #/ #ff#FF /MediaBox [/#41 (\\\\\\0777\\) 1e99999 -.e-.] >>")]));
     add(
         "strings unterminated and octal overflow",
@@ -2431,6 +2452,8 @@ fn a_damaged_picture_under_a_mark_never_stops_a_redaction() {
         ("a scan of nothing", page(&format!("{most} {grey} /Filter /JBIG2Decode"), &jbig2(9000, 8000))),
         ("a scan past any size", page(&format!("{size} {grey} /Filter /JBIG2Decode"), &jbig2(u32::MAX - 1, u32::MAX - 1))),
         ("a picture of nothing in 32 inks", page(&format!("{most} /BitsPerComponent 16 /ColorSpace [/DeviceN [{}] /DeviceRGB 9 0 R]", "/A ".repeat(32)), b"")),
+        ("a plan of nothing", page(&format!("/Width 30000 /Height 20000 {grey} {fax} << /K -1 /Columns 30000 >>"), g4)),
+        ("a photo of nothing", page(&format!("/Width 10000 /Height 11000 {rgb}"), b"")),
         ("a picture packed in itself", page(&format!("{size} {grey} /Filter [{}]", "/FlateDecode ".repeat(5000)), g4)),
         ("a picture in the content", page_with(
             format!("q 595 0 0 842 0 0 cm BI /W 9000 /H 8000 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 9000 >> ID {} EI Q", "x".repeat(99)).as_bytes(), "<< >>", &[])),

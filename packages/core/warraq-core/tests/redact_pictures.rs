@@ -698,3 +698,40 @@ fn a_photo_stays_near_its_size_and_looks_the_same() {
         .max();
     assert!(most <= Some(6), "a point changed by {most:?} of 255");
 }
+
+/// A building's plan, as long as a table: an A0 sheet at 400 dots an inch has
+/// 248 million of them. Past 72 million the whole plan left the page.
+#[test]
+fn a_large_plan_stays_on_the_page() {
+    let (width, height) = (13_200i64, 18_700i64);
+    // In a fax, a row that is as the one above it is one bit: blank paper.
+    let fax = vec![0xFF; height as usize / 8 + 1];
+    let plan = |filter: &str, data: Vec<u8>, parms: Option<Dictionary>| {
+        let mut picture = scan(filter, parms);
+        picture.set("Width", width);
+        picture.set("Height", height);
+        page_with(picture, data, |_, _| {})
+    };
+    let blank = vec![0xA5; (width as usize).div_ceil(8) * height as usize];
+    let pages = [
+        (
+            "fax",
+            plan(
+                "CCITTFaxDecode",
+                fax,
+                Some(dictionary! { "K" => -1, "Columns" => width }),
+            ),
+        ),
+        ("packed", plan("FlateDecode", deflated(&blank), None)),
+    ];
+    for (name, file) in pages {
+        let marks = r#"{"marks":[{"page":0,"rects":[{"x":80,"y":80,"width":40,"height":40}]}]}"#;
+        let reply = call_static("redact.apply", marks, vec![file]).unwrap();
+        let said: serde_json::Value = serde_json::from_str(&reply.json).unwrap();
+        assert_eq!(
+            (&said["images"], &said["imagesRemoved"]),
+            (&json!(1), &json!(0)),
+            "{name}"
+        );
+    }
+}

@@ -67,6 +67,13 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    over a page pass over it, so Find placed a word where the page does not show
    it, and its redaction cut nothing (2027-01-01). Pages that balance their `q`
    and `Q` are drawn as before.
+13. **A letter that the page draws itself says its font.**
+   `Type3Glyph::postscript_name`, `font_weight`, `glyph_id` and
+   `font_cache_key` (`src/font/mod.rs`, `src/font/type3.rs`) give what an
+   outline letter's already did, the name and the weight from the font or its
+   descriptor. Chrome prints every variable font this way, and Edit could not
+   tell a heading from the cell under it by their size, weight or colour
+   (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and

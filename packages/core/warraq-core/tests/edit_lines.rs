@@ -8,7 +8,8 @@
 //! `tests/fixtures/edit/line-ends.pdf` holds a letter and two tables in
 //! English and in Arabic, and `line-ends.txt` what was typed on each page;
 //! `browser-lists.pdf` lists whose bullets are shapes and no letters, as a
-//! browser prints them; `beside-a-text.pdf` shapes beside a text that are none.
+//! browser prints them; `beside-a-text.pdf` shapes beside a text that are none;
+//! `headings-over-tables.pdf` headings close over tables without rules.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -98,11 +99,12 @@ fn gone<'a>(before: &'a [PositionedGlyph], after: &[PositionedGlyph]) -> Vec<&'a
     before.iter().filter(|g| !stands(g)).collect()
 }
 
-/// Where the lines of a page stand, down it.
+/// Where the lines of a page stand, down it. A browser sets them at quarters
+/// of a point: a half is not to go one way in one file and the other in the next.
 fn baselines(doc: &Document, page: usize) -> Vec<i32> {
     let lines = doc.text_lines(page).unwrap().into_iter();
     let mut at: Vec<i32> = lines
-        .map(|l| (l.y + l.height / 1.2).round() as i32)
+        .map(|l| (l.y + l.height / 1.2 + 0.1).round() as i32)
         .collect();
     at.dedup();
     at
@@ -115,7 +117,12 @@ fn with_a_word_twice(line: &str) -> String {
 
 #[test]
 fn edit_knows_every_line_its_writer_ended() {
-    for name in ["line-ends", "browser-lists", "beside-a-text"] {
+    for name in [
+        "line-ends",
+        "browser-lists",
+        "beside-a-text",
+        "headings-over-tables",
+    ] {
         let doc = open(&fixture(&format!("edit/{name}.pdf")));
         for (page, typed) in typed(name).into_iter().enumerate() {
             let found = texts(&doc, page).into_iter().flatten();
@@ -161,6 +168,15 @@ fn a_cell_of_a_table_is_a_text_of_its_own() {
             .collect();
         assert_eq!(shared, Vec::<Vec<String>>::new(), "page {}", page + 1);
     }
+}
+
+/// A heading close over a table without rules, and the first cell under it: in
+/// letters the page draws itself the one was not seen to be larger, bolder or
+/// of another colour, and where it is set as the cell is, its table took it
+/// into the first row.
+#[test]
+fn a_heading_over_a_table_is_a_text_of_its_own() {
+    assert_eq!(shared("headings-over-tables"), Vec::<Vec<String>>::new());
 }
 
 /// Every line of a page corrected, each in the file as it was: the page says
@@ -255,6 +271,41 @@ fn correcting_a_text_beside_a_shape_leaves_the_others() {
 #[test]
 fn correcting_an_arabic_text_beside_a_shape_leaves_the_others() {
     each_line_corrected("beside-a-text", 1);
+}
+
+#[test]
+fn correcting_a_cell_under_a_heading_leaves_the_heading() {
+    let bytes = fixture("edit/headings-over-tables.pdf");
+    let under = [
+        ("المخزون", "الصنف"),
+        ("بيانات التواصل لفروع المنطقة الشمالية", "الاسم"),
+        ("Stock", "Item"),
+        ("Contacts of the branches in the north", "Name"),
+    ];
+    let mut tried = 0;
+    for page in 0..6 {
+        let doc = open(&bytes);
+        let (was, before) = (texts(&doc, page), letters(&doc, page));
+        for (heading, cell) in under {
+            let Some((text, at)) = find(&was, cell) else {
+                continue;
+            };
+            let lines = doc.text_lines(page).unwrap();
+            let line = lines.iter().find(|line| line.text == heading).unwrap();
+            let mut doc = open(&bytes);
+            correct(&mut doc, page, text, at, &with_a_word_twice(cell));
+            let after = letters(&doc, page);
+            let moved = gone(&before, &after).into_iter();
+            let of_it = moved.filter(|g| (line.y..line.y + line.height).contains(&g.y));
+            let said: Vec<_> = of_it.filter_map(|g| g.text.as_deref()).collect();
+            assert!(said.is_empty(), "page {}, {heading:?}: {said:?}", page + 1);
+            tried += 1;
+        }
+    }
+    assert_eq!(tried, 12);
+    for page in [0, 3, 5] {
+        each_line_corrected("headings-over-tables", page);
+    }
 }
 
 /// The lines of a paragraph still make room for each other.

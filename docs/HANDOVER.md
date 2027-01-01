@@ -9,6 +9,28 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
+
+Correcting the first cell of a table without rules could set the heading over it anew, in another
+face. Two causes, both repaired:
+
+- Chrome prints a variable font (Cairo, Noto Naskh Arabic, Inter) as letters the page draws
+  itself. ZOOD did not ask such letters their size, weight and colour, so a heading and the cell
+  under it looked the same (`warraq-render/src/looks.rs`, `warraq-pdf/src/face.rs`). Word and
+  PowerPoint get the true size, colour and bold of these texts now too.
+- A heading that stands closer to a table than the rows do to each other was read as part of the
+  first row, and was in its cell in Word and Excel, in every font (`part_headings` in
+  `tables/wraps.rs`). A column's title of two lines stays whole; a related fault left its first
+  line out of a table that came after another one (`tables/columns.rs`).
+
+Tried on 264 made-up pages (a heading in a cell on 96 of them before, on none now) and on all 324 PDFs in the tree,
+before and after. Tests: `edit_lines.rs`, `tool_create.rs`; pages:
+`tests/fixtures/edit/make_headings_over_tables.cjs`.
+
+Limits: where Chrome thickens a font that has no bold of its own, the file does not say that it is
+bold, and ZOOD cannot either. A heading set just as the cells are, one cell's line spacing above
+them, is read as the first line of a title of two lines. Run on Linux only.
+
 ## Version 1.0, put together in one place (2026-12-31, draft pull request 165)
 
 The owner wants one final version, 1.0, with every known fault fixed and checked. Each fix was made
@@ -31,14 +53,18 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
   whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
   a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
+  How badly made containers end is PDFium's own reading, its odd turns too (`Words` in `mend.rs`):
+  12,000 random ones gave the pages the screen shows. Where the screen takes page 2 from inside such
+  a container, the tools do as well, so that they work on the page that was seen.
 - **Titles with a soft shadow (L65):** Chrome writes a shadow as a second copy of the words, and
   they were read, searched and exported as "AAnnnnuuaall". `warraq-text/src/copies.rs` finds the
   copies and every reading leaves them out; Find and redact takes them away with the word. Copying
   one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
   words drawn exactly over one another in one font count as one word. Tried on Linux only.
 - **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
-  end, as Chrome's do, the engine painted the box beside the words it took out. The page is settled before the box is painted, and a `Q` too
-  many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
+  end, as Chrome's do, the engine painted the box beside the words it took out. The
+  page is settled before the box is painted, and a `Q` too many no longer undoes the page's own
+  scale, as in PDFium. Not tried on an iPhone.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -70,6 +96,10 @@ private notes stayed in the file where another program reads them.
 - **A mark drawn by hand takes every letter it touches,** as before; one put over found words takes
   only those words.
 - **The engine now also clears** soft masks, patterns and graphics states (`redaction/walk.rs`).
+- **No copy stays behind the page's tags:** a tagged file points at its forms, and kept the old one
+  with the words (`forget_originals` in `redaction/mod.rs`).
+- **A comment or a filled field goes only when it lies under a mark** (`drop_annotations_over`), and a
+  banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
 - **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
 
@@ -97,6 +127,17 @@ with the engine built for the web, on Linux.
   one, 36 took something else along before and 6 do now, where letters stand inside each other (Urdu,
   and two lines that overlap): there the word goes and its neighbour with it. None of a word stays.
   A mark drawn by hand, a slanted line and a scan's invisible text are as they were.
+- **A name without its ال, in Amiri** (row L73, a judge's find). Amiri draws the ح of «الحداد» under
+  the ل, so the mark for «حداد» was drawn in off it and the letter stayed. A letter is now known by
+  its place in the line (`LetterInk` in `warraq-core/src/lib.rs`); where the two cannot be told apart
+  by a box, the ل goes too.
+- **Pictures under a mark, on iPhone and iPad and in the batch tool** (`redaction/samples.rs`,
+  `pixels.rs`). A photo in printing inks turned the page black; fax, JBIG2 and JPEG 2000 scans and
+  large plans left the page whole; pictures packed in two ways came back garbled; a small scan grew
+  eightfold. All are painted out in place now, and nothing outside the mark moves, but for lossy
+  scans, which are packed again at high quality when the exact copy would be over twice the size.
+  A picture that cannot be read at all still goes whole. Tests: `redact_pictures.rs`; 21,000 damaged
+  pictures were tried with no crash. Tried on Linux only, not in the iPhone app.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
 

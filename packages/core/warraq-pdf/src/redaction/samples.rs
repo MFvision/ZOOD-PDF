@@ -18,15 +18,20 @@ use super::walk::Rect;
 use crate::text_walk::Matrix;
 use crate::tiff::Bits;
 
-/// Pictures larger than this are not decoded (as `tiff`'s limit).
-pub(super) const MAX_PIXELS: u64 = 72_000_000;
-pub(super) const MAX_SIDE: i64 = 30_000;
+/// Points of a JPEG 2000 picture (as `tiff`'s limit): each takes four bytes a
+/// colour while it is read, and some again.
+const MAX_PIXELS: u64 = 72_000_000;
+/// Points of a picture of one bit each, which are 75 MB: an A0 plan at 600
+/// dots an inch has 558 million.
+const MAX_BITS: u64 = 600_000_000;
+const MAX_SIDE: i64 = 30_000;
 /// Bytes a packed picture may unpack to before it is unpacked again: a photo
 /// written as letters, a fax inside Flate. No scan of a page comes near it.
 const MAX_PACKED: usize = 128 << 20;
-/// Bytes of samples one picture may have: the most pixels in red, green and
-/// blue of two bytes each. An allocation past it would end a phone's app.
-const MAX_SAMPLES: usize = 432_000_000;
+/// Bytes of samples one picture may have: a phone's largest photo (108
+/// million points) in three colours, or an A3 page in four inks at 600 dots an
+/// inch. A file of a few bytes can claim as much, and is given no more.
+const MAX_SAMPLES: usize = 330_000_000;
 /// Filters one picture may pass through; two are common, three are seen.
 const MAX_FILTERS: usize = 8;
 
@@ -303,6 +308,9 @@ fn jpeg(picture: &Packed) -> Option<Samples> {
         return None;
     }
     let comps = usize::from(decoder.info()?.components);
+    if width * height > MAX_SAMPLES / comps.max(1) {
+        return None;
+    }
     let saved = decoder.input_colorspace()?;
     // Red, green and blue saved as they are say so in the file's dictionary,
     // unless the JPEG itself says how it was saved.
@@ -376,8 +384,7 @@ fn fax(picture: &Packed) -> Option<Samples> {
     let (width, height) = (picture.width, picture.height);
     let columns = picture.int(b"Columns").unwrap_or(1728);
     // Wider than the picture, its first columns are the picture.
-    if !(width as i64..=MAX_SIDE).contains(&columns) || columns as u64 * height as u64 > MAX_PIXELS
-    {
+    if !(width as i64..=MAX_SIDE).contains(&columns) || columns as u64 * height as u64 > MAX_BITS {
         return None;
     }
     let rows = picture
@@ -418,7 +425,7 @@ fn jbig2(picture: &Packed) -> Option<Samples> {
     };
     let image = hayro_jbig2::Image::new_embedded(picture.data, shared.as_deref()).ok()?;
     if (image.width() as usize) < picture.width
-        || u64::from(image.width()) * u64::from(image.height()) > MAX_PIXELS
+        || u64::from(image.width()) * u64::from(image.height()) > MAX_BITS
     {
         return None;
     }
@@ -501,9 +508,6 @@ pub(super) fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
     let d = &stream.dict;
     let side = |key: &[u8]| int(doc, d, key).filter(|s| (1..=MAX_SIDE).contains(s));
     let (width, height) = (side(b"Width")? as usize, side(b"Height")? as usize);
-    if (width as u64) * (height as u64) > MAX_PIXELS {
-        return None;
-    }
     let mask = d
         .get(b"ImageMask")
         .ok()

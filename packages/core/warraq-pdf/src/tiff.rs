@@ -429,10 +429,24 @@ impl hayro_ccitt::Decoder for Bits {
             self.at += 1;
         }
     }
+    /// Whole bytes at a time: a large plan has hundreds of millions of points.
     fn push_pixel_chunk(&mut self, white: bool, chunk_count: u32) {
-        for _ in 0..chunk_count.saturating_mul(8).min(self.width) {
-            self.push_pixel(white);
+        let count = chunk_count.saturating_mul(8).min(self.width - self.at);
+        if self.at % 8 != 0 {
+            for _ in 0..count {
+                hayro_ccitt::Decoder::push_pixel(self, white);
+            }
+            return;
         }
+        let end = self.at + count;
+        if white {
+            let (from, whole) = ((self.at / 8) as usize, (end / 8) as usize);
+            self.row[from..whole].fill(0xFF);
+            if end % 8 != 0 {
+                self.row[whole] |= !(0xFF >> (end % 8));
+            }
+        }
+        self.at = end;
     }
     fn next_line(&mut self) {
         if self.rows.len() < self.limit {
