@@ -130,6 +130,40 @@ jobs:
           path: ${{ runner.temp }}/clicks
           retention-days: 7
 
+  # A fresh Windows, and only what a person can do there.
+  plain:
+    name: a fresh Windows, as a person
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'plain') }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1
+      - name: use it
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Want '${{ inputs.version }}'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plain-windows
+          path: ${{ runner.temp }}/plain
+          retention-days: 7
+
   # An update as a person lives it: 0.4.45 used for a while, then the new one
   # over it, as the app's own updater puts it there.
   update:

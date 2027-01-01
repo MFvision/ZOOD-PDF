@@ -40,7 +40,7 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
 new file mode 100644
-index 00000000..4c9f42e0
+index 00000000..67877dea
 --- /dev/null
 +++ b/apps/web/e2e/installed-update.spec.ts
 @@ -0,0 +1,195 @@
@@ -130,7 +130,7 @@ index 00000000..4c9f42e0
 +    return { settings: { ...localStorage } as Record<string, string>, stores };
 +  });
 +
-+test('the new version over the old one keeps everything a person had', async ({}, info) => {
++test('the new version over the old one keeps everything a person had', async ({ baseURL: _ }, info) => {
 +  const mine = mkdtempSync(join(tmpdir(), 'my files '));
 +  const contract = join(mine, 'عقد الإيجار.pdf');
 +  copyFileSync(THREE, contract);
@@ -217,7 +217,7 @@ index 00000000..4c9f42e0
 +  const kept = await stored(page);
 +  for (const [name, count] of Object.entries(was.stores)) expect(kept.stores[name] ?? 0, `${name} holds no less`).toBeGreaterThanOrEqual(count);
 +  for (const name of ['zood.settings', 'warraq.preferences', 'warraq.settings', 'warraq.recent', 'warraq.starred'].filter((one) => one in was.settings)) {
-+    expect.soft(JSON.parse(kept.settings[name] ?? 'null'), name).toMatchObject(JSON.parse(was.settings[name]!) as object);
++    expect.soft(JSON.parse(kept.settings[name] ?? 'null'), name).toMatchObject(JSON.parse(was.settings[name]!) as Record<string, unknown>);
 +  }
 +  expect(await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme }))).toEqual(dressed);
 +
