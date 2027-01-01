@@ -4,6 +4,8 @@ import {
   PLANNER_PROMPT,
   arrange,
   asksHow,
+  asksToBeReminded,
+  startsAsAReminder,
   asksToRemember,
   factOf,
   fileNamed,
@@ -191,6 +193,42 @@ describe("Ask ZOOD's planner", () => {
     expect(factOf('remember that my manager is Khalid')).toBe('my manager is Khalid');
     expect(factOf('تذكر إن مديري اسمه خالد')).toBe('مديري اسمه خالد');
     expect(factOf('remind me to call the bank tomorrow at ten')).toBe('remind me to call the bank tomorrow at ten');
+  });
+
+  it('keeps a reminder with a moment or a matter in it: when I get home, about the rent', () => {
+    for (const words of ['remind me when I get home to water the plants', 'remind me when we land', 'remind me if it rains to take the umbrella', 'remind me when the meeting ends to call Sara', 'ذكرني إذا وصلت البيت أسقي الزرع', 'ذكرني إذا جا أحمد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+    for (const words of ['can you remind me on Sunday about the rent', 'please remind me about the summary tomorrow', 'remind me when I get home to water the plants', 'ممكن تذكرني بكرة عن الإيجار'])
+      expect([words, startsAsAReminder(words)]).toEqual([words, true]);
+    for (const words of ['remind me when the contract ends', 'remind me when I was hired', 'remind me if the lease is still valid', 'remind me what the rent is', 'ذكرني إذا كان العقد ساري', 'ذكرني متى ينتهي العقد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, false]);
+    for (const words of ['summarise this and remind me to send it', 'write a reminder about the rent', 'لخص هذا وذكرني أرسله']) expect([words, startsAsAReminder(words)]).toEqual([words, false]);
+  });
+
+  it('knows a reminder, which nothing in ZOOD gives, from a fact to keep', () => {
+    // "Remind me tomorrow at 9" was ticked "Done, I'll remember that", and nothing would have spoken at 9 (the tester, 2026-12-31).
+    for (const words of [
+      'remind me tomorrow at 9 to call Sara', 'remind me to call the bank', "don't let me forget the meeting", 'and remind me to follow up on Thursday', 'give me a reminder in an hour', 'set a reminder for 5 pm to send the report', 'wake me up at 6', 'alert me when it is 5', "don't forget to call Sara at 9", 'remember to send it on Sunday',
+      'ذكرني بعد ساعة', 'وذكرني أجهز العرض', 'ذكّرني بكرة الساعة 9 أكلم سارة', 'نبهني قبل الاجتماع', 'صحني الساعة ست', 'لا تخليني أنسى الموعد', 'لا تنسى تذكرني بالموعد',
+    ])
+      // Kept as a note without a model being asked: "wake me up at 6" came back with nothing written, and «نبهني الساعة خمس» was offered a setting (the judge's own tries).
+      expect([words, asksToBeReminded(words), asksToRemember(words)]).toEqual([words, true, true]);
+    // Said another way they went to the model, which wrote "Here is a notification for you in one hour" into the open window (the tester, 2026-12-31).
+    for (const words of [
+      'ping me in ten minutes', 'nudge me at 3', 'set a timer for 10 minutes', 'put a reminder on Sunday to pay', 'add a reminder: dentist, Tuesday 10 am', 'I need a reminder for the meeting', 'can you make me an alarm for 7', 'start a timer', 'tell me when it is 5', 'tell me in half an hour to leave', 'notify me tomorrow morning about the rent', 'remind Sara to send the contract', 'create an alert for the deadline', 'I want an alarm at 6 am',
+      'حط منبه الساعة ٦', 'فكرني أكلم سارة بكرة', 'حط لي تذكير بكرة', 'سوي لي تنبيه بعد ساعة', 'قل لي الساعة خمسة أمشي', 'حط مؤقت عشر دقايق', 'ذكّر سارة ترسل العقد', 'أبغى تنبيه قبل الاجتماع', 'شغل المؤقت', 'اضبط المنبه على ستة', 'خبرني إذا صارت الساعة ثلاث', 'لا يفوتني موعد الدكتور بكرة', 'ممكن تذكرني بكرة',
+    ]) {
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+      for (const kind of ['do', 'answer', 'remember'] as const) expect([words, settle([{ kind, words }])]).toMatchObject([words, [{ kind: 'remember' }]]);
+    }
+    for (const words of [
+      'remember that my manager is Khalid', 'remember my car is a white Camry', "don't forget that I am allergic to nuts", 'note that the meeting is on Sunday', 'remind me what the notice period is', 'remember that Sara sends the reminders',
+      'tell me about the timer in this phone', 'tell me when the war ended', 'what is a reminder', 'write a reminder to the team about the deadline', 'remind Sara that the contract is due', 'turn off notifications', 'explain how alarms work', 'tell me a story in ten lines', 'call me Abu Khalid',
+      'قل لي كم الساعة', 'وش معنى تنبيه', 'اكتب تذكير للموظفين عن الدوام', 'خبرني عن الرياض', 'طف التنبيهات', 'قل لي نكتة',
+      'تذكر إن مديري اسمه خالد', 'سجل عندك أن الاجتماع يوم الأحد', 'احفظ أن رقم جوالي 0500000000', 'لا تنسى إني نباتي', 'ذكرني وش قلنا أمس', 'تذكر إن سارة ترسل التذكيرات',
+    ])
+      expect([words, asksToBeReminded(words)]).toEqual([words, false]);
+    for (const words of ['wake me up at 6', 'set a reminder for 5 pm to send the report', 'نبهني الساعة خمس', 'remind me in an hour']) expect(settle([{ kind: 'do', words }])).toMatchObject([{ kind: 'remember' }]);
   });
 
   it('does what is quick first, then searches, then answers every question at once', () => {

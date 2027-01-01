@@ -22,7 +22,8 @@
 //! moved in place would vanish at the clip's edge. Its show operators are
 //! emptied where they are and written again in a block, with the same
 //! operands, the same font and the same state round them (`lift`): the same
-//! glyphs, in the same places, before the block's `cm` moves them.
+//! glyphs, in the same places, before the block's `cm` moves them. The lines
+//! under its words and through them are taken up with it (`word_lines`).
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 
@@ -40,6 +41,7 @@ use crate::page_text::{resolve, At, Block, Edits, Ink, PageText, Run};
 use crate::pagework::name;
 use crate::show::{show_line, ShownLine};
 use crate::text_walk::Matrix;
+use crate::word_lines::{Drawing, NewLine, WordLines};
 use crate::{Error, PdfDocument, Result};
 
 /// The tag of a block's marked-content sequence.
@@ -897,6 +899,81 @@ impl<'a> Lift<'a> {
         Ok(())
     }
 
+    /// Draws lines of the page again, `each` of them in the state it was
+    /// painted in. They say nothing to whoever has the page read out.
+    fn lines<T: Copy>(
+        &mut self,
+        lines: &[T],
+        each: impl Fn(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.text("/Artifact BMC\n");
+        for line in lines {
+            if self.out.len() > MAX_LIFTED {
+                return Err(too_long());
+            }
+            self.text("q\n");
+            each(self, *line)?;
+            self.text("Q\n");
+        }
+        self.text("EMC\n");
+        Ok(())
+    }
+
+    /// The state a line is painted in, under `ctm`.
+    fn line_state(&mut self, line: &Drawing<'_>, ctm: Matrix) -> Result<()> {
+        if !finite(ctm) {
+            return Err(Error::Edit("the text cannot be placed".into()));
+        }
+        let ink = &line.rule.ink;
+        self.under(ctm, ink)?;
+        if line.stroked {
+            self.colour(ink.stroke, "0 G\n")
+        } else {
+            self.colour(ink.fill, "0 g\n")
+        }
+    }
+
+    /// A line of the page as it was drawn.
+    fn line(&mut self, number: usize) -> Result<()> {
+        let Some(line) = self.page.drawing(number) else {
+            return Ok(());
+        };
+        self.line_state(&line, line.rule.ctm.then(self.from_user))?;
+        for bytes in [line.path, line.paint] {
+            self.out.extend_from_slice(bytes);
+            self.out.push(b'\n');
+        }
+        Ok(())
+    }
+
+    /// A line drawn like one of the page's, from one end to the other in the
+    /// block's own space.
+    fn new_line(&mut self, new: &NewLine, to_space: Matrix) -> Result<()> {
+        let Some(line) = self.page.drawing(new.like) else {
+            return Ok(());
+        };
+        let ends = [new.from, new.to].map(|x| to_space.apply(x, new.y));
+        let ([(x0, y), (x1, _)], times) = (ends, new.times);
+        let (left, right) = (x0.min(x1), x0.max(x1));
+        if line.stroked {
+            // Under a transform as large as its own was, its thickness and
+            // its dashes are in proportion.
+            let k = line.rule.ctm.then(self.from_user).scale() * times;
+            self.line_state(&line, Matrix([k, 0.0, 0.0, k, 0.0, 0.0]))?;
+            let [left, right, y] = [left, right, y].map(|v| exact(v / k));
+            self.text(&format!("{left} {y} m\n{right} {y} l\nS\n"));
+            return Ok(());
+        }
+        self.line_state(&line, Matrix::IDENTITY)?;
+        let thick = line.thick(self.from_user.scale() * times);
+        let [x, y, w, h] = [left, y - thick / 2.0, right - left, thick].map(exact);
+        self.text(&format!("{x} {y} {w} {h} re\nf\n"));
+        Ok(())
+    }
+
     /// Ends the sequences open past the first `kept`.
     fn close(&mut self, open: &mut Vec<usize>, kept: usize) {
         while open.len() > kept {
@@ -1074,12 +1151,15 @@ impl PdfDocument {
     /// Changes a paragraph's place or size, as `change` moves the page as
     /// shown: the block's own `cm`, or, for the page's own text, a new block
     /// it is taken up into. `layout` is how that one is set, in the frame
-    /// `upright` takes to the page; `cover` is painted where it was. Returns
-    /// the block's number.
+    /// `upright` takes to the page; `cover` is painted where it was. `lines`
+    /// are those of the page's under its words and through them
+    /// (`lines_beside`): they go along. Returns the block's number.
+    #[allow(clippy::too_many_arguments)]
     pub fn move_text(
         &mut self,
         page_index: usize,
         held: &Held,
+        lines: &[usize],
         layout: &Layout,
         upright: Matrix,
         change: Matrix,
@@ -1140,8 +1220,12 @@ impl PdfDocument {
         for &k in &runs {
             page.blank(&page.runs[k], &mut edits);
         }
+        page.without_lines(lines, &mut edits);
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
+        let (under, over) = painted_before(&page, &runs, lines, |n| *n);
+        lift.lines(&under, |lift, n| lift.line(n))?;
         lift.runs(&runs, &carried)?;
+        lift.lines(&over, |lift, n| lift.line(n))?;
         let block = written(id, &layout, matrix, &lift.out);
         self.put_change(page_id, &page, edits, cover, Some((None, block)))?;
         Ok(id)
@@ -1157,10 +1241,13 @@ impl PdfDocument {
         change: Matrix,
         edits: &mut Edits,
     ) -> Result<()> {
+        let lines = page.rules.all.iter().filter(|rule| rule.block == Some(id));
         let chosen: BTreeSet<usize> = page
             .of_block(id)
             .into_iter()
-            .flat_map(|k| [page.runs[k].ink.fill[1], page.runs[k].ink.stroke[1]])
+            .map(|k| &page.runs[k].ink)
+            .chain(lines.map(|rule| &rule.ink))
+            .flat_map(|ink| [ink.fill[1], ink.stroke[1]])
             .flatten()
             .filter(|at| at.stream == 0)
             .map(|at| at.op)
@@ -1180,12 +1267,14 @@ impl PdfDocument {
         Ok(())
     }
 
-    /// Takes a paragraph off the page, `cover` painted where it was. Returns
-    /// how many of its show operators went.
+    /// Takes a paragraph off the page and `lines` of the page's with it, those
+    /// under its words and through them; `cover` is painted where it was.
+    /// Returns how many of its show operators went.
     pub fn delete_text(
         &mut self,
         page_index: usize,
         held: &Held,
+        lines: &[usize],
         cover: Option<&Cover>,
     ) -> Result<usize> {
         let frame = self.display_frame(page_index)?;
@@ -1193,20 +1282,23 @@ impl PdfDocument {
         let page = PageText::read_to_change(self, page_index)?;
         let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let mut edits = Edits::default();
-        let runs = take_off(self, &page, &frame, held, &mut edits)?;
+        let runs = take_off(self, &page, &frame, held, lines, &mut edits)?;
         self.put_change(page_id, &page, edits, cover, None)?;
         Ok(runs)
     }
 
     /// Draws new words as a block: in the place of `held`, whose own words
     /// go, `cover` painted where they were, or where they are told to when
-    /// there is none. A block keeps its number, its place among the page's
-    /// blocks and its own space. Returns its number and the lines drawn.
+    /// there is none; of the lines under words and through them, `under` says
+    /// which go and which are drawn with the new ones. A block keeps its
+    /// number, its place among the page's blocks and its own space. Returns
+    /// its number and the lines of text drawn.
     pub fn set_text(
         &mut self,
         page_index: usize,
         held: Option<&Held>,
         new: &NewText<'_>,
+        under: WordLines<'_>,
         cover: Option<&Cover>,
     ) -> Result<(u32, usize)> {
         let frame = self.display_frame(page_index)?;
@@ -1272,6 +1364,8 @@ impl PdfDocument {
             .invert()
             .ok_or_else(|| Error::Edit("the text cannot be placed".into()))?;
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
+        let (below, above) = painted_before(&page, &runs, under.new, |line| line.like);
+        lift.lines(&below, |lift, line| lift.new_line(&line, to_space))?;
         lift.text("q\n");
         let drawn = Drawn {
             new,
@@ -1281,9 +1375,10 @@ impl PdfDocument {
             baseline,
         };
         let written_lines = drawn.write(&mut lift, ink.as_ref())?;
-        let mut inside = lift.out;
         let lines = written_lines.len();
-        inside.extend_from_slice(b"Q");
+        lift.text("Q\n");
+        lift.lines(&above, |lift, line| lift.new_line(&line, to_space))?;
+        let inside = lift.out.trim_ascii_end().to_vec();
 
         let id = block.map_or_else(|| fresh_id(&page), |b| b.id);
         let layout = Layout {
@@ -1298,7 +1393,7 @@ impl PdfDocument {
         let place = own.map(|w| w.range.clone());
         if place.is_none() {
             if let Some(held) = held {
-                take_off(self, &page, &frame, held, &mut edits)?;
+                take_off(self, &page, &frame, held, under.gone, &mut edits)?;
             }
         }
         let block = match place {
@@ -1385,13 +1480,31 @@ fn fresh_id(page: &PageText) -> u32 {
     (1..=u32::MAX).find(|id| !used.contains(id)).unwrap_or(1)
 }
 
-/// Empties a paragraph's show operators, or takes a whole block out.
-/// Returns how many operators went.
+/// Those of `lines` that are painted before the first of `runs`, and those
+/// painted over it.
+fn painted_before<T: Copy>(
+    page: &PageText,
+    runs: &[usize],
+    lines: &[T],
+    number: impl Fn(&T) -> usize,
+) -> (Vec<T>, Vec<T>) {
+    let first = runs.first().copied().unwrap_or(0);
+    let before = |line: &T| {
+        let rule = page.rules.all.get(number(line));
+        rule.is_some_and(|rule| rule.after <= first)
+    };
+    lines.iter().copied().partition(before)
+}
+
+/// Empties a paragraph's show operators and takes `lines` of the page's off,
+/// or takes a whole block out, its lines in it. Returns how many operators
+/// went.
 fn take_off(
     pdf: &PdfDocument,
     page: &PageText,
     frame: &Frame,
     held: &Held,
+    lines: &[usize],
     edits: &mut Edits,
 ) -> Result<usize> {
     let runs = match held {
@@ -1415,6 +1528,7 @@ fn take_off(
     for &k in &runs {
         page.blank(&page.runs[k], edits);
     }
+    page.without_lines(lines, edits);
     Ok(runs.len())
 }
 

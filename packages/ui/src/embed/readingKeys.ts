@@ -1,5 +1,6 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { capability, commandActive, embedScroller } from './embedControl';
+import { MARGIN_PX } from './singlePage';
 
 /**
  * The reading keys in EmbedPDF's view, where its own layout leaves them
@@ -79,7 +80,10 @@ export function turnPage(registry: PluginRegistry, turn: Turn): boolean {
     // A later turn has its own page, and its own end to start at.
     if (lastTurn !== mine) return;
     const scroller = embedScroller();
-    if (scroller) scroller.scrollTop = turn === 'previous' ? scroller.scrollHeight : 0;
+    if (!scroller) return;
+    // Going back, a page taller than the window starts at its end; a few pixels are the strip's margin.
+    const more = scroller.scrollHeight - scroller.clientHeight;
+    scroller.scrollTop = turn === 'previous' && more > MARGIN_PX ? more : 0;
   };
   settle();
   // The view moves in the next frame and says so at the start of the one after.
@@ -165,6 +169,17 @@ const STILL_MS = 300;
 /** What the person does next, which ends the hold below at once (a reading key goes on from it: `readOn`). */
 const NEXT_MOVES = ['keydown', 'wheel', 'pointerdown', 'touchstart'] as const;
 
+/**
+ * How long after a hold the next reading key is still done here, in milliseconds.
+ * The browser gave up a key at 450 ms too on a computer that was slow and busy
+ * (3 times in 160 at a tenth of the speed, G12), after the hold had ended; and
+ * Shift, pressed for Shift+Space, ends the hold before Space comes.
+ */
+const RESTED_MS = 1200;
+
+/** Where the pages were last held, and until when a key goes on from there. */
+let rested: { scroller: HTMLElement; until: number } | null = null;
+
 /** The place the pages are held at, while they are. */
 let held: { scroller: HTMLElement; top: () => number; done: () => void } | null = null;
 
@@ -190,7 +205,10 @@ function holdAt(scroller: HTMLElement, place: number): void {
   let still: ReturnType<typeof setTimeout> | undefined;
   const done = () => {
     clearTimeout(still);
-    if (held?.done === done) held = null;
+    if (held?.done === done) {
+      held = null;
+      rested = { scroller, until: performance.now() + RESTED_MS };
+    }
     scroller.removeEventListener('scroll', hold);
     for (const move of NEXT_MOVES) window.removeEventListener(move, done, true);
   };
@@ -220,8 +238,8 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
       if (!turnPage(registry, reading === 'start' ? 'first' : 'last')) scroller.scrollTop = down ? scroller.scrollHeight : 0;
       return true;
     }
-    // A page zoomed taller than the window is read to its end first.
-    if (room(scroller, down) > 1) {
+    // A page zoomed taller than the window is read to its end first; a few pixels are the strip's margin.
+    if (room(scroller, down) > MARGIN_PX) {
       const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
       scroller.scrollTop += down ? step : -step;
       return true;
@@ -238,6 +256,10 @@ export function readOn(registry: PluginRegistry, reading: Reading, onPages: bool
   const step = reading.startsWith('line') ? LINE : Math.max(LINE, scroller.clientHeight * 0.9);
   if (held?.scroller === scroller) {
     holdAt(scroller, Math.max(0, held.top() + (down ? step : -step)));
+    return true;
+  }
+  if (rested?.scroller === scroller && performance.now() < rested.until) {
+    holdAt(scroller, Math.max(0, scroller.scrollTop + (down ? step : -step)));
     return true;
   }
   if (onPages) return false;

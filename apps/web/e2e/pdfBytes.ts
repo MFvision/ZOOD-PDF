@@ -2,13 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { constants, inflateSync } from 'node:zlib';
 
-/**
- * A PDF as anyone could read it: its bytes, and every stream in it inflated
- * — found by scanning, not through a parser, so earlier revisions and
- * objects nothing refers to are read too. Latin-1, one char per byte.
- */
-export function readable(bytes: Buffer): string {
-  let out = bytes.toString('latin1');
+/** Every Flate stream in a PDF's bytes, inflated: found by scanning, not through a parser. */
+function inflated(bytes: Buffer): string[] {
+  const out: string[] = [];
   let at = 0;
   for (;;) {
     const keyword = bytes.indexOf('stream', at, 'latin1');
@@ -18,13 +14,35 @@ export function readable(bytes: Buffer): string {
     const end = bytes.indexOf('endstream', start, 'latin1');
     if (end < 0) break;
     try {
-      out += inflateSync(bytes.subarray(start, end), { finishFlush: constants.Z_SYNC_FLUSH }).toString('latin1');
+      out.push(inflateSync(bytes.subarray(start, end), { finishFlush: constants.Z_SYNC_FLUSH }).toString('latin1'));
     } catch {
-      // Not a Flate stream: its bytes are in `out` already.
+      // Not a Flate stream: its bytes are in the file as they stand.
     }
     at = end + 9;
   }
   return out;
+}
+
+/**
+ * A PDF as anyone could read it: its bytes, and every stream in it inflated
+ * — so earlier revisions and objects nothing refers to are read too.
+ * Latin-1, one char per byte.
+ */
+export function readable(bytes: Buffer): string {
+  return [bytes.toString('latin1'), ...inflated(bytes)].join('');
+}
+
+/**
+ * How many times a file draws glyph 0, a font's empty box, where ZOOD wrote
+ * the text: it shows glyphs by their own numbers, four digits each. A reader
+ * asked for the text says nothing of it: the letters are all there, and the
+ * page shows boxes.
+ */
+export function emptyBoxes(bytes: Buffer): number {
+  return inflated(bytes)
+    .filter((stream) => / Tf\b/.test(stream))
+    .flatMap((stream) => [...stream.matchAll(/<((?:[0-9a-f]{4})+)>/gi)])
+    .reduce((count, [, hex]) => count + (hex?.match(/.{4}/g) ?? []).filter((glyph) => glyph === '0000').length, 0);
 }
 
 /**
@@ -78,6 +96,54 @@ export async function textOf(path: string): Promise<string> {
   const doc = Document.open(new Uint8Array(readFileSync(path)));
   try {
     return Array.from({ length: doc.page_count() }, (_, i) => doc.extract_text(i)).join('\n');
+  } finally {
+    doc.free();
+  }
+}
+
+/** A word of a page, and what the page draws it like. */
+export interface SeenWord {
+  text: string;
+  bold: boolean;
+  leaning: boolean;
+  size: number;
+  /** As `RRGGBB`. */
+  color: string;
+  /** A line under it, and one through it. */
+  under: boolean;
+  through: boolean;
+}
+
+interface SeenRun {
+  from: number;
+  to: number;
+  size: number;
+  font?: { weight: number; italic: boolean };
+  color?: string;
+  underline?: boolean;
+  strike?: boolean;
+}
+
+/** Every word of a file's first page, in the order of its lines, as an export would tell them. */
+export async function wordsSeen(path: string): Promise<SeenWord[]> {
+  const { Document } = await core();
+  const doc = Document.open(new Uint8Array(readFileSync(path)));
+  try {
+    const { lines } = JSON.parse(doc.call('export.lines', JSON.stringify({ page: 0 }), []).json) as { lines: { text: string; runs?: SeenRun[] }[] };
+    return lines.flatMap(({ text, runs = [] }) =>
+      [...text.matchAll(/\S+/g)].map((word) => {
+        const run = runs.find(({ from, to }) => from <= word.index && word.index < to);
+        return {
+          text: word[0],
+          bold: (run?.font?.weight ?? 400) >= 600,
+          leaning: run?.font?.italic ?? false,
+          size: run?.size ?? 0,
+          color: run?.color ?? '',
+          under: run?.underline ?? false,
+          through: run?.strike ?? false,
+        };
+      }),
+    );
   } finally {
     doc.free();
   }

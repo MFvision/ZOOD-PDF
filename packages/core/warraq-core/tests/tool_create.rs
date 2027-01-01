@@ -1628,3 +1628,37 @@ fn a_tables_rows_are_as_tall_as_it_says_and_words_stand_where_it_says() {
         assert!(text(&table(bad))[0].contains("last"));
     }
 }
+
+/// A JPEG that says it is `width` by `height`, grey, with nothing drawn.
+fn plain_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let grey = image::GrayImage::from_pixel(width, height, image::Luma([200]));
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 50)
+        .encode_image(&grey)
+        .unwrap();
+    out
+}
+
+/// An A3 page scanned at 600 dpi is 70 million pixels and a phone's largest
+/// photo 50: both were refused past 40. One past the limit is still left out,
+/// and is said to be too large, not unreadable (row J26).
+#[test]
+fn a_large_scan_is_taken_and_one_too_large_is_called_that() {
+    let make = |blobs: Vec<Vec<u8>>| call_static("create.images", r#"{"paper":"own"}"#, blobs);
+    let small = plain_jpeg(60, 40);
+    let scan = plain_jpeg(7016, 9921);
+    let reply = make(vec![small.clone(), scan]).unwrap();
+    let v: Value = serde_json::from_str(&reply.json).unwrap();
+    assert_eq!((&v["pages"], &v["leftOut"]), (&json!(2), &json!([])), "{v}");
+    assert_eq!(v["tooLarge"], json!([]), "{v}");
+
+    let poster = plain_jpeg(9000, 9000);
+    let reply = make(vec![small, poster.clone(), b"\xFF\xD8torn".to_vec()]).unwrap();
+    let v: Value = serde_json::from_str(&reply.json).unwrap();
+    assert_eq!(v["pages"], 1, "{v}");
+    assert_eq!(v["tooLarge"], json!([1]), "{v}");
+    assert_eq!(v["leftOut"], json!([2]), "{v}");
+
+    let refused = make(vec![poster]).unwrap_err().to_string();
+    assert!(refused.contains("E_IMAGE_LARGE"), "{refused}");
+}

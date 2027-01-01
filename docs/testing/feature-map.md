@@ -147,7 +147,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
 | Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
-| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch) | An underline or a link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch); edit-underline.spec (the line under words goes with them) | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -222,7 +222,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec ("on an Arabic Excel sheet every cell stands on the side Excel gives it", and others); `create/numberFormat.test.ts` | none found | low |
 | Charts on PowerPoint slides are drawn | Create PDF | **click spec**: create.spec ("charts on slides"); `create/chart.test.ts`, `export/roundtrip.quality.test.ts` | Charts in Word and Excel are left out, and counted | high |
 | From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
 | From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |

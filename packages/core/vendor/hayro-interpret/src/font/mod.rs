@@ -223,10 +223,12 @@ impl<'a> Type3Glyph<'a> {
         self.font.char_code_to_unicode(self.char_code)
     }
 
-    /// How far to move horizontally after drawing this glyph, for an upem
-    /// value of 1000: what the font's `/Widths` and matrix say.
-    pub fn advance_width(&self) -> f32 {
-        self.font.glyph_width(self.char_code as u8)
+    /// How far the pen moves past this glyph, in thousandths of the text's
+    /// size, as the font's `/Widths` and `/FontMatrix` have it. Nothing where
+    /// they give it no width.
+    pub fn advance_width(&self) -> Option<f32> {
+        let width = self.font.glyph_width(u8::try_from(self.char_code).ok()?);
+        Some(width.abs()).filter(|w| w.is_finite() && *w > 0.0)
     }
 }
 

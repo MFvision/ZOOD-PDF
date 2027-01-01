@@ -24,7 +24,7 @@ use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
 use crate::line_looks::{main_run, LineRun, PageLooks};
-use crate::tables::{cut_at_cells, page_items, LineCell, PageItem, TableCell};
+use crate::tables::{cut_at_cells, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -125,15 +125,8 @@ fn dir(d: Direction) -> &'static str {
 /// edited in parts, and cuts none at a narrow gap.
 fn cell_lines(doc: &Document, page: usize) -> Result<Vec<TextLine>, CoreError> {
     let lines = doc.edit_view(page, crate::Reading::Page)?.lines;
-    let (read, glyphs) = doc.lines_and_glyphs(page)?;
-    let items = page_items(&read, &glyphs, &doc.drawing(page)?.rules);
-    let tables: Vec<_> = items
-        .iter()
-        .filter_map(|item| match item {
-            PageItem::Table(table) => Some(table),
-            PageItem::Line { .. } => None,
-        })
-        .collect();
+    let found = doc.page_tables(page)?;
+    let tables: Vec<_> = found.tables().map(|(table, _)| table).collect();
     Ok(cut_at_cells(lines, &tables))
 }
 
@@ -146,15 +139,13 @@ pub fn call(
     match name {
         "tables" => {
             let a: Page = args(json)?;
-            let (lines, glyphs) = doc.lines_and_glyphs(a.page)?;
-            let rules = doc.drawing(a.page)?.rules;
             let cells = |cells: &[LineCell]| -> Vec<Value> {
                 cells
                     .iter()
                     .map(|c| json!({ "text": c.text, "x0": c.x0, "x1": c.x1, "direction": dir(c.direction) }))
                     .collect()
             };
-            let items: Vec<Value> = page_items(&lines, &glyphs, &rules)
+            let items: Vec<Value> = (doc.page_tables(a.page)?.items)
                 .iter()
                 .map(|item| match item {
                     PageItem::Table(t) => {
@@ -353,8 +344,12 @@ fn run_json(run: &LineRun) -> Value {
     out
 }
 
-fn web_links(doc: &mut Document, page: usize) -> Vec<([f32; 4], String)> {
-    doc.pdf_mut()
+/// The page's links to web and mail addresses: where they are, and where to.
+///
+/// Read from `doc.pdf`, never through `pdf_mut`: that one is for changes, and
+/// forgets everything prepared for the whole file.
+fn web_links(doc: &Document, page: usize) -> Vec<([f32; 4], String)> {
+    doc.pdf
         .list_links(page)
         .unwrap_or_default()
         .into_iter()
@@ -489,5 +484,50 @@ mod tests {
         let l = line("nothing here", 0.0);
         let links = vec![([0.0, 130.0, 60.0, 14.0], "https://zood.sa".to_string())];
         assert!(links_on(&l, &links).is_empty());
+    }
+
+    /// PDF to Word asks these of every page in turn. Each of them only reads,
+    /// so what was prepared for the whole file has to outlive it: the links
+    /// were once read through `pdf_mut`, which threw the copy of the file
+    /// without its text away, and a page of a 2,000-page file took twice as
+    /// long as a page of a short one (row J28).
+    #[test]
+    fn reading_a_page_keeps_what_was_prepared_for_the_whole_file() {
+        let pdf = std::fs::read(format!(
+            "{}/../../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let mut doc = Document::open(pdf, None).unwrap();
+        let ask = |doc: &mut Document, op: &str, args: Value| {
+            crate::tools::call(doc, op, &args.to_string(), vec![])
+                .unwrap_or_else(|e| panic!("{op}: {e}"));
+        };
+        ask(&mut doc, "export.picture", json!({"page": 0, "scale": 0.1}));
+        ask(&mut doc, "export.lines", json!({"page": 0}));
+        let mut lost = Vec::new();
+        for op in [
+            "export.lines",
+            "export.tables",
+            "export.picture",
+            "links.list",
+            "images.list",
+        ] {
+            doc.render_without_text(0, 0.1).unwrap();
+            doc.text_lines(0).unwrap();
+            ask(&mut doc, op, json!({"page": 1, "scale": 0.1}));
+            if doc.textless.borrow().is_none() {
+                lost.push(format!("{op}: the file without its text"));
+            }
+            if !doc.lines_cache.borrow().keys().any(|(page, _)| *page == 0) {
+                lost.push(format!("{op}: the lines of a page already read"));
+            }
+        }
+        assert!(lost.is_empty(), "thrown away by reading: {lost:#?}");
+
+        // A change still clears both, or a picture would show the old page.
+        let add = json!({"page": 1, "rect": [10, 10, 50, 20], "to": {"uri": "https://zood.sa"}});
+        ask(&mut doc, "links.add", add);
+        assert!(doc.textless.borrow().is_none());
     }
 }

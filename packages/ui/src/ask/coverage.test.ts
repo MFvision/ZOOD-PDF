@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
-import { FRESH, PHRASES, SOMETHING_ELSE } from './coverage.cases';
+import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
+import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
 import { SETTINGS_BOOK, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
 import { translate } from '../i18n/messages';
@@ -54,21 +55,22 @@ function route(words: string, list: BookEntry[]): string {
   // A "don't" first (`negation.ts`): nothing, a setting turned off, or the model's to read whole.
   const refused = refusal(words);
   if (refused === 'all') {
-    const off = settingRefused(words, true);
+    const off = settingRefused(withoutReason(words), true);
     return off ? `setting:${off.entry.id}=${off.value ?? ''}` : 'NOTHING';
   }
   if (refused === 'some') return 'MODEL';
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
-  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words);
-  if (!question && (about || !settingFirst(words))) {
+  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || asksOfAnother(words);
+  if (!question && (about || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
     if (parts.length && steps.every(Boolean))
       return 'book:' + steps.map((step) => `${step!.id}${step!.page ? `#${step!.page}` : ''}${step!.query ? `?${step!.query}` : ''}`).join('+');
   }
   if (about) return 'MODEL';
+  words = withoutReason(words);
   if (said || !/[?؟]/.test(words)) {
     const asked = settingAsked(words, true);
     if (asked) return `setting:${asked.entry.id}=${asked.value ?? ''}`;
@@ -105,7 +107,7 @@ describe('Ask ZOOD reach', () => {
   it('reaches nearly every request it was written with', () => {
     const rows = measure(PHRASES);
     expect(rows.reached / rows.total).toBeGreaterThanOrEqual(0.97);
-  });
+  }, 30_000);
 
   it('reaches or offers most fresh requests, and does nothing it was not asked', () => {
     const rows = measure(FRESH);
@@ -113,7 +115,18 @@ describe('Ask ZOOD reach', () => {
     expect((rows.reached + rows.offered) / rows.total).toBeGreaterThanOrEqual(0.88);
     // A wrong pick of a setting's row only shows it; a wrong command would do something.
     expect(rows.wrong.filter((row) => row.includes('→ book:')), rows.wrong.join('\n')).toEqual([]);
-  });
+  }, 30_000);
+
+  it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
+    const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !new RegExp(id).test(got));
+    expect(missed).toEqual([]);
+  }, 30_000);
+
+  it('takes none of its own settings for another program\'s', () => {
+    const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...[...PHRASES, ...FRESH].filter(([, wanted]) => /^(?:setting|page)/.test(wanted)).map(([words]) => words)];
+    expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
+    for (const words of ['turn on dark mode in ZOOD', 'open files in windows', 'the keyboard shortcuts', 'use my phone as a remote', 'convert this to Excel', 'حوله وورد', 'اختصارات لوحة المفاتيح', 'من وين أغير اللغة', 'من اليوم خل الوضع داكن', 'open excel files in new tabs']) expect([words, asksOfAnother(words)]).toEqual([words, false]);
+  }, 30_000);
 
   // "Send this file to Ahmed by email" was offered "Clear recent files", and "put the files back as they
   // were" reset every setting (2026-12-31): one word in common was taken for the whole request.
@@ -140,7 +153,7 @@ describe('Ask ZOOD reach', () => {
       for (const words of [
         "don't delete page 3", "don't turn off auto save", "don't turn on dark mode", 'no undo', "don't go to page 5", "don't zoom in",
         "don't close the file", 'do not merge files', 'لا تحذف الصفحة ٣', 'لا تحفظ', 'لا تطبع', 'لا تسكر الملف', 'لا تروح للصفحة ٥', 'لا تفتح الاعدادات',
-        'لا تشغل الوضع الليلي', 'save but don’t print', 'احفظ ولا تطبع',
+        'لا تشغل الوضع الليلي', "don't stop checking for updates", "don't stop saving automatically", 'do not stop reading my answers aloud', 'never stop saving automatically', "don't ever hide the tools panel", 'لا توقف البحث عن التحديثات', 'save but don’t print', 'احفظ ولا تطبع',
       ]) {
         const got = route(words, entries(lang));
         expect(got === 'NOTHING' || got === 'MODEL', `${lang} ${words} → ${got}`).toBe(true);

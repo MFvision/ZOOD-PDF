@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
+import { INVOICE, caretToEnd, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
 import { core, turnedCopy } from './pdfBytes';
 
 /**
@@ -648,7 +648,7 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     const box = boxOf(sheet, before);
     await page.mouse.click(centre(box).x, centre(box).y);
     await expect(typing(page)).toHaveValue(NAME);
-    await page.keyboard.press('ControlOrMeta+End');
+    await caretToEnd(typing(page));
     await page.keyboard.type(' and all of her words after it');
     await page.keyboard.press('Enter');
     const longer = `${NAME} and all of her words after it`;

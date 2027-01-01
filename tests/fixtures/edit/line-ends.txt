@@ -1,0 +1,109 @@
+Olive Yard Supplies
+12 Long Market Road
+Gate 4
+Riyadh 11564
+Date: 1 May 2027
+Ref: 4471
+Subject: Repairs to the yard gate
+Dear Ms Haddad,
+The gate of the yard was looked at on Monday, and two of its four hinges have to be replaced before the summer. Our workshop has them in store and can fit them in one morning, so that the yard stays open for the rest of the day.
+Please tell us which day suits you. The price below holds until the end of June.
+1. Take off the old hinges and clean the posts, with the gate held up by two of our men while they work.
+2. Fit the new hinges
+3. Paint the posts, and leave the gate closed until the paint is dry on both sides of it, which takes a day.
+Both sides of the gate stay as they are.
+Yours sincerely,
+Omar Saleh
+Yard Manager
+Olive Yard Supplies
+---
+Item
+Quantity
+Price
+Note
+Hinge
+2
+450
+in store
+Post paint
+1
+120
+grey, two coats on each side of both posts
+Work
+4 hours
+900
+one morning
+Total
+1470
+paid in June
+Day
+From
+To
+Who
+Monday
+8:00
+12:00
+Omar Saleh
+Tuesday
+8:00
+10:30
+Lina Fahad
+Thursday
+13:00
+17:00
+Noor Majed
+---
+مؤسسة ساحة الزيتون
+طريق السوق الطويل ١٢
+بوابة 4
+الرياض 11564
+التاريخ: 1 مايو 2027
+الرقم: 4471
+الموضوع: إصلاح بوابة الساحة
+السيدة نادية المحترمة،
+اطلعنا يوم الاثنين على بوابة الساحة، ووجدنا أن اثنتين من مفصلاتها الأربع تحتاجان إلى تبديل قبل الصيف. المفصلات متوفرة في ورشتنا ويمكن تركيبها في صباح واحد، فتبقى الساحة مفتوحة بقية اليوم.
+نرجو إبلاغنا باليوم المناسب لكم. السعر أدناه صالح حتى نهاية يونيو.
+1. فك المفصلات القديمة وتنظيف الأعمدة، بينما يرفع اثنان من رجالنا البوابة حتى ينتهي العمل كله.
+2. تركيب المفصلات الجديدة
+3. دهان الأعمدة، وترك البوابة مغلقة حتى يجف الدهان على الجانبين، وهذا يأخذ يوما كاملا تقريبا.
+يبقى جانبا البوابة كما هما.
+وتفضلوا بقبول التحية،
+عمر صالح
+مدير الساحة
+مؤسسة ساحة الزيتون
+---
+البند
+الكمية
+السعر
+ملاحظة
+مفصلة
+2
+450
+متوفرة
+دهان الأعمدة
+1
+120
+رمادي، طبقتان على كل جانب من العمودين
+العمل
+4 ساعات
+900
+صباح واحد
+المجموع
+1470
+يدفع في يونيو
+اليوم
+من
+إلى
+الاسم
+الاثنين
+8:00
+12:00
+عمر صالح
+الثلاثاء
+8:00
+10:30
+لينا فهد
+الخميس
+13:00
+17:00
+نور ماجد

@@ -635,10 +635,134 @@ pub fn recompose_dots(cluster: &str) -> String {
 struct Cluster {
     x: f32,
     adv: f32,
+    /// From where to where it is drawn, with what was attached to it: a
+    /// stretched letter's tatweel is read as a mark, and has a width.
+    from: f32,
+    to: f32,
     size: f32,
     text: String,
     /// Index of its base glyph in content order.
     ci: usize,
+}
+
+fn is_space(c: &Cluster) -> bool {
+    !c.text.is_empty() && c.text.trim().is_empty()
+}
+
+/// A gap between two letters is a space that was left out when it is as wide
+/// as the page's spaces are, to this much of the letters' size. A font whose
+/// space is narrower than `NARROWEST` sets letters of one word as far apart
+/// as that (a Nastaliq).
+const AS_WIDE: f32 = 0.006;
+const NARROWEST: f32 = 0.15;
+/// More widths than this on one page, and its spaces say nothing: in a scan's
+/// text layer each is as wide as the paper between its two words.
+const MAX_WIDTHS: usize = 12;
+/// In a line that draws no space at all, letters this far apart have one
+/// between them (Cairo's is 0.22 and Arial's Arabic one 0.21), as long as the
+/// others follow each other no further apart than `TOGETHER`, all but one in
+/// `ONE_ASTRAY_IN`.
+const LEFT_OUT: f32 = 0.18;
+const TOGETHER: f32 = 0.05;
+const ONE_ASTRAY_IN: usize = 10;
+
+/// Each of these widths once, or none where they are too many to say how wide
+/// a space is.
+fn each_once(mut widths: Vec<f32>) -> Vec<f32> {
+    widths.retain(|w| *w > NARROWEST);
+    widths.sort_by(f32::total_cmp);
+    widths.dedup_by(|a, b| *a - *b < AS_WIDE / 2.0);
+    if widths.len() > MAX_WIDTHS {
+        widths.clear();
+    }
+    widths
+}
+
+/// How wide the spaces are that a page draws, in the size of their text.
+fn space_widths(glyphs: &[PositionedGlyph]) -> Vec<f32> {
+    let space = |g: &&PositionedGlyph| matches!(g.text.as_deref(), Some(" " | "\u{a0}"));
+    let spaces = glyphs.iter().filter(space).filter(|g| g.size > 0.0);
+    each_once(spaces.map(|g| g.advance / g.size).collect())
+}
+
+/// Before which letters of a line a space belongs that was never drawn.
+///
+/// What prints from Chrome and from Google Docs (Skia) leaves out a space that
+/// is a piece of its line of its own: between two numbers in Arabic, beside a
+/// bold word, and between most words of an Arabic page. Only the distance
+/// says that it is there, and it is a short one: letters set wide stand as far
+/// apart, and so do some of a file that gives its letters other widths than
+/// the font has. But they do not stand apart by exactly a space.
+fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
+    // How far the letter at `k` stands from the one before it; nothing where
+    // one of them is a space, or the width of the first is unknown. A large
+    // first letter stands as far from its word as the writer liked.
+    let apart = |k: usize| {
+        let (a, b) = (line.get(k.checked_sub(1)?)?, line.get(k)?);
+        let first = k == 1 && a.size >= FIRST_LETTER * b.size && is_one_letter(&a.text);
+        (a.adv > 0.0 && !first && !is_space(a) && !is_space(b)).then_some(b.from - a.to)
+    };
+    // And how much further that is than the letters on either side of the two
+    // stand apart: those of a word that is set wide do as well, and a space is
+    // on one side of a letter at most.
+    let more = |k: usize| {
+        let gap = apart(k);
+        let beside = [apart(k - 1), apart(k + 1)].into_iter().flatten();
+        beside.filter_map(move |beside| Some(gap? - beside.max(0.0)))
+    };
+    let size = |k: usize| line[k - 1].size.min(line[k].size);
+    let is_one_of = |gap: f32, widths: &[f32]| {
+        gap > NARROWEST && widths.iter().any(|w| (gap - w).abs() <= AS_WIDE)
+    };
+    let mut found = vec![false; line.len()];
+
+    if !line.iter().any(|c| is_space(c)) {
+        let (mut pairs, mut astray) = (0, 0);
+        for (k, found) in found.iter_mut().enumerate().skip(1) {
+            let Some(more) = more(k).max_by(f32::total_cmp) else {
+                continue;
+            };
+            pairs += 1;
+            *found = more > LEFT_OUT * size(k);
+            astray += usize::from(!*found && more > TOGETHER * size(k));
+        }
+        if astray * ONE_ASTRAY_IN > pairs {
+            found.fill(false);
+        }
+        // Single letters have a space on both sides ("dd / mm / y y y y"): as
+        // far apart as the words of their line.
+        let gaps = |k: usize| apart(k).map(|gap| gap / size(k));
+        let words = (1..line.len()).filter(|k| found[*k]).filter_map(gaps);
+        let words = each_once(words.collect());
+        for (k, found) in found.iter_mut().enumerate().skip(1) {
+            *found |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
+        }
+        return found;
+    }
+
+    // Words set close or wide have it between them in place of a space's own
+    // width: as much as the spaces that were drawn.
+    let mut set: Vec<f32> = (1..line.len().saturating_sub(1))
+        .filter(|&k| is_space(line[k]) && !is_space(line[k - 1]) && !is_space(line[k + 1]))
+        .map(|k| (line[k + 1].from - line[k - 1].to) / line[k].size)
+        .collect();
+    set.sort_by(f32::total_cmp);
+    let mut widths = widths.to_vec();
+    if let (Some(least), Some(most)) = (set.first(), set.last()) {
+        widths.extend((most - least < 2.0 * AS_WIDE).then_some(*least));
+    }
+    let as_wide = |gap: f32, k: usize| {
+        let mut sizes = [line[k - 1].size, line[k].size].into_iter();
+        sizes.any(|size| is_one_of(gap / size, &widths))
+    };
+    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
+    for k in 1..line.len() {
+        // Single digits ("5 6 7") have a space on both sides.
+        let single = digit(line[k - 1]) && digit(line[k]);
+        found[k] = more(k).any(|more| as_wide(more, k))
+            || (single && apart(k).is_some_and(|gap| as_wide(gap, k)));
+    }
+    found
 }
 
 /// Group glyphs into lines, order clusters by position, attach marks, and
@@ -725,6 +849,9 @@ fn cascade_baselines(run: &[((f32, f32), &PositionedGlyph)]) -> Vec<f32> {
     base
 }
 
+/// The raised figures looked past for the letter a lowered one stands beside.
+const MAX_FIGURES_OVER: usize = 4;
+
 /// Reads a small glyph lowered beside a letter on that letter's baseline,
 /// in `base` (see `cascade_baselines`; `run` is the same).
 ///
@@ -761,6 +888,18 @@ fn lowered_baselines(run: &[((f32, f32), &PositionedGlyph)], base: &mut [f32]) -
     };
     for i in 1..run.len() {
         settle(i, i - 1);
+        // TeX draws the raised figures first and the lowered ones after
+        // them, back at the letter's edge (SO₄²⁻, row H31).
+        let figure = run[i].1.size;
+        let like = |k: &usize| (run[*k].1.size - figure).abs() <= 0.1 * figure;
+        let raised = (0..i).rev().take(MAX_FIGURES_OVER).take_while(like).count();
+        if raised > 0 && raised < i {
+            let letter = i - 1 - raised;
+            let ((lx, _), big) = run[letter];
+            if run[i].0 .0 >= lx + 0.5 * big.advance {
+                settle(i, letter);
+            }
+        }
     }
     for i in (1..run.len()).rev() {
         settle(i - 1, i);
@@ -919,6 +1058,131 @@ fn small_lines_apart<'a>(
     out.retain(|line| !line.2.is_empty());
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
+}
+
+/// How many lines beside a large first letter are looked at: a letter ten
+/// lines tall is rare, and a page of nothing but large letters is not read
+/// again for each.
+const MAX_LINES_BESIDE: usize = 12;
+/// How many times as large as the lines beside it a first letter is at least.
+const FIRST_LETTER: f32 = 1.8;
+
+fn is_one_letter(text: &str) -> bool {
+    let mut chars = text.chars();
+    matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic())
+}
+
+/// Puts a large first letter with the first of the lines it stands beside.
+///
+/// Its foot is on the last of them, or near it, and it was read into that
+/// one or as a line of its own ("nce the lease … Oand receives", row H31).
+/// A first letter is one letter, the leftmost of its line, at least 1.8
+/// times as large as the lines beside it, which begin right after it. Only
+/// for letters that do not join: the first of an Arabic word is not set so.
+fn first_letters_first(lines: &mut Vec<Line>, frame: &dyn Fn(&PositionedGlyph) -> (f32, f32)) {
+    /// Where the words of a line begin and how large they are, without `but`.
+    fn start(
+        glyphs: &LineGlyphs,
+        but: usize,
+        frame: &dyn Fn(&PositionedGlyph) -> (f32, f32),
+    ) -> Option<(f32, f32)> {
+        glyphs
+            .iter()
+            .filter(|(ci, g)| *ci != but && !glyph_text(g).trim().is_empty())
+            .map(|(_, g)| (frame(g).0, g.size))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+    let mut moved = false;
+    for i in 1..lines.len() {
+        let letter = lines[i]
+            .2
+            .iter()
+            .copied()
+            .filter(|(_, g)| !glyph_text(g).trim().is_empty())
+            .min_by(|a, b| frame(a.1).0.total_cmp(&frame(b.1).0));
+        let Some((ci, letter)) = letter else { continue };
+        if !is_one_letter(glyph_text(letter)) || joins_cursively(letter) {
+            continue;
+        }
+        let (x, foot) = frame(letter);
+        let end = x + letter.advance.max(0.0);
+        let small = |size: f32| letter.size >= FIRST_LETTER * size;
+        let follows =
+            |from: f32| from >= end - 0.1 * letter.size && from <= end + 0.35 * letter.size;
+        let own = start(&lines[i].2, ci, frame);
+        if own.is_some_and(|(from, size)| !small(size) || !follows(from)) {
+            continue;
+        }
+        let mut first = None;
+        for j in (i.saturating_sub(MAX_LINES_BESIDE)..i).rev() {
+            // A capital is about 0.7 of its size tall.
+            if lines[j].0 <= foot - 0.75 * letter.size {
+                break;
+            }
+            match start(&lines[j].2, ci, frame) {
+                Some((from, size)) if small(size) && follows(from) => first = Some(j),
+                // A word over or under the letter: it is no first letter.
+                Some((from, _)) if from < end => {
+                    first = None;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(j) = first {
+            lines[i].2.retain(|(at, _)| *at != ci);
+            lines[j].2.push((ci, letter));
+            // What is left is as tall as its own letters.
+            if let Some((_, size)) = own {
+                lines[i].1 = size;
+            }
+            moved = true;
+        }
+    }
+    if moved {
+        lines.retain(|line| !line.2.is_empty());
+    }
+}
+
+/// Puts figures that stand over each other after a letter in the order they
+/// are said, the lowered ones first: SO₄²⁻ has its 4 and its 2 at the same
+/// place along the line, and was read "SO24-" (row H31). `v` is a line in
+/// visual order.
+fn stacked_figures_in_order(v: &mut LineGlyphs, frame: &dyn Fn(&PositionedGlyph) -> (f32, f32)) {
+    let mut i = 1;
+    while i < v.len() {
+        let letter = v[i - 1].1;
+        let (_, level) = frame(letter);
+        // Below its letter's baseline (1), above it (-1), or neither.
+        let side = |g: &PositionedGlyph| -> i32 {
+            let off = frame(g).1 - level;
+            if g.size > 0.85 * letter.size || off.abs() < 0.08 * letter.size {
+                0
+            } else {
+                off.signum() as i32
+            }
+        };
+        let mut end = i;
+        while end < v.len() && side(v[end].1) != 0 {
+            end += 1;
+        }
+        let reach = |which: i32| {
+            v[i..end]
+                .iter()
+                .filter(|(_, g)| side(g) == which)
+                .map(|(_, g)| (frame(g).0, frame(g).0 + g.advance.max(0.0)))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        if let (Some(low), Some(high)) = (reach(1), reach(-1)) {
+            let over = low.1.min(high.1) - low.0.max(high.0);
+            if over > 0.5 * (low.1 - low.0).min(high.1 - high.0) {
+                let (lowered, raised): (LineGlyphs, LineGlyphs) =
+                    v[i..end].iter().partition(|(_, g)| side(g) == 1);
+                v.splice(i..end, lowered.into_iter().chain(raised));
+            }
+        }
+        i = end.max(i) + 1;
+    }
 }
 
 /// Where each glyph of a line stands along it, for putting the line in
@@ -1092,7 +1356,9 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             }
         }
         let gathered = lines.split_off(first_line_of_angle);
-        lines.extend(small_lines_apart(gathered, &|g| frame(g, angle)));
+        let mut gathered = small_lines_apart(gathered, &|g| frame(g, angle));
+        first_letters_first(&mut gathered, &|g| frame(g, angle));
+        lines.extend(gathered);
         line_angles.resize(lines.len(), angle);
     }
     // Along each line's own baseline. Screen x only works for horizontal text:
@@ -1138,6 +1404,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         *v = order.into_iter().map(|i| v[i]).collect();
+        stacked_figures_in_order(v, &|g| frame(g, *angle));
     }
 
     // 2. attach marks: the owning base is content-adjacent and shares the mark's pen origin
@@ -1220,21 +1487,32 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         }
     }
 
+    let widths = space_widths(glyphs);
     let mut out = vec![];
     for (li, ((y, size, bases), angle)) in lines.into_iter().zip(line_angles).enumerate() {
         let mut clusters: Vec<Cluster> = bases
             .iter()
-            .map(|(ci, g)| Cluster {
+            .map(|(ci, g)| {
                 // along the baseline, so word gaps are measured the way the run reads
-                x: frame(g, angle).0,
-                adv: g.advance,
-                text: glyph_text(g).to_string(),
-                size: g.size,
-                ci: *ci,
+                let x = frame(g, angle).0;
+                Cluster {
+                    x,
+                    adv: g.advance,
+                    from: x,
+                    to: x + g.advance,
+                    size: g.size,
+                    text: glyph_text(g).to_string(),
+                    ci: *ci,
+                }
             })
             .collect();
         for (pos, m) in &attached[li] {
             if let Some(c) = clusters.get_mut(*pos) {
+                if m.advance > 0.0 {
+                    let x = frame(m, angle).0;
+                    c.from = c.from.min(x);
+                    c.to = c.to.max(x + m.advance);
+                }
                 let t = glyph_text(m);
                 let first = t.chars().next().unwrap_or('\0');
                 let dot =
@@ -1296,6 +1574,18 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         // cluster its own advance, an inserted space the gap it stands for.
         let mut drawn: Vec<(f32, f32)> = vec![];
         let mut prev_end: Option<(f32, f32)> = None;
+        let largest = clusters.iter().map(|c| c.size).fold(0.0, f32::max);
+        // A raised figure over a longer lowered one ends before it does: what
+        // follows them is measured from the longer.
+        let over_a_longer = |before: f32, reach: f32, c: &Cluster| {
+            before == c.size && c.size <= 0.85 * largest && c.x < reach - 0.5 * c.adv
+        };
+        for k in 1..clusters.len() {
+            let (before, c) = (&clusters[k - 1], &clusters[k]);
+            if over_a_longer(before.size, before.to, c) {
+                clusters[k].to = before.to.max(c.to);
+            }
+        }
         // A space the pen did not move past is no gap between words: Word
         // draws some with the next letter on top of them, or hangs a
         // paragraph's last one over its full stop, and read on whichever side
@@ -1305,7 +1595,6 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         // before a space may overhang it by its kerning (Amiri's ك in the
         // editor's own text), and a later run may overlap it (a number set
         // in another font): neither moved the pen back, and the space stays.
-        let is_space = |c: &Cluster| !c.text.is_empty() && c.text.trim().is_empty();
         let at: std::collections::HashMap<usize, usize> = clusters
             .iter()
             .enumerate()
@@ -1328,13 +1617,15 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                     || ((o.x + o.adv) - (c.x + c.adv)).abs() <= same_place)
                 && (c.x + c.adv).min(o.x + o.adv) - c.x.max(o.x) >= 0.8 * c.adv
         };
-        for c in &clusters {
-            if is_space(c) && pen_stayed(c) {
-                continue;
-            }
+        let shown: Vec<&Cluster> = clusters
+            .iter()
+            .filter(|c| !(is_space(c) && pen_stayed(c)))
+            .collect();
+        let left_out = spaces_left_out(&shown, &widths);
+        for (c, left_out) in shown.into_iter().zip(left_out) {
             if let Some((pe, before)) = prev_end {
                 let gap = c.x - pe;
-                if gap > least_gap(before, c.size)
+                if (gap > least_gap(before, c.size) || left_out)
                     && !visual.last().map(|t| t.ends_with(' ')).unwrap_or(true)
                     && !c.text.starts_with(' ')
                 {
@@ -1345,7 +1636,11 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             visual.push(fold_presentation_forms(&c.text));
             let end = c.x + if c.adv > 0.0 { c.adv } else { median_adv };
             drawn.push((c.x, end));
-            prev_end = Some((end, c.size));
+            let reached = match prev_end {
+                Some((pe, before)) if over_a_longer(before, pe, c) => pe.max(end),
+                _ => end,
+            };
+            prev_end = Some((reached, c.size));
         }
         let (mapped, direction) = clusters_to_logical_mapped(&visual);
         let (text, spans) = finish_line(&mapped, &drawn);
@@ -1505,6 +1800,82 @@ mod tests {
             let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
             assert_eq!(texts, [says]);
         }
+    }
+
+    /// Words at a place of their own, as `drawn` sets them.
+    fn words_at(text: &str, x: f32, size: f32, down: f32) -> Vec<PositionedGlyph> {
+        let mut line = drawn(&[(text, size, -down)]);
+        line.iter_mut().for_each(|g| g.x += x - 50.0);
+        line
+    }
+
+    fn said(glyphs: &[PositionedGlyph]) -> Vec<String> {
+        let lines = reconstruct_lines(glyphs);
+        lines.into_iter().map(|l| l.text).collect()
+    }
+
+    /// SO₄²⁻: the lowered figure and the raised ones stand over each other,
+    /// and read from left to right they were shuffled ("SO24-", row H31).
+    #[test]
+    fn a_figure_over_another_is_read_after_it() {
+        let low = |t: &str| words_at(t, 50.0 + 12.0, 7.0, 3.0);
+        let high = |t: &str| words_at(t, 50.0 + 12.0, 7.0, -5.0);
+        let so = drawn(&[("SO", 12.0, 0.0)]);
+        let rest = words_at(" ion", 50.0 + 12.0 + 7.0, 12.0, 0.0);
+        for parts in [
+            [so.clone(), low("4"), high("2-"), rest.clone()],
+            [so.clone(), high("2-"), low("4"), rest.clone()],
+        ] {
+            assert_eq!(said(&parts.concat()), ["SO42- ion"]);
+        }
+        // The lowered figures reach further than the raised one.
+        let parts = [so.clone(), low("12"), high("3"), rest.clone()];
+        assert_eq!(said(&parts.concat()), ["SO123 ion"]);
+        let close = words_at("ions", 50.0 + 12.0 + 7.0, 12.0, 0.0);
+        let parts = [so.clone(), low("12"), high("3"), close];
+        assert_eq!(said(&parts.concat()), ["SO123ions"]);
+        // One after the other, they are read as they stand.
+        let after = words_at("4", 50.0 + 12.0 + 3.5, 7.0, 3.0);
+        assert_eq!(said(&[so, high("2"), after, rest].concat()), ["SO24 ion"]);
+    }
+
+    /// A large first letter stands beside the first lines of its paragraph
+    /// with its foot on the last of them, and was read into that one
+    /// ("nce the lease … Oand receives", row H31).
+    #[test]
+    fn a_large_first_letter_is_read_with_the_first_line_beside_it() {
+        let beside = |x: f32| {
+            [
+                words_at("nce the lease is signed", x, 10.0, 0.0),
+                words_at("the tenant pays", x, 10.0, 12.0),
+                words_at("and gets the keys", x, 10.0, 24.0),
+            ]
+            .concat()
+        };
+        let under = words_at("at the office.", 50.0, 10.0, 36.0);
+        let want = [
+            "Once the lease is signed",
+            "the tenant pays",
+            "and gets the keys",
+            "at the office.",
+        ];
+        for foot in [24.0, 26.0, 21.0] {
+            let letter = words_at("O", 50.0, 40.0, foot);
+            // Close to it, and as far away as a space is wide.
+            for x in [72.0, 75.0] {
+                let page = [letter.clone(), beside(x), under.clone()].concat();
+                assert_eq!(said(&page), want, "{foot} {x}");
+            }
+        }
+        // A large figure, and a letter away from the lines, are no first letter.
+        let figure = [words_at("5", 50.0, 40.0, 24.0), beside(72.0)].concat();
+        assert_eq!(said(&figure)[0], "nce the lease is signed");
+        let away = [words_at("O", 50.0, 40.0, 24.0), beside(150.0)].concat();
+        assert_eq!(said(&away)[0], "nce the lease is signed");
+        // A line above the letter's head is not beside it.
+        let over = words_at("Words before", 72.0, 10.0, -14.0);
+        let page = [over, words_at("O", 50.0, 40.0, 24.0), beside(72.0)].concat();
+        assert_eq!(said(&page)[..2], ["Words before", want[0]]);
     }
 
     /// A caption set close under a large heading was read letter by letter
@@ -2244,6 +2615,145 @@ mod tests {
             glyph(504.22, 5.77, "د"),
         ];
         assert_eq!(texts(&g), ["دة كت"]);
+    }
+
+    /// A line of letters half their size wide. Of each piece: its letters, how
+    /// much white is between them, and how much after the piece, both in the
+    /// size. A blank in a piece is a space that is drawn, `blank` wide.
+    fn spaced(y: f32, blank: f32, pieces: &[(&str, f32, f32)]) -> Vec<PositionedGlyph> {
+        let (mut x, mut out) = (50.0, vec![]);
+        for (text, between, after) in pieces {
+            let mut letters = text.chars().peekable();
+            while let Some(c) = letters.next() {
+                let advance = if c == ' ' { 10.0 * blank } else { 5.0 };
+                out.push(PositionedGlyph {
+                    x,
+                    y,
+                    angle: 0.0,
+                    size: 10.0,
+                    advance,
+                    text: Some(c.to_string()),
+                    gid: 0,
+                    font: 0,
+                });
+                let white = letters.peek().map_or(after, |_| between);
+                x += advance + 10.0 * white;
+            }
+        }
+        out
+    }
+
+    /// A browser that prints in a variable font leaves out a space that stands
+    /// alone, and only the distance tells of it. Read as one number, the
+    /// three of "011 555 0199" came from the wrong end too (row L43).
+    #[test]
+    fn a_space_that_was_left_out_is_found_by_its_width() {
+        let phone = [
+            ("0199", 0.0, 0.28),
+            ("555", 0.0, 0.28),
+            ("011 فتاه", 0.0, 0.0),
+        ];
+        assert_eq!(texts(&spaced(9.0, 0.28, &phone)), ["هاتف 011 555 0199"]);
+        let bold = [
+            ("Ask Huda", 0.0, 0.28),
+            ("Ali", 0.0, 0.28),
+            ("Salem", 0.0, 0.0),
+        ];
+        assert_eq!(texts(&spaced(9.0, 0.28, &bold)), ["Ask Huda Ali Salem"]);
+        // On both sides of one digit, and after a word that is set wide.
+        let digits = [("5", 0.0, 0.28), ("6", 0.0, 0.28), ("7 rooms", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &digits)), ["5 6 7 rooms"]);
+        let wide = [("NAME:", 0.2, 0.48), ("John Smith", 0.0, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &wide)), ["NAME: John Smith"]);
+        // Words set close: as far apart as those with a space drawn.
+        let mut close = spaced(9.0, 0.28, &[("set close ", 0.0, 0.0)]);
+        close.iter_mut().skip(4).for_each(|g| g.x -= 0.5);
+        close.extend(spaced(9.0, 0.28, &[("in", 0.0, 0.23), ("bold", 0.0, 0.0)]));
+        let end = close[9].x + 2.3;
+        close.iter_mut().skip(10).for_each(|g| g.x += end - 50.0);
+        assert_eq!(texts(&close), ["set close in bold"]);
+    }
+
+    /// A distance that is not a space's: a file may give its letters other
+    /// widths than their font has, and a heading or a number may be set wide.
+    #[test]
+    fn letters_further_apart_are_no_words_of_their_own() {
+        let read = |blank, pieces: &[_]| texts(&spaced(9.0, blank, pieces)).join("|");
+        let astray = [("wor", 0.0, 0.25), ("ds in a row", 0.0, 0.0)];
+        assert_eq!(read(0.28, &astray), "words in a row");
+        let uneven = [("wo", 0.1, 0.28), ("rds in a row", 0.07, 0.0)];
+        assert_eq!(read(0.28, &uneven), "words in a row");
+        let wide = [("NAME:", 0.28, 0.28), (" John", 0.0, 0.0)];
+        assert_eq!(read(0.28, &wide), "NAME: John");
+        let number = [("123456", 0.2, 0.2), (" today", 0.0, 0.0)];
+        assert_eq!(read(0.28, &number), "123456 today");
+        // A Nastaliq's space is as narrow as the white inside its words.
+        let narrow = [("wor", 0.0, 0.12), ("ds in", 0.0, 0.0)];
+        assert_eq!(read(0.12, &narrow), "words in");
+    }
+
+    /// The tatweel that stretches a letter is read as a mark on it, and there
+    /// is no white where it stands.
+    #[test]
+    fn a_stretched_letter_is_no_space() {
+        let mut word = spaced(9.0, 0.28, &[("بن", 0.0, 0.28), ("دع ةراد", 0.0, 0.0)]);
+        assert_eq!(texts(&word), ["دارة عد نب"]);
+        let tatweel = PositionedGlyph {
+            x: 60.0,
+            advance: 2.8,
+            text: Some("ـ".into()),
+            ..word[0].clone()
+        };
+        word.insert(2, tatweel);
+        let read = texts(&word).remove(0);
+        assert_eq!(read.replace('ـ', ""), "دارة عدنب");
+    }
+
+    /// Each space of a scan's text layer is as wide as the paper between its
+    /// two words: so many widths say nothing of what a space is there.
+    #[test]
+    fn spaces_of_every_width_tell_of_none() {
+        let page = |lines: usize| {
+            let mut page = spaced(9.0, 0.5, &[("wor", 0.0, 0.28), ("ds in", 0.0, 0.0)]);
+            for line in 0..lines {
+                let blank = 0.28 + 0.02 * line as f32;
+                page.extend(spaced(
+                    29.0 + 20.0 * line as f32,
+                    blank,
+                    &[("a b", 0.0, 0.0)],
+                ));
+            }
+            texts(&page).remove(0)
+        };
+        assert_eq!(page(3), "wor ds in");
+        assert_eq!(page(20), "words in");
+    }
+
+    /// Google Docs draws hardly a space of an Arabic page. A line that draws
+    /// none has one wherever its letters, close together otherwise, stand
+    /// apart; where many of them do, it is the widths that are wrong.
+    #[test]
+    fn a_line_that_draws_no_space_has_them_where_its_letters_part() {
+        let words = [
+            ("digital", 0.0, 0.2),
+            ("safety", 0.0, 0.22),
+            ("guide", 0.0, 0.0),
+        ];
+        assert_eq!(texts(&spaced(9.0, 0.28, &words)), ["digital safety guide"]);
+        let wide = [("INVOICE", 0.15, 0.35), ("NUMBER", 0.15, 0.0)];
+        assert_eq!(texts(&spaced(9.0, 0.28, &wide)), ["INVOICE NUMBER"]);
+        let single = [("day", 0.0, 0.22), ("d/mm/yyyy", 0.22, 0.0)];
+        assert_eq!(
+            texts(&spaced(9.0, 0.28, &single)),
+            ["day d / m m / y y y y"]
+        );
+        let astray = [
+            ("di", 0.0, 0.1),
+            ("gi", 0.0, 0.2),
+            ("tal", 0.0, 0.12),
+            ("ly", 0.0, 0.0),
+        ];
+        assert_eq!(texts(&spaced(9.0, 0.28, &astray)), ["digitally"]);
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, corpus, openPdf, test } from './helpers';
+import { emptyBoxes } from './pdfBytes';
 
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const ENGLISH = corpus('generated/chrome-windows-arial-tahoma-times.pdf');
@@ -185,6 +186,34 @@ test.describe('Page marks are drawn into the file, read back in Arabic, and come
       if (index === 0) expect(read.marks).not.toContain('Confidential');
       else expect(read.marks).toContain(`Page ${index + 1} of ${count}`);
     }
+  });
+
+  test('in a font without Arabic: a header and a watermark in Arabic are drawn in one that has it, and the panel says so', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, ENGLISH);
+    await chooseTool(page, 'Page marks');
+    const p = panel(page);
+    const font = () => p.getByRole('combobox', { name: 'Font' });
+    const instead = p.getByText('\u2068Inter\u2069 does not have all the letters');
+
+    await p.getByRole('radio', { name: 'Header & footer' }).click();
+    await font().selectOption('inter');
+    await p.getByRole('textbox', { name: 'Centre' }).fill('Approved');
+    await expect(instead, 'English is drawn in the font that was chosen').toHaveCount(0);
+    await p.getByRole('textbox', { name: 'Centre' }).fill('معتمد من الإدارة');
+    await expect.soft(instead).toContainText('Cairo');
+    await p.getByRole('button', { name: 'Apply' }).click();
+    await expect(p.locator('.marks-item')).toHaveCount(1);
+
+    await p.getByRole('radio', { name: 'Watermark' }).click();
+    await font().selectOption('inter');
+    await p.getByRole('textbox', { name: 'Text', exact: true }).fill('مسودة');
+    await p.getByRole('button', { name: 'Apply' }).click();
+    await expect(p.locator('.marks-item')).toHaveCount(2);
+
+    const saved = await saveAs(page, 'marks-inter-arabic');
+    expect(emptyBoxes(readFileSync(saved)), 'empty boxes on the page').toBe(0);
+    expect((await marksText(saved, 0)).marks).toContain('معتمد من الإدارة');
   });
 
   test('chosen before a file is open, the panel works; numbers are typed; the preview is drawn once; summaries say what is drawn', async ({ page, stayLocal: _ }) => {

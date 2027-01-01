@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { HOLD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { HOLD_MS, LOAD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -17,6 +17,8 @@ import { installReadingOrder } from './embedText';
 import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
+import { installPageStrip } from './pageStrip';
+import { onePageAtATime } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
 import { installSteadyZoom } from './steadyZoom';
@@ -276,10 +278,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
-    // would undo it. Let go of below once the view has settled, or at most
-    // a few seconds on.
+    // would undo it. Let go of below once the view has settled, at most a few
+    // seconds after the file is loaded: until then EmbedPDF names page 1 of it,
+    // and a page gone to is lost (L25).
     const arriving = !same;
-    if (arriving) holdPages(HOLD_MS);
+    if (arriving) holdPages(LOAD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -305,7 +308,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         (error: unknown) => {
           if (openedRef.current !== documentId) return false;
           uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);
-          if (arriving) releasePages();
+          releasePages();
           onError?.(!same);
           return false;
         },
@@ -316,7 +319,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       onOpened?.(current);
     } catch (error) {
       uiLog(`embedpdf could not open ${currentName}: ${JSON.stringify(error)}`);
-      if (arriving) releasePages();
+      releasePages();
       onError?.(!same);
       return;
     }
@@ -331,8 +334,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       seenRef.current.add(currentName);
       setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
     }
-    // A slow load outlasts the hold above: a page asked for waits from the
-    // load's end as well, until the opening zoom is set.
+    // Loaded: a page asked for waits only until the opening zoom is set.
     void loaded.then((ok) => {
       if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(HOLD_MS);
     });
@@ -500,6 +502,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           });
           // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
           const words = installTextTool(registry);
+          // One page at a time shows one page, however wide the window (pageStrip.ts).
+          const strip = installPageStrip(registry);
           // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
           const jumps = linkJumpsIn(registry);
           // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -524,6 +528,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             steady();
             words();
             jumps.stop();
+            strip();
             reach();
             word();
             line();
@@ -537,7 +542,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
           });
           edgeRef.current?.stop();
-          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
+          // Not in the strip of "One page at a time": the right edge there is the last page's, and an Arabic
+          // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
+          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
           onRegistry?.(registry);
           openInTurn(registry, bytes, name, password);
         }}

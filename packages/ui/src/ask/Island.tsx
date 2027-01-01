@@ -102,12 +102,15 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse } from './elsewhere';
+import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
+import { asksToSee, leftToThePerson, takesAway } from './losing';
+import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
 import { namesIt, pickByWords, sayChoices } from './choices';
-import { answerLanguages, asksBack, historyMessages, isNo, isYes, offeredUrl, safeSite, siteAsked, siteName, stillFresh } from './followUp';
-import { refusal, settingRefused } from './negation';
+import { FOLLOW_UP_MS, answerLanguages, asksBack, historyMessages, isClearYes, isNo, isYes, offeredUrl, readAgainAs, safeSite, settledAnswer, siteAsked, siteName, stillFresh } from './followUp';
+import { habitRefused, refusal, settingRefused } from './negation';
 import type { LastTurn } from './followUp';
 import { DECK_LOOKS, DECK_SIZES, canvasMeasure, deckAsked, deckFile, deckGrammar, deckPrompt, deckRequest, deckTopic, drawBackground, readDeck } from './deck';
 import type { DeckLook } from './deck';
@@ -115,7 +118,7 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
 import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
@@ -469,6 +472,8 @@ type Phase =
       step: number;
       of: number;
       wait: GuideWait;
+      /** What it takes away, said before the yes (`losing.ts`). */
+      away?: string;
       /** Do it for me was asked outside ZOOD PDF: it only points there. */
       onlyPoints: boolean;
     }
@@ -649,6 +654,15 @@ function Island() {
   /** The step on the screen, 0..1, that a click near counts as done. */
   const target = useRef<{ x: number; y: number } | null>(null);
 
+  /**
+   * A question on the card ("Should I do it?"), kept while the person is
+   * answering it with the keys instead of the button: held or tapped to say
+   * "yes", or to type it. Their next words answer it: a yes goes on with what
+   * was asked, anything else lets go of it (`answersHeld`). Until 0.4.46 the
+   * keys ended the question, and the "yes" became a request about nothing.
+   */
+  const held = useRef<{ phase: Phase; at: number } | null>(null);
+
   const waitFor = (atMost = 0) =>
     new Promise<'next' | 'stop'>((resolve) => {
       waiter.current = resolve;
@@ -714,6 +728,7 @@ function Island() {
   /** Lets go of the request being done and of the last one's card: nothing of it is waited for or shown any more. */
   const dropRun = () => {
     era.current += 1;
+    held.current = null;
     listening.current = false;
     plan.current = null;
     lastRun.current = null;
@@ -810,6 +825,46 @@ function Island() {
   };
   const endGuideNow = useEffectEvent(endGuide);
   const dropRunNow = useEffectEvent(dropRun);
+  /** The keys, while a question is on the card: it is kept for the answer. False when there is none. */
+  const holdNow = useEffectEvent((): boolean => {
+    if (held.current) return Date.now() - held.current.at < FOLLOW_UP_MS;
+    if (shut.current || !((phase.kind === 'guide' && phase.wait === 'confirm' && waiter.current) || phase.kind === 'confirm')) return false;
+    held.current = { phase, at: Date.now() };
+    setPlanView(null);
+    return true;
+  });
+  /** The question kept, as the answer before it is: it says which language a short spoken "yes" is heard in. */
+  const heldTurn = (): LastTurn | null => {
+    const question = held.current;
+    if (!question || !('words' in question.phase)) return null;
+    const { words } = question.phase;
+    return { words, say: translate(languageOf(words), 'ask.guide.confirmAway'), text: '', url: null, at: question.at };
+  };
+  /** Whether `words` were the answer to a question kept, and are done with. Any but a yes or a no is a request of its own, and nothing of the question goes on. */
+  const answersHeld = (words: string, spoken: boolean): boolean => {
+    const question = held.current;
+    if (!question) return false;
+    held.current = null;
+    if (Date.now() - question.at < FOLLOW_UP_MS && (isYes(words) || isClearYes(words))) {
+      const run = plan.current;
+      if (run) setPlanView(viewOf(run));
+      setPhase(question.phase);
+      // "Why not?", "sure?", «افتحه»: near a yes and not one, so the question stays, and is asked once more.
+      if (!isClearYes(words)) {
+        aloud(question.phase.kind === 'guide' && question.phase.away ? `${question.phase.say}. ${question.phase.away} ${translate(languageOf(question.phase.words), 'ask.guide.confirmAway')}` : translate(languageOf(words), 'ask.guide.confirmAway'), spoken);
+        return true;
+      }
+      if (question.phase.kind === 'confirm') doIt(question.phase.decision, question.phase.profile);
+      else answer('next');
+      return true;
+    }
+    endGuide();
+    dropRun();
+    if (!isNo(words)) return false;
+    lastTurn.current = null;
+    sayOnly(words, translate(languageOf(words), 'ask.followUp.no'), spoken);
+    return true;
+  };
   const stopActingNow = useEffectEvent(stopActing);
 
   /** A step by its name: the tool, the file to make, or the kind of thing it is. */
@@ -916,7 +971,7 @@ function Island() {
     const time = Date.now();
     setNow(time);
     const run = plan.current;
-    if (!run || run.noted === run.at) return; // Between two steps.
+    if (!run || run.noted === run.at || held.current) return; // Between two steps, or its question is being answered.
     if (skipping.current) {
       if (time - run.stopAt >= GRACE_MS) abandon(run);
       return;
@@ -940,7 +995,8 @@ function Island() {
   // is remembered and its card stays.
   useEffect(() => {
     const run = plan.current;
-    if (!run || !stepEnded(phase)) return;
+    // "I did not hear you", while its question is being answered, is not the step's end.
+    if (!run || held.current || !stepEnded(phase)) return;
     const step = run.steps[run.at];
     if (run.noted !== run.at) {
       run.noted = run.at;
@@ -995,7 +1051,7 @@ function Island() {
   const waiting = waitsOn(phase);
   useEffect(() => {
     const run = plan.current;
-    if (!run || run.noted === run.at) return;
+    if (!run || run.noted === run.at || held.current) return;
     const step = run.steps[run.at];
     run.waits = waiting;
     run.stepAt = Date.now();
@@ -1174,7 +1230,7 @@ function Island() {
       const moment = momentOf(await still(mine, invokeHost('ask_moment')));
       const sees = Boolean(brain.sees) && moment.screen;
       if (!sees && !moment.readable)
-        return setPhase({ kind: 'problem', message: 'ask.problem.screen' });
+        return setPhase({ kind: 'problem', message: prefs.screen ? 'ask.problem.screen' : 'ask.problem.screenOff' });
       if (!sees) setPhase({ kind: 'reading' });
       const text = await still(mine, wordsOfWindow(moment, brain));
       setPhase({ kind: 'drafting', app: moment.app });
@@ -1368,6 +1424,11 @@ function Island() {
     }
     keepFact(fact, Date.now());
     const kept = factVerdict(fact, readJournal(), language);
+    if (kept.end === 'done' && asksToBeReminded(words)) {
+      // Kept, and never "done": nothing here speaks up when the time comes.
+      verdict.current = answered(translate(language, 'ask.check.fact.noReminder'));
+      return sayOnly(words, translate(language, 'ask.plan.noReminder', { fact }), spoken);
+    }
     verdict.current = kept;
     return sayOnly(words, kept.end === 'done' ? translate(language, 'ask.plan.remembered', { fact }) : kept.note, spoken);
   };
@@ -1866,7 +1927,9 @@ function Island() {
       got = await write(false);
     }
     if (era.current !== mine) return;
-    let fault = answerFault(cleanAnswer(got.text), whole, language, got);
+    const last = lastTurn.current;
+    const before = stillFresh(last, Date.now()) ? `${last.words} ${last.say}` : '';
+    let fault = answerFault(cleanAnswer(got.text), whole, language, { ...got, before });
     // An answer that does not hold is written once more: an empty one without the notes, a cut one
     // shorter, one in the wrong language told its language again.
     const again = secondTry(fault, got.timedOut);
@@ -1875,7 +1938,7 @@ function Island() {
       try {
         const next = await write(again !== 'plain', retryLine(again, language));
         if (era.current !== mine) return;
-        const nextFault = answerFault(cleanAnswer(next.text), whole, language, next);
+        const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = language === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
         if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
@@ -1892,6 +1955,11 @@ function Island() {
       uiLog('ask: the model wrote nothing');
       verdict.current = answerVerdict('empty', language, minutes);
       return sayOnly(whole, translate(language, 'ask.answer.nothing'), spoken);
+    }
+    if (fault === 'example') {
+      // Twice an example instead of an answer: said so, and not read out as if it were one.
+      verdict.current = answerVerdict(fault, language, minutes);
+      return sayOnly(whole, translate(language, 'ask.check.answer.off'), spoken);
     }
     const all = [decision.say, decision.text].filter(Boolean).join('\n');
     if (answeredOnly(whole, decision, spoken)) return;
@@ -2073,6 +2141,7 @@ function Island() {
 
   /** A request, spoken or typed: decide, then do or show. */
   const respond = async (said: string, spoken: boolean, chosen?: QuickKey, past = false, part = false): Promise<void> => {
+    if (!chosen && !past && !part && answersHeld(said, spoken)) return;
     const mine = era.current;
     try {
       await carryOut(mine, said, spoken, chosen, past, part);
@@ -2128,10 +2197,16 @@ function Island() {
     // "Don't delete page 3", «لا تحذف الصفحة»: nothing is done. A "don't" beside
     // something to do ("save but don't print") is the model's to read whole,
     // never a lane's that would see only the command's name (`negation.ts`).
+    // "Don't listen to my microphone", «لا تشوف شاشتي»: what ZOOD does by itself is turned off, or shown with what is still true.
+    const habit = !chosen && !past && !replying ? habitRefused(words) : null;
+    if (habit) {
+      if (!part && !plan.current) beginRun(words, [{ kind: 'do', words }], spoken, NO_MOMENT, true);
+      if (await settingsLane(words, spoken, false, habit.ask, habit.note)) return;
+    }
     const refused = !chosen && !past && !replying ? refusal(words) : null;
     if (refused === 'all') {
       // «لا ترد بالصوت», "no dark mode": a setting named with no verb is turned off.
-      const off = settingRefused(words, true);
+      const off = settingRefused(withoutReason(words), true);
       if (off && (await settingsLane(words, spoken, false, off))) return;
       return sayOnly(words, translate(languageOf(words), 'ask.negated'), spoken);
     }
@@ -2147,7 +2222,7 @@ function Island() {
     // Two or more things in one message ("turn on dark mode and summarise this",
     // «صغّر الملف وبعدين حوّله وورد»): planned into steps before any word rule
     // can take all of it for itself, each step then done by its own lane.
-    if (plannable && mightHoldSeveral(words)) {
+    if (plannable && mightHoldSeveral(words) && !(oneWithAReason(words) && !asksOfAnother(words))) {
       const moment = momentOf(await still(mine, invokeHost('ask_moment')));
       const steps = await still(mine, planOf(words, moment.files.length));
       planned = true;
@@ -2179,7 +2254,7 @@ function Island() {
     const moment = momentOf(await still(mine, invokeHost('ask_moment')));
     // A question for a general assistant ("what is the weather like in winter?", «كيف أسوي مشروع؟»):
     // answered in words by the best model, without a picture of the screen or the window's text.
-    const general = !chosen && (replying || refused !== null || asksAGeneralQuestion(words));
+    const general = !chosen && (replying || refused !== null || (asksAGeneralQuestion(words) && !asksForASetting(words)));
     setPhase({ kind: 'thinking', words, screen: moment.screen && Boolean(brain.sees) && !general });
     // Inside ZOOD PDF its own commands come first: no picture, no wait.
     // A setting named with its choice, or a page of Settings, before the menus: "keep 20 versions", "AI settings".
@@ -2188,7 +2263,9 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words);
+    const setting = named && !about && !asksSomethingElse(words) && !asksOfAnother(words);
+    // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
+    if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
     const shortcut = named && !moment.ours ? shortcutAsked(words) : null;
     if (shortcut) return await shortcutLane(words, shortcut, spoken);
@@ -2200,7 +2277,7 @@ function Island() {
     // there, "new message" is the app's button, not ZOOD's greeting.
     if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'bare')))) return;
     if (named && !moment.ours && (await still(mine, controlsLane(words, spoken, 'named')))) return;
-    if (setting && settingFirst(words, true) && (await still(mine, settingsLane(words, spoken)))) return;
+    if (setting && settingFirst(withoutReason(words), true) && (await still(mine, settingsLane(words, spoken)))) return;
     if (named && moment.ours && (await still(mine, bookLane(words, spoken)))) return;
     // "How do I add a signature?" in ZOOD PDF is still shown on the screen, when a command is
     // named outright; a general "how do I …" is never guessed into one of ZOOD's commands.
@@ -2416,19 +2493,20 @@ function Island() {
    * row lit, and the change made — or, for Show me, left to the person.
    * False when no setting and no Settings page is named.
    */
-  const settingsLane = async (words: string, spoken: boolean, unknown = false, forced?: SettingAsk): Promise<boolean> => {
+  const settingsLane = async (words: string, spoken: boolean, unknown = false, forced?: SettingAsk, note?: TKey): Promise<boolean> => {
     const said = intentOf(words);
     // "What does night reading do?" is answered, not done.
     if (!unknown && !forced && !said && /[?؟]/.test(words)) return false;
     const language = languageOf(words);
-    const asked = forced ?? (unknown ? null : settingAsked(words, true));
+    // Looked for in what is asked, not in why: "turn off the glow, it distracts me" (`reason.ts`).
+    const asked = forced ?? (unknown ? null : settingAsked(withoutReason(words), true));
     let step: BookStep;
     let named = { name: '', choice: '' };
     if (asked) {
       named = settingWords(asked.entry, asked.value, language);
       step = { id: 'setting', setting: asked.entry.id, value: asked.value, label: named.choice ? `${named.name}: ${named.choice}` : named.name };
     } else {
-      const page = unknown ? null : settingsPageAsked(words);
+      const page = unknown ? null : settingsPageAsked(withoutReason(words));
       if (page === undefined) return false;
       step = { id: 'setting', setting: `page:${page ?? 'general'}`, value: null, label: translate(language, 'settings.title') };
     }
@@ -2436,6 +2514,13 @@ function Island() {
     const live = beginGuide();
     const mode: Intent = said === 'show' ? 'show' : 'do';
     const talks = shouldTalk(readAskPreferences().talkBack, spoken);
+    // A choice that keeps less than now loses the rest: said, and done after a yes.
+    const away = mode === 'do' ? awayWords(step, language) : '';
+    if (away) {
+      setPhase({ kind: 'guide', mode, words, say: step.label, step: 1, of: 1, wait: 'confirm', onlyPoints: false, away });
+      aloud(`${step.label}. ${away} ${translate(language, 'ask.guide.confirmAway')}`, spoken);
+      if ((await waitFor()) === 'stop' || !live()) return true;
+    }
     setPhase({ kind: 'guide', mode, words, say: step.label, step: 1, of: 1, wait: mode === 'show' ? 'click' : 'busy', onlyPoints: false });
     if (talks && mode === 'show') void utter(step.label);
     try {
@@ -2458,6 +2543,17 @@ function Island() {
       endGuide();
       if (done.reason === 'said' && !done.ran) return true;
       const vars = { name: named.name, choice: named.choice };
+      // A button that resets, deletes or clears is only shown: what it does is said, and nothing is ticked.
+      const empties = asked && done.ran && mode === 'do' ? leftToThePerson(asked.entry.id) : null;
+      if (empties) {
+        verdict.current = answered(translate(language, 'ask.setting.yoursNote'));
+        return (sayOnly(words, translate(language, 'ask.setting.yours', { name: named.name, what: translate(language, empties) }), spoken), true);
+      }
+      // "Fewer undo steps" names no number: the setting is shown, nothing is changed, and no tick says it was.
+      if (asked && done.ran && mode === 'do' && asked.value === null && !asksToSee(words)) {
+        verdict.current = answered('');
+        return (sayOnly(words, translate(language, note ?? 'ask.setting.choose', vars), spoken), true);
+      }
       const say = unknown
         ? translate(language, 'ask.setting.unknown')
         : !asked
@@ -2468,7 +2564,7 @@ function Island() {
             ? translate(language, 'ask.setting.here', vars)
             : translate(language, done.reason === 'same' ? 'ask.setting.same' : 'ask.setting.done', vars);
       // No setting by that name, or one that could not be changed: said, with a cross on its line.
-      sayOnly(words, say, spoken, unknown || (Boolean(asked) && !done.ran));
+      sayOnly(words, note && done.ran ? `${say} ${translate(language, note)}` : say, spoken, unknown || (Boolean(asked) && !done.ran));
     } catch (error) {
       if (!live()) return true;
       endGuide();
@@ -2498,12 +2594,12 @@ function Island() {
     // A question about the world ("how many days until Ramadan", «متى العيد») is the model's.
     if (asksTheWorld(words)) return false;
     const entries = await still(era.current, bookNow(ours));
-    const sure = fuzzyPick(words, entries, true);
+    const sure = fuzzyPick(withoutReason(words), entries, true);
     if (sure) {
       await runPicked(sure, words, spoken);
       return true;
     }
-    const offers = fuzzyOffers(words, entries, true);
+    const offers = fuzzyOffers(withoutReason(words), entries, true);
     if (offers.length === 0) return false;
     const language = languageOf(words);
     aloud(
@@ -2526,6 +2622,12 @@ function Island() {
     return choice ? `${name}: ${choice}` : name;
   };
 
+  /** What a step takes away, in the language of the request; '' when nothing (`losing.ts`). */
+  const awayWords = (step: BookStep, language: 'ar' | 'en'): string => {
+    const away = takesAway(step, getSettings());
+    return away ? translate(language, away.key, away.vars) : '';
+  };
+
   /** Runs the book's steps in the editor: one by one, lit; Show me waits for each click. */
   const runBook = async (mode: Intent, words: string, steps: BookStep[], spoken: boolean) => {
     const mine = era.current;
@@ -2545,8 +2647,10 @@ function Island() {
       for (const [index, step] of steps.entries()) {
         const say = stepWords(step);
         if (mode === 'do') {
-          if (asksFirst(step)) {
-            show(say, index + 1, 'confirm');
+          const away = awayWords(step, language);
+          if (away || asksFirst(step)) {
+            if (live()) setPhase({ kind: 'guide', mode, words, say, step: index + 1, of: steps.length, wait: 'confirm', onlyPoints: false, ...(away ? { away } : {}) });
+            if (away) aloud(`${say}. ${away} ${translate(language, 'ask.guide.confirmAway')}`, spoken);
             if ((await waitFor()) === 'stop' || !live()) return;
           }
           show(say, index + 1, 'busy');
@@ -2913,10 +3017,13 @@ function Island() {
       const ear = await still(mine, readyEar(memory).catch(() => undefined));
       if (!ear) return setPhase({ kind: 'problem', message: 'ask.problem.models' });
       request.current = id;
-      const langs = answerLanguages(lastTurn.current, seconds, Date.now());
-      const heard = await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(langs ? { langs } : {}) }));
+      const langs = answerLanguages(heldTurn() ?? lastTurn.current, seconds, Date.now());
+      const hear = async (as: string[] | null) =>
+        ((await still(mine, invokeHost('ask_transcribe', { id, model: ear.id, words: readAskPreferences().words, ...(as ? { langs: as } : {}) }))) as string).trim();
+      let words = await hear(langs);
+      const again = readAgainAs(langs, words);
+      if (again) words = settledAnswer(words, await hear(again));
       request.current = null;
-      const words = (heard as string).trim();
       if (!words) return setPhase({ kind: 'problem', message: 'ask.problem.notHeard' });
       await respond(words, true);
     } catch (error) {
@@ -2925,11 +3032,14 @@ function Island() {
   });
 
   useEffect(() => {
-    const restart = () => {
-      endGuideNow();
-      // A new request: the one before, its list and its card, are let go of.
-      dropRunNow();
-      stopActingNow(false);
+    const restart = (answers = false) => {
+      // A question on the card waits for what is said or typed next: it may be its answer.
+      if (!answers || !holdNow()) {
+        endGuideNow();
+        // A new request: the one before, its list and its card, are let go of.
+        dropRunNow();
+        stopActingNow(false);
+      }
       setCalled((count) => count + 1);
       shut.current = false;
       // Said once, with the first request after it happened: the lighter model has taken over here.
@@ -2950,7 +3060,7 @@ function Island() {
     };
     const stops = [
       onHostEvent<{ screen: boolean; tapped?: boolean }>('ask://listen', (payload) => {
-        restart();
+        restart(true);
         listening.current = true;
         setLevel(0);
         setBars([]);
@@ -2991,7 +3101,7 @@ function Island() {
       onHostEvent('ask://hide', () => closeLater()),
       onHostEvent('ask://esc', () => closeLater()),
       onHostEvent<{ kind: 'draft' | 'type'; screen: boolean }>('ask://tap', (tap) => {
-        restart();
+        restart(tap.kind === 'type');
         if (tap.kind === 'type') {
           setTyped('');
           setPhase({ kind: 'typing' });
@@ -3518,6 +3628,11 @@ function Island() {
               {phase.say}
             </p>
           )}
+          {phase.away && (
+            <p className="ask-say" dir="auto">
+              {phase.away}
+            </p>
+          )}
           <p className="ask-detail">
             {phase.wait === 'click'
               ? t(phase.onlyPoints ? 'ask.guide.onlyPoints' : 'ask.guide.clickThere')
@@ -3526,7 +3641,7 @@ function Island() {
                 : phase.wait === 'busy'
                   ? t('ask.guide.clicking')
                   : phase.wait === 'confirm'
-                    ? t('ask.guide.confirm')
+                    ? t(phase.away || !(risky(phase.say) || risky(phase.words)) ? 'ask.guide.confirmAway' : 'ask.guide.confirm')
                     : phase.wait === 'paused'
                       ? t('ask.guide.paused')
                       : t('ask.guide.telling')}

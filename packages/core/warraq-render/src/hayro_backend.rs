@@ -759,6 +759,14 @@ impl<'a> Device<'a> for GlyphDevice {
                 };
                 let mut b = BoundsDevice::default();
                 g.interpret(&mut b, turn * transform, glyph_transform, paint);
+                // The pen moves as far as the font's `/Widths` say. What a
+                // glyph paints is narrower or wider than that ("1"), and a
+                // space paints nothing. Guessed from the ink, the box of a thin
+                // letter ended inside it, and a redacted word left its ا.
+                let said = g
+                    .advance_width()
+                    .filter(|w| *w < 10_000.0)
+                    .map(|w| w / 1000.0 * size);
                 if b.any && size > 0.0 {
                     let (w, h) = (
                         ((b.max.0 - b.min.0) as f32) / size,
@@ -791,24 +799,15 @@ impl<'a> Device<'a> for GlyphDevice {
                                 )
                         })
                         .unwrap_or(false);
-                    // The font's `/Widths` say how far the pen moves. Only where
-                    // they say nothing is it guessed from the drawing, which
-                    // leaves out the white on either side: the box of a thin
-                    // letter ended inside its ink, so a redaction marked by
-                    // the word left its ا on the page (2027-01-01).
+                    // A font that gives no width: about what it paints.
                     let adv = if is_dot {
                         0.0
                     } else {
-                        let said = g.advance_width() / 1000.0 * size;
-                        if said.is_finite() && said > 0.0 && said < 10.0 * size {
-                            said
-                        } else {
-                            (b.max.0 - b.min.0) as f32 * 1.12
-                        }
+                        said.unwrap_or((b.max.0 - b.min.0) as f32 * 1.12)
                     };
                     (u32::MAX, 0, adv)
                 } else {
-                    (u32::MAX, 0, 0.0)
+                    (u32::MAX, 0, said.unwrap_or(0.0))
                 }
             }
         };
