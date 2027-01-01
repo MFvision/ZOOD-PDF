@@ -102,6 +102,9 @@ struct PDFKitView: UIViewRepresentable {
             object: view
         )
         context.coordinator.watchTyping(in: view)
+        #if DEBUG
+        TouchLog.watch(view)
+        #endif
         host?.view = view
         context.coordinator.layout = layout
         context.coordinator.night = night
