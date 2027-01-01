@@ -46,6 +46,28 @@ describe('a file wanted smaller', () => {
   });
 });
 
+describe('a file wanted as a PDF', () => {
+  it('is To PDF, whoever is said to turn it, in Arabic too', () => {
+    for (const words of [
+      'ابي احول ملف وورد الى بي دي اف', 'أبي أحول ملف وورد إلى PDF', 'حول ملف الوورد إلى بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف', 'ودي أخلي ملف الوورد بي دي اف',
+      'خل الوورد بي دي اف', 'نبي نحول العرض إلى بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'سو لي بي دي اف من ملف الوورد', 'طلع لي بي دي اف من هذا الملف',
+      'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'ابي هالصور تصير بي دي اف', 'I want to turn a Word file into a PDF', 'I need this Word file as a PDF', 'I have a Word file, I want it as a PDF',
+    ])
+      expect(toolCommand(words), words).toBe('topdf');
+  });
+  it('is the other way round when the PDF is what there is', () => {
+    for (const words of ['حول البي دي اف الى وورد', 'ابي احول بي دي اف الى وورد', 'أبي أحول ملف PDF إلى وورد', 'حول هذا الـ PDF إلى ملف وورد', 'turn this PDF into a Word file']) expect(toolCommand(words), words).toBe('word');
+    for (const words of ['حول البي دي اف الى اكسل', 'ابي احول البي دي اف لاكسل']) expect(toolCommand(words), words).toBe('excel');
+  });
+  it('is not a PDF spoken of, asked about, opened or sent', () => {
+    for (const words of [
+      'وش معنى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'افتح البي دي اف', 'أرسل البي دي اف لأحمد', 'ابي زود يفتح ملفات بي دي اف', 'الملف بي دي اف', 'عندي ملف بي دي اف', 'عندي بي دي اف أبيه أصغر',
+      'البرنامج الافتراضي للبي دي اف', 'سو لي ملخص من البي دي اف', 'حول لي المبلغ', 'is it a Word file or a PDF',
+    ])
+      expect(toolCommand(words), words).not.toBe('topdf');
+  });
+});
+
 describe("Ask ZOOD's planner", () => {
   it('sees when a message may hold more than one thing', () => {
     expect(mightHoldSeveral('compress this and tell me the capital of Japan')).toBe(true);
