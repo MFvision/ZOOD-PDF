@@ -72,25 +72,41 @@ pub fn with_actual_text_and_homes(
             .find(|g| g.advance > 0.0)
             .copied()
             .unwrap_or(run[0]);
+        // Along and across the line the run is drawn on, which on a turned
+        // page is not the page's own x and y: measured by those, a word up
+        // the page was taken for several lines and lost its text, and a
+        // letter of two glyphs stood where its first was drawn, as wide as
+        // both together.
+        let level = base.angle.abs() < 0.01;
+        let (s, c) = if level {
+            (0.0, 1.0)
+        } else {
+            base.angle.sin_cos()
+        };
+        let along = |g: &PositionedGlyph| g.x * c - g.y * s;
+        let across = |g: &PositionedGlyph| g.x * s + g.y * c;
+        let baseline = across(base);
         if run
             .iter()
-            .any(|g| (g.y - base.y).abs() > base.size.max(1.0) * 1.5)
+            .any(|g| (across(g) - baseline).abs() > base.size.max(1.0) * 1.5)
         {
             continue;
         }
         let merged = (!text.is_empty()).then(|| {
-            let (left, right) = if base.angle.abs() < 0.01 {
-                let left = run.iter().map(|g| g.x).fold(f32::INFINITY, f32::min);
-                let right = run
-                    .iter()
-                    .map(|g| g.x + g.advance)
-                    .fold(f32::NEG_INFINITY, f32::max);
-                (left, right)
+            let left = run.iter().map(|g| along(g)).fold(f32::INFINITY, f32::min);
+            let right = run
+                .iter()
+                .map(|g| along(g) + g.advance)
+                .fold(f32::NEG_INFINITY, f32::max);
+            // Back from the run's own frame to the page.
+            let (x, y) = if level {
+                (left, base.y)
             } else {
-                (base.x, base.x + run.iter().map(|g| g.advance).sum::<f32>())
+                (left * c + baseline * s, baseline * c - left * s)
             };
             PositionedGlyph {
-                x: left,
+                x,
+                y,
                 advance: (right - left).max(0.0),
                 text: Some(text),
                 ..base.clone()
@@ -1184,15 +1200,16 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                         da.partial_cmp(&db).unwrap()
                     })?
                     .0;
-                let mc = m.x + m.advance / 2.0;
+                // Along that line, which on a turned page is not the page's x.
+                let middle = |g: &PositionedGlyph| frame(g, line_angles[li]).0 + g.advance / 2.0;
+                let mc = middle(m);
                 lines[li]
                     .2
                     .iter()
                     .min_by(|a, b| {
-                        ((a.1.x + a.1.advance / 2.0) - mc)
+                        (middle(a.1) - mc)
                             .abs()
-                            .partial_cmp(&((b.1.x + b.1.advance / 2.0) - mc).abs())
-                            .unwrap()
+                            .total_cmp(&(middle(b.1) - mc).abs())
                     })
                     .map(|(ci, _)| *ci)
             });

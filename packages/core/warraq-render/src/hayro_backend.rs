@@ -749,8 +749,16 @@ impl<'a> Device<'a> for GlyphDevice {
                 }
             }
             Glyph::Type3(g) => {
+                // Measured along the line it is drawn on: on a page turned by a
+                // quarter, the page's x ran across the line, and a letter was
+                // taken to be as wide as it is tall.
+                let turn = if c[1] == 0.0 && c[0] > 0.0 {
+                    Affine::IDENTITY
+                } else {
+                    Affine::rotate(-c[1].atan2(c[0]))
+                };
                 let mut b = BoundsDevice::default();
-                g.interpret(&mut b, transform, glyph_transform, paint);
+                g.interpret(&mut b, turn * transform, glyph_transform, paint);
                 if b.any && size > 0.0 {
                     let (w, h) = (
                         ((b.max.0 - b.min.0) as f32) / size,
@@ -760,10 +768,12 @@ impl<'a> Device<'a> for GlyphDevice {
                         if let Some(m) = dot_mark_from_bounds(w, h) {
                             text = Some(m.to_string());
                             self.skeleton_fonts.insert(u32::MAX);
-                            center = Some((
-                                ((b.min.0 + b.max.0) / 2.0) as f32,
-                                ((b.min.1 + b.max.1) / 2.0) as f32,
-                            ));
+                            let middle = turn.inverse()
+                                * hayro::vello_cpu::kurbo::Point::new(
+                                    (b.min.0 + b.max.0) / 2.0,
+                                    (b.min.1 + b.max.1) / 2.0,
+                                );
+                            center = Some((middle.x as f32, middle.y as f32));
                         }
                     }
                     let is_dot = text
