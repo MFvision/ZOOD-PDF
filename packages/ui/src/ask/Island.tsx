@@ -2410,7 +2410,7 @@ function Island() {
     if (setting && (await still(mine, settingsLane(words, spoken)))) return;
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
     // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
-    const ofTheFile = /\b(?:files?|pdfs?|documents?)\b|(?:ملف|مستند)/.test(words.toLowerCase()) && toolCommand(words) !== null;
+    const ofTheFile = /\b(?:files?|pdfs?|documents?|word|excel|powerpoint)\b|(?:ملف|مستند|بي دي [اإأ]?ف|وورد|[اإأ]كسل|بوربوينت|صور)/.test(words.toLowerCase()) && toolCommand(words) !== null;
     if (setting && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
