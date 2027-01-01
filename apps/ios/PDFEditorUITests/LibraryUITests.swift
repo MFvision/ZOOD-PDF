@@ -44,8 +44,19 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.indexStatus"].waitForExistence(timeout: 120), "the index status line is there")
         let status = app.staticTexts["library.indexedCount"]
         let indexed = NSPredicate(format: "value.integerValue >= %d", count)
-        expectation(for: indexed, evaluatedWith: status)
-        waitForExpectations(timeout: timeout)
+        // Looked at every half minute, and written down when it has moved: seven minutes went by on an
+        // iPad with fewer than five files read, and the failure did not tell a
+        // slow reading from one that stood still (run 53095007260, 2027-01-01).
+        var (said, last): ([String], String?) = ([], nil)
+        let started = Date()
+        while Date().timeIntervalSince(started) < timeout {
+            let done = XCTNSPredicateExpectation(predicate: indexed, object: status)
+            if XCTWaiter().wait(for: [done], timeout: 30) == .completed { return }
+            let line = app.descendants(matching: .any)["library.indexStatus"].staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ", ")
+            if line != last { said.append("\(Int(Date().timeIntervalSince(started))) s: \(line)") }
+            last = line
+        }
+        XCTFail("\(count) files are not read after \(Int(timeout)) s. \(said.joined(separator: " | "))")
     }
 
     private func search(_ query: String, in app: XCUIApplication) {
