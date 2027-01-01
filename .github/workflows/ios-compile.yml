@@ -265,6 +265,7 @@ jobs:
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
           xcrun simctl bootstatus "$device" -b > /dev/null
           xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
+          bash scripts/ios/wait-calm.sh
           for suite in $SUITES; do
             # Nothing is started that the job's own limit would cut short.
             if [ $(( $(date +%s) - began )) -gt 6900 ]; then
@@ -305,6 +306,7 @@ jobs:
             xcrun simctl bootstatus "$device" -b > /dev/null
             # The scanner's photo test reads the newest photo there is.
             xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
+            bash scripts/ios/wait-calm.sh
             for tests in "${unit[*]}" "${screen[*]}"; do
               [ -n "$tests" ] || continue
               TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
