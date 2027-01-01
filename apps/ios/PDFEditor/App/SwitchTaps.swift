@@ -21,9 +21,19 @@ final class SwitchTaps: UIGestureRecognizer {
     /// How long the switch has to turn by itself after all.
     static let patience = Duration.milliseconds(50)
 
+    /// How long a list has to have stood still before a switch in it is
+    /// pressed. The finger that stops a gliding list stops it before this
+    /// hears of the finger, so the list itself may say that it is at rest.
+    static let atRest: TimeInterval = 0.15
+
     private weak var control: UISwitch?
     private var wasOn = false
     private var began = CGPoint.zero
+    /// The lists the last finger was in, which may glide on without it, and
+    /// which of them moved last and when.
+    private var lists: [NSKeyValueObservation] = []
+    private weak var moved: UIScrollView?
+    private var movedAt = -TimeInterval.infinity
 
     /// Looks on in `window`, once.
     static func watch(_ window: UIWindow) {
@@ -42,8 +52,17 @@ final class SwitchTaps: UIGestureRecognizer {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesBegan(touches, with: event)
         // A second finger, or one beside every switch, is none of this.
-        guard control == nil, (event.allTouches ?? touches).count == 1, let touch = touches.first,
-              let found = Self.control(under: touch.view), found.isEnabled, !Self.listMoves(under: found) else {
+        guard control == nil, (event.allTouches ?? touches).count == 1, let touch = touches.first else {
+            giveUp()
+            return
+        }
+        let found = Self.control(under: touch.view)
+        let gliding = found.map { glides(around: $0, at: touch.timestamp) } ?? false
+        #if DEBUG
+        if let found { note(found, gliding, touch) } else { TouchLog.say("down on \(touch.view.map { "\(type(of: $0))" } ?? "nothing")") }
+        #endif
+        follow(touch.view)
+        guard let found, found.isEnabled, !gliding else {
             giveUp()
             return
         }
@@ -95,15 +114,49 @@ final class SwitchTaps: UIGestureRecognizer {
         return nil
     }
 
-    /// A list still gliding is stopped by the finger, and nothing in it is pressed.
-    private static func listMoves(under control: UISwitch) -> Bool {
-        var at = control.superview
+    private static func lists(around view: UIView?) -> [UIScrollView] {
+        var (found, at) = ([UIScrollView](), view)
         while let one = at {
-            if let list = one as? UIScrollView, list.isDecelerating || list.isDragging { return true }
+            if let list = one as? UIScrollView { found.append(list) }
             at = one.superview
         }
-        return false
+        return found
     }
+
+    /// A list still gliding is stopped by the finger, and nothing in it is pressed.
+    private func glides(around control: UISwitch, at time: TimeInterval) -> Bool {
+        if Self.lists(around: control).contains(where: { $0.isDecelerating || $0.isDragging }) { return true }
+        guard let moved, control.isDescendant(of: moved) else { return false }
+        return time - movedAt < Self.atRest
+    }
+
+    /// Remembers when the lists around a finger move, also after it is gone.
+    private func follow(_ view: UIView?) {
+        lists = Self.lists(around: view).map { list in
+            list.observe(\.contentOffset, options: [.old, .new]) { [weak self] list, change in
+                guard change.oldValue != change.newValue else { return }
+                MainActor.assumeIsolated {
+                    self?.moved = list
+                    self?.movedAt = CACurrentMediaTime()
+                }
+            }
+        }
+    }
+
+    #if DEBUG
+    /// For a test that asks what a finger on a switch met.
+    private func note(_ control: UISwitch, _ gliding: Bool, _ touch: UITouch) {
+        let around = Self.lists(around: control)
+        let ago = movedAt.isFinite ? "\(Int((touch.timestamp - movedAt) * 1000)) ms ago" : "never"
+        let was = control.isOn
+        TouchLog.say("down on a switch, \(gliding ? "gliding" : "at rest"), decelerating \(around.contains(where: \.isDecelerating)), dragging \(around.contains(where: \.isDragging)), moved \(ago)")
+        Task { [weak control] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let control else { return TouchLog.say("the switch is gone") }
+            TouchLog.say("the switch \(control.isOn == was ? "stayed" : "turned")")
+        }
+    }
+    #endif
 
     /// Whether the press is another's: the switch's own press or drag has
     /// begun, or the list around it took the finger to scroll.

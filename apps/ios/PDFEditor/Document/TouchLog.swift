@@ -107,15 +107,22 @@ final class TouchLog: UIGestureRecognizer {
     private func note(_ what: String) {
         guard let file else { return }
         guard let pages = view as? PDFView else {
-            if let scroller { return write("\(what), a bare scroll view, now \(scroller.zoomScale)\n", to: file) }
+            if let scroller { return Self.write("\(what), a bare scroll view, now \(scroller.zoomScale)\n", to: file) }
             return
         }
         let inner = scroller.map { "scroll view \($0.zoomScale) of \($0.minimumZoomScale) to \($0.maximumZoomScale)\($0.isZooming ? " zooming" : "")" } ?? "no scroll view"
         let line = "\(what), \(inner), \(pages.autoScales ? "fitted" : "free"), from \(pages.minScaleFactor) to \(pages.maxScaleFactor), now \(pages.scaleFactor)\n"
-        write(line, to: file)
+        Self.write(line, to: file)
     }
 
-    private func write(_ line: String, to file: URL) {
+    /// A line from elsewhere in the app, for a test that named the file.
+    static func say(_ what: String) {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-warraqTouchLog"), arguments.indices.contains(flag + 1) else { return }
+        write("\(what)\n", to: URL(filePath: arguments[flag + 1]))
+    }
+
+    private static func write(_ line: String, to file: URL) {
         guard let handle = try? FileHandle(forWritingTo: file) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()

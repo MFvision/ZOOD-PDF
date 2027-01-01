@@ -12,6 +12,7 @@ final class SwitchTapsTests: XCTestCase {
     private final class Finger: UITouch {
         var on: UIView?
         var at = CGPoint.zero
+        override var timestamp: TimeInterval { CACurrentMediaTime() }
         var hearing: [UIGestureRecognizer] = []
         override var view: UIView? { on }
         override func location(in view: UIView?) -> CGPoint { at }
@@ -124,6 +125,33 @@ final class SwitchTapsTests: XCTestCase {
         taps.touchesEnded([finger], with: event)
         try await wait()
         XCTAssertTrue(control.isOn, "a list at rest keeps nothing from its switch")
+        XCTAssertEqual(count.turns, 1)
+    }
+
+    /// The finger that stops a gliding list stops it before it is heard of
+    /// here: the list says it is at rest, and only its last move tells.
+    func testAListThatMovedJustNowTurnsNothingUntilItHasRested() async throws {
+        let list = UIScrollView(frame: window.bounds)
+        list.contentSize = CGSize(width: 200, height: 2000)
+        window.addSubview(list)
+        list.addSubview(control)
+        finger.on = list
+        taps.touchesBegan([finger], with: event)
+        taps.reset()
+        list.contentOffset.y = 300
+
+        finger.on = control
+        taps.touchesBegan([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertFalse(control.isOn, "the list moved just now")
+        taps.reset()
+
+        try await Task.sleep(for: .seconds(SwitchTaps.atRest))
+        taps.touchesBegan([finger], with: event)
+        taps.touchesEnded([finger], with: event)
+        try await wait()
+        XCTAssertTrue(control.isOn, "the list has rested")
         XCTAssertEqual(count.turns, 1)
     }
 
