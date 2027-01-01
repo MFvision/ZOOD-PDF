@@ -24,11 +24,11 @@ jobs:
       - run: |
           git config user.name ci && git config user.email ci@localhost
           git checkout ${{ matrix.ref }}
-          git merge --no-edit bbe968d897a42703c89f661aac8881ba4d45c88a
+          git merge --no-edit dd5716065e1a5fff68855b8f0444b6e582edf39f
           git log --oneline -3
-          mkdir -p /tmp/mac && for f in move.py say.py zz-moved.spec.ts; do git show ${{ github.event.pull_request.head.sha }}:.github/ocr-mac/$f > /tmp/mac/$f; done
-          cp /tmp/mac/zz-moved.spec.ts apps/web/e2e/
-          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q pillow pypdf && /tmp/py/bin/python /tmp/mac/move.py tests/fixtures/ocr/signs.pdf /tmp/moved.pdf
+          mkdir -p /tmp/mac && for f in move.py zz-moved.spec.ts zz-lengths.spec.ts; do git show ${{ github.event.pull_request.head.sha }}:.github/ocr-mac/$f > /tmp/mac/$f; done
+          cp /tmp/mac/*.spec.ts apps/web/e2e/
+          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q pillow pypdf && /tmp/py/bin/python /tmp/mac/move.py tests/fixtures/ocr/signs.pdf /tmp/moved.pdf && /tmp/py/bin/python /tmp/mac/move.py tests/fixtures/ocr/lengths.pdf /tmp/lengths.pdf 0 1 2 4 5
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
@@ -37,7 +37,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with: { tool: wasm-pack }
       - run: uname -m && pnpm install --frozen-lockfile && pnpm build:core && pnpm --filter @warraq/web build
-      - run: pnpm --filter @warraq/web exec playwright test e2e/zz-moved.spec.ts e2e/ocr.spec.ts --repeat-each=2 --trace off
+      - run: pnpm --filter @warraq/web exec playwright test e2e/zz-moved.spec.ts e2e/zz-lengths.spec.ts e2e/ocr.spec.ts --repeat-each=2 --trace off
         env:
           ZZ: /tmp/moved.pdf
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
