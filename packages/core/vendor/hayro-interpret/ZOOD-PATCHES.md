@@ -42,19 +42,25 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    could be handed out had theirs, so words set in a Type 1 or a standard face
    could not be told from the ones beside them (2026-12-31). Drawing is
    unchanged.
-8. **Which operator drew a glyph.** A device is told when an operator that
+9. **Which operator drew a glyph.** A device is told when an operator that
    shows text begins, and where the pen stands (`Device::begin_show_text`,
    `src/device.rs`; empty unless a device wants it). Edit takes a paragraph's
    words up by the operators that drew them. Told by where they start, a line
    set close under another took that one along, and one that began with spaces
    left its words behind (2026-12-31). Drawing is unchanged.
-9. **A form as large as the page is not cut to its box.** `W n` already left out
+10. **A form as large as the page is not cut to its box.** `W n` already left out
    a cut to a rectangle that covers all there is to draw on; the box of a form
    (`draw_form_xobject`) was always cut to, at the cost of all the page's pixels
    for each form. `Context::covers_bbox` asks for both. A page of eight thousand
    such forms, one inside the other, takes 0.13 s in place of 2.0 at two pixels
    to a point, which is how Edit looks at a page (2026-12-31). Drawing is
    unchanged: 222 pictures of the 49 corpus files are the same, pixel for pixel.
+11. **How wide a letter is that the page draws itself.**
+   `Type3Glyph::advance_width` (`src/font/mod.rs`) gives what the font's
+   `/Widths` say. The reader had guessed it from the ink, which is narrower
+   than that for a "1" and nothing for a space, so a space that a browser left
+   out could not be told from the white beside a letter (2027-01-01). Drawing
+   is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7.

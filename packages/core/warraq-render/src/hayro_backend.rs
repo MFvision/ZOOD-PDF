@@ -751,6 +751,13 @@ impl<'a> Device<'a> for GlyphDevice {
             Glyph::Type3(g) => {
                 let mut b = BoundsDevice::default();
                 g.interpret(&mut b, transform, glyph_transform, paint);
+                // The pen moves as far as the font's `/Widths` say. What a
+                // glyph paints is narrower or wider than that ("1"), and a
+                // space paints nothing.
+                let said = g
+                    .advance_width()
+                    .filter(|w| *w < 10_000.0)
+                    .map(|w| w / 1000.0 * size);
                 if b.any && size > 0.0 {
                     let (w, h) = (
                         ((b.max.0 - b.min.0) as f32) / size,
@@ -781,15 +788,15 @@ impl<'a> Device<'a> for GlyphDevice {
                                 )
                         })
                         .unwrap_or(false);
-                    // Type3 fonts carry no metrics here: estimate the advance from the drawn width
+                    // A font that gives no width: about what it paints.
                     let adv = if is_dot {
                         0.0
                     } else {
-                        (b.max.0 - b.min.0) as f32 * 1.12
+                        said.unwrap_or((b.max.0 - b.min.0) as f32 * 1.12)
                     };
                     (u32::MAX, 0, adv)
                 } else {
-                    (u32::MAX, 0, 0.0)
+                    (u32::MAX, 0, said.unwrap_or(0.0))
                 }
             }
         };

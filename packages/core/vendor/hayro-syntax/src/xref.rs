@@ -11,7 +11,7 @@ use crate::object::dict::keys::{
     OCPROPERTIES, PAGES, PREV, PRODUCER, ROOT, SIZE, SUBJECT, TITLE, TYPE, VERSION, W, XREF_STM,
 };
 use crate::object::dict::probe_dict;
-use crate::object::indirect::IndirectObject;
+use crate::object::indirect::{IndirectObject, is_reference};
 use crate::object::{Array, MaybeRef};
 use crate::object::{DateTime, Dict};
 use crate::object::{Object, ObjectLike};
@@ -1081,6 +1081,9 @@ impl<'a> ObjectStream<'a> {
         let mut r = Reader::new(self.data);
         r.jump(offset);
         r.skip_white_spaces_and_comments();
+        if is_reference(&r) {
+            return None;
+        }
 
         r.read_with_context::<T>(&self.ctx)
     }

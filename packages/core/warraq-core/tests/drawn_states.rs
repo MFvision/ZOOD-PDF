@@ -44,7 +44,20 @@ fn page_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> 
         "36".to_string(),
         "9 0 R".to_string(),
         "12 0 R".to_string(),
+        "<< /N << /Yes 5 0 R /Off 6 0 R >> >>".to_string(),
+        "/Yes".to_string(),
+        "14 0 R".to_string(),
+        "13 0 R".to_string(),
     ];
+    // Flags behind two references and three, where the number of the object
+    // named next would itself hide the box, taken for the flags: 34 holds the
+    // bits for hidden and for paper only, 10 the one, 36 the other.
+    let filler = std::iter::repeat_n("null", 17);
+    let deep = ["4", "34 0 R", "10 0 R", "36 0 R"];
+    let objects = objects
+        .into_iter()
+        .chain(filler.chain(deep).map(String::from));
+    let objects: Vec<String> = objects.collect();
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, object) in objects.iter().enumerate() {
@@ -181,6 +194,9 @@ fn flags_are_read_the_same_however_they_are_written() {
         ("16777250.0", false, false),
         ("11 0 R", true, true),
         ("12 0 R", true, true),
+        ("35 0 R", true, true),
+        ("36 0 R", true, true),
+        ("37 0 R", true, true),
         ("(36)", true, true),
         ("[36]", true, true),
     ] {
@@ -197,5 +213,48 @@ fn flags_are_read_the_same_however_they_are_written() {
         doc.call("pages.for_paper", "{}", vec![]).unwrap();
         assert_eq!(ink(&doc) > 300, paper, "/F {flags} on paper");
         assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "/F {flags}");
+    }
+}
+
+/// A reference to a reference says nothing for the picture of a box either:
+/// the page is drawn without it, as PDFium draws it, and its words must be
+/// read that way too. The words followed both, met marks the drawing had not,
+/// and were lost (found beside row L37, 2027-01-01).
+#[test]
+fn a_picture_behind_two_references_does_not_cost_the_page_its_words() {
+    let content = "/Span << /ActualText (Total) >> BDC BT /F1 9 Tf 9 80 Td (xyz) Tj ET EMC";
+    let tick = "/Tx BMC 0 g 0 0 20 20 re f EMC";
+    let own = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    for (widget, picture, said) in [
+        ("/AS 14 0 R", own, "its state by one reference"),
+        ("/AS 15 0 R", own, "its state by two"),
+        ("/V 15 0 R", own, "its value by two"),
+        ("/AS /Yes", "/AP 13 0 R", "its pictures by one"),
+        ("/AS /Yes", "/AP 16 0 R", "its pictures by two"),
+    ] {
+        let mut file = page_saying(4, widget, content, tick);
+        let at = file
+            .windows(own.len())
+            .position(|w| w == own.as_bytes())
+            .unwrap();
+        file[at..at + own.len()]
+            .copy_from_slice(format!("{picture:<width$}", width = own.len()).as_bytes());
+        let doc = Document::open(file, None).unwrap();
+        assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "{said}");
+    }
+}
+
+/// The same where the file packs its objects together, as Word and Acrobat do.
+#[test]
+fn flags_behind_two_references_say_nothing_in_a_packed_file_either() {
+    for (flags, shown) in [("10 0 R", false), ("35 0 R", true), ("36 0 R", true)] {
+        let mut plain = lopdf::Document::load_mem(&page_flagged(flags, "/AS /Yes")).unwrap();
+        let mut packed = Vec::new();
+        plain.save_modern(&mut packed).unwrap();
+        assert!(
+            packed.windows(6).any(|w| w == b"ObjStm"),
+            "the file is packed"
+        );
+        assert_eq!(ink_of(packed) > 300, shown, "/F {flags}");
     }
 }
