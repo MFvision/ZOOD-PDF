@@ -16,7 +16,7 @@ use warraq_text::{base_direction, Direction, ShapedGlyph, Shaper};
 
 use crate::document::decode_text_string;
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::show::{show_line, ShownLine};
+use crate::show::{as_seen, show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 
 /// What the ByteRange is written as before the offsets are known: ten digits
@@ -945,7 +945,7 @@ impl PdfDocument {
             .filter(|l| !l.is_empty())
             .take(8)
             .map(|l| {
-                let g = shaper.shape_line(&l);
+                let g = as_seen(&shaper, shaper.shape_line(&l));
                 (l, g)
             })
             .collect();

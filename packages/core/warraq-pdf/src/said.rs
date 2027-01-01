@@ -17,6 +17,7 @@ use warraq_text::{
 };
 
 use crate::ownfont::{needs_no_shaping, OwnFont};
+use crate::show::as_seen;
 use crate::{Error, Result};
 
 /// How thick the outline of letters drawn heavier than their font is, as a
@@ -291,15 +292,8 @@ impl<'a> Said<'a> {
                         let shaped = |part: Range<usize>| -> Vec<ShapedGlyph> {
                             let from = part.start - range.start;
                             let glyphs = shaper.shape_run(&self.text[part], direction);
-                            let placed = glyphs.into_iter().map(|g| ShapedGlyph {
+                            let placed = as_seen(shaper, glyphs).into_iter().map(|g| ShapedGlyph {
                                 offset: g.offset + from,
-                                // A sign is named as it is seen, as Word does
-                                // it: Chrome turns each round that it puts in
-                                // the order it is read.
-                                text: match shaper.turned(&g) {
-                                    Some(seen) => seen.to_string(),
-                                    None => g.text,
-                                },
                                 ..g
                             });
                             placed.collect()

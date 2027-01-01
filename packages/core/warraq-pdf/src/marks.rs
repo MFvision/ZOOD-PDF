@@ -30,7 +30,7 @@ use warraq_text::{base_direction, Direction, ShapedGlyph, Shaper};
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::pagework::name as name_text;
 use crate::picture::{add_picture, picture_info, upright_matrix};
-use crate::show::{show_line, ShownLine};
+use crate::show::{as_seen, show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 
 /// What a mark is.
@@ -698,6 +698,7 @@ impl PdfDocument {
                     .map(|page| {
                         page.iter()
                             .map(|i| shaper.shape_line(i.text.as_deref().unwrap_or("").trim()))
+                            .map(|glyphs| as_seen(&shaper, glyphs))
                             .collect()
                     })
                     .collect();

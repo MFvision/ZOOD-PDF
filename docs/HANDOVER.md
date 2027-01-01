@@ -1031,7 +1031,9 @@ each bracket named as its other half.
   reader 23 of 28 lines are right, 6 before. Poppler (`pdftotext`, on Linux) now shows these brackets turned, as it does
   with what Word writes: the two readers cannot both be served.
 - **Left:** German »so« in an Arabic line, `foo()` in an Arabic line, a row of amounts alone on a page of its own.
-- **Tests:** `scan_brackets.rs`.
+- **Headers, watermarks, a filled form's value and the words beside a signature** name their signs as seen too (`as_seen` in
+  `show.rs`). Chrome's reader gave a header "(نص) «قول»" as ")نص( »قول«"; it gives it as typed now.
+- **Tests:** `scan_brackets.rs`, `other_readers.rs`.
 
 ## Lines that mix Arabic and English are read in the order they were typed (2027-01-01, L78, L96 and L97 of `docs/bugs/BUGS.md`)
 

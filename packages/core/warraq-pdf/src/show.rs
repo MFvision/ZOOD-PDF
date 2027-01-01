@@ -49,6 +49,20 @@ fn is_space(g: &ShapedGlyph) -> bool {
     !g.text.is_empty() && g.text.chars().all(char::is_whitespace)
 }
 
+/// The glyphs of a line, each sign named as it is seen: "(" in Arabic is drawn
+/// as the ")" of its line and has that name, as Word writes it. Chrome and Edge
+/// put such a line in the order it is read and turn every sign of it round.
+pub(crate) fn as_seen(shaper: &Shaper, glyphs: Vec<ShapedGlyph>) -> Vec<ShapedGlyph> {
+    let named = |g: ShapedGlyph| match shaper.turned(&g) {
+        Some(seen) => ShapedGlyph {
+            text: seen.to_string(),
+            ..g
+        },
+        None => g,
+    };
+    glyphs.into_iter().map(named).collect()
+}
+
 /// Whether the one on the right is the next in the text after the one on the
 /// left, or the one before it. Where two directions meet it is neither: of
 /// «العربية سهلة, he said» the comma is seen beside the first word, and follows

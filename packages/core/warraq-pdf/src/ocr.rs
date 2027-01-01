@@ -23,7 +23,7 @@ use warraq_text::{begins_on_the_left, Direction, ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::ops::{mark_page_objects, reset_state_ops};
-use crate::show::{show_line, ShownLine};
+use crate::show::{as_seen, show_line, ShownLine};
 use crate::{Error, PdfDocument, Result};
 
 /// A word the recogniser read, and where: its box in points from the page's
@@ -356,16 +356,7 @@ impl PdfDocument {
                             in_arabic_line(&page.words, k),
                             among_arabic(&page.words, k).unwrap_or(arabic),
                         );
-                        // A sign is named as it is seen, as in a line of Edit
-                        // and in Word: Chrome turns it for the reader.
-                        let seen = |g: ShapedGlyph| match shaper.turned(&g) {
-                            Some(seen) => ShapedGlyph {
-                                text: seen.to_string(),
-                                ..g
-                            },
-                            None => g,
-                        };
-                        glyphs.into_iter().map(seen).collect()
+                        as_seen(&shaper, glyphs)
                     })
                     .collect()
             })
