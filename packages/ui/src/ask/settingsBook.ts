@@ -952,6 +952,7 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
       if (!found || plain(name).length > found.name.length) found = { entry, invert, name: plain(name) };
     }
   }
+  if (!found && asksItsOwn(said)) return null;
   if (!found) return bareChoice(words, said, desktop) ?? choiceAlone(words, said, desktop);
   const { entry, invert } = found;
   if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
@@ -986,7 +987,12 @@ function bareChoice(words: string, said: string, desktop: boolean): SettingAsk |
 }
 
 /** Names of choices that are a request of their own when nothing else is said: files to open or bring back, a person choosing. */
-export const ITS_OWN_ASK = /^(?:please )?(?:open documents|all open|رجع الملفات|اختار بنفسي)(?: please| لو سمحت)?$/;
+const ITS_OWN_ASK = ['open documents', 'all open', 'رجع الملفات', 'اختار بنفسي'];
+/** `said` as `plain` leaves it. */
+export const asksItsOwn = (said: string) => {
+  const bare = said.replace(/^please | (?:please|لو سمحت)$/g, '');
+  return ITS_OWN_ASK.some((name) => plain(name) === bare);
+};
 
 /**
  * A choice so plainly one setting's that it names the setting too: "read
@@ -994,7 +1000,6 @@ export const ITS_OWN_ASK = /^(?:please )?(?:open documents|all open|رجع ال�
  * two words or more, of one setting alone, and asked about.
  */
 function choiceAlone(words: string, said: string, desktop: boolean): SettingAsk | null {
-  if (ITS_OWN_ASK.test(said)) return null;
   if (!asksAboutSetting(words) && !/^(?:read|reading|اقرا|القراءه)(?= |$)/.test(said)) return null;
   const found: SettingAsk[] = [];
   for (const entry of SETTINGS_BOOK) {
