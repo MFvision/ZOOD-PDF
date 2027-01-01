@@ -65,7 +65,7 @@ final class ArrivalsUITests: XCTestCase {
     /// when its columns did not settle. Counted, not timed: a slow Mac is not
     /// a fault.
     private func assertSettled() throws {
-        let held = (try? String(contentsOf: XCTUnwrap(holdups), encoding: .utf8)) ?? ""
+        let held = try String(contentsOf: XCTUnwrap(holdups), encoding: .utf8).replacingOccurrences(of: "\n", with: "; ")
         let asked = held.matches(of: /laid out ([0-9]+) times/).compactMap { Int($0.1) }
         XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
     }
@@ -209,6 +209,7 @@ final class ArrivalsUITests: XCTestCase {
             summarize.tap()
             XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "opened, and summarized: \(onScreen(app))")
             app.terminate()
+            try assertSettled()
         }
     }
 }

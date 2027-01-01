@@ -246,11 +246,11 @@ struct LibraryShell: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
-            // Also for a window that starts narrow, as on an iPhone, and is
-            // made wide: the columns are not built yet then.
-            if width == 0 || sizeClass == .compact || (width < Self.bookBreakpoint) != (measured < Self.bookBreakpoint) {
-                columnVisibility = columns(for: measured)
-            }
+            // Only while the columns are not built: at the start, and in a
+            // window that starts narrow, as on an iPhone, and is made wide.
+            // Changed from here once they are, the iPad turned upright kept
+            // the Library beside the document (run 53087883415).
+            if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
             width = measured
         }
         .overlay {
@@ -519,6 +519,16 @@ struct LibraryShell: View {
         // Another section starts from its own first screen.
         .onChange(of: sectionID) {
             columnPath = NavigationPath()
+        }
+        // Said again as the columns are first built, and not only when the
+        // width changes: without it the window was laid out thousands of times
+        // at the start (run 53087883415).
+        .onChange(of: bookWidth, initial: true) { wasBook, isBook in
+            if isBook {
+                arrangeBook()
+            } else if wasBook {
+                columnVisibility = .all
+            }
         }
         .onChange(of: halves) {
             arrangeBook()
