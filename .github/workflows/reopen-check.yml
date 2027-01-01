@@ -1,12 +1,13 @@
 # The last test: one build's own installers, tried on fresh Windows and Mac
 # machines before a person gets them (scripts/ci/last-test/README.md). It builds
-# nothing and publishes nothing: it takes the installers of a finished CI run,
+# no app and publishes nothing: it takes the installers of a finished CI run,
 # or of a pre-release, writes down their checksums, and tests exactly those
 # files. Started by hand only.
 #
 # The file keeps the name of the check it grew from: GitHub starts a workflow by
 # hand only under a name it has seen before.
 name: last test (installers)
+run-name: last test of ${{ inputs.version || inputs.run }} (${{ inputs.parts }})
 
 on:
   workflow_dispatch:
@@ -20,23 +21,104 @@ on:
       parts:
         description: 'Which parts: all, or names with spaces between'
         default: 'all'
+      specs:
+        description: 'For the part "clicks": only these specs'
+        default: ''
 
 permissions:
   contents: read
   actions: read
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUSTUP_TOOLCHAIN: '1.100.1'
+
 jobs:
-  probe:
-    if: contains(inputs.parts, 'probe')
-    runs-on: windows-latest
-    timeout-minutes: 20
+  # What is tested: the commit the installers were built from.
+  what:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - id: commit
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop-v$VERSION" --jq .target_commitish)"
+          else
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "testing the installers built from $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The specs read the saved files with the engine in its browser build, which
+  # is another program than the one they test. Kept for the next run.
+  engine:
+    needs: what
+    if: inputs.parts == 'all' || contains(inputs.parts, 'engine')
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.run }}
-          github-token: ${{ github.token }}
-          name: warraq-desktop-windows-latest
-          path: installers
-      - shell: pwsh
-        run: ./scripts/ci/last-test/probe.ps1
+          ref: ${{ needs.what.outputs.commit }}
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          cargo install wasm-pack --locked
+          wasm-pack build packages/core/warraq-core --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
+
+  clicks:
+    name: clicks in the installed app (Windows)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'clicks')) }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
+      - name: click through it
+        shell: bash
+        env:
+          SPECS: ${{ inputs.specs }}
+          PLAYWRIGHT_FORCE_TTY: '0'
+        run: |
+          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web
+          specs="$SPECS"
+          [ -n "$specs" ] || specs="$(grep -v '^#' ../../last-test/scripts/ci/last-test/specs.txt | tr '\n' ' ')"
+          pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" $specs
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clicks-failures
+          path: ${{ runner.temp }}/clicks
+          retention-days: 7

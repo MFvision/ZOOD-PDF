@@ -1,0 +1,395 @@
+diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
+index a20d43e0..ca7183bc 100644
+--- a/apps/web/e2e/helpers.ts
++++ b/apps/web/e2e/helpers.ts
+@@ -1,6 +1,7 @@
+ import { expect, test as base } from '@playwright/test';
+ import type { Locator, Page, Request, Route } from '@playwright/test';
+ import { fileURLToPath } from 'node:url';
++import { INSTALLED, installedPage, openInstalled, ownAddress } from './installed';
+ 
+ export const corpus = (name: string): string =>
+   fileURLToPath(new URL(`../../../tests/corpus/arabic/${name}`, import.meta.url));
+@@ -99,7 +100,8 @@ async function poseAsMac(page: Page): Promise<void> {
+  * providers, faked so no request reaches Anthropic or a local model — and
+  * what it expects the policy to refuse (`refuse`). Anything else still fails.
+  */
+-export const test = base.extend<{ stayLocal: string[] }>({
++const inTheApp = base.extend({ page: async ({ baseURL: _ }, use, info) => installedPage(info, use) });
++export const test = (INSTALLED ? inTheApp : base).extend<{ stayLocal: string[] }>({
+   stayLocal: async ({ page, baseURL }, use) => {
+     if (process.env.ZOOD_POSE === 'mac') await poseAsMac(page);
+     const outside: string[] = [];
+@@ -108,6 +110,7 @@ export const test = base.extend<{ stayLocal: string[] }>({
+       const url = request.url();
+       const own = handled.get(page);
+       if (under(own?.answered, url) || under(own?.refused, url)) return;
++      if (INSTALLED && ownAddress(url)) return;
+       if (!url.startsWith(`${home}/`) && !/^(blob|data):/.test(url)) outside.push(url);
+     });
+     // EmbedPDF's Arabic fallback font and its stamps were 404s once.
+@@ -239,7 +242,8 @@ export const documentStatus = (page: Page): Locator =>
+ 
+ /** Opens a PDF the way a person does, and waits until EmbedPDF has drawn it. */
+ export async function openPdf(page: Page, file: string): Promise<void> {
+-  await page.locator('input[type="file"]').setInputFiles(file);
++  if (INSTALLED) await openInstalled(file);
++  else await page.locator('input[type="file"]').setInputFiles(file);
+   await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+ }
+ 
+diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
+new file mode 100644
+index 00000000..8e30766e
+--- /dev/null
++++ b/apps/web/e2e/installed.ps1
+@@ -0,0 +1,98 @@
++# Answers Windows' own file windows for the tests that run in the installed
++# app (installed.ts). It keeps running: one request a line on stdin, one
++# answer a line on stdout, "ok ..." or "error ...".
++#   panel            is a file window of ZOOD's open? "ok none", or "ok <name in its box>"
++#   fill <text>      writes the name (or several, each in quotes) and presses Save or Open
++#   cancel           presses Cancel
++#   screen <file>    a picture of the whole screen
++$ErrorActionPreference = 'Stop'
++$utf8 = New-Object System.Text.UTF8Encoding $false
++$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
++$answers = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
++$answers.AutoFlush = $true
++Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
++Add-Type @'
++using System;
++using System.Text;
++using System.Diagnostics;
++using System.Runtime.InteropServices;
++public static class Panels {
++  delegate bool EnumProc(IntPtr hwnd, IntPtr data);
++  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
++  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
++  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
++  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
++  // Windows' own dialogs have the class #32770, whoever asked for them.
++  public static IntPtr Find(string process) {
++    IntPtr found = IntPtr.Zero;
++    var ids = new System.Collections.Generic.HashSet<uint>();
++    foreach (var p in Process.GetProcessesByName(process)) ids.Add((uint)p.Id);
++    EnumWindows((hwnd, data) => {
++      uint pid; GetWindowThreadProcessId(hwnd, out pid);
++      if (!ids.Contains(pid) || !IsWindowVisible(hwnd)) return true;
++      var name = new StringBuilder(64); GetClassNameW(hwnd, name, 64);
++      if (name.ToString() != "#32770") return true;
++      found = hwnd; return false;
++    }, IntPtr.Zero);
++    return found;
++  }
++}
++'@
++$element = [System.Windows.Automation.AutomationElement]
++$scope = [System.Windows.Automation.TreeScope]::Descendants
++function ById($root, $id) {
++  $root.FindAll($scope, (New-Object System.Windows.Automation.PropertyCondition($element::AutomationIdProperty, $id)))
++}
++function Panel {
++  $window = [Panels]::Find('warraq-desktop')
++  if ($window -eq [IntPtr]::Zero) { return $null }
++  return $element::FromHandle($window)
++}
++# The name's box: 1001 in a Save window, 1148 in an Open one, 1152 where a folder is asked for.
++function NameBox($panel) {
++  foreach ($id in '1001', '1148', '1152') {
++    foreach ($one in (ById $panel $id)) {
++      if ($one.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { return $one }
++      foreach ($inner in $one.FindAll($scope, (New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))) { return $inner }
++    }
++  }
++  return $null
++}
++function Press($panel, $id) {
++  foreach ($one in (ById $panel $id)) {
++    if ($one.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button -and $one.Current.ControlType -ne [System.Windows.Automation.ControlType]::SplitButton) { continue }
++    $one.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
++    return $true
++  }
++  return $false
++}
++$answers.WriteLine('ok ready')
++while ($null -ne ($line = $in.ReadLine())) {
++  $verb, $rest = $line -split ' ', 2
++  try {
++    switch ($verb) {
++      'panel' {
++        $panel = Panel
++        $box = if ($panel) { NameBox $panel } else { $null }
++        if ($box) { $answers.WriteLine("ok $($panel.Current.Name)|$($box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)") }
++        else { $answers.WriteLine('ok none') }
++      }
++      'fill' {
++        $panel = Panel
++        (NameBox $panel).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($rest)
++        if (-not (Press $panel '1')) { throw 'no button to press' }
++        $answers.WriteLine('ok')
++      }
++      'cancel' { Press (Panel) '2' | Out-Null; $answers.WriteLine('ok') }
++      'screen' {
++        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
++        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
++        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
++        $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
++        $bitmap.Save($rest); $graphics.Dispose(); $bitmap.Dispose()
++        $answers.WriteLine('ok')
++      }
++      default { $answers.WriteLine("error no request called $verb") }
++    }
++  } catch { $answers.WriteLine("error $($_.Exception.Message -replace '\s+', ' ')") }
++}
+diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
+new file mode 100644
+index 00000000..bd55921a
+--- /dev/null
++++ b/apps/web/e2e/installed.ts
+@@ -0,0 +1,223 @@
++import { chromium } from '@playwright/test';
++import type { Browser, Page, TestInfo } from '@playwright/test';
++import { execFileSync, spawn } from 'node:child_process';
++import type { ChildProcessWithoutNullStreams } from 'node:child_process';
++import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { basename, dirname, join, resolve } from 'node:path';
++import { createInterface } from 'node:readline';
++import { fileURLToPath } from 'node:url';
++
++/**
++ * The same specs, in the installed Windows app (`installed.config.ts`).
++ *
++ * The browser the specs run in everywhere else shares the interface with the
++ * desktop app and not the engine: there the work is done by the engine built
++ * into the app, with PDFium, and a repair can be right in one and missing in
++ * the other (found on 2027-01-01). So `ZOOD_APP`, the path of an installed
++ * `warraq-desktop.exe`, puts that app behind `page`: started anew for every
++ * test, with nothing kept from the one before.
++ *
++ * Nothing in the app is changed for it. Playwright reaches the app's page
++ * through a port that WebView2 opens when the machine's own policy says so
++ * (`scripts/ci/last-test/`), and the windows in which Windows asks where to
++ * save or what to open are real: `installed.ps1` writes the name in them and
++ * presses their button. A person's own computer must never run this: it
++ * empties the app's data.
++ */
++export const INSTALLED = process.env.ZOOD_APP;
++const PORT = Number(process.env.ZOOD_APP_PORT ?? 9333);
++const HOME = 'http://tauri.localhost';
++/** The app's own commands and its page: not "leaving the app". */
++export const ownAddress = (url: string) => url.startsWith(`${HOME}/`) || url.startsWith('http://ipc.localhost/') || url.startsWith('http://asset.localhost/');
++
++const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
++
++async function until<T>(what: string, ask: () => T | Promise<T>, ms: number): Promise<NonNullable<T>> {
++  const end = Date.now() + ms;
++  for (;;) {
++    const answer = await ask();
++    if (answer) return answer;
++    if (Date.now() > end) throw new Error(`waited ${ms / 1000} s for ${what}`);
++    await pause(200);
++  }
++}
++
++/* ------------------------------------------------ Windows' file windows */
++
++let child: ChildProcessWithoutNullStreams | null = null;
++const waiting: ((line: string) => void)[] = [];
++
++async function hands(request: string): Promise<string> {
++  if (!child) {
++    child = spawn('pwsh', ['-NoProfile', '-NonInteractive', '-File', fileURLToPath(new URL('installed.ps1', import.meta.url))]);
++    createInterface({ input: child.stdout }).on('line', (line) => waiting.shift()?.(line));
++    child.stderr.on('data', (words) => console.log(`installed.ps1: ${String(words).trim()}`));
++    await new Promise<void>((done) => waiting.push(() => done()));
++  }
++  const answer = await new Promise<string>((done) => {
++    waiting.push(done);
++    child?.stdin.write(`${request}\n`);
++  });
++  if (!answer.startsWith('ok')) throw new Error(`installed.ps1, ${request}: ${answer}`);
++  return answer.slice(3);
++}
++
++/** What is in the name's box of the file window that is open, or null. */
++async function panel(): Promise<string | null> {
++  const said = await hands('panel');
++  return said === 'none' ? null : said.slice(said.indexOf('|') + 1);
++}
++
++/** A file the app wrote, in the shape of the browser's download the specs wait for. */
++class Written {
++  constructor(private readonly at: string, private readonly name: string) {}
++  suggestedFilename = () => this.name;
++  path = async () => this.at;
++  failure = async () => null;
++  saveAs = async (to: string) => {
++    mkdirSync(dirname(to), { recursive: true });
++    copyFileSync(this.at, to);
++  };
++}
++
++/* --------------------------------------------------------------- the app */
++
++interface App {
++  browser: Browser;
++  page: Page;
++  folder: string;
++  /** Files the app was given or wrote, which a Save writes over without asking. */
++  known: Set<string>;
++}
++let app: App | null = null;
++
++function stop(): void {
++  try {
++    execFileSync('taskkill', ['/F', '/T', '/IM', 'warraq-desktop.exe'], { stdio: 'ignore' });
++  } catch {
++    /* it did not run */
++  }
++}
++
++async function empty(): Promise<void> {
++  for (const root of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
++    if (!root) continue;
++    await until('the app to let go of its data', () => {
++      try {
++        rmSync(join(root, 'app.warraq.desktop'), { recursive: true, force: true });
++        return true;
++      } catch {
++        return false;
++      }
++    }, 20_000);
++  }
++}
++
++function launch(files: string[], log: string): void {
++  spawn(INSTALLED!, files, { detached: true, stdio: 'ignore', env: { ...process.env, WARRAQ_DEBUG: '1', WARRAQ_DEBUG_LOG: log } }).unref();
++}
++
++async function begin(info: TestInfo): Promise<App> {
++  // Only a machine that is thrown away afterwards: the app's data is emptied.
++  if (!process.env.GITHUB_ACTIONS) throw new Error('the installed app is tried on a GitHub machine only');
++  stop();
++  await empty();
++  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
++  launch([], info.outputPath('app.log'));
++  const browser = await until('the app to answer', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60_000);
++  const page = await until('the main window', () => browser.contexts().flatMap((one) => one.pages()).find((one) => one.url() === `${HOME}/`), 30_000);
++  await page.setViewportSize({ width: 1400, height: 1000 });
++  app = { browser, page, folder, known: new Set() };
++
++  const goto = page.goto.bind(page);
++  page.goto = (url, options) => goto(new URL(url, HOME).href, options);
++
++  const waitForEvent = page.waitForEvent.bind(page) as (event: string, options?: unknown) => Promise<unknown>;
++  (page as unknown as { waitForEvent: typeof waitForEvent }).waitForEvent = (event, options) => {
++    const ms = (options as { timeout?: number } | undefined)?.timeout ?? 60_000;
++    if (event === 'download') return written(ms);
++    if (event === 'filechooser') return Promise.race([waitForEvent(event, options), chooser(ms)]);
++    return waitForEvent(event, options);
++  };
++
++  // The desktop's own first words: the welcome tour is over.
++  await page.addInitScript(() => localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 })));
++  return app;
++}
++
++const stamp = (path: string) => (existsSync(path) ? `${statSync(path).mtimeMs} ${statSync(path).size}` : 'none');
++let copies = 0;
++
++/** The next file the app writes: where its Save window is told to, or over a file it knows. */
++async function written(ms: number): Promise<Written> {
++  const { folder, known } = app!;
++  const before = new Map([...known].map((path) => [path, stamp(path)]));
++  const into = join(folder, `saved-${++copies}`);
++  const done = (path: string) => {
++    known.add(path);
++    const copy = join(folder, `copy-${++copies}`, basename(path));
++    mkdirSync(dirname(copy), { recursive: true });
++    copyFileSync(path, copy);
++    return new Written(copy, basename(path));
++  };
++  return until('the app to save', async () => {
++    for (const [path, was] of before) if (stamp(path) !== was) return done(path);
++    const name = await panel();
++    if (name === null) return null;
++    mkdirSync(into, { recursive: true });
++    const to = join(into, basename(name));
++    await hands(`fill ${to}`);
++    return done(await until(`${to} on the disk`, () => (existsSync(to) ? to : null), 60_000));
++  }, ms);
++}
++
++type Files = string | string[] | { name: string; buffer: Buffer } | { name: string; buffer: Buffer }[];
++
++/** A path in the test's own folder for each file: the app never gets the repository's own, which a Save would write over. */
++function handed(files: Files): string[] {
++  const into = join(app!.folder, `given-${++copies}`);
++  mkdirSync(into, { recursive: true });
++  return [files].flat().map((file) => {
++    const to = join(into, typeof file === 'string' ? basename(file) : file.name);
++    if (typeof file === 'string') copyFileSync(file, to);
++    else writeFileSync(to, file.buffer);
++    app!.known.add(to);
++    return to;
++  });
++}
++
++/** Windows' own Open window, in the shape of the browser's file chooser. */
++async function chooser(ms: number): Promise<unknown> {
++  await until('an Open window', async () => (await panel()) !== null, ms).catch(() => new Promise(() => undefined));
++  return {
++    isMultiple: () => true,
++    setFiles: async (files: Files) => {
++      const paths = handed(files);
++      await hands(`fill ${paths.length === 1 ? paths[0] : paths.map((path) => `"${path}"`).join(' ')}`);
++    },
++  };
++}
++
++/** Opens a file as a double-click does: a second start of the app, which hands it to the window that is open. */
++export async function openInstalled(file: string): Promise<void> {
++  launch(handed(resolve(file)), join(app!.folder, 'second.log'));
++}
++
++/** The fixture `page`, when the specs run in the installed app. */
++export async function installedPage(info: TestInfo, use: (page: Page) => Promise<void>): Promise<void> {
++  const { browser, page, folder } = await begin(info);
++  try {
++    await use(page);
++  } finally {
++    if (info.status !== info.expectedStatus) {
++      await hands(`screen ${info.outputPath('screen.png')}`).catch(() => undefined);
++      await page.screenshot({ path: info.outputPath('page.png') }).catch(() => undefined);
++    }
++    await browser.close().catch(() => undefined);
++    stop();
++    app = null;
++    await pause(500);
++    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
++  }
++}
+diff --git a/apps/web/installed.config.ts b/apps/web/installed.config.ts
+new file mode 100644
+index 00000000..3cd50f6e
+--- /dev/null
++++ b/apps/web/installed.config.ts
+@@ -0,0 +1,16 @@
++import { defineConfig } from '@playwright/test';
++
++/**
++ * The browser tests, run in the installed Windows app (`e2e/installed.ts`):
++ * `ZOOD_APP=<path to warraq-desktop.exe>`. No server and no build: the app
++ * brings its own page and its own engine. One at a time: there is one app.
++ */
++export default defineConfig({
++  testDir: './e2e',
++  timeout: 180_000,
++  expect: { timeout: 30_000 },
++  fullyParallel: false,
++  workers: 1,
++  reporter: [['list']],
++  use: { baseURL: 'http://tauri.localhost', locale: 'en-US' },
++});

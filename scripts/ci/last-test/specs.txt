@@ -1,0 +1,2 @@
+# The specs run in the installed app, one a line (README.md says why these).
+e2e/redact-apply.spec.ts
