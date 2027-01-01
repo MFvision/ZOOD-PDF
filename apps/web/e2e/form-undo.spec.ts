@@ -76,6 +76,15 @@ async function prepare(page: Page, lang: Lang, file = OWN): Promise<void> {
   await tool(page, lang, 'tool.prepareForm');
 }
 
+/** On a big file, or with the computer busy, each thing asked of PDFium takes a while. */
+const slowly = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+      setTimeout(() => post.apply(this, all), 150);
+    };
+  });
+
 /** Opens a form to be filled in. */
 async function fill(page: Page, file = OWN): Promise<void> {
   await start(page, 'en', file);
@@ -390,6 +399,43 @@ test('a first choice, a second one and a tick are taken back one by one', async 
   expect(short(await fieldsIn(await save(page, 'undo-choices')))).toEqual(short(await fieldsIn(OWN)));
 });
 
+test('Undo pressed while the first answer of all is still being written takes it back, and is off again after', async ({ page, stayLocal: _ }) => {
+  await fill(page);
+  const before = await held(page);
+  await slowly(page);
+  const undo = viewer(page).getByRole('button', { name: 'Undo', exact: true });
+  // The form may still be made ready to fill in: a tick that does nothing is pressed again.
+  await expect(async () => {
+    await press2(page, 'News');
+    await expect.poll(() => held(page), { timeout: 8000, intervals: [5] }).toContain('News=Yes');
+  }).toPass();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+  await page.waitForTimeout(3000);
+  expect(await held(page)).toEqual(before);
+  await expect(undo, 'drawn as off: EmbedPDF says it in no other way').toHaveClass(/cursor-not-allowed/);
+});
+
+test('Undo pressed while an answer is still being written takes back that one', async ({ page, stayLocal: _ }) => {
+  await fill(page);
+  const before = await held(page);
+  await expect(async () => {
+    await press2(page, 'blue');
+    expect(await held(page)).toContain('Colour=blue');
+  }).toPass();
+  await expect(viewer(page).getByRole('button', { name: 'Undo', exact: true })).not.toHaveClass(/cursor-not-allowed/);
+  const chosen = await held(page);
+  await slowly(page);
+  for (const name of ['News', 'red'] as const) {
+    await press2(page, name);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForTimeout(4000);
+    expect(await held(page), name).toEqual(chosen);
+  }
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+});
+
 test('Undo of the first choice in a drop-down or a list leaves nothing chosen, in the file too', async ({ page, stayLocal: _ }) => {
   const plain = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
   await fill(page, plain);
@@ -472,6 +518,30 @@ for (const [what, words] of [['a field', []], ['one of two fields that share a n
     expect(await fieldsIn(saved)).toEqual(await fieldsIn(file));
   });
 }
+
+test('Undo pressed while two fields are still being linked parts them again, and takes back nothing else', async ({ page, stayLocal: _ }) => {
+  // Row L42, 2026-12-31: the link was no step of Undo's yet, so Undo took back what was done before it.
+  await prepare(page, 'en');
+  await open(page, 'en', 'Town');
+  await nameBox(page, 'en').fill('Village');
+  await nameBox(page, 'en').press('Tab');
+  await expect.poll(() => held(page)).toContain('Village=Jeddah');
+  const before = await held(page);
+  await slowly(page);
+  await nameBox(page, 'en').fill('City');
+  await nameBox(page, 'en').press('Tab');
+  await page.getByRole('dialog').getByRole('button', { name: words('en', 'forms.link.go') }).click();
+  await leave(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  // Long enough for the link and its Undo to be written.
+  await page.waitForTimeout(6000);
+  expect(await held(page)).toEqual(before);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(async () => (await held(page)).filter((line) => line === 'City=Riyadh').length).toBe(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => held(page)).toEqual(before);
+  expect(short(await fieldsIn(await save(page, 'undo-linking')))).toEqual(short(await fieldsIn(OWN)).map((line) => line.replace('Town=', 'Village=')));
+});
 
 test('a file that arrives with marks like ours in it loses no field, and its fields can be deleted and given back', async ({ page, stayLocal: _ }) => {
   // The judge's note on PR 173, 2026-12-31: such a field was gone at the next save.
