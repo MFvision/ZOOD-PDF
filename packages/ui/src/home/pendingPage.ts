@@ -99,6 +99,17 @@ export function forgetWantedHere(): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * The file it was asked for is the one coming on screen: from here it goes
+ * with that file. Another one opened while the first still loaded was sent to
+ * the first one's page (L25).
+ */
+function keepForThisFile(): void {
+  if (pendingHere) return;
+  pendingHere = true;
+  for (const listener of listeners) listener();
+}
+
 /** The person moves the view after it was sent to the page: it is not sent back there. */
 export function letGoOnceSent(): void {
   if (pending === null || !sentTo) return;
@@ -154,11 +165,12 @@ export function PendingPage(): null {
         return;
       }
       const shown = pageInView();
+      // The file is not on screen yet, or still settling: going there now would be undone.
       const coming = pagesHeld() || shown === null;
       if (coming && waits > 0) waits -= 1;
       else left -= 1;
-      // The file is still settling: going there now would be undone.
-      if (pagesHeld() && left > 0) return;
+      if (coming) keepForThisFile();
+      if (coming && left > 0) return;
       // Arrived only when the view really shows it: EmbedPDF reports the page
       // it was sent to at once, even when the view did not move. A page near
       // the end may never come to the top (the view cannot scroll past the
@@ -177,8 +189,7 @@ export function PendingPage(): null {
         for (const listener of listeners) listener();
         return;
       }
-      // With no page on screen nothing moves, so it was not sent there.
-      if (shown !== null) sent += 1;
+      sent += 1;
       sentTo = true;
       goToPage(wanted, 'instant');
     }, LOOK_MS);

@@ -794,7 +794,8 @@ released.
   after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
   tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
   took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
-  file was already open: a page asked for now waits until the file is loaded, five minutes at most.
+  file was already open: a page asked for now waits until the file is loaded, five minutes at most,
+  and stays with that file: another one opened meanwhile was sent to its page.
   Linux web build only; the slow file is a fast one held back, not a real long one.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
