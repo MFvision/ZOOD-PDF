@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { base64, desktop, give, kept, onDesk, saveButton } from './desk';
+import { base64, desktop, give, kept, onDesk, saveButton, tabsOf } from './desk';
 import { chooseTool, documentStatus, pendingRedactions, test } from './helpers';
 import { textOf } from './pdfBytes';
 
@@ -151,6 +151,92 @@ test('redacted, then the app went away before it was saved: brought back and sav
   await expect.poll(async () => (await versions(page)).length).toBe(0);
 });
 
+/** contract.pdf to the eye, and another file. */
+const SAME_NAME = Buffer.concat([FILE, Buffer.from('\n% another contract\n')]);
+
+test('two files of one name: each loses its own versions alone, and the tool says whose stay', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await give(page, 'contract.pdf', FILE);
+  const downloaded = page.waitForEvent('download');
+  await savedOnceWithIt(page, download);
+  const first = readFileSync(await (await downloaded).path());
+  await expect(panel(page)).not.toContainText('a file with the same name');
+  await give(page, 'contract.pdf', SAME_NAME);
+  await expect(tabsOf(page)).toHaveCount(2);
+  await chooseTool(page, 'Redact');
+  await expect(panel(page)).toContainText('earlier versions of a file with the same name (1)');
+  await mark(page, WORD);
+  await download(page);
+  await expect.poll(async () => (await versions(page)).length).toBe(2);
+  await apply(page);
+  await download(page);
+  await expect.poll(async () => (await versions(page)).length).toBe(1);
+  expect((await versions(page))[0]!.bytes.equals(FILE), 'the other file’s own').toBe(true);
+  // Opened again another day, as it was saved, the first one still knows its version, and takes it along.
+  await page.reload();
+  await give(page, 'contract.pdf', first);
+  await chooseTool(page, 'Redact');
+  // Its mark was saved with it.
+  await expect.poll(() => pendingRedactions(page)).toBe(1);
+  await expect(panel(page)).not.toContainText('a file with the same name');
+  await apply(page);
+  await download(page);
+  await expect.poll(async () => (await versions(page)).length).toBe(0);
+});
+
+test('work left from a crash and not asked for: it goes with the save of that file, and so does its offer', async ({ page, stayLocal: _ }, info) => {
+  await page.clock.install();
+  await page.goto('/');
+  await give(page, 'contract.pdf', FILE);
+  await chooseTool(page, 'Redact');
+  await mark(page, STAYS);
+  await page.clock.fastForward(65_000);
+  await expect.poll(async () => (await kept(page, 'zood-recovery')).length).toBe(1);
+  await page.reload();
+  const offer = page.locator('.banner-recovery');
+  await expect(offer).toBeVisible();
+
+  // Another file of that name: the copy is not its.
+  await give(page, 'contract.pdf', SAME_NAME);
+  await redact(page, WORD);
+  await expect(panel(page)).toContainText('It can’t tell whether it is this file');
+  await download(page);
+  await page.waitForTimeout(300);
+  expect(await kept(page, 'zood-recovery')).toHaveLength(1);
+  await expect(offer).toBeVisible();
+
+  await give(page, 'contract.pdf', FILE);
+  await expect(tabsOf(page)).toHaveCount(2);
+  await chooseTool(page, 'Redact');
+  await expect(panel(page)).toContainText('so it is deleted when you save');
+  await page.screenshot({ path: info.outputPath('note.png') });
+  await redact(page, WORD);
+  await download(page);
+  await expect.poll(async () => (await kept(page, 'zood-recovery')).length).toBe(0);
+  await expect(offer).toHaveCount(0);
+});
+
+test('a conversation kept about the file stays, and the tool says so', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await page.evaluate(() => new Promise<void>((done) => {
+    const opening = indexedDB.open('zood-chats', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('entries', { keyPath: 'key' }).createIndex('at', 'at');
+    opening.onsuccess = () => {
+      const writing = opening.result.transaction('entries', 'readwrite');
+      writing.objectStore('entries').put({ key: 'contract.pdf', value: [{ id: 1, role: 'user', text: 'Who signed it?' }], at: 1 });
+      writing.oncomplete = () => (opening.result.close(), done());
+    };
+  }));
+  await give(page, 'everything.pdf', EVERYTHING);
+  await chooseTool(page, 'Redact');
+  await expect(panel(page)).toContainText('It cannot be undone');
+  await page.waitForTimeout(300);
+  await expect(panel(page)).not.toContainText('AI conversation');
+  await give(page, 'contract.pdf', FILE);
+  await chooseTool(page, 'Redact');
+  await expect(panel(page)).toContainText('The AI conversation you kept for this file stays');
+});
+
 test.describe('on the desktop', () => {
   test('saved over the file, its versions go; a save given up takes nothing', async ({ page, stayLocal: _ }, info) => {
     await desktop(page, { files: { [PATH]: base64(FILE) }, waiting: [PATH], savePath: PATH });
@@ -182,7 +268,7 @@ test.describe('on the desktop', () => {
   });
 
   /** contract.pdf on the disk and in the Library, and open. */
-  async function inLibrary(page: Page): Promise<void> {
+  async function inLibrary(page: Page, play?: (page: Page) => Promise<unknown>): Promise<void> {
     await page.addInitScript((path) => {
       localStorage.setItem('warraq.preferences', JSON.stringify({ lang: 'en' }));
       const desk = () => (window as unknown as { __desk: { files: Record<string, string> } }).__desk;
@@ -201,6 +287,7 @@ test.describe('on the desktop', () => {
         library_index_delete: () => false,
       };
     }, PATH);
+    await play?.(page);
     await desktop(page, { files: { [PATH]: base64(FILE) }, savePath: PATH });
     await page.locator('.home .tool-cards-grid .tool-card', { hasText: 'Library' }).click();
     await panel(page).getByText(/^Add files/i).first().click();
@@ -239,5 +326,53 @@ test.describe('on the desktop', () => {
     await expect.poll(() => indexSaves(page)).toBeGreaterThan(before);
     await finds(page, WORD, false);
     await finds(page, STAYS, true);
+  });
+
+  test('a second window with the Library open does not write the word back', async ({ page, context, stayLocal: _ }) => {
+    // One disk and one index for both windows.
+    let index = '';
+    const notes = '/Users/me/notes.pdf';
+    await context.exposeFunction('__disk', async (path: string) => (path === notes ? base64(EVERYTHING) : base64(await disk(page, path))));
+    await context.exposeFunction('__keepIndex', (bytes: string) => void (index = bytes));
+    await context.exposeFunction('__keptIndex', () => index);
+    const play = (to: Page) => to.addInitScript(() => {
+      const host = window as unknown as { __plays: Record<string, unknown>; __disk: (path: string) => Promise<string>; __keepIndex: (bytes: string) => Promise<void>; __keptIndex: () => Promise<string> };
+      const read = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
+      host.__plays.library_read_file = async ({ path }: { path: string }) => read(await host.__disk(path));
+      host.__plays.library_index_load = async () => {
+        const kept = await host.__keptIndex();
+        if (!kept) throw new Error('E_MISSING: no such index');
+        return read(kept);
+      };
+      host.__plays.library_index_save = async (bytes: Uint8Array) => {
+        await host.__keepIndex(btoa(Array.from(bytes, (one) => String.fromCharCode(one)).join('')));
+        return bytes.length;
+      };
+    });
+    const holds = (word: string) => Buffer.from(index, 'base64').includes(word);
+    await inLibrary(page, play);
+    expect(holds(WORD)).toBe(true);
+
+    const second = await context.newPage();
+    await second.addInitScript((path) => {
+      const host = window as unknown as { __plays: Record<string, unknown> };
+      host.__plays = { 'plugin:dialog|open': () => [path], library_stat: () => ({ exists: true, size: 1, modified: 1 }), library_places_remember: () => null, library_watch_stop: () => null, library_index_list: () => [], library_index_path: () => '' };
+    }, notes);
+    await play(second);
+    await desktop(second, { files: {} });
+    await second.locator('.home .tool-cards-grid .tool-card', { hasText: 'Library' }).click();
+    await finds(second, WORD, true);
+
+    await redact(page, WORD);
+    await onDisk(page);
+    await expect.poll(() => holds(WORD)).toBe(false);
+    // Its results on screen too, without asking again.
+    await expect(panel(second).getByText(`Nothing in the library holds “${WORD}”.`)).toBeVisible();
+    await panel(second).getByText(/^Add files/i).first().click();
+    await expect(panel(second).getByText(/^Added: \d+\./)).toContainText('Added: 1.', { timeout: 60_000 });
+    await finds(second, STAYS, true);
+    await page.waitForTimeout(500);
+    expect(holds(WORD), 'written back by the second window').toBe(false);
+    expect(holds(STAYS)).toBe(true);
   });
 });

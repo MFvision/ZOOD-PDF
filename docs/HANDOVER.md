@@ -9,6 +9,40 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Redact on the computer: the file's earlier versions go with the save (2027-01-01)
+
+After a redaction was saved, File › Versions still held the file from before it, one click away, and
+the Library went on finding the words until its folder was read again. Now the save that writes a
+file with something taken out of it for good (Apply redactions, Remove hidden information) deletes
+that file's versions (`history/versions.ts`, `forgetKept`), keeps none of the file from before,
+reads the file into the Library again (`library/reread.ts`; files known by their path, so the
+desktop) and clears what the AI wrote of documents (`ai/chat/kept.ts`: it is kept by the text, not
+by the file, so all of it goes and is written again when asked). `savedWithoutIt` in
+`AppContext.tsx` is the one place. A redaction not saved before a crash is remembered with its
+recovery copy. The Redact tool says it before Apply.
+
+**The same day, what was left.** A copy a crash left of that file, never asked for, goes with the
+save too, and so does its offer on screen. A second window is told (`core/windows.ts`): its open
+Library lets go of the words and reads the file again, where it used to write its older index back.
+In a browser, and for a file in a drive, a name is no proof: each version and copy says by digest
+which file it is of, and only this file's own go. What nothing tells apart (all that was kept before
+this version) stays, and the Redact tool says so, with where to delete it (`redact/KeptBesides.tsx`).
+It also says when a conversation about the file was kept (Settings › AI): that one stays.
+
+A file the Library cannot read now (a password, half written by a sync) loses its words there and
+keeps its tags for when it is read again (`library.forget` with `words`), and the index is asked
+whether it has the file: the list of what was read let go of it first, and an app closed in between
+left the words for good.
+
+**Chosen.** Saved as a new file, the original keeps its versions. A version put back after a
+redaction and then saved takes the others away too: the app cannot tell that the words are back.
+Which windows are open is told by the browser's locks; a Mac before 12.3 has none, and there a copy
+older than the window counts as left behind. The number of versions kept is still by name in a
+browser: many saves of one file push the oldest of another with its name out.
+The picture of the Redact tool in the Help guide shows the note from before.
+
+**Checked** on Linux only, by clicking (`redact-copies.spec.ts`, the desktop played by a stand-in).
+
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 
 - **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for

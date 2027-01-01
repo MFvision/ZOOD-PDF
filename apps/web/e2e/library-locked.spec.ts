@@ -65,7 +65,7 @@ test('a file given a password is not found, and read with it has its tags', asyn
   await tagged(panel);
   await read(panel, [saved(LOCKED)], /^Added: 0\./);
   // Its line goes from the results on screen as well.
-  await expect(panel.locator('.library-hit-name')).toHaveCount(0);
+  await expect(panel.getByText(`Nothing in the library holds “${WORD}”.`)).toBeVisible();
   panel = await library(page);
   await finds(panel, false);
   await panel.getByLabel('Password for protected files (optional)').fill('warraq');

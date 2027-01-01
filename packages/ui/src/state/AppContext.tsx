@@ -81,7 +81,8 @@ import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings, subscribeSettings } from './settings';
-import { adoptRecovery, fileKey, forgetVersions, keepVersion, noteSaved } from '../history/versions';
+import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
+import type { KeptFile } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
 import { letGoOf } from '../library/sources';
@@ -205,7 +206,7 @@ export interface OpenOptions {
    * own, when that tab has newer work not saved yet. `takenOut`: something
    * was redacted in it (`history/versions.ts`).
    */
-  recovered?: { copy: string; beside: string; takenOut?: boolean };
+  recovered?: { copy: string; beside: string; takenOut?: boolean; saved?: string };
   /**
    * Opened from outside the window (double-clicked in Explorer, "Open with",
    * a second launch): the person asked for this file by name, so twelve open
@@ -536,6 +537,8 @@ export interface AppServices {
   documentGeneration: () => number;
   /** Something was taken out of tab `tab`'s document for good (Redact) since it was last saved. */
   takenOutUnsaved: (tab: number) => boolean;
+  /** The file of a tab as it was opened or last saved; null when that is not known. */
+  fileAsSaved: (tab: number) => Promise<ArrayBuffer | null>;
   /** The file of `generation` was written: "Edited" goes only if nothing changed since. True when it went. */
   markSaved: (generation: number) => boolean;
   /** Where Save writes while `target` claims it; `null` gives Save back to the device. */
@@ -1047,15 +1050,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changes, viewChanges, pageCopies, penSettled],
   );
 
+  /** The file of tab `key` as it was opened or last saved; null when that is not known. */
+  const fileAsSaved = useCallback(async (key: number): Promise<ArrayBuffer | null> => {
+    if (key === activeTabRef.current) return savedBytesRef.current;
+    const tab = tabsRef.current.find((one) => one.key === key);
+    return (await (tab?.saved ?? tab?.parked)?.arrayBuffer()) ?? null;
+  }, []);
   /**
    * Whether `bytes` are the file tab `key` was opened from, or last saved as:
    * what is on the disk, whatever was done in the tab since. True when that
    * is not known: nothing is then said to have changed.
    */
   const holds = useCallback(async (tab: DocTab<SaveTarget>, bytes: ArrayBuffer): Promise<boolean> => {
-    const own = tab.key === activeTabRef.current ? savedBytesRef.current : await (tab.saved ?? tab.parked)?.arrayBuffer();
+    const own = await fileAsSaved(tab.key);
     return !own || sameBytes(own, bytes);
-  }, []);
+  }, [fileAsSaved]);
 
   /** The tab this file is already open in, with the same things in it. */
   const tabHolding = useCallback(
@@ -1401,7 +1410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (options?.recovered) {
           // (Of the file as it is now: whatever is done to it from here comes after.)
           if (options.recovered.takenOut) takenOutAt.current.set(live, truth.generation());
-          void adoptRecovery(options.recovered.copy, live, { name: file.name, bytes: kept, path: nativePathOf(file), ...(options.recovered.takenOut && { takenOut: true }) }).catch(onlyLogged('keeping the copy of work brought back'));
+          void adoptRecovery(options.recovered.copy, live, { name: file.name, bytes: kept, path: nativePathOf(file), ...(options.recovered.takenOut && { takenOut: true }), ...(options.recovered.saved && { saved: options.recovered.saved }) }).catch(onlyLogged('keeping the copy of work brought back'));
         }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
@@ -4049,7 +4058,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // Not one that still holds what was taken out for good (`savedWithoutIt`).
     if (withoutIt) {
       if (tab !== null) takenOutAt.current.delete(tab);
-    } else if (before) void orReport('versionKeep', () => keepVersion(fileKey(name, path), name, before), { again: true });
+    } else if (before && tab !== null) {
+      const now = savedBytesRef.current;
+      void orReport('versionKeep', () => keepVersion({ tab, name, path, saved: before }, now), { again: true });
+    }
     // Only drops a recovery copy that is no longer needed; one left behind is offered once and harms nothing.
     if (tab !== null) void noteSaved(tab, bytes).catch(onlyLogged('dropping the recovery copy after a save'));
   }, []);
@@ -4065,16 +4077,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const savedWithoutIt = useCallback(
     (tab: number | null, generation: number, bytes: Uint8Array<ArrayBuffer>, name: string, path: string | undefined): boolean => {
       const since = tab === null ? undefined : takenOutAt.current.get(tab);
-      if (since === undefined || since > generation) return false;
+      if (tab === null || since === undefined || since > generation) return false;
+      // Before `afterSave` puts the new one in its place.
+      const before = fileAsSaved(tab);
       const forget = async () => {
+        const file: KeptFile = { tab, name, path, saved: await before };
         // What the AI wrote of a document is kept by its words, not by its file: all of it, and written again when asked.
-        await Promise.all([forgetVersions(fileKey(name, path)), keptOnDevice().clear(), path && (await import('../library/reread')).rereadInLibrary(client, path, bytes.slice().buffer)]);
+        await Promise.all([forgetKept(file), keptOnDevice().clear(), path && (await import('../library/reread')).rereadInLibrary(client, path, bytes.slice().buffer)]);
       };
       const clear = () => void orReport('takenOut', forget, { again: true, retry: clear });
       clear();
       return true;
     },
-    [client],
+    [client, fileAsSaved],
   );
 
   /**
@@ -4323,6 +4338,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       readForSave,
       documentGeneration: truth.generation,
       takenOutUnsaved,
+      fileAsSaved,
       markSaved,
       claimSave,
       saveClaim,
@@ -4423,6 +4439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       readForSave,
       truth,
       takenOutUnsaved,
+      fileAsSaved,
       markSaved,
       claimSave,
       saveClaim,

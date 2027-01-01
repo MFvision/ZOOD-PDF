@@ -3,6 +3,7 @@ import { FormNotices } from '../forms/FormNotices';
 import { ScanBlanks } from '../forms/ScanBlanks';
 import { WalletFill } from '../ai/profile/WalletFill';
 import { useT } from '../i18n/useT';
+import { KeptBesides } from '../redact/KeptBesides';
 import { useAppState, useServices } from '../state/AppContext';
 import { warraqOwnsDocument } from '../state/appReducer';
 import type { ToolDefinition } from './tools';
@@ -47,6 +48,7 @@ export function EmbedToolPanel({ tool }: { tool: ToolDefinition }) {
       )}
       {tool.id === 'fillSign' && ready && <WalletFill />}
       {tool.id === 'redact' && <p className="tool-panel-note">{t('tool.redactNote')}</p>}
+      {tool.id === 'redact' && ready && <KeptBesides />}
     </div>
   );
 }

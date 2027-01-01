@@ -119,7 +119,8 @@ export interface SavedIndex {
 export interface LibraryOps {
   /** Opens an index — the bytes the host kept, or nothing for a new one. */
   open(bytes?: ArrayBuffer): Promise<LibraryOpened>;
-  forget(handle: number, keys: readonly string[]): Promise<{ documents: number }>;
+  /** With `words` only what is written in them goes: they stay in the index, with their tags. */
+  forget(handle: number, keys: readonly string[], words?: boolean): Promise<{ documents: number }>;
   search(
     handle: number,
     query: string,
@@ -152,8 +153,8 @@ export function coreLibrary(client: Pick<CoreClient, 'callStatic'>): LibraryOps 
       const { result } = await call<LibraryOpened>('library.open', {}, bytes ? [bytes] : []);
       return result;
     },
-    async forget(handle, keys) {
-      const { result } = await call<{ documents: number }>('library.forget', { handle, keys: [...keys] });
+    async forget(handle, keys, words) {
+      const { result } = await call<{ documents: number }>('library.forget', { handle, keys: [...keys], ...(words && { words }) });
       return result;
     },
     async search(handle, query, options) {
