@@ -118,7 +118,7 @@ impl OwnLines {
     /// which stand on the page in `lines`.
     pub fn under(&self, lines: &[TextLine]) -> Vec<NewLine> {
         let mut out = vec![];
-        for (line, (chars, under)) in lines.iter().zip(carried_to(&self.words, lines)) {
+        for (line, (chars, under)) in lines.iter().zip(carried_to(&self.words, lines, carried)) {
             let (size, baseline) = set(line);
             for (k, kind) in self.kinds.iter().enumerate() {
                 let stretches = stretches(line, &chars, &under, 1 << k).into_iter();
@@ -136,8 +136,12 @@ impl OwnLines {
 }
 
 /// The characters of each of these lines, and what each has of what the words
-/// had that they stand in the place of.
-pub(crate) fn carried_to(old: &[Word], lines: &[TextLine]) -> Vec<(Vec<char>, Vec<Has>)> {
+/// had that they stand in the place of, as `carried` has it.
+pub(crate) fn carried_to(
+    old: &[Word],
+    lines: &[TextLine],
+    carried: impl Fn(&[Word], &[&[char]]) -> Vec<(Vec<Has>, Has)>,
+) -> Vec<(Vec<char>, Vec<Has>)> {
     let texts: Vec<Vec<char>> = lines.iter().map(|l| l.text.chars().collect()).collect();
     let new: Vec<&[char]> = texts
         .iter()
