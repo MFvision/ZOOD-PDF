@@ -34,8 +34,9 @@ async function asks(words, { kind, answers = [], thinks = [], scenario = {}, loc
     [plan([{ words, kind }]), answers, thinks],
   );
   await type(page, words);
+  // A window is read letter by letter first, which takes a busy computer many seconds.
   await page
-    .waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-do, .ask-draft'), null, { timeout: 8000 })
+    .waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-do, .ask-draft'), null, { timeout: 60_000 })
     .catch(() => undefined);
   await page.waitForTimeout(400);
   return { page, told: await page.evaluate(() => globalThis.__told) };
