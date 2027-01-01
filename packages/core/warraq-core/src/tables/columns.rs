@@ -430,9 +430,11 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
 }
 
 /// Which lines go on the cells above them in a table whose rows stand as
-/// close as its lines: those that fill few columns, each text set as the one
-/// over it is and wrapped there for want of room. All such lines must be, or
-/// none is taken for one.
+/// close as its lines. A line that fills few columns is the end of the row
+/// over it, or the beginning of the one under it where cells stand at the
+/// foot of their row, as Excel sets them: each text set as the one it goes on
+/// with and wrapped there for want of room. All such lines must be the one,
+/// or all the other, or none is taken for either.
 fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec<bool> {
     let none = vec![false; grid.len()];
     let filled = |r: usize| {
@@ -449,25 +451,27 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
     if most < 3 {
         return none;
     }
-    let mut out = none.clone();
-    for r in 1..grid.len() {
-        let count = filled(r).count();
-        if rows[r].step.is_some() || count * 2 > most {
-            continue;
-        }
-        // The title of a part of the table stands as far under a row as the
-        // next row does, or is set in other letters.
+    let few: Vec<usize> = (1..grid.len())
+        .filter(|r| rows[*r].step.is_none() && filled(*r).count() * 2 <= most)
+        .collect();
+    if few.len() < 2 {
+        return none;
+    }
+    // The title of a part of the table stands as far under a row as the
+    // next row does, or is set in other letters.
+    let near = |r: usize| {
         let (over, own) = (&rows[r - 1], &rows[r]);
         let down = own.line.y - over.line.y + (own.line.height - over.line.height) / 1.2;
-        if is_set_apart(own, over)
-            || down > WIDEST_SPACING * own.line.height.max(over.line.height) / 1.2
-        {
-            return none;
-        }
-        let goes_on = filled(r).all(|(c, cell, b)| {
-            // The nearest line of the same cell above it.
-            let above = filled(r - 1).find(|(k, ..)| *k == c);
-            above.is_some_and(|(_, over, a)| {
+        !is_set_apart(own, over)
+            && down <= WIDEST_SPACING * own.line.height.max(over.line.height) / 1.2
+    };
+    // Whether each text of `few`, one of the lines `r - 1` and `r`, goes on
+    // in the other one.
+    let goes_on = |r: usize, few: usize| {
+        filled(few).all(|(c, ..)| {
+            let over = filled(r - 1).find(|t| t.0 == c);
+            let under = filled(r).find(|t| t.0 == c);
+            over.zip(under).is_some_and(|((_, over, a), (_, cell, b))| {
                 let set = (a[0] - b[0]).abs() <= 1.0
                     || (a[2] - b[2]).abs() <= 1.0
                     || (a[0] + a[2] - b[0] - b[2]).abs() <= 2.0;
@@ -478,14 +482,29 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
                 };
                 cell.columns == 1 && over.columns == 1 && set && broken
             })
-        });
-        if !goes_on {
-            return none;
-        }
-        out[r] = true;
-    }
-    if out.iter().filter(|w| **w).count() < 2 {
-        return none;
+        })
+    };
+    let after = |r: usize| r + 1 < rows.len() && rows[r + 1].step.is_none() && near(r + 1);
+    let ends = few.iter().all(|r| near(*r) && goes_on(*r, *r));
+    let begins = few.iter().all(|r| after(*r) && goes_on(*r + 1, *r));
+    // Where it could be both, small letters tell, and the title of a part
+    // from the beginning of a row: "Water" over "pumps", not over "Pumps",
+    // nor over "pumps" where every row begins so.
+    let small = |r: usize, of: usize| {
+        let mut own = filled(of).filter(|t| filled(r).any(|f| f.0 == t.0));
+        own.all(|(_, cell, _)| cell.text.chars().next().is_some_and(char::is_lowercase))
+    };
+    let of_few = |r: usize| few.binary_search(&r).is_ok();
+    let alone = |r: &usize| !of_few(*r) && !of_few(r - 1) && rows[*r].step.is_none();
+    let others = || (1..grid.len()).filter(alone);
+    let small_others = others().filter(|r| small(few[0], *r)).count();
+    let told =
+        begins && few.iter().all(|r| small(*r, *r + 1)) && small_others * 4 <= others().count();
+    let mut out = none.clone();
+    if told {
+        few.iter().for_each(|r| out[*r + 1] = true);
+    } else if ends && (!begins || few.iter().all(|r| small(*r, *r))) {
+        few.iter().for_each(|r| out[*r] = true);
     }
     out
 }

@@ -71,6 +71,12 @@ fn is_row(cells: &[LineCell]) -> bool {
     (cells.iter()).any(|c| figure(c.text.trim()) || sum(&c.text))
 }
 
+/// Whether the figures of a line are all shares of a hundred.
+fn is_share(cells: &[LineCell]) -> bool {
+    let figures: Vec<&LineCell> = cells.iter().filter(|c| is_figure(&c.text)).collect();
+    !figures.is_empty() && figures.iter().all(|c| c.text.contains(['%', '٪']))
+}
+
 /// The titles of several lines among `rows`, lines that stand near each
 /// other, going down.
 pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
@@ -93,7 +99,10 @@ pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
                 !figures[at - 1] && cells[at].len() > 1 && is_set_apart(&rows[at - 1], &rows[at])
             }
         };
-        if !first {
+        // A title may end in a share: "Value added / tax / 15%".
+        let within = is_share(&cells[at])
+            && (told.get(at).copied().flatten()).is_some_and(|row| told[at - 1] == Some(row));
+        if !first || within {
             continue;
         }
         let over = (from..at).rev().take_while(|k| !figures[*k]).count();
@@ -112,7 +121,15 @@ pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
             let bold = (k..end).all(|k| is_set_apart(&rows[k], &rows[at]));
             let set = Set { bold, told };
             let cells = &parted[k + over - at..end + over - at];
-            let fits = (bold || figures[at]) && are_titles(&rows[k..end], cells, under, set);
+            // Under a row in the same letters they are a row like it.
+            let one_more = k
+                .checked_sub(1)
+                .filter(|k| *k + over >= at)
+                .is_some_and(|over_it| {
+                    parted[over_it + over - at].len() > 1 && !is_set_apart(&rows[over_it], &rows[k])
+                });
+            let fits =
+                !one_more && (bold || figures[at]) && are_titles(&rows[k..end], cells, under, set);
             fits.then_some(k..end)
         };
         let by_room = ends.clone().find_map(|end| {
@@ -233,6 +250,21 @@ fn are_titles(lines: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>], s
     if titles.len() < least || titles.len() != columns && !blank {
         return false;
     }
+    // A name that runs over two lines beside words of one is a row like any.
+    let rtl = is_rtl(&titles);
+    let first = if rtl { titles.len() - 1 } else { 0 };
+    let several = || (0..titles.len()).filter(|k| titles[*k].lines.len() > 1);
+    if !set.bold && several().all(|k| k == first) {
+        return false;
+    }
+    // One text under one line of titles may be the title of a part as well.
+    if !set.bold && !set.told && lines.len() == 2 && cells[1].len() == 1 {
+        return false;
+    }
+    // Lines in other letters than each other are not of one title.
+    if lines.windows(2).any(|w| is_set_apart(&w[0], &w[1])) {
+        return false;
+    }
     // Of two lines of a list, and one row after them, nothing can be told.
     if under.len() < 2 {
         return false;
@@ -300,16 +332,28 @@ fn are_titles(lines: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>], s
     if (name || part) && !told && !(both && halves) {
         return false;
     }
+    // Every title of two lines, and the next word had room in one of them:
+    // two rows of titles, such as units under them.
+    let even = titles.iter().all(|t| t.lines.len() == lines.len());
+    if even && !set.told && !titles.iter().all(|t| is_broken(t, under)) {
+        return false;
+    }
     sure || are_broken(&titles, under)
+}
+
+/// Whether most lines of `titles` go from right to left.
+fn is_rtl(titles: &[Title]) -> bool {
+    let lines = || titles.iter().flat_map(|t| &t.lines);
+    let rtl = lines().filter(|(_, c)| c.direction == Direction::Rtl);
+    rtl.count() * 2 > lines().count()
 }
 
 /// Whether the first column of `row` has none of `titles` over it.
 fn is_blank_first(titles: &[Title], row: &[LineCell]) -> bool {
-    let rtl = titles.iter().flat_map(|t| &t.lines);
-    let rtl = rtl.filter(|(_, c)| c.direction == Direction::Rtl).count();
-    let first = match rtl * 2 > titles.iter().map(|t| t.lines.len()).sum() {
-        true => row.last(),
-        false => row.first(),
+    let first = if is_rtl(titles) {
+        row.last()
+    } else {
+        row.first()
     };
     first.is_some_and(|c| !titles.iter().any(|t| t.x0 < c.x1 && t.x1 > c.x0))
 }
@@ -365,16 +409,17 @@ fn are_broken(titles: &[Title], under: &[Vec<LineCell>]) -> bool {
     if !uneven && titles.iter().filter(|t| small(t)).count() * 2 < titles.len() {
         return false;
     }
-    let rows = under.iter().flatten();
-    let widest = |t: &Title| {
-        let own = rows.clone().filter(|c| c.x0 < t.x1 && c.x1 > t.x0);
-        own.map(|c| c.x1 - c.x0).fold(t.x1 - t.x0, f32::max)
-    };
-    titles.iter().all(|t| {
-        let widest = widest(t);
-        t.lines.windows(2).all(|w| {
-            let (a, b) = (&w[0].1, &w[1].1);
-            had_no_room(a.x1 - a.x0, b.x1 - b.x0, &b.text, widest)
-        })
+    titles.iter().all(|t| is_broken(t, under))
+}
+
+/// Whether each line of a title but the last ends where the next word had no
+/// room, in a column as wide as its widest text.
+fn is_broken(title: &Title, under: &[Vec<LineCell>]) -> bool {
+    let own = under.iter().flatten();
+    let own = own.filter(|c| c.x0 < title.x1 && c.x1 > title.x0);
+    let widest = own.map(|c| c.x1 - c.x0).fold(title.x1 - title.x0, f32::max);
+    title.lines.windows(2).all(|w| {
+        let (a, b) = (&w[0].1, &w[1].1);
+        had_no_room(a.x1 - a.x0, b.x1 - b.x0, &b.text, widest)
     })
 }
