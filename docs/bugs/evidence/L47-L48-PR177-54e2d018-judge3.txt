@@ -1,0 +1,102 @@
+L47 and L48, PR 177 at 54e2d018 (tests alone 461d2165, on 00faca8d), judged by the third judge
+01-01, 04:28 to 05:07 UTC. Linux only: the engine as WebAssembly in node and natively. Nothing was clicked
+through in the app, nothing on Windows or a Mac. "The screen" below is PDFium read through pypdfium2.
+
+The fix: packages/core/warraq-pdf/src/mend.rs and vendor/lopdf/src/reader.rs (with its notes 4 files, 287 lines added, 60 taken out).
+"Before" is the engine built at 461d2165 (the same engine source as 00faca8d), "after" at 54e2d018.
+
+1. The fixer's tests
+   warraq-core --test damaged_pages   461d2165: 12 failed, 4 passed      54e2d018: 16 passed
+   warraq-core --test hostile (runs only optimised; the four cases named "no index", WARRAQ_HOSTILE_ONLY="no index")
+     461d2165: "no index and 60 000 objects that say they are one" 1.2 s and "no index and 50 000 strings
+     that never end" 0.7 s pass there too; "no index, many stream ends, then 50 000 streams with none" ran
+     ten minutes where its limit is 16 s and was stopped by me; "no index and 200 000 trailers" not reached.
+     54e2d018: all four pass: 0.8 s, 0.5 s, 1.6 s, 6.1 s (1 passed, 11.6 s).
+
+2. L47: badly made containers, each file through the engine's reading and 12 tools, beside the screen
+   (the second judge's j.l34.test.ts and brief.py; S as the screen, D differs, R refused)
+   gfiles, 30 (second judge)   8 differ before (g02 g03 g04 g05 g12 g20 g21 g29): all S after; 22 unchanged
+   efiles, 33 (second judge)   e06 differs before: S after; 32 unchanged
+   dfiles, 41 (first round)    unchanged, all 41
+   hfiles, 34 (MINE, fresh: other ways of breaking a stream dictionary or a string; mk5.py)
+                               3 differ before (h03 a dictionary inside the dictionary never closed, h22 the
+                               dictionary opened with three brackets, h25 a string where a key should be):
+                               all S after; 29 S before and after; 2 wrong before AND after (h10, h33: row L66)
+   kfiles, 13 (MINE: a long stream dictionary, and ordinary damage: cut off, noise after the end, line ends
+               changed, startxref off)   unchanged, all 13
+   mfiles, 12 and nfiles, 5 (MINE: the reader's new 4,096-byte limit)   unchanged; wrong before and after
+               (all but n02, whose index is right) for another reason (row L67), whatever the dictionary's length (100 to 20,000 bytes)
+   So: 12 files cured, none made worse, of 167 (4 of them the screen cannot open, 8 the engine refuses before and after alike: 7 of mine, which the screen
+   refuses too, and the second judge's d22; 28 differ from the
+   screen before and after alike: 19 of mine, rows L66 and L67, and 9 of the second judge's older files: d03, d09 and
+   seven protected ones whose tools refuse).
+
+3. L48: files made to waste time, one node process a file (run-one.mjs), opening time
+   file   before      after    what it is
+   x01 |      0.5 s |   0.5 s | 50000 places of one list of a megabyte (the size of the tests commit)
+   x02 |      1.9 s |   2.0 s | 200000 places of one list of four megabytes
+   x03 |      0.3 s |   0.3 s | 20000 streams whose length is one list of a megabyte
+   x04 |      0.8 s |   0.9 s | 60000 streams whose length is one list of four megabytes
+   x05 |      0.1 s |   0.1 s | 20000 streams that all end at one place a megabyte on (as the tests commit wrote it)
+   x06 |      0.3 s |   0.4 s | 60000 streams that all end at one place four megabytes on
+   x07 |     78.9 s |   1.2 s | no index: 50000 objects, each a string never closed, then a megabyte
+   x08 |      0.6 s |   0.2 s | no index: 50000 objects, each a dictionary never closed, then a megabyte
+   x09 |      0.7 s |   0.5 s | no index: 50000 objects, each a list never closed, then a megabyte of numbers
+   x10 |      0.0 s |   0.0 s | no index: one object, 300000 lists one inside the other
+   x11 |      0.4 s |   0.1 s | no index: one object, 300000 dictionaries one inside the other
+   x12 |      0.0 s |   0.0 s | no index: one object, a string with 300000 open brackets
+   x13 |      0.0 s |   0.0 s | index right: object 4 is 300000 lists one inside the other
+   x14 |      0.0 s |   0.0 s | index right: object 4 is 300000 dictionaries one inside the other
+   x15 |      0.1 s |   0.1 s | no index: 50000 streams with no length, one endstream a megabyte on
+   x16 |      0.1 s |   0.1 s | no index: 50000 streams whose length is not followed by endstream, one a megabyte on
+   x17 |      0.1 s |   0.1 s | no index: 50000 streams whose lengths end before a megabyte of blanks and one endstream
+   x18 |     85.4 s |   0.6 s | no index: a megabyte of the word endstream, then 50000 streams with no length
+   x19 | over 100 s |   0.4 s | no index: 200000 trailers
+   x20 |      0.1 s |   0.1 s | no index: 100000 objects with the same number
+   y01 | over 100 s |   2.7 s | 120000 objects, each a string never closed, then three megabytes
+   y02 | over 100 s |   1.8 s | three megabytes of the word endstream, then 120000 streams with no length
+   y03 | over 100 s |   1.0 s | 500000 trailers
+   y04 | over 100 s |   0.7 s | 80000 streams with a length and no endstream, the last bytes a megabyte of x
+   y05 |     33.2 s |   0.6 s | 3000 streams with no endstream, each after a dictionary of 5000 bytes
+   y06 | over 100 s |   0.8 s | 60000 objects, each a string with four brackets opened and none closed
+   y07 |      0.4 s |   0.3 s | 80000 hex strings never closed, then two megabytes of digits
+   y08 |      0.0 s |   0.0 s | one line: 80000 objects, each begun in the remark of the one before
+   y09 | over 100 s |   1.4 s | 100000 times the word stream and a line end, no dictionary, then a megabyte
+   y10 |      0.1 s |   0.1 s | 300000 ends of file (startxref 0 and the end mark)
+   y11 |      0.2 s |   0.3 s | 100000 index sections, each pointing back to the start
+   y12 |      0.5 s |   0.4 s | 100000 objects begun and never ended, one inside the other
+   y13 |      0.1 s |   0.1 s | 60000 streams whose endstream is the same one, at the very end, after two megabytes
+   y14 |      0.1 s |   0.1 s | 60000 trailers, each a dictionary never closed
+   y15 |     10.5 s |   1.4 s | 100000 objects each a name of 60 bytes and no endobj, then 60000 trailers
+   y16 | over 100 s |   3.7 s | 50000 strings never closed, then 50000 streams with no length, then 50000 trailers
+   The three of the row (x07, x18, x19) and 9 of my 16 new ones took over half a minute before; every one of
+   the 36 opens in under 4 seconds after. Growth on the fix, the same kinds at 1, 2 and 4 times the size
+   (beside a running build, so rough): 120,000 to 480,000 strings never closed 3.6, 6.4, 15.1 s (4.8 to
+   19.7 MB); strings, streams and trailers mixed 3.7, 7.4, 17.9 s (4 to 16 MB); 0.5 to 2 million trailers
+   1.5, 2.0, 4.1 s (17 to 68 MB); the word stream 100,000 to 400,000 times 1.4, 3.4, 5.7 s. In step with size.
+
+4. Sound files must not change: nine tools (rotate, delete, hidden information, flatten, combine, header,
+   protect, save, and the reading) on 203 files (27 sound files with unusual indexes, the Arabic corpus, the
+   fixtures), j.same.test.ts: 198 open, 5 ask for a password, before and after alike. Every result has the
+   same length and the same words before and after, except the byte count of protected copies, which differs
+   from run to run on one engine too (the same file protected five times: 17490 17486 17487 17480 17492).
+
+5. Neighbours at 54e2d018
+   warraq-pdf 344 passed (3 ignored); warraq-core lib 188 (3 ignored); robustness, tool_pages, tool_protect, tool_forms, other_readers, tool_signatures, page_resources all pass,
+   golden 1 (no picture refreshed);
+   cargo fmt --check; clippy -D warnings with Rust 1.100.1; cargo check for wasm32.
+   the whole hostile suite 8 passed (210 s) and robustness 5 passed, optimised, on the fix.
+   Not run: the whole engine suite in one go (disk), the browser tests (no interface file is changed),
+   the vendored reader's own unit tests (they do not build here for want of a test-only crate; not from this fix).
+
+6. Two old faults met on the way, the same before and after, in made-up files only
+   Row L66 (h10, h33): index wrong everywhere and a string that is never closed. A change ZOOD saves (a page
+      turned, a page deleted, a text layer) is appended after the opened bytes; the screen's reader does not
+      see it when the file is opened again (6 pages, page 2 not turned), the engine and poppler do.
+   Row L67 (n00 to n04, m00 to m11, k06): index wrong everywhere and ONE stream with a right length and no
+      endstream. The engine has 5 pages, the screen 6 (the page after that stream is gone for the engine).
+      Delete page 2 then gives a file that shows 4 pages; Redact and Flatten give a file whose page the screen
+      cannot load. With the index right (n02) all is well.
+
+Files: /mnt/project-files/judge3/l47/ (mk5.py, mk6.py, mk7.py, mky.py, oracle5.py, brief5.py, hfiles, kfiles,
+mfiles, nfiles, out/ with every table); the second judge's sets in /mnt/project-files/judge-finds/l40 and l34.
