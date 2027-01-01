@@ -240,10 +240,25 @@ export function saysItDid(said: string): boolean {
 export function onlyAnswered(said: string, asked: string, toDo = false): 'claim' | 'words' | null {
   const claims = claimsAnAct(said, asked);
   if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
-  if (asksForWords(asked)) return null;
+  if (asksForWords(asked)) return asksIfItMay(asked) && !saysIfItMay(said) ? 'words' : null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
+  if (!claims && !toDo && asksIfItMay(asked) && saysIfItMay(said)) return null;
   return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
+}
+
+/** "What are the odds of cancelling my membership today", «هل ممكن يتحول المبلغ»: whether a thing may be, and often a wish that it were. */
+const MAY_BE =
+  /^(?:what (?:are|is|s) the (?:odds|chances?)|(?:is there )?any (?:chance|hope|way)|is there (?:a )?(?:chance|hope|way)|(?:is|would|will) it (?:be )?(?:at all )?possible|do you (?:think|suppose|reckon) .*\b(?:could|can|might|may)|(?:could|can|might|may) (?:an?|the|this|that|my|our|his|her|we|i|it|someone|somebody))\b|^(?:هل )?(?:ممكن|يمكن)(?= )|^(?:هل )?(?:فيه?|هناك) (?:امل|احتمال|فرصه|مجال|طريقه)(?= |$)/;
+const asksIfItMay = (asked: string) => MAY_BE.test(normalize(asked.replace(/['’]/g, ' ')));
+/** Answers that: how likely, how, or a yes or no. "Your membership is cancelled." answers something else, as if it had been done. */
+const IF_IT_MAY =
+  /\b(?:can|could|cannot|may|might|would|should|likely|unlikely|possible|possibly|impossible|probably|perhaps|chances?|odds|percent|depends|usually|often|rarely|sometimes|if|unless|one in|need|needs|have to)\b|[\d%]|(?:^|\s)(?:ممكن|يمكن|يمكنك|تقدر|احتمال|محتمل|غالبا|عاده|يعتمد|حسب|اذا|لو|لازم|تحتاج|صعب|سهل|مستحيل)(?=\s|$)/;
+const YES_OR_NO = /\b(?:yes|no|not|don t|can t)\b|(?:^|\s)(?:نعم|ايه|ايوه|لا|ما|ليس)(?=\s|$)/;
+function saysIfItMay(said: string): boolean {
+  const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/)[0] ?? '').replace(/['’]/g, ' '));
+  if (IF_IT_MAY.test(first) || ADVISES.test(first) || OWNS_UP.test(first)) return true;
+  return YES_OR_NO.test(first) && !(ENDED_EN.test(first) || IS_SO_EN.test(first) || CLAIMED_AR.test(first) || saysItDid(said));
 }
 
 /** Advice, a wish or an offer: nothing it says is so, or was done. */

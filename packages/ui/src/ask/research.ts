@@ -37,6 +37,9 @@ const PRICE =
 // Something that changes by the day: the forecast, the news, today's price.
 const LIVE =
   /\b(?:weather|forecast|news|exchange rate|stock|score|flights?)\b.*\b(?:today|now|tomorrow|this week|latest|current|right now)\b|\b(?:today'?s|latest|current)\b.*\b(?:weather|forecast|news|prices?|rate)\b|(?:الطقس|الجو|الاخبار|اخبار|سعر|اسعار|الرحلات).*(?:اليوم|الحين|الان|حاليا|بكره|هالاسبوع)/;
+// How the weather is, said in passing: "the weather is lovely today", «الجو حر اليوم». Nobody asked for it to be looked up.
+const REMARKED =
+  /^(?:(?:wow|oh|well|man) )?(?:the |this |it s )?(?:weather|news|score|flights?) (?:is|s|was|are|were|has been|looks?|feels?|got)\b(?!.*[?؟])|^(?:والله )?(?:الجو|الطقس) (?!في |ب|ال|اليوم|الحين|الان|حاليا|بكره|هالاسبوع|كيف|وش|ايش|شلون|كم|هل)\S+(?: \S+)? (?:اليوم|الحين|الان|حاليا|هالاسبوع)$/;
 // The person's own files are searched in the Library, never on the web.
 const LOCAL =
   /\b(?:my (?:files|documents|computer|pdfs?|library|desktop|downloads)|library|this (?:pdf|file|document|page)|the (?:pdf|file|document)|on (?:my|this) computer)\b|(?:ملفاتي|المكتبه|هذا الملف|هالملف|جهازي|مستنداتي)/;
@@ -50,7 +53,7 @@ export function researchAsked(words: string): boolean {
   const said = normalize(words);
   if (!said || LOCAL.test(said) || SWITCHED.test(said)) return false;
   if (WEB.test(said)) return true;
-  if (LIVE.test(said)) return true;
+  if (LIVE.test(said) && !(REMARKED.test(said) && !/[?؟]/.test(words))) return true;
   return SHOP.test(said) && PRICE.test(said);
 }
 
