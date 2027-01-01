@@ -70,6 +70,9 @@ const WEAK = new Set(
 /** A setting's name, and a word of everyone's day: "just got home" was offered the sections of Home (2027-01-01). */
 const LOOSE = new Set(wordsOf('home night time ليل الليل ليله الليله ليلي وقت الوقت بيت البيت'));
 
+/** "Start on the home page", «يفتح على الرئيسية»: how ZOOD opens, asked for with a verb of its own. */
+const STARTS = /\b(?:start|open|begin|launch)s?\b|(?:^| )(?:ابدا|ابدي|يبدا|افتح|يفتح)(?= |$)/;
+
 /** "mdoe" for "mode", "purpel" for "purple": one letter more, less, other or changed about, in a word of four or more. */
 function slipOf(word: string, meant: string): boolean {
   if (word.length < 4 || meant.length < 4 || Math.abs(word.length - meant.length) > 1) return false;
@@ -100,7 +103,7 @@ function choiceAskedFor(one: Candidate, words: string, said: readonly string[], 
   const choices = new Set((entry.choices ?? []).flatMap(choiceNames).flatMap(wordsOf));
   const own = new Set(ownNames(entry).flatMap(wordsOf).filter((word) => !choices.has(word)));
   // Only "home", "night" or "time" is shared: «الليلة طويلة» names no night reading, "night reading" and "make it a night look" do.
-  if (said.every((word) => !one.words.has(word) || WEAK.has(word) || LOOSE.has(word)) && !ASKS_FOR.test(normalize(words)) && !said.every((word) => one.words.has(word))) return false;
+  if (said.every((word) => !one.words.has(word) || WEAK.has(word) || LOOSE.has(word)) && !ASKS_FOR.test(normalize(words)) && !STARTS.test(normalize(words)) && !said.every((word) => one.words.has(word))) return false;
   if (entry.kind !== 'choice' || said.some((word) => own.has(word) && !WEAK.has(word))) return true;
   if (entry.byName) return false;
   const asked = normalize(words);
