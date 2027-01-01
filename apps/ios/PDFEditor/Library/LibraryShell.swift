@@ -384,7 +384,7 @@ struct LibraryShell: View {
                     await library.prepareIndex()
                     // Hosting unit tests, the app leaves the machine to them:
                     // the tests index folders of their own.
-                    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, !DebugLaunch.trying("noindex") {
                         library.indexNow()
                     }
                 }
@@ -1108,7 +1108,8 @@ private struct LibraryColumn: ViewModifier {
 
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
-        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
+        let free = DebugLaunch.trying("nowidth")
+        return content.navigationSplitViewColumnWidth(min: free ? nil : width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: free ? nil : width ?? 440)
     }
 }
 

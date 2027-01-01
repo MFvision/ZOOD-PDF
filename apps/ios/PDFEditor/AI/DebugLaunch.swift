@@ -46,7 +46,28 @@ enum DebugLaunch {
         private var total = 0
 
         var count: Int { lock.withLock { total } }
-        func add() { lock.withLock { total += 1 } }
+        func add() {
+            let inHold = lock.withLock { total += 1; last = Date(); return total - start }
+            guard [150, 300, 301, 302, 1000, 1001].contains(inHold) else { return }
+            if inHold == 300 { lock.withLock { burst = Date() } }
+            let stack = Thread.callStackSymbols.dropFirst(2).prefix(60).map { line in
+                String(line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).first?.prefix(75) ?? "")
+            }
+            lock.withLock { stacks.append("STACK\(inHold) " + stack.joined(separator: " < ")) }
+        }
+        private var start = 0
+        private var last = Date()
+        private var burst: Date?
+        private var stacks: [String] = []
+        /// A new hold begins: what it asked is counted from here.
+        func begin() { lock.withLock { start = total; burst = nil; stacks = [] } }
+        func burstSaid() -> String {
+            lock.withLock {
+                defer { stacks = [] }
+                guard let burst else { return "" }
+                return String(format: " BURST %.2f s ", last.timeIntervalSince(burst)) + stacks.joined(separator: " || ")
+            }
+        }
         private var notes: [String] = []
         func say(_ what: String) { lock.withLock { if notes.count < 30 { notes.append(what + "@\(total)") } } }
         func said() -> String { lock.withLock { defer { notes = [] }; return notes.isEmpty ? "" : " [" + notes.joined(separator: ", ") + "]" } }
@@ -73,6 +94,10 @@ enum DebugLaunch {
         #if DEBUG
         guard let path = UserDefaults.standard.string(forKey: "warraqHoldups"), !path.isEmpty else { return }
         countAsks()
+        if trying("sublayers"), let one = class_getInstanceMethod(UIView.self, #selector(UIView.layoutSublayers(of:))),
+           let other = class_getInstanceMethod(UIView.self, #selector(UIView.warraqLayoutSublayers(of:))) {
+            method_exchangeImplementations(one, other)
+        }
         Thread.detachNewThread {
             func computed() -> Double {
                 var usage = rusage()
@@ -89,6 +114,7 @@ enum DebugLaunch {
                 let asked = Date()
                 let before = computed()
                 let already = asks.count
+                asks.begin()
                 let answered = DispatchSemaphore(value: 0)
                 DispatchQueue.main.async { answered.signal() }
                 func said(_ word: String) -> String {
@@ -99,7 +125,7 @@ enum DebugLaunch {
                     try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
                     while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after") + asks.said()) }
                 }
-                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held") + asks.said()) }
+                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held") + asks.said() + asks.burstSaid()) }
                 Thread.sleep(forTimeInterval: 0.05)
             }
         }
@@ -109,6 +135,11 @@ enum DebugLaunch {
 
 #if DEBUG
 extension UIView {
+    @objc fileprivate func warraqLayoutSublayers(of layer: CALayer) {
+        _ = String(describing: type(of: self))
+        warraqLayoutSublayers(of: layer)
+    }
+
     /// Stands in for `setNeedsLayout` while `-warraqHoldups` listens.
     @objc fileprivate func warraqSetNeedsLayout() {
         if window?.rootViewController?.viewIfLoaded === self { DebugLaunch.asks.add() }
