@@ -110,7 +110,7 @@ final class AIAndReadAloudTests: XCTestCase {
                 (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
                 let done = ui.poll(timeout: 5) { nameSwitch.value as? String == wanted }
                 print("TOUCH round \(round), press \(press): \(done), at \(knob.frame)")
-                if !done { said().dropFirst(before).forEach { print("TOUCH   \(round).\(press) | \($0)") } }
+                if !done || press == 1 { said().dropFirst(before).filter { !done || $0.contains("up at") }.forEach { print("TOUCH   \(round).\(press) | \($0)") } }
             }
         }
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")

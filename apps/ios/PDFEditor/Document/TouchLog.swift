@@ -17,7 +17,6 @@ final class TouchLog: UIGestureRecognizer {
     private var steps = 0
     private weak var pressed: UISwitch?
     private static var bareWindow: UIWindow?
-    private static let bare = BareScroll()
 
     static func watch(_ pages: UIView) {
         let arguments = ProcessInfo.processInfo.arguments
@@ -46,19 +45,16 @@ final class TouchLog: UIGestureRecognizer {
             middle.isAccessibilityElement = true
             middle.accessibilityIdentifier = "touch.middle"
             window.addSubview(middle)
-            // `-warraqBareScroll`: a scroll view of UIKit's over everything,
-            // with nothing of PDFKit's or ZOOD's in it. Fingers that do not
-            // zoom that one say nothing of ZOOD.
-            guard arguments.contains("-warraqBareScroll"), bareWindow == nil, let scene = window.windowScene else { return }
-            let controller = UIViewController()
-            let (whole, scroller) = bare.make(window.bounds)
-            controller.view = whole
+            // `-warraqBareList`: switches over everything, with nothing of
+            // ZOOD's around them. A press those miss too says nothing of ZOOD.
+            guard arguments.contains("-warraqBareList"), bareWindow == nil, let scene = window.windowScene else { return }
+            let controller = UIHostingController(rootView: BareList())
             let over = UIWindow(windowScene: scene)
             over.windowLevel = .alert + 1
             over.rootViewController = controller
             over.isHidden = false
             bareWindow = over
-            watch(scroller)
+            watch(controller.view)
         }
     }
 
@@ -159,44 +155,44 @@ final class TouchLog: UIGestureRecognizer {
     }
 }
 
-/// UIKit's own zooming, with nothing of PDFKit's.
-@MainActor
-private final class BareScroll: NSObject, UIScrollViewDelegate {
-    private let sheet = UIView()
-    private let list = UIHostingController(rootView: BareList())
-
-    /// The scroll view over the upper part, and under it a switch of UIKit's
-    /// and one of SwiftUI's in a list.
-    func make(_ bounds: CGRect) -> (UIView, UIScrollView) {
-        let all = UIView(frame: bounds)
-        all.backgroundColor = .systemBackground
-        let (upper, lower) = bounds.divided(atDistance: bounds.height * 0.6, from: .minYEdge)
-        let scroller = UIScrollView(frame: upper)
-        scroller.maximumZoomScale = 5
-        scroller.minimumZoomScale = 0.2
-        scroller.backgroundColor = .systemBackground
-        sheet.frame = CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height * 2)
-        sheet.backgroundColor = .systemTeal
-        scroller.addSubview(sheet)
-        scroller.contentSize = sheet.frame.size
-        scroller.delegate = self
-        all.addSubview(scroller)
-        let bare = UISwitch(frame: CGRect(x: 40, y: lower.minY + 20, width: 63, height: 28))
-        bare.accessibilityIdentifier = "bare.switch"
-        all.addSubview(bare)
-        list.view.frame = lower.divided(atDistance: 70, from: .minYEdge).remainder
-        all.addSubview(list.view)
-        return (all, scroller)
-    }
-
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { sheet }
-}
-
+/// Autofill's row of a switch and a field, and the same switch without the
+/// field or with one that is never locked; in a window and in a sheet.
 private struct BareList: View {
-    @State private var on = false
+    @State private var showing = false
 
     var body: some View {
-        List { Toggle(isOn: $on) { Text(verbatim: "Bare") }.accessibilityIdentifier("bare.toggle") }
+        VStack {
+            Button { showing = true } label: { Text(verbatim: "Sheet") }
+                .accessibilityIdentifier("bare.open")
+                .padding(.top, 60)
+            BareRows(place: "window")
+        }
+        .sheet(isPresented: $showing) {
+            NavigationStack { BareRows(place: "sheet") }
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct BareRows: View {
+    let place: String
+    @State private var on = [false, false, false]
+    @State private var words = ["", "", ""]
+
+    var body: some View {
+        List {
+            ForEach(Array(["plain", "open", "locked"].enumerated()), id: \.offset) { index, name in
+                VStack(alignment: .leading) {
+                    Toggle(isOn: $on[index]) { Text(verbatim: name) }
+                        .accessibilityIdentifier("bare.\(place).\(name)")
+                    if name != "plain" {
+                        TextField(text: $words[index]) { Text(verbatim: name) }
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(name == "locked" && !on[index])
+                    }
+                }
+            }
+        }
     }
 }
 #endif

@@ -184,25 +184,32 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
     }
 
-    /// The same fingers on a scroll view and on switches with nothing of
-    /// ZOOD's in them: what the machine itself misses.
+    /// Autofill's switch missed presses on an iPad's simulator, each time as it
+    /// was turned on, while a switch alone took 12 of 12 (run 53096906090):
+    /// the same switch with and without a field, in a window and in a sheet.
     func testTheMachineItself() throws {
-        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqBareScroll"])
-        print("TOUCH the machine zooms: \(fingers.zoom("on a bare scroll view"))")
-        for name in ["bare.switch", "bare.toggle"] {
-            let whole = fingers.ui.app.switches[name].firstMatch
+        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqBareList"])
+        let app = fingers.ui.app
+        for name in ["window.plain", "window.open", "window.locked", "sheet.plain", "sheet.open", "sheet.locked"] {
+            if name == "sheet.plain" {
+                app.buttons["bare.open"].firstMatch.tap()
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+            }
+            let whole = app.switches["bare.\(name)"].firstMatch
             guard whole.waitForExistence(timeout: 5) else { print("TOUCH no \(name)"); continue }
             let knob = whole.switches.firstMatch.exists ? whole.switches.firstMatch : whole
-            var taken = 0
+            var missed = ["0": 0, "1": 0]
             for press in 1...12 {
-                let was = whole.value as? String
+                let was = whole.value as? String ?? "?"
                 _ = fingers.window()
                 knob.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
                 let done = fingers.ui.poll(timeout: 3) { whole.value as? String != was }
-                if done { taken += 1 }
-                fingers.window().forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
+                if !done { missed[was, default: 0] += 1 }
+                if !done || press <= 2 {
+                    fingers.window().filter { $0.contains("up at") }.forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
+                }
             }
-            print("TOUCH \(name) took \(taken) of 12 presses")
+            print("TOUCH \(name): of 12 presses missed \(missed["0"] ?? 0) turning on and \(missed["1"] ?? 0) turning off")
         }
     }
 
