@@ -220,6 +220,19 @@ describe('smart form fill', () => {
       for (const heading of ['Program', 'Event', 'Course', 'Program coordinator', 'Event host']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
       for (const heading of ['البرنامج', 'الفعالية', 'منسق البرنامج', 'المتحدث في الفعالية']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
     });
+    // A40: what has a name of its own. A form for one of them is still the person's.
+    it('under a course or a hospital the name is the course\'s or the hospital\'s', () => {
+      for (const heading of ['الدورة', 'بيانات الدورة', 'الدورة التدريبية', 'معلومات الدورة المطلوبة', 'الدورة الأولى', 'الدورات التدريبية', 'تاريخ الدورة', 'بيانات المستشفى', 'معلومات العيادة', 'بيانات المركز', 'بيانات المبنى']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['Course details', 'Hospital details', 'Clinic information', 'Centre details', 'Building details']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['طلب دورة تدريبية', 'تسجيل في دورة', 'نموذج الدورة', 'بيانات المسجل في الدورة', 'بيانات المتدرب والدورة', 'تقييم الدورة', 'بيانات البنك', 'زيارة المستشفى', 'مريض المستشفى']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Course registration', 'Hospital visit', 'Clinic patient', 'Hospital admission form']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+    });
+    it('who subscribes to something is the person, and the thing itself is not', () => {
+      for (const heading of ['المشترك في الخدمة', 'بيانات المشتركة في الخدمة', 'الموظف المشترك في التأمين', 'المشترك في التأمين الطبي', 'المشارك في التأمين', 'المشترك في النادي', 'المشترك في البرنامج']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Service subscriber', 'Subscriber to the service', 'Insurance subscriber', 'Insurance member']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['الخدمة', 'مقدم الخدمة', 'التأمين', 'شركة التأمين', 'النادي', 'موظف التأمين', 'المشرف على الخدمة']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['Service', 'Service provider', 'Insurance']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+    });
     it('only what both ask for is asked', () => {
       expect(asked(['Patient', 'Name:', 'Email:'], ['Insured', 'Name:', 'Mobile:'])).toEqual([[true, false], [true, false]]);
     });
