@@ -216,11 +216,11 @@ struct LibraryShell: View {
 
     /// The columns that fit a window this wide. On a book-width screen a
     /// document opened takes the whole screen, and the Library comes back
-    /// when it is closed; the sidebar stays behind its button. All three used
-    /// to be asked for first and put right while they were being laid out.
-    /// The window and its columns then asked each other for a new layout
-    /// without end: an iPad held upright did not answer for up to 80 seconds
-    /// as a shared file opened (2026-12-31).
+    /// when it is closed; the sidebar stays behind its button. Chosen
+    /// before the columns are built: all three used to be asked for first and
+    /// put right while they were being laid out, and a shared file then stood
+    /// beside the Library instead of taking the screen. (That the iPad did not
+    /// answer meanwhile has another cause: `Main` in PDFEditorApp.swift.)
     private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
         if width >= Self.bookBreakpoint { return .all }
         return library.opened != nil ? .detailOnly : .doubleColumn
@@ -230,7 +230,6 @@ struct LibraryShell: View {
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
     var body: some View {
-        let _ = noteColumns()
         Group {
             if sizeClass == .compact {
                 if menuStyle == .tabs {
@@ -239,7 +238,7 @@ struct LibraryShell: View {
                     compact
                 }
             } else if width > 0, restored {
-                if DebugLaunch.trying("baresplit") { BareSplit() } else { regular }
+                regular
             } else {
                 // Built once it is known how wide the window is and which
                 // document it opens with (`columns(for:)`).
@@ -251,12 +250,11 @@ struct LibraryShell: View {
             // window that starts narrow, as on an iPhone, and is made wide.
             // Changed from here once they are, the iPad turned upright kept
             // the Library beside the document (run 53087883415).
-            DebugLaunch.note("width-\(measured)")
             if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
             width = measured
         }
         .overlay {
-            if lock.state != .unlocked, !DebugLaunch.trying("nolock") {
+            if lock.state != .unlocked {
                 LockScreen(lock: lock)
             }
         }
@@ -384,7 +382,7 @@ struct LibraryShell: View {
                     await library.prepareIndex()
                     // Hosting unit tests, the app leaves the machine to them:
                     // the tests index folders of their own.
-                    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, !DebugLaunch.trying("noindex") {
+                    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
                         library.indexNow()
                     }
                 }
@@ -469,7 +467,7 @@ struct LibraryShell: View {
             // deleted and "See all" open in this column, with a way back,
             // and the column beside it stays the document's. (Without the
             // stack they took the document's column and hid what was opened.)
-            LibraryStack(path: $columnPath) {
+            NavigationStack(path: $columnPath) {
                 // The actions sit with the content, where the design target
                 // puts them, and where they are in portrait too (the sidebar
                 // is then an overlay).
@@ -522,12 +520,9 @@ struct LibraryShell: View {
         .onChange(of: sectionID) {
             columnPath = NavigationPath()
         }
-        // Said again as the columns are first built, and not only when the
-        // width changes: without it the window was laid out thousands of times
-        // at the start (run 53087883415).
+        // Said as the columns are first built too, not only when the width
+        // changes.
         .onChange(of: bookWidth, initial: true) { wasBook, isBook in
-            DebugLaunch.note("book-\(wasBook)-\(isBook)-\(columnVisibility)")
-            if wasBook == isBook, DebugLaunch.trying("noinitial") { return }
             if isBook {
                 arrangeBook()
             } else if wasBook {
@@ -542,11 +537,6 @@ struct LibraryShell: View {
     /// On a book-width screen a document opened takes the whole screen and
     /// the Library comes back when it is closed. Wider screens keep their
     /// columns as the person left them.
-    private func noteColumns() {
-        DebugLaunch.tally("shell")
-        DebugLaunch.note("body-\(columnVisibility)-restored-\(restored)-open-\(library.opened != nil)")
-    }
-
     private func arrangeBook() {
         guard bookWidth else { return }
         columnVisibility = columns(for: width)
@@ -867,7 +857,7 @@ struct SearchHost<Content: View>: View {
                 content
             }
         }
-        .modifier(Searchable(query: $query, presented: $presented))
+        .searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
         .onSubmit(of: .search) {
             Task {
                 let result = await library.search(query, filters: filters)
@@ -1102,37 +1092,6 @@ extension View {
 /// to itself the split view gives it under 300 points, narrower than any
 /// iPhone. (The least stays 320: with less, iPadOS fits the sidebar in on
 /// an iPad held upright and the Library becomes a strip.)
-/// MEASURING: the Library column with and without its stack, or only a word.
-private struct LibraryStack<Content: View>: View {
-    @Binding var path: NavigationPath
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let _ = DebugLaunch.tally("stack")
-        if DebugLaunch.trying("text") {
-            Text(verbatim: "Library")
-        } else if DebugLaunch.trying("nostack") {
-            content
-        } else {
-            NavigationStack(path: $path) { content }
-        }
-    }
-}
-
-/// MEASURING: the Library column with and without its search field.
-private struct Searchable: ViewModifier {
-    @Binding var query: String
-    @Binding var presented: Bool
-
-    func body(content: Content) -> some View {
-        if DebugLaunch.trying("nosearch") {
-            content
-        } else {
-            content.searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
-        }
-    }
-}
-
 private struct LibraryColumn: ViewModifier {
     let half: CGFloat?
     /// A 13-inch iPad on its side has room for a wider column.
@@ -1140,8 +1099,7 @@ private struct LibraryColumn: ViewModifier {
 
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
-        let free = DebugLaunch.trying("nowidth")
-        return content.navigationSplitViewColumnWidth(min: free ? nil : width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: free ? nil : width ?? 440)
+        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
     }
 }
 

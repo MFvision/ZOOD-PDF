@@ -100,8 +100,7 @@ struct AppEnvironment: ViewModifier {
     @Environment(\.layoutDirection) private var systemDirection
 
     func body(content: Content) -> some View {
-        let _ = DebugLaunch.tally("environment")
-        return content
+        content
             // The accent is applied inside the theme, not over it: a
             // modifier put outside `.environment(\.appTheme, …)` would read
             // the theme that was there before, not the chosen one.
@@ -114,7 +113,7 @@ struct AppEnvironment: ViewModifier {
             .environment(\.appTheme, theme)
             .environment(\.locale, language.locale ?? systemLocale)
             .environment(\.layoutDirection, language.layoutDirection ?? systemDirection)
-            .preferredColorScheme(DebugLaunch.trying("nocolor") ? nil : appearance.colorScheme)
+            .preferredColorScheme(appearance.colorScheme)
             .animation(Motion.quick, value: theme)
             .onChange(of: language, initial: true) { _, chosen in chosen.applyToSystem() }
             .task { DebugLaunch.seedProfile() }

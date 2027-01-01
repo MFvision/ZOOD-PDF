@@ -14,7 +14,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String, trying: String = "") throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String) throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -35,11 +35,10 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
         ]
-        if !trying.isEmpty { app.launchArguments += ["-warraqTry", trying] }
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
             let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
-            print("HOLDUPS \(trying) \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
+            print("HOLDUPS \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
         }
         app.launch()
         return app
@@ -56,9 +55,31 @@ final class ArrivalsUITests: XCTestCase {
 
     /// In the window and drawn there. Not `isHittable`: a sidebar row answers
     /// to its name with its picture, which never takes a tap itself.
-    private func inSight(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
-        let frame = element.exists ? element.frame : .zero
-        return frame.width > 0 && app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    /// Waited for: a turn of a slow Mac's iPad takes longer than four seconds,
+    /// and an element that leaves between two questions fails the test.
+    private func inSight(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 40) -> Bool {
+        wait(timeout) {
+            guard let frame = try? element.snapshot().frame, frame.width > 0,
+                  let window = try? app.windows.firstMatch.snapshot().frame else { return false }
+            return window.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
+
+    private func wait(_ timeout: TimeInterval = 40, _ condition: () -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        } while Date() < deadline
+        return false
+    }
+
+    /// The document has the window's whole width.
+    private func wholeScreen(_ page: XCUIElement, in app: XCUIApplication) -> Bool {
+        wait {
+            guard let frame = try? page.snapshot().frame, let window = try? app.windows.firstMatch.snapshot().frame else { return false }
+            return frame.width > window.width * 0.9
+        }
     }
 
     /// The window was never laid out again and again without an end. It asks
@@ -113,8 +134,7 @@ final class ArrivalsUITests: XCTestCase {
     /// Held upright, an iPad gives a document the whole screen: the shared
     /// one from the start, and one opened again from the Library. The columns
     /// used to be put right while they were being laid out, which left the
-    /// document beside the Library and, about one start in three, kept the app
-    /// laying out for up to 80 seconds (2026-12-31).
+    /// document beside the Library (2026-12-31).
     func testADocumentTakesTheWholeScreenOnAnIPad() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
         XCUIDevice.shared.orientation = .portrait
@@ -138,18 +158,19 @@ final class ArrivalsUITests: XCTestCase {
         }
     }
 
-    /// MEASURING: what happens to the columns at the start, left alone.
-    func testZWhatSettlesTheColumns() throws {
+    /// The iPad answers as a shared file opens: its window is laid out a few
+    /// dozen times, and not thousands. Left alone at each start, because what
+    /// a test asks runs on the app's own thread. Without `Main` in
+    /// PDFEditorApp.swift four starts in seven went on without end.
+    func testTheWindowSettlesAtEveryStartOnAnIPad() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
         XCUIDevice.shared.orientation = .portrait
-        let one = [("acroform-pdflib-arabic-fields", "Leave request form")]
         continueAfterFailure = true
-        for _ in 1 ... 7 {
-            for (change, files) in [("async", one), ("mended", one), ("bare,async", one), ("bare", one)] {
-                let app = try launch(sharing: files.map { (fixture: $0.0, name: $0.1) }, language: "en", trying: change)
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
-                app.terminate()
-            }
+        for _ in 1...8 {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
+            app.terminate()
+            try assertSettled()
         }
     }
 
@@ -167,8 +188,7 @@ final class ArrivalsUITests: XCTestCase {
         shot("columns-started-on-its-side")
         XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar is in sight: \(sidebar.frame)")
         XCUIDevice.shared.orientation = .portrait
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
-        XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "upright the document has the whole screen")
+        XCTAssertTrue(wholeScreen(page, in: app), "upright the document has the whole screen: \(page.frame)")
         XCUIDevice.shared.orientation = .landscapeLeft
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
         XCTAssertTrue(inSight(sidebar, in: app), "and the sidebar comes back with the room for it: \(sidebar.frame)")

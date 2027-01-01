@@ -132,7 +132,7 @@ jobs:
                   [ -s /tmp/warraq-held ] || continue
                   pid=$(cat /tmp/warraq-held); rm -f /tmp/warraq-held
                   n=$((n + 1))
-                  sample "$pid" 2 1 -mayDie -file "sample-$kind-$(printf %02d "$n").txt" > /dev/null 2>&1 || true
+                  sample "$pid" 2 10 -mayDie -file "sample-$kind-$(printf %02d "$n").txt" > /dev/null 2>&1 || true
                 done ) &
               sampler=$!
             fi
@@ -170,17 +170,6 @@ jobs:
               shown += 1
               if shown <= 150: print(depth, count, name)
           for name, count in ours.most_common(40): print("OURS", count, name)
-          # Who asks for a new root view: the calls above each such call.
-          stack = []; seen = collections.Counter()
-          for line in lines:
-              m = re.match(r"^([ +!:|]*)(\d+) (.*)$", line)
-              if not m: continue
-              depth, count, name = len(m[1]) // 2, int(m[2]), re.sub(r"\s+\(in ([^)]*)\).*", r" [\1]", m[3])[:150]
-              stack = [s for s in stack if s[0] < depth]
-              if re.search(r"setRootView|rootView\.setter|asyncTransaction|[sS]cene(Item|Bridge|sDid)|AppGraph|setNeedsLayout|setNeedsUpdate|TraitOverrides|overrideUserInterfaceStyle", name):
-                  seen[" < ".join([name] + [s[1] for s in reversed(stack[-28:])])] += count
-              stack.append((depth, name))
-          for path, count in seen.most_common(25): print("QUEUE", count, path)
           PY
             done
           done

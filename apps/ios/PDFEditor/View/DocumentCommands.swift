@@ -33,7 +33,6 @@ struct DocumentCommands: Commands {
     @FocusedValue(\.documentActions) private var actions
 
     var body: some Commands {
-        let _ = DebugLaunch.tally("commands")
         CommandMenu("Document") {
             item("Find…", .find, "f", .command)
             item("Go to Page…", .goToPage, "g", [.command, .option])

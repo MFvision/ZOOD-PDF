@@ -287,7 +287,7 @@ struct DocumentView: View {
             .toolbar { toolbar }
             .toolbarRole(.editor)
             .themedToolbar()
-            .focusedSceneValue(\.documentActions, DebugLaunch.trying("nofocus") ? nil : actions)
+            .focusedSceneValue(\.documentActions, actions)
             .task(id: model.id) {
                 if editor == nil {
                     editor = AnnotationEditor(model: model)
