@@ -515,7 +515,14 @@ fn interpret_inner<'a>(
             TypedInstruction::ClipEvenOdd(_) => {
                 *(context.clip_mut()) = Some(FillRule::EvenOdd);
             }
-            TypedInstruction::RestoreState(_) => context.restore_state(device),
+            // ZOOD PDF: one with nothing of this content's to restore does
+            // nothing, as on the screen. It took back the state the content
+            // began with, and what followed was drawn elsewhere.
+            TypedInstruction::RestoreState(_) => {
+                if context.num_states() > num_states + 1 {
+                    context.restore_state(device);
+                }
+            }
             TypedInstruction::FlatnessTolerance(_) => {
                 // Ignore for now.
             }
