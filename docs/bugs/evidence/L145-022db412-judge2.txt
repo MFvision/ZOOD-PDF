@@ -1,0 +1,116 @@
+L145, the reading side: the computer app's engine (built with the feature pdfium) is told what a browser's is told.
+Branch both-engines, tip 022db412 on version 1.0's bd87a386: 30309671 (the three questions passed on), 587d3124 (every picture
+the engine itself looks at comes from our own reader; PDFium only paints what a person sees), 11df7048 (tests), 022db412
+(an example and two lines of CLAUDE.md). Bundle /mnt/project-files/page-turn-join/computer-app-engine-on-bd87a386.bundle.
+Second judge, 2027-01-01. LINUX ONLY, with the PDFium that comes with pypdfium2 (version 161; the app carries 155).
+Nothing was run on Windows or a Mac, and not through the app (Tauri): the engine was asked through its C interface.
+Verdict: PASS for what it repairs. What is left is named in part 8. Everything below was measured unless it says otherwise.
+
+WHICH APP THIS IS: the Mac app only (read in the source, not run). Both desktop builds are compiled with the feature
+pdfium (apps/desktop/src-tauri/Cargo.toml), but only the Mac bundle carries the library (tauri.macos.conf.json:
+resources/pdfium/libpdfium.dylib). The Windows bundle carries its licence and no pdfium.dll (tauri.windows.conf.json), and
+without the library `warraq_render::open` gives our own reader, as in a browser (lib.rs: PdfiumDoc::open fails, HayroDoc
+opens). The desktop test says so too (tests/core_bridge.rs: EXPECTED_ENGINE is "pdfium+hayro" on macOS, "hayro" elsewhere;
+desktop-windows.yml: "PDFium's Windows library is not bundled"). So on Windows the earlier verdicts stood as given, unless
+a pdfium.dll is found on the computer some other way (`bind_to_system_library`): that is the security repair to come.
+"computer app" below means the build with PDFium found, which is the Mac's.
+
+How: the engine built three ways, each in a target folder of its own, driven from Python (judge-finds/pdfium-judge2/eng.py):
+  pb   4185ca92 with PDFium            = the computer app before the repair (version 1.0's joined code of this morning)
+  pa   16fe2c0e with PDFium            = the first commit alone, on 4185ca92
+  pa2  587d3124 with PDFium            = the repaired engine on bd87a386
+  pn2  587d3124 without PDFium         = the plain engine of the same tree (a browser's, the iPhone's)
+  and the browser's engine (WebAssembly) at 4185ca92, which my earlier verdicts were given on.
+The tip changes the engine after 587d3124 only by giving `render.look` a name that tests can call (read in the diff, not
+built again); the engine's suite was run at the tip itself.
+
+1. Redaction: my 1,152 tries (titles with shadows in Amiri, Cairo, Nastaliq and Inter, four turns; find, then redact)
+                                           ink left   neighbour taken   tries that lost a   letters   same file as the
+                                           (tries)    (tries)           neighbour's letter  lost      plain engine's
+   browser's engine, 4185ca92                 22          84                 52                88        -
+   computer app BEFORE (pb)                   64          92                 60               124       967 of 1,152
+   first commit (pa)                          22          84                 52                88     1,152 of 1,152
+   repaired engine on bd87a386 (pa2)          22          84                 52                88     1,152 of 1,152 (against pn2)
+   So before the repair the computer app left a letter or a shadow in 42 more tries than any check had shown, and lost 36
+   more letters of neighbours. With the repair find gives the same boxes in all 1,152 and every redacted file is the same.
+   (The 22, 84, 52 and 88 that remain are the browser build's own, rows L122 and the glow rim: not this row.)
+
+2. Areas drawn by hand in Redact (boxes that cut through letters): 920 PDFs, 2,272 areas (a band across the page, and half
+   a line of two paragraphs), 2,262 gave a file: all 2,272 answers the same with PDFium as without (pa2 against pn2).
+   Not rerun by me: the fifth judge's own tool (judge.rs; 411 of about 1,240 files differed before). Its builder reran it
+   at the tip: none of 1,410 differ.
+
+3. Edit: 480 fresh paragraphs on 40 pages printed by Chrome (mklooks.cjs, seed 20270111), each with a look of its own:
+   bold heading, plain, one coloured word, bold label, whole colour, underlined, larger, small grey, raised figure, white
+   on a band, bold, italic, typewriter, Arabic with a Latin number; Amiri, Cairo, Noto Naskh, Inter, serif, sans.
+   Each paragraph corrected (a word added), moved and deleted; the saved file against the plain engine's:
+                                          corrected   moved   deleted   same room
+   computer app BEFORE (pb) against the browser's engine   440        440      440       -      (all 40 underlined differ, 3 ways)
+   first commit (pa) against the browser's engine          480        480      480       -
+   repaired engine (pa2) against the plain engine (pn2)    480        480      480      480
+
+4. Other PDFs: 752 files (472 of the repository and of other judges' folders, 140 of my tables for L108, 64 of my
+   redaction pages, the scanned forms, Google Docs pages with photos), first two pages, 19,161 answers: the paragraphs
+   Edit shows, PDF to Word's lines and tables, the lines the page view reads, the blanks of a scanned form, what Redact
+   finds and the redacted file, and for up to four paragraphs a page the room, a correction, a move, a deletion.
+   pa2 against pn2: 19,066 the same. The 95 that differ:
+     87  the height of the picture PDFium paints: 1 dot more or less than the page, 4 less on one tall page (244 x 1,080
+         points is painted 244 x 1,076). The same before the repair. Old, and with the picture side (part 8).
+      8  one file with a password: its saved file differs every time with ONE engine too (by design).
+   Blanks of scanned forms (forms.detect): 944 pages, all the same. My 156 damaged files (L34, L40): 1,570 answers, the
+   same but for 9 on three files with passwords, which differ every time with one engine too.
+   The harness gives the same answers twice (31 files, 796 answers, 0 differ).
+
+5. The tests that 11df7048 moved from PDFium's picture to our own reader's (does that hide anything?)
+   At 587d3124, before they were moved, they fail with PDFium on counts of dots (read from my run's log):
+     a_shape_goes_where_its_words_go "2126.48 of 1018.22, 1.5 as large"; words_whose_shape_is_not_known "522 of 1599";
+     a_title_with_running_colours "511 and nothing else"; words_in_a_picture "the stand-in has its rule";
+     an_edited_line_is_saved "resources null on the page: the picture is not drawn"; a_moved_paragraph (a list of pages);
+     word_lines::a_line_goes_with_its_words "made larger: 3.67 times the shade"; a_line_painted_together "2, not 0".
+   Redone by me and looked at as PDFium paints (pypdfium2) and as MuPDF does (eight.py), dots that change outside the old
+   and the new place of the words:
+     the three titles with running colours corrected      PDFium 0, 0, 0     MuPDF 510, 87, 0
+     "Kept for seven years" moved by 60 and 200 points    PDFium 0           MuPDF 0
+     "Drawn before all else" and "Amount" corrected       PDFium 0, 0        MuPDF 0, 0
+   MuPDF's 510 and 87 are one hair line under the title in the ORIGINAL page (the edge of the box its colours are painted
+   through), gone after the correction: looked at (results/title-ar-MuPDF-changed.png). Nothing of the page is lost.
+   And all 480 paragraphs of part 3 moved by 10 and 7 points, as PDFium paints them at two dots a point (movepic.py): the
+   words at the new place against the old: no dot differs in 320, up to 5 in 100 of their ink in 119 (letter edges, and
+   the next line inside my box; four looked at), more in 41: 40 are white words on a band, which stays where it was
+   while the words move (the same file in the plain engine: not this row), 1 a coloured word. Where something changed
+   outside my boxes (45, all Arabic) it is the moved words' own tails under their box (three looked at).
+   Not redone by me: page_resources (a made-up page with /Resources null) and the two word_lines tests.
+
+6. The engine's whole suite (warraq-render and warraq-core), the joining thread's command
+                                                    pass   fail
+   bd87a386 with PDFium (the joining thread's run)   587     61
+   587d3124 with PDFium (mine)                       629     20
+   022db412 with PDFium (mine)                       637     12
+   022db412 with our own reader (mine)               647      0
+   Of the 61, 49 pass at the tip; none fails that passed before. Both tests without a row pass: the blanks of a scanned
+   form (tool_forms_scanned, 2 tests) and the moved paragraph. So do the two marks drawn by hand, all of edit_looks (11),
+   edit_lines (7), edit_web_page (3), edit_web_table (4), edit_unseen (3), edit_ground (2), word_lines (11),
+   damaged_pages, page_resources and tool_create's letters_a_page_draws_itself (PDF to Word's fonts).
+   The builder's own test pdfium_backend::tests::a_page_is_read_the_same_with_either_engine_drawing_it: passes at the tip;
+   beside it pdfium_paints_every_page_of_the_corpus passes, which shows that PDFium was found.
+
+7. Speed
+   A file of 2,000 pages: open 0.06 s before, 0.05 s after; every page's size 0.01 s; three pages painted 0.07 and 0.05 s.
+   Heavy ordinary pages, room + one correction: a plan scan of 248 million points in 16 tiles 0.83 + 0.80 s before,
+   0.49 + 0.35 s after; eight photos of 24 million points 0.90 + 0.82 s before, 0.81 + 0.79 s after.
+   Made-up slow pages get slower in the computer app, as slow as in a browser, since our own reader now looks at the page
+   where PDFium did: one picture drawn 400 times 8.8 s before, 31 s after (plain 34 s); 1,500 masked forms 55 s before,
+   89 s after (plain 99 s). Made-up files only: row L85's matter.
+
+8. What is left, by name
+   a. 12 tests still fail with PDFium, all about what PDFium paints, none about what is read or changed: drawn_states 8
+      (ticks and filled boxes PDFium leaves off: J1, J24, L28, L37, L57, L58), redact_pictures 2 (a JBIG2 scan in two
+      parts and a see-through JPEG 2000 that PDFium does not paint: L88), turned_pictures 1 (L118), golden 1. These wait
+      for the picture side (4f4e4411 of "Fix opening and saving faults"), not judged here.
+   b. The picture PDFium paints is a dot or a few shorter or taller than the page (part 4).
+   c. H8 (charts from PowerPoint to PDF) does not belong to this row: the charts are drawn in TypeScript
+      (packages/ui/src/create/chartDraw.ts) and written by create.document; warraq-core/src/tools/create.rs asks the page
+      reader nothing (no looks, inks, content or drawing in it). Read in the code, not measured.
+   d. Not run: the browser tests, the desktop host's own tests (they need a Mac or Windows), the app itself.
+
+Tools, pages and logs: /mnt/project-files/judge-finds/pdfium-judge2/ (README.md).
