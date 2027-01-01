@@ -14,7 +14,8 @@ are of those days.
 - Page Down and another tab clicked at once, while the pages were still gliding: the other file's
   page box went on saying the first one's page (11 for a file of one page). EmbedPDF says the page
   of the file just left once more after the other has taken its place; `watch` in
-  `embed/embedControl.ts` now listens to the file on screen only.
+  `embed/embedControl.ts` now listens to the file on screen only, and nothing it says is taken for
+  the file coming until the view has loaded that (`comingRef` in `state/AppContext.tsx`).
 - A file left at its top stood a quarter of a page down each time its tab was come back to: only a
   file opened for the first time was put at its start after its zoom (`holdStart` in
   `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to, or the person has

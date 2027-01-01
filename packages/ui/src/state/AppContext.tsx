@@ -822,6 +822,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [truth],
   );
+  /** The bytes of the file last brought on screen in another's place: until the view has loaded them it shows that other one. */
+  const comingRef = useRef<ArrayBuffer | null>(null);
   /** The files on the other side of each step of the undo history (`edit.stack`). */
   const [copies] = useState(createFileCopies);
   /** The histories of the documents in the background tabs. */
@@ -1243,6 +1245,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // At once: from here the view's side of the file is these bytes,
         // not the document it still shows (`docTruth.ts`).
         giveView(kept);
+        comingRef.current = kept;
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
@@ -1979,6 +1982,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!embed) return;
     return watch(embed, {
       onPage: (page) => {
+        // The page of the file just left: it was told to the one coming, whose
+        // tab then kept it as its own (row G23, second judge, 2027-01-01).
+        const behind = truth.viewBehind<ArrayBuffer>();
+        if (behind !== null && behind === comingRef.current) return;
         if (!warraqOwnsDocument(stateRef.current)) dispatch({ type: 'SET_CURRENT_PAGE', page });
       },
       onHistory: setEmbedHistory,
