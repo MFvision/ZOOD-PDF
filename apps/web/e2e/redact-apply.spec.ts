@@ -101,9 +101,12 @@ test.describe('Apply redactions', () => {
     await expect(said).toContainText('Comments taken off with the words, because they were under a mark: 1.');
     await expect(said).toContainText('Form fields taken off with the words, because they were under a mark: 1.');
     await page.screenshot({ path: info.outputPath('said.png') });
+    const unsaved = 'Your original file still has them until you save.';
+    await expect(said).toContainText(unsaved);
+    const raw = readable(readFileSync(await save(page, info.outputPath('saved.pdf'))));
+    await expect(said).not.toContainText(unsaved);
     await said.getByRole('button').click();
     await expect(said).toHaveCount(0);
-    const raw = readable(readFileSync(await save(page, info.outputPath('saved.pdf'))));
     for (const word of HIDING) expect(raw, word).not.toContain(word);
     for (const kept of ['Keepone', 'Keeptwo']) expect(raw).toContain(kept);
   });

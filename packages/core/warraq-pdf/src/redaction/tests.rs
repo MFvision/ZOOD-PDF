@@ -362,7 +362,7 @@ fn a_dot_goes_with_its_letter_and_stays_with_it() {
 fn behind() -> Vec<u8> {
     let page = "q .5 0 0 .5 60 690 cm /GM gs 0 0 1 rg 0 0 400 60 re f Q\n\
         q 1 0 0 1 60 600 cm /Fm1 Do Q\n\
-        q /Pattern cs /PT scn 60 500 400 30 re f Q";
+        q /Pattern cs /PT scn 60 500 200 30 re f Q";
     let fonts = "/Resources << /Font << /F1 5 0 R >> >>";
     let form = |rest: &str, body: &str| {
         stream(body).replace(
@@ -902,6 +902,62 @@ fn a_plain_shape_that_reaches_out_from_under_a_mark_stays_or_is_cut_off_at_it() 
         points.iter().all(|p| p[0] <= 100.0 && p[0] >= 63.9),
         "{after}"
     );
+}
+
+/// The inside of a frame with notched corners went with the word in it, and
+/// the frame was filled over the words round it; an arrow or a ribbon behind a
+/// word went with it, and the white words beside it stood white on white (the
+/// judge of row L68, 2027-01-01).
+#[test]
+fn a_frame_or_an_arrow_behind_a_word_looks_as_it_did_all_round_the_mark() {
+    let notched = "90 694 m 90 718 l 94 718 l 94 722 l 180 722 l 180 690 l 94 690 l 94 694 l h";
+    let same = |drawn: &str| (drawn.to_string(), drawn.to_string());
+    let goes = |drawn: &str| (drawn.to_string(), String::new());
+    for (what, (drawn, left)) in [
+        ("a frame with notched corners", same(&format!("80 680 110 52 re {notched} f*"))),
+        (
+            "the same, its hole turned the other way",
+            same(&format!("80 680 m 190 680 l 190 732 l 80 732 l h {notched} f")),
+        ),
+        (
+            "a ribbon",
+            same("60 696 m 200 696 l 190 706 l 200 716 l 60 716 l 70 706 l h f"),
+        ),
+        (
+            "a line of a chart that only passes",
+            same("90 690 m 160 720 l 200 690 l S"),
+        ),
+        (
+            "an edge that turns under the mark goes straight there",
+            (
+                "90 698 m 110 698 l 110 704 l 140 704 l 140 698 l 170 698 l 170 716 l 90 716 l h f"
+                    .into(),
+                "90 698 m 110 698 l 110 700 l 140 700 l 140 698 l 170 698 l 170 716 l 90 716 l h f"
+                    .into(),
+            ),
+        ),
+        (
+            "a line of a chart that turns under it is open there",
+            (
+                "50 690 m 120 706 l 190 690 l 240 720 l S".into(),
+                "50 690 m 100 701.4286 l 146.25 700 m 190 690 l 240 720 l S".into(),
+            ),
+        ),
+        ("writing with a hole in it", goes("102 698 m 106 698 l 106 702 l 114 702 l 114 698 l 118 698 l 110 713 l h 108 704 m 112 704 l 110 708 l h f")),
+        (
+            "a letter whose hole is hardly under the mark",
+            goes("96 690 m 112 690 l 112 712 l 104 706 l 96 712 l h 99 692 m 99 701 l 106 701 l 103 696 l h f*"),
+        ),
+        (
+            "a letter cut out of a plate",
+            (
+                "60 690 120 32 re 110 702 m 118 702 l 114 711 l 114 704 l h f*".into(),
+                "60 690 120 32 re f*".into(),
+            ),
+        ),
+    ] {
+        assert_eq!(drawn_after(&drawn), left, "{what}");
+    }
 }
 
 /// Three pages with one list of two pictures, each picture of one grey. Page

@@ -13,5 +13,10 @@ describe('what a redaction took off besides the words', () => {
       { key: 'redact.took.pictures', n: 1 },
       { key: 'redact.took.unsaved', n: 0 },
     ]);
+    // Once it is saved, the file does not have them any more.
+    expect(tookTooSentences({ ...took, saved: true })).toEqual([
+      { key: 'redact.took.comments', n: 2 },
+      { key: 'redact.took.pictures', n: 1 },
+    ]);
   });
 });

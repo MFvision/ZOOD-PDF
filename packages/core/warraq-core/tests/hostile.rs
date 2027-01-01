@@ -2552,6 +2552,33 @@ fn marks_that_wait_in_a_made_up_file_never_stop_a_redaction() {
             )
         })
         .collect();
+    let many_shapes = |paint: &str| -> String {
+        (0..50_000)
+            .map(|k| format!("{} {} 9 9 {paint} ", k % 580, (k * 13) % 830))
+            .collect()
+    };
+    let scattered: String = (0..1_000)
+        .map(|k| {
+            let (x, y) = ((k * 37) % 560, (k * 53) % 820);
+            format!(
+                "<< /Subtype /Redact /Rect [{x} {y} {} {}] >> ",
+                x + 30,
+                y + 12
+            )
+        })
+        .collect();
+    // A dent in each, so that none is a plain shape.
+    let nested = |n: usize| -> String {
+        (0..n)
+            .map(|k| {
+                let (a, b) = (k as f32 * 0.004, 595.0 - k as f32 * 0.004);
+                format!(
+                    "{a} {a} m {b} {a} l {b} {b} l 297 {} l {a} {b} l h ",
+                    b - 90.0
+                )
+            })
+            .collect()
+    };
     let tagged = "/P << /MCID 0 >> BDC BT /F 12 Tf 72 700 Td (A word) Tj ET EMC /X Do";
     let pointers = many(
         50_000,
@@ -2645,6 +2672,57 @@ fn marks_that_wait_in_a_made_up_file_never_stop_a_redaction() {
                 all,
                 "",
                 &[tile("1e-38", "/Pattern << /A 5 0 R /B 5 0 R >>", paint)],
+            ),
+        ),
+        (
+            "1,000 marks over 50,000 shapes painted with a pattern",
+            page(
+                format!("/Pattern cs /A scn {}", many_shapes("re f")).as_bytes(),
+                "/Pattern << /A 5 0 R >>",
+                &scattered,
+                "",
+                &[tile("3", "", "0 0 1 1 re f")],
+            ),
+        ),
+        (
+            "a pattern of tiny steps through 20,000 clips, one in another",
+            page(
+                format!(
+                    "{} /Pattern cs /A scn {}",
+                    many(20_000, "0 0 595 842 re W n "),
+                    many(2_000, "0 0 595 842 re f ")
+                )
+                .as_bytes(),
+                "/Pattern << /A 5 0 R >>",
+                all,
+                "",
+                &[tile("0.01", "", "0 0 1 1 re f")],
+            ),
+        ),
+        (
+            "50,000 outlines in one path, each in the one before",
+            page(
+                format!("{} f*", nested(50_000)).as_bytes(),
+                "",
+                &scattered,
+                "",
+                &[],
+            ),
+        ),
+        (
+            "1,000 marks over one outline of 300,000 corners",
+            page(
+                format!(
+                    "10 10 m {} h f",
+                    (0..300_000)
+                        .map(|k| format!("{} {} l ", 10 + k % 577, 10 + (k * 7) % 811))
+                        .collect::<String>()
+                )
+                .as_bytes(),
+                "",
+                &scattered,
+                "",
+                &[],
             ),
         ),
         (
