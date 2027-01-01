@@ -85,3 +85,35 @@ tests/tool_forms_scanned.rs: 2 failed   -> no row: finding the blanks of a scann
     the_scanned_forms_are_found_well
 tests/turned_pictures.rs: 1 failed   -> L118
     a_scan_cut_by_the_pages_corner_is_as_sharp_as_one_shown_whole
+
+
+Added 2027-01-01 11:38 UTC. With the repair 16fe2c0e (587d3124 = bd87a386 with it, plus L128; a builder's run, thread "Fix texts cut apart in Edit"):
+631 passed, 20 failed with PDFium. Log: /mnt/project-files/v1-checks/pdfium-587d3124-with-l128.log. Still failing:
+tests/drawn_states.rs: 8
+    a_box_kept_off_the_screen_is_not_drawn
+    a_box_for_paper_only_is_drawn_for_paper
+    a_box_is_drawn_in_the_state_it_is_in
+    a_box_that_names_no_state_shows_its_value_or_is_off
+    a_box_whose_pictures_are_listed_in_an_object_of_their_own_is_drawn
+    a_box_whose_pictures_stand_behind_two_references_is_drawn
+    flags_behind_two_references_say_nothing_in_a_packed_file_either
+    flags_are_read_the_same_however_they_are_written
+tests/edit_ground.rs: 1
+    words_in_a_picture_are_covered_in_what_they_stand_on
+tests/edit_unseen.rs: 3
+    a_title_with_running_colours_keeps_them
+    a_shape_goes_where_its_words_go
+    words_whose_shape_is_not_known_are_seen_after_a_correction
+tests/golden.rs: 1
+    every_corpus_page_renders_the_same_as_its_golden
+tests/page_resources.rs: 1
+    an_edited_line_is_saved_and_the_page_keeps_what_it_had
+tests/redact_pictures.rs: 2
+    a_jpeg_2000_picture_stays_on_the_page_beside_the_mark
+    a_scan_stays_on_the_page_beside_the_mark
+tests/text_blocks.rs: 3
+    a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages
+    a_line_goes_with_its_words_however_it_was_drawn
+    a_line_painted_together_with_anothers_leaves_it
+tests/turned_pictures.rs: 1
+    a_scan_cut_by_the_pages_corner_is_as_sharp_as_one_shown_whole
