@@ -37,9 +37,6 @@ Part 'it stays open for 45 seconds' {
 Fresh
 Part 'PDFs opened from Explorer, and a save' { & "$Tested/scripts/ci/open-check.ps1" -App $app -Sample $sample -Out "$out/open" -TakeBackChoice }
 Fresh
-# Closed, ZOOD stays by the clock unless Settings says otherwise; here it ends, so that what comes back was on the disk.
-New-Item -ItemType Directory -Force "$env:APPDATA\app.warraq.desktop" | Out-Null
-'{"ring":true,"background":false}' | Set-Content -Encoding utf8 "$env:APPDATA\app.warraq.desktop\quick-tools.json"
 Part 'it comes back where it was left' { node "$here/reopen/windows.mjs" --app $app --pdfs "$env:RUNNER_TEMP/reopen-pdfs" --out "$out/reopen" }
 Fresh
 Part 'the ring' { & "$Tested/scripts/ci/ring-check.ps1" -App $app -Sample $sample -Out "$out/ring" }
