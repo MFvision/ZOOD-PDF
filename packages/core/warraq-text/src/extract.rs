@@ -1701,6 +1701,94 @@ mod tests {
         assert_eq!(text, "1) a");
     }
 
+    /// Lines down a page as they are seen, each sign drawn in `font` and named
+    /// as `named` says, which is given what is seen.
+    fn page_of(lines: &[&str], font: u32, named: fn(char) -> char) -> Vec<PositionedGlyph> {
+        let line = |(k, line): (usize, &&str)| {
+            let mut glyphs = glyphs_from_visual(&to_visual(line), 100.0 + 30.0 * k as f32);
+            for glyph in &mut glyphs {
+                glyph.font = font;
+                let c = glyph.text.as_deref().and_then(|t| t.chars().next());
+                glyph.text = c.map(|c| named(c).to_string());
+            }
+            glyphs
+        };
+        lines.iter().enumerate().flat_map(line).collect()
+    }
+
+    fn read(glyphs: &[PositionedGlyph]) -> Vec<String> {
+        let lines = reconstruct_lines(glyphs).into_iter();
+        lines.map(|line| line.text).collect()
+    }
+
+    /// Quotation marks round a word, round words that run on to the next line,
+    /// and two such on one line.
+    const QUOTED: [&str; 5] = [
+        "قال: «مرحبا» ثم غادر.",
+        "وكتب (في عام ١٤٤٨) ثم قال «لا أدري",
+        "متى يعود» ولم يزد على ذلك.",
+        "قال «نعم",
+        "والله» ثم سكت (لم يقل شيئا",
+    ];
+
+    /// Chrome and Google Docs write the sign that was typed beside each that is
+    /// drawn the other way round (`/ActualText`): it was turned round once more.
+    #[test]
+    fn a_sign_named_by_what_was_typed_is_not_turned_round() {
+        let mut glyphs = page_of(&QUOTED, 0, |c| c);
+        let (mut inside, mut texts) = (vec![vec![]; glyphs.len()], vec![]);
+        for (glyph, inside) in glyphs.iter_mut().zip(&mut inside) {
+            let seen = glyph
+                .text
+                .as_deref()
+                .and_then(|t| t.chars().next())
+                .unwrap();
+            let typed = mirror_bracket(seen);
+            if typed != seen {
+                inside.push(texts.len() as u32);
+                texts.push(Some(typed.to_string()));
+            }
+        }
+        assert_eq!(texts.len(), 9);
+        assert_eq!(read(&with_actual_text(glyphs, &inside, &texts)), QUOTED);
+    }
+
+    /// InDesign names each sign of a font by what it stands for in
+    /// right-to-left text: what its pairs say of it goes for those whose other
+    /// half is on another line.
+    #[test]
+    fn the_pairs_of_a_font_say_how_its_signs_are_named() {
+        assert_eq!(read(&page_of(&QUOTED, 0, mirror_bracket)), QUOTED);
+        assert_eq!(read(&page_of(&QUOTED, 0, |c| c)), QUOTED);
+        // Two fonts on one page, each with its own way.
+        let mut both = page_of(&QUOTED, 0, mirror_bracket);
+        for mut glyph in page_of(&QUOTED, 1, |c| c) {
+            glyph.y += 400.0;
+            both.push(glyph);
+        }
+        assert_eq!(read(&both), [QUOTED, QUOTED].concat());
+    }
+
+    /// In German the marks face each other, and are as they should be.
+    #[test]
+    fn marks_that_face_each_other_in_a_left_to_right_line_stay_so() {
+        let line = "Er sagte »Nein« und ging.";
+        assert_eq!(read(&page_of(&[line], 0, |c| c)), [line]);
+    }
+
+    /// The words that stand for several glyphs are in the order they are read
+    /// already: no sign in them is turned round.
+    #[test]
+    fn signs_within_the_text_of_several_glyphs_stay_as_they_are() {
+        let glyphs = page_of(&["أب (جد"], 0, |c| c);
+        // "(جد" is drawn first, at the left.
+        let inside: Vec<Vec<u32>> = (0..glyphs.len())
+            .map(|k| if k < 3 { vec![0] } else { vec![] })
+            .collect();
+        let texts = [Some("(جد".to_string())];
+        assert_eq!(read(&with_actual_text(glyphs, &inside, &texts)), ["أب (جد"]);
+    }
+
     use super::*;
     use crate::bidi::to_visual;
 
