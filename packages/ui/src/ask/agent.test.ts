@@ -77,6 +77,12 @@ describe('a file wanted as a PDF', () => {
     ])
       expect(toolCommand(words), words).toBe('topdf');
   });
+  it('is that tool too when the planner only says that something is to be done', () => {
+    for (const words of ['نبي الوورد بي دي اف قبل الاجتماع', 'محتاج الباوربوينت يكون بي دي اف', 'صدّر الوورد كـ بي دي اف', 'بي دي اف من الصور لو سمحت', 'ممكن تحول لي الوورد بي دي اف؟', 'ودي أطلع بي دي اف من ملف الوورد هذا', 'I need the Word report as a PDF'])
+      expect(settle([{ kind: 'do', words }]), words).toEqual([{ kind: 'tool', words, tool: 'topdf' }]);
+    for (const words of ['اكتب ايميل لأحمد عن تحويل الوورد الى بي دي اف', 'أرسل البي دي اف لأحمد', 'خل زود يفتح البي دي اف', 'change the word total to sum'])
+      expect(settle([{ kind: 'do', words }]).map((one) => one.tool), words).toEqual([undefined]);
+  });
   it('is the other way round when the PDF is what there is', () => {
     for (const words of ['حول البي دي اف الى وورد', 'ابي احول بي دي اف الى وورد', 'أبي أحول ملف PDF إلى وورد', 'حول هذا الـ PDF إلى ملف وورد', 'طلع لي وورد من البي دي اف', 'سو لي وورد من هذا البي دي اف', 'ابي احول البي دي اف حق العقد الى وورد',
       'خل البي دي اف يصير وورد', 'حول لي هالبي دي اف وورد', 'عطني البي دي اف وورد', 'بي دي اف الى وورد', 'turn this PDF into a Word file']) expect(toolCommand(words), words).toBe('word');

@@ -368,8 +368,8 @@ const WANTED_SMALLER = new RegExp(
 const KIND = `(?:(?:هذا|هذه|هذي) )?(?:الي |لملف |ملف |نسخه |بصيغه |ك )*(?:ها|هال|ال|لل|ل|ك)?(?:${NO_PDF}|pdf)`;
 const WANTED_AS = new RegExp(
   [
-    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|جهز|طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:لو سمحت|الحين|الان|اليوم|بكره|بسرعه|من فضلك|(?:عشان|علشان|قبل|بعد) .*))?$`,
-    String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
+    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|[اتن]?جهز|[اتن]?طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:هذا|هذي|هذه|ذا))?(?: (?:لو سمحت|الحين|الان|اليوم|بكره|بسرعه|من فضلك|(?:عشان|علشان|قبل|بعد) .*))?$`,
+    String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?| reports?| letters?| contracts?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
   ].join('|'),
   'u',
 );
@@ -1088,7 +1088,9 @@ function settleOne(step: Step, source: boolean): Step {
     const command = STARTS_DOING.test(said) || siteAsked(words) !== null || asksToFind(words);
     if (asks(words) && !command) return { kind: 'answer', words };
     // «احم الملف», "protect the file": a quick tool's own command is that tool, whatever it was called.
-    const tool = settingAsked(words) === null && siteAsked(words) === null && ABOUT_A_FILE.test(normalize(words)) ? toolCommand(words) : null;
+    // Into a PDF names the file by its kind: «نبي الوورد بي دي اف قبل الاجتماع».
+    const commanded = settingAsked(words) === null && siteAsked(words) === null ? toolCommand(words) : null;
+    const tool = commanded === 'topdf' || ABOUT_A_FILE.test(normalize(words)) ? commanded : null;
     if (tool) return { kind: 'tool', words, tool };
     const after = settingAsked(words) === null && siteAsked(words) === null ? toolAfterStating(words) : null;
     if (after) return { kind: 'tool', words, tool: after };
