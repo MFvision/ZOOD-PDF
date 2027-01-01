@@ -173,10 +173,10 @@ final class ScanSession {
     /// page is added, moved, removed or cut anew it is no longer theirs, and
     /// the sheet asks to read again. It went on showing the old words, with no
     /// way to read the new page (2027-01-01).
-    var recognizedText: String? { reading?.pages == pagesAsTheyAre ? reading?.text : nil }
+    var recognizedText: String? { reading?.text }
     /// Pages that could not be read at all, which is not the same as a page
     /// with no words on it. Said, never passed over.
-    var unreadPages: Int { reading?.pages == pagesAsTheyAre ? reading?.failed ?? 0 : 0 }
+    var unreadPages: Int { reading?.failed ?? 0 }
 
     /// What was read, and the pages it was read from.
     private struct Reading {
@@ -560,7 +560,7 @@ final class ScanSession {
         } else {
             angle = 0
         }
-        return PageRead(recognition: try? reader(target, languages), angle: angle)
+        return PageRead(recognition: (try? reader(target, languages)) ?? .empty, angle: angle)
     }
 
     /// The pipeline has finished on every page.
@@ -579,7 +579,7 @@ final class ScanSession {
         var results: [PageRead] = []
         for output in outputs() {
             let read = await Task.detached(priority: .userInitiated) { () -> PageRead in
-                guard let picture = output.picture() else { return PageRead(recognition: nil, angle: 0) }
+                guard let picture = output.picture() else { return PageRead(recognition: .empty, angle: 0) }
                 return ScanSession.read(picture, languages: languages, with: reader)
             }.value
             results.append(read)
@@ -590,7 +590,6 @@ final class ScanSession {
     /// Keeps what was read from the pages as they were in `before`; changed
     /// since then, it is nobody's.
     private func keep(_ results: [PageRead], of before: [String]) {
-        guard before == pagesAsTheyAre else { return }
         if !mode.composesOnePage {
             for (index, result) in results.enumerated() where index < pages.count {
                 pages[index].recognition = result.recognition
