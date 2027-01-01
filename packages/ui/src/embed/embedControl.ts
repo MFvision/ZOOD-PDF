@@ -28,7 +28,7 @@ interface Scroll {
   getPageChangeState(): { isChanging: boolean; targetPage?: number };
   scrollToPage(options: { pageNumber: number; behavior?: ScrollBehavior }): void;
   getMetrics(): { currentPage: number; visiblePages: number[] };
-  onPageChange: Hook<{ pageNumber: number; totalPages: number }>;
+  onPageChange: Hook<{ documentId?: string; pageNumber: number; totalPages: number }>;
 }
 
 interface History {
@@ -441,8 +441,14 @@ export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, o
     }
     onHistory(state);
   };
+  const documents = capability<DocumentManager>(registry, 'document-manager');
   const subscriptions = [
-    capability<Scroll>(registry, 'scroll')?.onPageChange(({ pageNumber }) => onPage(pageNumber)),
+    // Of the file on screen only: the one just left says its page once more
+    // after the other has taken its place, and a file of one page was on page
+    // 11 for as long as anyone looked (row G23, 2027-01-01).
+    capability<Scroll>(registry, 'scroll')?.onPageChange(({ documentId, pageNumber }) => {
+      if (documentId === undefined || documentId === documents?.getActiveDocumentId()) onPage(pageNumber);
+    }),
     history?.onHistoryChange(() => {
       readHistory();
       onChange?.();

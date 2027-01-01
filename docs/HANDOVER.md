@@ -9,6 +9,21 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Changing tabs: the page box and the top of a file (2027-01-01, G23 of `docs/bugs/BUGS.md`)
+
+- Page Down and another tab clicked at once, while the pages were still gliding: the other file's
+  page box went on saying the first one's page (11 for a file of one page). EmbedPDF says the page
+  of the file just left once more after the other has taken its place; `watch` in
+  `embed/embedControl.ts` now listens to the file on screen only.
+- A file left at its top stood a quarter of a page down each time its tab was come back to: only a
+  file opened for the first time was put at its start after its zoom (`holdStart` in
+  `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to.
+- G23's other half, the turn gone on coming back, did not happen on this version any more (the work
+  on page turns in PR 158 is the likely cure): 32 of 32 tries kept the turn without these repairs,
+  at full speed, and 16 of 16 with them on a computer slowed 4 and 8 times. It has a test now.
+
+Tests: `reader-basics.spec.ts`, the last four. Run on Linux only.
+
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
 Correcting the first cell of a table without rules could set the heading over it anew, in another

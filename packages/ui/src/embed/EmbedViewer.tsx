@@ -359,10 +359,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             applyOpenZoom(registry, 'remember', currentName);
           } else {
             applyOpenSettings(registry, currentName);
-            // A new zoom keeps the middle of the view: a file just opened starts at its top.
-            // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
-            holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
+          // A new zoom keeps the middle of the view: a file just opened starts at its top, and
+          // so does one come back to that was left there. One with a page to go to (the page
+          // its tab was left at, a search hit, a citation) is not sent back to the top.
+          holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           // Its zoom is set, but for the second look at a small page 120 ms on
           // (`applyOpenSettings`): after that a page asked for can be gone to.
           setTimeout(() => shownRef.current === currentName && releasePages(), 140);
