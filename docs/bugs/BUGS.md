@@ -4,23 +4,123 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 02:41 UTC, 01-01; 299 rows; recounted row by row at 02:41)
+## Order of work (from the coordinator, 01-01 02:37 UTC; for every judge and builder)
+
+The list grew about as fast as it passed. To let it come to an end without lowering the bar:
+
+1. **Every open row is one of two kinds.** "People will meet it": an ordinary file, form or click leads to it. "Made-up file only": it was seen only in a file built to break ZOOD, or only on a test machine. A new row says which in its first words.
+2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
+3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
+
+## Count (updated 02:42 UTC, 01-01; 301 rows; recounted row by row at 02:42)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 212 | 10 (C13, C14, C15, C16, C17, C18, J17, K20, L31, L34) | 26 | 38 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 215 | 9 (C13, C14, C15, C16, C17, C18, J17, K20, L31) | 25 | 39 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
 ## Most serious open (kept by the checker, 23:20 UTC)
 
 1. **P34 and P35, iPad: the app stops answering** after a signature is placed and in Redact (cause not known), and work kept when the app is ended is not shown or announced. Proven on GitHub's simulators; a fix for the second is built, not run. (P31, the dead finger on iOS 26, passes on the simulators since 23:20 UTC; his own phone is still to try.)
-2. **C21, C20 and C13 to C18: scans read wrong.** In the scan reading version 1.0 holds, a scanned amount can be saved broken (49,810.11 as «49 1») with no page named as unclear, and about 1 value in 4 on pages of dates and numbers made of ones is wrong (C21, proven by the second judge 01-01 01:58 UTC). The third repair names those pages, but saves some dates that begin with 11 as another date (C20) and fails on GitHub's Mac, so C13 to C18 are sent back. Also sent back: L34 (a damaged file handed back empty) and J17 (a scan file damaged in the middle).
+2. **C21, C20 and C13 to C18: scans read wrong.** In the scan reading version 1.0 holds, a scanned amount can be saved broken (49,810.11 as «49 1») with no page named as unclear, and about 1 value in 4 on pages of dates and numbers made of ones is wrong (C21, proven by the second judge 01-01 01:58 UTC). The third repair names those pages, but saves some dates that begin with 11 as another date (C20) and fails on GitHub's Mac, so C13 to C18 are sent back. Also sent back: J17 (a scan file damaged in the middle by hand).
 3. L43 and L31: a phone number in an Arabic line of a page printed by Chrome in a variable font is read without its spaces ("011 555 0199" as "0199555011"), and correcting another word of the line writes it so on the page. Proven by the computer extra judge; sent to a fixer. L31 (lines run together after a correction) is mostly fixed and sent back for bulleted lists. L31's second repair (`e6ee4d2a`) is sent back too: it mends bulleted lists but cuts a wrapped paragraph in two when an icon or a tick box stands beside it.
 4. P1 to P7 and P9: work lost on iPhone and iPad (a white signature in dark mode, unsaved changes dropped, Save over another app's changes, a long scan closing the app). Their tests pass on GitHub's simulators; with the second judge.
-5. L40: on a file that holds another file inside it, nine tools write a page with another page's content (came with L34's repair, which is sent back). Proven by the second judge; with its fixer.
-6. L33: correcting one word in Edit text takes the bold and the colour off every other word of that line. Proven by the checker; being fixed.
-7. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
+5. L33: correcting one word in Edit text takes the bold and the colour off every other word of that line. Proven by the checker; being fixed.
+6. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
+
+<!-- meet:start -->
+## Open faults people will meet, in order of harm (65)
+
+An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
+
+**Work lost, something wrong saved or said with no warning, or the app stops**
+
+1. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
+2. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *being fixed*
+3. P1: iPhone and iPad: a signature drawn in dark mode is white, the page is saved looking unsigned. *fix built, waiting for a judge*
+4. P9: iPhone and iPad: scanning a book past 50 pages closes the app with every page. *fix built, waiting for a judge*
+5. P35: iPad: after the app is ended, the kept copy of unsaved words is not shown. *being fixed*
+6. C21: Scan: an amount is saved broken (49,810.11 as «49 1») and no page is named; in what 1.0 holds. *being fixed*
+7. C13: Scan: wrong amounts saved, nothing said (1/2 as 172, 99.9 as 9959). *sent back*
+8. C17: Scan: Arabic numbers saved as Latin letters, nothing said. *sent back*
+9. C18: Scan: a page of wrong lengths is no longer named as unclear. *sent back*
+10. C20: Scan: a date that begins with 11 is saved as another date (third repair only). *being fixed*
+11. C14: Scan: a column of «لا» answers is not read, nothing said. *sent back*
+12. L43: Edit text: a phone number in an Arabic line loses its spaces and is written so on the page. *being fixed*
+13. L31: Edit text: correcting one word runs separate lines of an address or a list together. *sent back*
+14. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *being fixed*
+15. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
+16. K32: Ask ZOOD: "don't listen to my microphone" is answered "Okay" and nothing changes. *fix built, waiting for a judge*
+17. K34: Ask ZOOD: the wrong setting is changed at once, with a tick. *fix built, waiting for a judge*
+18. K35: Ask ZOOD: says "I am deleting them now" and offers another act (nothing is deleted). *being fixed*
+
+**A feature fails, or its result is wrong where the person can see it**
+
+19. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
+20. L36: Version 1.0's own build check (clippy) fails: blocks the release build, not a person. *being fixed*
+21. J26: A picture over 40 megapixels (a phone's 48 MP photo) cannot be made into a PDF, and the message does not say why. *being fixed*
+22. L25: Library: a search hit opens the file on page 1, not on the page of the hit. *being fixed*
+23. K28: Ask ZOOD: an order said as a wish or a question is not taken for an order. *fix built, waiting for a judge*
+24. K29: Ask ZOOD: a typed or spoken "yes" does not answer "Should I do it?". *fix built, waiting for a judge*
+25. K37: Ask ZOOD (8 GB computers): a letter asked for in Arabic is written in English. *being fixed*
+26. K36: Ask ZOOD (8 GB computers): Arabic small talk is answered with two example sentences. *being fixed*
+27. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
+28. K33: Ask ZOOD: two requests about other things change a setting. *being fixed*
+29. C15: Scan: Latin codes alone in an Arabic table are saved as Arabic numbers. *sent back*
+30. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
+31. A32: Excel to PDF: where numbers and mixed Arabic and English stand on a right-to-left sheet. *being fixed*
+32. H33: PDF to Word as flowing text: one table row written twice in two rare cases, nothing lost. *fix built, waiting for a judge*
+33. J28: A long PDF to Word is slow (2,000 pages: 12 minutes). *fix built, waiting for a judge*
+34. J27: To Excel: an amount with the new riyal sign stays text. *fix built, waiting for a judge*
+35. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
+36. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *fix built, waiting for a judge*
+37. P49: iPad with a keyboard: the keys for Redact and Prepare form do nothing. *fix built, waiting for a judge*
+38. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
+39. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
+40. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+41. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+42. L19: Fill: Undo of the first choice in a radio question or a drop-down leaves it chosen. *fix built, waiting for a judge*
+43. L38: Prepare form: two fields of one name, one renamed and deleted, Undo twice: Save writes a change. *fix built, waiting for a judge*
+44. L42: Forms, slow computer: Undo pressed while an answer or a link is still being written takes back the step before. *fix built, waiting for a judge*
+
+**Small**
+
+45. L27: Quick Combine: while a password is awaited, the unprotected file is called protected too. *being fixed*
+46. L45: Quick window: hovering a message shows the engine's own code in English. *being fixed*
+47. L44: Edit text: a heading and the first cell under it can be one text. *being fixed*
+48. L39: Prepare form, Arabic app: a refused number is answered in the browser's English. *fix built, waiting for a judge*
+49. L46: Escape pressed in the first moment a viewer's window shows is lost. *fix built, waiting for a judge*
+50. G18: One page at a time, slow computer: a page key right after one the other way sometimes does nothing. *being fixed*
+51. G20: Ctrl+F and typing at once: the first letter goes to the page. *being fixed*
+52. D9: Vowelled Arabic dragged to the page's edge loses its last mark for one other reader (6 of 605). *being fixed*
+53. C16: Scan: in an Arabic line 5-7 is saved as 7-5 and a number joins the next word. *sent back*
+54. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+55. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
+56. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
+57. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
+58. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
+59. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
+60. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
+61. P30: iPad: English texts say "this iPhone". *being fixed*
+62. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
+63. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+64. L6: 54 help guide PDFs name the website's old address. *being fixed*
+65. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
+
+## Open faults seen only in a made-up file or on a test machine (8)
+
+Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
+
+- L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
+- L47: A file with a wrong index and page objects inside a badly made stream: page 2 differs from the screen in 9 of 31 files. *being fixed*
+- L48: Three files made to waste time take one to three minutes to open. *being fixed*
+- L37: A box whose flag is written in five ways no program writes. *fix built, waiting for a judge*
+- J17: A scan file (TIFF) damaged in the middle by hand is made into a PDF with nothing said. *sent back*
+- P48: iPhone: Combine with a damaged PDF and a second unreadable file hands back the damaged one. *fix built, waiting for a judge*
+- G19: Test machine only: the first page turn is taken back 1 time in 20 on a badly overloaded machine. *being fixed*
+- H16: Tests only: 12 click-through tests fail on his Mac, written for Linux. *fix built, waiting for a judge*
+<!-- meet:end -->
 
 ## Rules
 
@@ -496,6 +596,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 02:42 UTC: **new order of work from the coordinator**, written at the top: every open row is sorted as "people will meet it" or "made-up file only", the first kind is listed in order of harm and comes first, and verdicts on waiting rows come before hunting for new faults. Count moved for the second judge: L34, L40, L41 and L35 (a, c) pass at `229d2988` (PR 174); new made-up-file rows L47, L48.
 - 2027-01-01 02:41 UTC: second judge, Linux only. **PR 174 at `229d2988` PASSES: L34, L35 (a, c), L40, L41** (`evidence/L40-L41-second-round-229d2988-judge2.txt`), by the order of 02:36 UTC (right for ordinary files, no new harm; built-file leftovers get their own rows). Tests fail before and pass after; d12 and d13 right in the engine and on the real screen; 33 fresh damaged files: 32 right (6 before the work); 284 sound files, 2,516 results, the same before and after; the patched lopdf read line by line (144 lines); w1 0.25 s for 18 s; browser 122 of 123 (the one passes 8 of 8 alone on both builds). **New rows, both only on files built to break ZOOD: L47** (page objects inside a badly made stream or string: 9 of 31 files get a page 2 that differs from the screen; 1.0's engine already writes the same through Flatten and Combine in all of them) **and L48** (old: three time-wasters still take one to three minutes). The engine's whole suite at `229d2988` was still running; its result is added to the evidence file.
 
 - 2027-01-01 02:38 UTC: fourth judge: G14 and G17 PASS at PR 163's `be67b43c`; G15 and G16 PASS at PR 158's `ec4bf865` and `867b15f5` and on the joined copy `e19606bc`. New small rows G18 (one page at a time, slow computer: a key after a key the other way lost 1 run in 44, before and after the repair alike), G19 (first page turn taken back only on an overloaded test machine), G20 (Ctrl+F and typing within a tenth of a second, old). None loses or changes anyone's content. Also, checked 12-31 22:25 UTC and not written until now: the two places joined by hand on PR 165's `5af4d341` (the AI model choice, `8b34621c`; many files at once, `a36bc4af` and `c04d191c`) hold: each join's tests fail on the commit before and pass on it (AI 4 of 49 failing to 50 of 50, summary 1 of 23 to 23 of 23, desktop quick 1 of 9 to 9 of 9, shell extension 1 of 8 to 8 of 8); at the head the AI and Ask tests pass (the 2 that failed under load pass 130 of 130 alone, twice) and the desktop tests 435 of 436 (the one fails by itself when run as root). H33 (written 01:55): the wiki guide is an ordinary file and shows it in 1 row of 355; the other case needs text set about 9 points lower than a table's rows. Linux only.
