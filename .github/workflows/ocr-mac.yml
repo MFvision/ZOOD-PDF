@@ -10,7 +10,7 @@ env:
   RUSTUP_TOOLCHAIN: '1.100.1'
 jobs:
   read:
-    runs-on: macos-15
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
