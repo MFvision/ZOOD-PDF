@@ -85,13 +85,6 @@ async function desktopApp(page: Page, given: Given) {
           case 'saved_signatures_get':
           case 'recent_remember':
             return Promise.resolve(null);
-          // Asked by every start and every opening, and answered here as a computer that keeps nothing yet does.
-          // Refused, each came out as an error notice of its own: seen only on a busy machine, where it was there
-          // before the test had looked (2026-12-31).
-          case 'profile_get':
-          case 'saved_signatures_get':
-          case 'recent_remember':
-            return Promise.resolve(null);
           case 'read_file_bytes': {
             const held = files[args.path ?? ''];
             if (held === undefined) return Promise.reject(new Error(`E_SCOPE: ${args.path} was not chosen`));
