@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { onceArrived } from '../home/pendingPage';
+import { afterOthers, onceArrived } from '../home/pendingPage';
 import { installJourneys, pageToName } from './journeys';
 
 /** EmbedPDF's plugins, as far as a journey to a page uses them. */
@@ -99,6 +99,25 @@ describe('a journey to a page', () => {
     expect(onceArrived(() => done.push('on screen: the key moves the view itself'))).toBe(false);
     stop();
     expect(onceArrived(() => done.push('the viewer is gone'))).toBe(false);
+  });
+
+  it('keeps an arrow to the side behind the keys already kept, and lets it be when there are none', () => {
+    const done: string[] = [];
+    let visible = [3];
+    const view = viewer(() => visible);
+    const stop = installJourneys(view.registry);
+    const arrow = () => afterOthers(() => done.push('Arrow Left'));
+    view.scroll.scrollToPage({ pageNumber: 9 });
+    expect(arrow()).toBe(false);
+    onceArrived(() => done.push('Page Down'));
+    expect(arrow()).toBe(true);
+    visible = [9];
+    view.tell('scroll');
+    // Those are to be done in a moment: pressed before it comes, they are done first.
+    expect(arrow()).toBe(false);
+    expect(done).toEqual(['Page Down', 'Arrow Left']);
+    stop();
+    expect(arrow()).toBe(false);
   });
 
   it('does what was kept before what is pressed next, when a busy computer hears that first', () => {
