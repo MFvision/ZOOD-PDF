@@ -11,6 +11,7 @@ use std::cell::Cell;
 use warraq_text::PositionedGlyph;
 
 use super::{FoundTable, TableCell};
+use crate::line_ends::ends_sentence;
 
 /// Rows looked at, at most.
 const MAX_ROWS: usize = 2_000;
@@ -24,6 +25,10 @@ const WORDS: usize = 3;
 const OFF: f32 = 0.08;
 /// Rows of one size under one another that make a table of words alone.
 const ROWS: usize = 3;
+/// How many times the room the next word takes a line has to leave free to have
+/// surely stopped short of it: how wide the word is, is reckoned from the number
+/// of its letters, and "women" is wider than that by a quarter.
+const SHORT: f32 = 1.35;
 
 /// The text of a cell, as far as this asks.
 struct Text {
@@ -33,6 +38,9 @@ struct Text {
     /// How wide its first word is, with the space that would be before it.
     first: f32,
     figures: bool,
+    /// Whether it begins with a small letter, and ends as a sentence does.
+    small: bool,
+    ends: bool,
 }
 
 impl Text {
@@ -46,6 +54,9 @@ impl Text {
             words: cell.text.split_whitespace().count(),
             first: (x1 - x0) * (first + 1) as f32 / letters.max(1) as f32,
             figures: !cell.text.chars().any(char::is_alphabetic),
+            small: (cell.text.chars().find(|c| c.is_alphanumeric()))
+                .is_some_and(char::is_lowercase),
+            ends: ends_sentence(&cell.text),
         })
     }
 }
@@ -102,10 +113,10 @@ impl FoundTable {
     /// Whether the lines of a column run on from one to the next; `None` for
     /// one with too few to tell.
     fn runs_on(&self, column: usize) -> Option<bool> {
-        let lines = self.column(column);
-        let one = (lines.iter().flatten().map(|l| l.height)).fold(f32::MAX, f32::min);
+        let texts = self.column(column);
+        let one = (texts.iter().flatten().map(|l| l.height)).fold(f32::MAX, f32::min);
         // A cell of several lines is as wide as the longest of them.
-        let lines: Vec<&Text> = (lines.iter().flatten())
+        let lines: Vec<&Text> = (texts.iter().flatten())
             .filter(|l| l.height < 1.6 * one)
             .collect();
         if lines.len() < 3 {
@@ -115,6 +126,19 @@ impl FoundTable {
         let full = (lines.windows(2))
             .filter(|pair| widest - pair[0].width < pair[1].first)
             .count();
+        // A line that stops in the middle of a sentence though the next word had
+        // room is no line of running text, and one is enough to tell.
+        let one_line = |l: &&Text| l.height < 1.6 * one;
+        let short = texts.windows(2).any(|pair| {
+            let [Some(own), Some(next)] = [&pair[0], &pair[1]].map(|l| l.as_ref().filter(one_line))
+            else {
+                return false;
+            };
+            next.small && !own.ends && widest - own.width > SHORT * next.first
+        });
+        if short {
+            return Some(false);
+        }
         let words: usize = lines.iter().map(|l| l.words).sum();
         Some(2 * full >= lines.len() - 1 && words >= WORDS * lines.len())
     }
@@ -282,6 +306,32 @@ mod tests {
             ..table(&COLUMNS)
         };
         assert!(!ruled.is_prose());
+    }
+
+    /// In a narrow column the lines of a table may all be about as long as the
+    /// longest by chance; one that stops short of a small letter is no line of
+    /// running text, and one that ends its sentence there may be.
+    #[test]
+    fn a_line_that_stops_in_the_middle_of_a_sentence_shows_a_table() {
+        let answers: [&[&str]; 4] = [
+            &[
+                "when does it open",
+                "at seven in summer, and at eight in winter",
+            ],
+            &[
+                "who keeps the key",
+                "the guard at the gate or another one for him",
+            ],
+            &["where do i park", "behind the store"],
+            &[
+                "may i bring one",
+                "yes, when it was asked for the day before",
+            ],
+        ];
+        assert!(!table(&answers).is_prose());
+        let mut ended = answers;
+        ended[2] = &["where do i park", "behind the store."];
+        assert!(table(&ended).is_prose());
     }
 
     #[test]

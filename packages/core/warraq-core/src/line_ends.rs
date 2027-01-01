@@ -407,7 +407,7 @@ fn labelled(text: &str) -> bool {
     (1..=4).contains(&label.split_whitespace().count()) && label.chars().count() <= 30
 }
 
-fn ends_sentence(text: &str) -> bool {
+pub(crate) fn ends_sentence(text: &str) -> bool {
     text.trim_end()
         .ends_with(['.', '؟', '?', '!', '۔', ':', '…'])
 }
@@ -582,16 +582,6 @@ impl Sheet {
                 (Some(a), Some(b)) => is_over(before, a, b) || is_under(a, b, after),
                 _ => false,
             };
-            if std::env::var("DB").is_ok() {
-                eprintln!(
-                    "{:?} {:?}>{:?} on {} ends {:?}",
-                    lines[k].text.chars().take(20).collect::<String>(),
-                    rows[k],
-                    rows[k + 1],
-                    runs_on[k],
-                    ends[k]
-                );
-            }
             if another || item || heading {
                 ends[k] = End::Apart;
             }
