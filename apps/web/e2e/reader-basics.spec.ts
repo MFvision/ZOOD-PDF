@@ -451,10 +451,19 @@ test.describe('viewing: one page at a time', () => {
       const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
       registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 30, pageCoordinates: { x: 60, y: 300 }, alignX: 50, alignY: 25, behavior: 'smooth' });
     });
-    await page.waitForTimeout(900);
+    // The view glides there for a second and a half, longer on a busy computer, and other pages stand alone in
+    // the middle on the way: it is looked at once it has lain still for a second.
+    let [at, still] = [-1, 0];
+    await expect
+      .poll(async () => {
+        const { left } = await scrolled(page);
+        still = left === at ? still + 1 : 0;
+        at = left;
+        return still;
+      }, { intervals: [250] })
+      .toBeGreaterThanOrEqual(4);
+    expect((await pagesSeen(page)).map((off) => Math.abs(off) <= 8)).toEqual([true]);
     expect(await embedPage(page)).toBe(30);
-    await expect.poll(async () => (await pagesSeen(page)).length).toBe(1);
-    expect(Math.abs((await pagesSeen(page))[0] ?? 999)).toBeLessThanOrEqual(8);
   });
 
   test('a layout chosen while reading keeps the page', async ({ page, stayLocal: _ }) => {
