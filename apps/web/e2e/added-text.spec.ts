@@ -586,6 +586,32 @@ test.describe('the tools of a chosen text', () => {
     }
   });
 
+  // Seen once in a full run, on a busy computer (2027-01-01): a text was added right after another was deleted, and
+  // when the file was without the deleted one the new one lost the keyboard, so the arrows did not move it.
+  test('have the keyboard once a text is added, also while the one deleted before it is still being taken out', async ({ page, stayLocal: _stayLocal }) => {
+    // All that is asked of the engine reaches it late, in its order.
+    await page.addInitScript(() => {
+      const post = Worker.prototype.postMessage as (this: Worker, ...sent: unknown[]) => void;
+      Worker.prototype.postMessage = function (this: Worker, ...sent: unknown[]) {
+        const lag = (window as unknown as { lag?: number }).lag ?? 0;
+        if (lag > 0) setTimeout(() => post.apply(this, sent), lag);
+        else post.apply(this, sent);
+      } as typeof Worker.prototype.postMessage;
+    });
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const said = first.locator('.block-tools-note');
+    await addLine(page, first, 'Sample line', EMPTY);
+    await expect(said).toBeVisible();
+    for (const lag of [150, 400, 800]) {
+      await page.evaluate((ms) => ((window as unknown as { lag: number }).lag = ms), lag);
+      await page.keyboard.press('Delete');
+      await addLine(page, first, `Line ${lag}`, { x: 0.35, y: 0.9 });
+      await expect(said, `${lag} ms late`).toBeVisible();
+    }
+  });
+
   test('stay under the pointer for the next press while the text grows, and come beside it again once the pointer goes', async ({
     page,
     stayLocal: _stayLocal,
