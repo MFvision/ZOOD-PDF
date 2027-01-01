@@ -339,7 +339,13 @@ fn a_file_inside() -> Vec<(&'static str, Vec<u8>)> {
         &format!("{}\nendstream", " ".repeat(300)),
     ));
     let far = |file: &[u8]| misplaced(file, |_, at| at + 7);
-    vec![
+    let mut all = vec![];
+    for (name, before, after) in contained(inner.len()) {
+        let kept = with(around(&before, after));
+        all.push((name, far(&kept)));
+        all.push((name, nowhere(&kept)));
+    }
+    all.extend([
         ("in a stream", far(&in_stream)),
         ("in a stream, no index", nowhere(&in_stream)),
         ("in a stream with blanks at its end", far(&padded)),
@@ -365,6 +371,91 @@ fn a_file_inside() -> Vec<(&'static str, Vec<u8>)> {
                 at + 7 * usize::from(n == 1)
             })
         }),
+    ]);
+    all
+}
+
+/// What can stand around objects kept inside this file when their own container
+/// is badly made (row L47): the words before them and after them.
+type Around = (&'static str, String, &'static str);
+
+fn stream_of(dict: &str, length: usize) -> String {
+    format!(
+        "{}\nstream\n",
+        dict.replace("LONG", &format!("/Length {length}"))
+    )
+}
+
+/// The containers PDFium still reads as one thing: what is in them is not this
+/// file's.
+fn contained(length: usize) -> Vec<Around> {
+    let of = |dict: &str| stream_of(dict, length);
+    let end = "\nendstream";
+    vec![
+        ("a stray word", of("<< /A 1 junk LONG >>"), end),
+        (
+            "a string closed too early",
+            of("<< /Note (a ) stream of words) LONG >>"),
+            end,
+        ),
+        ("a number for a key", of("<< 12 LONG >>"), end),
+        (
+            "two lengths, the first too short",
+            of("<< /Length 5 LONG >>"),
+            end,
+        ),
+        (
+            "a remark before the end",
+            of("<< LONG >>"),
+            "\n% a remark\nendstream",
+        ),
+        (
+            "a dictionary in a list",
+            of("[ << LONG >>"),
+            "\nendstream ]",
+        ),
+        ("a string, then a stray word", "<< /A (".into(), ") junk >>"),
+        ("a string in a list never closed", "[ 1 (".into(), ") "),
+        ("a string after a stray bracket", ") (".into(), ")"),
+        (
+            "a string in a dictionary never closed",
+            "<< /A (".into(),
+            ")",
+        ),
+        ("a name, then a string", "/A (".into(), ")"),
+        ("a hex string, then a string", "<4142> (".into(), ")"),
+    ]
+}
+
+/// The containers PDFium gives up on: it takes the objects in them for this
+/// file's, and the tools must take what the screen shows.
+fn not_contained(length: usize) -> Vec<Around> {
+    let of = |dict: &str| stream_of(dict, length);
+    let end = "\nendstream";
+    vec![
+        ("a dictionary never closed", of("<< LONG"), end),
+        ("a dictionary closed with one bracket", of("<< LONG >"), end),
+        ("a key with no value", of("<< LONG /B >>"), end),
+        ("a list never closed", of("<< /K [ 1 2 LONG >>"), end),
+        ("a hex string never closed", of("<< /H <41 LONG >>"), end),
+        (
+            "two lengths, the second too short",
+            of("<< LONG /Length 5 >>"),
+            end,
+        ),
+        (
+            "words before the dictionary",
+            of("junk words << LONG >>"),
+            end,
+        ),
+        ("a null before the dictionary", of("null << LONG >>"), end),
+        ("no end at all", of("<< LONG >>"), ""),
+        ("a name with nothing in it", of("<< / [ LONG >>"), end),
+        (
+            "a hex string never closed, then a string",
+            "<< /H <41 >> (".into(),
+            ")",
+        ),
     ]
 }
 
@@ -545,15 +636,18 @@ fn delete_takes_away_the_page_asked_for() {
     });
 }
 
+/// Pages 2 and 3 of a file, taken out of it.
+fn extracted(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut doc = Document::open(bytes, None).map_err(|e| e.to_string())?;
+    let mut reply = doc
+        .call("pages.extract", r#"{"pages":[1,2]}"#, vec![])
+        .map_err(|e| e.to_string())?;
+    Ok(reply.blobs.swap_remove(0))
+}
+
 #[test]
 fn extract_gives_the_pages_asked_for() {
-    each(&[2, 3], |bytes| {
-        let mut doc = Document::open(bytes, None).map_err(|e| e.to_string())?;
-        let mut reply = doc
-            .call("pages.extract", r#"{"pages":[1,2]}"#, vec![])
-            .map_err(|e| e.to_string())?;
-        Ok(reply.blobs.swap_remove(0))
-    });
+    each(&[2, 3], extracted);
 }
 
 #[test]
@@ -790,5 +884,54 @@ fn a_page_with_no_usable_size_has_the_usual_one() {
             .then(|| format!("{size}: {got:?}, redacted {redacted:?}"))
     })
     .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Files that the screen shows with another page 2 than the one first written:
+/// a tool that kept the first would work on a page nobody saw (row L47).
+fn shown_with_another_page() -> Vec<(&'static str, Vec<u8>)> {
+    let content_of = page_object(HURT) + 1;
+    let other = b"BT /F1 24 Tf 60 700 Td (Another) Tj ET";
+    let object = |number: &str| {
+        let mut out = format!("{number} 0 obj\n").into_bytes();
+        out.extend_from_slice(&stream(&format!("/Length {}", other.len()), other));
+        out.extend_from_slice(b"\nendobj\n");
+        out
+    };
+    // PDFium goes on past the first object, where it gave the container up.
+    let inner = [object("90"), object(&content_of.to_string())].concat();
+    let far = |file: &[u8]| misplaced(file, |_, at| at + 7);
+    let mut all = vec![];
+    for (name, before, after) in not_contained(inner.len()) {
+        let mut o = objects();
+        o.push([before.as_bytes(), &inner, after.as_bytes()].concat());
+        let kept = file(&o);
+        all.push((name, far(&kept)));
+        all.push((name, nowhere(&kept)));
+    }
+    // A page whose content is no stream: the next page's words were read there.
+    for (name, content) in [
+        ("content that is a number", "12"),
+        ("content that is a dictionary", "<< /A 1 >>"),
+        ("content that is a string", "(Sheet)"),
+    ] {
+        let mut o = objects();
+        o[content_of - 1] = content.into();
+        all.push((name, file(&o)));
+    }
+    all
+}
+
+#[test]
+fn a_tool_works_on_the_page_the_screen_shows() {
+    let wrong: Vec<String> = shown_with_another_page()
+        .into_iter()
+        .filter_map(|(name, bytes)| {
+            let read = sheets(bytes.clone());
+            let taken = extracted(bytes).and_then(sheets);
+            (read != Ok(vec![1, 0, 3, 4]) || taken != Ok(vec![0, 3]))
+                .then(|| format!("{name}: read {read:?}, extracted {taken:?}"))
+        })
+        .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
