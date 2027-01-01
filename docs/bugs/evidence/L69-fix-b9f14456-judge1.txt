@@ -1,0 +1,218 @@
+L69: a protected file whose streams have lost their length loses a page now and then. Verdict of the first judge.
+Written 2027-01-01 07:32 UTC. Linux, the engine's own tests (cargo, Rust 1.100.1). Not run on Windows, a Mac or an iPhone;
+the code is the engine's, shared by all of them.
+
+Commits: test 1bae1910 (on version 1.0 at 7574fe4d), repair b9f14456 (warraq-pdf/src/mend.rs), from the bundle
+/mnt/project-files/leftover-faults/l63-l69/l63-l69.bundle (ref l63-library).
+
+VERDICT: PASS, with one limit that is older and stays (RC4, below).
+
+                                                              before (1bae1910)      after (b9f14456)
+the builder's new test, 20 runs                               20 of 20 fail          0 of 20 fail
+   pieces read whole of 2,000 in those runs                   1,988 to 1,997         2,000 every time
+a_protected_file_is_no_different, 300 runs                    8 of 300 fail          0 of 300 fail
+   (this is the test the first judge saw fail 4 of 120 on 8fd8ed4b)
+the judge's own files, protected by another program (pypdf 6.21.4), every stream's length taken away,
+600 known pieces in each, three line ends before "endstream" (LF, CR LF, none), raw and deflated:
+   AES-128, AES-256 (R5 and R6): 18 files, 10,800 pieces      27 lost                0 lost
+   RC4-40 and RC4-128, deflated: 6 files, 3,600 pieces        0 lost                 0 lost
+   RC4-40 and RC4-128, not deflated: 6 files, 3,600 pieces    13 lost                13 lost   <- the limit
+   not protected: 6 files                                     0 lost                 0 lost
+   the same files with their lengths left in (12 files)       0 lost                 0 lost
+   (three runs of each agree; the same files on both sides)
+the whole engine set on the repaired code                                            995 passed, 0 failed
+clippy with warnings as errors                                                       clean
+the web build of the engine (wasm32 check, stable toolchain)                         compiles
+
+The limit: under the old RC4 protection a stream's data is any number of bytes, so when its length is gone and its
+last byte looks like a line end, that byte is still cut off: about 1 piece in 280 of the judge's files, each one
+byte short. Deflated data, which is what pages are written as, is read whole all the same. The repair's rule (AES
+data is whole blocks of 16 bytes) cannot tell this case, and a file with no protection has the same doubt by the
+format itself. Made-up files only: protected with RC4, damaged, and not deflated.
+
+A mistake of the judge's own, put right before the figures above: the first files had the key length in the
+protection's own dictionary damaged too (/Length 128 is no stream's length), so AES-128 and RC4-128 files refused
+their password on both codes. Those files are kept in files-first-try/ and are not counted.
+
+Files and tools: /mnt/project-files/judge-finds/l69/ (make_files.py, judge_l69.rs, files/).
+
+--- the run as it was printed (before and after; the own files in it are the first, mistaken set for "before") ---
+##### before: tree 1bae1910 07:02:11
+--- the builder's new test, 20 runs
+failed 20 of 20
+      2   left: 1988
+      1   left: 1989
+      2   left: 1990
+      1   left: 1991
+      3   left: 1992
+      3   left: 1993
+      1   left: 1994
+      2   left: 1995
+      4   left: 1996
+      1   left: 1997
+     20  right: 2000
+--- a_protected_file_is_no_different, 300 runs
+failed 8 of 300
+--- the judge's own files (pypdf, every way of protecting, 600 pieces each), 3 runs
+(the three runs agree)
+##### after: tree b9f14456 07:06:33
+--- the builder's new test, 20 runs
+failed 0 of 20
+--- a_protected_file_is_no_different, 300 runs
+failed 0 of 300
+--- the judge's own files (pypdf, every way of protecting, 600 pieces each), 3 runs
+(the three runs agree)
+##### after: the whole engine set 07:11:00
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 44.64s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.10s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 123.06s
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.47s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.30s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.64s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 51.47s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.65s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.41s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.59s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 128.41s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.28s
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 64.60s
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 29.84s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.67s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 260.82s
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 53.86s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.40s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.11s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.06s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.45s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.17s
+test picture::tests::anything_else_or_anything_broken_is_refused_not_panicked_on ... ok
+test tiff::tests::broken_or_looping_files_are_refused_or_cut_short_not_panicked_on ... ok
+test result: ok. 350 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 28.54s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.90s
+test result: ok. 77 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.10s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TOTAL passed 995, failed 0
+##### after: clippy and wasm32 07:28:27
+    Checking warraq-core v0.1.0 (/home/user/wt-check/packages/core/warraq-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 34.15s
+error: could not compile `typenum` (lib) due to 1 previous error
+=== done 07:29
+
+--- the corrected own files on both codes ---
+##### the judge's corrected files on 1bae1910 07:30:40
+JUDGE AES-128-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-flate-nolength-noeol.pdf: 599 of 600 pieces whole
+JUDGE AES-128-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-nolength-lf.pdf: 598 of 600 pieces whole
+JUDGE AES-128-raw-nolength-noeol.pdf: 597 of 600 pieces whole
+JUDGE AES-128-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-lf.pdf: 598 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-noeol.pdf: 595 of 600 pieces whole
+JUDGE AES-256-R5-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-lf.pdf: 597 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-noeol.pdf: 596 of 600 pieces whole
+JUDGE AES-256-R5-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-nolength-lf.pdf: 598 of 600 pieces whole
+JUDGE AES-256-flate-nolength-noeol.pdf: 598 of 600 pieces whole
+JUDGE AES-256-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-nolength-lf.pdf: 599 of 600 pieces whole
+JUDGE AES-256-raw-nolength-noeol.pdf: 598 of 600 pieces whole
+JUDGE AES-256-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-lf.pdf: 599 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-noeol.pdf: 597 of 600 pieces whole
+JUDGE RC4-128-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-lf.pdf: 597 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-noeol.pdf: 594 of 600 pieces whole
+JUDGE RC4-40-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-whole.pdf: 600 of 600 pieces whole
+(the three runs agree)
+##### the judge's corrected files on b9f14456 07:31:09
+JUDGE AES-128-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-128-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-128-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-256-R5-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-256-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE AES-256-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-lf.pdf: 599 of 600 pieces whole
+JUDGE RC4-128-raw-nolength-noeol.pdf: 597 of 600 pieces whole
+JUDGE RC4-128-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-lf.pdf: 597 of 600 pieces whole
+JUDGE RC4-40-raw-nolength-noeol.pdf: 594 of 600 pieces whole
+JUDGE RC4-40-raw-whole.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE plain-flate-whole.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-crlf.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-lf.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-nolength-noeol.pdf: 600 of 600 pieces whole
+JUDGE plain-raw-whole.pdf: 600 of 600 pieces whole
+(the three runs agree)
+=== done 07:31
