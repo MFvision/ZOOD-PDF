@@ -88,7 +88,10 @@ function choiceAskedFor(one: Candidate, words: string, said: readonly string[]):
   const choices = new Set((entry.choices ?? []).flatMap(choiceNames).flatMap(wordsOf));
   const own = new Set(ownNames(entry).flatMap(wordsOf).filter((word) => !choices.has(word)));
   if (entry.kind !== 'choice' || said.some((word) => own.has(word) && !WEAK.has(word))) return true;
+  if (entry.byName) return false;
   const asked = normalize(words);
+  // Two words or more that are not its own are about something else: «ابي نظام يمشي مع الفريق كله» is no look of ZOOD's.
+  if (said.filter((word) => !one.words.has(word) && !WEAK.has(word) && !ASKS_FOR.test(word)).length > 1) return false;
   // A short word beside it that is not its own is another thing, and not a slip: «ابي شاي اخضر» is a green tea.
   if (ASKS_FOR.test(asked)) return said.every((word) => word.length > 3 || one.words.has(word) || WEAK.has(word) || ASKS_FOR.test(word));
   return !TELLS_OF.test(asked) && said.every((word) => one.words.has(word) || WEAK.has(word));
