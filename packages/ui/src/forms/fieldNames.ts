@@ -167,10 +167,10 @@ export function installFieldNames(
    * under a name of nobody's, and one is not given a name while another that
    * is about to lose it still holds it.
    */
-  const giveNames = async (documentId: string, all: Place[], wanted: Map<string, string>) => {
+  const giveNames = async (documentId: string, all: Place[], wanted: Map<string, string>, before: FieldBox[]) => {
     const { document } = plugin.getCoreDocumentOrThrow(documentId);
     if (!document) return [];
-    let now = boxesOf(await read(documentId, all));
+    let now = before;
     const goal = (box: FieldBox) => wanted.get(box.id) ?? kept.get(box.id) ?? box.field.name;
     const kept = new Map(now.map((box) => [box.id, box.field.name]));
     const put = async (box: FieldBox, name: string) => {
@@ -212,7 +212,9 @@ export function installFieldNames(
   const write = async (documentId: string, names: Map<string, string>, all: Place[], wanted: ((now: FieldBox[]) => FieldBox[]) | null) => {
     const { document } = plugin.getCoreDocumentOrThrow(documentId);
     if (!document) return [];
-    let now = await giveNames(documentId, all, names);
+    const before = boxesOf(await read(documentId, all));
+    let now = await giveNames(documentId, all, names, before);
+    let answered = false;
     const set = async (box: FieldBox, field: Field) => {
       const page = document.pages.find((one) => one.index === box.pageIndex);
       if (page) await plugin.engine.setFormFieldState(document, page, box, field).toPromise();
@@ -232,9 +234,15 @@ export function installFieldNames(
       const held = now.find((box) => box.id === target.id);
       if (!held || same(held, target)) continue;
       await set(target, target.field);
+      answered = true;
       now = boxesOf(await read(documentId, all));
     }
-    const found = await read(documentId, all, now.some((box) => !toggles(box.field)));
+    // Words are drawn again where the answer is another: PDFium leaves that to
+    // us. Not for a name alone, nor a tick beside them: the form's own cross
+    // came back as a check mark in a box (row L49, 2027-01-01).
+    const redraw = now.filter((box) => !toggles(box.field) && (answered || !before.some((was) => was.id === box.id && same(was, box))));
+    if (redraw.length > 0) await read(documentId, redraw.map(({ id, pageIndex }) => ({ annotationId: id, pageIndex })), true);
+    const found = await read(documentId, all);
     plugin.syncFieldBatch(documentId, found, { emitFieldValueChanges: wanted !== null });
     return boxesOf(found);
   };

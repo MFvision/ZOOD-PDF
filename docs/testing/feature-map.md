@@ -255,7 +255,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone); form-undo.spec (39: a field deleted, linked, moved or set otherwise, on a form someone else made, each taken back by one Undo) | Found and fixed 2026-12-31: a deleted field stayed in the saved file, Undo gave back a damaged one, two of a file's own could not be linked, a drawn field was not printed by strict readers | low |
+| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone); form-undo.spec (42: a field deleted, linked, moved or set otherwise, on a form someone else made, each taken back by one Undo) | Found and fixed 2026-12-31: a deleted field stayed in the saved file, Undo gave back a damaged one, two of a file's own could not be linked, a drawn field was not printed by strict readers | low |
 | Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
 | Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick; Undo of the first choice (whichever button it was) and of moving a button did nothing (form-undo.spec) | medium |
 | Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |

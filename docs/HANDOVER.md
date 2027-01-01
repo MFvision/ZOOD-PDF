@@ -114,6 +114,15 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   `AppContext.tsx` now waits for the view to have written, as Save does.
   In a file over 150 MB, which is saved without that comparison, a mark that came with it is
   still taken for ours.
+- **A new name draws nothing again** (row L49): giving a field a name drew every box of it again, in
+  PDFium's way, and Undo with it; a tick that shared the name lost the form's own cross for a check
+  mark. Only boxes whose answer is another are drawn now (`write` in `forms/fieldNames.ts`), and a
+  name taken back saves the very file that was opened.
+- **A reference to a reference says nothing** (row L37, sent back once): the drawing engine read an
+  object that is only `18 0 R` as the number 18, so a box whose flags stood behind two references
+  was hidden by the number of an object. Mended where every object is read (`is_reference` in the
+  vendored hayro-syntax), not in the flags alone. `marked.rs` followed both references for a box's
+  picture, which the drawing does not, and the page lost its words: it now stops at one too.
 - **A key that was lost** (GitHub's full run of 2027-01-01: the Print window stayed open after
   Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
   before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
