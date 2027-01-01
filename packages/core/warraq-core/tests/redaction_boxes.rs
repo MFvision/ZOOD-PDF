@@ -115,7 +115,7 @@ fn whatever_state_a_page_leaves_the_box_is_on_the_word() {
         ("plain", text.to_string()),
         (
             "scaled",
-            format!("2 0 0 2 0 0 cm BT /F 10 Tf 25 50 Td (Keep this word) Tj ET"),
+            "2 0 0 2 0 0 cm BT /F 10 Tf 25 50 Td (Keep this word) Tj ET".to_string(),
         ),
         ("clipped", format!("{text} 0 0 40 40 re W n")),
         ("in no strength", format!("{text} /None gs")),
