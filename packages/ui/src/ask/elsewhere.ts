@@ -108,14 +108,18 @@ const PASSING_EN = new RegExp(
     String.raw`have a (?:good|nice|great|lovely|safe|pleasant) \S+`,
     String.raw`(?:(?:i m|i am|we re|we are|just|now|i ll be|i will be) )*(?:about to (?:go|leave|head)|gonna (?:go|leave|head)|going|heading|leaving|off|on (?:my|our|the) way|driving|walking|coming|getting|signing off)(?: (?:back|off|out|over|to|for|the|a|my|on))*(?: (?:home|bed|sleep|lunch|dinner|breakfast|work|office|airport|gym|mosque|meeting|prayers?|pray|class|school|break|coffee|holiday|vacation))?`,
     String.raw`(?:i|we) (?:have|need|got|ve got|must|should|better) (?:to )?(?:go|leave|run|head)(?: (?:back|off|out|to|the))*(?: (?:home|bed|sleep|work|office))?`,
-    String.raw`(?:(?:i ll|i will|i m|i am) )?(?:be )?(?:right )?back`,
+    String.raw`(?:(?:i ll|i will|i m|i am|we ll|we will) )?(?:be )?(?:right )?back(?: in (?:a |an |about |\S+ )?(?:few )?(?:sec|second|minute|min|hour|bit|moment|five|ten|twenty|thirty|\d+)s?)?`,
+    String.raw`(?:(?:i m|i am|we re|we are|let s|time to) )?call(?:ing)? it (?:a|the) (?:day|night|week)`,
+    String.raw`(?:(?:i m|i am|we re|we are) )?(?:(?:a bit|a little|just|already) )?running (?:out of time|late|behind|short of time)`,
+    String.raw`(?:i m|i am|we re|we are) (?:(?:back|finally|already|safely) )?home`,
+    String.raw`(?:happy|merry|blessed) (?:new year|birthday|anniversary|eid|ramadan|christmas|friday|weekend)|(?:eid|ramadan) (?:mubarak|kareem)`,
     String.raw`time (?:to (?:go|leave|head|sleep)|for (?:bed|lunch|dinner|home|me to go))(?: home)?`,
     String.raw`take (?:your|all the|as much)(?: own)? time(?: (?:you (?:need|want|like)|as you (?:need|want|like)))?|(?:there s |there is |i m in |i am in )?no (?:rush|hurry|pressure|stress)(?: at all)?|(?:not|i m not|i am not) in a (?:hurry|rush)|at your (?:own )?pace|when(?:ever)? you (?:can|like|want|are ready|re ready|have (?:the )?time|get (?:a|the) chance)`,
   ].join('|')})${AFTER_EN}$`,
 );
 const PASSING_AR = new RegExp(
   String.raw`^(?:(?:طيب|يلا|خلاص|شكرا|هلا|اوكي|حسنا|انا|احنا|نحن|الحين|الان|و) )*(?:${[
-    String.raw`(?:صباح|مساء) (?:الخير|النور|الورد)|تصبح(?:ي|ين|ون|وا)? علي خير|ليله سعيده|مع السلامه|في امان الله|الي اللقاء|(?:ا|ن)شوفك(?:م)?(?: علي خير)?|(?:الله )?يعطيك العافيه|الله يعافيك|السلام عليكم|(?:اهلا|هلا)(?: والله| وسهلا)?`,
+    String.raw`كل (?:عام|سنه) و(?:انت|انتي|انتم|انتو|الجميع) (?:بخير|طيب|طيبه|طيبين)|(?:عيد|عيدكم|رمضان|جمعه) (?:مبارك|مباركه|كريم)|(?:برجع|راجع|راجعه|ارجع) بعد \S+(?: (?:دقايق|دقائق|دقيقه|ساعات|ساعه|ثواني))?|(?:صباح|مساء) (?:الخير|النور|الورد)|تصبح(?:ي|ين|ون|وا)? علي خير|ليله سعيده|مع السلامه|في امان الله|الي اللقاء|(?:ا|ن)شوفك(?:م)?(?: علي خير)?|(?:الله )?يعطيك العافيه|الله يعافيك|السلام عليكم|(?:اهلا|هلا)(?: والله| وسهلا)?`,
     String.raw`(?:رايح|رايحه|رايحين|طالع|طالعه|طالعين|ماشي|ماشيه|راجع|راجعه|راجعين|مروح|مروحه|بروح|بطلع|بمشي|برجع|بارجع|باروح|بنام|بانام|نازل|نازله|بنروح|بنطلع|بنمشي|بنرجع|في الطريق)(?: (?:الي|علي|ال|من))*(?: (?:ال|لل|ل)?(?:بيت|بيتي|دوام|شغل|عمل|مكتب|اجتماع|صلاه|غدا|عشا|فطور|نوم|سرير|مسجد|جيم|مطار|مدرسه|جامعه|سوق|قهوه|برا|انام|اصلي|اتغدا|اتعشا|ارتاح))?`,
     String.raw`(?:خذ|خذي|خذو|خذوا) (?:راحتك|راحتكم|وقتك|وقتكم)|(?:علي|براحتك|ب)?(?: ?)(?:راحتك|راحتكم|مهلك|مهلكم)|(?:مو|مب|ما ني|ماني|لست|مانيب) مستعجل(?:ه)?|(?:ما (?:في|فيه|عندي)|بدون|من غير) (?:عجله|استعجال)|(?:متي|وقت) ما (?:قدرت|فضيت|تقدر|تفضي|تبي|تحب)`,
   ].join('|')})(?: (?:الحين|الان|اليوم|بكره|بعدين|جميعا|للجميع|يا \S+|لو سمحت|بعد شوي|شوي|قريب|علي خير|مره))*$`,
