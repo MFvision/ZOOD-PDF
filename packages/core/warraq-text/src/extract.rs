@@ -684,7 +684,7 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
     let apart = |k: usize| {
         let (a, b) = (line.get(k.checked_sub(1)?)?, line.get(k)?);
         let first = k == 1 && a.size >= FIRST_LETTER * b.size && is_one_letter(&a.text);
-        (a.adv > 0.0 && !first && !is_space(a) && !is_space(b)).then(|| b.from - a.to)
+        (a.adv > 0.0 && !first && !is_space(a) && !is_space(b)).then_some(b.from - a.to)
     };
     // And how much further that is than the letters on either side of the two
     // stand apart: those of a word that is set wide do as well, and a space is
@@ -702,13 +702,13 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
 
     if !line.iter().any(|c| is_space(c)) {
         let (mut pairs, mut astray) = (0, 0);
-        for k in 1..line.len() {
+        for (k, found) in found.iter_mut().enumerate().skip(1) {
             let Some(more) = more(k).max_by(f32::total_cmp) else {
                 continue;
             };
             pairs += 1;
-            found[k] = more > LEFT_OUT * size(k);
-            astray += usize::from(!found[k] && more > TOGETHER * size(k));
+            *found = more > LEFT_OUT * size(k);
+            astray += usize::from(!*found && more > TOGETHER * size(k));
         }
         if astray * ONE_ASTRAY_IN > pairs {
             found.fill(false);
@@ -718,8 +718,8 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let gaps = |k: usize| apart(k).map(|gap| gap / size(k));
         let words = (1..line.len()).filter(|k| found[*k]).filter_map(gaps);
         let words = each_once(words.collect());
-        for k in 1..line.len() {
-            found[k] |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
+        for (k, found) in found.iter_mut().enumerate().skip(1) {
+            *found |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
         }
         return found;
     }
