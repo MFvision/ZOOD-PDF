@@ -289,15 +289,22 @@ const LETTERS = /[\u0621-\u064A]{2}/;
  * word is read from its left end: «7-5». Beside Arabic words, or in Arabic
  * digits, a range that falls is one that was turned. So is a telephone number
  * («٠١١-٢٢٢-٣٣٤٤») that ends in the group beginning with its 0: a search for
- * it found nothing. Other long numbers stay as they stand.
+ * it found nothing. Other long numbers stay as they stand. So does one in the
+ * digits 0 to 9 after a Latin word, which print sets from the left in an Arabic
+ * line too: «المرجع Ref 2026-045» was saved as 045-2026.
  */
 export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   const arabic = line.some((word) => LETTERS.test(word.text));
+  let latin = false;
   return line.map((word) => {
-    if (PHONE_TURNED.test(word.text) && (/[٠-٩]/.test(word.text) || (arabic && !YEAR_FIRST.test(word.text)))) return { ...word, text: word.text.split('-').reverse().join('-') };
+    const last = word.text.match(/\p{L}/gu)?.at(-1);
+    if (last) latin = /\p{Script=Latin}/u.test(last);
+    const fromRight = /[٠-٩]/.test(word.text) || (arabic && !latin);
+    if (!fromRight) return word;
+    if (PHONE_TURNED.test(word.text) && !YEAR_FIRST.test(word.text)) return { ...word, text: word.text.split('-').reverse().join('-') };
     const [, a, b, c, d] = RANGE.exec(word.text) ?? [];
     const [from, to] = [a ?? c, b ?? d];
-    if (!from || !to || (a && !arabic)) return word;
+    if (!from || !to) return word;
     const value = (figures: string) => Number(figures.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)));
     return value(from) > value(to) ? { ...word, text: `${to}-${from}` } : word;
   });
