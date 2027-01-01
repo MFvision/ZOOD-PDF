@@ -119,6 +119,29 @@ struct PDFKitView: UIViewRepresentable {
         host?.view = view
         view.locale = context.environment.locale
         reader?.attach(view)
+        // Another document, or another way of laying out its pages, takes the
+        // views of the old pages away, and with them the keyboard's focus.
+        // SwiftUI then looks up, in the middle of its own update, who has the
+        // focus: a question that leads back to this update. It went round in
+        // it, and an iPad stopped answering for good after a signature was
+        // placed (run 53116808964: 26 million rounds written down in its log
+        // and the processor at 100%). So these are done once the update is
+        // over, with all that follows from them, and with what is newest then.
+        guard view.document === document, coordinator.layout == layout else {
+            guard !coordinator.waits else { return }
+            coordinator.waits = true
+            DispatchQueue.main.async { [weak view] in
+                coordinator.waits = false
+                guard let view else { return }
+                coordinator.parent.show(in: view, by: coordinator)
+            }
+            return
+        }
+        show(in: view, by: coordinator)
+    }
+
+    /// Brings the PDFView to what this value says.
+    private func show(in view: DocumentPDFView, by coordinator: Coordinator) {
         // On iOS 26 PDFKit switches a page's view off for touches and answers
         // every one itself, so nothing laid over the page was ever pressed:
         // no highlight, no drawing, no field of Edit PDF (measured on 26.4.1,
@@ -285,6 +308,8 @@ struct PDFKitView: UIViewRepresentable {
         }
 
         var parent: PDFKitView
+        /// Whether another document or layout is about to be shown.
+        var waits = false
         var layout: PageLayout = .continuous
         var night = false
         var tool: AnnotationTool?
