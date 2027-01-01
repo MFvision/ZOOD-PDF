@@ -31,6 +31,10 @@ describe('a file wanted smaller', () => {
     ])
       expect(toolCommand(words), words).toBe('compress');
   });
+  it('stays Compress when the planner says so, and runs without being thought over again', () => {
+    for (const words of ['الملف كبير ابي اصغره', 'the file is too big to email'])
+      expect(settle([{ kind: 'tool', words, tool: 'compress' }]), words).toEqual([{ kind: 'tool', words, tool: 'compress' }]);
+  });
   it('is not what is said of something else, or asked', () => {
     for (const words of [
       'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',

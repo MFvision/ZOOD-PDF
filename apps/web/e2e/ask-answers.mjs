@@ -216,6 +216,15 @@ Object.assign(cases, {
   ),
 });
 
+Object.assign(cases, {
+  'a kind answer with "today is" in it: kept, and not asked again': async () => {
+    const good = 'أهلاً بك، فخرك اليوم هو دليل رائع على قوة فريقك. شاركهم هذا الشعور.';
+    const { page, told } = await asks('انا فخور بفريقي اليوم', { kind: 'answer', answers: [good, '- اليوم هو الجمعة.\n- التاريخ هو 1 يناير 2027.'], scenario: { memoryGiB: 8, ready: ['qwen3.5-2b'] }, locale: 'ar' });
+    check(told.length === 1 && /دليل رائع/.test(await card(page)), `asked ${told.length} times: ${await card(page)}`);
+    await page.close();
+  },
+});
+
 /** A translation handed back as it went in (K38). */
 const TO_ARABIC = 'translate to Arabic: the meeting moved to Monday';
 Object.assign(cases, {
@@ -241,6 +250,8 @@ Object.assign(cases, {
 /** A double tap in an email that asks for a number, which the reply passes over: "I will call you today as promised" (K39). */
 const DROPPED = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', ideas: [] });
 const KEPT = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nMy number is [mobile number]. I look forward to your call.', ideas: [] });
+const THEIRS = 'كيف حالك؟ متى نجتمع بخصوص الميزانية؟';
+const draftOf = (text) => JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text, ideas: [] });
 async function taps(line, replies) {
   const page = await openIsland(browser, base, { window: { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', line, 'Regards, Sara'] } }, { locale: 'en-US' });
   await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false }));
@@ -267,6 +278,25 @@ Object.assign(cases, {
     const { page } = await taps('What is your mobile number? I will call you today.', [DROPPED, DROPPED]);
     check((await called(page, 'ask_paste')).length === 1, 'the draft was not pasted');
     check(/It does not answer this: “What is your mobile number\?”/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'a draft that sends their own words back: written again in a few lines, and that is pasted': async () => {
+    const { page, told } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), 'وعليكم السلام سارة، سأراجع مواعيدي وأعود إليك اليوم.']);
+    check(told.length === 2 && told[1].includes('<message>') && told[1].includes(THEIRS), `asked ${told.length} times: ${told[1]}`);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(pasted.length === 1 && /سأراجع مواعيدي/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'a draft that sends their own words back twice: shown, and not pasted': async () => {
+    const { page } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), THEIRS]);
+    check((await called(page, 'ask_paste')).length === 0, 'their own words were pasted');
+    check(/It mostly repeats what they wrote to you/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'an Arabic email answered in English: written again in Arabic': async () => {
+    const { page, told } = await taps('نعتذر عن التأخير، نرسل لك الفاتورة بكرة', [draftOf('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.'), 'شكرًا لك سارة، بانتظار الفاتورة غدًا.']);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && pasted.length === 1 && /بانتظار الفاتورة/.test(pasted[0]), `asked ${told.length} times, pasted ${JSON.stringify(pasted)}`);
     await page.close();
   },
   'a draft with nothing left out: written once': async () => {

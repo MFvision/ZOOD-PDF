@@ -147,5 +147,10 @@ describe('someone who says how they feel', () => {
     expect(tellsTheDate("Today's date is Friday.")).toBe(true);
     expect(tellsTheDate('خذ نفسًا عميقًا، ورتّب اجتماعات اليوم.')).toBe(false);
     expect(tellsTheDate('Take a deep breath. You will do well today.')).toBe(false);
+    // A good answer, thrown away for one that read the date out (the real model, 2027-01-01).
+    expect(tellsTheDate('أهلاً بك، فخرك اليوم هو دليل رائع على قوة فريقك.')).toBe(false);
+    expect(tellsTheDate('Today is a big day for you, and the history of it is yours. التاريخ يكتبه الناجحون.')).toBe(false);
+    expect(tellsTheDate('اليوم هو الجمعة')).toBe(true);
+    expect(tellsTheDate('Today is Friday')).toBe(true);
   });
 });

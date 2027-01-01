@@ -11,6 +11,7 @@ import {
   lookupWords,
   plainLanguage,
   readDraft,
+  replyFault,
   speaksAsAssistant,
   unprovenDetails,
   unprovenMoney,
@@ -357,5 +358,33 @@ describe('a detail that was asked for and left out', () => {
     expect(answersItNow('We can meet on Friday. The address is [address].', asked, left)).toBe(true);
     expect(answersItNow('When can we meet, and where is your office?\n\nThe address is [address].', asked, left)).toBe(false);
     expect(answersItNow('We can meet on Friday.', asked, left)).toBe(false);
+  });
+});
+
+describe('a draft that is no reply', () => {
+  const style = { about: '', examples: '' };
+  const email = (...lines: string[]) => ['Reply', 'Forward', 'RE: Budget', 'To: Mohammed', ...lines].join('\n');
+  const meeting = email('مرحبا محمد،', 'كيف حالك؟ متى نجتمع بخصوص الميزانية؟', 'تحياتي، سارة');
+
+  it('sends their own words back (the real model, 2027-01-01)', () => {
+    expect(replyFault('مرحباً، كيف حالك؟ متى نجتمع بخصوص الميزانية؟', meeting, style)).toBe('echo');
+    expect(replyFault('Hi Sara,\n\nWhen can we meet about the budget?\n\nMohammed', email('Hi Mohammed, when can we meet about the budget?', 'Sara'), style)).toBe('echo');
+  });
+  it('is not in the language they wrote in', () => {
+    expect(replyFault('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.', email('نعتذر عن التأخير، نرسل لك الفاتورة بكرة'), style)).toBe('notArabic');
+    expect(replyFault('شكرًا لك، سأرسل العقد اليوم إن شاء الله.', email('Can you send the signed contract today?'), style)).toBe('notEnglish');
+  });
+  it('is none of this when it answers', () => {
+    for (const [reply, window] of [
+      ['وعليكم السلام سارة، أنا بخير. يناسبني أن نجتمع يوم الأحد بخصوص الميزانية.', meeting],
+      ['Dear Sara,\n\nYou asked when we can meet about the budget. Sunday at ten works for me, in my office.\n\nMohammed', email('Hi Mohammed, when can we meet about the budget?')],
+      ['Dear Sara,\n\nI hope you are doing well. I will send the contract today.\n\nBest regards,\nMohammed', email('I hope you are doing well. Can you send the contract today?')],
+      // Both languages are in the window: nobody can say which.
+      ['Thank you, I will look at it today.', email('نعتذر عن التأخير في إرسال الفاتورة', 'Please see the attached invoice and confirm the amount')],
+    ] as const)
+      expect(replyFault(reply, window, style), reply).toBeNull();
+  });
+  it('is theirs to choose: notes that name a language are kept to', () => {
+    expect(replyFault('Dear Sara, thank you, I will wait for the invoice.', email('نعتذر عن التأخير، نرسل لك الفاتورة بكرة'), { about: 'I always reply in English', examples: '' })).toBeNull();
   });
 });
