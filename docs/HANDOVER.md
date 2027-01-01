@@ -893,8 +893,18 @@ unread. Not released.
   broken OCR, broken in both.
 - **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
   runs through several cells of a right-to-left row was written in its table and again under it.
-  Words doubled on pages with tables: 364 before, 16 now, none lost. Not closed: the checker found
-  22 more such rows in a file of its own, and a first repair of those lost numbers beside charts.
+  Words doubled on pages with tables: 364 before, 16 now, none lost.
+  The checker sent back 22 rows of one guide whose words the page parts elsewhere than its cells
+  do; that repair then lost the numbers beside a chart, which stand level with its table and say
+  what one of its cells says. Now only the cells a line really runs through can take it, piece by
+  piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
+  checker's charts among them, and their letters counted against the page's: none lost.
+- **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
+  Still so, in two rare cases (H33): a table's last row is written once more, nothing lost. The
+  iPhone's converter is not joined yet, so none of this is on the iPhone.
+- **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
+  of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
+  the 2- raised. 405 PDFs read before and after: only such lines changed.
 - **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
   not be added up; now it is a number shown with its sign. It was also lost from every PDF made
   here, because no bundled face had it, and words put on a page, edited text and headers drew an
