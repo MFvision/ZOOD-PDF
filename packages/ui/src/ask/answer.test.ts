@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine, summaryOfScreenOnly, saysAFeeling } from './answer';
 
 const now = new Date(2026, 10, 15, 9, 30);
 
@@ -111,5 +111,12 @@ describe('an answer in plain words', () => {
     expect(summaryOfScreenOnly('لخص هذي الرسالة', mail, 2400)).toBe(false);
     expect(summaryOfScreenOnly('what does this contract say about the fee', pdf, 2400)).toBe(false);
     expect(summaryOfScreenOnly('summarize the history of Rome', null, 2400)).toBe(false);
+  });
+});
+
+describe('someone who says how they feel', () => {
+  it('is known by their words', () => {
+    for (const words of ['عندي اجتماع مع المدير بكرة وأنا متوتر', 'تعبان اليوم', 'خايف من المقابلة', 'I am nervous about my interview', 'so tired today']) expect(saysAFeeling(words), words).toBe(true);
+    for (const words of ['احكي لي عن غزوة أحد', 'tell me a joke', 'the driver is at the door', 'احمد قال بيرسلها الأحد']) expect(saysAFeeling(words), words).toBe(false);
   });
 });

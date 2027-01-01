@@ -49,6 +49,7 @@ const cases = {
     const { page, told } = await asks(WORRIED, { kind: 'answer', answers: [TWO_EXAMPLES, 'خذ نفسًا عميقًا، وجهّز ثلاث نقاط.'], locale: 'ar' });
     const shown = await card(page);
     check(told.length === 2, `the model was asked ${told.length} times`);
+    check(!/France/.test(told[1]), 'the second try was given the same examples');
     check(!/باريس|الطقس/.test(shown), `the examples are shown: ${shown}`);
     check(/ثلاث نقاط/.test(shown), `the answer is not: ${shown}`);
     await page.close();

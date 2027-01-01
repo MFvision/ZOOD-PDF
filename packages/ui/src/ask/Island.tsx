@@ -122,7 +122,7 @@ import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
 import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
+import { ANSWER_PROMPT, FEELING_PROMPT, saysAFeeling, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -1909,7 +1909,7 @@ function Island() {
      * time with words already written, they are what it wrote: an answer
      * that was not finished.
      */
-    const write = async (notes: boolean, extra = ''): Promise<Required<Thought>> => {
+    const write = async (notes: boolean, extra = '', feeling = false): Promise<Required<Thought>> => {
       asked += 1;
       const id = `ask-${Date.now()}-${asked}-answer`;
       let written = '';
@@ -1924,15 +1924,20 @@ function Island() {
           id,
           {
             model: model.id,
-            messages: [
-              { role: 'system', content: ANSWER_PROMPT },
-              ...(notes ? (how.history ?? []) : []),
-              { role: 'user', content: turn(notes, extra) },
-            ],
+            messages: feeling
+              ? [
+                  { role: 'system', content: FEELING_PROMPT },
+                  { role: 'user', content: `${whole}\n\n${language === 'ar' ? 'Reply in Arabic.' : 'Reply in English.'}` },
+                ]
+              : [
+                  { role: 'system', content: ANSWER_PROMPT },
+                  ...(notes ? (how.history ?? []) : []),
+                  { role: 'user', content: turn(notes, extra) },
+                ],
             grammar: null,
             maxTokens: roomy ? 700 : 500,
             contextTokens: context,
-            keepInstructions: true,
+            keepInstructions: !feeling,
             screen,
           },
           ANSWER_MS,
@@ -1966,7 +1971,7 @@ function Island() {
     if (again && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog(`ask: the answer did not hold (${fault ?? ''}): writing it once more`);
       try {
-        const next = await write(again !== 'plain', retryLine(again, wanting));
+        const next = await write(again !== 'plain', retryLine(again, wanting), again === 'off' && saysAFeeling(whole));
         if (era.current !== mine) return;
         const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = wanting === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);

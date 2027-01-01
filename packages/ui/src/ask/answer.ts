@@ -1,3 +1,4 @@
+import { normalize } from '../ai/chat/commands';
 import { documentLines, fitWindowText } from './draft';
 import { stillFresh } from './followUp';
 import type { LastTurn } from './followUp';
@@ -115,6 +116,26 @@ export function retryLine(how: 'plain' | 'shorter' | 'language' | 'off', languag
       : 'Important: write the whole reply in English, not in Arabic.';
   return '';
 }
+
+/** Words about how the person feels. */
+const FEELS =
+  /\b(?:nervous|anxious|worried|scared|afraid|stressed|tired|exhausted|sad|upset|overwhelmed|lonely|frustrated|burned out|burnt out|hopeless)\b|متوتر|قلقان|(?:^| )قلق|خايف|خائف|تعبان|مرهق|زعلان|حزين|متضايق|مضغوط|زهقان|طفشان|محبط|مهموم|مكتئب/;
+
+/** Whether the person says how they feel. */
+export function saysAFeeling(words: string): boolean {
+  return FEELS.test(normalize(words));
+}
+
+/**
+ * The whole instructions of a second try, where someone said how they feel
+ * and got an example out of `ANSWER_PROMPT`. Asked again with the same
+ * instructions, the lighter model told a person worried about tomorrow's
+ * meeting today's date; with these few lines it answered the worry, six
+ * times of six (the real model, 2027-01-01). Given to other requests it
+ * consoled them too, so they are not.
+ */
+export const FEELING_PROMPT =
+  'You are Ask ZOOD, a kind and capable assistant. The person tells you how they feel, or what is ahead of them. Say something kind, and give one or two things that help with exactly that, in two or three plain sentences. Never say that you have done something.';
 
 // What a model that thinks may leave in front of its answer.
 const THOUGHT = /<think>[\s\S]*?<\/think>\s*/g;
