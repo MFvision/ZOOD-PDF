@@ -407,6 +407,56 @@ fn two_framed_tables_with_shaded_headings_stay_two() {
     }
 }
 
+/// Two rows in a frame under a shaded heading have no rule between them, and
+/// were read as one row of two lines (2027-01-01). So were three rows with no
+/// column of figures.
+#[test]
+fn a_framed_table_of_two_rows_keeps_them_apart() {
+    let words: [&[&str]; 4] = [
+        &["Name", "City", "State"],
+        &["Saad", "Jeddah", "Late"],
+        &["Nora", "Abha", "Good"],
+        &["Majed", "Tabuk", "New"],
+    ];
+    let xs = edges(&[60.0, 60.0, 50.0]);
+    let staff = edges(&[30.0, 60.0, 35.0, 45.0]);
+    for down in [false, true] {
+        let drawn = |xs: &[f32], rows: &[&[&str]]| {
+            let (mut page, foot) = (Page::default(), 100.0 + 15.0 * rows.len() as f32);
+            page.grid(xs, &[100.0, 115.0]);
+            page.grid(&[xs[0], xs[xs.len() - 1]], &[100.0, foot]);
+            if down {
+                page.grid(xs, &[100.0, foot]);
+            }
+            write(&mut page, xs, 100.0, rows);
+            page.table()
+        };
+        assert_eq!(read(&drawn(&staff, &STAFF[..3])), STAFF[..3], "{down}");
+        assert_eq!(read(&drawn(&xs, &words[..3])), words[..3], "{down}");
+        assert_eq!(read(&drawn(&xs, &words)), words, "{down}");
+    }
+}
+
+/// One row whose cells take two lines each is still one: its text goes on with
+/// a small letter, or it has its room over and under both lines.
+#[test]
+fn a_framed_row_of_cells_of_two_lines_stays_one() {
+    let xs = edges(&[60.0, 60.0]);
+    let goes_on: [&[&str]; 2] = [
+        &["Main branch", "Two parts"],
+        &["near the port", "are missing"],
+    ];
+    let by_hand: [&[&str]; 2] = [&["Prepared", "Checked"], &["Ali Hassan", "Nora Saad"]];
+    for (lines, room) in [(goes_on, 0.0), (goes_on, 4.0), (by_hand, 4.0)] {
+        let mut page = Page::default();
+        page.grid(&xs, &[100.0, 115.0]);
+        page.grid(&[xs[0], xs[2]], &[100.0, 145.0 + 2.0 * room]);
+        write(&mut page, &xs, 100.0, &[&["Name", "State"]]);
+        write(&mut page, &xs, 115.0 + room, &lines);
+        assert_eq!(page.table().heights.len(), 2, "{lines:?} {room}");
+    }
+}
+
 /// A shaded heading, and rules between the columns that run on under it.
 #[test]
 fn rules_down_under_a_shaded_heading_reach_to_their_ends() {
