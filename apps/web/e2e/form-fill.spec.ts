@@ -71,7 +71,8 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/saved-${download.suggestedFilename()}`;
+  // A folder of the test's own: three specs saved under one name, and side by side one read another's file (2026-12-31).
+  const path = test.info().outputPath(download.suggestedFilename());
   await download.saveAs(path);
   return { path, bytes: readFileSync(path) };
 }
@@ -159,6 +160,8 @@ test.describe('drop-downs and lists', () => {
     // A read-only drop-down cannot be opened; a required field is marked so.
     await expect(select(page, 'locked')).toBeDisabled();
     await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('required', '');
+    // …and the browser puts no words of its own, in its own language, over it.
+    await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('title', '');
 
     const saved = await save(page);
     expect(await savedValues(saved.path)).toMatchObject({

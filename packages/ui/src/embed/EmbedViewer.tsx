@@ -22,7 +22,11 @@ import { installJourneys } from './journeys';
 import { installSteadyZoom } from './steadyZoom';
 import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
+import { Link2 } from 'lucide-react';
+import { useConfirm } from '../components/ConfirmDialog';
+import { installFieldNames } from '../forms/fieldNames';
 import { installRadioGroups } from '../forms/radioGroups';
+import { useT } from '../i18n/useT';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
 
 /**
@@ -192,6 +196,12 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   const settings = useSettings();
   const night = useNight(theme, settings.nightReading);
   const langRef = useRef(lang);
+  const t = useT();
+  const { ask, dialog } = useConfirm();
+  const wordsRef = useRef({ t, ask });
+  useEffect(() => {
+    wordsRef.current = { t, ask };
+  }, [t, ask]);
   const markupRef = useRef(markupBar);
   // Its loading screens draw before its i18n plugin exists: their strings
   // come from Warraq's table from the first frame (vite/embedPatches.ts).
@@ -444,78 +454,94 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   }, [lang]);
 
   return (
-    <PDFViewer
-      className="embed-viewer"
-      config={config}
-      onInit={(container) => {
-        containerRef.current = container;
-        installRtlStyles(container.shadowRoot);
-        installThemeStyles(container.shadowRoot);
-        shadowRef.current = container.shadowRoot;
-        setNightReading(container.shadowRoot, night);
-      }}
-      onReady={(registry) => {
-        uiLog('embedpdf ready');
-        registryRef.current = registry;
-        // Before the document opens, so its toolbar is never drawn in the
-        // wrong language first: EmbedPDF shows it only once one is open.
-        setEmbedLanguage(registry, langRef.current);
-        removeDuplicatedChrome(registry);
-        watchEmbedLinks(registry);
-        // The person's own signatures, offered again: EmbedPDF forgets them
-        // with the window that drew them.
-        signaturesRef.current?.();
-        const forget = rememberSignatures(registry);
-        // And one placed on a page that is stored turned stands upright.
-        const lie = installUpright(registry);
-        // Radio buttons drawn one after another are one question (radioGroups.ts).
-        const radios = installRadioGroups(registry);
-        // A page asked for is reached though the view is resized on the way (journeys.ts).
-        const journeys = installJourneys(registry);
-        // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
-        const steady = installSteadyZoom(registry);
-        // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
-        const words = installTextTool(registry);
-        // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
-        const jumps = linkJumpsIn(registry);
-        // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
-        const reach = installExtendSelection(registry);
-        // …a double click takes the whole word, and a triple click the whole line.
-        const word = installWordSelection(registry);
-        const line = installLineSelection(registry);
-        const ends = installLineEnds(registry);
-        // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
-        let order = () => undefined as void;
-        try {
-          order = installReadingOrder(registry);
-        } catch {
-          // No engine yet in this viewer: PDFium's own count stands.
-        }
-        signaturesRef.current = () => {
-          forget();
-          lie();
-          radios();
-          journeys();
-          steady();
-          words();
-          jumps.stop();
-          reach();
-          word();
-          line();
-          ends();
-          order();
-        };
-        // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
-        turnsRef.current?.();
-        turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
-        watchZoom(registry, (zoom, documentId) => {
-          if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
-        });
-        edgeRef.current?.stop();
-        edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
-        onRegistry?.(registry);
-        openInTurn(registry, bytes, name, password);
-      }}
-    />
+    <>
+      {dialog}
+      <PDFViewer
+        className="embed-viewer"
+        config={config}
+        onInit={(container) => {
+          containerRef.current = container;
+          installRtlStyles(container.shadowRoot);
+          installThemeStyles(container.shadowRoot);
+          shadowRef.current = container.shadowRoot;
+          setNightReading(container.shadowRoot, night);
+        }}
+        onReady={(registry) => {
+          uiLog('embedpdf ready');
+          registryRef.current = registry;
+          // Before the document opens, so its toolbar is never drawn in the
+          // wrong language first: EmbedPDF shows it only once one is open.
+          setEmbedLanguage(registry, langRef.current);
+          removeDuplicatedChrome(registry);
+          watchEmbedLinks(registry);
+          // The person's own signatures, offered again: EmbedPDF forgets them
+          // with the window that drew them.
+          signaturesRef.current?.();
+          const forget = rememberSignatures(registry);
+          // And one placed on a page that is stored turned stands upright.
+          const lie = installUpright(registry);
+          // A page asked for is reached though the view is resized on the way (journeys.ts).
+          const journeys = installJourneys(registry);
+          // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
+          const steady = installSteadyZoom(registry);
+          // Radio buttons drawn one after another are one question (radioGroups.ts).
+          const radios = installRadioGroups(registry);
+          // A field's new name, and the link to a field that has it, are steps Undo takes back (fieldNames.ts).
+          const names = installFieldNames(registry, {
+            ask: (name) =>
+              wordsRef.current.ask({
+                title: wordsRef.current.t('forms.link.title'),
+                body: wordsRef.current.t('forms.link.body', { name }),
+                action: wordsRef.current.t('forms.link.go'),
+                icon: Link2,
+                undoable: true,
+              }),
+            say: (problem) => wordsRef.current.t(`forms.link.${problem}`),
+          });
+          // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
+          const words = installTextTool(registry);
+          // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
+          const jumps = linkJumpsIn(registry);
+          // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
+          const reach = installExtendSelection(registry);
+          // …a double click takes the whole word, and a triple click the whole line.
+          const word = installWordSelection(registry);
+          const line = installLineSelection(registry);
+          const ends = installLineEnds(registry);
+          // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
+          let order = () => undefined as void;
+          try {
+            order = installReadingOrder(registry);
+          } catch {
+            // No engine yet in this viewer: PDFium's own count stands.
+          }
+          signaturesRef.current = () => {
+            forget();
+            lie();
+            radios();
+            names();
+            journeys();
+            steady();
+            words();
+            jumps.stop();
+            reach();
+            word();
+            line();
+            ends();
+            order();
+          };
+          // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
+          turnsRef.current?.();
+          turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
+          watchZoom(registry, (zoom, documentId) => {
+            if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
+          });
+          edgeRef.current?.stop();
+          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
+          onRegistry?.(registry);
+          openInTurn(registry, bytes, name, password);
+        }}
+      />
+    </>
   );
 }

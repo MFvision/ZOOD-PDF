@@ -19,6 +19,7 @@ import {
 import { forgetLibraryPlace, rememberLibraryPlaces } from '../core/host-tauri';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
+import { DateField } from '../components/DateField';
 import { Dialog } from '../components/Dialog';
 import { friendlyError, rawMessage } from '../batch/friendlyError';
 import { useI18n } from '../i18n/useT';
@@ -725,7 +726,7 @@ export function LibraryPanel() {
 
       <section className="library-section" aria-labelledby="library-search-heading">
         <h4 id="library-search-heading">{t('library.search')}</h4>
-        <form
+        <form noValidate
           role="search"
           className="library-search"
           onSubmit={(event) => {
@@ -819,26 +820,8 @@ export function LibraryPanel() {
             <fieldset>
               <legend>{t('library.filter.date')}</legend>
               <p className="tool-panel-note">{t('library.filter.dateNote')}</p>
-              <div className="library-row">
-                <label className="field">
-                  <span>{t('library.filter.from')}</span>
-                  <input
-                    type="date"
-                    className="text-input"
-                    value={filters.from}
-                    onChange={(event) => setFilters((one) => ({ ...one, from: event.target.value }))}
-                  />
-                </label>
-                <label className="field">
-                  <span>{t('library.filter.to')}</span>
-                  <input
-                    type="date"
-                    className="text-input"
-                    value={filters.to}
-                    onChange={(event) => setFilters((one) => ({ ...one, to: event.target.value }))}
-                  />
-                </label>
-              </div>
+              <DateField label={t('library.filter.from')} value={filters.from} onChange={(from) => setFilters((one) => ({ ...one, from }))} />
+              <DateField label={t('library.filter.to')} value={filters.to} onChange={(to) => setFilters((one) => ({ ...one, to }))} />
               {badRange(filters) && <p className="field-error">{t('library.badRange')}</p>}
             </fieldset>
             <label className="library-choice">
@@ -955,7 +938,7 @@ export function LibraryPanel() {
               </span>
             ))}
           </div>
-          <form
+          <form noValidate
             className="library-row"
             onSubmit={(event) => {
               event.preventDefault();
@@ -1174,7 +1157,7 @@ export function LibraryPanel() {
                 ))}
               </ul>
             )}
-            <form
+            <form noValidate
               className="library-row"
               onSubmit={(event) => {
                 event.preventDefault();

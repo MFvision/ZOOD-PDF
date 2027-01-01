@@ -2102,12 +2102,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // changed since is redrawn — a third party's appearances redrawn
         // after the signature would show it changed on every save.
         const opened = embedBytesRef.current;
-        const { result, blobs } = await client.callStatic<{ fields: number; comments: number }>(
+        const { result, blobs } = await client.callStatic<{ fields: number; comments: number; settled?: number }>(
           'forms.fix_appearances',
           { password: passwordRef.current ?? null },
           [lent(client, bytes), arabic, opened && opened.byteLength <= REBASE_LIMIT ? lent(client, opened) : new ArrayBuffer(0), ...more],
         );
-        if (result.fields + result.comments === 0) {
+        if (result.fields + result.comments + (result.settled ?? 0) === 0) {
           nothingToRedraw.current.add(bytes);
           return bytes;
         }

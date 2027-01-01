@@ -80,7 +80,6 @@ const t = sayAll([
   'Guest',
   'transparent',
   'px',
-  'Another field is already named "{0}". Link the two, so that both always hold the same answer?',
   'Field name must not be empty.',
   'That field name is used by multiple fields. Choose a unique name.',
   'That field name is already used by a different widget type.',
@@ -260,50 +259,28 @@ export const EMBED_PATCHES: EmbedPatch[] = [
   // 2eddah", or was lost (2026-12-31). A box now keeps what is typed in it,
   // and takes the field's own words again once the cursor is out of it: after
   // Undo it went on showing the name taken back, and wrote it again when left.
+  // So does the box the cursor is in while nothing was typed in it: the answer
+  // of a field just linked was put back to the old one as its box was left.
   {
     why: 'typing a field name while an earlier change is written lost letters (text field)',
     find: 'type:"text",class:Gk,value:o.name,onBlur',
-    replace: 'type:"text",class:Gk,defaultValue:o.name,ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=o.name)},onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:o.name,ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=o.name),e.shown=o.name)},onBlur',
   },
   {
     why: 'the same, the other kinds of field',
     find: 'type:"text",class:Gk,value:t.name,onBlur',
-    replace: 'type:"text",class:Gk,defaultValue:t.name,ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=t.name)},onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:t.name,ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=t.name),e.shown=t.name)},onBlur',
     count: 3,
   },
   {
     why: 'the same, the default value of a text field',
     find: 'type:"text",class:Gk,value:null!==(n=o.value)&&void 0!==n?n:"",maxLength',
-    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",ref:e=>{e&&e.getRootNode().activeElement!==e&&(e.value=o.value??"")},maxLength',
+    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=o.value??""),e.shown=o.value??"")},maxLength',
   },
   {
     why: 'the same, the choices of a list',
     find: 'type:"text",class:Gk+" flex-1",value:e.label,onBlur',
-    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,ref:t=>{t&&t.getRootNode().activeElement!==t&&(t.value=e.label)},onBlur',
-  },
-  {
-    // Two radio buttons of one name are one question in every form (ISO
-    // 32000-1, 12.7.4.2.4). The question came as a browser box, in English
-    // whatever the language, and No left two buttons that could both be chosen.
-    why: 'a radio button given the name of another joins it without a question',
-    find: '(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
-    replace: '(g.field.type===Vt.RADIOBUTTON||null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,',
-  },
-  {
-    // A new name was written and never put on the history: Undo left it, and
-    // took back the step before it, which was the field itself (row J25,
-    // 2026-12-31). The first run of a step is the rename already made. Undo and
-    // Redo pressed quickly wait for one another: the name written is chosen by
-    // the one the field has, which the step before is still changing.
-    why: 'a new name of a field is a step Undo takes back',
-    find: 'this.syncFieldBatch(o,n),l.resolve({outcome:"renamed"})',
-    replace:
-      'this.syncFieldBatch(o,n);const f=a.widget.field.name,h=t=>{this.renames=(this.renames??Promise.resolve()).then(()=>new Promise(r=>{' +
-      'const n=this.getCoreDocumentOrThrow(o).document,i=n&&this.resolveWidgetPage(e,o,n);if(!i)return r();const a=new It,s=new qn(a);a.wait(()=>r(),()=>r());' +
-      's.execute(async()=>{const r=this.getFieldGroup(e,o);await s.run(()=>this.engine.renameWidgetField(n,i.page,i.widget,t));' +
-      'this.syncFieldBatch(o,await this.readFieldWidgets(n,r,s,!1)),a.resolve(!0)},e=>({code:pn.Unknown,message:String(e)}))})).catch(()=>{})};let p=!0;' +
-      'this.history&&this.history.forDocument(o).register({execute:()=>{p?p=!1:h(i)},undo:()=>h(f)},this.FORM_HISTORY_TOPIC);' +
-      'l.resolve({outcome:"renamed"})',
+    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,ref:t=>{t&&((t.getRootNode().activeElement!==t||t.value===t.shown)&&(t.value=e.label),t.shown=e.label)},onBlur',
   },
   {
     // Every box of a field's properties wrote its value back when it was left,
@@ -315,11 +292,14 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'w=Re(function(e){Object.keys(e).every(t=>JSON.stringify(e[t]??"")===JSON.stringify(g.field[t]??""))||b({field:h(h({},g.field),e)})},[b,g.field])',
   },
   {
-    // It was asked in English in the Arabic app, and "Share this Text Field"
-    // does not say what will happen.
-    why: 'a field given the name of another: the question, in words and in the language on screen',
-    find: '"Share this ".concat(f,\' with the existing field "\').concat(e.fieldName,\'"?\')',
-    replace: `${t('Another field is already named "{0}". Link the two, so that both always hold the same answer?')}.replace("{0}",()=>e.fieldName)`,
+    // It was the browser's own box, with OK and Cancel in the browser's
+    // language, and its words in English in the Arabic app. The app asks now,
+    // and links the two so that Undo can part them (`src/forms/fieldNames.ts`);
+    // what is left here is to put the old name back when the answer is no.
+    why: 'a field given the name of another: asked by the app, not by the browser',
+    find:
+      '(u(null),"conflict"===e.outcome)&&(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,"Share this ".concat(f,\' with the existing field "\').concat(e.fieldName,\'"?\')))&&void 0!==n&&n?s.shareField(g.id,e.targetAnnotationId,o).wait(function(){return u(null)},function(e){u(e.reason.message),t.value=g.field.name}):t.value=g.field.name)',
+    replace: '(u(null),"kept"===e.outcome)&&(t.value=g.field.name)',
   },
   ...['Field name must not be empty.', 'That field name is used by multiple fields. Choose a unique name.', 'That field name is already used by a different widget type.'].map((english) => ({
     why: `why a field's new name is refused: ${english}`,
@@ -512,7 +492,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       `y={opacity:1,${OWN_FRAME},colorScheme:"light",color:t.fontColor??"#000000",` +
       '...On(t.fontFamily),fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*f,direction:x?"rtl":"ltr"};' +
       'return Be(B,{children:[Be("input",{ref:e=>{null==r||r(e),e&&e.getRootNode().activeElement!==e&&e.value!==k&&(e.value=k)},' +
-      'type:"text",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
+      'type:"text",title:"",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
       'onInput:e=>{const t=e.target.value;null==o||o({...a,value:t,options:l.map(e=>({...e,isSelected:e.label===t}))})},' +
       'onBlur:i,style:{...Gf,...y,cursor:"text",width:"calc(100% - "+v+"px)",left:x?v:0,paddingInline:2*f,borderInlineEndWidth:0}}),' +
       'Be("select",{disabled:d,"aria-label":c,tabIndex:-1,value:m[0]||"",onChange:h,onBlur:i,' +
@@ -729,6 +709,37 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       `...!n&&globalThis.${TEXT_BOX_GLOBAL}?.style(o.object,r)` +
       '},contentEditable:n,...Lm,children:o.object.contents})})}function rp(',
   },
+  // Resting the pointer on an empty field that must be filled showed "Please
+  // fill out this field." in the browser's language, whatever the app's
+  // (2026-12-31). A title that is there and empty keeps the browser quiet.
+  ...(
+    [
+      ['a field of one box a letter', 'Be("input",{ref:t,required:n,'],
+      ['a field of several lines', 'Be("textarea",{ref:a,required:k,'],
+      ['a text field', 'Be("input",{ref:a,required:k,'],
+      ['a drop-down or list', 'Be("select",{ref:r,required:u,'],
+    ] as const
+  ).map(([field, find]) => ({
+    why: `the browser puts no words of its own over ${field}`,
+    find,
+    replace: find.replace('required:', 'title:"",required:'),
+  })),
+  // What is changed about one box of a field is changed about its others too
+  // (the buttons of a question, fields linked by name). EmbedPDF made that a
+  // step of its own in Undo's list, after the person's: Undo took back the
+  // one nobody had made, wrote a new step in doing so, and the button that was
+  // moved stayed where it was (2026-12-31).
+  {
+    why: 'what follows for the other boxes of a field is no step of its own in Undo',
+    find: 'patch:{field:{...o}}});this.annotation.forDocument(e).updateAnnotations(r)}',
+    replace: 'patch:{field:{...o}}});r.follows=!0,this.annotation.forDocument(e).updateAnnotations(r)}',
+  },
+  {
+    why: 'the same, where a change to several marks is made',
+    find: 'if(!this.history)return r(),void(!1!==this.config.autoCommit&&this.commit(n));const a=i.map(({pageIndex:e,id:t,patch:n,originalObject:o})=>({pageIndex:e,id:t,originalPatch',
+    replace: 'if(!this.history||e.follows)return r(),void(!1!==this.config.autoCommit&&this.commit(n));const a=i.map(({pageIndex:e,id:t,patch:n,originalObject:o})=>({pageIndex:e,id:t,originalPatch',
+    count: 2,
+  },
   {
     // A change of a mark can bring others with it: a thicker line has a larger
     // box, and so have larger letters. Its Undo put back only what was asked
@@ -764,17 +775,22 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     replace: `const fieldName = ${utf8Named('(widget.field?.name ?? "")')};`,
   },
   {
+    // …and marked: the core joins boxes of one name into one field when the
+    // file leaves the view, and only those named here (`settle.rs`).
     why: 'an Arabic name was garbled when a form field was renamed',
-    find: 'try {\\n          const ok = this.withWString(\\n            name,\\n',
-    replace: `try {\\n          name = ${utf8Named('name')};\\n          const ok = this.withWString(\\n            name,\\n`,
+    find:
+      'const ok = this.withWString(\\n            name,\\n' +
+      '            (namePtr) => this.pdfiumModule.EPDFAnnot_SetFormFieldName(formHandle, annotationPtr, namePtr)\\n          );\\n',
+    replace:
+      'const ok = nameAside(this, annotationPtr, name) || nameField(this, formHandle, annotationPtr, name);\\n' +
+      '          if (!fieldIsAside(this, annotationPtr)) markBox(this, annotationPtr, "one");\\n',
   },
   {
     why: 'an Arabic name was garbled when anything else about its form field changed',
-    find: 'if (annotation.field.name) {\\n      this.withWString(\\n',
-    replace:
-      'if (annotation.field.name) {\\n' +
-      `      annotation = { ...annotation, field: { ...annotation.field, name: ${utf8Named('annotation.field.name')} } };\\n` +
-      '      this.withWString(\\n',
+    find:
+      'if (annotation.field.name) {\\n      this.withWString(\\n        annotation.field.name,\\n' +
+      '        (namePtr) => this.pdfiumModule.EPDFAnnot_SetFormFieldName(formHandle, annotationPtr, namePtr)\\n      );\\n    }\\n',
+    replace: 'if (annotation.field.name) nameField(this, formHandle, annotationPtr, annotation.field.name);\\n',
     count: 3,
   },
   {
@@ -806,6 +822,142 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'this.pdfiumModule.FORM_OnChar(formHandle, pageCtx.pagePtr, 8, 0); }\\n' +
       '              if (selectedIndex >= 0) {\\n' +
       '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+  },
+  // Deleting a field took its box off the page and nothing else: PDFium cannot
+  // take a field out of a form. Its name, answer and calculation stayed in the
+  // saved file, unseen, and Undo drew a new field over the old one, without
+  // its tick, its stored values or its calculation (2026-12-31). A field is
+  // set aside instead: hidden, under a name nobody uses, and marked with what
+  // it was, so that Undo gives back the very same field. What is still set
+  // aside when the file leaves the view is taken out of it by the core
+  // (`warraq-pdf/src/forms/settle.rs`, which reads these marks).
+  {
+    why: 'a deleted form field is set aside whole, for Undo',
+    find: 'result = this.removeAnnotationByName(pageCtx.pagePtr, annotation.id);\\n    if (!result) {',
+    replace: 'result = setFieldAside(this, pageCtx, annotation.id) || this.removeAnnotationByName(pageCtx.pagePtr, annotation.id);\\n    if (!result) {',
+  },
+  {
+    why: 'a deleted form field given back by Undo is the one that was deleted',
+    find: 'let widgetFormHandle;\\n    if (annotation.type === PdfAnnotationSubtype.WIDGET) {',
+    replace:
+      'let widgetFormHandle;\\n    if (annotation.type === PdfAnnotationSubtype.WIDGET && annotation.id && giveFieldBack(this, pageCtx, annotation.id)) { pageCtx.release(); return PdfTaskHelper.resolve(annotation.id); }\\n' +
+      '    if (annotation.type === PdfAnnotationSubtype.WIDGET) {',
+  },
+  {
+    // Each on one line: a line put into the worker is a whole statement.
+    // A name is written where it stands: on the box, or on the field the box
+    // is part of. The view knows a field below another by the names of both
+    // (`person.first`), and PDFium wrote that whole name as the field's own,
+    // so anything changed about it made it `person.person.first`.
+    // With other boxes under its name a box set aside keeps it: they need it.
+    // One renamed while it is aside (Undo pressed twice in one breath: the
+    // name, then the field) has the name it is given back with changed.
+    why: 'how a form field is set aside and given back',
+    find: 'MEMORY: MEMORY_LIMITS\\n};\\nconst ',
+    replace:
+      'MEMORY: MEMORY_LIMITS\\n};\\n' +
+      'function fieldIsAside(engine, box) { return (engine.getAnnotString(box, "ZoodField") ?? "").startsWith("away "); }\\n' +
+      'function markBox(engine, box, mark) { const was = engine.getAnnotString(box, "ZoodField") ?? ""; ' +
+      'if (!was || mark === "one") engine.setAnnotString(box, "ZoodField", was.endsWith("-") ? mark + "-" : mark); }\\n' +
+      'function nameAside(engine, box, name) { if (!fieldIsAside(engine, box)) return false; ' +
+      'const [, flags, ...was] = engine.getAnnotString(box, "ZoodField").split(" "); ' +
+      'if (was.join(" ")) engine.setAnnotString(box, "ZoodField", "away " + flags + " " + name); return true; }\\n' +
+      'function fullName(engine, form, box) { const pdf = engine.pdfiumModule; ' +
+      'return readString(pdf.pdfium, (buffer, length) => pdf.FPDFAnnot_GetFormFieldName(form, box, buffer, length), pdf.pdfium.UTF16ToString) ?? ""; }\\n' +
+      'function nameField(engine, form, box, name) { const pdf = engine.pdfiumModule; ' +
+      'const was = fullName(engine, form, box); if (was === name) return true; ' +
+      'if (pdf.FPDFAnnot_HasKey(box, "T")) { const own = engine.getAnnotString(box, "T") ?? ""; ' +
+      'const above = own && was.endsWith("." + own) ? was.slice(0, -own.length) : ""; ' +
+      'return engine.setAnnotString(box, "T", name.startsWith(above) ? name.slice(above.length) : name); } ' +
+      `const put = (part) => engine.withWString(${utf8Named('part')}, (at) => pdf.EPDFAnnot_SetFormFieldName(form, box, at)); ` +
+      'if (!put(name)) return false; ' +
+      'const now = fullName(engine, form, box); const above = now !== name && now.endsWith("." + name) ? now.slice(0, -name.length) : ""; ' +
+      'return above && name.startsWith(above) ? put(name.slice(above.length)) : true; }\\n' +
+      'function setFieldAside(engine, pageCtx, id) { const pdf = engine.pdfiumModule; ' +
+      'const box = engine.getAnnotationByName(pageCtx.pagePtr, id); if (!box) return false; ' +
+      'try { if (pdf.FPDFAnnot_GetSubtype(box) !== PdfAnnotationSubtype.WIDGET) return false; ' +
+      'if (fieldIsAside(engine, box)) return true; ' +
+      'const flags = pdf.FPDFAnnot_HasKey(box, "F") ? pdf.FPDFAnnot_GetFlags(box) : -1; ' +
+      'const name = pageCtx.withFormHandle((form) => { if (pdf.FPDFAnnot_GetFormControlCount(form, box) !== 1) return ""; ' +
+      'const full = fullName(engine, form, box); nameField(engine, form, box, full.slice(0, full.lastIndexOf(".") + 1) + "zood-away-" + id); return full; }); ' +
+      'engine.setAnnotString(box, "ZoodField", "away " + flags + " " + name); ' +
+      'return !!pdf.FPDFAnnot_SetFlags(box, Math.max(0, flags) | 2); ' +
+      '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
+      'function giveFieldBack(engine, pageCtx, id) { const pdf = engine.pdfiumModule; ' +
+      'const box = engine.getAnnotationByName(pageCtx.pagePtr, id); if (!box) return false; ' +
+      'try { if (!fieldIsAside(engine, box)) return false; ' +
+      'const [, flags, ...words] = engine.getAnnotString(box, "ZoodField").split(" "); const name = words.join(" "); ' +
+      'if (name) pageCtx.withFormHandle((form) => nameField(engine, form, box, name)); ' +
+      'pdf.FPDFAnnot_SetFlags(box, Math.max(0, Number(flags))); ' +
+      'engine.setAnnotString(box, "ZoodField", Number(flags) < 0 ? "back-" : "back"); return true; ' +
+      '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
+      'const ',
+  },
+  {
+    why: 'a form field that is set aside is not on the page',
+    find: '  readPdfWidgetAnno(doc, page, annotationPtr, formHandle, index) {\\n    const pageRect',
+    replace: '  readPdfWidgetAnno(doc, page, annotationPtr, formHandle, index) {\\n    if (fieldIsAside(this, annotationPtr)) return;\\n    const pageRect',
+  },
+  {
+    why: 'a form field that is set aside runs no script',
+    find: 'if (subtype !== PdfAnnotationSubtype.WIDGET) return;\\n',
+    replace: 'if (subtype !== PdfAnnotationSubtype.WIDGET || fieldIsAside(this, annotPtr)) return;\\n',
+  },
+  {
+    // Without the Print flag a reader that goes by the rules (ISO 32000-1,
+    // table 165), Acrobat among them, leaves a field off the paper: a form
+    // made here printed with its answers missing (2026-12-31).
+    why: 'a form field drawn here is printed by every reader',
+    find: 'const widget = saveAnnotation;\\n        if (widgetFormHandle !== void 0) {\\n',
+    replace: 'const widget = saveAnnotation;\\n        this.pdfiumModule.FPDFAnnot_SetFlags(annotationPtr, 4);\\n        if (widgetFormHandle !== void 0) {\\n',
+  },
+  {
+    // PDFium turns a radio button on, never off: Undo of the first choice in
+    // a question left it chosen (2026-12-31). The question is given the answer
+    // "Off" instead, which takes the choice off every button of it; the button
+    // is left first, or PDFium puts back what it held as it is left.
+    why: 'Undo of the first choice among radio buttons takes the choice off',
+    find: 'if (currentlyChecked !== desiredChecked) {\\n                const kReturn = 13;\\n',
+    replace:
+      'if (currentlyChecked !== desiredChecked) {\\n' +
+      '                if (!desiredChecked && field.type === PDF_FORM_FIELD_TYPE.RADIOBUTTON) { this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
+      'this.withWString("Off", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)); ' +
+      'return PdfTaskHelper.resolve(true); }\\n' +
+      '                const kReturn = 13;\\n',
+  },
+  {
+    // How many characters a field takes could be set and never taken off, by
+    // Undo or by hand (2026-12-31): this PDFium has no way to take a number
+    // off a box. None is written as 0, which the core takes off as the file
+    // leaves the view, and which is read as none here.
+    why: 'the most characters a field takes can be taken off again',
+    find: 'if (textField.maxLen != null && textField.maxLen > 0) {\\n      this.pdfiumModule.EPDFAnnot_SetNumberValue(annotationPtr, "MaxLen", textField.maxLen);\\n    }\\n',
+    replace:
+      'const limit = textField.maxLen > 0 ? textField.maxLen : 0;\\n' +
+      '    if (limit !== (this.readPdfWidgetAnnoField(formHandle, annotationPtr).maxLen ?? 0)) { markBox(this, annotationPtr, "limit"); ' +
+      'this.pdfiumModule.EPDFAnnot_SetNumberValue(annotationPtr, "MaxLen", limit); }\\n',
+  },
+  {
+    why: 'a field that says it takes 0 characters takes any number of them',
+    find: 'maxLen = this.pdfiumModule.pdfium.getValue(floatPtr, "float");',
+    replace: 'maxLen = this.pdfiumModule.pdfium.getValue(floatPtr, "float") || void 0;',
+  },
+  {
+    // Whatever changed about a drop-down or a list, its place too, the engine
+    // wrote its options again by their words alone: what each stands for
+    // ("S" for "Small") was lost, and of several chosen all but the first
+    // (2026-12-31). Options that are the ones it has are not written; for
+    // ones that were changed, the core puts back what they stand for
+    // (`rebase.rs`).
+    why: 'moving a drop-down lost what its options stand for',
+    find: 'const options = field.options ?? [];\\n    if (options.length > 0) {\\n',
+    replace:
+      'const options = field.options ?? [];\\n' +
+      '    const held = this.readPdfWidgetAnnoField(formHandle, annotationPtr);\\n' +
+      '    const sameWords = options.length === (held.options ?? []).length && options.every((option, i) => option.label === held.options[i].label);\\n' +
+      '    if (sameWords && (field.value ?? "") === (held.value ?? "") && options.every((option, i) => !!option.isSelected === !!held.options[i].isSelected)) return true;\\n' +
+      '    if (sameWords) return this.withWString(options.find((option) => option.isSelected)?.label ?? field.value ?? "", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)) || true;\\n' +
+      '    if (options.length > 0) {\\n',
   },
 ];
 

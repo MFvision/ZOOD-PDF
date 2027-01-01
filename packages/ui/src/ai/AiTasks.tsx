@@ -456,6 +456,7 @@ export function AiTasks({ settings, apiKey, device }: { settings: AiSettings; ap
                   <input
                     className="text-input"
                     type="number"
+                    title=""
                     min={1}
                     max={Math.max(1, pageCount)}
                     value={from}
@@ -470,6 +471,7 @@ export function AiTasks({ settings, apiKey, device }: { settings: AiSettings; ap
                   <input
                     className="text-input"
                     type="number"
+                    title=""
                     min={1}
                     max={Math.max(1, pageCount)}
                     value={to}

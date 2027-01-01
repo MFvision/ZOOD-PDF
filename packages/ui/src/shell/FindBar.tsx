@@ -50,7 +50,7 @@ export function FindBar() {
       : t('find.result', { page: (matches[cursor] ?? 0) + 1, index: cursor + 1, count: matches.length });
 
   return (
-    <form className="findbar" role="search" aria-label={t('find.label')} onSubmit={submit} onKeyDown={onKeyDown}>
+    <form noValidate className="findbar" role="search" aria-label={t('find.label')} onSubmit={submit} onKeyDown={onKeyDown}>
       <input
         ref={inputRef}
         className="text-input findbar-input"

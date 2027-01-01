@@ -559,19 +559,31 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
                 .chain(more.iter().map(Vec::as_slice))
                 .collect();
+            // Fields the view set aside or linked: carried out before anything
+            // reads the form (`warraq_pdf::forms`, `settle.rs`).
+            let settled = doc.settle_fields();
             let report = doc.fix_appearances_with(&faces, opened.as_ref())?;
             let answer = |fixed: bool| {
                 serde_json::json!({
                     "fields": if fixed { report.fields } else { 0 },
                     "comments": if fixed { report.comments } else { 0 },
+                    "settled": if fixed { settled } else { 0 },
                 })
             };
-            if report.fields + report.comments == 0 {
+            if report.fields + report.comments + settled == 0 {
                 drop(doc);
                 let pdf = std::sync::Arc::try_unwrap(pdf).unwrap_or_else(|pdf| pdf.to_vec());
                 return Ok(Reply::of(&answer(false))?.with_blob(pdf));
             }
-            let bytes = match doc.save_incremental() {
+            // A field that was deleted is not to be found in an earlier part of
+            // the file either: this is the view's own whole rewrite, so it is
+            // written whole again. (Protected, it can only be added to.)
+            let written = if settled > 0 && !doc.was_encrypted() {
+                doc.save_to_vec()
+            } else {
+                doc.save_incremental()
+            };
+            let bytes = match written {
                 Ok(bytes) => bytes,
                 // Never trade a file's protection for its appearances.
                 Err(_) if doc.was_encrypted() => {

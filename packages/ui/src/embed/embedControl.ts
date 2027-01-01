@@ -157,9 +157,6 @@ export function runCommand(registry: PluginRegistry, id: string): void {
  */
 export const FILL_FORM_COMMAND = 'form:toggle-fill-mode';
 
-/** Typing on the page: on until it is run again, or until Escape. */
-export const TYPE_COMMAND = 'annotation:add-text';
-
 /** Follows whether one of EmbedPDF's toggle commands is on; returns the unsubscribe. */
 export function watchCommand(registry: PluginRegistry, id: string, onActive: (active: boolean) => void): Unsubscribe {
   const read = () => onActive(commandActive(registry, id));
