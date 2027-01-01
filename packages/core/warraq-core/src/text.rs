@@ -504,7 +504,7 @@ impl Document {
             leading: Some(para.leading),
             alignment: Some(para.alignment),
             direction: Some(para.direction),
-            breaks: vec![],
+            breaks: how.breaks.clone(),
         };
         let upright = how.upright;
         let at = self.changed(index, |pdf| {

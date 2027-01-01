@@ -44,6 +44,9 @@ struct WordLine {
 /// A page's glyphs in order down it, and its fonts' faces.
 pub struct PageLooks {
     glyphs: Vec<GlyphLook>,
+    /// How far under a line's box a letter of it may stand at most: that of
+    /// the page's largest.
+    below: f32,
     faces: Vec<Option<OriginalFace>>,
     /// The page's level lines from the top down, without the sides of its
     /// boxes: those that end at an upright line.
@@ -62,11 +65,20 @@ impl PageLooks {
                 None => warraq_pdf::face::face_of_name(name),
             })
             .collect();
+        let largest = glyphs.iter().map(|g| g.size).fold(0.0, f32::max);
         Self {
+            below: SAME_LINE * largest.min(MOST_SIZE),
             glyphs,
             faces,
             lines: free(joined(looks.lines), looks.uprights),
         }
+    }
+
+    /// How many glyphs are looked at for those of a line.
+    pub fn level_with(&self, line: &TextLine) -> usize {
+        let foot = line.y + line.height + self.below;
+        let to = self.glyphs.partition_point(|g| g.y <= foot);
+        to - self.glyphs.partition_point(|g| g.y < line.y).min(to)
     }
 
     /// The glyphs of a level line, from left to right; none where its
@@ -86,7 +98,7 @@ impl PageLooks {
             .get(first..)
             .unwrap_or_default()
             .iter()
-            .take_while(|g| g.y <= end + SAME_LINE * MOST_SIZE)
+            .take_while(|g| g.y <= end + self.below)
             .filter(|g| g.y <= end || g.y - baseline <= SAME_LINE * g.size)
             .filter(|g| g.x >= line.x - g.size && g.x <= line.x + line.width + g.size)
             .collect();

@@ -10,11 +10,16 @@
 //! reading of it — Arabic in reading order — and a table whose text is
 //! mostly right to left says so, so the sheet can put its first column on
 //! the right.
+use std::rc::Rc;
+
 use warraq_render::Rule as Drawn;
 use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 
+use crate::{CoreError, Document};
+
 mod columns;
 mod ink;
+mod prose;
 mod ruled;
 mod stripes;
 mod wraps;
@@ -182,7 +187,9 @@ pub fn cut_at_cells(lines: Vec<TextLine>, tables: &[&FoundTable]) -> Vec<TextLin
         .collect()
 }
 
-fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+/// A line cut into a piece for each of these cells it has words in, `boxes`
+/// being where the cells' text is.
+pub(crate) fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
     let middle = line.y + line.height / 2.0;
     let (x0, x1) = (line.x, line.x + line.width);
     let row: Vec<&[f32; 4]> = boxes
@@ -737,6 +744,65 @@ pub fn page_items(
         }
     }
     level_items(lines, glyphs, drawn)
+}
+
+/// What is on a page: its items, and what they were found by.
+pub(crate) struct PageTables {
+    pub drawing: warraq_render::Drawing,
+    pub items: Vec<PageItem>,
+    /// Of each item, whether it is a table of rows of text: neither columns
+    /// of running text nor two texts side by side.
+    rows: Vec<bool>,
+}
+
+impl PageTables {
+    fn of(document: &Document, index: usize) -> Result<PageTables, CoreError> {
+        let (lines, glyphs) = document.lines_and_glyphs(index)?;
+        let drawing = document.drawing(index)?;
+        let items = page_items(&lines, &glyphs, &drawing.rules);
+        let letters = std::cell::OnceCell::new();
+        let in_rows = |item: &PageItem| match item {
+            PageItem::Table(table) => {
+                let level = || table.is_level(letters.get_or_init(|| prose::Letters::of(&glyphs)));
+                table.ruled || (!table.is_prose() && table.has_rows() && level())
+            }
+            PageItem::Line { .. } => false,
+        };
+        Ok(PageTables {
+            rows: items.iter().map(in_rows).collect(),
+            drawing,
+            items,
+        })
+    }
+
+    /// Its tables, each with whether it is one of rows of text.
+    pub fn tables(&self) -> impl Iterator<Item = (&FoundTable, bool)> {
+        let items = self.items.iter().zip(&self.rows);
+        items.filter_map(|(item, in_rows)| match item {
+            PageItem::Table(table) => Some((table, *in_rows)),
+            PageItem::Line { .. } => None,
+        })
+    }
+}
+
+impl Document {
+    /// The tables of the page last asked for.
+    pub(crate) fn known_tables(&self, index: usize) -> Option<Rc<PageTables>> {
+        let known = self.tables.borrow();
+        let (page, found) = known.as_ref()?;
+        (*page == index).then(|| found.clone())
+    }
+
+    /// The tables of a page. Kept for the page last asked for: the export
+    /// asks twice, and so does who corrects one word after another.
+    pub(crate) fn page_tables(&self, index: usize) -> Result<Rc<PageTables>, CoreError> {
+        if let Some(known) = self.known_tables(index) {
+            return Ok(known);
+        }
+        let found = Rc::new(PageTables::of(self, index)?);
+        *self.tables.borrow_mut() = Some((index, found.clone()));
+        Ok(found)
+    }
 }
 
 /// How a page whose text runs sideways or upside down is turned level.
