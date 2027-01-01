@@ -146,6 +146,8 @@ export const SOMETHING_ELSE: readonly string[] = [
   'سو لي بي دي اف من ملف الوورد', 'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'حول البي دي اف الى وورد', 'أرسل لي البي دي اف', 'وش معنى بي دي اف', 'البي دي اف ما يفتح', 'ابي الصور في بي دي اف واحد', 'ابي الصور في ملف واحد', 'can I convert Word to PDF',
   // The file's own language, and not ZOOD's.
   'خل الملف بالعربي', 'خل البي دي اف بالعربي', 'make this pdf arabic', 'make the document English', 'حول المستند للانجليزي', 'العقد بصيغة بي دي اف عند سارة', 'لخص البي دي اف', 'ابي أرسل الوورد والبي دي اف لأحمد',
+  // What is left of the third judge's list of things said in passing (K54), and others of their kind.
+  'calling it a day', "let's call it a night", "I'm home", 'we are back home', 'running out of time', 'running late', "I'm running behind today", 'back in five', 'back in ten minutes', 'be back in an hour', 'happy new year', 'كل عام وأنت بخير', 'كل سنة وأنتم طيبين', 'عيد مبارك', 'رمضان كريم', 'تأخرت اليوم', 'برجع بعد خمس دقايق',
   // Said in passing, or files by when they were (the third judge, 2027-01-01: each was offered a setting).
   'good night', 'heading home now', 'I am going home', 'take your time', 'الملفات المفتوحة من أمس', "I'm off to bed", 'ok I have to go home', 'see you tomorrow everyone', 'on my way to the office',
   'leaving for the day', 'take all the time you need', 'when you have time', 'تصبح على خير', 'بروح البيت الحين', 'راجع البيت بعد شوي', 'خذ راحتك', 'على راحتك', 'متى ما فضيت', 'the files I opened yesterday', 'my documents from last week', 'ملفات الأسبوع الماضي',
