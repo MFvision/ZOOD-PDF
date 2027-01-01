@@ -94,8 +94,23 @@ final class LibraryUITests: XCTestCase {
     func testAScanIsFoundThroughTextRecognitionAndScansOnlyFiltersToIt() throws {
         let app = try launch(language: "en")
         waitForIndex(in: app, count: 5)
-        // The bilevel scan holds Latin text ("Arial"); Vision reads it.
-        search("the", in: app)
+        // The last line of the scan, which Vision reads. (It asked for "the",
+        // a word the page does not hold, and was skipped every time.)
+        search("business", in: app)
+        showScansOnly(in: app)
+        // The results narrow after a moment; then every document heading is the scan.
+        let headings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'search.document.'"))
+        let onlyTheScan = NSPredicate { _, _ in
+            let ids = (0..<headings.count).map { headings.element(boundBy: $0).identifier }
+            return !ids.isEmpty && ids.allSatisfy { $0 == "search.document.scan-arial-200dpi-bilevel" }
+        }
+        let anyHit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.hit.'")).firstMatch
+        XCTAssertTrue(anyHit.waitForExistence(timeout: 30), "the scan is found by a word on it: \(app.staticTexts["search.total"].label)")
+        expectation(for: onlyTheScan, evaluatedWith: nil)
+        waitForExpectations(timeout: 30)
+    }
+
+    private func showScansOnly(in app: XCUIApplication) {
         app.buttons["search.filters"].tap()
         let scansOnly = app.switches["filters.scannedOnly"]
         XCTAssertTrue(scansOnly.waitForExistence(timeout: 10))
@@ -106,20 +121,18 @@ final class LibraryUITests: XCTestCase {
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: scansOnly)
         XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed, "Scans only is on: \(scansOnly.value ?? "nothing")")
         app.buttons["sheet.done"].tap()
-        // The results narrow after a moment; then every document heading is the scan.
-        let headings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'search.document.'"))
-        let onlyTheScan = NSPredicate { _, _ in
-            let ids = (0..<headings.count).map { headings.element(boundBy: $0).identifier }
-            return !ids.isEmpty && ids.allSatisfy { $0 == "search.document.scan-arial-200dpi-bilevel" }
-        }
-        let anyHit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.hit.'")).firstMatch
-        if anyHit.waitForExistence(timeout: 30) {
-            expectation(for: onlyTheScan, evaluatedWith: nil)
-            waitForExpectations(timeout: 30)
-        } else {
-            // Vision read nothing usable off this bilevel scan on this simulator: say so, do not pretend.
-            throw XCTSkip("Vision found no words on scan-arial-200dpi-bilevel in this simulator")
-        }
+    }
+
+    /// Asked while the files are still being read: the list fills in by
+    /// itself once they are. It stayed as it was first answered.
+    func testWhatIsReadAfterTheSearchJoinsTheResults() throws {
+        let app = try launch(language: "en")
+        search("business", in: app)
+        // Scans only, so that the row is not under the fold.
+        showScansOnly(in: app)
+        let scan = app.descendants(matching: .any)["search.document.scan-arial-200dpi-bilevel"]
+        print("LIBRARY search while reading: the scan listed at once \(scan.exists), \(app.staticTexts["search.total"].label)")
+        XCTAssertTrue(scan.waitForExistence(timeout: 420), "the scan joins the results once it is read: \(app.staticTexts["search.total"].label)")
     }
 
     func testTagsAndRulesThroughTheInterface() throws {
