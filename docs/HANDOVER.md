@@ -120,6 +120,9 @@ unread. Not released.
   Dates and numbers made of 1s (11/11/2026, 11,111) keep them all: a 1 that was not read is put
   back where its stroke stands in the picture, and the page is named. In the Inter typeface some
   dates such as 11/11/2011 are still misread, on pages that are named.
+  Numbers inside the lines of a table and in brackets are checked against their print too (110 was
+  saved as 10, 11,100.00 as 11,700.00, «(11)» as 11). What still cannot be told names the page: two
+  numbers in one cell, a length read as letters.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.

@@ -109,7 +109,7 @@ it('a 1 that was read for two is put back where two stand', () => {
       if (c === '/') for (let y = 10; y < 30; y += 1) ink(x + Math.round((8 * (29 - y)) / 19), y, x + Math.round((8 * (29 - y)) / 19) + 2, y + 1);
       else if (c === ',') ink(x, 28, x + 3, 35);
       else if (c === '.') ink(x, 27, x + 3, 30);
-      else ink(x, 10, x + (c === '1' ? 6 : 13), 30);
+      else if (c !== ' ') ink(x, 10, x + (c === '1' ? 6 : 13), 30);
       x += c === '/' ? 14 : c === '1' || c === ',' || c === '.' ? 10 : 17;
     }
     if (rule) ink(4, 4, 6, 40);
@@ -128,9 +128,60 @@ it('a 1 that was read for two is put back where two stand', () => {
   expect(read(drawn('111'), 'm')).toEqual(['111', true]);
   expect(read(drawn('11,111'), '11آ11')).toEqual(['11,111', true]);
   expect(read(drawn('11/11/11'), '1]11')).toEqual(['11/11/11', true]);
-  expect(read(drawn('101'), '1آ1')).toEqual(['1آ1', false]);
+  expect(read(drawn('101'), '1آ1')).toEqual(['1آ1', true]);
   expect(read(drawn('00'), 'mm')).toEqual(['mm', false]);
+  // Its parts in turned order, or a stroke taken for another digit: where the thin ones stand tells.
+  expect(read(drawn('110'), '10آ1')).toEqual(['110', true]);
+  expect(read(drawn('11,100.00'), '11,700.00')).toEqual(['11,100.00', true]);
+  expect(read(drawn('17'), '17')).toEqual(['17', false]);
+  // Two numbers in one cell were saved as one; a phone number in groups may be.
+  expect(read(drawn('12 15'), '1215')).toEqual(['1215', true]);
+  expect(read(drawn('050 123 4567'), '0501234567')).toEqual(['0501234567', false]);
   // Another digit is missing, or a rule of the table stands beside the number: it stays, and is told of.
   expect(read(drawn('911'), '11')).toEqual(['11', true]);
   expect(read(drawn('12', true), '12')[0]).toBe('12');
+});
+
+it('brackets are told by their bend, and a line of the table is no part of the number', () => {
+  const page = (rule: boolean): GreyLine => {
+    const [width, height] = [150, 48];
+    const out: GreyLine = { width, height, data: new Uint8Array(width * height).fill(255) };
+    const ink = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y += 1) out.data.fill(0, y * width + x0, y * width + x1);
+    };
+    const bracket = (x: number, turned: boolean) => {
+      for (let y = 9; y < 37; y += 1) {
+        const bend = Math.round(6 * (1 - ((y - 22.5) / 14) ** 2));
+        ink(x + (turned ? bend : 6 - bend), y, x + (turned ? bend : 6 - bend) + 3, y + 1);
+      }
+    };
+    if (rule) ink(3, 0, 5, height);
+    else bracket(8, false);
+    for (const [x, wide] of [[24, 6], [34, 6], [44, 13], [61, 13]] as const) ink(x, 12, x + wide, 32);
+    if (!rule) bracket(80, true);
+    return out;
+  };
+  const read = (rule: boolean, text: string) => {
+    const at = page(rule);
+    const { word, unclear } = withSigns(at, { text, box: [2, 0, at.width - 2, at.height], confidence: 90, line: 0 }, [0, 0, at.width, at.height]);
+    return [word.text, unclear];
+  };
+  // Saved as «)1100(» and «(11».
+  expect(read(false, ')1100(')).toEqual(['(1100)', false]);
+  expect(read(false, '(1100')).toEqual(['(1100)', false]);
+  expect(read(false, '(100)')).toEqual(['(1100)', true]);
+  expect(read(false, '1100')).toEqual(['(1100)', true]);
+  // 110 was saved as 10 out of a cell with lines round it, and nothing said so.
+  expect(read(true, '100')).toEqual(['1100', true]);
+  expect(read(true, '1100')).toEqual(['1100', false]);
+});
+
+it('an Arabic number short of a stroke is made whole, or told of', () => {
+  const page: GreyLine = { width: 60, height: 44, data: new Uint8Array(60 * 44).fill(255) };
+  for (const x of [20, 32]) for (let y = 12; y < 32; y += 1) page.data.fill(0, y * 60 + x, y * 60 + x + 5);
+  const read = (text: string) => {
+    const { word, unclear } = withSigns(page, { text, box: [2, 0, 58, 44], confidence: 95, line: 0 }, [0, 0, 60, 44]);
+    return [word.text, unclear];
+  };
+  expect([read('١'), read('١١'), read('٦')]).toEqual([['١١', true], ['١١', false], ['٦', true]]);
 });

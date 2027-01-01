@@ -105,6 +105,10 @@ it('a length with its Arabic unit is one, and a cell among them that is none is 
   expect(column('p3', 'p12', 'p15')).toEqual(['p3 p12 p15', 0]);
   expect(column('4م', 'A3', 'B4', 'M6')).toEqual(['4م A3 B4 M6', 0]);
   expect(column('4م', '12', '15', '17', '3م', '9', '8')).toEqual(['4م 12 15 17 3م 9 8', 0]);
+  expect(column('6م', 'p12', '3م', 'pS', '9م')).toEqual(['6م 12م 3م pS 9م', 1]);
+  // «12م» in two words, the 2 on the right of «1م», is one; two that stand apart are not, nor any without a length beside them.
+  const two = (gap: number, mate = '6م') => settleLengths([[cell(mate, 0)], [{ ...cell('2', 1, 96), box: [134 + gap, 120, 150 + gap, 160] }, { ...cell('1م', 1, 91), box: [100, 120, 132, 160] }]]).byLine[1]!.map((word) => word.text).join(' ');
+  expect([two(0), two(40), two(0, 'قلم')]).toEqual(['12م', '2 1م', '2 1م']);
 });
 
 it('an Arabic word made of an English name is read again, or told of', () => {
@@ -113,6 +117,15 @@ it('an Arabic word made of an English name is read again, or told of', () => {
   expect(cells).toEqual([1, 3]);
   const { byLine: out, unclear } = settleStrays(byLine, cells, [[[cell('Jo', 1, 96)], [cell('vy', 3, 40)]], [[cell('Jo', 1, 96)], []]]);
   expect([out[1]![0]!.text, out[3]![0]!.text, unclear]).toEqual(['Jo', 'لإلا', 1]);
+  // «Ivy» was taken for ١٧ and written IV. A real one, read so again, stays.
+  const among = (again: string) => {
+    const names = [[cell('Ivan', 0)], [cell('IV', 1)], [cell('Max', 2)], [cell('Sam', 3)], [cell('Ed', 4)]];
+    const settled = settleStrays(names, strayCells(names), [[[cell(again, 1, 95)]]]);
+    return [settled.byLine[1]![0]!.text, settled.unclear];
+  };
+  expect([among('Ivy'), among('IV'), among('lvy')]).toEqual([['Ivy', 0], ['IV', 0], ['IV', 1]]);
+  expect(among('Iv')).toEqual(['IV', 1]);
+  expect(strayCells(['VI', 'IV', 'VII', 'XI', 'V', 'IX'].map((text, k) => [cell(text, k)]))).toEqual([]);
   // Names in both languages in one column are left alone.
   expect(strayCells([[cell('Reem', 0)], [cell('خالد', 1, 95)], [cell('Khalid', 2)], [cell('نورة', 3, 80)], [cell('محمد', 4, 90)], [cell('سعد', 5, 90)], [cell('Saad', 6)]])).toEqual([]);
 });
