@@ -313,7 +313,8 @@ export interface AppServices {
   tabs: readonly DocTab<SaveTarget>[];
   activeTab: number | null;
   /** Shows a parked tab where it was left (a tab brought back from the last run is read first). */
-  activateTab: (key: number) => void;
+  /** `page`: where to, when it is not where the tab was left (a citation). */
+  activateTab: (key: number, page?: number) => void;
   closeTab: (key: number) => void;
   /** A tab's file as it is now: the live one's edits included, a parked one's as left, a restored one's read from disk. */
   tabBytes: (key: number) => Promise<ArrayBuffer | null>;
@@ -1410,7 +1411,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!pageCopies.idle()) await pageCopies.settledWithin(HANDOVER_LIMIT_MS);
       const shown = await openFileNow(file, password, options);
       // Not when it went to a window of its own: the file in this one stays where it is.
-      if (shown && options?.page !== undefined && !sentToWindow.current) requestPage(options.page);
+      // Nor to a page the file no longer has: made shorter since the Library read it, its
+      // hit's page was waited for, and the next file opened went there by itself (L63).
+      const pages = stateRef.current.document?.pageCount ?? 0;
+      if (shown && options?.page !== undefined && !sentToWindow.current && options.page <= pages) requestPage(options.page, true);
       return shown;
     },
     [openFileNow, pageCopies],
@@ -1512,7 +1516,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * instead, but none on a drive that did not answer.
    */
   const showTab = useCallback(
-    async (first: number) => {
+    async (first: number, page?: number) => {
       let key: number | null = first;
       const tried = new Set<number>();
       const away = new Set<string>();
@@ -1521,8 +1525,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       while (key !== null) {
         const tab = tabsRef.current.find((t) => t.key === key);
         if (!tab || key === activeTabRef.current) return;
+        const goTo = key === first && page !== undefined ? { page } : {};
         if (tab.parked) {
-          await openFile(tab.parked, tab.password, { recent: false, tab: key });
+          await openFile(tab.parked, tab.password, { recent: false, tab: key, ...goTo });
           return;
         }
         if (!tab.lazy || !tab.path) return;
@@ -1533,7 +1538,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { picked } = read;
         // Still there, and not closed while it was read.
         if (picked && tabsRef.current.some((t) => t.key === key)) {
-          await openFile(keepNativePath(new File([picked.bytes], picked.name, { type: 'application/pdf' }), tab.path), undefined, { recent: false, tab: key });
+          await openFile(keepNativePath(new File([picked.bytes], picked.name, { type: 'application/pdf' }), tab.path), undefined, { recent: false, tab: key, ...goTo });
           return;
         }
         if (read.failure === null) return;
@@ -1563,7 +1568,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [commitTabs, openFile, changeDocument, pageCopies],
   );
 
-  const activateTab = useCallback((key: number) => void showTab(key), [showTab]);
+  const activateTab = useCallback((key: number, page?: number) => void showTab(key, page), [showTab]);
 
   const tabBytes = useCallback(async (key: number): Promise<ArrayBuffer | null> => {
     if (key === activeTabRef.current) return liveBytes.current().catch(() => null);
