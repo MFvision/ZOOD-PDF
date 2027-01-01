@@ -269,14 +269,6 @@ fn wrong_index() -> Vec<(&'static str, Vec<u8>)> {
     let sound = file(&objects());
     let page = page_object(HURT);
     let contained = in_a_container("/Length");
-    // Where the file says its index is: the last number in it.
-    let nowhere = |file: &[u8]| {
-        let text = String::from_utf8_lossy(file);
-        let at = text.rfind("startxref\n").unwrap();
-        let mut out = file[..file.len() - (text.len() - at)].to_vec();
-        out.extend_from_slice(b"startxref\n33\n%%EOF\n");
-        out
-    };
     vec![
         ("every place 1 too far", misplaced(&sound, |_, at| at + 1)),
         ("every place 7 too far", misplaced(&sound, |_, at| at + 7)),
@@ -310,10 +302,96 @@ fn wrong_index() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
+/// A file kept inside this one, or words that look like one: an older page
+/// with other words, and another catalogue. None of it is this file's, so with
+/// the index wrong it must not be taken for it (row L40: the tools wrote page
+/// 2 with the words kept inside, and said done). PDFium shows the four pages
+/// of every one of these, as they are.
+fn a_file_inside() -> Vec<(&'static str, Vec<u8>)> {
+    let (page_of, content_of) = (page_object(HURT), page_object(HURT) + 1);
+    let mut inner = format!("{content_of} 0 obj\n").into_bytes();
+    let other = b"BT /F1 24 Tf 60 700 Td (Another) Tj ET";
+    inner.extend_from_slice(&stream(&format!("/Length {}", other.len()), other));
+    inner.extend_from_slice(
+        format!(
+            "\nendobj\n{page_of} 0 obj\n{}\nendobj\n1 0 obj\n<< /Type /Catalog /Pages 99 0 R >>\nendobj\n\
+             trailer\n<< /Root 1 0 R /Size 2 >>\n",
+            page("/Type /Page", PAGES, "")
+        )
+        .as_bytes(),
+    );
+    let long = format!("/Length {}", inner.len());
+    let around = |before: &str, after: &str| {
+        let mut out = before.as_bytes().to_vec();
+        out.extend_from_slice(&inner);
+        out.extend_from_slice(after.as_bytes());
+        out
+    };
+    let with = |kept: Vec<u8>| {
+        let mut o = objects();
+        o.push(kept);
+        file(&o)
+    };
+    let in_stream = with(stream(&long, &inner));
+    let in_string = with(around("(", ")"));
+    let padded = with(around(
+        &format!("<< {long} >>\nstream\n"),
+        &format!("{}\nendstream", " ".repeat(300)),
+    ));
+    let far = |file: &[u8]| misplaced(file, |_, at| at + 7);
+    vec![
+        ("in a stream", far(&in_stream)),
+        ("in a stream, no index", nowhere(&in_stream)),
+        ("in a stream with blanks at its end", far(&padded)),
+        ("in a string", far(&in_string)),
+        ("in a string, no index", nowhere(&in_string)),
+        (
+            "in a string in a dictionary",
+            far(&with(around("<< /A [ 1 (", ") ] >>"))),
+        ),
+        ("in a string between objects", {
+            let sound = file(&objects());
+            let at = sound.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
+            let mut out = sound[..at].to_vec();
+            out.extend_from_slice(&around("(", ")\n"));
+            out.extend_from_slice(&sound[at..]);
+            far(&out)
+        }),
+        ("the catalogue's place wrong, and a page's an older one", {
+            // An update gave the page's content anew; the table was not told.
+            let mut o = objects();
+            o[content_of - 1] = stream(&format!("/Length {}", other.len()), other);
+            let old = file(&o);
+            let at = old.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
+            let mut out = old[..at].to_vec();
+            out.extend_from_slice(format!("{content_of} 0 obj\n").as_bytes());
+            let words = content(HURT);
+            out.extend_from_slice(&stream(&format!("/Length {}", words.len()), &words));
+            out.extend_from_slice(b"\nendobj\n");
+            let table = out.len();
+            out.extend_from_slice(&old[at..]);
+            let out = replaced(
+                &out,
+                &format!("startxref\n{at}\n"),
+                &format!("startxref\n{table}\n"),
+            );
+            misplaced(&out, |n, at| at + 7 * usize::from(n == 1))
+        }),
+    ]
+}
+
+/// `file` saying that its index is where there is none.
+fn nowhere(file: &[u8]) -> Vec<u8> {
+    let at = file.windows(10).rposition(|w| w == b"startxref\n").unwrap();
+    let mut out = file[..at].to_vec();
+    out.extend_from_slice(b"startxref\n33\n%%EOF\n");
+    out
+}
+
 /// `file` with the places in its table changed: an object's number and place.
 fn misplaced(file: &[u8], to: impl Fn(usize, usize) -> usize) -> Vec<u8> {
     let text = std::str::from_utf8(file).unwrap();
-    let table = text.find("\nxref\n").unwrap();
+    let table = text.rfind("\nxref\n").unwrap();
     let mut number = 0;
     let mut out = text[..table].to_string();
     for line in text[table..].split_inclusive('\n') {
@@ -409,6 +487,7 @@ fn every_case() -> Vec<(&'static str, Vec<u8>)> {
     all.extend(dropped_page());
     all.extend(contents_lists());
     all.extend(wrong_index());
+    all.extend(a_file_inside());
     all
 }
 
