@@ -15,21 +15,22 @@
 //! A protected file is refused, except where a waiting redaction is applied
 //! for the page view: that file keeps its own protection.
 //!
-//! On a computer the page view redacts (PDFium): it takes out what the page
-//! draws and no more. What it leaves is taken out by
-//! [`PdfDocument::redaction_finished`]: words in soft masks and patterns,
-//! comments and fields over a mark, the page's private data. That one keeps
-//! a protected file's own protection.
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+//! Every host redacts here: iPhone and iPad and several files at once by
+//! marks of their own (`redact.apply`), the page view of a computer and the web
+//! by the marks that wait in its file (`redact.applyWaiting`). PDFium, which did
+//! it there until rows L68 and L76, left words behind and spoilt pages.
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
 
+mod drawn;
 pub(crate) mod fonts;
 mod pixels;
 mod samples;
+mod shapes;
 #[rustfmt::skip]
 mod standard;
 mod walk;
@@ -591,32 +592,28 @@ impl PdfDocument {
             .enumerate()
             .map(|(at, a)| work.applied.contains(&at) || self.dict_of(a).is_some_and(over))
             .collect();
-        let mut dropped: HashSet<ObjectId> = HashSet::new();
-        let referred = |going: &[bool]| -> HashSet<ObjectId> {
-            (annots.iter().zip(going))
-                .filter(|(_, going)| **going)
-                .filter_map(|(a, _)| a.as_reference().ok())
-                .collect()
-        };
         // A popup goes with the annotation it belongs to, and a reply with
         // what it answers, as far as the answers go.
-        loop {
-            let now = referred(&going);
-            if now.len() == dropped.len() {
-                break;
+        let mut with: HashMap<ObjectId, Vec<usize>> = HashMap::new();
+        for (at, d) in annots.iter().map(|a| self.dict_of(a)).enumerate() {
+            let to = match d.map(subtype) {
+                Some(b"Redact") | None => None,
+                Some(b"Popup") => d.and_then(|d| d.get(b"Parent").ok()),
+                Some(_) => d.and_then(|d| d.get(b"IRT").ok()),
+            };
+            if let Some(Ok(to)) = to.map(Object::as_reference) {
+                with.entry(to).or_default().push(at);
             }
-            dropped = now;
-            for (a, going) in annots.iter().zip(going.iter_mut()) {
-                let with = |d: &Dictionary| {
-                    let key: &[u8] = if subtype(d) == b"Popup" {
-                        b"Parent"
-                    } else {
-                        b"IRT"
-                    };
-                    let to = d.get(key).and_then(Object::as_reference);
-                    to.is_ok_and(|to| dropped.contains(&to)) && subtype(d) != b"Redact"
-                };
-                *going = *going || self.dict_of(a).is_some_and(with);
+        }
+        let mut dropped: HashSet<ObjectId> = HashSet::new();
+        let mut next: Vec<usize> = (0..annots.len()).filter(|at| going[*at]).collect();
+        while let Some(at) = next.pop() {
+            going[at] = true;
+            let Ok(id) = annots[at].as_reference() else {
+                continue;
+            };
+            if dropped.insert(id) {
+                next.extend(with.remove(&id).unwrap_or_default());
             }
         }
         if !going.contains(&true) {
@@ -788,7 +785,12 @@ impl PdfDocument {
         if redrawn.is_empty() {
             return;
         }
-        let drawn = self.reached_from_pages();
+        // A page may name a picture it does not draw: the pages are read only
+        // where that matters.
+        let mut drawn = self.reached_from_pages();
+        if redrawn.keys().any(|id| drawn.contains(id)) {
+            drawn = self.drawn_by_pages();
+        }
         // Where a pointer to `original` from `page` is to lead: `None` to
         // leave it, `Some(None)` to take it out.
         let led = |original: &ObjectId, page: Option<ObjectId>| -> Option<Option<ObjectId>> {

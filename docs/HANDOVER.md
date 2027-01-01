@@ -98,6 +98,11 @@ private notes stayed in the file where another program reads them.
 - **The engine now also clears** soft masks, patterns and graphics states (`redaction/walk.rs`).
 - **No copy stays behind the page's tags:** a tagged file points at its forms, and kept the old one
   with the words (`forget_originals` in `redaction/mod.rs`).
+- **Nor in a list that other pages share:** many programs give every page one list of pictures, and the
+  redacted page's old picture stayed there, whole (`redaction/drawn.rs`).
+- **The colour behind words stays:** a word redacted in a dark table heading took the cell's colour with
+  it, and the white word beside it could not be seen. A plain shape now stays, cut off at the mark only
+  where the mark hides its end, as a bar's in a chart (`redaction/shapes.rs`).
 - **A comment or a filled field goes only when it lies under a mark** (`drop_annotations_over`), and a
   banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.

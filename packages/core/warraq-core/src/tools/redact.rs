@@ -13,9 +13,8 @@
 //! of its own that redacts (the iPhone and iPad app); the file is written
 //! whole, as a scrubbed one is.
 //!
-//! `redact.finish` is for a host whose viewer does redact: it takes out of the
-//! file that viewer wrote what it leaves under the marks, such as the letters
-//! in a soft mask.
+//! `redact.applyWaiting` does the same with the marks that wait in the file
+//! itself, for a host whose viewer puts them there (the computer and the web).
 //!
 //! `redact.inspect` and `redact.scrub` report and remove what a file carries
 //! besides its pages (`warraq_pdf::hidden`); the scrubbed file is written
@@ -631,13 +630,13 @@ struct ApplyWaiting {
     names: Option<Vec<String>>,
 }
 
-/// A letter of `inks` that `area` touches goes whole, as where a person drew
-/// the mark it was meant to go; one point in each says which. Where the line
+/// A letter of `inks` that one of `areas` touches goes whole, as where a person
+/// drew the mark it was meant to go; one point in each says which. Where the line
 /// has it, if it can: its ink may lie under another letter.
-fn touched(area: &[f32; 4], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
+fn touched(areas: &[[f32; 4]], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
     inks.iter()
         .flatten()
-        .filter(|letter| meet(area, &letter.ink))
+        .filter(|letter| areas.iter().any(|area| meet(area, &letter.ink)))
         .map(|letter| {
             let i = letter.ink;
             let middle = ((i[0] + i[2]) / 2.0, (i[1] + i[3]) / 2.0);
@@ -676,24 +675,28 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
             let shown = read.page_size(page)?;
             let rotation = doc.page_rotation(page).unwrap_or(0);
             let on_page = chosen.iter().filter(|w| w.area && w.page == page);
-            for [x, y, width, height] in on_page.flat_map(|w| &w.boxes) {
-                let stored = Rect {
-                    x: *x,
-                    y: *y,
-                    width: *width,
-                    height: *height,
-                };
-                let r = rotate(stored, rotation, shown);
-                for (x, y) in touched(&[r.x, r.y, r.x + r.width, r.y + r.height], &inks) {
-                    let at = Rect {
-                        x,
-                        y,
-                        width: 0.0,
-                        height: 0.0,
+            let areas: Vec<[f32; 4]> = on_page
+                .flat_map(|w| &w.boxes)
+                .map(|[x, y, width, height]| {
+                    let stored = Rect {
+                        x: *x,
+                        y: *y,
+                        width: *width,
+                        height: *height,
                     };
-                    let at = unrotate(at, rotation, shown);
-                    letters.push((page, (at.x, at.y)));
-                }
+                    let r = rotate(stored, rotation, shown);
+                    [r.x, r.y, r.x + r.width, r.y + r.height]
+                })
+                .collect();
+            for (x, y) in touched(&areas, &inks) {
+                let at = Rect {
+                    x,
+                    y,
+                    width: 0.0,
+                    height: 0.0,
+                };
+                let at = unrotate(at, rotation, shown);
+                letters.push((page, (at.x, at.y)));
             }
         }
     }

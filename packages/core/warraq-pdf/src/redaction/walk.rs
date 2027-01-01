@@ -23,9 +23,10 @@
 //! * **Pictures.** An image drawn over a mark is drawn from a copy whose
 //!   pixels under the mark are blanked (`pixels`), soft mask too; one that
 //!   cannot be read is not drawn at all. An inline image likewise.
-//! * **Drawings.** A path painted mostly under a mark — a quarter of its
-//!   box, or all of it — is taken out with the operators that built it. A
-//!   rule or a background that only crosses the mark stays.
+//! * **Drawings.** An outline of a path with a quarter of its box under a
+//!   mark is taken out with the operators that built it. What words stand on
+//!   or beside (a cell's colour, a rule, a border) is no writing and stays, or
+//!   is cut off at the mark (`shapes`).
 //! * **Forms.** A form XObject drawn over a mark is walked the same way and,
 //!   when anything in it changed, drawn from a copy made for this one use:
 //!   the original goes on drawing wherever else it is drawn.
@@ -48,6 +49,7 @@ use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use super::fonts::Font;
 use super::pixels;
+use super::shapes::{covered, Fate, Sketch};
 use crate::lex::{ops, Op, Operand};
 use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
@@ -62,10 +64,14 @@ const MAX_DEPTH: usize = 12;
 /// Forms walked for one page at most.
 const MAX_FORMS: usize = 2_000;
 /// A form's content is not decoded past this.
-const MAX_FORM_BYTES: usize = 64 * 1024 * 1024;
+pub(super) const MAX_FORM_BYTES: usize = 64 * 1024 * 1024;
 /// Tiles of a pattern looked at under one mark at most; of more than these,
 /// one lies wholly under it.
 const MAX_TILES: f32 = 1_024.0;
+/// Boxes that all the marks come to in a pattern's cell at most; past these
+/// the cell is taken as marked whole. A pattern painted with patterns, each
+/// laid in tiles, came to more at every step until the memory ran out.
+const MAX_ON_CELL: usize = 20_000;
 
 /// What was taken out, counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -110,7 +116,7 @@ pub(super) struct Outcome {
     pub mcids: BTreeSet<i64>,
 }
 
-fn smallest(a: &Rect, b: &Rect) -> Option<Rect> {
+pub(super) fn smallest(a: &Rect, b: &Rect) -> Option<Rect> {
     let r = [
         a[0].max(b[0]),
         a[1].max(b[1]),
@@ -120,7 +126,7 @@ fn smallest(a: &Rect, b: &Rect) -> Option<Rect> {
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
-fn area(r: &Rect) -> f32 {
+pub(super) fn area(r: &Rect) -> f32 {
     (r[2] - r[0]).max(0.0) * (r[3] - r[1]).max(0.0)
 }
 
@@ -145,7 +151,8 @@ fn holds(quad: &[(f32, f32); 4], p: (f32, f32)) -> bool {
 /// The marks of one page, in its user space.
 pub(super) struct Marks {
     pub boxes: Vec<Rect>,
-    /// Points in letters that go though no box holds enough of them.
+    /// Points in letters that go though no box holds enough of them, from the
+    /// left: a page has a hundred thousand letters to ask about.
     letters: Vec<(f32, f32)>,
 }
 
@@ -174,7 +181,10 @@ impl Marks {
         self.boxes.iter().any(|m| {
             (m[0]..=m[2]).contains(&cx) && (m[1]..=m[3]).contains(&cy)
                 || (whole > 0.0 && smallest(m, &b).is_some_and(|o| area(&o) >= 0.4 * whole))
-        }) || self.letters.iter().any(|p| holds(quad, *p))
+        }) || self.letters[self.letters.partition_point(|p| p.0 < b[0])..]
+            .iter()
+            .take_while(|p| p.0 <= b[2])
+            .any(|p| holds(quad, *p))
     }
 
     /// All of `b`, but for half a point, is under one mark.
@@ -213,30 +223,11 @@ impl Marks {
                     out.push([m[0] - dx, m[1] - dy, m[2] - dx, m[3] - dy]);
                 }
             }
-        }
-        Marks::over(out)
-    }
-
-    /// A path whose box is `b`: a quarter of it under one mark, or all of it
-    /// under the marks together. A line, which has no area, is given a point
-    /// of thickness.
-    fn cover_path(&self, b: &Rect) -> bool {
-        let mut b = *b;
-        for (lo, hi) in [(0, 2), (1, 3)] {
-            if b[hi] - b[lo] < 1.0 {
-                let mid = (b[lo] + b[hi]) / 2.0;
-                b[lo] = mid - 0.5;
-                b[hi] = mid + 0.5;
+            if out.len() > MAX_ON_CELL {
+                return Marks::over(vec![*cell]);
             }
         }
-        let whole = area(&b);
-        let under: f32 = self
-            .boxes
-            .iter()
-            .filter_map(|m| smallest(m, &b))
-            .map(|o| area(&o))
-            .fold(0.0, f32::max);
-        whole > 0.0 && under >= 0.25 * whole
+        Marks::over(out)
     }
 }
 
@@ -415,6 +406,60 @@ fn translate(x: f32, y: f32) -> Matrix {
     Matrix([1.0, 0.0, 0.0, 1.0, x, y])
 }
 
+/// What the fates of a path's outlines made of it.
+#[derive(Default)]
+struct Laid {
+    changed: bool,
+    /// Nothing of it is left to paint.
+    empty: bool,
+    /// Its last outline is no longer the one it was.
+    last: bool,
+}
+
+/// Writes the `fates` of a path's outlines over its operators at `path`.
+fn lay_out(
+    path: &[Range<usize>],
+    fates: Vec<(Range<usize>, Fate)>,
+    ctm: Matrix,
+    edits: &mut Vec<(Range<usize>, Vec<u8>)>,
+) -> Laid {
+    let back = ctm.invert();
+    let mut laid = Laid {
+        empty: true,
+        ..Laid::default()
+    };
+    for (at, fate) in fates {
+        laid.last = fate != Fate::Stays;
+        laid.changed |= laid.last;
+        laid.empty &= fate == Fate::Goes;
+        let lines = match (fate, back) {
+            (Fate::Stays, _) => continue,
+            (Fate::Cut(lines), Some(back)) => drawn(&lines, back),
+            _ => Vec::new(),
+        };
+        let mut with = Some(lines);
+        for range in path.get(at).unwrap_or_default() {
+            edits.push((range.clone(), with.take().unwrap_or_default()));
+        }
+    }
+    laid
+}
+
+/// Lines on the page, each closed or not, as path operators.
+fn drawn(lines: &[(Vec<(f32, f32)>, bool)], back: Matrix) -> Vec<u8> {
+    let mut out = String::new();
+    for (line, closed) in lines {
+        for (k, (x, y)) in line.iter().enumerate() {
+            let (x, y) = back.apply(*x, *y);
+            out.push_str(&format!("{x} {y} {} ", if k == 0 { "m" } else { "l" }));
+        }
+        if *closed {
+            out.push_str("h ");
+        }
+    }
+    out.into_bytes()
+}
+
 fn hex(bytes: &[u8]) -> String {
     let mut s = String::with_capacity(bytes.len() * 2 + 2);
     s.push('<');
@@ -474,11 +519,13 @@ pub(super) struct Walker<'a> {
 
 impl<'a> Walker<'a> {
     pub fn new(pdf: &'a mut PdfDocument, marks: &[Rect], letters: &[(f32, f32)]) -> Self {
+        let mut letters = letters.to_vec();
+        letters.sort_by(|a, b| a.0.total_cmp(&b.0));
         Self {
             pdf,
             marks: Marks {
                 boxes: marks.to_vec(),
-                letters: letters.to_vec(),
+                letters,
             },
             masked: false,
             masks: HashMap::new(),
@@ -568,6 +615,7 @@ impl<'a> Walker<'a> {
         let mut path: Vec<Range<usize>> = Vec::new();
         let mut path_box: Option<Rect> = None;
         let mut only_boxes = true;
+        let mut sketch = Sketch::default();
         let mut clip = false;
         let mut count = 0usize;
         let xobjects = self.group(resources, Group::XObject.key());
@@ -769,6 +817,7 @@ impl<'a> Walker<'a> {
                         });
                     }
                     only_boxes &= matches!(name, b"re" | b"h");
+                    sketch.add(name, &points);
                     path.push(op.range.clone());
                 }
                 b"W" | b"W*" => clip = true,
@@ -780,18 +829,34 @@ impl<'a> Walker<'a> {
                     // in it, all along the line: taken out for one of them,
                     // the others would no longer show.
                     let colour = gs.masked && only_boxes;
-                    let goes =
-                        |b: Rect| self.marks.cover_path(&b) && !(colour && !self.marks.hold(&b));
-                    if name != b"n" && !clip && path_box.is_some_and(goes) {
-                        for range in path.drain(..) {
-                            edits.push((range, Vec::new()));
+                    let boxes = &self.marks.boxes;
+                    let held = path_box.is_some_and(|b| self.marks.hold(&b));
+                    if name != b"n" && !clip && (held || !colour) {
+                        let drawn = matches!(name, b"S" | b"s");
+                        match sketch.fates(drawn, boxes) {
+                            Some(fates) => {
+                                let laid = lay_out(&path, fates, gs.ctm, &mut edits);
+                                self.counts.paths += usize::from(laid.changed);
+                                if laid.empty && laid.changed {
+                                    edits.push((op.range.clone(), Vec::new()));
+                                } else if laid.last && name == b"s" {
+                                    // `s` would join the ends of a border
+                                    // that was cut open.
+                                    edits.push((op.range.clone(), b"S".to_vec()));
+                                }
+                            }
+                            None if path_box.is_some_and(|b| covered(&b, boxes)) => {
+                                edits.extend(path.drain(..).map(|range| (range, Vec::new())));
+                                edits.push((op.range.clone(), Vec::new()));
+                                self.counts.paths += 1;
+                            }
+                            None => {}
                         }
-                        edits.push((op.range.clone(), Vec::new()));
-                        self.counts.paths += 1;
                     }
                     path.clear();
                     path_box = None;
                     only_boxes = true;
+                    sketch = Sketch::default();
                     clip = false;
                 }
                 b"Do" => {
