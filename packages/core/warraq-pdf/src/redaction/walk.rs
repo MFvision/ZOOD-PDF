@@ -634,8 +634,15 @@ impl<'a> Walker<'a> {
                         .map(|(x, y)| gs.ctm.apply(x, y));
                     if self.marks.touch(&bounds(&quad)) {
                         let bytes = &content[op.range.clone()];
-                        match pixels::paint_inline(bytes, &op, op.range.start, gs.ctm, self.marks.0)
-                        {
+                        match pixels::paint_inline(
+                            &self.pdf.doc,
+                            resources,
+                            bytes,
+                            &op,
+                            op.range.start,
+                            gs.ctm,
+                            self.marks.0,
+                        ) {
                             Some(painted) => {
                                 self.counts.images += 1;
                                 edits.push((op.range.clone(), painted));

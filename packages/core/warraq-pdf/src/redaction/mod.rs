@@ -23,6 +23,7 @@ use crate::{Error, PdfDocument, Result};
 
 pub(crate) mod fonts;
 mod pixels;
+mod samples;
 #[rustfmt::skip]
 mod standard;
 mod walk;

@@ -374,13 +374,50 @@ fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Bilevel rows decoded from CCITT data, one bit a pixel, 1 for white.
-struct Bits {
+/// Bilevel rows decoded from CCITT or JBIG2 data, one bit a pixel, 1 for
+/// white. Columns and rows past its size are passed over.
+pub(crate) struct Bits {
     width: u32,
     row: Vec<u8>,
     rows: Vec<u8>,
     at: u32,
     limit: usize,
+}
+
+impl Bits {
+    pub(crate) fn new(width: u32, rows: usize) -> Bits {
+        let row_bytes = width.div_ceil(8) as usize;
+        let limit = row_bytes * rows;
+        Bits {
+            width,
+            row: vec![0; row_bytes],
+            rows: Vec::with_capacity(limit),
+            at: 0,
+            limit,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// All its rows, those never decoded white, or 0 where `white` is not 1.
+    pub(crate) fn filled(mut self, white: bool) -> Vec<u8> {
+        self.rows.resize(self.limit, if white { 0xFF } else { 0 });
+        self.rows
+    }
+}
+
+impl hayro_jbig2::Decoder for Bits {
+    fn push_pixel(&mut self, black: bool) {
+        hayro_ccitt::Decoder::push_pixel(self, !black);
+    }
+    fn push_pixel_chunk(&mut self, black: bool, chunk_count: u32) {
+        hayro_ccitt::Decoder::push_pixel_chunk(self, !black, chunk_count);
+    }
+    fn next_line(&mut self) {
+        hayro_ccitt::Decoder::next_line(self);
+    }
 }
 
 impl hayro_ccitt::Decoder for Bits {
@@ -436,13 +473,7 @@ fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
     };
     let columns = l.tile_width;
     let row_bytes = columns.div_ceil(8) as usize;
-    let mut out = Bits {
-        width: columns,
-        row: vec![0; row_bytes],
-        rows: Vec::with_capacity(row_bytes * rows as usize),
-        at: 0,
-        limit: row_bytes * (rows + ROWS_TOO_MANY) as usize,
-    };
+    let mut out = Bits::new(columns, (rows + ROWS_TOO_MANY) as usize);
     let mut ctx = DecoderContext::new(DecodeSettings {
         columns,
         rows: rows + ROWS_TOO_MANY,
