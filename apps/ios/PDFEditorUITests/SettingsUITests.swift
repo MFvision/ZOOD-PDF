@@ -25,8 +25,17 @@ class SettingsTestCase: XCTestCase {
     }
 
     func openSettings(in app: XCUIApplication) {
-        app.homeSettingsCard().tap()
-        XCTAssertTrue(app.otherElements["settings.form"].waitForExistence(timeout: 10) || app.collectionViews.firstMatch.waitForExistence(timeout: 5))
+        let card = app.homeSettingsCard()
+        // Home's cards move down as files that have just come are listed above
+        // them: pressed once the card stands still (iPad, run 53095007260).
+        var place = CGRect.null
+        for _ in 0..<20 where card.frame != place {
+            place = card.frame
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
+        card.tap()
+        let open = app.otherElements["settings.form"].waitForExistence(timeout: 20) || app.collectionViews.firstMatch.waitForExistence(timeout: 10)
+        XCTAssertTrue(open, "Settings opens; its card was pressed at \(place), now \(card.exists ? "\(card.frame), in reach \(card.isHittable)" : "gone")")
     }
 
     /// The lock turned on in Settings, which is left open.
