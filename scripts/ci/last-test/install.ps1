@@ -32,3 +32,5 @@ if ($Reach) {
   New-Item $key -Force | Out-Null
   Set-ItemProperty $key -Name 'warraq-desktop.exe' -Value '--remote-debugging-port=9333'
 }
+# Print comes out of the printer that makes a PDF, which a test can read.
+(New-Object -ComObject WScript.Network).SetDefaultPrinter('Microsoft Print to PDF')

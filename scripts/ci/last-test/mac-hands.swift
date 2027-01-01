@@ -40,7 +40,12 @@ func walk(_ element: AXUIElement, _ depth: Int, _ into: inout [Seen]) {
   into.append(Seen(element: element, role: role, name: words(element), value: value, box: frame(element), depth: depth))
   for child in (read(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [] { walk(child, depth + 1, &into) }
 }
-func app() -> NSRunningApplication? { NSWorkspace.shared.runningApplications.first { $0.executableURL?.lastPathComponent == "warraq-desktop" } }
+// The list of running apps is only brought up to date while the run loop
+// turns: without this the app started a second time was never seen.
+func app() -> NSRunningApplication? {
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+  return NSWorkspace.shared.runningApplications.first { $0.executableURL?.lastPathComponent == "warraq-desktop" && !$0.isTerminated }
+}
 func all() -> [Seen] {
   guard let running = app() else { return [] }
   let root = AXUIElementCreateApplication(running.processIdentifier)
@@ -101,6 +106,8 @@ while let line = readLine() {
       let units = Array(String(letter).utf16)
       for down in [true, false] {
         let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
+        // Said outright: letters typed after Cmd+Enter were taken with Cmd, and an "s" opened Save.
+        event?.flags = []
         event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
         event?.post(tap: .cghidEventTap)
       }

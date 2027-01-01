@@ -59,12 +59,65 @@ index a20d43e0..ca7183bc 100644
    await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
  }
  
+diff --git a/apps/web/e2e/installed-print.spec.ts b/apps/web/e2e/installed-print.spec.ts
+new file mode 100644
+index 00000000..dbf310f1
+--- /dev/null
++++ b/apps/web/e2e/installed-print.spec.ts
+@@ -0,0 +1,47 @@
++import { expect } from '@playwright/test';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { openPdf, test } from './helpers';
++import { INSTALLED, answerWith, picture, pressKeys } from './installed';
++import { callOn, core } from './pdfBytes';
++
++/**
++ * Print, to the paper's edge: the installed app, its print window, the
++ * printer, and the sheets that come out of it. "Microsoft Print to PDF" is
++ * the printer, so the sheets are a PDF that can be read. `print.spec.ts`
++ * stops where the browser's print window opens.
++ */
++test.skip(!INSTALLED, 'needs the installed Windows app and its printer');
++
++const THREE_PAGES = fileURLToPath(new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url));
++
++async function sizes(path: string): Promise<[number, number][]> {
++  const { Document } = await core();
++  const file = Document.open(new Uint8Array(readFileSync(path))) as unknown as { page_count(): number; page_size(i: number): Float32Array; free(): void };
++  try {
++    return Array.from({ length: file.page_count() }, (_, i) => [...file.page_size(i)] as [number, number]);
++  } finally {
++    file.free();
++  }
++}
++
++test('every page comes out of the printer', async ({ page, stayLocal: _ }, info) => {
++  test.setTimeout(240_000);
++  await page.goto('/');
++  await openPdf(page, THREE_PAGES);
++  await page.getByRole('menubar').getByRole('menuitem', { name: 'File' }).click();
++  await page.getByRole('menuitem', { name: /^Print/ }).click();
++  await page.waitForTimeout(8000);
++  await picture(info.outputPath('print-window.png'));
++  await pressKeys('{ENTER}');
++  const printed = await answerWith('printed.pdf', 60_000);
++  const original = await sizes(THREE_PAGES);
++  const out = await sizes(printed);
++  console.log(`printed ${JSON.stringify(out)} from ${JSON.stringify(original)}`);
++  expect(out).toHaveLength(original.length);
++  for (let i = 0; i < out.length; i += 1) {
++    // Something is on every sheet.
++    const { result } = await callOn<{ images: { pixels: [number, number] }[] }>('images.list', printed, { page: i });
++    expect(result.images.length).toBeGreaterThan(0);
++  }
++});
 diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
 new file mode 100644
-index 00000000..67877dea
+index 00000000..844816e6
 --- /dev/null
 +++ b/apps/web/e2e/installed-update.spec.ts
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,197 @@
 +import { expect, test } from '@playwright/test';
 +import type { Locator, Page } from '@playwright/test';
 +import { execFileSync } from 'node:child_process';
@@ -169,7 +222,8 @@ index 00000000..67877dea
 +  await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test Alnajdi');
 +  await sheet.getByLabel('Name (Arabic)', { exact: true }).fill('سالم تجربة النجدي');
 +  await sheet.getByLabel('E-mail', { exact: true }).fill('salem.test@example.sa');
-+  await page.waitForTimeout(1500);
++  await sheet.getByRole('button', { name: 'Save my details', exact: true }).click();
++  await expect(sheet.getByRole('button', { name: 'Save my details', exact: true })).toBeDisabled();
 +  // A setting a person sees at once: the look.
 +  await sheet.getByRole('navigation').getByRole('button', { name: 'Appearance', exact: true }).click();
 +  const look = sheet.getByRole('radio').nth(2);
@@ -213,7 +267,8 @@ index 00000000..67877dea
 +    mkdirSync(join(DATA, folder), { recursive: true });
 +    writeFileSync(join(DATA, folder, 'kept-by-the-update.bin'), Buffer.alloc(3_000_000, folder));
 +  }
-+  await page.waitForTimeout(3000);
++  // The page's own small storage reaches the disk some seconds after a change.
++  await page.waitForTimeout(20_000);
 +  const was = await stored(page);
 +  await end();
 +  const files = everyFile(DATA);
@@ -262,10 +317,10 @@ index 00000000..67877dea
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..b8bbddef
+index 00000000..fce0aeb5
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,135 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -339,12 +394,13 @@ index 00000000..b8bbddef
 +  public static IntPtr Find(string process) {
 +    IntPtr found = IntPtr.Zero;
 +    var ids = new System.Collections.Generic.HashSet<uint>();
-+    foreach (var p in Process.GetProcessesByName(process)) ids.Add((uint)p.Id);
++    // The window that asks where a printed PDF goes belongs to the page's own process, or to Windows' printing.
++    foreach (var name in new [] { process, "msedgewebview2", "splwow64", "printfilterpipelinesvc" })
++      foreach (var p in Process.GetProcessesByName(name)) ids.Add((uint)p.Id);
 +    EnumWindows((hwnd, data) => {
 +      uint pid; GetWindowThreadProcessId(hwnd, out pid);
 +      if (!ids.Contains(pid) || !IsWindowVisible(hwnd)) return true;
-+      var name = new StringBuilder(64); GetClassNameW(hwnd, name, 64);
-+      if (name.ToString() != "#32770") return true;
++      if (Class(hwnd) != "#32770") return true;
 +      found = hwnd; return false;
 +    }, IntPtr.Zero);
 +    return found;
@@ -402,10 +458,10 @@ index 00000000..b8bbddef
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..e8247ec0
+index 00000000..f31808d5
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,271 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -600,6 +656,27 @@ index 00000000..e8247ec0
 +    const file = await until(`${name} on the disk`, () => readdirSync(into).find((one) => !one.startsWith('.zood-saving-')), 60_000);
 +    return done(join(into, file));
 +  }, ms);
++}
++
++/** Answers the next file window with a path of the test's own, and gives the path back once the file is there and whole. */
++export async function answerWith(name: string, ms: number): Promise<string> {
++  const into = join(app!.folder, `printed-${++copies}`, name);
++  mkdirSync(dirname(into), { recursive: true });
++  await until('a window that asks where to save', async () => (await panel()) !== null, ms);
++  await hands(`fill ${into}`);
++  let last = '';
++  return until(`${name}, whole`, async () => {
++    const now = stamp(into);
++    await pause(1500);
++    const whole = now !== 'none' && !now.endsWith(' 0') && now === last;
++    last = now;
++    return whole ? into : null;
++  }, ms);
++}
++
++/** A picture of the whole screen, kept with the test's results and shown in the log. */
++export async function picture(path: string): Promise<void> {
++  await hands(`screen ${path}`).catch(() => undefined);
 +}
 +
 +type Files = string | string[] | { name: string; buffer: Buffer } | { name: string; buffer: Buffer }[];

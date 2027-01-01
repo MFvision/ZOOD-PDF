@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 
 const [, , HANDS, APP, TREE, ...ONLY] = process.argv;
 if (!process.env.GITHUB_ACTIONS) throw new Error('only on a GitHub machine: this empties the app\'s data');
-const { textOf, wordsSeen } = await import(pathToFileURL(join(TREE, 'apps/web/e2e/pdfBytes.ts')).href);
+const { callOn, textOf, wordsSeen } = await import(pathToFileURL(join(TREE, 'apps/web/e2e/pdfBytes.ts')).href);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const work = mkdtempSync(join(tmpdir(), 'zood-main-'));
 const out = join(process.env.RUNNER_TEMP, 'mac-main');
@@ -167,17 +167,48 @@ const THINGS = {
     for (const word of ['الوصف', 'الكمية', 'Warraq Pro', '<w:tbl>', '<w:bidi']) must(xml.includes(word), `the Word file has ${word}`);
   },
   async 'fill a form and sign it'() {
-    const { folder } = await open(fixture('corpus/arabic/generated/acroform-pdflib-arabic-fields.pdf'));
+    const { folder } = await open(fixture('fixtures/forms/choices-plain.pdf'));
     await tool('Fill & sign');
-    console.log(describe(await tree()));
-    throw new Error('not written yet');
+    await sleep(2000);
+    console.log(`the form:\n${describe((await tree()).filter((one) => one.b[0] > 180 && one.b[0] < 744))}`);
+    // The first box that takes words, and the first tick.
+    const box = (await tree()).filter((one) => one.r === 'AXTextField' && one.b[1] > 160 && one.b[0] > 190 && one.b[0] < 740)[0];
+    must(box, 'a box to type into is on the page');
+    await ask({ do: 'click', ...middle(box) });
+    await type('Salem 42');
+    await key('tab');
+    await press('AXButton', 'Create a signature');
+    await press('AXButton', 'Type');
+    await click('AXTextField', /John Smith/);
+    await type('Test Signer');
+    await press('AXButton', 'Save');
+    await sleep(1500);
+    await press('AXButton', 'Place signature');
+    await sleep(1000);
+    console.log(`the signatures offered:\n${describe(await tree())}`);
+    await press('AXImage', 'Signature').catch(() => press('AXButton', /Signature/));
+    await ask({ do: 'click', x: 470, y: 600 });
+    await sleep(1500);
+    const path = await save(folder);
+    const bytes = readFileSync(path).toString('latin1');
+    const { result } = await callOn('forms.inspect', path);
+    must(JSON.stringify(result).includes('Salem 42'), `the words are in the field: ${JSON.stringify(result).slice(0, 600)}`);
+    must(/\/Subj\s*\(Signature\)|\/Subtype\s*\/(Stamp|Ink)/.test(bytes), 'the signature is on the page of the saved file');
   },
   async print() {
-    await open(fixture('fixtures/redact/contract.pdf'));
+    const { folder } = await open(fixture('fixtures/redact/contract.pdf'));
     await key('p', { cmd: true });
-    await sleep(6000);
-    console.log(describe(await tree()));
-    throw new Error('not written yet');
+    await until('the print window', async () => (await tree()).some((one) => is(one, 'AXButton', 'Print')), 60_000);
+    await sleep(2500);
+    console.log(`the print window:\n${describe(await tree())}`);
+    // macOS's own "Save as PDF", from the PDF list of the print window.
+    await press(null, /^PDF/);
+    await sleep(800);
+    await press(null, /^Save as PDF/);
+    const path = await saveAs(folder, 'printed.pdf');
+    const first = await callOn('images.list', path, { page: 0 });
+    const words = (await textOf(path)).trim();
+    must(first.result.images.length > 0 || words.length > 20, 'something is on the printed sheet');
   },
 };
 
