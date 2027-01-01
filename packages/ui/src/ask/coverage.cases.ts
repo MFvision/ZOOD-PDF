@@ -131,6 +131,9 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // A file made a PDF: the letters of «بي دي اف» were read as three words, and only the default app's name has them (the third judge, 2027-01-01).
+  'ابي احول ملف وورد الى بي دي اف', 'يمكن أحول وورد إلى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'خل الوورد بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف',
+  'سو لي بي دي اف من ملف الوورد', 'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'حول البي دي اف الى وورد', 'أرسل لي البي دي اف', 'وش معنى بي دي اف',
   // Said in passing, or files by when they were (the third judge, 2027-01-01: each was offered a setting).
   'good night', 'heading home now', 'I am going home', 'take your time', 'الملفات المفتوحة من أمس', "I'm off to bed", 'ok I have to go home', 'see you tomorrow everyone', 'on my way to the office',
   'leaving for the day', 'take all the time you need', 'when you have time', 'تصبح على خير', 'بروح البيت الحين', 'راجع البيت بعد شوي', 'خذ راحتك', 'على راحتك', 'متى ما فضيت', 'the files I opened yesterday', 'my documents from last week', 'ملفات الأسبوع الماضي',
@@ -254,6 +257,7 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   // Why, with a "never" or a thing of the room in it (the third judge's seventh list, 2027-01-01).
   ['turn off the ring, I never use it', 'ring=off'], ['light theme please, the projector washes everything out', 'theme=light'], ['turn on dark mode, the car is dark', 'theme=dark'], ['switch the app to English for the auditor', 'lang=en'], ['let the assistant search the web', 'askWeb=on'],
   ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
+  ['حول البرنامج الافتراضي للبي دي اف الى زود', 'defaultApp'], ['ابي زود يفتح ملفات بي دي اف', 'defaultApp'], ['خل زود يفتح كل ملفات البي دي اف', 'defaultApp'], ['افتح كل ملفات البي دي اف بزود', 'defaultApp'], ['برنامج البي دي اف الافتراضي', 'defaultApp'],
   // Written after the rule, to try it: 25 of 30 at first.
   ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],
   ['stop reading the answers I am on a train', 'talkBack'], ['I would like bigger icons for my old eyes', 'iconSize'], ['use the blue accent it matches our brand', 'accent'], ['stop the motion I feel sick', 'reduceMotion'],
