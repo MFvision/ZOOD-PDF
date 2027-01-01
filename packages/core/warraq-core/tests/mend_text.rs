@@ -231,14 +231,15 @@ fn a_text_made_to_be_slow_is_not() {
 }
 
 /// Word stretches a line with strokes that lie on each other: each is a
-/// letter of the file, and none is the one before it drawn again.
+/// letter of the file, and none is the one before it drawn again. (Of two
+/// letters as close as this the second is the first drawn bold: L65.)
 #[test]
-fn letters_in_a_row_that_overlap_are_all_read() {
+fn strokes_in_a_row_that_overlap_are_all_read() {
     let mut doc = PdfDocument::open(file("coretext-geezapro-paragraphs"), None).unwrap();
     let page = *doc.doc_ref().get_pages().values().next().unwrap();
     let content = Stream::new(
         Dictionary::new(),
-        b"BT /Plain 12 Tf -2.4 Tc 100 500 Td (Billl) Tj ET".to_vec(),
+        b"BT /Plain 12 Tf -3.7 Tc 100 500 Td (Bi---l) Tj ET".to_vec(),
     );
     let font =
         lopdf::dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" };
@@ -257,7 +258,7 @@ fn letters_in_a_row_that_overlap_are_all_read() {
         .unwrap()
         .extract_text(0)
         .unwrap();
-    assert_eq!(read.matches('l').count(), 3, "{read}");
+    assert_eq!(read.matches('-').count(), 3, "{read}");
 }
 
 /// The iPhone's own PDFs of an old Word and PowerPoint file, as GitHub's

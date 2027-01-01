@@ -586,58 +586,13 @@ struct GlyphDevice {
     /// what marks a face that builds dotted letters from a skeleton plus dots.
     /// A font whose marks came from its own ToUnicode or cmap is not one of these.
     skeleton_fonts: std::collections::HashSet<u32>,
-    /// The glyphs drawn so far, by where. One drawn again on itself is one
-    /// glyph to a reader: text filled and stroked (render mode 2, how many
-    /// producers make type bold), or a whole word drawn a second time, in
-    /// place or a hair beside. An old Word file printed on an iPhone read
-    /// back so ("ووتتححتتهه" for "وتحته", 2026-12-31).
-    drawn: HashMap<Drawn, (f64, f64, usize)>,
-    /// The glyph drawn last, how many were before it, and where in that count
-    /// the row of the same glyph it ends began.
-    row: Option<((usize, u32), usize, usize)>,
+    /// The glyph last filled, and where: text drawn to be filled and stroked
+    /// (render mode 2, how many producers make type bold) reaches the device
+    /// twice, and is one glyph to a reader.
+    last_fill: Option<((usize, u32), [f64; 6])>,
 }
 
-/// A glyph, how it is turned and sized, and the square of the page it is in.
-type Drawn = ((usize, u32), [i64; 4], (i64, i64));
-
-/// How far beside itself, in parts of its size, a glyph drawn again is still
-/// the same letter: under a quarter of the narrowest letter's width.
-const SAME_PLACE: f64 = 0.045;
-
 impl GlyphDevice {
-    /// Whether this glyph is on the page already, in this place.
-    fn again(&mut self, glyph: (usize, u32), c: &[f64; 6], stroked: bool) -> bool {
-        let square = (c[0] * c[0] + c[1] * c[1]).sqrt() * 1000.0 * SAME_PLACE;
-        if !(square.is_finite() && square > 1e-6) {
-            return false;
-        }
-        let turned = [c[0], c[1], c[2], c[3]].map(|v| (v * 1e6).round() as i64);
-        let (x, y) = (c[4], c[5]);
-        let (count, began) = match self.row {
-            Some((last, count, began)) if last == glyph => (count + 1, began),
-            Some((_, count, _)) => (count + 1, count + 1),
-            None => (0, 0),
-        };
-        self.row = Some((glyph, count, began));
-        let (column, row) = ((x / square).floor() as i64, (y / square).floor() as i64);
-        for (i, j) in (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j))) {
-            let near = (column.saturating_add(i), row.saturating_add(j));
-            if let Some((a, b, at)) = self.drawn.get(&(glyph, turned, near)) {
-                // Word and LibreOffice stretch a line with strokes that lie on
-                // each other ("تؤكــد"): in a row of one glyph each is a letter,
-                // unless it is the outline of the one just filled.
-                let twin =
-                    *at < began || (stroked && *at == count - 1 && (a - x, b - y) == (0.0, 0.0));
-                if twin && (a - x).abs() < square && (b - y).abs() < square {
-                    return true;
-                }
-            }
-        }
-        self.drawn
-            .insert((glyph, turned, (column, row)), (x, y, count));
-        false
-    }
-
     /// Learn gid → text by shaping each Arabic-script letter isolated, initial, medial and final
     /// (joined through tatweel) plus the lam-alef pairs, using the embedded font's GSUB. Real
     /// Google Docs exports keep GSUB in their subsets; Chrome print and Word drop it.
@@ -762,11 +717,11 @@ impl<'a> Device<'a> for GlyphDevice {
             ),
             Glyph::Type3(_) => (usize::MAX, 0),
         };
-        if key.0 != usize::MAX
-            && !matches!(mode, GlyphDrawMode::Invisible)
-            && self.again(key, &c, matches!(mode, GlyphDrawMode::Stroke(_)))
-        {
-            return;
+        let filled = self.last_fill.take();
+        match mode {
+            GlyphDrawMode::Stroke(_) if filled == Some((key, c)) => return,
+            GlyphDrawMode::Fill => self.last_fill = Some((key, c)),
+            _ => {}
         }
         // glyph outlines are in 1/1000 text space, so the transform scale is size/1000
         let size = ((c[0] * c[0] + c[1] * c[1]).sqrt() * 1000.0) as f32;

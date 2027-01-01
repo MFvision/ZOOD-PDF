@@ -256,7 +256,7 @@ jobs:
             "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
             # Its unit tests take half an hour, and the iPad's screens over two hours.
             # WindowUITests leaves a second window, which comes back with the app: last.
-            "iPad unit tests") KIND=iPad; SUITES="ViewUITests LibraryUITests ThemeUITests OnboardingUITests LibraryAuditTests WindowUITests" ;;
+            "iPad unit tests") KIND=iPad; SUITES="ViewUITests LibraryUITests ThemeUITests OnboardingUITests LibraryAuditTests SignatureHoldUITests WindowUITests" ;;
             *) KIND=iPad; SUITES="OpensWithoutUITests LaunchTests FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests" ;;
           esac
           export KIND
