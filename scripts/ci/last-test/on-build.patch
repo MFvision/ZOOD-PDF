@@ -235,17 +235,18 @@ index 00000000..046a51fd
 +});
 diff --git a/apps/web/e2e/installed-racing.spec.ts b/apps/web/e2e/installed-racing.spec.ts
 new file mode 100644
-index 00000000..b2fd3eef
+index 00000000..be1f6a84
 --- /dev/null
 +++ b/apps/web/e2e/installed-racing.spec.ts
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,158 @@
 +import { expect, test } from '@playwright/test';
 +import type { Page } from '@playwright/test';
-+import { copyFileSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
++import { spawn } from 'node:child_process';
++import { copyFileSync, existsSync, mkdtempSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 +import { tmpdir } from 'node:os';
 +import { join } from 'node:path';
 +import { embedDocument, pageBox } from './helpers';
-+import { INSTALLED, attach, begin, ended, launch } from './installed';
++import { INSTALLED, answerWith, attach, begin, ended, launch } from './installed';
 +import { sheets } from './desk';
 +
 +/**
@@ -259,7 +260,6 @@ index 00000000..b2fd3eef
 +test.setTimeout(1_500_000);
 +
 +const SESSION = join(process.env.APPDATA ?? '', 'app.warraq.desktop', 'session.json');
-+const LATER = (process.env.ZOOD_RACE_MS ?? '0 250 500 1000 1500 2000 3000 4000 6000').split(' ').map(Number);
 +const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 +const front = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true });
 +/** Pages by file, so that the page view's own count says which file it shows. */
@@ -292,6 +292,8 @@ index 00000000..b2fd3eef
 +  console.log(`session: ${session.toString('utf8')}`);
 +
 +  const wrong: string[] = [];
++  /** The second file has no tab in front at all. */
++  const lost: string[] = [];
 +  let n = 0;
 +  /** Starts the app with `first`, gives it `then` after `wait`, and looks once all is quiet. Leaves it running. */
 +  const round = async (what: string, first: string[], then: string, wait: number, tab: boolean): Promise<{ page: Page; round: Round }> => {
@@ -299,43 +301,60 @@ index 00000000..b2fd3eef
 +    const log = join(mine, `app-${(n += 1)}.log`);
 +    const began = Date.now();
 +    const at: Record<string, number> = {};
-+    launch(first.map(path), log);
++    // 0.4.45 writes its log to its own output only, later ones to a file as well.
++    const out = openSync(log, 'a');
++    spawn(INSTALLED!, first.map(path), { detached: true, stdio: ['ignore', out, out], env: { ...process.env, WARRAQ_DEBUG: '1' } }).unref();
 +    let given = false;
-+    while (Date.now() - began < Math.max(9000, wait + 7000)) {
++    while (Date.now() - began < Math.max(7000, wait + 4000)) {
 +      if (!given && Date.now() - began >= wait) {
 +        given = true;
 +        at.given = Date.now() - began;
 +        launch([path(then)], join(mine, 'x.log'));
 +      }
 +      const said = existsSync(log) ? readFileSync(log, 'utf8') : '';
-+      for (const [name, words] of [['tab back', 'opened #1,'], ['second file in front', 'opened #2,'], ['view ready', 'embedpdf ready'], ['drawn', 'embedpdf drew']] as const) if (at[name] === undefined && said.includes(words)) at[name] = Date.now() - began;
-+      await pause(25);
++      for (const [name, words] of [['asked', 'open requests'], ['first file read', 'opened #1,'], ['second file read', 'opened #2,'], ['view ready', 'embedpdf ready'], ['drawn', 'embedpdf drew']] as const) if (at[name] === undefined && said.includes(words)) at[name] = Date.now() - began;
++      await pause(15);
 +    }
 +    const { page } = await attach(info);
-+    const pages = (await embedDocument(page)).pages;
-+    const shown = Object.keys(PAGES).find((name) => PAGES[name] === pages) ?? `${pages} pages`;
-+    const inFront = ((await front(page).textContent()) ?? '').trim();
++    const pages = await embedDocument(page).then((seen) => seen.pages, () => 0);
++    const shown = pages === 0 ? 'nothing' : Object.keys(PAGES).find((name) => PAGES[name] === pages) ?? `${pages} pages`;
++    const inFront = (await front(page).count()) ? ((await front(page).textContent()) ?? '').trim() : 'none';
 +    const right = inFront.includes(shown);
 +    if (!right) wrong.push(`${what}, ${wait} ms`);
-+    console.log(`RACE ${what}, second file after ${wait} ms: tab ${inFront}, page shows ${shown} ${right ? 'right' : 'WRONG'} ${JSON.stringify(at)}`);
++    if (!inFront.includes(then)) lost.push(`${what}, ${wait} ms`);
++    console.log(`RACE ${what}, second file after ${wait} ms: tab ${inFront}, page shows ${shown} ${right ? 'right' : 'WRONG'}${inFront.includes(then) ? '' : ' SECOND FILE LOST'} ${JSON.stringify(at)}`);
 +    return { page, round: { at, shown, inFront } };
 +  };
 +
++  let tried = 0;
 +  let harm: [string, string[], string, number, boolean] | null = null;
 +  for (const [what, first, then, tab] of [
 +    ['last time’s tab, then a double-click', [], 'new', true],
 +    ['two files chosen together, ZOOD closed', ['new'], 'more', false],
 +  ] as const) {
-+    for (const wait of LATER) {
++    // Two starts to see when this machine is ready, then close steps over that time.
++    let ready = 0;
++    let asked = 99_999;
++    for (let start = 0; start < 2; start += 1) {
++      const { round: seen } = await round(`${what} (looking)`, [...first], then, 6000, tab);
++      ready = Math.max(ready, seen.at['view ready'] ?? 3000);
++      asked = Math.min(asked, seen.at.asked ?? 1000);
++      await ended('Task Manager');
++    }
++    const steps = [0, 20, 50, 100, 200, 400];
++    for (let ms = Math.max(500, asked - 300); ms <= ready + 150; ms += 60) steps.push(ms);
++    tried += steps.length;
++    for (const wait of steps) {
 +      const { round: seen } = await round(what, [...first], then, wait, tab);
 +      if (!harm && !seen.inFront.includes(seen.shown)) harm = [what, [...first], then, wait, tab];
 +      await ended('Task Manager');
 +    }
 +  }
-+  console.log(`RACE wrong in ${wrong.length} of ${LATER.length * 2}: ${wrong.join('; ')}`);
++  console.log(`RACE wrong in ${wrong.length} of ${tried}: ${wrong.join('; ')}`);
++  console.log(`RACE second file lost in ${lost.length} of ${tried}: ${lost.join('; ')}`);
 +
 +  // What Save does then: a line drawn over the page, Save, and the file opened again.
-+  for (let attempt = 0; harm && attempt < 4; attempt += 1) {
++  for (let attempt = 0; harm && attempt < 12; attempt += 1) {
 +    fresh();
 +    const { page, round: seen } = await round(...harm);
 +    if (seen.inFront.includes(seen.shown)) {
@@ -355,7 +374,11 @@ index 00000000..b2fd3eef
 +    await pause(2500);
 +    console.log(`HARM drawn: tab ${await front(page).textContent()}`);
 +    await page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true }).click();
-+    await pause(6000);
++    // 0.4.45 waits 20 s for the page view and then asks where; its own suggestion is the file just opened.
++    const asks = await answerWith(`${target}.pdf`, 45_000).catch(() => null);
++    console.log(`HARM Save ${asks ? 'asked where to save, and was given another folder' : 'did not ask'}`);
++    if (asks) copyFileSync(asks, path(target));
++    await pause(4000);
 +    const after = readFileSync(path(target));
 +    console.log(`HARM saved: tab ${await front(page).textContent()}, ${target}.pdf ${before.length} -> ${after.length} bytes, ${after.equals(before) ? 'unchanged' : 'CHANGED'}, its own first bytes ${after.subarray(0, before.length).equals(before) ? 'kept' : 'gone'}`);
 +    await page.screenshot({ path: info.outputPath('harm.png'), type: 'png' });
@@ -749,10 +772,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..3c06075a
+index 00000000..6e7397f2
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,314 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -995,7 +1018,8 @@ index 00000000..3c06075a
 +export async function answerWith(name: string, ms: number): Promise<string> {
 +  const into = join(app!.folder, `printed-${++copies}`, name);
 +  mkdirSync(dirname(into), { recursive: true });
-+  await until('a window that asks where to save', async () => (await panel()) !== null, ms);
++  const offered = await until('a window that asks where to save', async () => (await panel()) ?? '', ms);
++  console.log(`the Save window offers “${offered}”`);
 +  await hands(`fill ${into}`);
 +  let last = '';
 +  return until(`${name}, whole`, async () => {
