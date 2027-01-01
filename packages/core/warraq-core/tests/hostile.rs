@@ -1328,6 +1328,27 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         }
         b.into_bytes()
     });
+    // With no index at all, where each of many things is looked for to the
+    // file's end: one to two minutes each (L48).
+    let unindexed = |filler: &str| [three.as_bytes(), filler.as_bytes()].concat();
+    let numbered = |body: &str| {
+        (4..50_004)
+            .map(|n| format!("{n} 0 obj{body}"))
+            .collect::<String>()
+    };
+    add("no index and 50 000 strings that never end", {
+        unindexed(&(numbered(" (\n") + &"a".repeat(MEGABYTE)))
+    });
+    add(
+        "no index, many stream ends, then 50 000 streams with none",
+        {
+            let ends = "endstream ".repeat(MEGABYTE / 10);
+            unindexed(&(ends + &numbered("\n<< /A 1 >>\nstream\nx\n")))
+        },
+    );
+    add("no index and 200 000 trailers", {
+        unindexed(&"trailer\n<< /Root 1 0 R /Size 4 >>\n".repeat(200_000))
+    });
     add("names with every escape", file_of(&[s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R /#00#zz#f #/ #ff#FF /MediaBox [/#41 (\\\\\\0777\\) 1e99999 -.e-.] >>")]));
     add(
         "strings unterminated and octal overflow",

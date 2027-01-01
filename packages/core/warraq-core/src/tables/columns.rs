@@ -998,6 +998,11 @@ pub(super) fn items(
         }
         if run.last().is_some_and(|last| !near(&last.line, &row.line)) {
             flush(&mut run, &mut items);
+            // The first line of the next table, also where it has one text.
+            if row.step.is_some() {
+                run.push(row);
+                continue;
+            }
         }
         // A row whose texts all stand close to each other is one all the same,
         // under rows of about as many.

@@ -9,6 +9,28 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
+
+Correcting the first cell of a table without rules could set the heading over it anew, in another
+face. Two causes, both repaired:
+
+- Chrome prints a variable font (Cairo, Noto Naskh Arabic, Inter) as letters the page draws
+  itself. ZOOD did not ask such letters their size, weight and colour, so a heading and the cell
+  under it looked the same (`warraq-render/src/looks.rs`, `warraq-pdf/src/face.rs`). Word and
+  PowerPoint get the true size, colour and bold of these texts now too.
+- A heading that stands closer to a table than the rows do to each other was read as part of the
+  first row, and was in its cell in Word and Excel, in every font (`part_headings` in
+  `tables/wraps.rs`). A column's title of two lines stays whole; a related fault left its first
+  line out of a table that came after another one (`tables/columns.rs`).
+
+Tried on 264 made-up pages (a heading in a cell on 96 of them before, on none now) and on all 324 PDFs in the tree,
+before and after. Tests: `edit_lines.rs`, `tool_create.rs`; pages:
+`tests/fixtures/edit/make_headings_over_tables.cjs`.
+
+Limits: where Chrome thickens a font that has no bold of its own, the file does not say that it is
+bold, and ZOOD cannot either. A heading set just as the cells are, one cell's line spacing above
+them, is read as the first line of a title of two lines. Run on Linux only.
+
 ## Version 1.0, put together in one place (2026-12-31, draft pull request 165)
 
 The owner wants one final version, 1.0, with every known fault fixed and checked. Each fix was made
@@ -31,6 +53,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
   whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
   a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
+  How badly made containers end is PDFium's own reading, its odd turns too (`Words` in `mend.rs`):
+  12,000 random ones gave the pages the screen shows. Where the screen takes page 2 from inside such
+  a container, the tools do as well, so that they work on the page that was seen.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
