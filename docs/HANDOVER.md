@@ -69,6 +69,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
   the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
   many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
+- **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
+  words in it and the live words hidden over it, since the damaged files were mended. The picture
+  is now drawn from the copy without its words (`open_renderer`).
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
