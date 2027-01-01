@@ -772,9 +772,24 @@ const ACROSS = new Set(
     بائع بايع مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
   `),
 );
-/** Who takes part in something, by what it is: "Event participant", «المشارك في الدورة». An event by itself has a name of its own, which is not the person's. */
-const TAKES_PART =
-  /(?<= )(?:(?:program|programme|event|workshop|course|competition|conference|seminar) (participants?|attendees?|registrants?)|(participants?|attendees?|registrants?) (?:in|of) (?:the )?(?:program|programme|event|workshop|course|competition|conference|seminar)|((?:ال)?مشاركه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط))(?= )/g;
+/** Who takes part in something or pays for it, by what it is: "Event participant", «المشارك في الدورة», «المشترك في الخدمة». The thing by itself has a name of its own, which is not the person's. */
+const TAKEN_PART_IN = 'program|programme|event|workshop|course|competition|conference|seminar|service|insurance|club';
+const WHO_TAKES_PART = 'participants?|attendees?|registrants?|subscribers?|members?';
+const TAKES_PART = new RegExp(
+  `(?<= )(?:(?:${TAKEN_PART_IN}) (${WHO_TAKES_PART})|(${WHO_TAKES_PART}) (?:in|of|to) (?:the )?(?:${TAKEN_PART_IN})|((?:ال)?(?:مشارك|مشترك)ه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط|خدمه|تامين|نادي|نظام|باقه|صندوق)(?: (?:ال)?(?:طبي|صحي|تدريبي)ه?)?)(?= )`,
+  'g',
+);
+/**
+ * Words that are ordinary on a form («طلب دورة», "Hospital visit") and with
+ * nothing but these others beside them head the thing itself: under
+ * «بيانات الدورة» «الاسم» is the course's.
+ */
+const ITS_OWN = new Set(list('clinic hospital centre center building عياده مستشفي مجمع مركز مستوصف مبني دوره دورات'));
+const OF_A_THING = new Set(list('details detail information info data the date schedule required بيانات معلومات تفاصيل تاريخ جدول مطلوبه تدريبيه مهنيه اولي ثانيه ثالثه اولا ثانيا ثالثا رابعا خامسا'));
+const headsAThing = (key: string): boolean => {
+  const words = key.split(' ').filter((word) => /\p{L}/u.test(word));
+  return words.some((word) => isIn(ITS_OWN, word)) && words.every((word) => isIn(ITS_OWN, word) || isIn(OF_A_THING, word));
+};
 /** A heading as `readKey` has it, with what is said in several words made one or taken out. */
 const headKey = (text: string): string =>
   ` ${readKey(text)} `
@@ -872,6 +887,7 @@ export function headsAnUnknown(text: string): boolean {
   const details = /(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key);
   if ((!details && SENTENCE.test(key)) || /^(?:other|اخري)$/.test(key) || NO_WORDS.test(text) || /[?؟]|^\s*(?:about|عن)\s/i.test(text)) return false;
   if (NOT_THEM.test(key) || (STAFF_OF.test(key) && key.split(' ').some((word) => isIn(STAFF, word)))) return true;
+  if (headsAThing(key)) return true;
   const words = leftOf(key);
   // A longer line is something to read, but for "Name and signature of the approving authority".
   if (!details && key.split(' ').filter((word) => /\p{L}{2}/u.test(word)).length > SHORT && !/^(?:name|signature|(?:ال)?اسم|(?:ال)?توقيع) /.test(key)) return false;

@@ -194,6 +194,9 @@ so a word added there is also somebody else's with a number or a letter after it
   where the account's first holder is on the form too (`maybeAnother`). By itself it is a subscriber,
   the person. So is "Event participant" or «المشارك في الدورة» (`TAKES_PART`); under "Event" alone
   "Name" is the event's, and is asked.
+- «الدورة», «بيانات الدورة», "Hospital details" and the like head the thing itself (A40, `ITS_OWN`): the name
+  under them is its own, and is asked. «طلب دورة» and "Hospital visit" are still the person's form.
+  «المشترك في الخدمة» and "Insurance subscriber" are the person.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
