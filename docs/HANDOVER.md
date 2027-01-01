@@ -972,8 +972,15 @@ a list or a table changed the lines round it. Not released.
   the second one's heading went into its first cell ("Branches by city Name"). The room over the
   heading tells them apart now (`tables/stacked.rs`), with no lines at all too; a heading row of two
   lines with no line over it was torn off its table, and stays. 168 pages made as the checker's:
-  all right; 266 PDFs, 731 pages, read before and after: none changed. Still one table: a heading
-  less than about 10 px under a table, and two boxed tables with nothing written between them.
+  all right; 266 PDFs, 731 pages, read before and after: none changed.
+  That cut a statement apart at the titles of its parts ("Current assets") when they had room over
+  them, and a table close under another was still taken into it (H35). What FOLLOWS a title tells
+  now (`tables/headed.rs`): headings of columns begin a table, a row of figures goes on with this
+  one. Of 1,287 pages made for it 1,281 are read right (601 before H34), and of 640 new ones 612
+  (280 before); one of the 731 real pages changed, for the better. A column title of several lines
+  keeps its first line there too: of 480 pages with such titles 344 are right (86 before), the rest
+  mostly titles set against the foot or the top of their row. Still wrong besides: plain titles in
+  tight tables without lines, and two tables of words alone whose headings look like any row.
 - **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
   of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
   the 2- raised. 405 PDFs read before and after: only such lines changed.
