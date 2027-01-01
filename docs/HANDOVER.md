@@ -1023,15 +1023,23 @@ holds the test of each fix.
   test program reading the log too slowly (run 53110368201) was the same. The new document, and a
   new layout of the pages, are set once SwiftUI's update is over (`updateUIView` in `PDFKitView`), and
   so are a change of tool and of Edit's field, which give the focus up as well.
-  `SignatureHoldUITests` reads the app's log and wants no round at all. Syntax checked only.
+  `SignatureHoldUITests` reads the app's log and wants no round at all: none in 27 starts of the app on
+  the iPad (run 53122231783), and the separate checker passed it. Not tried on a real iPad.
 - An iPad started on its side with a document open, turned upright and turned back, kept the document
   alone on the screen: the Library and its sidebar did not come back (same run). The columns are
   asked for when the turn is over now (`showColumnsAtRest`), and passed on the iPad (run 53116808964).
 - "1 documents indexed" and 29 more texts with a number are right at every count, in both languages
   (several said two or three numbers and needed a form for each). `check-arabic.py` reads them all at
   0, 1, 2, 3, 11 and 100 on every pull request and found 122 readings wrong before; `--counts` prints them.
-  `CountTests` does the same in the built app. Not run on a Mac yet.
-- The same file says each finger that reached the app and on what, for a press that did nothing.
+  `CountTests` does the same in the built app, and passes on iPhone and iPad (run 53123327688).
+- The start test shows both ways: 8 of 8 starts settle with the repair, and 6 of 8 do not on the
+  commit before it, with up to 40,431 layouts (run 53121404382).
+- The `-warraqHoldups` file says each finger that reached the app and on what, for a press that did
+  nothing. Summarize on the iPhone and Close on the iPad each lost one press in a screen test. It did
+  not come back: 80 presses on Summarize, Done and Close, with the app kept busy in two ways, lost none
+  (`testAPressCountsWhileTheAppIsBusy`, the same run). What lost those two is not proven; the iPhone's
+  was on a Mac so loaded that the app stood for 12 s and was given 4 s of the processor. The switches are
+  another matter, a fault of the switch itself (`App/SwitchTaps.swift`).
 
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
 
