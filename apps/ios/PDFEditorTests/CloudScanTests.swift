@@ -324,6 +324,68 @@ final class CloudScanTests: XCTestCase {
         XCTAssertFalse(session.takesStart())
     }
 
+    /// The text read belongs to the pages it was read from: with a page more,
+    /// less, moved or changed it is read again. The sheet showed the old words
+    /// and had no button to read the new page.
+    func testTheTextReadIsForgottenWhenThePagesChange() async throws {
+        let session = ScanSession(documentsFolder: folder)
+        let image = try picture()
+        await session.add(images: [image, image], origin: .documentCamera, detect: false)
+        await session.recognize()
+        XCTAssertNotNil(session.recognizedText, "read, with or without words")
+
+        await session.add(images: [image], origin: .documentCamera, detect: false)
+        XCTAssertNil(session.recognizedText, "a page was added")
+        await session.recognize()
+        XCTAssertNotNil(session.recognizedText)
+
+        session.move(session.pages[2].id, before: session.pages[0].id)
+        XCTAssertNil(session.recognizedText, "a page was moved")
+        await session.recognize()
+
+        session.remove(session.pages[0].id)
+        XCTAssertNil(session.recognizedText, "a page was removed")
+        await session.recognize()
+
+        session.setQuad(Quad.whole(CGSize(width: 30, height: 40)), for: session.pages[0].id)
+        XCTAssertNil(session.recognizedText, "a page was cut anew")
+        await session.recognize()
+        XCTAssertNotNil(session.recognizedText)
+    }
+
+    private struct ReadingFailed: Error {}
+
+    /// A page that could not be read is not a page with no words: it is said,
+    /// in the text's sheet and after the PDF is saved, and the pages are kept.
+    func testAPageThatCouldNotBeReadIsSaid() async throws {
+        let session = ScanSession(documentsFolder: folder)
+        await session.add(images: [try picture(), try picture(80, 60)], origin: .documentCamera, detect: false)
+        session.reader = { picture, languages in
+            // The second page, which lies on its side.
+            guard picture.width < picture.height else { throw ReadingFailed() }
+            let box = CGRect(x: 5, y: 5, width: 20, height: 8)
+            return Recognition(lines: [RecognizedLine(text: "words", box: box, words: [RecognizedWord(text: "words", box: box, confidence: 1)],
+                                                      confidence: 1, isRightToLeft: false)],
+                               languages: languages, imageSize: CGSize(width: picture.width, height: picture.height))
+        }
+        await session.recognize()
+        XCTAssertEqual(session.recognizedText, "words")
+        XCTAssertEqual(session.unreadPages, 1)
+
+        let url = try await session.savePDF(named: "Half read")
+        XCTAssertEqual(session.unreadPages, 1, "said after saving too")
+        let core = try await Core.open(bytes: try Data(contentsOf: url))
+        let pages = await core.pageCount
+        XCTAssertEqual(pages, 2)
+        let found = try await core.search("words")
+        XCTAssertEqual(found, [0])
+
+        session.reader = { _, languages in Recognition(lines: [], languages: languages, imageSize: .zero) }
+        await session.recognize()
+        XCTAssertEqual(session.recognizedText, "")
+        XCTAssertEqual(session.unreadPages, 0, "no words is no failure")
+    }
+
     func testEveryCardHasAPageOfItsOwnInThePDF() async throws {
         let session = ScanSession(mode: .idCard, documentsFolder: folder)
         let image = try picture(320, 200)

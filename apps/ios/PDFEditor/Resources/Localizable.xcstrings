@@ -15837,6 +15837,46 @@
         }
       }
     },
+    "Pages whose text could not be read: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحات التي تعذّرت قراءة نصها: %lld."
+          }
+        }
+      }
+    },
+    "The text could not be read": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة النص"
+          }
+        }
+      }
+    },
+    "The scan is saved, but not all its words": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حُفظ المسح، لكن ليس كل كلماته"
+          }
+        }
+      }
+    },
+    "Its pages are all there. Pages whose text could not be read: %lld. Searching will not find their words.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحات كلها محفوظة. الصفحات التي تعذّرت قراءة نصها: %lld. لن يجد البحث كلماتها."
+          }
+        }
+      }
+    },
     "Pictures that could not be read, and were left out: %lld.": {
       "localizations": {
         "ar": {

@@ -296,13 +296,18 @@ jobs:
             device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
             echo "== $kind"
             xcrun simctl bootstatus "$device" -b > /dev/null
+            # The scanner's photo test reads the newest photo there is.
+            xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
             for tests in "${unit[*]}" "${screen[*]}"; do
               [ -n "$tests" ] || continue
               TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
-              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              # Every result first. Some four hundred lines of TOUCH came before
+              # them once, and half the iPad's results were cut (2027-01-01).
+              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep "TOUCH" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -200 || true
               grep "^BREAK old-office-file" "only-$kind.log" || true
               # The log can be read only when the whole job is over; these sooner.
               grep -hE "error: -\[" "only-$kind.log" | cut -c1-600 | head -9 | sed "s/^/::error::$kind /" || true
