@@ -906,6 +906,8 @@ released.
   took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
   file was already open: a page asked for now waits until the file is loaded, five minutes at most,
   and stays with that file: another one opened meanwhile was sent to its page.
+  A file that did not open at all (damaged, its password not given, a Word file no PDF could be made
+  of) left its page to the next one too: the page is now part of opening (`OpenOptions.page`).
   Linux web build only; the slow file is a fast one held back, not a real long one.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or

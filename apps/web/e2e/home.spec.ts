@@ -260,6 +260,22 @@ test.describe('the home screen', () => {
       await opensAtItsStart(page);
     });
 
+    test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
+      await (await pickFor(page)).setFiles({ name: 'long.txt', mimeType: 'text/plain', buffer: Buffer.from(lines) });
+      await expect(page.getByRole('tab', { name: /long/ })).toBeVisible();
+      await expect(documentStatus(page)).toContainText('Page 3 of');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is one no PDF can be made of: the next file opened is at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles({ name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      await opensAtItsStart(page);
+    });
+
     test('asks for a password: without it the next file opens at its start', async ({ page, stayLocal: _ }) => {
       test.setTimeout(240_000);
       await (await pickFor(page)).setFiles(LOCKED);
