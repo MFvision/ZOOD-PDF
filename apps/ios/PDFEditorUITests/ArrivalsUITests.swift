@@ -14,7 +14,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String) throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String, trying: String = "") throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -35,10 +35,11 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
         ]
+        if !trying.isEmpty { app.launchArguments += ["-warraqTry", trying] }
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
             let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
-            print("HOLDUPS \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
+            print("HOLDUPS \(trying) \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
         }
         app.launch()
         return app
@@ -134,6 +135,21 @@ final class ArrivalsUITests: XCTestCase {
             }
             app.terminate()
             try assertSettled()
+        }
+    }
+
+    /// MEASURING: what happens to the columns at the start, left alone.
+    func testZWhatSettlesTheColumns() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .portrait
+        let one = [("acroform-pdflib-arabic-fields", "Leave request form")]
+        let two = one + [("chrome-notonaskh-justified-3pages", "Q3 report")]
+        for files in [one, two, one] {
+            for change in ["asis", "noinitial"] {
+                let app = try launch(sharing: files.map { (fixture: $0.0, name: $0.1) }, language: "en", trying: change)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 14))
+                app.terminate()
+            }
         }
     }
 

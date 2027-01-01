@@ -250,6 +250,7 @@ struct LibraryShell: View {
             // window that starts narrow, as on an iPhone, and is made wide.
             // Changed from here once they are, the iPad turned upright kept
             // the Library beside the document (run 53087883415).
+            DebugLaunch.note("width-\(measured)")
             if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
             width = measured
         }
@@ -401,7 +402,10 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
+        .onChange(of: columnVisibility) { was, now in DebugLaunch.note("columns-\(was)-\(now)") }
+        .onChange(of: restored) { DebugLaunch.note("restored-\(columnVisibility)") }
         .onChange(of: library.opened?.id) {
+            DebugLaunch.note("opened-\(library.opened != nil)")
             if sizeClass == .compact { columnVisibility = columns(for: width) }
             // The scene remembers the open document by a bookmark.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
@@ -524,6 +528,8 @@ struct LibraryShell: View {
         // width changes: without it the window was laid out thousands of times
         // at the start (run 53087883415).
         .onChange(of: bookWidth, initial: true) { wasBook, isBook in
+            DebugLaunch.note("book-\(wasBook)-\(isBook)-\(columnVisibility)")
+            if wasBook == isBook, DebugLaunch.trying("noinitial") { return }
             if isBook {
                 arrangeBook()
             } else if wasBook {

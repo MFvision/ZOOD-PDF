@@ -26,6 +26,17 @@ enum DebugLaunch {
         #endif
     }
 
+    /// MEASURING: what happened since the last line, and things done differently.
+    static func note(_ what: String) {
+        #if DEBUG
+        asks.say(what)
+        #endif
+    }
+
+    static func trying(_ name: String) -> Bool {
+        (UserDefaults.standard.string(forKey: "warraqTry") ?? "").split(separator: ",").contains(Substring(name))
+    }
+
     #if DEBUG
     nonisolated fileprivate static let asks = Asks()
 
@@ -36,6 +47,9 @@ enum DebugLaunch {
 
         var count: Int { lock.withLock { total } }
         func add() { lock.withLock { total += 1 } }
+        private var notes: [String] = []
+        func say(_ what: String) { lock.withLock { if notes.count < 30 { notes.append(what + "@\(total)") } } }
+        func said() -> String { lock.withLock { defer { notes = [] }; return notes.isEmpty ? "" : " [" + notes.joined(separator: ", ") + "]" } }
     }
 
     private static func countAsks() {
@@ -83,9 +97,9 @@ enum DebugLaunch {
                 }
                 if answered.wait(timeout: .now() + 2) == .timedOut {
                     try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
-                    while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after")) }
+                    while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after") + asks.said()) }
                 }
-                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held")) }
+                if Date().timeIntervalSince(asked) >= 0.25 { write(said("held") + asks.said()) }
                 Thread.sleep(forTimeInterval: 0.05)
             }
         }
