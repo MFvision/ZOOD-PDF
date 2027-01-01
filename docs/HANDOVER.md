@@ -1027,6 +1027,10 @@ holds the test of each fix.
 - An iPad started on its side with a document open, turned upright and turned back, kept the document
   alone on the screen: the Library and its sidebar did not come back (same run). The columns are
   asked for when the turn is over now (`showColumnsAtRest`), and passed on the iPad (run 53116808964).
+- "1 documents indexed" and 29 more texts with a number are right at every count, in both languages
+  (several said two or three numbers and needed a form for each). `check-arabic.py` reads them all at
+  0, 1, 2, 3, 11 and 100 on every pull request and found 122 readings wrong before; `--counts` prints them.
+  `CountTests` does the same in the built app. Not run on a Mac yet.
 - The same file says each finger that reached the app and on what, for a press that did nothing.
 
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)

@@ -149,7 +149,7 @@ jobs:
             -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests \
             -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
             -only-testing:PDFEditorTests/RemoteAddressTests -only-testing:PDFEditorTests/CommandTests \
-            -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests \
+            -only-testing:PDFEditorTests/CountTests -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests \
             -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormLabelTests -only-testing:PDFEditorTests/FormBoxTests -only-testing:PDFEditorTests/FormTests \
             -only-testing:PDFEditorTests/AnnotateTests -only-testing:PDFEditorTests/PageTouchTests \
             -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures \
