@@ -50,6 +50,7 @@ import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, apply
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
 import { keepPlace } from '../embed/samePlace';
+import { tookToo } from '../redact/tookToo';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { loadEditFont, loadFieldFaces } from '../edit/editFont';
@@ -2886,7 +2887,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!own || generation === undefined) throw new NotCurrentError();
         return await underWay(
           (async () => {
-            const { result, blobs } = await client.callStatic<{ imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
             // Pressed twice: the first press applied them.
             if (!blobs[0]) return true;
             if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
@@ -2895,7 +2896,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             // every update of the bytes from before.
             setHistory(EMPTY_EDIT_STACK);
             clearFailure('redactApply');
-            if (result.imagesRemoved > 0) dispatch({ type: 'DOCUMENT_FAILED', error: 'redact.pictureGone' });
+            dispatch({ type: 'TOOK_TOO', took: tookToo(activeTabRef.current, result) });
             return true;
           })(),
         );

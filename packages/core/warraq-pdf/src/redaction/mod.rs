@@ -67,6 +67,10 @@ pub struct RedactReport {
     pub paths: usize,
     /// Annotations and form fields over a mark, removed.
     pub annotations: usize,
+    /// Of those, the comments: what a person wrote or drew on the page.
+    pub comments: usize,
+    /// And the boxes of a form, with what was filled in.
+    pub fields: usize,
 }
 
 impl RedactReport {
@@ -100,6 +104,31 @@ pub struct WaitingRedaction {
     pub area: bool,
     /// Its place among the page's annotations.
     at: usize,
+}
+
+/// What an annotation covers of its page.
+enum Shape {
+    /// And how much of one is to be under a mark.
+    Boxes(Vec<Rect>, f32),
+    Lines(Vec<[(f32, f32); 2]>),
+}
+
+/// Whether any of the line between two points is in the box.
+fn crosses([a, b]: &[(f32, f32); 2], r: &Rect) -> bool {
+    // The part of the line, from 0 to 1, that is between each pair of sides.
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for (p, d, low, high) in [(a.0, b.0 - a.0, r[0], r[2]), (a.1, b.1 - a.1, r[1], r[3])] {
+        if d.abs() < 1e-6 {
+            if p < low || p > high {
+                return false;
+            }
+            continue;
+        }
+        let (s, e) = ((low - p) / d, (high - p) / d);
+        from = from.max(s.min(e));
+        to = to.min(s.max(e));
+    }
+    from <= to
 }
 
 /// What was redrawn, by what the file had: on which page, and the copy that is
@@ -394,7 +423,7 @@ impl PdfDocument {
             page.remove(b"Thumb");
             page.remove(b"PieceInfo");
         }
-        self.drop_annotations_over(page_id, work, gone);
+        self.drop_annotations_over(page_id, work, gone, report);
         if !outcome.mcids.is_empty() || !inner.is_empty() {
             let said: [&[u8]; 4] = [b"ActualText", b"Alt", b"E", b"T"];
             self.forget_structure(page_id, &outcome.mcids, &inner, &said);
@@ -519,23 +548,23 @@ impl PdfDocument {
     /// redactions that were applied, and the popups of and replies to those
     /// that go.
     ///
-    /// A link draws nothing, and its box is as tall as its line, which the
-    /// line above may reach into: it goes when a quarter of it, or of the
-    /// mark, is over the other. A redaction that still waits stays.
+    /// An annotation goes when a quarter of it, or of the mark, is over the
+    /// other. At any touch, a word took a comment on the line beside it, and
+    /// a filled box of a form, which the page view had kept (the judge of
+    /// row L76, 2027-01-01); and a link's box is as tall as its line, which
+    /// the line above may reach into. What it is measured by is what it
+    /// marks or draws, not the box round all of that (`annot_shape`). A
+    /// redaction that still waits stays.
     fn drop_annotations_over(
         &mut self,
         page_id: ObjectId,
         work: &Work,
         gone: &mut HashSet<ObjectId>,
+        report: &mut RedactReport,
     ) {
         let annots = self.annots_of(page_id);
         let area = |r: &Rect| (r[2] - r[0]).max(0.0) * (r[3] - r[1]).max(0.0);
-        let meets = |r: &Rect| {
-            work.marks
-                .iter()
-                .any(|m| m[0] < r[2] && r[0] < m[2] && m[1] < r[3] && r[1] < m[3])
-        };
-        let much = |r: &Rect| {
+        let much = |r: &Rect, least: f32| {
             work.marks.iter().any(|m| {
                 let both = [
                     m[0].max(r[0]),
@@ -543,15 +572,19 @@ impl PdfDocument {
                     m[2].min(r[2]),
                     m[3].min(r[3]),
                 ];
-                area(&both) >= 0.25 * area(m).min(area(r))
+                both[0] < both[2]
+                    && both[1] < both[3]
+                    && area(&both) >= least * area(m).min(area(r))
             })
         };
-        let over = |d: &Dictionary| {
-            self.annot_rect(d).is_some_and(|r| match subtype(d) {
-                b"Redact" => false,
-                b"Link" => meets(&r) && much(&r),
-                _ => meets(&r),
-            })
+        let crossed = |line: &[(f32, f32); 2]| work.marks.iter().any(|m| crosses(line, m));
+        let over = |d: &Dictionary| match subtype(d) {
+            // A popup goes with what it belongs to.
+            b"Redact" | b"Popup" => false,
+            _ => match self.annot_shape(d) {
+                Shape::Boxes(boxes, least) => boxes.iter().any(|r| much(r, least)),
+                Shape::Lines(lines) => lines.iter().any(crossed),
+            },
         };
         let mut going: Vec<bool> = annots
             .iter()
@@ -600,7 +633,102 @@ impl PdfDocument {
                 page.set("Annots", Object::Array(kept));
             }
         }
+        for (at, (a, _)) in annots
+            .iter()
+            .zip(&going)
+            .enumerate()
+            .filter(|(_, (_, going))| **going)
+        {
+            match self.dict_of(a).map(subtype) {
+                _ if work.applied.contains(&at) => {}
+                None | Some(b"Link" | b"Popup" | b"Redact") => {}
+                Some(b"Widget") => report.fields += 1,
+                Some(_) => report.comments += 1,
+            }
+        }
         gone.extend(dropped);
+    }
+
+    /// Where an annotation is on the page: the lines of text it marks, the
+    /// lines it is drawn of, or its box. A line drawn round a table is not
+    /// over every word in it.
+    fn annot_shape(&self, d: &Dictionary) -> Shape {
+        let rect = self.annot_rect(d);
+        let boxes = || Shape::Boxes(rect.into_iter().collect(), 0.25);
+        let pairs = |numbers: Vec<f32>| -> Vec<(f32, f32)> {
+            let (pairs, _) = numbers.as_chunks::<2>();
+            pairs.iter().map(|[x, y]| (*x, *y)).collect()
+        };
+        let joined = |points: &[(f32, f32)]| -> Vec<[(f32, f32); 2]> {
+            points.array_windows::<2>().copied().collect()
+        };
+        let filled = || {
+            self.numbers(d.get(b"IC").ok())
+                .is_some_and(|c| !c.is_empty())
+        };
+        let lines = match subtype(d) {
+            b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" => {
+                let quads = self.numbers(d.get(b"QuadPoints").ok()).unwrap_or_default();
+                let quads: Vec<Rect> = (quads.as_chunks::<8>().0.iter())
+                    .map(|quad| around(quad))
+                    .collect();
+                return if quads.is_empty() {
+                    boxes()
+                } else {
+                    // Lines of text reach into one another: one it marks
+                    // is half under a mark over its words, and up to a
+                    // third under one over the line beside it.
+                    Shape::Boxes(quads, 0.5)
+                };
+            }
+            b"Ink" => {
+                let strokes = match d.get(b"InkList") {
+                    Ok(Object::Reference(id)) => self.doc.get_object(*id).ok(),
+                    Ok(o) => Some(o),
+                    Err(_) => None,
+                };
+                let strokes = strokes.and_then(|s| s.as_array().ok());
+                (strokes.into_iter().flatten())
+                    .filter_map(|stroke| self.numbers(Some(stroke)))
+                    .flat_map(|stroke| {
+                        let points = pairs(stroke);
+                        match points[..] {
+                            [dot] => vec![[dot, dot]],
+                            _ => joined(&points),
+                        }
+                    })
+                    .collect()
+            }
+            b"Line" => joined(&pairs(self.numbers(d.get(b"L").ok()).unwrap_or_default())),
+            b"PolyLine" => joined(&pairs(
+                self.numbers(d.get(b"Vertices").ok()).unwrap_or_default(),
+            )),
+            b"Polygon" if !filled() => {
+                let mut points = pairs(self.numbers(d.get(b"Vertices").ok()).unwrap_or_default());
+                points.extend(points.first().copied());
+                joined(&points)
+            }
+            b"Square" | b"Circle" if !filled() => match rect {
+                Some([x0, y0, x1, y1]) if subtype(d) == b"Square" => {
+                    joined(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)])
+                }
+                Some([x0, y0, x1, y1]) => {
+                    let (w, h) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
+                    let round: Vec<(f32, f32)> = (0..=48)
+                        .map(|k| (k as f32 * std::f32::consts::PI / 24.0).sin_cos())
+                        .map(|(s, c)| (x0 + w + w * c, y0 + h + h * s))
+                        .collect();
+                    joined(&round)
+                }
+                None => vec![],
+            },
+            _ => vec![],
+        };
+        if lines.is_empty() {
+            boxes()
+        } else {
+            Shape::Lines(lines)
+        }
     }
 
     /// A field whose every widget went goes too, up its tree: its value

@@ -741,3 +741,70 @@ fn a_form_another_page_still_draws_stays_there() {
     assert!(!String::from_utf8_lossy(&drawn(0)).contains("Secret"));
     assert!(String::from_utf8_lossy(&drawn(1)).contains("Secret"));
 }
+
+/// Words at x 72, baseline 500, 6 points a letter, and one annotation.
+fn annotated(annotation: &str) -> Vec<u8> {
+    file_of(&[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] >> >>".into(),
+        ),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R 7 0 R] >>"
+                .into(),
+        ),
+        (4, stream("BT /F1 12 Tf 72 500 Td (Secret name here) Tj ET")),
+        (5, widths()),
+        (
+            6,
+            format!("<< /Type /Annot {annotation} /Contents (its note) >>"),
+        ),
+        (
+            7,
+            "<< /Type /Annot /Subtype /Popup /Parent 6 0 R /Rect [70 490 300 600] >>".into(),
+        ),
+    ])
+}
+
+#[test]
+fn a_comment_or_a_field_goes_when_it_lies_under_a_mark_not_when_it_is_touched() {
+    // The mark is over "Secret": x 72 to 108, y 498 to 514.
+    let kept_and_gone = [
+        // On the line below, reaching into the mark by a third of its height.
+        ("/Subtype /Highlight /Rect [70 484 300 503.3] /QuadPoints [70 503.3 300 503.3 70 484 300 484]", None),
+        // The box round its two lines is over the mark, the lines are not.
+        ("/Subtype /Highlight /Rect [70 484 300 530] /QuadPoints [70 530 300 530 70 516 300 516 70 497 300 497 70 484 300 484]", None),
+        // Over the whole line: the word is in what it marks.
+        ("/Subtype /Highlight /Rect [70 496 300 514] /QuadPoints [70 514 300 514 70 496 300 496]", Some((1, 0))),
+        ("/Subtype /Widget /FT /Tx /T (rate) /V (5) /Rect [107 498 140 514]", None),
+        ("/Subtype /Widget /FT /Tx /T (rate) /V (5) /Rect [80 490 140 520]", Some((0, 1))),
+        // A ring and a box drawn round a table, and a line under the word.
+        ("/Subtype /Square /Rect [20 300 500 700]", None),
+        ("/Subtype /Circle /Rect [20 300 500 700]", None),
+        ("/Subtype /Square /IC [1 1 0] /Rect [20 300 500 700]", Some((1, 0))),
+        ("/Subtype /Line /L [60 495 300 400] /Rect [60 400 300 600]", None),
+        ("/Subtype /Line /L [60 490 120 520] /Rect [60 400 300 600]", Some((1, 0))),
+        ("/Subtype /Ink /InkList [[20 300 20 700 500 700]] /Rect [20 300 500 700]", None),
+        ("/Subtype /Ink /InkList [[20 300 20 700] [60 505 120 505]] /Rect [20 300 500 700]", Some((1, 0))),
+        ("/Subtype /FreeText /Rect [60 480 300 520]", Some((1, 0))),
+    ];
+    for (annotation, gone) in kept_and_gone {
+        let doc = PdfDocument::open(annotated(annotation), None).unwrap();
+        let (bytes, report) = doc
+            .redacted(&[mark(72.0, 278.0, 36.0, 16.0)], None)
+            .unwrap();
+        assert_eq!(report.glyphs, 6, "{annotation}");
+        assert_eq!(
+            (report.comments, report.fields),
+            gone.unwrap_or((0, 0)),
+            "{annotation}"
+        );
+        let all = readable(&bytes);
+        assert_eq!(all.contains("its note"), gone.is_none(), "{annotation}");
+        // Its popup stays with it and goes with it.
+        assert_eq!(all.contains("/Popup"), gone.is_none(), "{annotation}");
+    }
+}

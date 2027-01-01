@@ -685,6 +685,8 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
         "imagesRemoved": r.images_removed,
         "paths": r.paths,
         "annotations": r.annotations,
+        "comments": r.comments,
+        "fields": r.fields,
         "signed": signed,
         "size": bytes.len(),
     }))?
@@ -738,6 +740,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 "imagesRemoved": r.images_removed,
                 "paths": r.paths,
                 "annotations": r.annotations,
+                "comments": r.comments,
+                "fields": r.fields,
                 "signed": signed,
                 "size": bytes.len(),
             }))?
