@@ -273,6 +273,23 @@ describe('tables from the core', () => {
       expect(outsideTables([line('ln التحليل', 24, under), line('ln exp', 18, under)], [thin]).map((l) => l.text)).toEqual(['ln التحليل', 'ln exp']);
     });
 
+    it('is not a label beside the table that says what a cell level with it says (a chart’s axis)', () => {
+      const bars: ExportTable = { ...table, left: 60, heights: [20, 20, 0.6], rows: [row('12', '-60', ''), row('', '', '7'), row('-60', '', '80')] };
+      const label = (text: string, y: number) => line(text, y, { x: 30, width: 15, height: 10 });
+      const axis = [label('-60', 5), label('7', 25), label('80', 36)];
+      expect(outsideTables(axis, [bars])).toEqual(axis);
+    });
+
+    it('leaves the text beside a table its own words, and the table its row (row H30)', () => {
+      const side: ExportTable = { ...table, left: 200, widths: [60, 60], heights: [20, 20], rows: [row('Total', '500'), row('Paid', '200')] };
+      const part = (text: string, x: number, width: number, y = 5) => line(text, y, { x, width, height: 10 });
+      const cut = [part('Total 500', 20, 60), part('Total', 205, 30), part('500', 265, 20), part('and then what had come', 20, 170, 25), part('Paid', 205, 30, 25), part('200', 265, 20, 25)];
+      expect(outsideTables([part('Total 500 Total 500', 20, 265), part('and then what had come Paid 200', 20, 265, 25)], [side], cut)).toEqual([cut[0], cut[3]]);
+      // What cannot be cut stays as it is.
+      const whole = part('Total 500 Total 500', 20, 265);
+      expect(outsideTables([whole], [side], cut.slice(1))).toEqual([whole]);
+    });
+
     it('gives only what no cell holds, where it can be cut', () => {
       const whole = at('#FF0000 #FFFF33 #FFFFFF', 65);
       const cut = [at('#FF0000', 65, 10, 60), at('#FFFF33', 65, 110, 60), at('#FFFFFF', 65, 210, 60), at('#FFFFFF', 300, 210, 60)];

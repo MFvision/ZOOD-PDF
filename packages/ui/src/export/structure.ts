@@ -145,21 +145,30 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
     cells: cellBoxes(table).flatMap((row, r) => row.flatMap((box, c) => (box ? [{ box, words: wordsOf(table.rows[r]![c]!.text) }] : []))),
   }));
   type Grid = (typeof grids)[number];
+  /** The cells a line runs through. */
+  const through = (line: L, grid: Grid) => {
+    const middle = line.y + line.height / 2;
+    return grid.cells.filter(
+      ({ box }) =>
+        box.x < line.x + line.width &&
+        box.x + box.width > line.x &&
+        // A row between two lines drawn close together is thinner than its own text.
+        ((middle >= box.y - 1 && middle <= box.y + box.height + 1) || (box.height < line.height / 2 && box.y >= line.y && box.y + box.height <= line.y + line.height)),
+    );
+  };
   /**
-   * Whether a line's words are all in the cells beside it, taking them. A
-   * line through several cells of a right-to-left row is read in its own
-   * order, not the row's, and was written again under its table (row H28).
+   * Whether a line's words are all in the cells it runs through, taking
+   * them. A line through several cells of a right-to-left row is read in its
+   * own order, not the row's, and was written again under its table (row
+   * H28). Only those cells: a chart's label beside its bars says what a bar
+   * level with it says, and is no cell of theirs.
    */
   const take = (line: L, grid: Grid): boolean => {
-    const middle = line.y + line.height / 2;
-    // A row between two lines drawn close together is thinner than its own text.
-    const beside = (box: Box) =>
-      (middle >= box.y - 1 && middle <= box.y + box.height + 1) || (box.height < line.height / 2 && box.y >= line.y && box.y + box.height <= line.y + line.height);
-    const cells = grid.cells.filter(({ box }) => beside(box)).map((cell) => ({ cell, words: [...cell.words] }));
+    const cells = through(line, grid).map((cell) => ({ cell, words: [...cell.words] }));
     const words = wordsOf(line.text ?? '');
     for (const word of words) {
       const from = cells.find((c) => c.words.includes(word));
-      if (!from) return takeLetters(line, cells);
+      if (!from) return takeLetters(line, cells.map(({ cell }) => cell));
       from.words.splice(from.words.indexOf(word), 1);
     }
     for (const { cell, words: left } of cells) cell.words = left;
@@ -168,14 +177,12 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
   /**
    * The same by letters, for a line of both directions whose words the page
    * parts elsewhere than its cells do (`noeditsection'` beside `''`): held
-   * when the cells it runs through still say its very letters, no more and
-   * no fewer.
+   * when the cells still say its very letters, no more and no fewer.
    */
-  const takeLetters = (line: L, cells: readonly { cell: Grid['cells'][number] }[]): boolean => {
-    const through = cells.filter(({ cell: { box } }) => box.x < line.x + line.width && box.x + box.width > line.x);
+  const takeLetters = (line: L, cells: readonly Grid['cells'][number][]): boolean => {
     const letters = (texts: readonly string[]) => [...texts.join('')].sort().join('');
-    if (letters([squeeze(line.text ?? '')]) !== letters(through.flatMap(({ cell }) => cell.words))) return false;
-    for (const { cell } of through) cell.words = [];
+    if (letters([squeeze(line.text ?? '')]) !== letters(cells.flatMap((cell) => cell.words))) return false;
+    for (const cell of cells) cell.words = [];
     return true;
   };
   const isHeld = (line: L, grid: Grid): boolean => {
@@ -184,20 +191,29 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
     const whole = own.length === 0 || grid.held.includes(own);
     return take(line, grid) || whole;
   };
-  return lines.flatMap((line) => {
-    const round = grids.filter(({ box }) => inside(line, box));
-    // The words of a thin last row hang out of the table's foot.
-    if (round.length === 0) return grids.some(({ box }, g) => line.y < box.y + box.height && line.y + line.height > box.y && take(line, grids[g]!)) ? [] : [line];
-    if (round.some((grid) => isHeld(line, grid))) return [];
+  /** A line as the page's own pieces of it, or none when they do not say all of it. */
+  const piecesOf = (line: L): L[] => {
     const middle = line.y + line.height / 2;
     const pieces = cut.filter((piece) => {
       const across = piece.x + piece.width / 2;
-      return Math.abs(piece.y + piece.height / 2 - middle) <= line.height / 2 && across >= line.x && across <= line.x + line.width && round.some(({ box }) => inside(piece, box));
+      return Math.abs(piece.y + piece.height / 2 - middle) <= line.height / 2 && across >= line.x && across <= line.x + line.width;
     });
     const said = pieces.map((piece) => squeeze(piece.text ?? ''));
     const own = squeeze(line.text ?? '');
-    if (pieces.length < 2 || !said.every((text) => own.includes(text)) || said.join('').length !== own.length) return [line];
-    return pieces.filter((piece) => !round.some((grid) => isHeld(piece, grid)));
+    return pieces.length > 1 && said.every((text) => own.includes(text)) && said.join('').length === own.length ? pieces : [];
+  };
+  return lines.flatMap((line) => {
+    // The tables it runs into: it may be in one, or beside it and read on into its row.
+    const met = grids.filter((grid) => through(line, grid).length > 0);
+    const round = grids.filter(({ box }) => inside(line, box));
+    if (met.length === 0 && round.length === 0) return [line];
+    const out = met.some(({ box }) => line.x < box.x - line.height || line.x + line.width > box.x + box.width + line.height);
+    if (!out && round.some((grid) => isHeld(line, grid))) return [];
+    // The words of a thin last row hang out of the table's foot.
+    if (!out && round.length === 0) return met.some((grid) => take(line, grid)) ? [] : [line];
+    const pieces = piecesOf(line);
+    if (pieces.length === 0) return out && round.some((grid) => isHeld(line, grid)) ? [] : [line];
+    return pieces.filter((piece) => !grids.some((grid) => inside(piece, grid.box) && isHeld(piece, grid)));
   });
 }
 
