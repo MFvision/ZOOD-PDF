@@ -1301,7 +1301,8 @@ function Island() {
         });
         const reply = again && !again.cutOff && !again.timedOut ? withoutStrayDash(cleanAnswer(again.text), '') : '';
         if (reply && !reply.startsWith('{') && replyFault(reply, text, context.style) === null) {
-          result = { ...result, text: reply };
+          // What the first try said of itself was mostly its own wrong reply: shown beside the better one, and read aloud.
+          result = { ...result, say: '', text: reply };
           fault = null;
         }
       }
@@ -1321,7 +1322,7 @@ function Island() {
       }
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
-        if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
+        if (shouldTalk(prefs.talkBack, false)) void utter(result.say || translate(languageOf(result.text), 'ask.check.wrote'));
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
         return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, fault === null ? null : fault === 'echo' ? fault : fault === 'notArabic' ? 'ar' : 'en', missing?.question);
       }
