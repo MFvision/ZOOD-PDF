@@ -2,13 +2,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { constants, inflateSync } from 'node:zlib';
 
-/**
- * A PDF as anyone could read it: its bytes, and every stream in it inflated
- * — found by scanning, not through a parser, so earlier revisions and
- * objects nothing refers to are read too. Latin-1, one char per byte.
- */
-export function readable(bytes: Buffer): string {
-  let out = bytes.toString('latin1');
+/** Every Flate stream in a PDF's bytes, inflated: found by scanning, not through a parser. */
+function inflated(bytes: Buffer): string[] {
+  const out: string[] = [];
   let at = 0;
   for (;;) {
     const keyword = bytes.indexOf('stream', at, 'latin1');
@@ -18,13 +14,35 @@ export function readable(bytes: Buffer): string {
     const end = bytes.indexOf('endstream', start, 'latin1');
     if (end < 0) break;
     try {
-      out += inflateSync(bytes.subarray(start, end), { finishFlush: constants.Z_SYNC_FLUSH }).toString('latin1');
+      out.push(inflateSync(bytes.subarray(start, end), { finishFlush: constants.Z_SYNC_FLUSH }).toString('latin1'));
     } catch {
-      // Not a Flate stream: its bytes are in `out` already.
+      // Not a Flate stream: its bytes are in the file as they stand.
     }
     at = end + 9;
   }
   return out;
+}
+
+/**
+ * A PDF as anyone could read it: its bytes, and every stream in it inflated
+ * — so earlier revisions and objects nothing refers to are read too.
+ * Latin-1, one char per byte.
+ */
+export function readable(bytes: Buffer): string {
+  return [bytes.toString('latin1'), ...inflated(bytes)].join('');
+}
+
+/**
+ * How many times a file draws glyph 0, a font's empty box, where ZOOD wrote
+ * the text: it shows glyphs by their own numbers, four digits each. A reader
+ * asked for the text says nothing of it: the letters are all there, and the
+ * page shows boxes.
+ */
+export function emptyBoxes(bytes: Buffer): number {
+  return inflated(bytes)
+    .filter((stream) => / Tf\b/.test(stream))
+    .flatMap((stream) => [...stream.matchAll(/<((?:[0-9a-f]{4})+)>/gi)])
+    .reduce((count, [, hex]) => count + (hex?.match(/.{4}/g) ?? []).filter((glyph) => glyph === '0000').length, 0);
 }
 
 /**
