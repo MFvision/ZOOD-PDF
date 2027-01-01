@@ -51,12 +51,17 @@ are of those days.
 
 ## The iPad that stopped answering as a file opened (2026-12-31 and 2027-01-01, same branch)
 
-- Held upright, an iPad's three columns were asked for first and put right while they were being laid
-  out. About one start in three, the window and its columns then asked each other for a new layout
-  without end, for up to 80 seconds. `LibraryShell` now builds the split view once the width and the
-  document it opens with are known (`columns(for:)`). Measured on GitHub's simulated iPad (13-inch):
-  19 starts and 72 openings from the Library without it (runs 53071513619, 53076451117). Not tried on
-  a real iPad, nor on the smaller ones.
+- A fault of iOS 26 itself: SwiftUI works out on a background queue how to compare its values, and
+  until that is ready a `NavigationSplitView` lays its window out without end, which starves that
+  queue. Four starts in seven on GitHub's simulated iPad, up to minutes; an empty split view does it
+  too (runs 53101532554, 53104648873). `Main` in `PDFEditorApp.swift` has the comparing done at once,
+  on an iPad only: 41 layouts at each of 7 starts, against 37 to 10,582 without it. The start itself
+  costs about 1.4 s more of processor time on that slow Mac. Not tried on a real iPad.
+- **For the App Store:** the setting's name (`AG_ASYNC_LAYOUTS`) is not documented by Apple. We know of
+  no refusal for it, and of no published app that says it ships it. If Apple objects, take `Main` out
+  and replace the split view with a `UISplitViewController` of our own.
+- Found on the way: held upright, a shared file opened beside the Library instead of taking the
+  screen. `LibraryShell` now chooses the columns before it builds them (`columns(for:)`).
 - Home and My documents made a bookmark for every row each time it was drawn; now only when it is used.
 - The number pad covered Cancel on Go to page on an iPad: fields for a number use `.digits`.
 - "رقم الفاتورة" (the invoice's number) opened Quick tools: رقم, حول, قسم and فصل are commands only when
