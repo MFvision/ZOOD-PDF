@@ -1079,8 +1079,8 @@ released.
   is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
   before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
   while the page catches up: it stood as far off as the first drag had gone.
-- **Limits.** A link box drawn with the words stays where it was when they are moved (a line
-  under them goes along since the next day: see the next section). Two spaces in a row become one
+- **Limits.** (A link box and a line drawn with the words go along with them since the next day:
+  see the next section.) Two spaces in a row become one
   in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
 - **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
@@ -1116,6 +1116,28 @@ a list or a table changed the lines round it. Not released.
   words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
   another font of the text made heavier, or in the font the host gives. In the sample files 47
   texts have such words, and every one of them lost some of it before.
+- **Four leftovers of that, on pages saved from a website (L80 to L83, 2027-01-01).** A browser draws
+  the letters of a web font in fonts of its own, many to one family, so a word of two of them had no
+  one look and a new word took its neighbour's colour: they count as one font now. Bold that the
+  browser made of a family without one is called plain in the file; it is told by the real font of the
+  same name beside it. A typewriter word keeps its own font in a text that is not in one, and a
+  paragraph in Cairo, Amiri or Inter is corrected in that very face, so a number no longer shrinks
+  (`fontMatch.ts`). Links go along with their words when these are corrected, moved, made larger or
+  taken off (`word_links.rs`); a link on two lines has a place on each, and a button or a card stays
+  where it is drawn. Sample: `tests/fixtures/edit/web-page.pdf`; tests: `edit_web_page.rs`, and in a
+  browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
+  words of that family too; a typewriter web font, or a typewriter word with a letter its font lacks,
+  comes in the given font. Not tried on Windows, a Mac or the iPhone.
+- **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
+  know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
+  guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now
+  (`made_bold`). And a corrected number took its size from the width of the old one, so 3,400.00
+  came at 10.9 in a column of 12, and 12 beside it at 12: a text of figures is now set as tall as
+  its figures were (`size_matching_figures` in `warraq-core/src/text.rs`), within 3% in Arial's and
+  Calibri's widths. It is never set larger than it was, so in a serif column, where Amiri has lower
+  figures, it still stands a little lower. Sample: `tests/fixtures/edit/web-table.pdf`; tests:
+  `edit_web_table.rs`, and in a browser `convert-quality.spec.ts`. The iPhone's Word and Excel ask the
+  same engine; not tried there, nor on Windows or a Mac.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours

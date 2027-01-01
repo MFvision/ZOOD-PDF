@@ -23,7 +23,7 @@
  */
 import type { ParagraphData, TextDirection } from '../core/types';
 import type { EditFontId } from './editFont';
-import { editFontName, loadEditFont } from './editFont';
+import { EDIT_FONTS, editFontName, loadEditFont } from './editFont';
 import { FACE_COVERAGE } from './faceCoverage';
 
 /** What the Edit panel's font control holds: Automatic, or a bundled face. */
@@ -145,6 +145,8 @@ export function faceFor(wanted: EditFontId, text: string): EditFontId {
  * a Naskh or a face nothing is known of, and Cairo for a sans or a Kufi;
  * Latin text takes Inter for a sans or an unknown face and Amiri for a
  * serif. Amiri and Cairo both carry Latin, so mixed text follows its Arabic.
+ * A paragraph set in one of the three stays in it: a 24 in Cairo made 77 in
+ * Inter, whose figures are wider, came back a tenth smaller (row L82).
  */
 export function closestBundled(
   face: OriginalFace | null,
@@ -154,6 +156,8 @@ export function closestBundled(
   const kind = face?.kind ?? 'unknown';
   // A paragraph emptied of its text keeps the script it was written in.
   const arabic = hasArabic(text) || (text.trim().length === 0 && direction === 'rtl');
+  const itself = EDIT_FONTS.find((font) => font.name.toLowerCase() === face?.family.toLowerCase())?.id;
+  if (itself && !(arabic && itself === 'inter')) return faceFor(itself, text);
   if (arabic) return faceFor(kind === 'sans' ? 'cairo' : 'amiri', text);
   return faceFor(kind === 'serif' ? 'amiri' : 'inter', text);
 }

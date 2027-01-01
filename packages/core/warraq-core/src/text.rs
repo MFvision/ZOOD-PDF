@@ -22,12 +22,14 @@ use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
 use crate::word_lines::OwnLines;
 use crate::word_looks::TextLooks;
-use crate::{CoreError, Document};
+use crate::{CoreError, Document, LetterInk};
 
 /// The least and the most a block may be scaled by at once.
 const SCALE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
 /// Letters smaller than this cannot be read, and larger ones have no page.
 const SIZE: std::ops::RangeInclusive<f32> = 0.5..=4000.0;
+/// Of a text of figures, how many lines are measured, and figures in each.
+const MAX_FIGURES_MEASURED: usize = 64;
 /// No page is wider, so a line that may run further never wraps.
 const WIDEST: f32 = 5.0e4;
 /// Pixels looked at across a paragraph, and down it, to see whether it is
@@ -264,6 +266,7 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
+        let links = self.own_links(index, &how)?;
         let cover = self.cover_for(index, &fonts, &para, &how);
         // Of words that only a picture shows, the picture says the colour.
         let (loose, color) = (
@@ -289,7 +292,10 @@ impl Document {
                 .map(|(row, line)| indents.tight(row, line.width))
                 .collect();
             let was = looks.in_given(&texts.join("\n"), font)?;
-            let size = size_matching_width(&had, &was, looks.looks.size);
+            let size = match self.size_matching_figures(index, &how, &was, looks.looks.size) {
+                Some(size) => size,
+                None => size_matching_width(&had, &was, looks.looks.size),
+            };
             // To a thousandth: read back from the page it is a hair off, and
             // each correction would add its own.
             let size = (size * 1000.0).round() / 1000.0;
@@ -409,6 +415,7 @@ impl Document {
             new: &under,
         };
         let at = self.changed(index, |pdf| set(pdf, under))?;
+        self.put_links(index, &links, at)?;
         Ok((
             at.unwrap_or(para_index),
             ParagraphReplacement {
@@ -419,6 +426,51 @@ impl Document {
                 font_size: fitted.size,
             },
         ))
+    }
+
+    /// The size a substitute face is drawn at so the figures of a text stand as
+    /// tall as they did; none when it says more than figures, or nothing tells
+    /// how tall they were. By its width, as other text, a number came smaller
+    /// than those over and under it, and each by another measure: figures are
+    /// as wide as each other in most faces, and a 1 is narrow in Inter
+    /// (2027-01-01).
+    fn size_matching_figures(
+        &self,
+        index: usize,
+        how: &HeldText,
+        said: &Said<'_>,
+        size: f32,
+    ) -> Option<f32> {
+        let chars = || how.lines.iter().flat_map(|line| line.text.chars());
+        let level = how.lines.iter().all(|line| line.turned.is_none());
+        if how.upright != Matrix::IDENTITY || !level || chars().any(char::is_alphabetic) {
+            return None;
+        }
+        chars().find(|c| c.is_numeric())?;
+        let inks: Vec<LetterInk> = self.line_inks(index).ok()?.into_iter().flatten().collect();
+        let mut ratios: Vec<f32> = vec![];
+        for line in how.lines.iter().take(MAX_FIGURES_MEASURED) {
+            let level = |y: f32| (line.y..=line.y + line.height).contains(&y);
+            let own: Vec<((f32, f32), f32)> = (inks.iter())
+                .filter_map(|ink| Some((ink.place?, ink.ink[3] - ink.ink[1])))
+                .filter(|((_, y), _)| level(*y))
+                .collect();
+            let letters = line.text.chars().zip(&line.spans);
+            for (c, (x0, x1)) in letters
+                .filter(|(c, _)| c.is_numeric())
+                .take(MAX_FIGURES_MEASURED)
+            {
+                let here = own.iter().find(|((x, _), _)| (*x0..=*x1).contains(x));
+                if let (Some((_, was)), Some(is)) = (here, said.tall(c)) {
+                    ratios.push(was / (is * size));
+                }
+            }
+        }
+        // That of most of them: a raised one is small.
+        ratios.retain(|ratio| ratio.is_finite() && *ratio > 0.0);
+        ratios.sort_by(f32::total_cmp);
+        let ratio = ratios.get(ratios.len() / 2)?;
+        Some(size * ratio.clamp(0.75, 1.0))
     }
 
     /// Moves a paragraph `by` points across and down the page as shown. The
@@ -489,6 +541,7 @@ impl Document {
         let cover = self.cover_for(index, &fonts, para, how);
         drop(fonts);
         let lines = self.own_lines(index, how)?.drawn;
+        let links = self.own_links(index, how)?;
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -511,6 +564,7 @@ impl Document {
             )
             .map(Some)
         })?;
+        self.put_links(index, &links, at)?;
         Ok(at.unwrap_or_default())
     }
 
@@ -620,11 +674,12 @@ impl Document {
         };
         drop(fonts);
         let lines = self.own_lines(index, &how)?.drawn;
+        let links = self.own_links(index, &how)?;
         self.changed(index, |pdf| {
             pdf.delete_text(index, &how.held, &lines, cover.as_ref())
                 .map(|_| None)
         })?;
-        Ok(())
+        self.put_links(index, &links, None)
     }
 
     /// How wide a line of a paragraph may run from its start edge, and how
