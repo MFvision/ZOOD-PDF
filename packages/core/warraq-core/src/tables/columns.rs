@@ -10,13 +10,14 @@
 use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
+use super::stacked::{part_headed, stand_on};
 use super::wraps::{broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing};
 use super::{
     cut_line, direction_of_all, grow, line_cells, FoundTable, Ladder, LineCell, PageItem, TableCell,
 };
 
 /// Lines further apart than this many line heights end a table.
-const ROW_GAP: f32 = 2.5;
+pub(super) const ROW_GAP: f32 = 2.5;
 /// More columns than this are no table.
 const MOST_COLUMNS: usize = 200;
 /// The page's width is looked at in at most this many steps.
@@ -37,7 +38,12 @@ pub(super) struct Row {
     /// The two rules across it stands between, when they part rows: which
     /// ladder of them, and which step. Lines whose spacing says which row
     /// they are of stand on one as well.
-    step: Option<(usize, usize)>,
+    pub step: Option<(usize, usize)>,
+    /// Whether it stands between two tables, a heading or a note, and is of
+    /// neither.
+    pub between: bool,
+    /// Whether a table begins with it, whatever stands close over it.
+    pub begins: bool,
 }
 
 /// A text of `line` read from its own glyphs.
@@ -100,6 +106,8 @@ impl Row {
             cells,
             apart,
             step: None,
+            between: false,
+            begins: false,
         }
     }
 
@@ -883,36 +891,6 @@ fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
     }
 }
 
-/// Tells each row the step of a ladder of rules it stands on, where the
-/// rules part rows: about one line of several cells between each two.
-fn stand_on(rows: &mut [Row], ladders: &[Ladder]) {
-    for (at, ladder) in ladders.iter().enumerate() {
-        let step = |row: &Row| {
-            let middle = row.line.y + row.line.height / 2.0;
-            let k = ladder.ys.partition_point(|y| *y <= middle);
-            let inside = row.line.x >= ladder.from - 2.0
-                && row.line.x + row.line.width <= ladder.to + 2.0
-                && row.line.turned.is_none();
-            (inside && k > 0 && k < ladder.ys.len()).then(|| k - 1)
-        };
-        // For each step: its lines, and those of several cells.
-        let mut steps = vec![(0usize, 0usize); ladder.ys.len() - 1];
-        for row in rows.iter() {
-            if let Some(k) = step(row) {
-                steps[k].0 += 1;
-                steps[k].1 += usize::from(row.wide());
-            }
-        }
-        let rowed = steps.iter().filter(|s| s.1 == 1 && s.0 <= 6).count();
-        if rowed < 2 || rowed * 4 < steps.len() * 3 {
-            continue;
-        }
-        for row in rows.iter_mut().filter(|r| r.step.is_none()) {
-            row.step = step(row).map(|k| (at, k));
-        }
-    }
-}
-
 /// Tells the lines no rules part which row they are of, where their spacing
 /// does, as steps of ladders numbered from `next` on.
 fn space_out(rows: &mut [Row], mut next: usize) {
@@ -920,11 +898,14 @@ fn space_out(rows: &mut [Row], mut next: usize) {
     while from < rows.len() {
         let near = |a: &Row, b: &Row| {
             let gap = b.line.y - (a.line.y + a.line.height);
-            b.step.is_none() && gap <= ROW_GAP * a.line.height.max(b.line.height)
+            b.step.is_none()
+                && !a.between
+                && !b.between
+                && gap <= ROW_GAP * a.line.height.max(b.line.height)
         };
         let more = rows[from..].windows(2).take_while(|w| near(&w[0], &w[1]));
         let to = from + 1 + more.count();
-        if rows[from].step.is_none() {
+        if rows[from].step.is_none() && !rows[from].between {
             if let Some(found) = rows_by_spacing(&rows[from..to]) {
                 let mut before = None;
                 for (row, of) in rows[from..to].iter_mut().zip(found) {
@@ -983,20 +964,27 @@ pub(super) fn items(
         .zip(own)
         .map(|(line, own)| Row::of(line, &own, glyphs, spaces, narrow))
         .collect();
-    stand_on(&mut rows, ladders);
-    space_out(&mut rows, ladders.len());
+    let next = stand_on(&mut rows, ladders);
+    part_headed(&mut rows);
+    space_out(&mut rows, next);
     let mut rows = std::collections::VecDeque::from(rows);
     while let Some(row) = rows.pop_front() {
+        if row.between {
+            flush(&mut run, &mut items);
+            items.push(as_line(row.line, row.cells));
+            continue;
+        }
         // Between the rules of one table every line is of it.
         let ladder = |r: &Row| r.step.map(|s| s.0);
         let last = run.last().and_then(ladder);
         if row.step.is_some()
+            && !row.begins
             && (last == ladder(&row) || run.last().is_none_or(|l| near(&l.line, &row.line)))
         {
             run.push(row);
             continue;
         }
-        if run.last().is_some_and(|last| !near(&last.line, &row.line)) {
+        if row.begins || run.last().is_some_and(|last| !near(&last.line, &row.line)) {
             flush(&mut run, &mut items);
         }
         // A row whose texts all stand close to each other is one all the same,
@@ -1015,7 +1003,7 @@ pub(super) fn items(
                 .iter()
                 .take(super::wraps::MOST_LINES)
                 .take_while(|next| {
-                    let close = near(before, &next.line) && next.step.is_none();
+                    let close = near(before, &next.line) && next.step.is_none() && !next.between;
                     before = &next.line;
                     close && !next.wide()
                 });
@@ -1023,7 +1011,7 @@ pub(super) fn items(
             let last = more.checked_sub(1).map_or(&row, |k| &rows[k]);
             let goes_on = rows
                 .get(more)
-                .is_some_and(|next| next.wide() && near(&last.line, &next.line));
+                .is_some_and(|next| next.wide() && !next.between && near(&last.line, &next.line));
             if goes_on {
                 let at = run.len()..run.len() + more + 1;
                 run.push(row);
