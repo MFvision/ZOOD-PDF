@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { clearFailure, quietly, reportFailure } from '../../core/failures';
+import { clearFailure, orReport, quietly, reportFailure } from '../../core/failures';
 import { profileStore } from './store';
 import { aboutMe } from './learn';
 import { memoryText, readWallet } from './wallet';
@@ -95,6 +95,25 @@ export async function saveWallet(next: Wallet): Promise<void> {
     publish(before);
     throw error;
   }
+}
+
+/** What is typed in the card and not saved yet. */
+let typed: Wallet | null = null;
+
+export function typingWallet(draft: Wallet | null): void {
+  typed = draft;
+}
+
+/**
+ * Keeps what is typed and not saved yet: as its page is left, and as the app
+ * quits (`unsavedNow` in AppContext). It was lost without a word, and the
+ * person's forms did not know them the next time (2027-01-01). A save that
+ * fails is said.
+ */
+export async function keepTypedWallet(): Promise<void> {
+  const left = typed;
+  typed = null;
+  if (left) await orReport('detailsSave', () => saveWallet(left));
 }
 
 /**

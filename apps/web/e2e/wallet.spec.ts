@@ -62,6 +62,28 @@ async function myDetails(page: Page): Promise<Locator> {
 
 const tool = (page: Page) => page.locator('.pane-end').getByRole('group', { name: 'My details' });
 
+test.describe('details typed and not saved', () => {
+  const name = (sheet: Locator) => sheet.getByLabel('Name (English)', { exact: true });
+
+  test('another page of Settings, and back: they are there', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    await name(sheet).fill('Salem Test');
+    await sheet.getByRole('navigation').getByRole('button', { name: 'Appearance', exact: true }).click();
+    await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
+    await expect(name(sheet)).toHaveValue('Salem Test');
+  });
+
+  test('Settings closed in the same breath: they are there after the app is opened again', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await name(await myDetails(page)).pressSequentially('Salem Test');
+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    await page.reload();
+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
+  });
+});
+
 test.describe('my details fill forms', () => {
   test('an Arabic form is filled from the saved details after review, and its other details are saved back', async ({ page, stayLocal: _ }) => {
     await page.goto('/');

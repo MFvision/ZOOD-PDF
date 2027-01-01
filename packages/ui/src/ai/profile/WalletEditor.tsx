@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Check, Eye, EyeOff, Plus, Trash2, X } from 'lucide-react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Icon } from '../../components/Icon';
@@ -11,7 +11,7 @@ import { profileStore } from './store';
 import type { ProfileHome } from './store';
 import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
 import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
-import { forgetWallet, loadWallet, saveWallet, useWallet, useWalletUnreadable } from './walletState';
+import { forgetWallet, keepTypedWallet, loadWallet, saveWallet, typingWallet, useWallet, useWalletUnreadable } from './walletState';
 import './wallet.css';
 
 const WHERE: Record<ProfileHome, TKey> = {
@@ -73,7 +73,7 @@ function Field({
  * Settings › My details: the Wallet's profiles — each with its identity,
  * contact and work details, its addresses and bank accounts, and details of
  * its own — and the Memory the AI may read. Details are typed into a draft
- * and kept with Save; a fact of the Memory is kept the moment it is added
+ * and kept with Save, or as the page is left; a fact of the Memory is kept the moment it is added
  * or taken out. All of it encrypted where the device keeps secrets.
  */
 export function WalletEditor() {
@@ -88,6 +88,12 @@ export function WalletEditor() {
   const wallet = draft ?? saved;
   const where = profileStore().where();
   const unreadable = useWalletUnreadable();
+
+  // Another page of Settings, Settings closed, or the app quit, with details typed and Save
+  // not pressed: they are kept. They went without a word, and the person met
+  // an empty card, and forms that did not know them, the next time.
+  useEffect(() => typingWallet(draft), [draft]);
+  useEffect(() => () => void keepTypedWallet(), []);
 
   // Stored and not readable just now: said, with a way to try again and the
   // person's own way out. Never an empty form whose Save would replace them.
@@ -136,7 +142,8 @@ export function WalletEditor() {
   const save = async () => {
     try {
       await saveWallet(wallet);
-      setDraft(null);
+      // A letter typed while it was being kept is still to keep.
+      setDraft((now) => (now === wallet ? null : now));
       setNote('profile.saved');
     } catch {
       setNote('profile.failed');

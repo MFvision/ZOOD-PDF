@@ -20,6 +20,8 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 
 interface Stand {
   reported: number;
+  /** My details, as the computer's own store holds them. */
+  details: string | null;
   quit(): Promise<{ unsaved: number; took: number }>;
 }
 
@@ -33,6 +35,7 @@ async function desktopApp(page: Page) {
     let asked = 0;
     const stand: Stand = {
       reported: 0,
+      details: null,
       quit: async () => {
         const at = performance.now();
         const ask = callbacks.get(listening.get('warraq://unsaved-ask') ?? 0);
@@ -57,13 +60,18 @@ async function desktopApp(page: Page) {
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number }) => {
+      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number; json?: string }) => {
         switch (cmd) {
           case 'unsaved_report':
             stand.reported = args.count ?? 0;
             return Promise.resolve(null);
           case 'unsaved_answer':
             answers.get(args.asked ?? 0)?.(args.count ?? 0);
+            return Promise.resolve(null);
+          case 'profile_get':
+            return Promise.resolve(stand.details);
+          case 'profile_set':
+            stand.details = args.json ?? null;
             return Promise.resolve(null);
           case 'open_requests':
             return Promise.resolve([]);
@@ -118,6 +126,18 @@ test('nothing changed: Quit is answered at once, with nothing to ask about', asy
   const idle = await quit(page);
   expect(idle.unsaved).toBe(0);
   expect(idle.took).toBeLessThan(100);
+});
+
+test('details typed in Settings and not saved, then Quit at once: they are kept, and nothing is asked', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page);
+  await openPdf(page, THREE_PAGES);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
+  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
+  await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test');
+  expect((await quit(page)).unsaved).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { __stand: Stand }).__stand.details)).toContain('Salem Test');
 });
 
 for (const rate of [1, 6]) {

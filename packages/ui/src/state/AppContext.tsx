@@ -41,6 +41,7 @@ import {
   uiLog,
 } from '../core/host-tauri';
 import type { OpenFailure, OpenRequest, PickedFile } from '../core/host-tauri';
+import { keepTypedWallet } from '../ai/profile/walletState';
 import { clearFailure, onlyLogged, orReport, reportFailure } from '../core/failures';
 import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
@@ -1731,6 +1732,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const unsavedNow = useCallback(async (): Promise<number> => {
+    // Details typed in Settings are no document's: they are kept, not asked about.
+    await keepTypedWallet();
     const editsLive = () =>
       documentRef.current !== null &&
       (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved);
