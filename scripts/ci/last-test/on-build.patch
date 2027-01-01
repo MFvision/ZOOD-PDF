@@ -1,3 +1,24 @@
+diff --git a/apps/web/e2e/form-fill.spec.ts b/apps/web/e2e/form-fill.spec.ts
+index ddfd8b13..7c87fc31 100644
+--- a/apps/web/e2e/form-fill.spec.ts
++++ b/apps/web/e2e/form-fill.spec.ts
+@@ -1,3 +1,4 @@
++import { INSTALLED, pressKeys } from './installed';
+ import { fileURLToPath } from 'node:url';
+ import { expect } from '@playwright/test';
+ import type { Locator, Page } from '@playwright/test';
+@@ -104,6 +105,11 @@ async function pickWithKeys(page: Page, list: Locator, down: number, words: stri
+     await list.selectOption(words);
+     return;
+   }
++  if (INSTALLED) {
++    await page.waitForTimeout(500);
++    await pressKeys(`${'{DOWN}'.repeat(down)}{ENTER}`);
++    return;
++  }
+   for (let step = 0; step < down; step += 1) await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Enter');
+ }
 diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
 index a20d43e0..ca7183bc 100644
 --- a/apps/web/e2e/helpers.ts
@@ -241,15 +262,16 @@ index 00000000..67877dea
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..4def8a88
+index 00000000..b8bbddef
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,134 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
 +#   panel            is a file window of ZOOD's open? "ok none", or "ok <name in its box>"
 +#   fill <text>      writes the name (or several, each in quotes) and presses Save or Open
++#   keys <keys>      presses keys on the keyboard itself ({DOWN}{ENTER}), for what is Windows' and not the page's
 +#   cancel           presses Cancel
 +#   close            presses the close button of ZOOD's windows
 +#   windows          every window on the screen, and what a file window holds: for a failure's report
@@ -304,7 +326,13 @@ index 00000000..4def8a88
 +    return found;
 +  }
 +  public static string Read(IntPtr box) { var text = new StringBuilder(1024); SendMessageW(box, 0x000D, (IntPtr)1024, text); return text.ToString(); }
-+  public static void Write(IntPtr box, string text) { SendMessageW(box, 0x000C, IntPtr.Zero, text); }
++  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
++  // Letter by letter, as keys do. Set in one piece, the box showed the new
++  // name and the window saved under the one it had offered (2027-01-01).
++  public static void Write(IntPtr box, string text) {
++    SendMessageW(box, 0x00B1, IntPtr.Zero, (IntPtr)(-1));
++    foreach (char letter in text) SendMessageW(box, 0x0102, (IntPtr)letter, (IntPtr)1);
++  }
 +  // 1 is Save or Open, 2 is Cancel.
 +  public static bool Press(IntPtr panel, int id) { var button = GetDlgItem(panel, id); return button != IntPtr.Zero && PostMessageW(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 +  // Windows' own dialogs have the class #32770, whoever asked for them.
@@ -335,9 +363,21 @@ index 00000000..4def8a88
 +      }
 +      'fill' {
 +        $panel = [Panels]::Find('warraq-desktop')
-+        [Panels]::Write([Panels]::NameBox($panel), $rest)
-+        Start-Sleep -Milliseconds 200
++        $box = [Panels]::NameBox($panel)
++        Start-Sleep -Milliseconds 500
++        [Panels]::Write($box, $rest)
++        Start-Sleep -Milliseconds 300
++        $holds = [Panels]::Read($box)
++        if ($holds -ne $rest) { throw "the name's box holds $holds" }
 +        if (-not [Panels]::Press($panel, 1)) { throw 'no button to press' }
++        foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; if ([Panels]::Find('warraq-desktop') -eq [IntPtr]::Zero) { break } }
++        if ([Panels]::Find('warraq-desktop') -ne [IntPtr]::Zero) { throw "the window is still there: $([Panels]::All())" }
++        $answers.WriteLine('ok')
++      }
++      'keys' {
++        $shell = New-Object -ComObject WScript.Shell
++        foreach ($one in @(Get-Process warraq-desktop -ErrorAction SilentlyContinue)) { if ($shell.AppActivate($one.Id)) { break } }
++        foreach ($key in [regex]::Matches($rest, '\{\w+\}|.')) { Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait($key.Value) }
 +        $answers.WriteLine('ok')
 +      }
 +      'cancel' { [Panels]::Press([Panels]::Find('warraq-desktop'), 2) | Out-Null; $answers.WriteLine('ok') }
@@ -362,10 +402,10 @@ index 00000000..4def8a88
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..aee0aa16
+index 00000000..e8247ec0
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,250 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -430,6 +470,9 @@ index 00000000..aee0aa16
 +  if (!answer.startsWith('ok')) throw new Error(`installed.ps1, ${request}: ${answer}`);
 +  return answer.slice(3);
 +}
++
++/** Keys pressed on the keyboard itself: an opened list is a window of Windows', which the page's own keys do not reach. */
++export const pressKeys = (keys: string) => hands(`keys ${keys}`);
 +
 +/** What is in the name's box of the file window that is open, or null. */
 +async function panel(): Promise<string | null> {
