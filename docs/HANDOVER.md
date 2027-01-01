@@ -842,8 +842,11 @@ page is not marked; the lighter model still gets facts of history wrong, and not
   named ("is there a termination clause?", «متى موعد الدفع؟»). No list of wordings is complete, so under every other answer a model writes
   beside a chosen file stands "I have not read Contract.pdf: this is not from what it says". "How do I write a contract?", a tool, a
   size and where the file is stay as they were. "What is this?" is left to the model. Not tried with the real model, nor
-  on Windows or a Mac. Left: a file open in front whose question does not point at it («كم مبلغ العقد؟») is answered
-  without reading the window, as before.
+  on Windows or a Mac.
+- **A paper open in front is read for a question about a part of it** (2027-01-01). "How much is the rent?" and «كم مبلغ العقد؟»
+  were taken for questions about the world, and the model said "no" or a name with the window unread. They are read from the
+  window now (`asksOfAPaper`), with "this is from what shows on your screen, not from every page" beside the answer. With nothing in
+  front to read, ZOOD says that it sees no paper. Not tried with the real model.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 

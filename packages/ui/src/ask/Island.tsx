@@ -199,7 +199,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { asksWhatItSays } from './chosenFile';
+import { asksOfAPaper, asksWhatItSays } from './chosenFile';
 import { aboutSize, sizeAnswer, sizeAsked, withSizes } from './fileSize';
 import type { SizedFile } from './fileSize';
 import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
@@ -1995,9 +1995,13 @@ function Island() {
     setPhase({ kind: 'thinking', words: whole, screen });
     const text = how.general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !how.general && (moment.app !== '' || moment.title !== '' || text !== '');
+    // Of a paper, and there is none to read: said, before a model says "no" to a clause it never looked for.
+    const ofPaper = !moment.files.length && !how.general && asksOfAPaper(question);
+    const told = how.history?.length || plan.current?.done.length || readJournal().facts.length;
     const ofChosen = (await still(mine, linesOfChosen(question, moment))) ?? [];
     notRead.current = ofChosen.length || onlyAFeeling(whole) ? [] : moment.files.map(baseName);
     const documents = ofChosen.length ? ofChosen : await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
+    if (ofPaper && !text && !screen && !told && !documents.length && !sized) return sayOnly(whole, translate(language, 'ask.unread.nothing'), spoken, true);
     // One window size for every answer on this computer: the kept instructions go back into it.
     const context = Math.min(contextTokensFor(memory, false), LARGE_CONTEXT);
     const roomy = context >= LARGE_CONTEXT;
@@ -2144,6 +2148,8 @@ function Island() {
         ? { end: 'failed' as const, note: translate(language, 'ask.check.web.off') }
         : screenOnly
           ? { ...held, note: translate(language, 'ask.check.answer.screenOnly') }
+          : ofPaper && held.end === 'answered' && !held.note && (text || screen)
+            ? { ...held, note: translate(language, 'ask.check.answer.shown') }
           : held),
       result: all,
     };
@@ -2294,7 +2300,7 @@ function Island() {
         case 'file':
           return await fileStep(step, run);
         case 'answer':
-          return await answerNow(step.words, spoken, moment, { general: !step.words.split('\n').some(pointsHere), whole: run.words });
+          return await answerNow(step.words, spoken, moment, { general: !step.words.split('\n').some((line) => pointsHere(line) || asksOfAPaper(line)), whole: run.words });
         default:
           return await respond(step.words, spoken, undefined, false, true);
       }
@@ -2483,8 +2489,10 @@ function Island() {
     // No word rule took it. A question is answered in plain words, shown as
     // they are written (`answer.ts`), with the answer before it when it is a reply.
     const history = plainHistory(fresh ? last : null, Date.now());
+    // "How much is the rent?" with the contract open in front is asked of it: then the window is read.
+    const ofPaper = !replying && asksOfAPaper(words);
     if (!chosen && refused === null && (replying || asksAGeneralQuestion(words) || onlyAFeeling(words)))
-      return await answerNow(words, spoken, moment, { general: true, history });
+      return await answerNow(words, spoken, moment, { general: !ofPaper, history });
     // Anything else is read by the planner, when it has not been already: what
     // it finds to be a question is answered the same way, a quick tool the
     // words name runs, a fact is kept, and only what is to be done in an app
@@ -2494,7 +2502,7 @@ function Island() {
       if (steps && steps.length > 1) return await runPlan(words, steps, spoken, moment);
       one = steps?.[0] ?? null;
     }
-    if (one?.kind === 'answer') return await answerNow(words, spoken, moment, { general: !pointsHere(words), history });
+    if (one?.kind === 'answer') return await answerNow(words, spoken, moment, { general: !pointsHere(words) && !ofPaper, history });
     if (one?.kind === 'tool' && one.tool) return await runTool(words, one.tool, spoken);
     if (one?.kind === 'remember') return await remember(words, spoken);
     if (one?.kind === 'web')

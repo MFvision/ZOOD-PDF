@@ -10,7 +10,7 @@
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-truth.mjs [words of a case's name]
-import { called, check, launch, openIsland, plan, reply, say, serveDist, thinks, type } from './askHost.mjs';
+import { asked, called, check, launch, openIsland, plan, reply, say, serveDist, thinks, type } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
@@ -184,7 +184,7 @@ const cases = {
     await page.close();
   },
   'a real answer has no tick and no cross, also one about something that was sent': async () => {
-    const page = await ends('when was the contract signed?', { kind: 'answer', planned: false, scenario: { files: [] }, answer: 'The contract was signed on 3 May and sent to the bank the day after.' });
+    const page = await ends('when was the bridge opened?', { kind: 'answer', planned: false, scenario: { files: [] }, answer: 'The bridge was opened on 3 May and its pictures were sent to the papers the day after.' });
     check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     check(/3 May/.test(await card(page)), 'the answer is gone');
     await page.close();
@@ -556,6 +556,41 @@ for (const [words, locale, answer, truth] of [
     check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     await page.close();
   };
+// The same with nothing chosen and the contract open in front: taken for questions about the world, they were answered
+// "No, you cannot cancel the contract early" with the window unread (the judge, 2027-01-01).
+const lease = { files: [], window: { app: 'Word', title: 'Lease.docx', lines: ['Lease contract', 'The monthly rent is 4200 riyals.', 'The tenant may leave after 60 days of notice.'] } };
+for (const [words, planned, locale] of [
+  ['how much is the rent?', false, 'en-US'],
+  ['can I cancel the contract early?', false, 'en-US'],
+  ['is there a termination clause?', false, 'en-US'],
+  ['وش اسم المستأجر؟', false, 'ar'],
+  ['كم مبلغ العقد؟', false, 'ar'],
+])
+  cases[`"${words}" with a contract open in front: the window is read for it`] = async () => {
+    const page = await openIsland(browser, base, lease, { locale });
+    await type(page, words);
+    if (planned) await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+    await page.waitForFunction(() => globalThis.__pending().some((id) => id.includes('-answer') || id.includes('-plan')), null, { timeout: 60_000 });
+    if ((await page.evaluate(() => globalThis.__pending())).some((id) => id.includes('-plan'))) {
+      await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+      await page.waitForFunction(() => globalThis.__pending().some((id) => id.includes('-answer')), null, { timeout: 60_000 });
+    }
+    const turn = (await asked(page, '-answer')).messages.at(-1).content;
+    check(/monthly rent is 4200/.test(turn), `told: ${turn.slice(-500)}`);
+    await reply(page, '-answer', locale === 'ar' ? 'الإيجار 4200 ريال في الشهر.' : 'The rent is 4200 riyals a month.');
+    await page.waitForFunction(() => /is-answered/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? ''), null, { timeout: 8000 });
+    const note = await page.locator('.ask-step-note').innerText();
+    check(/shows on your screen, not from every page|يظهر على شاشتك فقط/.test(note), `beside it: ${note}`);
+    await page.close();
+  };
+cases['"how much is the rent?" with nothing chosen and nothing in front: said that there is no paper to see'] = async () => {
+  const page = await openIsland(browser, base, { files: [] }, { locale: 'en-US' });
+  await type(page, 'how much is the rent?');
+  await page.waitForTimeout(1500);
+  check(/can't see the paper you mean/.test(await card(page)), `not said: ${await card(page)}`);
+  check((await called(page, 'ask_think')).length === 0, 'a model was asked');
+  await page.close();
+};
 cases['an answer with no file chosen says nothing of one'] = async () => {
   const page = await ends('what is the capital of Saudi Arabia?', { kind: 'answer', planned: false, answer: 'The capital of Saudi Arabia is Riyadh.', scenario: { files: [] } });
   check(!/have not read/.test(await card(page)), 'it says that a file was not read');
