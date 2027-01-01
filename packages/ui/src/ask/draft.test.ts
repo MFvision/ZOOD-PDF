@@ -164,6 +164,7 @@ describe('drafting a reply', () => {
     expect(unprovenMoney('Our standard price is $50 per licence, and we can deliver within 14 days.', mail)).toEqual(['$50']);
     expect(unprovenMoney('السعر ٥٠٠ ريالًا للرخصة مع خصم 10%.', mail)).toEqual(['٥٠٠ ريالا', '10%']);
     expect(unprovenMoney('It costs 1,200 SAR, or USD 320.', mail)).toEqual(['1,200 SAR', 'USD 320']);
+    expect(unprovenMoney('It costs \u20C1 1,200, or 900 \u20C1.', mail)).toEqual(['\u20C1 1,200', '900 \u20C1']);
     // An amount the window, the notes or the request holds is not the model's own, however it is written.
     expect(unprovenMoney('I confirm the total of SAR 4,750.00.', 'Total due 4,750.00 SAR')).toEqual([]);
     expect(unprovenMoney('نؤكد المبلغ ٤٬٧٥٠ ريال.', 'Total due 4,750.00 SAR')).toEqual([]);

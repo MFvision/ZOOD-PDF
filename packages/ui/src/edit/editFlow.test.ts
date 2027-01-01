@@ -36,6 +36,7 @@ function recordingModule(substituted: boolean): { module: CoreModule; calls: Rep
     font_italic: false,
     font_class: 'serif',
     own_font: false,
+    reach: new Float32Array([0, 9.5, 0, 1]),
     free: () => undefined,
   });
   const texts = ['الفقرة الأولى', 'الفقرة الثانية'];
@@ -98,6 +99,7 @@ describe('paragraph editing over the worker protocol', () => {
       fontItalic: false,
       fontClass: 'serif',
       ownFont: false,
+      reach: [0, 9.5, 0, 1],
       // This core does not say, so the words can be moved and are the page's own.
       movable: true,
       added: false,

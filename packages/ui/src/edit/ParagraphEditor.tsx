@@ -225,7 +225,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     carry(by) {
       const was = getLift();
       const start = boxAt(was.from);
-      const kept = start ? keepOnPage(by, start, sheet) : NO_SHIFT;
+      const kept = start ? keepOnPage(by, start, sheet, paragraph.reach) : NO_SHIFT;
       setLift(carry(was, kept));
       return kept;
     },

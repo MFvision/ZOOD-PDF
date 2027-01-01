@@ -234,6 +234,91 @@ test('with the viewer’s Print window open, Delete and Backspace leave the sele
   expect(await annotationTypes(page)).toEqual(before);
 });
 
+/**
+ * Presses Escape in the very moment `text` is first on the screen, which no
+ * test can do from outside the page: the press has to come before the next
+ * picture is drawn. `pressed` says whether it has been.
+ */
+async function escapeAsItShows(page: Page, text: string): Promise<{ pressed(): Promise<boolean> }> {
+  await page.evaluate((words) => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    const seen = () => [...root.querySelectorAll('h2, button, [role="menuitem"]')].some((one) => one.textContent?.trim() === words);
+    if (seen()) throw new Error(`"${words}" was there already`);
+    const watch = new MutationObserver(() => {
+      if (!seen()) return;
+      watch.disconnect();
+      document.documentElement.dataset.escaped = words;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, composed: true, cancelable: true }));
+    });
+    watch.observe(root, { childList: true, subtree: true });
+  }, text);
+  return { pressed: () => page.evaluate((words) => document.documentElement.dataset.escaped === words, text) };
+}
+
+// GitHub's full run of 2027-01-01: the Print window stayed open after Escape.
+// It was on the screen for up to 50 ms before it listened for the key, and a
+// key that came in between was lost. EmbedPDF's menus were the same, but for
+// the sheet a phone has for them, which is drawn only once it listens.
+for (const [name, width] of [['in its menu', 1280], ['in the sheet a phone has for its menu', 390]] as const) {
+  test(`Escape in the moment EmbedPDF’s own window or menu shows closes it, ${name}`, async ({ page, stayLocal: _ }) => {
+    await start(page, 'en', 'tool.comment');
+    await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+    await page.setViewportSize({ width, height: 800 });
+    if (width < 700) {
+      // On a phone the tool's own panel has come up over the page: put away first.
+      const behind = embed(page).locator('.bg-bg-overlay');
+      await behind.click({ position: { x: 30, y: 30 } });
+      await expect(behind).toHaveCount(0);
+    }
+    const menu = embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first();
+    const print = embed(page).getByRole('menuitem', { name: 'Print', exact: true }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first();
+
+    const first = await escapeAsItShows(page, 'Print');
+    await menu.click();
+    await expect.poll(first.pressed).toBe(true);
+    await expect(print).toBeHidden({ timeout: 5000 });
+
+    await menu.click();
+    await expect(print).toBeVisible();
+    const second = await escapeAsItShows(page, 'Print Settings');
+    await print.click();
+    await expect.poll(second.pressed).toBe(true);
+    await expect(embed(page).getByRole('heading', { name: 'Print Settings' })).toBeHidden({ timeout: 5000 });
+  });
+}
+
+// It stayed open once more (GitHub, 2027-01-01, 08:00 UTC), in one press of
+// five to ten here. The menu Print was chosen in was still there for a moment
+// after the window had come up, heard Escape first and closed once more; that
+// drew the window again, which stopped listening and began anew between the
+// two, and a listener that begins while a key is being told is not told of it.
+// Here the menu is closed once more at the key every time.
+for (const over of ['Print window', 'menu'] as const) {
+  test(`Escape closes EmbedPDF’s ${over} though something that hears the key first has it drawn again`, async ({ page, stayLocal: _ }) => {
+    await start(page, 'en', 'tool.comment');
+    await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+    await page.evaluate(async () => {
+      type Menus = { closeMenu(id: string): void };
+      type Registry = { getPlugin(id: string): { provides(): { getActiveDocumentId(): string; forDocument(id: string): Menus } } };
+      const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+      const id = registry.getPlugin('document-manager').provides().getActiveDocumentId();
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') registry.getPlugin('ui').provides().forDocument(id).closeMenu('a menu that is not open');
+      });
+    });
+    const print = embed(page).getByRole('menuitem', { name: 'Print', exact: true }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first();
+    const settings = embed(page).getByRole('heading', { name: 'Print Settings' });
+    await embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first().click();
+    await expect(print).toBeVisible();
+    if (over === 'Print window') {
+      await print.click();
+      await expect(settings).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(over === 'menu' ? print : settings).toBeHidden({ timeout: 5000 });
+  });
+}
+
 for (const lang of ['en', 'ar'] as const) {
   test.describe(`Escape, ${lang}`, () => {
     for (const [tool, key] of [

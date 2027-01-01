@@ -11,7 +11,7 @@
 use hayro_ccitt::{DecodeSettings, DecoderContext, EncodingMode};
 use lopdf::{dictionary, Document, Object, Stream};
 
-use crate::picture::{jpeg_is_whole, Picture, PictureInfo, PicturePages};
+use crate::picture::{Picture, PictureInfo, PicturePages, MAX_PIXELS, TOO_LARGE};
 use crate::{Error, Result};
 
 /// Pages taken of one TIFF. A real one of the size a picture may have (64 MB)
@@ -23,7 +23,6 @@ const MAX_PAGES: usize = 50_000;
 /// file could otherwise ask for days of decoding.
 const MAX_ALL_DECODED: u64 = 64 << 30;
 const MAX_SIDE: u32 = 16_384;
-const MAX_PIXELS: u64 = 40_000_000;
 /// Decoded bytes one page may take (CMYK at the pixel limit, 8 bits).
 const MAX_DECODED: u64 = MAX_PIXELS * 4;
 
@@ -222,7 +221,7 @@ fn layout(ifd: &Ifd) -> Result<Layout> {
         return Err(refuse("the picture has no pixels"));
     }
     if width > MAX_SIDE || height > MAX_SIDE || width as u64 * height as u64 > MAX_PIXELS {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     let samples = ifd.value(277).unwrap_or(1).clamp(1, 8);
     let bits = ifd
@@ -375,13 +374,50 @@ fn inflate(data: &[u8], compression: u32, limit: usize) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Bilevel rows decoded from CCITT data, one bit a pixel, 1 for white.
-struct Bits {
+/// Bilevel rows decoded from CCITT or JBIG2 data, one bit a pixel, 1 for
+/// white. Columns and rows past its size are passed over.
+pub(crate) struct Bits {
     width: u32,
     row: Vec<u8>,
     rows: Vec<u8>,
     at: u32,
     limit: usize,
+}
+
+impl Bits {
+    pub(crate) fn new(width: u32, rows: usize) -> Bits {
+        let row_bytes = width.div_ceil(8) as usize;
+        let limit = row_bytes * rows;
+        Bits {
+            width,
+            row: vec![0; row_bytes],
+            rows: Vec::with_capacity(limit),
+            at: 0,
+            limit,
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    /// All its rows, those never decoded white, or 0 where `white` is not 1.
+    pub(crate) fn filled(mut self, white: bool) -> Vec<u8> {
+        self.rows.resize(self.limit, if white { 0xFF } else { 0 });
+        self.rows
+    }
+}
+
+impl hayro_jbig2::Decoder for Bits {
+    fn push_pixel(&mut self, black: bool) {
+        hayro_ccitt::Decoder::push_pixel(self, !black);
+    }
+    fn push_pixel_chunk(&mut self, black: bool, chunk_count: u32) {
+        hayro_ccitt::Decoder::push_pixel_chunk(self, !black, chunk_count);
+    }
+    fn next_line(&mut self) {
+        hayro_ccitt::Decoder::next_line(self);
+    }
 }
 
 impl hayro_ccitt::Decoder for Bits {
@@ -393,10 +429,24 @@ impl hayro_ccitt::Decoder for Bits {
             self.at += 1;
         }
     }
+    /// Whole bytes at a time: a large plan has hundreds of millions of points.
     fn push_pixel_chunk(&mut self, white: bool, chunk_count: u32) {
-        for _ in 0..chunk_count.saturating_mul(8).min(self.width) {
-            self.push_pixel(white);
+        let count = chunk_count.saturating_mul(8).min(self.width - self.at);
+        if !self.at.is_multiple_of(8) {
+            for _ in 0..count {
+                hayro_ccitt::Decoder::push_pixel(self, white);
+            }
+            return;
         }
+        let end = self.at + count;
+        if white {
+            let (from, whole) = ((self.at / 8) as usize, (end / 8) as usize);
+            self.row[from..whole].fill(0xFF);
+            if !end.is_multiple_of(8) {
+                self.row[whole] |= !(0xFF >> (end % 8));
+            }
+        }
+        self.at = end;
     }
     fn next_line(&mut self) {
         if self.rows.len() < self.limit {
@@ -424,8 +474,11 @@ fn fax_line_ends(data: &[u8]) -> u32 {
     ends
 }
 
-/// A strip of fax data as rows of bits, 1 for white, and how many of its rows
-/// were read.
+/// Rows looked for past a fax strip's last: a whole strip has none.
+const ROWS_TOO_MANY: u32 = 4;
+
+/// A strip of fax data as rows of bits, 1 for white, and how many rows were
+/// read — more than `rows` where damage has made more of them.
 fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
     let encoding = match l.compression {
         4 => EncodingMode::Group4,
@@ -434,16 +487,10 @@ fn ccitt(data: &[u8], l: &Layout, t4: u32, rows: u32) -> (Vec<u8>, u32) {
     };
     let columns = l.tile_width;
     let row_bytes = columns.div_ceil(8) as usize;
-    let mut out = Bits {
-        width: columns,
-        row: vec![0; row_bytes],
-        rows: Vec::with_capacity(row_bytes * rows as usize),
-        at: 0,
-        limit: row_bytes * rows as usize,
-    };
+    let mut out = Bits::new(columns, (rows + ROWS_TOO_MANY) as usize);
     let mut ctx = DecoderContext::new(DecodeSettings {
         columns,
-        rows,
+        rows: rows + ROWS_TOO_MANY,
         end_of_block: true,
         end_of_line: l.compression == 3,
         // Modified Huffman (compression 2) starts every row on a byte. T.4 can
@@ -524,7 +571,7 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
     let tile_row_bytes = (l.tile_width as u64 * bits_per_pixel).div_ceil(8);
     let plane_bytes = row_bytes * l.height as u64;
     if plane_bytes * planes as u64 > MAX_DECODED {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     progress.take(plane_bytes * planes as u64)?;
     let across = l.width.div_ceil(l.tile_width) as usize;
@@ -587,6 +634,8 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
         let mut chunk = if fax {
             let (rows, read) = ccitt(data, l, t4, l.tile_height);
             progress.whole &= read >= rows_here;
+            // A strip with no length of its own runs on into the next.
+            progress.whole &= read <= l.tile_height || len == u32::MAX as usize;
             // Group 3 reads on through damage, line after wrong line; but the
             // marks between its lines are then too few. (Some writers leave
             // the first or the last one out, and some leave out all of them.)
@@ -598,8 +647,10 @@ fn pixels(r: &Reader, ifd: &Ifd, l: &Layout, progress: &mut Progress) -> Result<
         } else if l.compression == 7 {
             // Read whole each time, and pages may share it.
             progress.take(data.len() as u64)?;
-            progress.whole &= jpeg_is_whole(data);
-            jpeg_chunk(data, tables, l)?
+            let chunk = jpeg_chunk(data, tables, l)?;
+            // After the decoder, which refuses one of more than 100 scans.
+            progress.whole &= crate::jpeg::is_whole(data, tables);
+            chunk
         } else {
             let mut bytes = inflate(data, l.compression, want)?;
             // Fewer bytes than its rows take, or more than a whole strip has:

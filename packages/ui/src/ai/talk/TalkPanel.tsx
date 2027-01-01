@@ -129,7 +129,7 @@ export function FormTalkPanel({ form, voice, registry, silent }: FormTalkPanelPr
               ))}
             </ul>
           )}
-          <form
+          <form noValidate
             className="talk-type"
             onSubmit={(event) => {
               event.preventDefault();

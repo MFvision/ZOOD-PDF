@@ -303,7 +303,7 @@ export function readDraft(json: string, notes = ''): Draft | null {
 
 // An amount of money or a percentage, as a reply writes it: "$50", "50 USD", "SAR 4,600", «٥٠ ريالًا», "15%".
 const FIGURE = String.raw`[0-9٠-٩۰-۹](?:[0-9٠-٩۰-۹.,٫٬]*[0-9٠-٩۰-۹])?`;
-const SIGN = String.raw`[$€£¥﷼]`;
+const SIGN = String.raw`[$€£¥﷼\u20C1]`;
 const CODE = String.raw`(?:usd|sar|aed|eur|gbp|kwd|qar|bhd|omr|egp|dollars?|riyals?|dirhams?|dinars?|pounds?|euros?)`;
 const NAME_AR = String.raw`(?:ريال(?:ات|ا)?|دولار(?:ات|ا)?|درهم(?:ا)?|دراهم|دينار(?:ا)?|دنانير|جنيه(?:ات|ا)?|يورو|ر\.س)`;
 const MONEY = new RegExp(

@@ -10005,12 +10005,12 @@
         }
       }
     },
-    "The new text is longer than the space it had; the rest is past the page.": {
+    "There is not enough room here for all of the new text, so it runs over what stands under it or off the page. Make it shorter, or move one of the two texts.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "النص الجديد أطول من المساحة المتاحة له؛ وما زاد خرج عن الصفحة."
+            "value": "لا يتسع المكان هنا لكل النص الجديد، فصار فوق ما تحته أو خرج عن الصفحة. اختصره، أو انقل أحد النصين."
           }
         }
       }
@@ -15425,6 +15425,154 @@
           "stringUnit": {
             "state": "translated",
             "value": "إنشاء PDF من ${files} باسم ${name}"
+          }
+        }
+      }
+    },
+    "Could not be read, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءته فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Protected with a password, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محمي بكلمة مرور فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Only some pages were added from: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُضيفت بعض الصفحات فقط من: %@."
+          }
+        }
+      }
+    },
+    "%lld more": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld غيرها"
+          }
+        }
+      }
+    },
+    "None of these is a PDF or a picture that can be read.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس بين هذه الملفات ملف PDF أو صورة يمكن قراءتها."
+          }
+        }
+      }
+    },
+    "%@ is in My documents. %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ الآن في «مستنداتي». %2$@"
+          }
+        }
+      }
+    },
+    "Not everything was added": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُضف كل شيء"
+          }
+        }
+      }
+    },
+    "These pictures could not be read, so no page was added.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة هذه الصور، فلم تُضف أي صفحة."
+          }
+        }
+      }
+    },
+    "%lld pictures could not be added.": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورة واحدة."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورتين."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صور."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One picture could not be added."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pictures could not be added."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A scan holds up to %lld pages, so the rest were not added.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتسع المسح الواحد لـ %lld صفحة، فلم تُضف البقية."
           }
         }
       }

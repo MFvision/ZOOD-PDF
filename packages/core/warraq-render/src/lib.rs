@@ -65,7 +65,8 @@ pub const MAX_NESTED: usize = 64;
 
 /// The marked-content sequences glyphs were drawn in (`BMC`/`BDC` … `EMC`):
 /// each sequence's tag, in the order they began, and for each glyph the
-/// sequences it is inside, outermost first. The sequences' properties —
+/// sequences it is inside, outermost first (the middle ones left out when
+/// there are more than a page ever has). The sequences' properties —
 /// `/ActualText` among them — are the document's to read (`warraq-pdf`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MarkedGlyphs {
@@ -77,11 +78,18 @@ pub struct MarkedGlyphs {
     pub page_glyphs: usize,
     /// The operator that drew each glyph: its place in `shows`.
     pub drawn_by: Vec<u32>,
+    /// Whether each glyph is drawn so that nobody sees it: invisible, as a
+    /// scan's text is, or in no strength at all.
+    pub unseen: Vec<bool>,
     /// The operators that show text, in the order they are met, those that
     /// draw nothing too: where the pen stands as each begins, in page space.
     pub shows: Vec<(f32, f32)>,
     /// How many of those are the page's own content's.
     pub page_shows: usize,
+    /// Where the pen stood for each glyph, in page space. That is not always
+    /// the glyph's own place: a letter's dots that are drawn by themselves are
+    /// placed by their ink, to be read with the letter they are over.
+    pub pens: Vec<(f32, f32)>,
 }
 
 /// A straight line the page draws along one axis — a stroke, or a filled
@@ -121,6 +129,9 @@ pub const MAX_PICTURES: usize = 1000;
 /// print, and only to tell a page of text from a scan.
 pub const MAX_LETTERS: usize = 20_000;
 
+/// A page's glyphs, the marked content they stand in, and what each paints.
+pub type InkedGlyphs = (Vec<PositionedGlyph>, MarkedGlyphs, Vec<Option<[f32; 4]>>);
+
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
     /// Page size in points after rotation.
@@ -141,6 +152,14 @@ pub trait RenderDoc {
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
+    /// `marked_glyphs`, and the box round what each of them paints, in page
+    /// space: `[x0, top, x1, bottom]`. `None` for one that paints nothing, a
+    /// space or a letter of a scan's invisible text; no boxes at all where the
+    /// backend cannot say.
+    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError> {
+        let (glyphs, marked) = self.marked_glyphs(index)?;
+        Ok((glyphs, marked, Vec::new()))
+    }
     /// What each glyph of the page is set in; none where the backend cannot say.
     fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
         Ok(Looks::default())

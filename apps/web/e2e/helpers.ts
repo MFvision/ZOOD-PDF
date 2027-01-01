@@ -65,6 +65,17 @@ export async function runsOn(page: Page, platform: 'Win32' | 'MacIntel'): Promis
 }
 
 /**
+ * The typing place at the end of a box's words. No one key does it: Ctrl+End
+ * on Windows and Linux, ⌘↓ on a Mac, where ⌘End leaves it where it was.
+ */
+export async function caretToEnd(box: Locator): Promise<void> {
+  await box.evaluate((field: HTMLTextAreaElement | HTMLInputElement) => {
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+}
+
+/**
  * ZOOD_POSE=mac: every page says it is on a Mac and `ControlOrMeta` is ⌘, so
  * a run on Linux finds the tests that hold only where the keys are Ctrl
  * (nine failed on the owner's Mac and nowhere else, December 2026). It is not
@@ -112,6 +123,13 @@ export const test = base.extend<{ stayLocal: string[] }>({
         outside.push(`blocked by CSP: ${text.slice(0, 160)}`);
       }
     });
+    // Someone listens for the file window all through the test. Playwright
+    // switches its listening on and off around each `waitForEvent`, and when
+    // one window had just been answered the next was at times not caught: the
+    // browser cancelled it at once, and a test waited for a window that never
+    // came after Ctrl+O, though the app had asked for it (25 of 120 presses
+    // measured on 2027-01-01, and none of 120 with this line).
+    page.on('filechooser', () => undefined);
     // Edit text asks once whether matching fonts may be downloaded from the
     // open library, the first time an edit would be helped by it. Every test
     // runs as a person who has answered no — nothing is fetched, and an edit
@@ -397,4 +415,14 @@ export async function pageOnScreen(page: Page, pages: number): Promise<number> {
     const span = scroller.scrollHeight / count;
     return Math.floor((scroller.scrollTop + span / 2) / span) + 1;
   }, pages);
+}
+
+/** From here on every message to the engine is held back, as on a slow or busy computer. */
+export async function engineAnswersLate(page: Page, late = 500): Promise<void> {
+  await page.evaluate((ms) => {
+    const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+      setTimeout(() => post.apply(this, all), ms);
+    };
+  }, late);
 }

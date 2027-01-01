@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
-import { core } from './pdfBytes';
+import { INVOICE, caretToEnd, chooseTool, openPdf, pageBox, showWholePage, test, useAction } from './helpers';
+import { core, turnedCopy } from './pdfBytes';
 
 /**
  * Fill & sign › Type on the page, and Comment › Text box: what a person types
@@ -498,6 +498,36 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     expect(await inkIn(await save(page))).toBeNull();
   });
 
+  // GitHub's full run of 2027-01-01, once in 631: the text stayed gone. The
+  // viewer took it off the page when its deletion had been written, though
+  // Undo had put it back by then; on a busy computer that takes a while.
+  for (const after of [0, 60, 200, 400]) {
+    test(`on a slow computer, Undo ${after} ms after it was deleted brings it back, and it stays, each time`, async ({ page, stayLocal: _stayLocal }) => {
+      const { sheet, before } = await typed(page);
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => {
+        const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+        Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+          setTimeout(() => post.apply(this, all), 150);
+        };
+      });
+      for (const key of ['Delete', 'Backspace', 'Delete']) {
+        await page.keyboard.press(key);
+        await expect.poll(() => words(page), { intervals: [5] }).toEqual([]);
+        await page.waitForTimeout(after);
+        await undo(page);
+        await expect.poll(() => words(page), { intervals: [5], timeout: 5000 }).toEqual([NAME]);
+        // Taken away again while it is still being put back.
+        const middle = centre(boxOf(sheet, before));
+        await page.mouse.click(middle.x, middle.y);
+        await expect(tools(page)).toBeVisible();
+      }
+      await page.waitForTimeout(1500);
+      expect(await words(page)).toEqual([NAME]);
+      expect(await inkIn(await save(page))).not.toBeNull();
+    });
+  }
+
   test("with a menu or a window of the viewer open its keys are that one's: Delete takes no text away behind it, and Escape closes it", async ({
     page,
     stayLocal: _stayLocal,
@@ -618,7 +648,7 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     const box = boxOf(sheet, before);
     await page.mouse.click(centre(box).x, centre(box).y);
     await expect(typing(page)).toHaveValue(NAME);
-    await page.keyboard.press('ControlOrMeta+End');
+    await caretToEnd(typing(page));
     await page.keyboard.type(' and all of her words after it');
     await page.keyboard.press('Enter');
     const longer = `${NAME} and all of her words after it`;
@@ -863,22 +893,9 @@ test.describe('a number alone', () => {
 });
 
 test.describe('on a page that is stored turned', () => {
-  /** The invoice with its page turned a quarter (/Rotate 90): wider than it is tall. */
-  async function turnedInvoice(): Promise<string> {
-    const { Document } = (await core()) as unknown as {
-      Document: { open(bytes: Uint8Array): { call(op: string, args: string, blobs: Uint8Array[]): unknown; save(): Uint8Array; free(): void } };
-    };
-    const source = Document.open(new Uint8Array(readFileSync(INVOICE)));
-    source.call('pages.rotate', JSON.stringify({ pages: [0], quarterTurns: 1 }), []);
-    const path = 'test-results/typed-on-page-turned-source.pdf';
-    mkdirSync('test-results', { recursive: true });
-    writeFileSync(path, source.save());
-    source.free();
-    return path;
-  }
-
   test('the words stand upright where the page was clicked, and are dragged the way the hand goes', async ({ page, stayLocal: _stayLocal }) => {
-    const file = await turnedInvoice();
+    // The invoice with its page turned a quarter (/Rotate 90): wider than it is tall.
+    const file = await turnedCopy(INVOICE, 1, 'test-results/typed-on-page-turned-source.pdf');
     await startTyping(page, file);
     const sheet = await sheetOf(page, 841.89);
     // The empty strip along the start of the page as it is seen now.

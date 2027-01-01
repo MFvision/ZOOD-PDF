@@ -81,6 +81,25 @@ impl<'a> Dict<'a> {
         self.get_raw::<T>(key.as_ref())?.resolve(self.ctx())
     }
 
+    /// ZOOD PDF: the same, and where the object it names only names another,
+    /// that one; no further. PDFium reads an annotation's `/AP` so, and
+    /// nothing else of it.
+    #[allow(
+        private_bounds,
+        reason = "users shouldn't be able to implement `ObjectLike` for custom objects."
+    )]
+    pub fn get_through_two<T>(&self, key: impl AsRef<[u8]>) -> Option<T>
+    where
+        T: ObjectLike<'a>,
+    {
+        let key = key.as_ref();
+        self.get::<T>(key).or_else(|| {
+            let xref = self.ctx().xref();
+            let next = xref.get_with::<ObjRef>(self.get_ref(key)?.into(), self.ctx())?;
+            xref.get_with::<T>(next.into(), self.ctx())
+        })
+    }
+
     /// Get the object reference linked to a key.
     pub fn get_ref(&self, key: impl AsRef<[u8]>) -> Option<ObjRef> {
         let offset = *self.offsets()?.get(key.as_ref())?;

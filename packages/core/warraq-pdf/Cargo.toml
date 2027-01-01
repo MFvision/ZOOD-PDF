@@ -29,10 +29,19 @@ getrandom = "0.4"
 # image-webp are MIT or Apache-2.0).
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp"] }
+# A JPEG's samples as they were saved, printing inks included
+# (src/redaction/pixels.rs): `image` only gives red, green and blue. It is
+# what `image` and hayro decode JPEG with, so nothing new joins the graph.
+# MIT, Apache-2.0 or Zlib.
+zune-jpeg = "0.5"
 # TIFF pages (src/tiff.rs): fax strips (hayro-ccitt) and LZW (weezl), both
 # already in the graph through hayro, MIT or Apache-2.0.
 hayro-ccitt = "0.3"
 weezl = "0.2"
+# Scans under a redaction mark (src/redaction/samples.rs). Both already in the
+# graph through hayro, without their `image` feature; Apache-2.0 OR MIT.
+hayro-jbig2 = { version = "0.3", default-features = false, features = ["std", "simd"] }
+hayro-jpeg2000 = { version = "0.3", default-features = false, features = ["std", "simd"] }
 # Standards (src/standards): reading embedded font programs' cmap, widths
 # and glyph counts. Already in the graph through warraq-text.
 skrifa.workspace = true

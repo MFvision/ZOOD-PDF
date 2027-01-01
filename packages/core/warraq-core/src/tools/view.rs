@@ -77,11 +77,14 @@ fn word_char(c: char) -> bool {
 }
 
 /// Chars `start..end` of `chars` are a whole word: nothing a word is made of
-/// touches them on either side.
+/// touches them on either side. An underscore joins two words into one name
+/// ("my_file"); a row of them that ends there is the line a form's field was
+/// filled in on ("Name: __Sara____").
 fn whole_word(chars: &[char], start: usize, end: usize) -> bool {
-    let before = start.checked_sub(1).map(|i| chars[i]);
-    let after = chars.get(end).copied();
-    !before.is_some_and(word_char) && !after.is_some_and(word_char)
+    let joined = |next: Option<&char>| next.is_some_and(|c| word_char(*c));
+    let before = chars[..start].iter().rev().find(|c| **c != '_');
+    let after = chars[end..].iter().find(|c| **c != '_');
+    !joined(before) && !joined(after)
 }
 
 /// Up to `CONTEXT` chars before and after `start..end`, cut back to whole
@@ -158,22 +161,24 @@ fn search(doc: &Document, a: Search) -> Result<Reply, CoreError> {
     Reply::of(&serde_json::json!({ "matches": hits, "total": total }))
 }
 
+/// Whether the middle of `r` lies in one of `boxes`.
+fn is_in(boxes: &[Rect], r: Rect) -> bool {
+    let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    boxes.iter().any(|b| {
+        cx >= b.x - SLACK
+            && cx <= b.x + b.width + SLACK
+            && cy >= b.y - SLACK
+            && cy <= b.y + b.height + SLACK
+    })
+}
+
 /// The chars of `line` whose centre lies in one of `boxes` (page as stored),
 /// in logical order.
 fn chars_in(line: &TextLine, boxes: &[Rect], rotation: i64, shown: (f32, f32)) -> String {
-    let inside = |r: Rect| {
-        let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
-        boxes.iter().any(|b| {
-            cx >= b.x - SLACK
-                && cx <= b.x + b.width + SLACK
-                && cy >= b.y - SLACK
-                && cy <= b.y + b.height + SLACK
-        })
-    };
     line.text
         .chars()
         .zip(char_rects(line))
-        .filter(|(_, r)| inside(unrotate(*r, rotation, shown)))
+        .filter(|(_, r)| is_in(boxes, unrotate(*r, rotation, shown)))
         .map(|(c, _)| c)
         .collect()
 }
@@ -201,7 +206,24 @@ fn text(doc: &Document, a: Selected) -> Result<Reply, CoreError> {
         .map(|line| chars_in(line, &boxes, rotation, shown).trim().to_string())
         .filter(|t| !t.is_empty())
         .collect();
-    Reply::of(&serde_json::json!({ "text": read.join("\n"), "lines": read.len() }))
+    // A title with a shadow is drawn twice, and is above once. PDFium's own
+    // text has it twice: Copy is told not to take that.
+    let twice = doc.twice.borrow().get(&a.page).is_some_and(|places| {
+        places.iter().any(|&(x, y)| {
+            let middle = Rect {
+                x,
+                y,
+                width: 0.0,
+                height: 0.0,
+            };
+            is_in(&boxes, unrotate(middle, rotation, shown))
+        })
+    });
+    Reply::of(&serde_json::json!({
+        "text": read.join("\n"),
+        "lines": read.len(),
+        "twice": twice,
+    }))
 }
 
 /// The page's lines as `text_lines` has them, each with where its chars were
@@ -369,6 +391,16 @@ mod tests {
             serde_json::json!({ "query": "  " }),
         );
         assert_eq!(empty["total"], 0);
+        // Filled in on a form's line, and a part of a name with underscores.
+        let mut form = open("fixtures/search/filled-lines.pdf");
+        for (word, times) in [("Sara", 4), ("0551234567", 4), ("b", 0)] {
+            let found = reply(
+                &mut form,
+                "view.search",
+                serde_json::json!({ "query": word, "wholeWord": true }),
+            );
+            assert_eq!(found["total"], times, "{word}");
+        }
     }
 
     #[test]

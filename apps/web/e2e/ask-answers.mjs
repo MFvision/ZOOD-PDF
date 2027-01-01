@@ -203,7 +203,7 @@ Object.assign(cases, {
     }
   },
   ...Object.fromEntries(
-    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا'].map((words) => [
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا', 'هل تقدر تخلي الملف أقل من ٥ ميجا؟'].map((words) => [
       `"${words}" is for a tool, not for the ring's size`,
       async () => {
         const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });
@@ -215,6 +215,19 @@ Object.assign(cases, {
     ]),
   ),
 });
+
+// Put as a question, which the real planner takes for one: Compress all the same (the computer extra judge, 2027-01-01).
+Object.assign(cases, Object.fromEntries(
+  [['هل تقدر تخلي الملف أقل من ٥ ميجا؟', 'ar'], ['can I have this at 2 MB', 'en-US'], ['can this be 5 MB instead?', 'en-US']].map(([words, locale]) => [
+    `"${words}", read as a question: Compress is offered`,
+    async () => {
+      const { page } = await asks(words, { kind: 'answer', answers: ['I cannot do that from here.'], scenario: { files: ['/docs/Contract.pdf'] }, locale });
+      const shown = await card(page);
+      check(/ضغط الحجم|Compress/.test(shown), `Compress is not there: ${shown}`);
+      await page.close();
+    },
+  ]),
+));
 
 Object.assign(cases, {
   'a kind answer with "today is" in it: kept, and not asked again': async () => {

@@ -1,4 +1,4 @@
-use crate::object::{ObjectIdentifier, ObjectLike};
+use crate::object::{ObjRef, ObjectIdentifier, ObjectLike};
 use crate::reader::Reader;
 use crate::reader::{Readable, ReaderContext, ReaderExt, Skippable};
 
@@ -18,6 +18,13 @@ impl<T> IndirectObject<T> {
     }
 }
 
+/// ZOOD PDF: whether an object that stands by itself is only a reference to
+/// another. It says nothing then, as PDFium has it. Upstream read "18 0 R" as
+/// the number 18: a box's flags were the number of an object, and hid it.
+pub(crate) fn is_reference(r: &Reader<'_>) -> bool {
+    r.clone().skip::<ObjRef>(false).is_some()
+}
+
 impl<'a, T> Readable<'a> for IndirectObject<T>
 where
     T: ObjectLike<'a>,
@@ -35,6 +42,9 @@ where
         ctx.set_obj_number(id);
         ctx.parent_chain_push(id);
         r.skip_white_spaces_and_comments();
+        if is_reference(r) && !T::NAMES_ANOTHER {
+            return None;
+        }
         let inner = r.read_with_context::<T>(&ctx)?;
         r.skip_white_spaces_and_comments();
         // We are lenient and don't require it.

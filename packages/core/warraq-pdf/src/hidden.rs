@@ -192,7 +192,11 @@ fn visit_dicts(object: &Object, depth: usize, f: &mut dyn FnMut(&Dictionary)) {
 }
 
 /// `visit_dicts`, allowed to change what it visits.
-fn visit_dicts_mut(object: &mut Object, depth: usize, f: &mut dyn FnMut(&mut Dictionary)) {
+pub(crate) fn visit_dicts_mut(
+    object: &mut Object,
+    depth: usize,
+    f: &mut dyn FnMut(&mut Dictionary),
+) {
     if depth > MAX_DEPTH {
         return;
     }
@@ -880,10 +884,14 @@ impl PdfDocument {
     /// as the copy would be written without its password.
     pub fn with_form_flattened(&self, font: &[u8]) -> Result<Vec<u8>> {
         if self.was_encrypted {
+            // By its code, for the interface to say why: it said only that
+            // the form could not be flattened.
             return Err(Error::Edit(
-                "a protected file cannot be written whole without losing its password".into(),
+                "E_PROTECTED: a protected file cannot be written whole without losing its password"
+                    .into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         copy.fix_arabic_appearances(font)?;
         let gone = copy.flatten_forms(true);
@@ -896,6 +904,15 @@ impl PdfDocument {
         copy.save_to_vec()
     }
 
+    /// A file written whole holds what the pages lead to: with none found, it
+    /// would be an empty file, given to the person as done (row L34).
+    fn has_pages(&self) -> Result<()> {
+        if self.pages.is_empty() {
+            return Err(Error::Edit("no pages of this file can be read".into()));
+        }
+        Ok(())
+    }
+
     /// A copy of this document without what `remove` names, written whole:
     /// see the module documentation. A protected file is refused, as the
     /// copy would be written without its password.
@@ -905,6 +922,7 @@ impl PdfDocument {
                 "a protected file cannot be written whole without losing its password".into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         // What is taken off the pages: annotations, and the fields behind
         // widgets. Nothing may still reach them afterwards (see `unreach`).
@@ -1138,7 +1156,7 @@ impl PdfDocument {
         }
     }
 
-    fn acroform_mut(&mut self) -> Option<&mut Dictionary> {
+    pub(crate) fn acroform_mut(&mut self) -> Option<&mut Dictionary> {
         let form = self.doc.catalog().ok()?.get(b"AcroForm").ok()?.clone();
         match form {
             Object::Reference(id) => self.doc.get_dictionary_mut(id).ok(),
@@ -1269,7 +1287,7 @@ impl PdfDocument {
                 if !mark {
                     gone.extend(id);
                 }
-                let flags = annot.get(b"F").and_then(|f| f.as_i64()).unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 // Hidden (2) or not shown on screen (32): nothing to draw.
                 if flags & (2 | 32) != 0 {
                     continue;
@@ -1981,7 +1999,7 @@ impl PdfDocument {
     }
 }
 
-fn collect_refs(object: &Object, out: &mut Vec<ObjectId>, depth: usize) {
+pub(crate) fn collect_refs(object: &Object, out: &mut Vec<ObjectId>, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }

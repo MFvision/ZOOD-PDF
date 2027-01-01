@@ -659,11 +659,7 @@ impl PdfDocument {
     /// For a drop-down that holds one of its options' stored values: that
     /// value, and the words the option shows, when the two differ.
     fn mislabelled(&self, id: ObjectId, dict: &Dictionary) -> Option<(String, String)> {
-        let flags = dict
-            .get(b"F")
-            .ok()
-            .and_then(|f| f.as_i64().ok())
-            .unwrap_or(0);
+        let flags = crate::marked::annotation_flags(&self.doc, dict).unwrap_or(0);
         if flags & ANNOT_HIDDEN != 0 {
             return None;
         }
@@ -694,11 +690,7 @@ impl PdfDocument {
 
     fn job_for(&self, id: ObjectId, forced: &BTreeSet<ObjectId>, faces: &Faces) -> Option<Job> {
         let dict = self.doc.get_dictionary(id).ok()?;
-        let flags = dict
-            .get(b"F")
-            .ok()
-            .and_then(|f| f.as_i64().ok())
-            .unwrap_or(0);
+        let flags = crate::marked::annotation_flags(&self.doc, dict).unwrap_or(0);
         if flags & ANNOT_HIDDEN != 0 {
             return None;
         }
@@ -1713,11 +1705,16 @@ mod tests {
         let faces: &[&[u8]] = &[AMIRI, INTER, SIGNS];
         for (value, count) in [
             ("✓", 1),
-            ("Done ✔", 2),
-            ("تم ✓", 2),
+            ("Done ✔", 1),
+            ("تم ✓", 1),
+            ("\u{20C1} 500", 1),
+            ("المبلغ 500 \u{20C1}", 1),
+            // A sign only the face of signs has.
+            ("Cut ✂", 2),
+            ("تم ✂", 2),
             ("Ayşe", 1),
             ("Иван", 1),
-            ("☑ نعم", 2),
+            ("☑ نعم", 1),
             ("✔\u{FE0F}", 1),
         ] {
             let (doc, id, report) = filled("plain1", value, faces);

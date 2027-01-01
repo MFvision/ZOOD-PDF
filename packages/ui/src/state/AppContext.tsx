@@ -46,14 +46,16 @@ import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { formHistory } from '../forms/embedForms';
 import type { PageInView } from '../embed/embedControl';
-import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, capability, commandActive, disabledCategories, ownHistoryCommands, pageInView, printAllowed, recheckCommands, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
+import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, applyRedactionsWith, capability, commandActive, disabledCategories, ownHistoryCommands, pageInView, printAllowed, recheckCommands, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
+import { keepPlace } from '../embed/samePlace';
+import { tookToo } from '../redact/tookToo';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
-import { editFontName, loadEditFont, loadFieldFaces } from '../edit/editFont';
+import { loadEditFont, loadFieldFaces } from '../edit/editFont';
 import { hostFontProviders } from '../edit/fontHosts';
-import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
+import { faceFor, faceOf, fontForNewText, fontUsedFor, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
 import { applyEdit, canRedo as canRedoStack, canUndo as canUndoStack, EMPTY_EDIT_STACK, endRedo, redo as redoStack, snapshotsIn, undo as undoStack, withoutLast } from '../edit/editStack';
@@ -71,12 +73,16 @@ import { changesUnderWay } from './underWay';
 import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
+import { glided } from '../embed/readingKeys';
+import { asksForPassword } from './openCopy';
+import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings, subscribeSettings } from './settings';
 import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
+import { letGoOf } from '../library/sources';
 import { addRecent, clearRecent as clearStoredRecent, forgetRecentThumbnail, readRecent, removeRecent as removeStoredRecent } from './recent';
 import { isPdf, namedLikePdf, typeForName } from './pdfFile';
 import { besideFile, combinedFileName, downloadPdf, extractedFileName, pdfFileName, saveBytes, splitArchiveName } from './saveFile';
@@ -87,7 +93,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { requestPage, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, holdPages, pageGoneTo, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -141,6 +147,8 @@ export interface CombineInput {
   password?: string;
   /** How many pages it was found to have when it was listed: all of them must arrive. */
   pages?: number;
+  /** It asks for a password: the combined file, which opens without one, is said to. */
+  asks?: boolean;
 }
 
 /** The page changes of Organize pages (`warraq-core/src/tools/pages.rs`). */
@@ -210,6 +218,12 @@ export interface OpenOptions {
    */
   tool?: string | null;
   /**
+   * The page to open at: a search hit, a citation. It goes with the file, also
+   * through the question for its password, and only once the file is open:
+   * asked for beside it, a damaged file's page was gone to in the next one.
+   */
+  page?: number;
+  /**
    * The words on screen about another file stay while this one opens: of
    * several opened together, one could not be read, and the next one's
    * opening wiped what said so before anyone could read it.
@@ -271,6 +285,8 @@ export interface AppServices {
   startCreate: (files: readonly File[]) => void;
   /** Files `startCreate` sent to Create, taken (once) by its panel as it opens. */
   takeCreateFiles: () => File[];
+  /** The page to open what they make at, if one was asked for (a search hit in a Word file); once too. */
+  takeCreatePage: () => number | undefined;
   /** A panel claims the window's drops while it is open (`null` gives them back); Combine adds them to its list. */
   claimDrops: (target: DropTarget | null) => void;
   /** What the drop overlay says a drop will do. */
@@ -300,7 +316,8 @@ export interface AppServices {
   tabs: readonly DocTab<SaveTarget>[];
   activeTab: number | null;
   /** Shows a parked tab where it was left (a tab brought back from the last run is read first). */
-  activateTab: (key: number) => void;
+  /** `page`: where to, when it is not where the tab was left (a citation). */
+  activateTab: (key: number, page?: number) => void;
   closeTab: (key: number) => void;
   /** A tab's file as it is now: the live one's edits included, a parked one's as left, a restored one's read from disk. */
   tabBytes: (key: number) => Promise<ArrayBuffer | null>;
@@ -450,6 +467,8 @@ export interface AppServices {
   ) => Promise<OcrOutcome>;
   /** Saves an HTML page — Compare's report — the same way; `false` if the panel was cancelled. */
   saveReport: (html: string, name: string) => Promise<boolean>;
+  /** Says of a file just made from one that asks for a password that it opens without it (`openCopy.ts`). */
+  tellOpen: (copy: OpenCopy) => void;
   /**
    * A core operation on the file as it stands (`op` is static: the file goes
    * in, with the bundled Amiri after it when `font`), its answer opened in
@@ -557,6 +576,8 @@ interface ReplaceOptions {
   before?: ArrayBuffer | null;
   /** It is a step of the history itself, which leaves `stack`; `current`, the file until now, takes the copy's place. */
   step?: { stack: AppState['edit']['stack']; snapshot: number; current: ArrayBuffer };
+  /** The same pages of the same size: the view stays where it is on them. */
+  samePages?: boolean;
 }
 
 const TOAST_MS = 3000;
@@ -699,6 +720,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * waits for: readers wait for these as well, all but the change's own.
    */
   const [viewChanges] = useState(changesUnderWay);
+  /**
+   * Pages on their way to another tab (`copyPagesToTab`). Whatever shows or
+   * closes a tab, or opens a file, waits for them: the tab clicked before they
+   * had arrived was shown without them, and the copy was given up (L53). Not
+   * among `changes`: those are the open document's, and go with it.
+   */
+  const [pageCopies] = useState(changesUnderWay);
   /** The file as it was last saved (or opened): what goes to its versions at the next save. */
   const savedBytesRef = useRef<ArrayBuffer | null>(null);
   // The EmbedPDF view's registry (ADR-0007): the document as it holds it —
@@ -807,6 +835,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [truth],
   );
+  /** The bytes of the file last brought on screen in another's place: until the view has loaded them it shows that other one. */
+  const comingRef = useRef<ArrayBuffer | null>(null);
   /** The files on the other side of each step of the undo history (`edit.stack`). */
   const [copies] = useState(createFileCopies);
   /** The histories of the documents in the background tabs. */
@@ -974,8 +1004,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const dropTarget = useRef<DropTarget | null>(null);
   const createFiles = useRef<File[]>([]);
-  const startCreate = useCallback((files: readonly File[], now = false) => {
+  const createPage = useRef<number | undefined>(undefined);
+  const startCreate = useCallback((files: readonly File[], now = false, page?: number) => {
     if (files.length === 0) return;
+    createPage.current = page;
     // An open Create panel has claimed the window's drops: the files join its
     // list. One opened from elsewhere (Open with ZOOD, Folders) is made and
     // opened at once, as it is when the panel is closed: listed, it sat
@@ -997,10 +1029,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS))) return true;
         await penSettled();
       }
+      if (!(await pageCopies.settledWithin(CLOSE_SETTLE_MS))) return true;
       if (key === activeTabRef.current && (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved)) return true;
       return tabsRef.current.some((tab) => tab.key === key && tab.edited);
     },
-    [changes, viewChanges, penSettled],
+    [changes, viewChanges, pageCopies, penSettled],
   );
 
   /**
@@ -1013,40 +1046,151 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return !own || sameBytes(own, bytes);
   }, []);
 
+  /** The tab this file is already open in, with the same things in it. */
+  const tabHolding = useCallback(
+    async (file: File): Promise<DocTab<SaveTarget> | undefined> => {
+      const path = nativePathOf(file);
+      const what = { name: file.name, size: file.size, path };
+      const open = tabOf(tabsRef.current, what);
+      if (!open || path) return open;
+      // Without a path a name and a size are all there is to go by, and two
+      // files can share both: a form filled by two people, the second never
+      // opened (break-test, 2026-12-31). So what is in them is compared too.
+      const alike = tabsRef.current.filter((tab) => tabOf([tab], what));
+      const bytes = await file.arrayBuffer();
+      for (const tab of alike) if (await holds(tab, bytes)) return tab;
+      return undefined;
+    },
+    [holds],
+  );
+
+  /** Lists a file just opened under Recent, with its picture; settled once that is made. */
+  const noteRecent = useCallback(async (file: File, opened: RemoteDocument, password: string | undefined, still: () => boolean): Promise<void> => {
+    if (!getSettings().keepRecent) return;
+    setRecent(addRecent(file.name, Date.now(), file.size));
+    // On the desktop, where it came from too, so it opens again directly.
+    const path = nativePathOf(file);
+    if (path) rememberRecentPath(file.name, path);
+    await keepFirstPage(file.name, opened, password, still);
+  }, []);
+
+  // The newest open under way, settled once it is over: opened, refused, or
+  // waiting for a password.
+  const opening = useRef<{ sequence: number; done: Promise<void> } | null>(null);
+  // The last file opened has its tab, behind the one in front (`openBehind`).
+  const keptBehind = useRef(false);
+  const openAgain = useRef<(file: File, password?: string, options?: OpenOptions) => Promise<boolean>>(async () => false);
+  /**
+   * A file whose opening was overtaken: another tab was clicked, another file
+   * opened or the one on screen closed before it was ready. The newest still
+   * comes in front, and this one gets its tab behind it. It used to be let go
+   * of, and nothing said so: on a slow or busy computer the file the person
+   * chose simply never opened (bug L77, 2027-01-01).
+   */
+  const openBehind = useCallback(
+    async (sequence: number, file: File, password: string | undefined, options: OpenOptions | undefined, fresh: DocTab<SaveTarget> | null, outcome: { opened: RemoteDocument } | { error: unknown }): Promise<boolean> => {
+      const opened = 'opened' in outcome ? outcome.opened : null;
+      try {
+        while (opening.current && opening.current.sequence !== sequence) await opening.current.done;
+        // In front after all: nothing else came on screen, or what was asked
+        // for is done there (a tool, work brought back after a crash).
+        const asking = lockedFile.current !== null;
+        if (!asking && ((!documentRef.current && options?.tab === undefined) || options?.recovered || options?.tool)) return await openAgain.current(file, password, options);
+        // Going back to a tab that is still there, as it was left: nothing is lost.
+        if (options?.tab !== undefined && !options.recovered && !fresh) return false;
+        const needsPassword = !opened && 'error' in outcome && errorKeyFor(outcome.error) === 'error.password';
+        // One that could not be read is named, without taking away a question for a password.
+        if (!opened && 'error' in outcome && !needsPassword && !isNotCurrent(outcome.error)) {
+          letGoOf(file);
+          if (asking) dispatch({ type: 'TOAST', key: 'error.openNamed', params: { name: file.name } });
+          else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
+          return false;
+        }
+        if (fresh) {
+          // The tab takes the file as it is on the disk now, unless it was
+          // worked in or shown meanwhile. What could be undone was the old copy's.
+          const now = tabsRef.current.find((tab) => tab.key === fresh.key);
+          if (!now?.parked || now.edited) return false;
+          tabHistories.take(fresh.key);
+          commitTabs(
+            tabsRef.current.map((tab) => (tab.key === fresh.key ? { ...tab, parked: file, saved: undefined, size: file.size } : tab)),
+            activeTabRef.current,
+          );
+          keptBehind.current = true;
+          return false;
+        }
+        // Chosen twice, it has its tab already. Asked again when the tabs
+        // changed while that was looked up: two of the same file wake here
+        // together, and each made a tab before it saw the other's (L112).
+        let asked: typeof tabsRef.current;
+        do {
+          asked = tabsRef.current;
+          if (await tabHolding(file)) return false;
+        } while (tabsRef.current !== asked);
+        if (tabsRef.current.length >= (options?.outside ? MAX_TABS_OUTSIDE : MAX_TABS)) {
+          if (options?.outside && !asking) dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideFull', name: file.name });
+          else dispatch({ type: 'TOAST', key: 'tabs.full' });
+          return false;
+        }
+        const live = tabsRef.current.find((tab) => tab.key === activeTabRef.current);
+        commitTabs(
+          insertAfter(tabsRef.current, activeTabRef.current, {
+            ...(live?.group !== undefined ? { group: live.group } : {}),
+            key: nextTabKey.current++,
+            name: file.name,
+            path: nativePathOf(file),
+            size: file.size,
+            parked: file,
+            // Asked for when the tab is shown, if it is still to be given.
+            password: needsPassword ? undefined : password,
+            page: Math.min(Math.max(1, options?.page ?? 1), opened?.pageCount ?? Number.MAX_SAFE_INTEGER),
+            edited: options?.unsaved === true,
+            save: null,
+          }),
+          activeTabRef.current,
+        );
+        if (opened && options?.recent !== false) await noteRecent(file, opened, password, () => true).catch(onlyLogged('keeping a picture of the first page'));
+        keptBehind.current = true;
+        return false;
+      } finally {
+        void opened?.free();
+      }
+    },
+    [commitTabs, tabHistories, tabHolding, noteRecent],
+  );
+
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
-  const openFile = useCallback(
+  const openFileNow = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
       sentToWindow.current = false;
+      keptBehind.current = false;
       // By content, not by name: see `pdfFile.ts`.
       if (!(await isPdf(file))) {
         // A Word, Excel or other file Create can make a PDF of goes there,
         // wherever it was opened from (Folders, the Library, Starred, search).
-        if (namedForCreate(file)) startCreate([file], true);
-        else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
+        // The PDF made of it opens at the page asked for (`takeCreatePage`).
+        if (namedForCreate(file)) startCreate([file], true, options?.page);
+        else {
+          letGoOf(file);
+          dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
+        }
         return false;
       }
       // Read before `options` is rebuilt for a tab that already holds the file.
       const keepError = options?.keepError === true;
       // A file already open in a tab is shown there, not opened twice.
       let switching = options?.tab;
+      /** The tab that takes this file because the one on the disk is newer. */
+      let renewed: DocTab<SaveTarget> | null = null;
       if (switching === undefined) {
-        let open = tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) });
         // Work brought back after a crash is shown in its file's tab whatever
         // that tab holds: the session had already opened the file as it is on
         // disk, "already open" was answered, and the recovered copy was then
         // thrown away unread (launch review, 2026-11-15).
         const recovered = options?.recovered;
-        // Without a path a name and a size are all there is to go by, and two
-        // files can share both: a form filled by two people, the second never
-        // opened (break-test, 2026-12-31). So what is in them is compared too.
-        if (open && !recovered && !nativePathOf(file)) {
-          const alike = tabsRef.current.filter((tab) => tabOf([tab], { name: file.name, size: file.size }));
-          const bytes = await file.arrayBuffer();
-          open = undefined;
-          for (const tab of alike) if (!open && (await holds(tab, bytes))) open = tab;
-        }
+        let open = recovered ? tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) }) : await tabHolding(file);
         // Work brought back takes its file's tab, unless that has newer work of
         // its own, not saved yet: it was replaced without a word (break-test, 2026-12-31).
         // Both stay then, the older beside the newer, under a name that says
@@ -1065,6 +1209,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (await unsavedIn(open.key)) dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.changedOnDisk', name: file.name });
           else {
             fresh = true;
+            renewed = open;
             password = open.password;
           }
         }
@@ -1080,7 +1225,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // A tab brought back from the last run, not read yet: this file is it,
           // read just now (or work brought back after a crash, still unsaved).
           switching = open.key;
-          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(recovered ? { recovered } : {}) };
+          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(options?.tool ? { tool: options.tool } : {}), ...(recovered ? { recovered } : {}), ...(options?.page !== undefined ? { page: options.page } : {}) };
         } else if (recovered) {
           // Never sent to a window of its own (that reads the file on disk),
           // and never refused for the number of tabs.
@@ -1100,6 +1245,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       openSequence.current += 1;
       const sequence = openSequence.current;
+      let settle = (): void => {};
+      opening.current = { sequence, done: new Promise<void>((resolve) => (settle = resolve)) };
       dispatch({ type: 'DOCUMENT_LOADING', name: file.name, keepError: switching !== undefined || keepError });
       try {
         // The live document, as it is now, for its tab while another shows.
@@ -1126,7 +1273,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ...leaving,
               saved: own && !sameBytes(own, kept) ? new File([own], leaving.name, { type: 'application/pdf' }) : undefined,
               parked: keepNativePath(new File([kept], leaving.name, { type: 'application/pdf' }), leaving.path),
-              page: stateRef.current.currentPage,
+              page: wantedHere() ?? stateRef.current.currentPage,
               edited: leaving.edited || edit.revision !== edit.savedRevision || embedEditsRef.current.made !== embedEditsRef.current.saved,
               save: saveTarget.current,
             };
@@ -1149,10 +1296,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
         }
         const opened = await client.open(bytes, password);
-        if (sequence !== openSequence.current) {
-          void opened.free();
-          return false;
-        }
+        if (parked) await glided();
+        if (sequence !== openSequence.current) return await openBehind(sequence, file, password, options, renewed, { opened });
         // The document being left was read a moment ago, and the other file
         // has been opened since. Changed meanwhile (a letter typed, a stroke
         // landing), its tab would be put away without that, and say nothing:
@@ -1167,6 +1312,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // What can be undone in the document being left goes with its tab.
         if (parked) tabHistories.leave(parked.key, parkedAt === null ? EMPTY_EDIT_STACK : historyToLeave.current());
         let history: AppState['edit']['stack'] | undefined;
+        // The page the file on screen is on, or was asked for: read again in place, it comes back there.
+        const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        // And the tab being left the page it is on now: a page turned a moment
+        // before the other tab was clicked arrives while that file opens (row G23).
+        if (parked) parked = { ...parked, page: pageHere };
+        // A page asked for in the file being left is kept with its tab, not gone to in this one.
+        forgetWantedHere();
+        // Held from here, not from when the view takes the file up: the page box shows first.
+        holdPages(HOLD_MS);
         // The tabs: the one left is parked, the one opened is live.
         let tabList = tabsRef.current.map((tab) => (parked && tab.key === parked.key ? parked : tab));
         let live: number;
@@ -1176,11 +1330,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // crash is another file, with nothing before it to go back to.
           const left = tabHistories.take(switching);
           if (back.parked === file) history = left;
-          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
+          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, password, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          const page = Math.min(switching === activeTabRef.current ? stateRef.current.currentPage : back.page, opened.pageCount);
-          if (page > 1) requestPage(page);
+          const page = Math.min(switching === activeTabRef.current ? pageHere : back.page, opened.pageCount);
+          if (page > 1) requestPage(page, true);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -1215,6 +1369,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // At once: from here the view's side of the file is these bytes,
         // not the document it still shows (`docTruth.ts`).
         giveView(kept);
+        comingRef.current = kept;
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
@@ -1237,16 +1392,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
-        if (options?.recent !== false && getSettings().keepRecent) {
-          setRecent(addRecent(file.name, Date.now(), file.size));
-          // On the desktop, where it came from too, so it opens again directly.
-          const path = nativePathOf(file);
-          if (path) rememberRecentPath(file.name, path);
-          void keepFirstPage(file.name, opened, password, () => !pictureBlocked.current);
-        }
+        if (options?.recent !== false) void noteRecent(file, opened, password, () => !pictureBlocked.current);
         return true;
       } catch (err) {
-        if (sequence !== openSequence.current) return false;
+        if (sequence !== openSequence.current) return openBehind(sequence, file, password, options, renewed, { error: err });
         if (isNotCurrent(err)) {
           dispatch({ type: 'DOCUMENT_FAILED', error: 'file.notReady' });
           return false;
@@ -1258,13 +1407,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'PASSWORD_NEEDED', name: file.name, wrong: password !== undefined });
           return false;
         }
+        letGoOf(file);
         // Which file, and what to do: "Could not open the file" stayed on
         // screen through later steps and read as if they had failed (First Five, Rami).
         dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
         return false;
+      } finally {
+        settle();
+        if (opening.current?.sequence === sequence) opening.current = null;
       }
     },
-    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView],
+    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView, tabHolding, openBehind, noteRecent],
+  );
+  useEffect(() => {
+    openAgain.current = openFileNow;
+  }, [openFileNow]);
+
+  /** Opens a file, once the pages on their way to another tab are there, at the page asked for. */
+  const openFile = useCallback(
+    async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
+      if (!pageCopies.idle()) await pageCopies.settledWithin(HANDOVER_LIMIT_MS);
+      const shown = await openFileNow(file, password, options);
+      // Not when it went to a window of its own: the file in this one stays where it is.
+      // Nor to a page the file no longer has: made shorter since the Library read it, its
+      // hit's page was waited for, and the next file opened went there by itself (L63).
+      const pages = stateRef.current.document?.pageCount ?? 0;
+      if (shown && options?.page !== undefined && !sentToWindow.current && options.page <= pages) requestPage(options.page, true);
+      return shown;
+    },
+    [openFileNow, pageCopies],
   );
 
   const unlockFile = useCallback(
@@ -1297,6 +1468,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const combineDrop = useRef<File[]>([]);
   const takeCombineDrop = useCallback(() => combineDrop.current.splice(0), []);
   const takeCreateFiles = useCallback(() => createFiles.current.splice(0), []);
+  const takeCreatePage = useCallback(() => {
+    const page = createPage.current;
+    createPage.current = undefined;
+    return page;
+  }, []);
   const dropFiles = useCallback(
     (files: ArrayLike<File>, intent?: DropIntent) => {
       const list = Array.from(files);
@@ -1358,15 +1534,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * instead, but none on a drive that did not answer.
    */
   const showTab = useCallback(
-    async (first: number) => {
+    async (first: number, page?: number) => {
       let key: number | null = first;
       const tried = new Set<number>();
       const away = new Set<string>();
+      // Before the tab's file is looked at: the pages are put in it.
+      if (!pageCopies.idle()) await pageCopies.settledWithin(HANDOVER_LIMIT_MS);
       while (key !== null) {
         const tab = tabsRef.current.find((t) => t.key === key);
         if (!tab || key === activeTabRef.current) return;
+        const goTo = key === first && page !== undefined ? { page } : {};
         if (tab.parked) {
-          await openFile(tab.parked, tab.password, { recent: false, tab: key });
+          await openFile(tab.parked, tab.password, { recent: false, tab: key, ...goTo });
           return;
         }
         if (!tab.lazy || !tab.path) return;
@@ -1377,7 +1556,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const { picked } = read;
         // Still there, and not closed while it was read.
         if (picked && tabsRef.current.some((t) => t.key === key)) {
-          await openFile(keepNativePath(new File([picked.bytes], picked.name, { type: 'application/pdf' }), tab.path), undefined, { recent: false, tab: key });
+          await openFile(keepNativePath(new File([picked.bytes], picked.name, { type: 'application/pdf' }), tab.path), undefined, { recent: false, tab: key, ...goTo });
           return;
         }
         if (read.failure === null) return;
@@ -1404,10 +1583,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         key = nothingShown ? (next?.key ?? null) : null;
       }
     },
-    [commitTabs, openFile, changeDocument],
+    [commitTabs, openFile, changeDocument, pageCopies],
   );
 
-  const activateTab = useCallback((key: number) => void showTab(key), [showTab]);
+  const activateTab = useCallback((key: number, page?: number) => void showTab(key, page), [showTab]);
 
   const tabBytes = useCallback(async (key: number): Promise<ArrayBuffer | null> => {
     if (key === activeTabRef.current) return liveBytes.current().catch(() => null);
@@ -1470,6 +1649,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         stillWriting = !(await viewChanges.settledWithin(CLOSE_SETTLE_MS)) || !(await changes.settledWithin(CLOSE_SETTLE_MS));
         await penSettled();
       }
+      // Pages on their way into this tab are work not saved, and ones on their
+      // way out of it are read from it.
+      if (!pageCopies.idle()) await pageCopies.settledWithin(CLOSE_SETTLE_MS);
       if (closingRef.current) return;
       const tab = tabsRef.current.find((one) => one.key === key);
       if (!tab) return;
@@ -1508,7 +1690,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         closingRef.current = false;
       }
     },
-    [changes, viewChanges, penSettled, closeTabNow, openFile],
+    [changes, viewChanges, pageCopies, penSettled, closeTabNow, openFile],
   );
 
   // When the person last did anything in the window: a moment after a key or
@@ -1534,17 +1716,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let live = editsLive() || typed();
     // Nothing done lately and nothing on its way: answered at once, with no
     // timer (a window out of sight has its timers held back).
-    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle())) {
+    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle() || !pageCopies.idle())) {
       const landed = await Promise.all([
         viewChanges.settledWithin(QUIT_SETTLE_MS),
         changes.settledWithin(QUIT_SETTLE_MS),
+        pageCopies.settledWithin(QUIT_SETTLE_MS),
         viewWrites.current?.quiet(QUIT_SETTLE_MS) ?? true,
         penSettled().then(() => true),
       ]);
       live = landed.includes(false) || editsLive() || typed();
     }
     return unsavedHere(tabsRef.current, activeTabRef.current, live);
-  }, [changes, viewChanges, penSettled]);
+  }, [changes, viewChanges, pageCopies, penSettled]);
 
   const closeDocument = useCallback(() => {
     const live = activeTabRef.current;
@@ -1822,7 +2005,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!mounted.current) return;
       // A file that is not a PDF, is damaged or needs its password says so itself.
       const shown = await openFileRef.current(toFile(picked), undefined, { outside: true, tool: request.tool, ...(failed ? { keepError: true } : {}) });
-      if (!shown) failed = true;
+      if (!shown && !keptBehind.current) failed = true;
       if (!shown || !mounted.current) continue;
       // In a window of its own ("Open documents in: New windows"): the tool
       // went with it. Applied here it reached the document this window
@@ -1936,6 +2119,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!embed) return;
     return watch(embed, {
       onPage: (page) => {
+        // The page of the file just left: it was told to the one coming, whose
+        // tab then kept it as its own (row G23, second judge, 2027-01-01).
+        const behind = truth.viewBehind<ArrayBuffer>();
+        if (behind !== null && behind === comingRef.current) return;
         if (!warraqOwnsDocument(stateRef.current)) dispatch({ type: 'SET_CURRENT_PAGE', page });
       },
       onHistory: setEmbedHistory,
@@ -2090,12 +2277,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // changed since is redrawn — a third party's appearances redrawn
         // after the signature would show it changed on every save.
         const opened = embedBytesRef.current;
-        const { result, blobs } = await client.callStatic<{ fields: number; comments: number }>(
+        const { result, blobs } = await client.callStatic<{ fields: number; comments: number; settled?: number }>(
           'forms.fix_appearances',
-          { password: passwordRef.current ?? null },
+          { password: passwordRef.current ?? null, view: true },
           [lent(client, bytes), arabic, opened && opened.byteLength <= REBASE_LIMIT ? lent(client, opened) : new ArrayBuffer(0), ...more],
         );
-        if (result.fields + result.comments === 0) {
+        if (result.fields + result.comments + (result.settled ?? 0) === 0) {
           nothingToRedraw.current.add(bytes);
           return bytes;
         }
@@ -2388,7 +2575,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       doc: RemoteDocument,
       { page, paragraphIndex, before, after }: EditEntry,
       { by, width }: WithWords,
-    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
+    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean; over: boolean } | null> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
       const replace = async (font: Uint8Array | null) =>
@@ -2403,7 +2590,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // The same words, only somewhere else: the letters are not drawn again at all.
         if (after === before && by && width === undefined) {
           const { result } = await doc.call<TextPlaced>('text.move', { page, para: paragraphIndex, by });
-          return { para: result.para, fontSubstituted: false, shrunk: false };
+          return { para: result.para, fontSubstituted: false, shrunk: false, over: false };
         }
         const choice = stateRef.current.edit.font;
         const paragraph = (await doc.paragraphs(page))[paragraphIndex];
@@ -2415,23 +2602,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
           try {
             const result = await replace(null);
             const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
-            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true, over: result.overflowed === true };
           } catch (err) {
             // Only "its own font cannot draw this" falls through; nothing was changed.
             if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
           }
         }
         if (choice !== 'auto') {
-          const result = await replace(await loadEditFont(choice));
-          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
-          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+          const drawn = faceFor(choice, after);
+          const result = await replace(await loadEditFont(drawn));
+          const said = fontUsedFor(choice, drawn, after);
+          const fontUsed: FontUsed = said.source === 'instead' ? said : { ...said, source: 'chosen', wanted: null };
+          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true, over: result.overflowed === true };
         }
         // Automatic (`edit/fontMatch.ts`): one found for it.
         const { used, bytes } = await resolveFont(face, after, paragraph?.direction ?? 'ltr', hostFontProviders(client));
         const result = await replace(bytes);
         // Words added here, corrected in the very face they were added in: nothing was substituted.
         const same = paragraph?.added === true && used.source === 'bundled' && used.name.toLowerCase() === used.wanted?.toLowerCase();
-        return { para: result.para, fontSubstituted: result.fontSubstituted && !same, fontUsed: used, shrunk: result.shrunk === true };
+        return { para: result.para, fontSubstituted: result.fontSubstituted && (!same || used.missing === true), fontUsed: used, shrunk: result.shrunk === true, over: result.overflowed === true };
       } catch (error) {
         if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
@@ -2478,7 +2667,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (doc: RemoteDocument, page: number, words: NewText, added: NewTextPlace | null): Promise<boolean> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
-        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, words.text));
+        const choice = stateRef.current.edit.font;
+        const drawn = fontForNewText(choice, words.text);
+        const font = await loadEditFont(drawn);
+        const fontUsed = fontUsedFor(choice, drawn, words.text);
         const before = await doc.save();
         const { para } = (await doc.call<TextPlaced>('text.add', { page, ...words }, [font.slice().buffer as ArrayBuffer])).result;
         if (!stillOpen(doc)) return false;
@@ -2488,6 +2680,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...copies.keep(before),
           chosen: { before: null, after: { page, paragraphIndex: para } },
           added,
+          // Said only when it is not the face that was asked for, or has not every letter.
+          fontUsed: fontUsed.source === 'instead' || fontUsed.missing ? fontUsed : undefined,
         });
         return true;
       } catch (error) {
@@ -2625,6 +2819,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = direction === 'undo' ? undoStack : redoStack;
       // A stroke just lifted is not a step yet. It is the last thing done all the same.
       await penSettled();
+      // Nor is an answer, or a link between fields, that is still being written:
+      // on a busy computer Undo took back the one before it (2026-12-31).
+      await viewWrites.current?.quiet(COMMIT_SETTLE_MS);
       if (stepOfView(direction)) return;
       const doc = documentRef.current;
       if (!doc || !next(stateRef.current.edit.stack)) return;
@@ -2670,6 +2867,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (direction: 'undo' | 'redo'): Promise<void> => {
       const tab = activeTabRef.current;
       const sequence = openSequence.current;
+      // Pages put in this file from a protected one come out again: what was said of them is not true any more.
+      const { openCopy, document: shown } = stateRef.current;
+      if (direction === 'undo' && openCopy?.made === 'inserted' && openCopy.into === shown?.name) dispatch({ type: 'OPEN_COPY_READ' });
       // Pressed over another document than the one on screen by now, it is dropped.
       const here = () => tab === activeTabRef.current && sequence === openSequence.current && documentRef.current !== null;
       const asked = changes.settled();
@@ -2816,6 +3016,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (change: (copy: RemoteDocument) => Promise<boolean>) => viewChanges.track(changePagesInViewNow(change)),
     [viewChanges, changePagesInViewNow],
   );
+  /**
+   * Apply redactions, made as a tool makes a change: on the file as it is on
+   * screen, by Warraq's core, and what comes of it takes the document's
+   * place in both holders. The marks are in that file, as annotations, so
+   * their names are enough. No Undo: it would bring the words back.
+   */
+  const applyRedactionsNow = useCallback(
+    async (names: readonly string[] | null): Promise<boolean> => {
+      const doc = documentRef.current;
+      if (!doc) return false;
+      try {
+        const own = await liveBytes.current(true);
+        const generation = own ? readAt.current.get(own) : undefined;
+        if (!own || generation === undefined) throw new NotCurrentError();
+        return await underWay(
+          (async () => {
+            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            // Pressed twice: the first press applied them.
+            if (!blobs[0]) return true;
+            if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
+            await replaceLive.current(blobs[0], { samePages: true });
+            // The copies kept for Undo hold what was taken out, and so does
+            // every update of the bytes from before.
+            setHistory(EMPTY_EDIT_STACK);
+            clearFailure('redactApply');
+            dispatch({ type: 'TOOK_TOO', took: tookToo(activeTabRef.current, result) });
+            return true;
+          })(),
+        );
+      } catch (error) {
+        // Its tab closed or left meanwhile: nothing is said over the document that took its place.
+        if (!stillOpen(doc)) return false;
+        if (isNotCurrent(error)) dispatch({ type: 'DOCUMENT_FAILED', error: 'file.notReady' });
+        else reportFailure('redactApply', error);
+        return false;
+      }
+    },
+    [client, truth, underWay, stillOpen, setHistory],
+  );
+  const applyingRedactions = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    if (!embed) return;
+    // One after the other, and never in the document of another tab, chosen
+    // while the first was being done.
+    const inTurn = (names: readonly string[] | null) => {
+      const tab = activeTabRef.current;
+      const done = applyingRedactions.current.then(() => activeTabRef.current === tab && applyRedactionsNow(names));
+      applyingRedactions.current = done;
+      return done;
+    };
+    // Part of the file from the moment it is asked for: Save pressed
+    // straight after it waits.
+    return applyRedactionsWith(embed, (_id, names) => viewChanges.track(inTurn(names)));
+  }, [embed, viewChanges, applyRedactionsNow]);
+
   // A page change is part of the file from the moment it is asked for, as a
   // text edit is (`underWay`): Save, the recovery copy and a tab being left
   // wait for it. Delete pressed and another tab chosen at once: the tab was
@@ -2856,6 +3111,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { doc: copy, done: () => void copy.free() };
   }, [client]);
 
+  const tellOpen = useCallback((copy: OpenCopy) => {
+    if (copy.names.length > 0) dispatch({ type: 'OPEN_COPY', copy });
+  }, []);
+
   /** A new file of the chosen pages, saved beside the open one; the open file is untouched. */
   const extractPages = useCallback(
     async (pages: number[]) => {
@@ -2865,6 +3124,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const from = await pagesToRead();
         if (!from) return;
+        const asks = asksForPassword(from.doc, passwordRef.current);
         let blobs: ArrayBuffer[];
         try {
           ({ blobs } = await from.doc.call<{ pageCount: number }>('pages.extract', { pages }));
@@ -2879,21 +3139,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
           downloadPdf(bytes, fileName);
         }
         dispatch({ type: 'TOAST', key: 'organize.extracted' });
+        if (asks) tellOpen({ made: 'taken', names: [name] });
       } catch (error) {
         // Its tab closed or left meanwhile: nothing is said over the document that took its place.
         if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.notReady' : 'organize.failed' });
       }
     },
-    [pagesToRead, stillOpen],
+    [pagesToRead, stillOpen, tellOpen],
+  );
+
+  /** Said once another file's pages are in the open one: that file asks for a password, and this one does not. */
+  const tellInserted = useCallback(
+    (name: string, asks: boolean) => {
+      const into = stateRef.current.document?.name;
+      if (asks && into !== undefined && !asksForPassword(documentRef.current, passwordRef.current)) tellOpen({ made: 'inserted', names: [name], into });
+    },
+    [tellOpen],
   );
 
   const insertPagesFromFile = useCallback(
     async (file: { name: string; bytes: ArrayBuffer }, at: number, password?: string): Promise<InsertOutcome> => {
       // Opened once first: how many pages come in, and whether it is locked.
       let pages: number;
+      let asks: boolean;
       try {
         const probe = await client.open(file.bytes.slice(0), password);
         pages = probe.pageCount;
+        asks = asksForPassword(probe, password);
         void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
@@ -2912,9 +3184,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         [file.bytes.slice(0)],
         (pageCount, had) => pageCount === had + pages,
       );
+      if (done) tellInserted(file.name, asks);
       return done ? 'inserted' : 'failed';
     },
-    [client, organizePages],
+    [client, organizePages, tellInserted],
   );
 
   /**
@@ -2926,9 +3199,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const doc = documentRef.current;
       if (!doc || stateRef.current.organize.busy) return 'failed';
       let pages: number;
+      let asks: boolean;
       try {
         const probe = await client.open(file.bytes.slice(0), password);
         pages = probe.pageCount;
+        asks = asksForPassword(probe, password);
         void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
@@ -2947,6 +3222,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           selection: Array.from({ length: pages }, (_, k) => index + k),
           stack: historyWith(before),
         });
+        tellInserted(file.name, asks);
         return 'inserted';
       } catch {
         if (!stillOpen(doc)) return 'failed';
@@ -2955,15 +3231,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return 'failed';
       }
     },
-    [client, changeDocument, stillOpen, historyWith],
+    [client, changeDocument, stillOpen, historyWith, tellInserted],
   );
   const replacePageFromFile = useCallback(
     async (...asked: Parameters<typeof replacePageFromFileNow>): Promise<InsertOutcome> => {
       if (warraqOwnsDocument(stateRef.current)) return underWay(replacePageFromFileNow(...asked));
       // From the reading view's page menu, where the view holds the file (`changePagesInView`).
       const [file, index, password] = asked;
+      let asks: boolean;
       try {
-        void (await client.open(file.bytes.slice(0), password)).free();
+        const probe = await client.open(file.bytes.slice(0), password);
+        asks = asksForPassword(probe, password);
+        void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
         return password ? 'wrongPassword' : 'locked';
@@ -2973,9 +3252,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await copy.call<PageShape>('pages.delete', { pages: [index] });
         return true;
       });
+      if (done) tellInserted(file.name, asks);
       return done ? 'inserted' : 'failed';
     },
-    [underWay, replacePageFromFileNow, changePagesInView, client],
+    [underWay, replacePageFromFileNow, changePagesInView, client, tellInserted],
   );
 
   /** Every part through `pages.extract`, then one zip: one save, whatever the host. */
@@ -2987,6 +3267,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const from = await pagesToRead();
         if (!from) return false;
+        const asks = asksForPassword(from.doc, passwordRef.current);
         const files: Record<string, Uint8Array> = {};
         try {
           for (const part of parts) {
@@ -3003,6 +3284,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           filter: { name: 'ZIP', extensions: ['zip'] },
         });
         if (saved) dispatch({ type: 'TOAST', key: 'organize.splitDone' });
+        if (saved && asks) tellOpen({ made: 'taken', names: [name] });
         return saved;
       } catch (error) {
         // Its tab closed or left meanwhile: nothing is said over the document that took its place.
@@ -3010,7 +3292,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [pagesToRead, stillOpen],
+    [pagesToRead, stillOpen, tellOpen],
   );
 
   /**
@@ -3114,18 +3396,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const live = documentRef.current;
       const from = stateRef.current.document;
       if (!live || !from || pages.length === 0) return;
-      const target = key === null ? null : tabsRef.current.find((tab) => tab.key === key);
-      if (key !== null && !target?.parked && !target?.lazy) return;
-      try {
-        const { blobs } = await live.call<{ pageCount: number }>('pages.extract', { pages: [...pages] });
+      const tabNow = () => tabsRef.current.find((tab) => tab.key === key);
+      if (key !== null && !tabNow()?.parked && !tabNow()?.lazy) return;
+      const asks = asksForPassword(live, passwordRef.current);
+      // Taken now, as the pages are; put in their tab in turn, as each copy is
+      // made over the one before it.
+      const taken = live.call<{ pageCount: number }>('pages.extract', { pages: [...pages] });
+      taken.catch(onlyLogged('taking pages for another tab: said where they are put in it'));
+      const put = async () => {
+        const { blobs } = await taken;
         const extracted = blobs[0];
         if (!extracted) throw new Error('E_EXTRACT: nothing came back');
-        if (!target) {
+        if (key === null) {
           // Onto "+": the pages as a document of their own, in a new tab.
           const name = extractedFileName(from.name, pages.map((page) => page + 1));
-          await openFile(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
+          const shown = await openFileNow(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
+          if ((shown || keptBehind.current) && asks) tellOpen({ made: 'taken', names: [from.name] });
           return;
         }
+        const target = tabNow();
+        if (!target?.parked && !target?.lazy) throw new Error('E_CHANGED: the tab was closed or shown meanwhile');
         // A tab brought back from the last run and not shown yet is read from its file.
         const own = target.parked ? await target.parked.arrayBuffer() : await tabBytes(target.key);
         if (!own) throw new Error('E_READ: the tab\'s file could not be read');
@@ -3137,6 +3427,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // anyone (break-test, 2026-12-31).
         const before = new Uint8Array(own.slice(0));
         const into = await client.open(own, target.password);
+        const open = asks && !asksForPassword(into, target.password);
         let joined: ArrayBuffer;
         try {
           await into.call('pages.insert_file', { at: into.pageCount, password: null }, [extracted]);
@@ -3155,11 +3446,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
           activeTabRef.current,
         );
         dispatch({ type: 'TOAST', key: 'tabs.copied' });
+        if (open) tellOpen({ made: 'inserted', names: [from.name], into: target.name });
+      };
+      try {
+        await pageCopies.inTurn(put);
       } catch {
         dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.copyFailed' });
       }
     },
-    [client, commitTabs, openFile, tabBytes, copies, tabHistories],
+    [client, commitTabs, openFileNow, pageCopies, tabBytes, copies, tabHistories, tellOpen],
   );
 
   const markForRedaction = useCallback((marks: readonly RedactionMark[]): number => {
@@ -3196,7 +3491,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         dispatch({ type: 'SET_ACTIVE_TOOL', tool: null });
-        await openFile(new File([bytes], combinedFileName(files.map((file) => file.name), word), { type: 'application/pdf' }), undefined, { unsaved: true });
+        const shown = await openFile(new File([bytes], combinedFileName(files.map((file) => file.name), word), { type: 'application/pdf' }), undefined, { unsaved: true });
+        if (shown || keptBehind.current) tellOpen({ made: 'combined', names: [...new Set(files.filter((file) => file.asks).map((file) => file.name))] });
       } catch (error) {
         // The engine refuses a file that brings no readable pages: say which
         // problem it is, not just that combining failed.
@@ -3204,7 +3500,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'DOCUMENT_FAILED', error: lost ? 'combine.pagesLost' : 'combine.failed' });
       }
     },
-    [client, openFile],
+    [client, openFile, tellOpen],
   );
 
   const compressFile = useCallback(
@@ -3268,7 +3564,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void documentRef.current?.free();
       documentRef.current = opened;
       setDocument(opened);
-      returnToPage.current = stateRef.current.currentPage;
+      if (options.samePages && embedRef.current) keepPlace(embedRef.current);
+      else returnToPage.current = stateRef.current.currentPage;
       // The history with this on it, before the view is given the new file:
       // what was done in the view until now is a step of its own.
       let stack: AppState['edit']['stack'] | undefined;
@@ -3515,6 +3812,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const bytes = await currentFileBytes();
       if (!bytes) return;
       reading = await client.open(bytes, passwordRef.current);
+      // Pages are drawn as a screen shows them; what is meant for paper alone is put on them first.
+      await reading.call('pages.for_paper', {});
       setPrinting({ done: 0, total: reading.pageCount });
       const pages = await drawPages(reading, (done, total) => setPrinting({ done, total }), abort.signal);
       const undo = await mountSheet(pages);
@@ -3618,7 +3917,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
     if (embedShowingRef.current) {
-      if (registry) scrollToPage(registry, page, behavior);
+      // The file is still coming on screen, and its opening zoom would put the
+      // view back on page 1 (the box said 2, or went back to 1 by itself;
+      // break-test, 2026-12-31): gone to as soon as that is set. Another page
+      // asked for before the first is reached takes its place.
+      const wanted = wantedHere();
+      if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
+      else {
+        pageGoneTo();
+        scrollToPage(registry, page, behavior);
+      }
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
 
@@ -3636,10 +3944,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // EmbedPDF's own Undo and Redo — its keys, and the buttons on its toolbars — are these.
   useEffect(() => {
     if (!embed) return;
+    // The first change of all is no step while it is still being written, and
+    // the key pressed then was dropped: it is taken, and waits (`stepInView`).
+    let asked = false;
+    const beingWritten = () => {
+      const id = capability<{ getActiveDocumentId(): string | null }>(embed, 'document-manager')?.getActiveDocumentId();
+      const writes = viewWrites.current;
+      if (!id || !writes || writes.pending() === 0 || !writes.touched(id)) return false;
+      if (!asked) {
+        asked = true;
+        void writes.quiet(COMMIT_SETTLE_MS).then(() => {
+          asked = false;
+          if (embedRef.current === embed) recheckCommands(embed);
+        });
+      }
+      return true;
+    };
     ownHistoryCommands(embed, {
       can: (direction) =>
         (truth.viewBehind() ? undefined : formHistory(embed)?.[direction === 'undo' ? 'canUndo' : 'canRedo']()) === true ||
-        (direction === 'undo' ? canUndoStack : canRedoStack)(stateRef.current.edit.stack),
+        (direction === 'undo' ? canUndoStack : canRedoStack)(stateRef.current.edit.stack) ||
+        (direction === 'undo' && beingWritten()),
       step: (direction) => void stepHistory(direction),
     });
   }, [embed, truth, stepHistory]);
@@ -3708,6 +4033,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (generation: number): boolean => {
       if (!writtenIsCurrent(truth, generation)) return false;
       tellDocument({ type: 'DOCUMENT_SAVED' });
+      dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
       markLiveSaved();
       return true;
     },
@@ -3855,6 +4181,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       takeCombineDrop,
       startCreate,
       takeCreateFiles,
+      takeCreatePage,
       claimDrops,
       dropLabel,
       dropClaimed: dropLabel !== 'drop.overlay',
@@ -3916,6 +4243,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveCopy,
       recognizeText,
       saveReport,
+      tellOpen,
       transformFile,
       clearRecent,
       removeRecent,
@@ -3953,6 +4281,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       takeCombineDrop,
       startCreate,
       takeCreateFiles,
+      takeCreatePage,
       claimDrops,
       dropLabel,
       closeDocument,
@@ -4013,6 +4342,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveCopy,
       recognizeText,
       saveReport,
+      tellOpen,
       transformFile,
       clearRecent,
       removeRecent,

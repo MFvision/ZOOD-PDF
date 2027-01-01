@@ -163,6 +163,42 @@ test.describe('my details fill forms', () => {
     await tool(page).getByRole('button', { name: 'Fill 1 fields' }).click();
     await expect.poll(() => fieldValues(page)).toEqual(['home@example.sa', '', '']);
   });
+
+  test("only under a heading ZOOD knows is the person's own ticked: a notary's part is asked, an owner's is filled in (A35)", async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    await sheet.getByLabel('E-mail').fill('home@example.sa');
+    await sheet.getByLabel('Mobile phone').fill('0501234567');
+    await sheet.getByRole('button', { name: 'Save my details' }).click();
+    await expect(sheet).toContainText('Saved on this device.');
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await openPdf(page, formOf('wallet-owner-notary.pdf', [{ words: 'Owner' }, { words: 'Email address:', name: 'a' }, { words: 'Notary' }, { words: 'Mobile:', name: 'b' }]));
+    const card = page.getByRole('region', { name: 'Fill from My details' });
+    await expect(card.getByRole('listitem')).toHaveCount(2);
+    await expect(card.getByRole('listitem').nth(0).getByRole('checkbox')).toBeChecked();
+    await expect(card.getByRole('listitem').nth(1).getByRole('checkbox')).not.toBeChecked();
+    await card.getByRole('button', { name: /^Fill/ }).click();
+    await expect.poll(() => fieldValues(page)).toEqual(['home@example.sa', '']);
+  });
+
+  test('a form that asks a patient and the insured for the same: neither is ticked, and what only one is asked for is (A37)', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    await sheet.getByLabel('E-mail').fill('home@example.sa');
+    await sheet.getByLabel('Mobile phone').fill('0501234567');
+    await sheet.getByRole('button', { name: 'Save my details' }).click();
+    await expect(sheet).toContainText('Saved on this device.');
+    await sheet.getByRole('button', { name: 'Close' }).click();
+    await openPdf(page, formOf('wallet-patient-insured.pdf', [{ words: 'Patient' }, { words: 'Mobile:', name: 'a' }, { words: 'Insured' }, { words: 'Mobile:', name: 'b' }, { words: 'Email address:', name: 'c' }]));
+    const card = page.getByRole('region', { name: 'Fill from My details' });
+    await expect(card.getByRole('listitem')).toHaveCount(3);
+    for (const at of [0, 1]) await expect(card.getByRole('listitem').nth(at).getByRole('checkbox')).not.toBeChecked();
+    await expect(card.getByRole('listitem').nth(2).getByRole('checkbox')).toBeChecked();
+    // The person says which one they are.
+    await card.getByRole('listitem').nth(0).getByRole('checkbox').check();
+    await card.getByRole('button', { name: /^Fill/ }).click();
+    await expect.poll(() => fieldValues(page)).toEqual(['0501234567', '', 'home@example.sa']);
+  });
 });
 
 test.describe('the Memory', () => {

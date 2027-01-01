@@ -1,5 +1,6 @@
 import type { RemoteDocument } from '../core/client';
 import type { ParagraphData, TextLineData } from '../core/types';
+import { asksForPassword } from '../state/openCopy';
 import { documentStem, exportFileName, pageImageName, pagesArchiveName } from '../state/saveFile';
 import type { FileKind } from '../state/saveFile';
 import { buildDocx, readsRtl } from './docx';
@@ -61,6 +62,8 @@ export interface ExportResult {
   kind: FileKind;
   /** Some page images were too large for the chosen resolution and were drawn at a lower one. */
   reduced: boolean;
+  /** Made from a file that asks for a password, by `exportCurrentFile`: this one opens without. */
+  open?: true;
 }
 
 /** The reading side of a document, as `RemoteDocument` offers it. */
@@ -71,7 +74,7 @@ export type ExportableDocument = Pick<
 
 /** What export needs from the app: the file as it stands, and a core to read it with. */
 export interface ExportSource {
-  client: { open(bytes: ArrayBuffer, password?: string): Promise<ExportableDocument & { free(): Promise<void> }> };
+  client: { open(bytes: ArrayBuffer, password?: string): Promise<ExportableDocument & Pick<RemoteDocument, 'info'> & { free(): Promise<void> }> };
   currentFileBytes: () => Promise<ArrayBuffer | null>;
   documentPassword: string | undefined;
 }
@@ -106,7 +109,7 @@ export async function exportCurrentFile(
     };
     const result = await exportDocument(doc, { ...request, onProgress });
     signal?.throwIfAborted();
-    return result;
+    return result && asksForPassword(doc, password) ? { ...result, open: true } : result;
   } finally {
     await doc.free().catch(() => undefined);
   }
@@ -463,12 +466,10 @@ async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onP
     const isTable = (item: PageItem) => item.kind === 'table';
     if (looks && items.some(isTable)) await fillTables(doc, index, items);
     let tables = pageTables(items, lines);
-    if (looks && tables.length > 0) {
-      // Lines cut at the tables' columns: each cell is asked how its own are set.
-      const { result } = await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index });
-      tables = tables.map((table) => dressed(table, result.lines, blocks, () => undefined, { color: true, bare: true }));
-    }
-    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables), blocks), tables });
+    // Lines cut at the tables' columns: each cell is asked how its own are set.
+    const cut = tables.length > 0 ? (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index })).result.lines : [];
+    if (looks) tables = tables.map((table) => dressed(table, cut, blocks, () => undefined, { color: true, bare: true }));
+    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables, cut), blocks), tables });
     onProgress?.(index + 1, doc.pageCount);
   }
   return pages;

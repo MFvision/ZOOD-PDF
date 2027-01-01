@@ -1722,8 +1722,8 @@ impl Compare<'_> {
     }
 
     /// Whether a widget shows on its page.
-    fn shows(d: &Dictionary) -> bool {
-        let flags = d.get(b"F").ok().and_then(|f| f.as_i64().ok()).unwrap_or(0);
+    fn shows(&self, d: &Dictionary) -> bool {
+        let flags = crate::marked::annotation_flags(&self.now.doc, d).unwrap_or(0);
         let rect: Vec<f32> = d
             .get(b"Rect")
             .ok()
@@ -1989,7 +1989,7 @@ impl Compare<'_> {
                 // field added (the "sneaky signature").
                 if self.new_signature_of(d) {
                     self.sig_parts += 1;
-                    self.visible_new |= Self::shows(d);
+                    self.visible_new |= self.shows(d);
                 } else {
                     self.add(ChangeKind::FormChanged);
                 }
@@ -2005,7 +2005,7 @@ impl Compare<'_> {
                         .all(|k| matches!(k.as_slice(), b"V" | b"AP" | b"AS" | b"NM" | b"M"));
                 if signing {
                     self.sig_parts += 1;
-                    self.visible_new |= Self::shows(d);
+                    self.visible_new |= self.shows(d);
                 } else {
                     self.add(ChangeKind::SignatureAltered);
                 }

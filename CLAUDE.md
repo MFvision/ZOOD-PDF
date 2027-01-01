@@ -82,7 +82,7 @@ One engine, one interface, thin hosts:
   surface, used as source by the web, desktop and extension hosts. EmbedPDF 2.15.1 (PDFium as
   WebAssembly, version pinned) shows the document and supplies the marking on the page for
   Comment, Fill & sign, Prepare form and Redact. The Rust engine does the document work of all
-  20 tools (`tools/tools.ts` says, tool by tool, which engine and why).
+  20 tools, applying redactions included (`tools/tools.ts` says, tool by tool, which engine and why).
 - **How a document moves.** `state/AppContext.tsx` keeps each open document as bytes and hands
   it between EmbedPDF and the engine. EmbedPDF writes files whole, so what it saves goes
   through the engine's `file.rebase`, which appends only the changed objects to the original.
@@ -122,7 +122,7 @@ One engine, one interface, thin hosts:
 packages/core/            the Rust engine (its own cargo workspace)
   warraq-core/src/tools/  one module per tool; every tool operation is added here
   warraq-core/tests/      tool tests, golden renders, robustness and hostile-input suites
-  vendor/                 hayro crates patched with hard limits (ZOOD-PATCHES.md in each)
+  vendor/                 hayro crates and lopdf, patched with hard limits (ZOOD-PATCHES.md in each)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
@@ -156,7 +156,8 @@ tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OF
 scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
                           open-a-file check of the built app, and dry-run/, which tries that
                           check on Linux against a stand-in app), support/ (guide pictures
-                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
+                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory),
+                          fonts/ (signs added to the bundled faces)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
                           architecture-assessment.md (rebuild or repair, measured), decisions/
                           (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
@@ -256,7 +257,9 @@ Building and shipping:
   `scripts/ios/build.sh` for tests, `scripts/ios/testflight.sh` to upload (team AWV883QWPU,
   bundle `app.warraq.ios`). A build reaches his phone only once it is assigned to a tester in
   App Store Connect. Without a Mac, the `iOS compile` workflow on the pull request is the proof
-  that it builds.
+  that it builds. Started by hand with `before` (a commit) and `before_tests`, it also shows that
+  a fix's tests fail without the fix. After a few failures, start it with `only` (those tests' names):
+  it runs them alone, without the twenty minutes of screens.
 - **Android:** only on GitHub (`android.yml`): on a push to `app`, or by hand for a branch. It
   is on Google Play as `sa.zood.pdf`.
 - **Website:** `node website/tools/serve.mjs 8080` to look at it; merging `website/**` into
@@ -441,7 +444,7 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
   design (2026-11-15): Home shows the tools in more than one way (the sidebar, the grid, the
   Tools menu) so each person finds them their way. Do not call that clutter or cut tools.
 - **Build from the parts that exist:** `IconButton`, `Dialog`, `Popover`, `ContextMenu`,
-  `Stepper`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
+  `Stepper`, `FileButton`, `DateField`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
   with choices in `fieldset`/`legend` and one primary button. Icons are Lucide.
 - **Motion with a purpose.** A control answers on press; things come in from where they live.
   All motion sits under `prefers-reduced-motion` and the app's own Reduce motion setting.
@@ -558,6 +561,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
+| The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |

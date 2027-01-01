@@ -37,7 +37,7 @@ const FONTS: [&str; 10] = [
 /// and words with harakat.
 const WORDS: &str = "الشركة السلام ثلاثة لا الأحد لإدارة الآن علاقة إملاء خلال للأسف \
     شريك زيارة سر صر ضر نشر تقرير الرشد مشروع وزارة أوراق في لكن بني الخير \
-    محمد لمحة نجم يحيى مُحَمَّد السَّلامُ عَلَيْكُمْ إلَّا اللّٰه بِسْمِ";
+    محمد لمحة نجم يحيى مُحَمَّد السَّلامُ عَلَيْكُمْ إلَّا اللّٰه بِسْمِ جداً شكراً مثلاً";
 
 fn repo(path: &str) -> Vec<u8> {
     std::fs::read(format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -210,11 +210,11 @@ fn words(pdf: &[u8]) -> Vec<String> {
         let mut last: Option<(f32, f32)> = None;
         let mut before: Option<(f32, String)> = None;
         for g in shown(&doc, &content, &fonts) {
-            // A letter drawn twice in one place is taken for bold. Poppler
-            // keeps two that stand a twenty-fifth of an em apart (Nastaliq's).
+            // A letter drawn twice in one place is taken for bold; MuPDF calls
+            // a tenth of an em one place, and read Amiri's "ججه" as "جه".
             let again = before
                 .as_ref()
-                .is_some_and(|(x, text)| (g.x - x).abs() < 0.03 * g.size && *text == g.text);
+                .is_some_and(|(x, text)| (g.x - x).abs() < 0.1 * g.size && *text == g.text);
             before = Some((g.x, g.text.clone()));
             if again {
                 continue;
@@ -366,6 +366,30 @@ fn added_and_edited_text_is_read_by_others() {
         text,
     );
     assert!(edited.is_empty(), "edited: {edited:#?}");
+    // Edit's own way: words put on the page, changed there, and moved.
+    let block = in_every_font(
+        "block",
+        |face| {
+            let mut doc = Document::open(page("Page", "Inter-Variable"), None).unwrap();
+            let mut ask = |op: &str, args: Value, blobs: Vec<Vec<u8>>| {
+                let reply = doc.call(op, &args.to_string(), blobs);
+                let reply = reply.unwrap_or_else(|e| panic!("{op}: {e:?}"));
+                serde_json::from_str::<Value>(&reply.json).unwrap()["para"].clone()
+            };
+            let add = json!({ "page": 0, "x": 550.0, "y": 300.0, "size": 16.0, "text": "كلمة" });
+            let para = ask("text.add", add, vec![font(face)]);
+            let new = json!({ "page": 0, "para": para, "text": text });
+            let para = ask("text.replace", new, vec![font(face)]);
+            ask(
+                "text.move",
+                json!({ "page": 0, "para": para, "by": [-20.0, 60.0] }),
+                vec![],
+            );
+            doc.save().unwrap()
+        },
+        text,
+    );
+    assert!(block.is_empty(), "block: {block:#?}");
 }
 
 #[test]

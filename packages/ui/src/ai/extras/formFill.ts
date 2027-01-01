@@ -1,10 +1,11 @@
-import { aboutOthers } from '../../forms/blankOffers';
-import type { Placed } from '../../forms/blankOffers';
+import { aboutOthers, calledOn, rolesOf } from '../../forms/blankOffers';
+import type { PageWord, Placed } from '../../forms/blankOffers';
 import type { CoreClient } from '../../core/client';
 import type { TextLineData } from '../../core/types';
 import type { FormModel, PageRect } from '../../forms/formTypes';
 import type { Prompt } from '../providers';
 import type { Box } from '../profile/fit';
+import { fieldTarget, maybeAnother } from '../profile/wallet';
 import { fields, jsonIn, list, str } from './json';
 
 /**
@@ -181,13 +182,35 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
     });
   // "Mobile" under "Guarantor details" is the guarantor's, on a form with fields as on a scan of one.
   const rects = new Map(model.fields.map((field) => [field.name, field.widgets[0]?.rect]));
-  for (const [page, words] of pieces) {
+  const pages = [...pieces].map(([page, lines]) => {
     const places = fields.flatMap((field): Placed[] => {
       const rect = field.page === page + 1 ? rects.get(field.name) : undefined;
       return rect ? [{ id: field.name, kind: 'text', name: field.label, tooltip: field.label, named: field.label !== '', rect, rtl: /[؀-ۿ]/.test(field.label) }] : [];
     });
-    const others = aboutOthers(places, words.map((line) => ({ text: line.text, bbox: [line.x, line.y, line.x + line.width, line.y + line.height] })));
+    // The words beside a tick box say what it is for, and head nothing.
+    const ticks = model.fields
+      .filter((field) => field.type === 'checkbox' || field.type === 'radio')
+      .flatMap((field) => field.widgets.filter((widget) => widget.page === page).map((widget, at): Placed => ({ id: `${field.name} ${at}`, kind: 'checkbox', name: '', tooltip: '', named: false, rect: widget.rect, rtl: false })));
+    places.push(...ticks);
+    return { page, places, words: lines.map((line): PageWord => ({ text: line.text, bbox: [line.x, line.y, line.x + line.width, line.y + line.height] })) };
+  });
+  // The owner may be on one page and the tenant on the next.
+  const roles = new Set(pages.flatMap(({ places, words }) => [...rolesOf(places, words)]));
+  for (const { page, places, words } of pages) {
+    const others = aboutOthers(places, words, roles);
     for (const field of fields) if (field.page === page + 1 && others.has(field.name)) field.asked = true;
+  }
+  // "Patient" and "Insured" are each the person on a form that has one of them. Where both are
+  // asked for the same, they may be two people, and nothing here says which one is the person (2026-12-31).
+  const called = new Map(pages.flatMap(({ places, words }) => [...calledOn(places, words)]));
+  const ticked = fields.flatMap((field) => {
+    const target = field.asked ? null : fieldTarget(field, {});
+    const who = called.get(field.name);
+    // One name, in either language.
+    return target && who ? [{ field, who, asks: target === 'nameAr' ? 'nameEn' : target }] : [];
+  });
+  for (const { field, who, asks } of ticked) {
+    if (ticked.some((other) => other.asks === asks && maybeAnother(who, other.who))) field.asked = true;
   }
   return fields;
 }

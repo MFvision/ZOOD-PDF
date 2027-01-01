@@ -913,7 +913,7 @@ export function ChatView(props: ChatViewProps) {
           {talk.silent && talking === 'converse' && <p className="talk-note">{t('talk.noVoice')}</p>}
         </section>
       )}
-      <form
+      <form noValidate
         className="ai-composer"
         onSubmit={(event) => {
           event.preventDefault();

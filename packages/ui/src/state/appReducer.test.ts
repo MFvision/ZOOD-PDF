@@ -24,6 +24,17 @@ function withDocument(): AppState {
 }
 
 describe('appReducer', () => {
+  it('keeps what is said of a file that opens without a password until it is read, whatever is opened or closed', () => {
+    const copy = { made: 'taken' as const, names: ['contract.pdf'] };
+    let state = appReducer(withDocument(), { type: 'OPEN_COPY', copy });
+    state = appReducer(state, { type: 'DOCUMENT_OPENED', document: { ...doc, id: 2 } });
+    state = appReducer(state, { type: 'DOCUMENT_CLOSED' });
+    expect(state.openCopy).toEqual(copy);
+    state = appReducer(state, { type: 'OPEN_COPY_READ' });
+    expect(state.openCopy).toBeNull();
+    expect(appReducer(state, { type: 'OPEN_COPY_READ' })).toBe(state);
+  });
+
   it('opens and closes documents', () => {
     const opened = withDocument();
     expect(opened.view).toBe('viewer');

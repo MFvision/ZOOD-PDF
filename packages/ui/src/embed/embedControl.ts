@@ -1,4 +1,9 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { PdfErrorCode, PdfTaskHelper, Task } from '@embedpdf/models';
+import type { PdfErrorReason } from '@embedpdf/models';
+import { headedPage } from '../home/pendingPage';
+import { turnAgain } from './earlyMoves';
+import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
 /**
  * Warraq's menus, shortcuts and toolbar acting on the EmbedPDF view
@@ -27,7 +32,7 @@ interface Scroll {
   getPageChangeState(): { isChanging: boolean; targetPage?: number };
   scrollToPage(options: { pageNumber: number; behavior?: ScrollBehavior }): void;
   getMetrics(): { currentPage: number; visiblePages: number[] };
-  onPageChange: Hook<{ pageNumber: number; totalPages: number }>;
+  onPageChange: Hook<{ documentId?: string; pageNumber: number; totalPages: number }>;
 }
 
 interface History {
@@ -157,9 +162,6 @@ export function runCommand(registry: PluginRegistry, id: string): void {
  */
 export const FILL_FORM_COMMAND = 'form:toggle-fill-mode';
 
-/** Typing on the page: on until it is run again, or until Escape. */
-export const TYPE_COMMAND = 'annotation:add-text';
-
 /** Follows whether one of EmbedPDF's toggle commands is on; returns the unsubscribe. */
 export function watchCommand(registry: PluginRegistry, id: string, onActive: (active: boolean) => void): Unsubscribe {
   const read = () => onActive(commandActive(registry, id));
@@ -271,6 +273,9 @@ export function pageInView(registry: PluginRegistry): PageInView | null {
   }
 }
 
+/** How far down EmbedPDF's own way to page 1 leaves the pages: the margin above the first one, in pixels. */
+const START_PX = 10;
+
 /**
  * A file just opened back to the top of page 1, after its opening zoom moved
  * the view — unless something has already taken it to another page (a
@@ -281,7 +286,78 @@ export function scrollToStart(registry: PluginRegistry): void {
   if (!scroll || scroll.getCurrentPage() > 1) return;
   const change = scroll.getPageChangeState();
   if (change.isChanging && (change.targetPage ?? 1) > 1) return;
+  const scroller = embedScroller();
+  // Pages one under the other are moved here, and only when they are not at
+  // their start already. EmbedPDF moves the view a frame after it is asked,
+  // and the wheel turned in that frame was taken back (2027-01-01).
+  if (scroller && !commandActive(registry, 'scroll:horizontal')) {
+    if (Math.abs(scroller.scrollTop - START_PX) > 1) scroller.scrollTop = START_PX;
+    return;
+  }
   scroll.scrollToPage({ pageNumber: 1, behavior: 'instant' });
+}
+
+/** How long after its opening zoom is asked for a file may still be laid out anew for it, in milliseconds. */
+export const SETTLING_MS = 600;
+/** The pages have their size and place when neither has changed for this long: the zoom comes up to 140 ms after the first. */
+const LAID_OUT_MS = 200;
+/** More turns of the wheel than a hand makes in that time. */
+const MOST_TURNS = 200;
+/** Ends the one before, and hands over the turns it kept. */
+let settling: (() => WheelEvent[]) | null = null;
+
+/**
+ * The wheel turned while a file's opening zoom is being set is made once it
+ * is. The browser glides for it, and EmbedPDF, moving the view for the zoom to
+ * a place it had worked out before, took the turn back (about one in four at
+ * that moment, 2027-01-01). Asked for twice, for `ms` at most: when the file
+ * comes on screen (`arriving`), and when its zoom is set, which takes over
+ * the turns kept so far. Pages that lie still after that are the browser's.
+ */
+export function keepWheelWhileSettling(registry: PluginRegistry, arriving: boolean, ms: number): void {
+  const before = settling?.() ?? [];
+  // Another file's turns are not made in this one.
+  const kept = arriving ? [] : before;
+  let seen = '';
+  let since = performance.now();
+  const still = () => {
+    const scroller = embedScroller();
+    const now = scroller ? `${scroller.scrollHeight} ${Math.round(scroller.scrollTop)}` : '';
+    if (now !== seen) {
+      seen = now;
+      since = performance.now();
+    }
+    return !arriving && performance.now() - since >= LAID_OUT_MS;
+  };
+  const make = () => kept.splice(0).forEach(turnAgain);
+  const keep = (event: WheelEvent) => {
+    // Ctrl or Cmd with the wheel zooms; one page at a time has its own turns
+    // (`singlePage.ts`); and a turn made here (`turnAgain`) is not kept again.
+    if (!event.isTrusted || event.ctrlKey || event.metaKey || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
+    // On the way to a page, the turn is kept for that page already (`earlyMoves.ts`, `journeys.ts`).
+    if (headedPage() !== null) return;
+    const scroller = embedScroller();
+    if (!scroller || !event.composedPath().includes(scroller) || commandActive(registry, 'scroll:horizontal')) return;
+    if (kept.length === 0 && still()) return;
+    event.preventDefault();
+    if (kept.length < MOST_TURNS) kept.push(event);
+  };
+  window.addEventListener('wheel', keep, { capture: true, passive: false });
+  const look = setInterval(() => {
+    if (still() && kept.length > 0) make();
+  }, 25);
+  const end = () => {
+    clearTimeout(timer);
+    clearInterval(look);
+    window.removeEventListener('wheel', keep, true);
+    if (settling === end) settling = null;
+    return kept;
+  };
+  const timer = setTimeout(() => {
+    end();
+    make();
+  }, ms);
+  settling = end;
 }
 
 /** When, after its opening zoom, a file just opened is put back at its start: until its layout has settled. */
@@ -443,8 +519,14 @@ export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, o
     }
     onHistory(state);
   };
+  const documents = capability<DocumentManager>(registry, 'document-manager');
   const subscriptions = [
-    capability<Scroll>(registry, 'scroll')?.onPageChange(({ pageNumber }) => onPage(pageNumber)),
+    // Of the file on screen only: the one just left says its page once more
+    // after the other has taken its place, and a file of one page was on page
+    // 11 for as long as anyone looked (row G23, 2027-01-01).
+    capability<Scroll>(registry, 'scroll')?.onPageChange(({ documentId, pageNumber }) => {
+      if (documentId === undefined || documentId === documents?.getActiveDocumentId()) onPage(pageNumber);
+    }),
     history?.onHistoryChange(() => {
       readHistory();
       onChange?.();
@@ -588,6 +670,40 @@ export function watchPendingRedactions(registry: PluginRegistry, onCount: (count
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
+/** What the redaction plugin calls to apply its marks, once it has checked that the file allows it. */
+interface RedactionAppliers {
+  applyAllRedactionsAnnotationMode(documentId: string): Task<boolean, PdfErrorReason>;
+  applyRedactionAnnotationMode(documentId: string, document: unknown, page: unknown, id: string): Task<boolean, PdfErrorReason>;
+}
+
+/**
+ * Apply goes to `apply`, whichever button asks for it (the panel's, the one
+ * beside a mark), instead of to PDFium. PDFium writes a redacted page again
+ * from what it understood of it: on a page from InDesign one redacted letter
+ * turned the blue ground black, and words in a soft mask stayed in the file
+ * (2027-01-01, bug list L68 and L76). `names` are the marks' own (`/NM` in
+ * the file), null for all of them. `apply` answers whether it was done, and
+ * tells the person itself when it was not: the marks are then still there.
+ */
+export function applyRedactionsWith(registry: PluginRegistry, apply: (documentId: string, names: readonly string[] | null) => Promise<boolean>): Unsubscribe {
+  const plugin = registry.getPlugin('redaction') as unknown as RedactionAppliers | null;
+  const redaction = capability<Redaction>(registry, 'redaction');
+  if (!plugin || !redaction) return () => undefined;
+  const ask = (documentId: string, names: readonly string[] | null) => {
+    const task = new Task<boolean, PdfErrorReason>();
+    const failed = () => task.reject({ code: PdfErrorCode.Unknown, message: 'The redactions were not applied' });
+    void apply(documentId, names).then((done) => (done ? task.resolve(true) : failed()), failed);
+    return task;
+  };
+  plugin.applyAllRedactionsAnnotationMode = (documentId) => ((redaction.forDocument(documentId).getState().pendingCount ?? 0) === 0 ? PdfTaskHelper.resolve(true) : ask(documentId, null));
+  plugin.applyRedactionAnnotationMode = (documentId, _document, _page, id) => ask(documentId, [id]);
+  return () => {
+    // The plugin's own again: these were set over its class's.
+    delete (plugin as Partial<RedactionAppliers>).applyAllRedactionsAnnotationMode;
+    delete (plugin as Partial<RedactionAppliers>).applyRedactionAnnotationMode;
+  };
+}
+
 /* ---- The keyboard in the viewer (First Five, 2026-10-31) ------------------ */
 
 /** EmbedPDF's own shadow root, where its search field and page scroller live. */
@@ -597,15 +713,58 @@ export function embedRoot(): ShadowRoot | null {
 
 const shown = (element: HTMLElement) => element.offsetParent !== null && !element.hidden;
 
-/** EmbedPDF's search field, when its panel is showing. */
+/**
+ * EmbedPDF's search field, when its panel is showing.
+ *
+ * Looked for in the search panel only. The first text field of the whole view
+ * was taken before, and in a form that is the form's own: Ctrl+F put the
+ * cursor there with its words chosen, and the words searched for were typed
+ * over the person's name (row G21, 2027-01-01).
+ */
 export function embedSearchField(): HTMLInputElement | null {
-  const root = embedRoot();
-  if (!root) return null;
-  return (
-    [...root.querySelectorAll<HTMLInputElement>('input[type="text"], input[type="search"]')].find(
-      (field) => shown(field) && !field.readOnly && !field.disabled,
-    ) ?? null
-  );
+  const fields = embedRoot()?.querySelectorAll<HTMLInputElement>('[data-sidebar-id="search-panel"] input') ?? [];
+  return [...fields].find((field) => /^(text|search)$/.test(field.type) && shown(field) && !field.readOnly && !field.disabled) ?? null;
+}
+
+/** How long a file that is opening may take to have a viewer with a search in it. */
+const VIEWER_MS = 10_000;
+/** How long the panel may take to be drawn once it is open. */
+const PANEL_MS = 1_000;
+
+/** Only the newest wait goes on. */
+let searchAsked = 0;
+
+/**
+ * The cursor into the search field as soon as the viewer has drawn it, and
+ * what was typed meanwhile after it (`typeAhead.ts`). `opened` asks for the
+ * panel where it is not open yet, and says whether it is; null when there is
+ * nothing to search any more.
+ */
+export function reachEmbedSearch(opened: () => boolean | null = () => true): void {
+  const asked = (searchAsked += 1);
+  let until = performance.now() + VIEWER_MS;
+  let open = false;
+  keepTyping();
+  const look = () => {
+    if (asked !== searchAsked) return;
+    const now = opened();
+    if (now && !open) {
+      open = true;
+      until = performance.now() + PANEL_MS;
+    }
+    if (now && focusEmbedSearch()) return typeInto(embedSearchField()!);
+    if (now === null || performance.now() > until) return letTypingGo();
+    window.setTimeout(look, 50);
+  };
+  look();
+}
+
+/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
+export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
+  if (!services.viewCommandOn('find')) services.viewCommand('find');
+  keepTyping();
+  // A menu gives the keyboard back to its name in the bar as it closes: after that.
+  window.setTimeout(() => reachEmbedSearch(), 50);
 }
 
 /**
@@ -613,19 +772,6 @@ export function embedSearchField(): HTMLInputElement | null {
  * used to open the panel and leave the keyboard nowhere: a keyboard-only
  * reader took 28 Tabs to reach the field.
  */
-/** Focus the search field once the viewer has drawn it (a few tries). */
-export function reachEmbedSearch(tries = 20): void {
-  if (focusEmbedSearch() || tries <= 0) return;
-  window.setTimeout(() => reachEmbedSearch(tries - 1), 50);
-}
-
-/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
-export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
-  if (!services.viewCommandOn('find')) services.viewCommand('find');
-  // A menu gives the keyboard back to its name in the bar as it closes: after that.
-  window.setTimeout(() => reachEmbedSearch(), 50);
-}
-
 export function focusEmbedSearch(): boolean {
   const field = embedSearchField();
   if (!field) return false;

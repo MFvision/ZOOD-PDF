@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, surest, withNumbers } from './digits';
+import { DIGIT_CLASSES, DIGIT_EDGE, DIGIT_HEIGHT, digitLine, digitRuns, inReadingOrder, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 import type { DigitRun } from './digits';
 import type { GreyLine, LineWord } from './lines';
 
@@ -17,6 +17,9 @@ const word = (text: string, x0: number, x1: number, confidence = 40): LineWord =
 const run = (text: string, x0: number, x1: number, sure = 0.99): DigitRun => ({ text, x0: x0 + DIGIT_EDGE, x1: x1 + DIGIT_EDGE, sure });
 const line = { number: 0, box: [0, 0, 1000, 40] as [number, number, number, number], scale: 1 };
 const said = (words: LineWord[]) => words.map((w) => w.text).join(' ');
+
+/** A line with ink from one end to the other. */
+const inked = (width: number): GreyLine => ({ ...white(width), data: new Uint8Array(white(width).data.length) });
 
 describe('a number as written, from how it stands on the page', () => {
   it('keeps the digits from the left and puts outer signs where a right-to-left line has them', () => {
@@ -39,12 +42,18 @@ describe('a number as written, from how it stands on the page', () => {
 describe('the numbers in what the network says', () => {
   it('takes a repeated digit once, two with a pause between them twice, and leaves words out', () => {
     const answer = scores(['x', null, ' ', '٥', '٥', null, '٥', '٠', null, ' ', 'x']);
-    const runs = digitRuns(answer, 11, white(22));
+    const runs = digitRuns(answer, 11, inked(22));
     expect(runs.map((r) => r.text)).toEqual(['٥٥٠']);
     expect(runs[0]!.sure).toBeGreaterThan(0.99);
   });
+  it('takes no sign where nothing stands', () => {
+    // ٧٣ off a scan, and a ١ the network said at the white end of the line: «vy» stayed in its place.
+    const line = inked(40);
+    for (let y = 0; y < line.height; y += 1) line.data.fill(255, y * 40 + 16, (y + 1) * 40);
+    expect(digitRuns(scores([null, '٧', null, '٣', ...Array<null>(15).fill(null), '١']), 20, line).map((r) => r.text)).toEqual(['٧٣']);
+  });
   it('finds no number in signs alone, or in digits run into a word', () => {
-    expect(digitRuns(scores(['.', null, ' ', '٣', 'x']), 5, white(10))).toEqual([]);
+    expect(digitRuns(scores(['.', null, ' ', '٣', 'x']), 5, inked(10))).toEqual([]);
   });
   describe('a mark it sees but cannot tell from another', () => {
     const classes = DIGIT_CLASSES.length + 1;
@@ -55,13 +64,14 @@ describe('the numbers in what the network says', () => {
       signs.forEach((c, t) => {
         if (c && '٬,٫.،'.includes(c)) [...like].forEach((m, k) => (answer[t * classes + DIGIT_CLASSES.indexOf(m) + 1] = 12 - k / 100));
       });
-      return digitRuns(answer, signs.length, white(2 * signs.length))[0]!;
+      return digitRuns(answer, signs.length, inked(2 * signs.length))[0]!;
     };
     it('is told by the digits around it', () => {
       for (const [seen, like, written] of [
         ['٦٦٥,٨٢٦,٩٧', undefined, '٦٦٥٬٨٢٦٫٩٧'],
         ['١٬٢٣٤٬٥٦٧', '٫٬', '١٬٢٣٤٬٥٦٧'],
         ['٤٥٠٬٧٥', '٬٫', '٤٥٠٫٧٥'],
+        ['١٢٬٥٠', '٬٫', '١٢٫٥٠'],
         ['٤٨١٬٣٤١٬٥٩', '،٬٫', '٤٨١٬٣٤١٫٥٩'],
       ] as const) {
         const got = wavering(seen, like);
@@ -69,23 +79,27 @@ describe('the numbers in what the network says', () => {
         expect(got.sure).toBeGreaterThan(0.99);
       }
     });
+    it('is a fraction before two digits, sure of a comma or not', () => {
+      const seen = [...'١٢,٥٠'].flatMap((c) => [c, null]);
+      expect(digitRuns(scores(seen), seen.length, inked(2 * seen.length))[0]!.text).toMatch(/^١٢[٫.]٥٠$/);
+    });
     it('is left unsure where a thousand and a fraction look the same, or the digits are no amount', () => {
       for (const seen of ['١٢٬٧٥٠', '١٢٣٤٬٥٦٬٧٨', '١٢٬٣٤٬٥٦', '١٢/٣٬٤']) expect(wavering(seen).sure).toBeLessThan(0.5);
     });
     it('is what the others beside it make it, sure or not', () => {
       expect(wavering('٥٩٥٬٢٤٣,٩٨', '،').text).toMatch(/^٥٩٥[٬,]٢٤٣[٫.]٩٨$/);
-      for (const as of ['١٢٬٧٥٠', '١٢٫٧٥٠', '١٩٢.١٦٨.١.١']) expect(digitRuns(scores([...as].flatMap((c) => [c, null])), 2 * as.length, white(4 * as.length))[0]!.text).toBe(as);
+      for (const as of ['١٢٬٧٥٠', '١٢٫٧٥٠', '١٩٢.١٦٨.١.١']) expect(digitRuns(scores([...as].flatMap((c) => [c, null])), 2 * as.length, inked(4 * as.length))[0]!.text).toBe(as);
       const seen = [...'٥٩٥٬٢٤٣,٩٨'].flatMap((c) => [c, null]);
-      expect(digitRuns(scores(seen), seen.length, white(2 * seen.length))[0]!.text).toMatch(/^٥٩٥٬٢٤٣[٫.]٩٨$/);
+      expect(digitRuns(scores(seen), seen.length, inked(2 * seen.length))[0]!.text).toMatch(/^٥٩٥٬٢٤٣[٫.]٩٨$/);
     });
     it('is one mark, not two, when it is said to be one and then the other', () => {
-      expect(digitRuns(scores(['٥', '٬', ',', '٢', null, '٣', '٤']), 7, white(14))[0]!.text).toMatch(/^٥[٬,]٢٣٤$/);
+      expect(digitRuns(scores(['٥', '٬', ',', '٢', null, '٣', '٤']), 7, inked(14))[0]!.text).toMatch(/^٥[٬,]٢٣٤$/);
     });
   });
   it('says how sure the least sure sign was', () => {
     const answer = scores(['١', null, '٢']);
     answer[2 * (DIGIT_CLASSES.length + 1) + 4] = 12;
-    expect(digitRuns(answer, 3, white(6))[0]!.sure).toBeLessThan(0.6);
+    expect(digitRuns(answer, 3, inked(6))[0]!.sure).toBeLessThan(0.6);
   });
 });
 
@@ -139,8 +153,15 @@ describe('numbers in the place of what was read there', () => {
 
 describe('letters of the same shape', () => {
   it('give way to the number alone in a cell that was read as them', () => {
-    for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩'], ['vo', 97, '٧٥']] as const)
+    for (const [read, confidence, number] of [['\u200Fلا\u200E', 82, '٧'], ['الا', 87, '٧١'], ['AV', 92, '٨٧'], ['Vo', 85, '٧٥'], ['aq', 91, '٩٩'], ['vo', 97, '٧٥'], ['ال١', 88, '٧١']] as const)
       expect(said(withNumbers([word(read, 300, 340, confidence)], [run(number, 300, 338, 1)], line))).toBe(number);
+  });
+  it('give way when they are an unsure word in the place of a longer number, or the number in pieces', () => {
+    expect(said(withNumbers([word('كل', 300, 340, 66)], [run('٣٫١٤', 300, 338, 1)], line))).toBe('٣٫١٤');
+    expect(said(withNumbers([word('0-لا', 300, 340, 80)], [run('٧-٥', 300, 338, 1)], line))).toBe('٧-٥');
+    expect(said(withNumbers([word('0', 300, 312, 91), word('2', 320, 340, 86)], [run('٠٫٥', 300, 340, 0.82)], line))).toBe('٠٫٥');
+    expect(said(withNumbers([word('كل', 300, 340, 90)], [run('٣٫١٤', 300, 338, 1)], line))).toBe('كل');
+    expect(said(withNumbers([word('كل', 300, 340, 66)], [run('٣٫١٤', 300, 338, 0.98)], line))).toBe('كل');
   });
   it('stay where the network is not as sure, or the word is longer than the number', () => {
     for (const [read, confidence, number, sure] of [['OV', 84, '٥٧', 0.97], ['TV', 95, '٤٧', 1], ['Vo', 96, '٧٥', 0.91], ['AV', 96, '٨٧', 1], ['لا', 93, '٧', 0.9], ['لا', 93, '١', 1], ['هو', 90, '٧', 1]] as const) {
@@ -173,7 +194,59 @@ describe('numbers seen and not taken', () => {
   });
 });
 
+describe('a cell that could be a number or a letter', () => {
+  const column = (...cells: [string, number?][]) => {
+    const lines = cells.map(([text, x = 300], k): LineWord[] => [{ text, box: [x, 60 * k, x + 40, 60 * k + 40], confidence: 95, line: k }]);
+    const { byLine, unclear } = settleLetters(lines);
+    return [byLine.map(said).join(' '), unclear];
+  };
+  it('is what the others above and under it are', () => {
+    expect(column(['٧'], ['١٧'], ['A4'], ['XL'], ['١٢', 700], ['OK'])).toEqual(['V IV A4 XL ١٢ OK', 0]);
+    expect(column(['٧'], ['١٧'], ['٨'], ['٣٤'], ['A4'])).toEqual(['٧ ١٧ ٨ ٣٤ A4', 0]);
+    expect(column(['٣'], ['1'], ['٨'])).toEqual(['٣ ١ ٨', 0]);
+    expect(column(['٣'], ['1'], ['٨'], ['25'])).toEqual(['٣ 1 ٨ 25', 0]);
+  });
+  it('is a number where the letters beside it are made of numbers too', () => {
+    // Twelve sevens in a column were all made V, IV and Vo for one «AV» among them.
+    expect(column(['٧'], ['١٧'], ['AV'], ['VI'], ['٧٥'])).toEqual(['٧ ١٧ AV VI ٧٥', 3]);
+    expect(column(['٧'], ['AV'], ['٢'])).toEqual(['٧ AV ٢', 0]);
+  });
+  it('is told of where nothing says which', () => {
+    expect(column(['٧'], ['قلم', 700])).toEqual(['٧ قلم', 1]);
+    expect(column(['٧'], ['٢٠٢٦', 700])).toEqual(['٧ ٢٠٢٦', 0]);
+  });
+});
+
+it('letters the English model was sure of are a number among numbers, and letters among letters', () => {
+  const cell = (text: string, at: number, confidence = 97): LineWord => ({ text, box: [0, at * 100, 60, at * 100 + 40], confidence, line: at });
+  const settle = (...texts: string[]) => {
+    // `line` is the one of the sheet a word was last read on, not the page's.
+    const byLine = texts.map((text, k) => [{ ...cell(text, k), line: 0 }]);
+    const rivals: LineWord[] = [];
+    texts.forEach((text, k) => {
+      if (/^(?:AV|ينه)$/.test(text)) byLine[k] = withNumbers(byLine[k]!, [run('٨٧', 0, 60, 0.985)], { number: k, box: [0, k * 100, 60, k * 100 + 40], scale: 1 }, [], rivals);
+    });
+    return settleRivals(byLine, rivals).map(said).join(' ');
+  };
+  expect(settle('٣', 'AV', '٩٩')).toBe('٣ ٨٧ ٩٩');
+  expect(settle('XL', 'AV', 'M6')).toBe('XL AV M6');
+  expect(settle('قلم', 'AV')).toBe('قلم AV');
+  // A word is one of letters unless nothing but numbers stands above and under it.
+  expect(settle('٣', 'ينه', '٩٩', '١٢')).toBe('٣ ٨٧ ٩٩ ١٢');
+  expect(settle('٣', 'ينه', '٩٩', 'ينه', '١٢')).toBe('٣ ٨٧ ٩٩ ٨٧ ١٢');
+  expect(settle('٣', 'ينه', '٩٩', '١٢', 'قلم')).toBe('٣ ينه ٩٩ ١٢ قلم');
+});
+
 it('a line far too long to be text is not looked at', () => {
   expect(digitLine(white(5000, 20), [0, 0, 5000, 20], false)).toBeNull();
   expect(digitLine(white(400, 20), [0, 0, 400, 20], true)!.line.width).toBe(800 + 2 * DIGIT_EDGE);
+});
+
+it('a word given twice, whole and in part over the same letters, is one', () => {
+  expect(said(withoutEchoes([word('كبير', 0, 100), word('دفتر', 110, 210), word('كبي', 36, 70)]))).toBe('دفتر كبير');
+  // The same letters elsewhere on the line are a word of their own.
+  expect(said(withoutEchoes([word('من', 300, 340), word('منتج', 100, 200)]))).toBe('من منتج');
+  // Two lines of print cut as one.
+  const two = ['شركة', 'زود', 'للتطوير', 'الطرف', 'الأول', 'شر'];
+  expect(withoutEchoes(two.map((text, k) => word(text, 500 - 100 * (k % 5), 590 - 100 * (k % 5))))).toHaveLength(6);
 });

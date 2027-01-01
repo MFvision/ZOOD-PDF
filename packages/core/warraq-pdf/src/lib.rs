@@ -14,6 +14,7 @@ mod frame;
 pub mod hidden;
 pub mod images;
 pub mod incremental;
+mod jpeg;
 pub mod layers;
 mod letters;
 mod lex;
@@ -21,6 +22,7 @@ pub mod links;
 pub mod looks;
 pub mod marked;
 pub mod marks;
+mod mend;
 pub mod ocr;
 pub mod ops;
 pub mod outline;
@@ -32,6 +34,7 @@ pub mod picture;
 pub mod rasterizer;
 mod rebase;
 pub mod redaction;
+pub mod said;
 mod show;
 pub mod signature;
 pub mod standards;
@@ -39,6 +42,9 @@ pub mod text_walk;
 pub mod textless;
 pub mod tiff;
 pub mod tounicode;
+pub mod word_lines;
+pub mod word_looks;
+mod word_shapes;
 
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};
@@ -63,7 +69,7 @@ pub use ops::{append_line, append_line_in_color, erase_area, replace_paragraph, 
 pub use outline::Bookmark;
 pub use pages::{combine, Margins};
 pub use pagework::PageBefore;
-pub use redaction::{RedactMark, RedactReport};
+pub use redaction::{RedactMark, RedactReport, WaitingRedaction};
 pub use text_walk::{locate_show_runs, Matrix, ShowRun};
 
 #[derive(Debug, thiserror::Error)]

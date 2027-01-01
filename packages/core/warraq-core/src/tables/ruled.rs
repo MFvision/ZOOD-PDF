@@ -387,7 +387,10 @@ fn part_rows(grid: &mut Grid, stretches: &[&Stretch]) -> bool {
     let mut left = grid.rows();
     while left > 0 {
         left -= 1;
-        let at = row_starts(grid, r, stretches);
+        let mut at = row_starts(grid, r, stretches);
+        if at.is_empty() {
+            at = even_rows(grid, r, stretches);
+        }
         if !at.is_empty() && grid.rows() + at.len() <= super::MAX_GRID.1 {
             grid.cut_row(r, &at);
             r += at.len();
@@ -515,6 +518,166 @@ fn row_starts(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
         }
     }
     part(&all)
+}
+
+/// Where each line of row `r` begins when each is a row: under a heading two
+/// rows, or rows of words alone, have no column of figures to say so. Every
+/// line fills every column, all stand as far from each other, and together
+/// they take up the row from end to end: a cell of several lines mostly has
+/// its room over and under all of them. Some have none, and a cell broken by
+/// hand looks the same as rows; what tells them apart is the order they were
+/// drawn in, as programs write a table cell by cell. All of a cell's lines
+/// before the next cell's are one row. Rows go line by line, and then hold
+/// unless a text goes on with a small letter. Where the order says neither, a
+/// column has a figure on each line, or the lines stand well apart, or a third
+/// of the columns had room for more where a line ends.
+fn even_rows(grid: &Grid, r: usize, stretches: &[&Stretch]) -> Vec<f32> {
+    let cols = grid.columns();
+    let single = (0..cols).all(|c| {
+        let owner = grid.owner[r * cols + c];
+        owner == r * cols + c && grid.spans.get(&owner).is_none_or(|s| *s == (1, 1))
+    });
+    if r == 0 || cols < 2 || !single {
+        return Vec::new();
+    }
+    let own = stretches
+        .iter()
+        .filter(|s| band(&grid.ys, s.height()) == Some(r))
+        .filter(|s| s.x1 > grid.xs[0] && s.x0 < grid.xs[cols])
+        .flat_map(|s| parted(s, grid.xs.iter().copied()));
+    let mut own: Vec<Stretch> = own.filter(|s| s.x1 > s.x0).collect();
+    own.sort_by(|a, b| a.baseline.total_cmp(&b.baseline));
+    // Each line's baseline and size, and what it has in each column.
+    let mut lines: Vec<(f32, f32, Vec<Option<Text>>)> = Vec::new();
+    for s in &own {
+        let Some(c) = band(&grid.xs, s.middle()) else {
+            return Vec::new();
+        };
+        let near = |(y, size, _): &(f32, f32, _)| s.baseline - y <= 0.5 * size.max(s.size);
+        if !lines.last().is_some_and(near) {
+            lines.push((s.baseline, s.size, vec![None; cols]));
+        }
+        if let Some((_, _, cells)) = lines.last_mut() {
+            let text = Text::of(s);
+            cells[c] = Some(cells[c].map_or(text, |t| t.with(text)));
+        }
+    }
+    let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+        return Vec::new();
+    };
+    let count = lines.len() as f32;
+    let step = (last.0 - first.0) / (count - 1.0).max(1.0);
+    let even = lines
+        .windows(2)
+        .all(|w| (w[1].0 - w[0].0 - step).abs() <= 0.05 * step);
+    let tall = grid.ys[r + 1] - grid.ys[r];
+    let full = lines.iter().all(|l| l.2.iter().all(Option::is_some));
+    if lines.len() < 2 || !even || !full || (tall - count * step).abs() > 0.08 * step {
+        return Vec::new();
+    }
+    let column = |c: usize| lines.iter().filter_map(move |l| l.2[c]);
+    if in_turn((0..cols).map(|c| column(c).collect())) {
+        return Vec::new();
+    }
+    let by_line = in_turn(
+        lines
+            .iter()
+            .map(|l| l.2.iter().flatten().copied().collect()),
+    );
+    let figures = (0..cols).any(|c| column(c).all(|t| t.figure));
+    let roomy = |c: &usize| {
+        let (from, to) = (grid.xs[*c], grid.xs[c + 1]);
+        let edge = |t: Text| (t.x0 - from).min(to - t.x1).max(0.0);
+        let edge = column(*c).map(edge).fold(f32::MAX, f32::min);
+        let room = to - from - 2.0 * edge;
+        let texts: Vec<Text> = column(*c).collect();
+        texts
+            .windows(2)
+            .all(|w| w[0].x1 - w[0].x0 + 0.25 * first.1 + w[1].word < room)
+    };
+    // A text that begins with a capital and goes on with a small letter is one.
+    let goes_on = (0..cols).any(|c| {
+        let small: Vec<bool> = column(c).map(|t| t.small).collect();
+        small.first() == Some(&false) && small.contains(&true)
+    });
+    let loose = step > 1.25 * first.1 && !own.iter().any(Stretch::is_arabic);
+    let roomy = by_line || loose || (0..cols).filter(roomy).count() * 3 >= cols;
+    if !figures && (goes_on || !roomy) {
+        return Vec::new();
+    }
+    lines
+        .windows(2)
+        .map(|w| (w[0].0 + 0.2 * w[0].1 + w[1].0 - 0.8 * w[1].1) / 2.0)
+        .filter(|at| *at > grid.ys[r] && *at < grid.ys[r + 1])
+        .collect()
+}
+
+/// Whether each of `groups` was drawn as a whole before or after every other.
+fn in_turn(groups: impl Iterator<Item = Vec<Text>>) -> bool {
+    let mut drawn: Vec<(usize, usize)> = groups
+        .filter_map(|g| {
+            let from = g.iter().map(|t| t.drawn.0).min()?;
+            Some((from, g.iter().map(|t| t.drawn.1).max()?))
+        })
+        .collect();
+    drawn.sort_unstable();
+    drawn.windows(2).all(|w| w[0].1 < w[1].0)
+}
+
+/// A line's text in one column, as `even_rows` asks of it.
+#[derive(Clone, Copy)]
+struct Text {
+    x0: f32,
+    x1: f32,
+    /// How wide the word at its beginning is, or the one at its end: which of
+    /// them comes first is not asked, the wider one is taken.
+    word: f32,
+    /// Whether it is a figure, with no letter in it.
+    figure: bool,
+    /// Whether it begins with a small letter, as a text that goes on does.
+    small: bool,
+    /// The places of its first and last letters in the order of drawing.
+    drawn: (usize, usize),
+}
+
+impl Text {
+    fn of(s: &Stretch) -> Text {
+        let mut letters = s.marks.iter().filter(|m| !m.space);
+        let spaces = || {
+            s.marks
+                .iter()
+                .filter(|m| m.space && m.x0 > s.x0 && m.x1 < s.x1)
+        };
+        let first = spaces().map(|m| m.x0).fold(s.x1, f32::min) - s.x0;
+        let last = s.x1 - spaces().map(|m| m.x1).fold(s.x0, f32::max);
+        let drawn = || s.marks.iter().filter(|m| !m.space).map(|m| m.index);
+        Text {
+            drawn: (drawn().min().unwrap_or(0), drawn().max().unwrap_or(0)),
+            x0: s.x0,
+            x1: s.x1,
+            word: first.max(last),
+            small: s.marks.iter().find(|m| !m.space).is_some_and(|m| m.small),
+            figure: s.digits && letters.all(|m| m.is_of_figure()),
+        }
+    }
+
+    fn with(self, other: Text) -> Text {
+        Text {
+            drawn: (
+                self.drawn.0.min(other.drawn.0),
+                self.drawn.1.max(other.drawn.1),
+            ),
+            x0: self.x0.min(other.x0),
+            x1: self.x1.max(other.x1),
+            word: self.word.max(other.word),
+            figure: self.figure && other.figure,
+            small: if other.x0 < self.x0 {
+                other.small
+            } else {
+                self.small
+            },
+        }
+    }
 }
 
 /// The rows of `grid` its rules down do not reach, as far as their text

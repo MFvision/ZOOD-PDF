@@ -10,12 +10,19 @@
 //! reading of it — Arabic in reading order — and a table whose text is
 //! mostly right to left says so, so the sheet can put its first column on
 //! the right.
+use std::rc::Rc;
+
 use warraq_render::Rule as Drawn;
 use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 
+use crate::{CoreError, Document};
+
 mod columns;
+mod headed;
 mod ink;
+mod prose;
 mod ruled;
+mod stacked;
 mod stripes;
 mod wraps;
 
@@ -181,7 +188,7 @@ pub fn cut_at_cells(lines: Vec<TextLine>, tables: &[&FoundTable]) -> Vec<TextLin
         .collect();
     lines
         .into_iter()
-        .flat_map(|line| cell_pieces(line, &boxes))
+        .flat_map(|line| pieces_of(line, &boxes))
         .collect()
 }
 
@@ -211,19 +218,37 @@ fn gap_boxes(line: &TextLine) -> Vec<[f32; 4]> {
         .collect()
 }
 
-fn cell_pieces(line: TextLine, boxes: &[CellBox]) -> Vec<TextLine> {
-    if line.turned.is_some() || line.spans.len() != line.text.chars().count() {
-        return vec![line];
-    }
+/// Whether the words of a line run through a cell's.
+fn runs_through(line: &TextLine, b: &[f32; 4]) -> bool {
     let middle = line.y + line.height / 2.0;
     let (x0, x1) = (line.x, line.x + line.width);
-    let over = |(b, _): &&CellBox| (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0;
+    (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0
+}
+
+/// A line as `cut_at_cells` has it.
+fn pieces_of(line: TextLine, boxes: &[CellBox]) -> Vec<TextLine> {
+    let over = |(b, _): &&CellBox| runs_through(&line, b);
     let cells: Vec<&CellBox> = boxes.iter().filter(over).collect();
     let row: Vec<[f32; 4]> = match cells.as_slice() {
+        _ if line.turned.is_some() || line.spans.len() != line.text.chars().count() => vec![],
         [] | [(_, false)] => gap_boxes(&line),
         cells => cells.iter().map(|(b, _)| *b).collect(),
     };
-    if row.len() < 2 {
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of these cells it has words in, `boxes`
+/// being where the cells' text is.
+pub(crate) fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+    let over = |b: &&[f32; 4]| runs_through(&line, b);
+    let row: Vec<[f32; 4]> = boxes.iter().filter(over).copied().collect();
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of the boxes of its `row`.
+fn cut_at(line: TextLine, row: &[[f32; 4]]) -> Vec<TextLine> {
+    let known = line.turned.is_none() && line.spans.len() == line.text.chars().count();
+    if row.len() < 2 || !known {
         return vec![line];
     }
     // Each letter with the cell it stands in, in the order they are read; one
@@ -315,22 +340,44 @@ struct Rule {
     to: f32,
 }
 
-/// Collinear rules that touch or overlap, made one.
+/// Collinear rules that touch or overlap, made one. Two that stand a hair
+/// aside of each other come in the order of where they stand, not of where
+/// they begin: each is asked for both its ends.
 fn merge_rules(mut rules: Vec<Rule>) -> Vec<Rule> {
     rules.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.from.total_cmp(&b.from)));
     let mut out: Vec<Rule> = Vec::with_capacity(rules.len());
     for r in rules {
-        if let Some(last) = out
-            .iter_mut()
+        let beside = out
+            .iter()
             .rev()
             .take_while(|l| (l.at - r.at).abs() <= SNAP)
-            .find(|l| r.from <= l.to + SNAP)
-        {
-            last.to = last.to.max(r.to);
-            last.from = last.from.min(r.from);
-            continue;
+            .count();
+        let meets = |l: &Rule| r.from <= l.to + SNAP && r.to >= l.from - SNAP;
+        let mut met: Option<usize> = None;
+        for k in (out.len() - beside..out.len()).rev() {
+            if !meets(&out[k]) {
+                continue;
+            }
+            // One that fills the room between two makes them one.
+            let of = match met {
+                Some(into) => {
+                    let other = out.remove(k);
+                    met = Some(into - 1);
+                    other
+                }
+                None => {
+                    met = Some(k);
+                    r
+                }
+            };
+            if let Some(into) = met.and_then(|k| out.get_mut(k)) {
+                into.from = into.from.min(of.from);
+                into.to = into.to.max(of.to);
+            }
         }
-        out.push(r);
+        if met.is_none() {
+            out.push(r);
+        }
     }
     out
 }
@@ -772,6 +819,65 @@ pub fn page_items(
     level_items(lines, glyphs, drawn)
 }
 
+/// What is on a page: its items, and what they were found by.
+pub(crate) struct PageTables {
+    pub drawing: warraq_render::Drawing,
+    pub items: Vec<PageItem>,
+    /// Of each item, whether it is a table of rows of text: neither columns
+    /// of running text nor two texts side by side.
+    rows: Vec<bool>,
+}
+
+impl PageTables {
+    fn of(document: &Document, index: usize) -> Result<PageTables, CoreError> {
+        let (lines, glyphs) = document.lines_and_glyphs(index)?;
+        let drawing = document.drawing(index)?;
+        let items = page_items(&lines, &glyphs, &drawing.rules);
+        let letters = std::cell::OnceCell::new();
+        let in_rows = |item: &PageItem| match item {
+            PageItem::Table(table) => {
+                let level = || table.is_level(letters.get_or_init(|| prose::Letters::of(&glyphs)));
+                table.ruled || (!table.is_prose() && table.has_rows() && level())
+            }
+            PageItem::Line { .. } => false,
+        };
+        Ok(PageTables {
+            rows: items.iter().map(in_rows).collect(),
+            drawing,
+            items,
+        })
+    }
+
+    /// Its tables, each with whether it is one of rows of text.
+    pub fn tables(&self) -> impl Iterator<Item = (&FoundTable, bool)> {
+        let items = self.items.iter().zip(&self.rows);
+        items.filter_map(|(item, in_rows)| match item {
+            PageItem::Table(table) => Some((table, *in_rows)),
+            PageItem::Line { .. } => None,
+        })
+    }
+}
+
+impl Document {
+    /// The tables of the page last asked for.
+    pub(crate) fn known_tables(&self, index: usize) -> Option<Rc<PageTables>> {
+        let known = self.tables.borrow();
+        let (page, found) = known.as_ref()?;
+        (*page == index).then(|| found.clone())
+    }
+
+    /// The tables of a page. Kept for the page last asked for: the export
+    /// asks twice, and so does who corrects one word after another.
+    pub(crate) fn page_tables(&self, index: usize) -> Result<Rc<PageTables>, CoreError> {
+        if let Some(known) = self.known_tables(index) {
+            return Ok(known);
+        }
+        let found = Rc::new(PageTables::of(self, index)?);
+        *self.tables.borrow_mut() = Some((index, found.clone()));
+        Ok(found)
+    }
+}
+
 /// How a page whose text runs sideways or upside down is turned level.
 #[derive(Clone, Copy)]
 struct Turn {
@@ -926,6 +1032,7 @@ mod tests {
                         text: Some(c.to_string()),
                         gid: 0,
                         font: 0,
+                        typed: false,
                     })
             })
             .collect();
@@ -1167,6 +1274,27 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn rules_in_one_line_are_one_where_they_meet_and_only_there() {
+        let merged = |rules: &[(f32, f32, f32)]| -> Vec<(f32, f32)> {
+            let rules = rules.iter().map(|(at, from, to)| Rule {
+                at: *at,
+                from: *from,
+                to: *to,
+            });
+            let rules = merge_rules(rules.collect());
+            rules.iter().map(|r| (r.from, r.to)).collect()
+        };
+        // The third stands a hair aside and meets the first alone.
+        let sides = [(5.0, 0.0, 15.0), (5.0, 90.0, 105.0), (5.1, 0.5, 70.0)];
+        assert_eq!(merged(&sides), [(0.0, 70.0), (90.0, 105.0)]);
+        // Here it fills the room between them.
+        let filled = [(5.0, 0.0, 15.0), (5.0, 90.0, 105.0), (5.1, 14.0, 91.0)];
+        assert_eq!(merged(&filled), [(0.0, 105.0)]);
+        let aside = [(5.0, 0.0, 15.0), (9.0, 0.0, 15.0)];
+        assert_eq!(merged(&aside), [(0.0, 15.0), (0.0, 15.0)]);
     }
 
     #[test]

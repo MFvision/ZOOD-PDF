@@ -18,7 +18,7 @@ use crate::x_object::{
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
 use hayro_syntax::object::dict::keys::{ANNOTS, AP, AS, F, MCID, N, OC, PARENT, RECT, V};
-use hayro_syntax::object::{Array, Dict, Name, Object, Rect, Stream, dict_or_stream};
+use hayro_syntax::object::{Array, Dict, Name, Number, Object, Rect, Stream, dict_or_stream};
 use hayro_syntax::page::{Page, Resources};
 use kurbo::{Affine, Point, Shape};
 use smallvec::smallvec;
@@ -140,6 +140,7 @@ pub fn interpret_page<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     interpret(page.typed_operations(), resources, context, device);
 
@@ -156,18 +157,22 @@ pub fn interpret_annotations<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
-            let flags = annot.get::<u32>(F).unwrap_or(0);
+            let flags = annotation_flags(&annot);
 
-            // Annotation should be hidden.
-            if flags & 2 != 0 {
+            // Annotation should be hidden: 2, or 32, which keeps it off the
+            // screen. ZOOD PDF: 32 was not looked at (2026-12-31).
+            if flags & (2 | 32) != 0 {
                 continue;
             }
 
+            // ZOOD PDF: the pictures may stand behind two references, as PDFium
+            // has it (`marked.rs` in warraq-pdf reads them the same way).
             if let Some(apx) = annot
-                .get::<Dict<'_>>(AP)
+                .get_through_two::<Dict<'_>>(AP)
                 .and_then(|ap| shown_appearance(&annot, &ap))
                 .and_then(|o| FormXObject::new(&o))
             {
@@ -227,6 +232,25 @@ pub fn interpret_annotations<'a>(
     }
 }
 
+/// ZOOD PDF: an annotation's flags as PDFium reads them: a negative number as
+/// the bits it stands for, a whole one that does not fit 32 bits as no flags,
+/// and a real cut to its whole part, or to the most 31 bits hold.
+/// Upstream drew a box whose flags are negative.
+/// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
+/// the marks in a box are met by one and not the other.
+fn annotation_flags(annot: &Dict<'_>) -> u32 {
+    let Some(number) = annot.get::<Number>(F) else {
+        return 0;
+    };
+    if !number.is_integer() {
+        return number.as_f32() as i32 as u32;
+    }
+    let number = number.as_i64();
+    u32::try_from(number)
+        .or_else(|_| i32::try_from(number).map(|number| number as u32))
+        .unwrap_or(0)
+}
+
 /// ZOOD PDF: the picture an annotation shows now.
 ///
 /// `/AP /N` is one picture, or one for each state (12.5.5): a check box has
@@ -267,6 +291,17 @@ std::thread_local! {
     /// (active `interpret` calls on this thread, content streams run since
     /// the outermost one began)
     static WORK: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+/// ZOOD PDF: a page is drawn from its own beginning, whatever was under way.
+/// In WebAssembly a crash unwinds nothing: the page it stopped stayed "being
+/// drawn" for good, its content counted on against the limit above, and after
+/// one crash the pages of every other file came out blank, or without the
+/// forms the crashed page was in, until the app was started again (bug L99,
+/// 2027-01-01).
+fn begin_page() {
+    WORK.with(|w| w.set((0, 0)));
+    crate::x_object::forget_forms();
 }
 
 /// Interpret the instructions from `ops` and render them into the device.
@@ -495,7 +530,14 @@ fn interpret_inner<'a>(
             TypedInstruction::ClipEvenOdd(_) => {
                 *(context.clip_mut()) = Some(FillRule::EvenOdd);
             }
-            TypedInstruction::RestoreState(_) => context.restore_state(device),
+            // ZOOD PDF: one with nothing of this content's to restore does
+            // nothing, as on the screen. It took back the state the content
+            // began with, and what followed was drawn elsewhere.
+            TypedInstruction::RestoreState(_) => {
+                if context.num_states() > num_states + 1 {
+                    context.restore_state(device);
+                }
+            }
             TypedInstruction::FlatnessTolerance(_) => {
                 // Ignore for now.
             }

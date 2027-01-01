@@ -24,6 +24,7 @@
 //! put back in the parsed document, which now holds the file's ciphertext, and
 //! [`decrypt_document`] takes it from there.
 
+use crate::mend;
 use lopdf::{Dictionary, Document, Object, ObjectId, ObjectStream};
 
 mod cipher;
@@ -237,17 +238,49 @@ fn ensure_file_id(doc: &mut Document) -> Result<(), CryptError> {
 /// is a drop-in replacement for [`lopdf::Document::load_mem`]. See the module
 /// documentation for what the two renamed bytes are and why they are safe.
 pub fn load_preserving_ciphertext(bytes: &[u8]) -> lopdf::Result<Document> {
+    load_mended(bytes).map(|loaded| loaded.doc)
+}
+
+/// What [`load_mended`] read.
+pub(crate) struct Loaded {
+    pub doc: Document,
+    /// An object that `lopdf` dropped was put back (see `crate::mend`).
+    pub mended: bool,
+    /// The objects that were not where the file's index has them.
+    pub lost: Vec<mend::Place>,
+}
+
+/// [`load_preserving_ciphertext`], and what had to be put right in the file.
+pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<Loaded> {
+    let plain = |bytes: &[u8]| {
+        let read = Document::load_mem(bytes);
+        let no_index = read.is_err();
+        let found = mend::find_lost(read.as_ref().ok(), bytes).and_then(|(lost, whole)| {
+            let doc = Document::load_mem(&whole).ok()?;
+            Some((doc, lost))
+        });
+        let (mut doc, lost) = match found {
+            Some(found) => found,
+            None => (read?, Vec::new()),
+        };
+        let mended = mend::mend(&mut doc, bytes, no_index) || !lost.is_empty();
+        Ok(Loaded { doc, mended, lost })
+    };
     if find(bytes, b"/Encrypt", 0).is_none() {
-        return Document::load_mem(bytes);
+        return plain(bytes);
     }
     // The word can also turn up inside a compressed stream of a file that is
     // not encrypted at all; unless a trailer entry was really renamed, load the
     // original bytes so that `lopdf` expands the object streams as it always
     // would.
     let Some(hidden) = hide_encryption_markers(bytes) else {
-        return Document::load_mem(bytes);
+        return plain(bytes);
     };
-    let mut doc = Document::load_mem(&hidden)?;
+    let Loaded {
+        mut doc,
+        mended,
+        lost,
+    } = plain(&hidden)?;
     if let Some(entry) = doc.trailer.remove(b"encrypt") {
         doc.trailer.set("Encrypt", entry);
     }
@@ -258,7 +291,7 @@ pub fn load_preserving_ciphertext(bytes: &[u8]) -> lopdf::Result<Document> {
             }
         }
     }
-    Ok(doc)
+    Ok(Loaded { doc, mended, lost })
 }
 
 /// Decrypt every string and stream of `doc` in place with `password`, expand
@@ -285,6 +318,10 @@ pub fn decrypt_document(doc: &mut Document, password: &str) -> Result<Sealer, Cr
         .cloned()
         .map_err(|_| CryptError::NotEncrypted)?;
     let encrypt_id = entry.as_reference().ok();
+    let dictionary = match doc.dereference(&entry) {
+        Ok((_, held)) => held.clone(),
+        Err(_) => entry.clone(),
+    };
 
     let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     for id in ids {
@@ -307,6 +344,7 @@ pub fn decrypt_document(doc: &mut Document, password: &str) -> Result<Sealer, Cr
         handler,
         file_key,
         entry,
+        dictionary,
     })
 }
 
@@ -319,6 +357,8 @@ pub struct Sealer {
     handler: Handler,
     file_key: Vec<u8>,
     entry: Object,
+    /// What `entry` names, for a file written whole.
+    dictionary: Object,
 }
 
 impl Sealer {
@@ -348,6 +388,23 @@ impl Sealer {
             Direction::Encrypt,
         )?;
         Ok(sealed)
+    }
+
+    /// Every object of `doc` sealed, and its trailer given the protection: a
+    /// file written whole that opens with the same passwords. Nothing may be
+    /// numbered again after this, since each key is made from the number.
+    pub fn seal_whole(&self, doc: &mut Document) -> Result<(), CryptError> {
+        for (id, object) in doc.objects.iter_mut() {
+            crypt_value(
+                &self.handler,
+                &self.file_key,
+                *id,
+                object,
+                Direction::Encrypt,
+            )?;
+        }
+        doc.trailer.set("Encrypt", self.dictionary.clone());
+        Ok(())
     }
 
     /// The `/Encrypt` entry an update's trailer must carry.

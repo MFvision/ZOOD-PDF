@@ -134,6 +134,124 @@ describe('smart form fill', () => {
     expect(fillableFields({ fields } as FormModel, () => on).map((one) => one.asked ?? false)).toEqual([false, false, true, true, false]);
   });
 
+  // The owner's page is filled in by the owner, unless the form has a tenant's page too (A35).
+  it('under a heading ZOOD does not know the boxes are asked, and so are two sides of one agreement on two pages', () => {
+    const at = (words: string, y: number) => ({ text: words, x: 20, y, width: words.length * 6, height: 14, direction: 'ltr' as const });
+    const asked = (...headings: string[]) => {
+      const fields = headings.map((_, page) => {
+        const one = field(`f${page}`, [110, 88, 300, 106]);
+        return { ...one, widgets: one.widgets.map((widget) => ({ ...widget, page })) };
+      });
+      return fillableFields({ fields } as FormModel, (page) => [at(headings[page]!, 60), at('Mobile:', 90)]).map((one) => one.asked ?? false);
+    };
+    expect(asked('Notary')).toEqual([true]);
+    expect(asked('Owner')).toEqual([false]);
+    expect(asked('Owner', 'Tenant')).toEqual([true, true]);
+  });
+
+  // A37: each of these is what a form calls the person who fills it in, and both had their details ticked (2026-12-31).
+  describe('two parts of one form that each ask for the same detail', () => {
+    /** Each part is a heading and its labels, one under another; "[]" before a line is a tick box with those words. Which boxes are asked, part by part. */
+    const asked = (...parts: [heading: string, ...labels: string[]][]) => {
+      const on: ReturnType<typeof at>[] = [];
+      const fields: FormModel['fields'] = [];
+      const at = (words: string, y: number) => {
+        const rtl = /[؀-ۿ]/.test(words);
+        return { text: words, x: rtl ? 480 - words.length * 6 : 20, y, width: words.length * 6, height: 14, direction: rtl ? ('rtl' as const) : ('ltr' as const) };
+      };
+      let y = 30;
+      const own = parts.map(([heading, ...labels]) => {
+        if (heading) on.push(at(heading, (y += 50)));
+        return labels.map((label) => {
+          y += 30;
+          if (label.startsWith('[]')) {
+            on.push({ ...at(label.slice(2), y), x: 40 });
+            fields.push({ ...field(`tick${y}`, [20, y, 32, y + 12]), type: 'checkbox' });
+            return null;
+          }
+          const line = at(label, y);
+          on.push(line);
+          fields.push(field(`f${y}`, line.direction === 'rtl' ? [160, y - 2, 380, y + 16] : [150, y - 2, 370, y + 16]));
+          return `f${y}`;
+        });
+      });
+      const got = new Map(fillableFields({ fields } as FormModel, () => on).map((one) => [one.name, one.asked ?? false]));
+      return own.map((names) => names.filter((name) => name !== null).map((name) => got.get(name)));
+    };
+    const both = ['Name:', 'Mobile:'];
+    const all = ['الاسم:', 'رقم الجوال:'];
+
+    it.each([['Policy holder', 'Insured'], ['Patient', 'Insured'], ['Student', 'Employee'], ['Card holder', 'Passenger']])('under "%s" and "%s" neither is ticked', (first, second) =>
+      expect(asked([first, ...both], [second, ...both])).toEqual([[true, true], [true, true]]),
+    );
+    it.each([['المريض', 'المؤمن له'], ['المريض', 'الموظف'], ['صاحب الوثيقة', 'المؤمن له']])('under «%s» and «%s» neither is ticked', (first, second) =>
+      expect(asked([first, ...all], [second, ...all])).toEqual([[true, true], [true, true]]),
+    );
+    it('the owner is asked where somebody is insured, or holds the account', () => {
+      for (const other of ['المؤمن له', 'صاحب الحساب', 'صاحب الوثيقة']) {
+        expect([other, asked(['المالك', ...all], [other, ...all])[0]]).toEqual([other, [true, true]]);
+        expect([other, asked([other, ...all], ['المالك', ...all])[1]]).toEqual([other, [true, true]]);
+      }
+    });
+    it('under "Your details" or "Applicant" the person\'s own stay ticked, and the other part is asked', () => {
+      expect(asked(['Your details', ...both], ['Patient', ...both])).toEqual([[false, false], [true, true]]);
+      expect(asked(['المستفيد من الخدمة'], ['بيانات المريض', ...all], ['مقدم الطلب', ...all])).toEqual([[], [true, true], [false, false]]);
+    });
+    // A38: in English "Co-applicant" was known; «المشارك» alone is a participant, who is the person.
+    it.each(['مقدم الطلب المشارك', 'بيانات مقدم الطلب المشارك', 'مقدمة الطلب المشاركة', 'المتقدم المشارك', 'مقدم الطلب الثاني', 'مقدم الطلب الإضافي', 'مقدم طلب ثان', 'مقدم الطلب 2', 'مقدم الطلب (ب)', 'صاحب الطلب الثاني', 'صاحب الحساب المشارك', 'المؤمن له المشارك', 'الموظف الثاني'])(
+      'under «مقدم الطلب» the person\'s own are ticked, and under «%s» asked',
+      (second) => expect(asked(['مقدم الطلب', ...all], [second, ...all])).toEqual([[false, false], [true, true]]),
+    );
+    it('a participant, and the first of two who apply, are the person', () => {
+      for (const heading of ['المشارك', 'بيانات المشارك', 'الموظف المشارك', 'الطالب المشارك', 'مقدم الطلب الأول', 'مقدم الطلب الرئيسي', 'مقدم الطلب', 'صاحب الطلب']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+    });
+    // A39: «المشترك» is "joint" too, and a subscriber by itself, who is the person.
+    it.each([
+      ['مقدم الطلب', 'مقدم الطلب المشترك'], ['مقدم الطلب', 'مقدمة الطلب المشتركة'], ['المتقدم', 'المتقدم المشترك'], ['العميل', 'العميل المشترك'], ['العميل', 'العميل المشارك'],
+      ['صاحب الحساب', 'صاحب الحساب المشترك'], ['صاحب الحساب', 'صاحب الحساب المشارك'], ['المؤمن له', 'المؤمن له المشترك'],
+    ])('under «%s» the person\'s own are ticked, and under «%s» asked, in either order', (first, second) => {
+      expect(asked([first, ...all], [second, ...all])).toEqual([[false, false], [true, true]]);
+      expect(asked([second, ...all], [first, ...all])).toEqual([[true, true], [false, false]]);
+    });
+    it('a subscriber, and who takes part in something, are the person; the thing itself is not', () => {
+      const own = ['المشترك', 'بيانات المشترك', 'صاحب الحساب المشترك', 'المتدرب المشارك في البرنامج', 'المشارك في الفعالية', 'المشاركة في الورشة', 'الموظف المشارك في المسابقة'];
+      for (const heading of own) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Program participant', 'Event attendee', 'Participant in the workshop', 'Course participants']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Program', 'Event', 'Course', 'Program coordinator', 'Event host']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['البرنامج', 'الفعالية', 'منسق البرنامج', 'المتحدث في الفعالية']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+    });
+    // A40: what has a name of its own. A form for one of them is still the person's.
+    it('under a course or a hospital the name is the course\'s or the hospital\'s', () => {
+      for (const heading of ['الدورة', 'بيانات الدورة', 'الدورة التدريبية', 'معلومات الدورة المطلوبة', 'الدورة الأولى', 'الدورات التدريبية', 'تاريخ الدورة', 'بيانات المستشفى', 'معلومات العيادة', 'بيانات المركز', 'بيانات المبنى']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['Course details', 'Hospital details', 'Clinic information', 'Centre details', 'Building details']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['طلب دورة تدريبية', 'تسجيل في دورة', 'نموذج الدورة', 'بيانات المسجل في الدورة', 'بيانات المتدرب والدورة', 'تقييم الدورة', 'بيانات البنك', 'زيارة المستشفى', 'مريض المستشفى']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Course registration', 'Hospital visit', 'Clinic patient', 'Hospital admission form']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+    });
+    it('who subscribes to something is the person, and the thing itself is not', () => {
+      for (const heading of ['المشترك في الخدمة', 'بيانات المشتركة في الخدمة', 'الموظف المشترك في التأمين', 'المشترك في التأمين الطبي', 'المشارك في التأمين', 'المشترك في النادي', 'المشترك في البرنامج']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['Service subscriber', 'Subscriber to the service', 'Insurance subscriber', 'Insurance member']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[false, false]]]);
+      for (const heading of ['الخدمة', 'مقدم الخدمة', 'التأمين', 'شركة التأمين', 'النادي', 'موظف التأمين', 'المشرف على الخدمة']) expect([heading, asked([heading, ...all])]).toEqual([heading, [[true, true]]]);
+      for (const heading of ['Service', 'Service provider', 'Insurance']) expect([heading, asked([heading, ...both])]).toEqual([heading, [[true, true]]]);
+    });
+    it('only what both ask for is asked', () => {
+      expect(asked(['Patient', 'Name:', 'Email:'], ['Insured', 'Name:', 'Mobile:'])).toEqual([[true, false], [true, false]]);
+    });
+    it('the labels say it as headings do', () => {
+      expect(asked(['', 'Patient name:', 'Mobile:', 'Employee name:', 'Mobile:', 'Email:'])).toEqual([[true, true, true, true, false]]);
+      expect(asked(['', 'اسم المريض:', 'اسم الموظف:'])).toEqual([[true, true]]);
+    });
+    it('the same person named twice, or signing at the end, stays ticked', () => {
+      expect(asked(['Employee details', ...both], ['Employee contact information', ...both])).toEqual([[false, false], [false, false]]);
+      expect(asked(['Personal details', ...both], ['Employee declaration', 'Name:'])).toEqual([[false, false], [false]]);
+      expect(asked(['Patient', ...both], ['Contact details', ...both])).toEqual([[false, false], [false, false]]);
+      expect(asked(['الموظف', ...all], ['بيانات الموظفة', ...all])).toEqual([[false, false], [false, false]]);
+    });
+    it('the words beside a tick box are no heading', () => {
+      expect(asked(['', '[]Interview', ...both])).toEqual([[false, false]]);
+      expect(asked(['Notary', ...both])).toEqual([[true, true]]);
+    });
+  });
+
   it('a form named after a doctor or a manager is still the person\'s to fill in', () => {
     const at = (words: string, y: number) => ({ text: words, x: 20, y, width: words.length * 6, height: 14, direction: 'ltr' as const });
     for (const title of ['Doctor visit form', 'Manager training registration']) {

@@ -34,9 +34,11 @@ pub struct MarkedSequence {
 const MAX_DEPTH: u32 = 24;
 const MAX_FORMS: u32 = 10_000;
 
+/// Through one reference and no further, as the renderer and PDFium read: what
+/// stands behind two is not drawn, so its marks are not to be counted.
 fn resolve<'a>(doc: &'a Document, object: &'a Object) -> &'a Object {
     match object {
-        Object::Reference(id) => doc.get_object(*id).unwrap_or(object),
+        Object::Reference(id) => doc.objects.get(id).unwrap_or(object),
         other => other,
     }
 }
@@ -170,6 +172,56 @@ fn draw_form<'a>(
     walk(doc, &content, &resources, depth + 1, forms, out)
 }
 
+/// An annotation's flags (ISO 32000-2, table 167), `None` when it says none,
+/// read as the renderer reads them (`annotation_flags` in
+/// `vendor/hayro-interpret`) and as PDFium does: through a reference, but not
+/// through two; a negative number as the bits it stands for; a whole one that
+/// does not fit 32 bits as no flags; and a real cut to its whole part, or to
+/// the most 31 bits hold. Every reader of `/F` asks here. Each
+/// read it alone, and one that did not follow a reference left a paper-only
+/// box out of what was printed (row L28, 2026-12-31).
+pub(crate) fn annotation_flags(doc: &Document, annot: &Dictionary) -> Option<i64> {
+    let written = match annot.get(b"F").ok()? {
+        Object::Reference(id) => doc.objects.get(id)?,
+        own => own,
+    };
+    let number = match written {
+        Object::Integer(whole) => *whole,
+        Object::Real(real) => i64::from(*real as i32),
+        _ => return None,
+    };
+    let bits = u32::try_from(number).or_else(|_| i32::try_from(number).map(|n| n as u32));
+    Some(i64::from(bits.unwrap_or(0)))
+}
+
+/// The appearance an annotation is drawn with, chosen as the renderer chooses
+/// it (`shown_appearance` in `vendor/hayro-interpret`): a check box or radio
+/// button has one for each state. The two must agree, or the marks in a tick
+/// are met by one and not the other, and the page's words are lost.
+fn shown_appearance<'a>(doc: &'a Document, annot: &'a Dictionary) -> Option<&'a lopdf::Stream> {
+    let of = |dict: &'a Dictionary, key: &[u8]| dict.get(key).ok().map(|o| resolve(doc, o));
+    // The one thing read through two references, as the page view reads it
+    // (row L58): the object named may only name another.
+    let pictures = resolve(doc, of(annot, b"AP")?);
+    let normal = of(pictures.as_dict().ok()?, b"N")?;
+    let states = match normal {
+        Object::Stream(only) => return Some(only),
+        other => other.as_dict().ok()?,
+    };
+    let picture = |state: &[u8]| of(states, state).and_then(|o| o.as_stream().ok());
+    if let Some(state) = of(annot, b"AS").and_then(|s| s.as_name().ok()) {
+        return picture(state);
+    }
+    of(annot, b"V")
+        .and_then(|v| v.as_name().ok())
+        .or_else(|| {
+            let field = of(annot, b"Parent")?.as_dict().ok()?;
+            of(field, b"V")?.as_name().ok()
+        })
+        .and_then(picture)
+        .or_else(|| picture(b"Off"))
+}
+
 impl PdfDocument {
     /// Page `index`'s marked-content sequences, in the order a renderer meets
     /// them. `None` when that order cannot be vouched for: optional content,
@@ -200,22 +252,13 @@ impl PdfDocument {
             let Ok(annot) = resolve(doc, annot).as_dict() else {
                 continue;
             };
-            // As the renderer: hidden ones, and ones without a place, are not drawn.
-            let flags = annot
-                .get(b"F")
-                .ok()
-                .and_then(|f| f.as_i64().ok())
-                .unwrap_or(0);
-            if flags & 2 != 0 || !annot.has(b"Rect") {
+            // As the renderer: hidden ones, ones kept off the screen, and ones
+            // without a place are not drawn.
+            let flags = annotation_flags(doc, annot).unwrap_or(0);
+            if flags & (2 | 32) != 0 || !annot.has(b"Rect") {
                 continue;
             }
-            let normal = annot
-                .get(b"AP")
-                .ok()
-                .and_then(|ap| resolve(doc, ap).as_dict().ok())
-                .and_then(|ap| ap.get(b"N").ok())
-                .map(|n| resolve(doc, n));
-            if let Some(Object::Stream(form)) = normal {
+            if let Some(form) = shown_appearance(doc, annot) {
                 draw_form(doc, form, &resources, 0, &mut forms, &mut out)?;
             }
         }

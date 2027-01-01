@@ -1,7 +1,9 @@
 //! Text operations on existing pages: append a shaped line, replace a word.
-use crate::blocks::{Area, Face, Held, NewText};
+use crate::blocks::{Area, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
+use crate::said::{Face, Outline, Said};
 use crate::text_walk::Matrix;
+use crate::word_lines::WordLines;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Object, ObjectId, StringFormat};
@@ -205,9 +207,9 @@ pub struct Words<'a> {
 pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) -> Result<u32> {
     let Words { text, size, .. } = *words;
     let (x, first_baseline) = words.at;
-    let face = Face::given(words.font, false)?;
+    let said = Said::plain(text, Face::given(words.font)?, Outline::None);
     // A little more than its width, so that a rounding never wraps it.
-    let own = || face.width(text) * size * 1.001 + 0.1;
+    let own = || said.width() * size * 1.001 + 0.1;
     let width = words.width.unwrap_or_else(own);
     let direction = warraq_text::base_direction(text);
     let edges = match direction {
@@ -218,8 +220,7 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
         page_index,
         None,
         &NewText {
-            text,
-            face: &face,
+            said: &said,
             size,
             leading: size * 1.2,
             edges,
@@ -231,6 +232,7 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(id)
@@ -451,7 +453,7 @@ pub fn erase_area(
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
     let area = shown_area(pdf, page_index, rect)?;
-    pdf.delete_text(page_index, &Held::Box(area), None)
+    pdf.delete_text(page_index, &Held::Box(area), &[], None)
 }
 
 /// A box of the page's user space (x, y of the bottom edge, width, height)
@@ -484,25 +486,23 @@ pub fn replace_paragraph(
     let (_, first_baseline) = pdf
         .display_frame(page_index)?
         .shown(edit.rect.0, edit.first_baseline);
-    let face = Face::given(edit.font, edit.synthetic_bold)?;
-    let fitted = fit(
-        &face,
-        edit.text,
-        edit.font_size,
-        edit.leading,
-        area.2,
-        area.3,
-    );
+    let outline = if edit.synthetic_bold {
+        Outline::Heavier
+    } else {
+        Outline::None
+    };
+    let said = Said::plain(edit.text, Face::given(edit.font)?, outline);
+    let down = (first_baseline - area.1, area.3, area.3);
+    let fitted = fit(&said, edit.font_size, edit.leading, area.2, down);
     let (_, lines_drawn) = pdf.set_text(
         page_index,
         Some(&Held::Box(area)),
         &NewText {
-            text: edit.text,
-            face: &face,
+            said: &said,
             size: fitted.size,
             leading: fitted.leading,
             edges: (area.0, area.0 + area.2),
-            first_baseline,
+            first_baseline: first_baseline - fitted.raised,
             alignment: edit.alignment,
             direction: edit.direction,
             keep_edges: true,
@@ -510,6 +510,7 @@ pub fn replace_paragraph(
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(Replacement {
@@ -527,35 +528,73 @@ pub struct Fitted {
     pub leading: f32,
     pub shrunk: bool,
     pub overflowed: bool,
+    /// How far its first line goes up, into the room its smaller letters leave.
+    pub raised: f32,
 }
 
-/// `text` at `size`, or as much smaller as it takes to fit in a box this
+/// Under the baseline the tails of the letters take this much of their size.
+const TAILS: f32 = 0.25;
+/// A text that had to give way keeps this much of its size clear under it.
+const CLEAR: f32 = 0.15;
+/// Lines stand no closer than this much of their letters' size to fit.
+const CLOSEST: f32 = 1.15;
+
+/// A text at `size`, or as much smaller as it takes to fit in a box this
 /// wide and high: never below six tenths, where it is left to run past.
+/// `first` is from the top of the box to its first baseline, and `had` how
+/// much of its height the text took before: that far down it is always free.
+///
+/// Smaller letters leave their first line where it was: only when the text
+/// needs it does the line go up, and no further than the letters did get
+/// smaller. Counted as if it always had, a text that was said to fit stood on
+/// the one under it. And lines with air between them come closer before the
+/// letters get smaller still.
 pub fn fit(
-    face: &Face<'_>,
-    text: &str,
+    said: &Said<'_>,
     size: f32,
     leading: f32,
     width: f32,
-    height: f32,
+    (first, had, height): (f32, f32, f32),
 ) -> Fitted {
-    let fits = |at: f32, lead: f32| -> bool {
-        let lines = face.lines(text, width / at).max(1);
-        (lines as f32 - 1.0) * lead + at <= height + 0.5
+    // Never `clamp`: it ends the program on a number a broken file made none.
+    let first = first.min(size).max(0.0);
+    let set = |times: f32, clear: f32| -> Fitted {
+        let at = size * times;
+        let gaps = said.lines(width, at).max(1) as f32 - 1.0;
+        // What is there for the way from the first baseline to the last.
+        let foot = had.max(height - clear * size) + 0.5;
+        let way = foot - first - TAILS * at;
+        let up = first * (1.0 - times);
+        let lead = leading * times;
+        let closest = lead.min(CLOSEST * at);
+        let closer = if gaps > 0.0 {
+            ((way + up) / gaps).min(lead).max(closest)
+        } else {
+            lead
+        };
+        Fitted {
+            size: at,
+            leading: closer,
+            shrunk: times < 1.0,
+            overflowed: gaps * closer > way + up + 0.01,
+            raised: (gaps * closer - way).min(up).max(0.0),
+        }
     };
-    let (mut at, mut lead) = (size, leading);
-    let mut steps = 0;
-    while !fits(at, lead) && at > size * 0.6 {
-        at *= 0.95;
-        lead *= 0.95;
-        steps += 1;
+    let whole = set(1.0, 0.0);
+    if !whole.overflowed && whole.leading == leading {
+        return whole;
     }
-    Fitted {
-        size: at,
-        leading: lead,
-        shrunk: steps > 0,
-        overflowed: !fits(at, lead),
+    let mut times = 1.0;
+    let mut fitted = set(times, CLEAR);
+    while fitted.overflowed && times > 0.6 {
+        times *= 0.95;
+        fitted = set(times, CLEAR);
     }
+    // At the smallest there is, it stands close rather than over what is there.
+    if fitted.overflowed {
+        fitted = set(times, 0.0);
+    }
+    fitted
 }
 
 #[cfg(test)]
@@ -568,6 +607,46 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    /// A text of many lines in a box: where its last baseline comes to.
+    fn last(fitted: &Fitted, said: &Said<'_>, first: f32, width: f32) -> f32 {
+        let gaps = said.lines(width, fitted.size) as f32 - 1.0;
+        first - fitted.raised + gaps * fitted.leading
+    }
+
+    #[test]
+    fn a_text_that_is_said_to_fit_ends_in_its_box() {
+        let text = "a line of words that goes on and on ".repeat(6);
+        let said = Said::plain(&text, Face::given(AMIRI).unwrap(), Outline::None);
+        let mut over = 0;
+        for height in (14..140).step_by(3).map(|h| h as f32) {
+            for leading in [13.8, 15.0, 20.0] {
+                let fitted = fit(&said, 12.0, leading, 200.0, (12.0, 14.4, height));
+                let foot = last(&fitted, &said, 12.0, 200.0) + TAILS * fitted.size;
+                let fits = foot <= height.max(14.4) + 0.52;
+                assert_eq!(!fitted.overflowed, fits, "{height} {leading}: {fitted:?}");
+                assert!(fitted.leading >= CLOSEST * fitted.size - 0.01, "{fitted:?}");
+                over += usize::from(fitted.overflowed);
+            }
+        }
+        assert!((1..60).contains(&over), "{over}");
+        // No room asked for more than there was: nothing changes.
+        let easy = fit(&said, 12.0, 15.0, 200.0, (12.0, 14.4, 400.0));
+        assert_eq!((easy.size, easy.leading, easy.raised), (12.0, 15.0, 0.0));
+    }
+
+    #[test]
+    fn numbers_that_are_none_end_nothing() {
+        let said = Said::plain("a b c", Face::given(AMIRI).unwrap(), Outline::None);
+        let odd = [0.0, -5.0, 12.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY];
+        for size in odd {
+            for other in odd {
+                fit(&said, size, other, 20.0, (12.0, 14.0, 30.0));
+                fit(&said, size, 14.0, other, (other, 14.0, 30.0));
+                fit(&said, 12.0, size, 20.0, (12.0, other, size));
+            }
+        }
     }
 
     #[test]

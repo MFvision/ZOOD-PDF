@@ -291,6 +291,34 @@ test.describe('the assistant is a chat about the open document', () => {
     await expect(answer.locator('.ai-answer-text').getByRole('button', { name: 'Go to page 90' })).toHaveText('p. 90');
   });
 
+  test('a page named in another open document comes up in its tab, wherever that tab was left', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(180_000);
+    await installDeviceStub(page, () => 'The passage says so.');
+    await ready(page, INVOICE);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await chooser.setFiles(LONG);
+    await expect(page.getByRole('tab', { name: /rome_statute/, selected: true })).toBeVisible();
+    await page.evaluate(async () => {
+      const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getPlugin: (id: string) => { provides: () => { scrollToPage: (to: object) => void } } }> }).registry;
+      registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 40, behavior: 'instant' });
+    });
+    await expect.poll(() => embedPage(page)).toBe(40);
+    await page.waitForTimeout(1500);
+    await page.getByRole('tab').first().click();
+    await expect.poll(() => embedPage(page)).toBe(1);
+    const pages = await readWithWarraq(LONG);
+    const line = pages[89]!.split('\n').filter((text) => text.trim().split(/\s+/).length >= 8)[3]!;
+    await panel(page).getByRole('radio', { name: 'Open documents', exact: true }).click();
+    await input(page).fill(line.trim().split(/\s+/).slice(0, 7).join(' '));
+    await input(page).press('Enter');
+    await expect(answers(page).nth(0)).toContainText('The passage says so');
+    await answers(page).nth(0).getByRole('button', { name: /^Open .*rome_statute.* at page 90$/ }).click();
+    await expect(page.getByRole('tab', { name: /rome_statute/, selected: true })).toBeVisible();
+    await expect.poll(() => embedPage(page)).toBe(90);
+    await page.waitForTimeout(3000);
+    expect(await embedPage(page), 'and stays there').toBe(90);
+  });
+
   test('Stop keeps what was written; an analysis stopped half-way goes on from what it kept', async ({ page, stayLocal: _ }) => {
     test.setTimeout(180_000);
     await installDeviceStub(page, (messages) => (user(messages).includes('Request:') ? Array.from({ length: 400 }, (_, index) => `word${index}`).join(' ') : reader(messages)), { pace: 10 });

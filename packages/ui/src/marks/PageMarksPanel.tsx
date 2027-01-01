@@ -6,10 +6,11 @@ import { IconButton } from '../components/IconButton';
 import { Stepper } from '../components/Stepper';
 import { EDIT_FONTS, loadEditFont } from '../edit/editFont';
 import type { EditFontId } from '../edit/editFont';
+import { faceFor, fontUsedFor } from '../edit/fontMatch';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
-import { DEFAULT_FORM, TOKENS, batesSample, formOf, hasContent, pageNumberSample, pagesLabel, parsePages, specOf } from './markSpec';
+import { DEFAULT_FORM, TOKENS, batesSample, formOf, hasContent, lettersOf, markFont, pageNumberSample, pagesLabel, parsePages, specOf } from './markSpec';
 import type { MarkForm, MarkKind, MarkPosition, MarkSection } from './markSpec';
 import './marks.css';
 import { OpenFirst } from '../tools/OpenFirst';
@@ -160,7 +161,7 @@ export function PageMarksPanel() {
       let fontBlob: number | undefined;
       let imageBlob: number | undefined;
       if (needsFont) {
-        blobs.push((await loadEditFont(form.font)).slice().buffer);
+        blobs.push((await loadEditFont(markFont(form, { fileName: documentName, now: new Date() }))).slice().buffer);
         fontBlob = blobs.length - 1;
       }
       if (form.section === 'watermark' && form.watermarkSource === 'picture' && picture) {
@@ -318,6 +319,16 @@ export function PageMarksPanel() {
         ))}
       </select>
     </Field>
+  );
+  // Said while the words are typed: the font they are really drawn in, and whether it has all of them.
+  const letters = lettersOf(form, { fileName: documentName, now: new Date() });
+  const font = fontUsedFor(form.font, faceFor(form.font, letters), letters);
+  const isolate = (name: string) => `\u2068${name}\u2069`;
+  const fontNote = (font.source === 'instead' || font.missing) && (
+    <p className="tool-panel-note" role="status">
+      {font.source === 'instead' && font.wanted && t('edit.fontUsed.instead', { name: isolate(font.name), wanted: isolate(font.wanted) })}{' '}
+      {font.missing && t('edit.lettersMissing')}
+    </p>
   );
 
   const disabled = !ready || busy || !loaded;
@@ -554,6 +565,7 @@ export function PageMarksPanel() {
         )}
       </fieldset>
 
+      {fontNote}
       <figure className="marks-preview">
         <canvas ref={canvas} hidden={!preview || !drawable || !loaded} aria-label={t('marks.preview', { page: previewPage + 1 })} role="img" />
         <figcaption className="tool-panel-note">

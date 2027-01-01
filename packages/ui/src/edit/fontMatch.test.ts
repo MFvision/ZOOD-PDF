@@ -44,6 +44,16 @@ describe('the closest bundled face', () => {
     expect(closestBundled(face('unknown'), 'Invoice فاتورة 2026')).toBe('amiri');
   });
 
+  it('is the very family of the paragraph when the app carries it', () => {
+    // A 24 in Cairo made 77 came back in Inter, whose figures are wider, and a tenth smaller (row L82).
+    expect(closestBundled(face('sans', 'Cairo'), '77')).toBe('cairo');
+    expect(closestBundled(face('serif', 'Amiri'), 'Page 3')).toBe('amiri');
+    expect(closestBundled(face('unknown', 'Inter'), 'Page 3')).toBe('inter');
+    // Not for letters it does not have.
+    expect(closestBundled(face('sans', 'Inter'), 'نص عربي')).toBe('cairo');
+    expect(closestBundled(face('sans', 'Inter'), '', 'rtl')).toBe('cairo');
+  });
+
   it('keeps an emptied paragraph in the script it was written in', () => {
     expect(closestBundled(face('sans'), '', 'rtl')).toBe('cairo');
     expect(closestBundled(face('sans'), '  ', 'ltr')).toBe('inter');
@@ -154,5 +164,17 @@ describe('the edit state', () => {
     expect(state.edit.fontSubstituted).toBe(false);
     expect(state.edit.fontUsed).toBeNull();
     expect(state.edit.textShrunk).toBe(false);
+  });
+
+  it('says that a text had no room only as long as it is so', () => {
+    const entry = { page: 0, paragraphIndex: 0, before: 'a', after: 'b', snapshot: 1 };
+    const applied = { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false } as const;
+    const over = appReducer(createInitialState(), { ...applied, shrunk: true, over: true });
+    expect(over.edit.textOver).toBe(true);
+    // Written shorter, or taken back.
+    expect(appReducer(over, { ...applied, over: false }).edit.textOver).toBe(false);
+    const back = { type: 'EDIT_STEPPED', stack: over.edit.stack, page: 0, fontSubstituted: false } as const;
+    expect(appReducer(over, back).edit.textOver).toBe(false);
+    expect(appReducer(over, { type: 'EDIT_NOTICE_DISMISSED' }).edit.textOver).toBe(false);
   });
 });

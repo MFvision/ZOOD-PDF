@@ -11,10 +11,22 @@ use hayro_interpret::{
 const MAX_LOOKS: usize = 1_000_000;
 /// A page with more lines than this is a drawing: none of them is looked at.
 const MAX_LINES: usize = 20_000;
+/// A page with more small shapes than this is a drawing too, or a chart: none
+/// of them is a list's bullet.
+const MAX_MARKS: usize = 20_000;
+/// A shape no wider and no taller than this may be a list's bullet or a box to
+/// tick, of the largest text that has one; and one smaller is a speck.
+const MARK: f64 = 24.0;
+const SPECK: f64 = 0.8;
 /// A filled box no taller than this is a line.
 const THIN: f64 = 3.0;
+/// The weight a font says it has from which it is bold.
+const BOLD: f32 = 600.0;
 /// Out of level by less than this still counts as level.
 const SLANT: f64 = 0.3;
+/// Letters drawn leaning by a share of their height in this range do so on
+/// purpose: what rounding leaves is less, and more is no writing.
+const LEANING: std::ops::RangeInclusive<f64> = 0.05..=1.0;
 
 /// One glyph as it was drawn, in the space of `PositionedGlyph`.
 #[derive(Debug, Clone, PartialEq)]
@@ -27,7 +39,11 @@ pub struct GlyphLook {
     /// Which of the page's fonts, as an index into `Looks::fonts`.
     pub font: u32,
     /// Filled and stroked: how a program makes bold of a face that has none.
+    /// Or of a font that says it is bold where its name cannot: a variable
+    /// font is called by its regular weight in all of them.
     pub thickened: bool,
+    /// Drawn leaning: how it makes an italic of one.
+    pub leaning: bool,
     /// Red, green, blue; `None` for a pattern, and for text that is not seen.
     pub color: Option<[u8; 3]>,
 }
@@ -45,15 +61,21 @@ pub struct LookLine {
 }
 
 /// The glyphs of a page, and the names of its fonts (`/BaseFont` without a
-/// subset's tag; empty for one that has none, as a Type 3 font).
+/// subset's tag; empty for one that has none, as most Type 3 fonts).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Looks {
     pub glyphs: Vec<GlyphLook>,
     pub fonts: Vec<String>,
+    /// Which of them are fonts whose letters the page draws itself (Type 3).
+    pub drawn: Vec<bool>,
     pub lines: Vec<LookLine>,
     /// Its upright lines, each its x, top and bottom: a level one that ends
     /// at one of them is the side of a box.
     pub uprights: Vec<[f32; 3]>,
+    /// The small shapes it draws that are about as wide as tall, each its
+    /// left, top, right and bottom: the bullets of a list as a browser draws
+    /// them, boxes to tick.
+    pub marks: Vec<[f32; 4]>,
 }
 
 /// Which glyph, of which font, was drawn where: to know it drawn again.
@@ -74,7 +96,43 @@ impl LookDevice {
             self.looks.lines.clear();
             self.looks.uprights.clear();
         }
+        if self.looks.marks.len() > MAX_MARKS {
+            self.looks.marks.clear();
+        }
         self.looks
+    }
+
+    /// Keeps the box of a shape, when it is a small one about as wide as tall.
+    fn mark(&mut self, path: &BezPath, transform: Affine, outline: f64) {
+        if self.looks.marks.len() > MAX_MARKS {
+            return;
+        }
+        let mut around: Option<Rect> = None;
+        for el in path.elements() {
+            // A curve stays within its own points, and a bullet's are at the
+            // corners of its box.
+            let points = match *el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => [p; 3],
+                PathEl::QuadTo(a, p) => [a, a, p],
+                PathEl::CurveTo(a, b, p) => [a, b, p],
+                PathEl::ClosePath => continue,
+            };
+            for p in points.map(|p| transform * p) {
+                let r = around.map_or(Rect::from_points(p, p), |r| r.union_pt(p));
+                if !(r.width() <= MARK && r.height() <= MARK) {
+                    return;
+                }
+                around = Some(r);
+            }
+        }
+        let Some(r) = around.map(|r| r.inflate(outline / 2.0, outline / 2.0)) else {
+            return;
+        };
+        let (w, h) = (r.width(), r.height());
+        if w.min(h) >= SPECK && w.max(h) <= 1.5 * w.min(h) {
+            let mark = [r.x0, r.y0, r.x1, r.y1].map(|at| at as f32);
+            self.looks.marks.push(mark);
+        }
     }
 
     /// The box of a filled shape's corners, when it is a line.
@@ -162,6 +220,7 @@ impl<'a> Device<'a> for LookDevice {
             let c = transform.as_coeffs();
             let scale = (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
             let thick = f64::from(stroke.line_width) * scale;
+            self.mark(path, transform, thick);
             let (mut start, mut last) = (Point::ZERO, Point::ZERO);
             for el in path.elements() {
                 match *el {
@@ -180,6 +239,7 @@ impl<'a> Device<'a> for LookDevice {
             }
             return;
         }
+        self.mark(path, transform, 0.0);
         // Filled: one box to a subpath, or no line at all.
         let mut points: Vec<Point> = Vec::new();
         for el in path.elements() {
@@ -207,12 +267,26 @@ impl<'a> Device<'a> for LookDevice {
         paint: &Paint<'a>,
         mode: &GlyphDrawMode,
     ) {
-        let Glyph::Outline(g) = glyph else {
-            return;
-        };
         let c = (transform * glyph_transform).as_coeffs();
-        let key = g.font_cache_key();
-        let drawn = (key, g.glyph_id().to_u32(), c);
+        // A browser draws the letters of a variable font itself, and those a
+        // program made bold: they are set in something as all others are.
+        let (key, id, name, advance, bold) = match glyph {
+            Glyph::Outline(g) => (
+                g.font_cache_key(),
+                g.glyph_id(),
+                g.postscript_name(),
+                g.advance_width(),
+                false,
+            ),
+            Glyph::Type3(g) => (
+                g.font_cache_key(),
+                g.glyph_id(),
+                g.postscript_name(),
+                g.advance_width(),
+                g.font_weight().is_some_and(|weight| weight >= BOLD),
+            ),
+        };
+        let drawn = (key, id.to_u32(), c);
         let filled = self.last_fill.take();
         match mode {
             GlyphDrawMode::Stroke(_) if filled == Some(drawn) => {
@@ -230,20 +304,20 @@ impl<'a> Device<'a> for LookDevice {
         // Across the baseline and up from it, so neither a slant nor letters
         // drawn narrow change the size.
         let across = (c[0] * c[0] + c[1] * c[1]).sqrt();
-        let size = ((c[0] * c[3] - c[1] * c[2]).abs() / across * 1000.0) as f32;
+        let turned = (c[0] * c[3] - c[1] * c[2]).abs();
+        let size = (turned / across * 1000.0) as f32;
+        let lean = ((c[0] * c[2] + c[1] * c[3]) / turned).abs();
         let (x, y) = (c[4] as f32, c[5] as f32);
         if !(size.is_finite() && size > 0.0 && x.is_finite() && y.is_finite()) {
             return;
         }
         let looks = &mut self.looks;
         let font = *self.keys.entry(key).or_insert_with(|| {
-            looks
-                .fonts
-                .push(g.postscript_name().unwrap_or_default().to_string());
+            looks.fonts.push(name.unwrap_or_default().to_string());
+            looks.drawn.push(matches!(glyph, Glyph::Type3(_)));
             (looks.fonts.len() - 1) as u32
         });
-        let advance = g
-            .advance_width()
+        let advance = advance
             .filter(|w| w.is_finite() && (0.0..10_000.0).contains(w))
             .map_or(0.0, |w| w * across as f32);
         looks.glyphs.push(GlyphLook {
@@ -252,7 +326,8 @@ impl<'a> Device<'a> for LookDevice {
             advance,
             size,
             font,
-            thickened: false,
+            thickened: bold,
+            leaning: LEANING.contains(&lean),
             color: match mode {
                 GlyphDrawMode::Invisible => None,
                 _ => color_of(paint),
