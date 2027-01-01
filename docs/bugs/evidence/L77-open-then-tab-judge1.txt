@@ -1,0 +1,59 @@
+L77: with a slow engine, a file that is being opened never opens when another tab is clicked before it has opened
+The first judge, 2027-01-01 05:59 UTC. Linux web build, Playwright. Met while judging L53 (the fourth judge's test read 2 tabs where 3 were expected).
+Tests: /mnt/project-files/judge-finds/open-then-tab/judge-open-then-tab.spec.ts (every message to the engine held back, as the
+builders' tests slow it) and judge-open-then-tab-real.spec.ts (nothing held back, real files of 100 and 500 pages).
+Each try: two files open, a third opened from the Open button's input, the first tab clicked (or not), then a wait of
+10 s plus 30 times the delay, and the tabs counted. 'said' is what the status line and notices held at the end.
+
+== the repaired code of L53 (tree 8fd8ed4b): 24 cases, 14 right, 10 wrong
+ok    held back 0 ms, first input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+ok    held back 0 ms, first input, clicked at once: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 0 ms, first input, clicked after 300 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 0 ms, first input, clicked after 1500 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 0 ms, last input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+ok    held back 0 ms, last input, clicked at once: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 0 ms, last input, clicked after 300 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 0 ms, last input, clicked after 1500 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 250 ms, first input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+WRONG held back 250 ms, first input, clicked at once: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 250 ms, first input, clicked after 300 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+ok    held back 250 ms, first input, clicked after 1500 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 250 ms, last input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+WRONG held back 250 ms, last input, clicked at once: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 250 ms, last input, clicked after 300 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+ok    held back 250 ms, last input, clicked after 1500 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+ok    held back 1000 ms, first input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+WRONG held back 1000 ms, first input, clicked at once: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 1000 ms, first input, clicked after 300 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 1000 ms, first input, clicked after 1500 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+ok    held back 1000 ms, last input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+WRONG held back 1000 ms, last input, clicked at once: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 1000 ms, last input, clicked after 300 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 1000 ms, last input, clicked after 1500 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+
+== the app of version 1.0's 00faca8d (web build of 574abd0c), the 250 ms cases: the same
+ok    held back 250 ms, first input, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 1
+WRONG held back 250 ms, first input, clicked at once: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+WRONG held back 250 ms, first input, clicked after 300 ms: 2 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi] said: Page 1 of 3
+ok    held back 250 ms, first input, clicked after 1500 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | raw-amiri-cid-identity-t] said: Page 1 of 3
+
+== the same app, nothing held back, real long files, twice each
+ok    nothing held back, 100 pages, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 100
+ok    nothing held back, 100 pages, clicked at once: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 3
+ok    nothing held back, 100 pages, clicked after 100 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 3
+ok    nothing held back, 100 pages, clicked after 400 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 3
+ok    nothing held back, 100 pages, clicked after 1000 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 3
+ok    nothing held back, 500 pages, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-500-pages] said: Page 1 of 500
+ok    nothing held back, 500 pages, clicked at once: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-500-pages] said: Page 1 of 3
+ok    nothing held back, 500 pages, clicked after 100 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-500-pages] said: Page 1 of 3
+ok    nothing held back, 500 pages, clicked after 400 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-500-pages] said: Page 1 of 3
+ok    nothing held back, 500 pages, clicked after 1000 ms: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-500-pages] said: Page 1 of 3
+ok    nothing held back, 100 pages, clicked no click: 3 tabs [chrome-notonaskh-justifi | chrome-cairo-mixed-invoi | perf-text-100-pages] said: Page 1 of 100
+before: tree 00faca8d, web build of 574abd0c (the app of 00faca8d)
+  slowed:   2 failed
+  slowed:   2 passed (1.5m)
+
+What it shows: nothing held back, the file always opens (also real files of 100 and 500 pages). Held back 250 ms a message, a
+click at once or 300 ms later loses the file and a click 1,500 ms later does not; held back 1,000 ms a message, a click
+1,500 ms later loses it as well. Nothing is said. So it needs an engine that is slow or busy with another job while the file
+opens; how often a person's computer is that slow was not measured.
