@@ -867,7 +867,8 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     // so anything changed about it made it `person.person.first`.
     // With other boxes under its name a box set aside keeps it: they need it.
     // One renamed while it is aside (Undo pressed twice in one breath: the
-    // name, then the field) has the name it is given back with changed.
+    // name, then the field) has the name it is given back with changed, or,
+    // where others share it, its own name as if it were there.
     // A mark begins with letters of this run of the view's own: one like it
     // that came with the file is not ours. Such a field was not shown, and
     // was gone at the next save (2026-12-31).
@@ -884,7 +885,7 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'if (!was || mark === "one") setMark(engine, box, was.endsWith("-") ? mark + "-" : mark); }\\n' +
       'function nameAside(engine, box, name) { if (!fieldIsAside(engine, box)) return false; ' +
       'const [, flags, ...was] = markOf(engine, box).split(" "); ' +
-      'if (was.join(" ")) setMark(engine, box, "away " + flags + " " + name); return true; }\\n' +
+      'if (!was.join(" ")) return false; setMark(engine, box, "away " + flags + " " + name); return true; }\\n' +
       'function fullName(engine, form, box) { const pdf = engine.pdfiumModule; ' +
       'return readString(pdf.pdfium, (buffer, length) => pdf.FPDFAnnot_GetFormFieldName(form, box, buffer, length), pdf.pdfium.UTF16ToString) ?? ""; }\\n' +
       'function nameField(engine, form, box, name) { const pdf = engine.pdfiumModule; ' +

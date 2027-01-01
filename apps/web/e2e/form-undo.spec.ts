@@ -449,6 +449,30 @@ test('two fields that share a name in the file: one renamed, deleted and both ta
   expect(added).not.toMatch(/\/FT|\/Kids|\/Annots|zood/i);
 });
 
+// Undo took the name back first, as the new name was a step only once all of it was done: the
+// field stayed deleted, and of two with one name it came back under the new one (2026-12-31).
+for (const [what, words] of [['a field', []], ['one of two fields that share a name', [['/T (Town)', '/T (City)']]]] as [string, [string, string][]][]) {
+  test(`${what}, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name`, async ({ page, stayLocal: _ }) => {
+    const file = changed('at-once.pdf', words);
+    await prepare(page, 'en', file);
+    const before = await held(page);
+    await open(page, 'en', 'City');
+    await nameBox(page, 'en').fill('Home');
+    await nameBox(page, 'en').press('Tab');
+    await expect.poll(async () => (await held(page)).some((line) => line.startsWith('Home=')), { intervals: [5] }).toBe(true);
+    await leave(page);
+    await page.keyboard.press('Delete');
+    await expect.poll(async () => (await held(page)).length, { intervals: [5] }).toBe(14);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await held(page)).length).toBe(15);
+    expect((await held(page)).some((line) => line.startsWith('Home='))).toBe(true);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => held(page)).toEqual(before);
+    const saved = await save(page, 'undo-at-once');
+    expect(await fieldsIn(saved)).toEqual(await fieldsIn(file));
+  });
+}
+
 test('a file that arrives with marks like ours in it loses no field, and its fields can be deleted and given back', async ({ page, stayLocal: _ }) => {
   // The judge's note on PR 173, 2026-12-31: such a field was gone at the next save.
   const arrived = changed('arrived.pdf', [['/TU (Where you live)', '/ZoodField (away 4 )']]);
