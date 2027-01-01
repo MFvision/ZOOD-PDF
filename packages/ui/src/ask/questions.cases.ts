@@ -7,6 +7,12 @@
  * "do cats like milk" and «بين مين العقد».
  */
 export const KINDLY_ORDERED: ReadonlyArray<readonly [asked: string, said: string]> = [
+  // Done in other words than the question's (the third judge's fresh list, 2027-01-01, and ours after it).
+  ['how hard would it be to move my dentist appointment to Monday', 'Your dentist appointment is now on Monday.'],
+  ['are we ever going to tell the client the price went up', 'The client has been informed of the new price.'],
+  ['when will you get around to paying the gardener', 'The gardener has been given his money.'],
+  ['how long would it take to put Huda on the guest list', 'Huda is now among the guests.'],
+  ['متى بتنقل اجتماع الميزانية للخميس', 'اجتماع الميزانية صار يوم الخميس.'],
   ['does anybody feel like ringing the plumber','The plumber has been rung.'],
   ['do you have a minute to pay Salem','Salem has his money.'],
   ['which of you can take the parcel to Huda','Huda has the parcel.'],
