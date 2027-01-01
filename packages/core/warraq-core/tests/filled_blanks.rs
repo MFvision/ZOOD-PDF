@@ -278,5 +278,8 @@ fn a_name_longer_than_its_line_is_one_text() {
     ] {
         assert!(texts.iter().any(|t| t == words), "{words}: {texts:#?}");
     }
-    assert!(texts.iter().any(|t| t.contains("_ (in full)")), "{texts:#?}");
+    assert!(
+        texts.iter().any(|t| t.contains("_ (in full)")),
+        "{texts:#?}"
+    );
 }
