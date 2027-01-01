@@ -131,3 +131,31 @@ fn a_redacted_word_leaves_nothing_and_its_neighbours_lose_nothing() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The tanween of «كِتَابٍ» hangs out of the word, a thirtieth of its size
+/// past its last letter. Taken for the next word's it was left out of the
+/// mark, and stayed where the page view took the word out. How a compiler
+/// rounds must not decide it, nor how the page is turned (L114, 2027-01-01).
+#[test]
+fn a_vowel_sign_that_leans_out_of_its_word_is_marked_with_it() {
+    let file = page("corpus/arabic/generated/coretext-albayan-tashkeel.pdf");
+    for quarters in 0..4 {
+        let mut doc = Document::open(file.clone(), None).unwrap();
+        if quarters > 0 {
+            let turn = json!({ "pages": [0], "quarterTurns": quarters }).to_string();
+            doc.call("pages.rotate", &turn, vec![]).unwrap();
+            doc = Document::open(doc.save().unwrap(), None).unwrap();
+        }
+        let query = json!({ "query": "كِتَابٍ" }).to_string();
+        let found = doc.call("redact.find", &query, vec![]).unwrap();
+        let found: Value = serde_json::from_str(&found.json).unwrap();
+        // Found with its other endings; this is the one asked for.
+        let matches = found["matches"].as_array().unwrap();
+        let own = matches.iter().find(|m| m["text"] == "كِتَابٍ").unwrap();
+        let mark = &own["rects"][0];
+        // 31.6 points from the ك to the end of the ب, by the page as it lies
+        // in the file; the sign begins there.
+        let long = mark["width"].as_f64().unwrap();
+        assert!(long > 31.5, "turned {quarters}: {long} points");
+    }
+}
