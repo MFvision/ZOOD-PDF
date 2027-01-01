@@ -2082,9 +2082,17 @@ mod tests {
     /// three of "011 555 0199" came from the wrong end too (row L43).
     #[test]
     fn a_space_that_was_left_out_is_found_by_its_width() {
-        let phone = [("0199", 0.0, 0.28), ("555", 0.0, 0.28), ("011 فتاه", 0.0, 0.0)];
+        let phone = [
+            ("0199", 0.0, 0.28),
+            ("555", 0.0, 0.28),
+            ("011 فتاه", 0.0, 0.0),
+        ];
         assert_eq!(texts(&spaced(9.0, 0.28, &phone)), ["هاتف 011 555 0199"]);
-        let bold = [("Ask Huda", 0.0, 0.28), ("Ali", 0.0, 0.28), ("Salem", 0.0, 0.0)];
+        let bold = [
+            ("Ask Huda", 0.0, 0.28),
+            ("Ali", 0.0, 0.28),
+            ("Salem", 0.0, 0.0),
+        ];
         assert_eq!(texts(&spaced(9.0, 0.28, &bold)), ["Ask Huda Ali Salem"]);
         // On both sides of one digit, and after a word that is set wide.
         let digits = [("5", 0.0, 0.28), ("6", 0.0, 0.28), ("7 rooms", 0.0, 0.0)];
@@ -2143,7 +2151,11 @@ mod tests {
             let mut page = spaced(9.0, 0.5, &[("wor", 0.0, 0.28), ("ds in", 0.0, 0.0)]);
             for line in 0..lines {
                 let blank = 0.28 + 0.02 * line as f32;
-                page.extend(spaced(29.0 + 20.0 * line as f32, blank, &[("a b", 0.0, 0.0)]));
+                page.extend(spaced(
+                    29.0 + 20.0 * line as f32,
+                    blank,
+                    &[("a b", 0.0, 0.0)],
+                ));
             }
             texts(&page).remove(0)
         };
@@ -2156,13 +2168,25 @@ mod tests {
     /// apart; where many of them do, it is the widths that are wrong.
     #[test]
     fn a_line_that_draws_no_space_has_them_where_its_letters_part() {
-        let words = [("digital", 0.0, 0.2), ("safety", 0.0, 0.22), ("guide", 0.0, 0.0)];
+        let words = [
+            ("digital", 0.0, 0.2),
+            ("safety", 0.0, 0.22),
+            ("guide", 0.0, 0.0),
+        ];
         assert_eq!(texts(&spaced(9.0, 0.28, &words)), ["digital safety guide"]);
         let wide = [("INVOICE", 0.15, 0.35), ("NUMBER", 0.15, 0.0)];
         assert_eq!(texts(&spaced(9.0, 0.28, &wide)), ["INVOICE NUMBER"]);
         let single = [("day", 0.0, 0.22), ("d/mm/yyyy", 0.22, 0.0)];
-        assert_eq!(texts(&spaced(9.0, 0.28, &single)), ["day d / m m / y y y y"]);
-        let astray = [("di", 0.0, 0.1), ("gi", 0.0, 0.2), ("tal", 0.0, 0.12), ("ly", 0.0, 0.0)];
+        assert_eq!(
+            texts(&spaced(9.0, 0.28, &single)),
+            ["day d / m m / y y y y"]
+        );
+        let astray = [
+            ("di", 0.0, 0.1),
+            ("gi", 0.0, 0.2),
+            ("tal", 0.0, 0.12),
+            ("ly", 0.0, 0.0),
+        ];
         assert_eq!(texts(&spaced(9.0, 0.28, &astray)), ["digitally"]);
     }
 
