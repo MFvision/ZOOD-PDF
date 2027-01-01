@@ -1,0 +1,96 @@
+The second judge: recheck of code joined by hand at 17b47b00 (branch claude/project-thread-i4h3g7), asked for by the
+thread that puts version 1.0 together, 2027-01-01 08:06 UTC. Written 09:08 UTC. Linux only, nothing on Windows, a Mac or an iPhone.
+Three places, all about what two passed repairs do to each other. Tools, pages and pictures:
+/mnt/project-files/judge-finds/join-17b47b00/ (make.cjs, turn.py, red.mjs, cmp.py, letters.py, soft.mjs, softink.py,
+j-join.spec.ts, make-edge.cjs, kinds.py, reach.mjs, j-place3.spec.ts, pictures/).
+
+VERDICT
+  Place 1 (redact.rs find(): PR 176's Inks::fit with PR 178's with_copies): PASS, with limits written below.
+  Place 2 (edit_view.rs `starts` after L33's rename, beside L65's `copies` in lib.rs): PASS.
+  Place 3 (state/AppContext.tsx openFile: L53's wait, then L25's page): PASS.
+
+The engines compared
+  J = 17b47b00, the joined code.            A = 5a063268, the first parent of the joining merge 07f6d73f: the shadow
+  repair (with_copies) without the fitting.  B = 26274657, PR 176's head: the fitting without the shadow repair.
+
+PLACE 1, the redaction
+The engine's own tests at 17b47b00, 15 groups (lib, shadowed_titles, redact_whole_words, redaction_boxes, redact_pictures
+and the ten Edit groups): 317 passed, 0 failed, 4 ignored; a_mark_holds_what_the_shadow_paints_too passes.
+
+Pages (make.cjs): Chromium prints two lines set close, in Amiri Bold, Cairo, Noto Nastaliq Urdu and Inter, at 38 and 17
+pixels, with eight kinds of shadow (none; hard 2px 2px; big 5px 4px; back -3px -2px; soft 0 2px 4px; two; glow 0 0 6px;
+tiny .4px). For each target word there is a truth page: the same page with that word not drawn. A redacted page is
+compared with its truth page point by point at 144 dots an inch (cmp.py), and by its text (pdftotext).
+
+(a) By the engine (redact.find, then redact.apply with what find gives; the iPhone's and the batch tool's way).
+64 pages, every target word, turned 0, 90, 180, 270: 1,152 tries an engine.
+                                   J (joined)     A (shadow repair alone)   B (fitting alone)
+  found exactly once               1,152          1,148                     148 (it cannot read shadowed titles)
+  a letter or a shadow left        0              0                         0 of its 148
+  the word still in the text       0              0                         0
+  a neighbour's points taken       60             68                        4 of its 148 (0 of the 144 with no shadow)
+  a neighbour's letter lost (text) 52 tries, 88   60 tries, 152             -
+  Row by row, J against A: the same in 1,132, J better in 16 (big 12, two 4), J worse in 0.
+  On the 144 tries with no shadow J gives the same as B in all 144.
+  A second reader (poppler) draws the same: the word is gone in all 1,152. Its only differences (116 tries, 17 pixels,
+  upright) are the unchanged neighbours drawn a hair differently; the page's commands for them are the same byte for byte.
+  LIMIT, older than the join (A has more of it): what goes beside a redacted shadowed word is a bracket. In «(الرياض)»
+  and "(Ali Haddad)" one bracket loses its letter and keeps its grey shadow, the other keeps its letter and loses its
+  shadow; in Nastaliq with the big shadow a part of the next word's shadow goes. pictures/taken.png. New small row L122.
+
+(b) By clicking in the page view (Redact, Words to find, Find, Mark selected, Apply redactions, Save; j-join.spec.ts) on
+the web build of 17b47b00: every word upright and the first word also turned 90 and 270: 416 tries, 416 passed.
+  found and marked once 416; the word still in the text 0.
+  The word's ink or its shadow reaches past the black box by more than 8 points in 26 tries (35 points at most), and is
+  gone there in all 26: nothing of a word or its shadow is still painted beside a box.
+  LIMIT of the page view's own redaction, known (L73's limit, L76), not made by the join alone: it takes every letter a
+  box touches and writes the page again. On these pages, whose lines are set close, a letter of the line above or below
+  goes too (pictures/view-two.png: «الحداد» left as «احد د» under a redacted «السنوي», with no shadow at all), and a
+  soft or glowing shadow is lost or smeared over the whole page (pictures/view-glow.png, L76).
+  The same 288 upright clicks on the web build of A (5a063268), 287 compared (A does not find one word):
+    a neighbour's letter lost (text, shadow copies counted): A 97 tries and 394 letters, J 118 tries and 428 letters;
+    try by try the same in 231, J loses more in 36, J loses fewer in 20; with no shadow A 6, J 1.
+    the word's ink reaching past the box by more than 8 points: A 69 tries, J 26 of its 416.
+  So in the page view the joined code covers the word better and, on shadowed titles set close, touches a neighbour a
+  little more often than the shadow repair alone. By the engine (a) it is never worse. The one-redaction work (L68, L76,
+  a5b75c04), which the join thread says is joined next, sends the page view's Apply through the engine; these clicks
+  are to be run again on that commit.
+
+(c) Older than the join, found on the way: a soft or glowing shadow that Chrome prints as ONE band for several words
+(pages with no <span> round the word; a rectangle filled through a graphics state's soft mask, as in L68) keeps a blurred
+picture of the redacted word in the file. Engine J, black box drawn, every target word, four turns: 288 tries, every
+shadow picture still in the file unchanged in 288 (pdfimages); with no box drawn the blurred word shows
+(pictures/see-Inter-soft-38-0.png). On the newest one-redaction work, a5b75c04 (engine built here from the bundle), the
+same 288 tries: the shadow's picture is changed in all 288; upright and with no box drawn the place under the mark is
+clean in 68 of 72, and the 4 others hold only tails of the line above that reach into the box (12 to 75 points;
+pictures/or-pair.png, or-rest.png). So it belongs to L68's work and is repaired there; it needs no row of its own.
+In 12 tries of J (soft 8, glow 4: «السنوي» at 38 pixels) the whole band goes, the neighbours' shadows with it, because
+the fitted box covers a quarter of the band (the quarter rule in redaction/walk.rs).
+
+PLACE 2, Edit's letter starts
+Read: lib.rs builds `starts` from every glyph of the page in the page's own order (marked.pens with held, take
+page_glyphs) and L65's `copies` by the same numbers; edit_view.rs asks drawn_in(glyph) with that number (page.drawn_by),
+as the joined line 78521954 does. The sets that leave the second copies out carry their own numbers (set.from).
+Run: the D9 judge's tool (judge-finds/d9-own/edge.mjs, edge.py) on J, its 12 pages turned 0 and 90: 895 moves to the
+page's edges, 0 refused, 0 lost anything (590 moves lost 48 before D9's repair, its own log).
+Fresh pages (make-edge.cjs): six vowelled Arabic, Urdu and Persian lines in Amiri, Noto Naskh, Nastaliq, Cairo and
+Scheherazade, at 14 and 30 pixels, with seven kinds of shadow, turned 0 and 90: 4,130 moves an engine.
+  J: 0 refused; with no shadow 0 of 590 lose anything; with a shadow that lies below or beside the words, 222 moves to
+  the foot or the side lose letters in poppler's text (big 67, two 57, hard 48, soft 48, up 2, back 0). In all 222 one
+  whole copy of every letter is still read on the page: what is left out are letters of the SHADOW, which hangs past
+  the page's edge. The page looks the same in poppler and MuPDF (pictures/edge-pair.png).
+  A (which holds D9, L33 and L65 too): 222 as well; the saved file of the move looked at is the same byte for byte, and
+  both engines give the same box and reach for the paragraphs asked (reach.mjs).
+The ten Edit groups of the engine's tests pass (above).
+
+PLACE 3, openFile
+Read: openFile waits for pages on their way (pageCopies.settledWithin), then openFileNow, then asks for the page only
+when the file is shown in this window. L77's repair (205324d0, not in 17b47b00) leaves these lines as they are; a file
+kept behind there carries its page in its tab (`page:` in openBehind), read, not run together.
+Run on the web build of 17b47b00: copy-to-tab, home, library, library-desktop, library-ingest and recent: 40 passed,
+0 failed.
+Own try (j-place3.spec.ts): a page is dragged from Organize onto another tab with the engine's page work held back by
+1.5 or 5 seconds a message, and a Library hit is opened at its page 3 at once or 0.7 seconds later: 12 of 12 right
+(the hit's file at "Page 3 of 3" and scrolled there, three tabs, no "could not be copied", the other tab has its two
+pages and is marked edited). In the four runs whose times were kept the hit was clicked 3.0 to 4.1 seconds in, while
+pages.insert_file was still held until 5.2 to 12.6 seconds: the two did overlap.
