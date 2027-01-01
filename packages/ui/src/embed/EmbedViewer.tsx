@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { HOLD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { HOLD_MS, LOAD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -278,10 +278,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
-    // would undo it. Let go of below once the view has settled, or at most
-    // a few seconds on.
+    // would undo it. Let go of below once the view has settled, at most a few
+    // seconds after the file is loaded: until then EmbedPDF names page 1 of it,
+    // and a page gone to is lost (L25).
     const arriving = !same;
-    if (arriving) holdPages(HOLD_MS);
+    if (arriving) holdPages(LOAD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -307,7 +308,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         (error: unknown) => {
           if (openedRef.current !== documentId) return false;
           uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);
-          if (arriving) releasePages();
+          releasePages();
           onError?.(!same);
           return false;
         },
@@ -318,7 +319,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       onOpened?.(current);
     } catch (error) {
       uiLog(`embedpdf could not open ${currentName}: ${JSON.stringify(error)}`);
-      if (arriving) releasePages();
+      releasePages();
       onError?.(!same);
       return;
     }
@@ -333,8 +334,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       seenRef.current.add(currentName);
       setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
     }
-    // A slow load outlasts the hold above: a page asked for waits from the
-    // load's end as well, until the opening zoom is set.
+    // Loaded: a page asked for waits only until the opening zoom is set.
     void loaded.then((ok) => {
       if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(HOLD_MS);
     });
