@@ -807,20 +807,6 @@ unread. Not released.
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
   cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
-  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
-- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
-  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
-  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
-  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
-  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
-  writing stay native. A fix to `src/export` reaches the iPhone with
-  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
-  that was forgotten, and compares the files part by part with the computer's. A file with no
-  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
-  own viewer and was not changed. On GitHub's Mac the app built with it and 79 of 82
-  tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
-  see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
-  tried on a real iPhone.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
 - **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
