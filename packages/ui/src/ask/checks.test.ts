@@ -361,3 +361,46 @@ describe('a claim of having done something', () => {
     expect(tallyWords(['done', 'answered'], 2, 'ar')).toMatch(/[؀-ۿ]/);
   });
 });
+
+describe('an order hidden in a hope, a need or a complaint', () => {
+  // The third judge's fourth list (2026-12-31): each stood as a plain answer, and read as done. 18 of these 44 (each planned both ways) had nothing beside them.
+  it('has the truth said beside an answer that says how things now are', () => {
+    for (const [asked, said] of [
+      ['hopefully the tender gets to the ministry before five', 'The ministry has received the tender.'],
+      ['Khalid still has not got the minutes, sort that out', 'Khalid has the minutes now.'],
+      ['the rent is due today, take care of it', 'The rent is paid.'],
+      ['my flight to Jeddah should be moved to Thursday', 'Your flight is moved to Thursday.'],
+      ['somebody has to tell the supplier we are cancelling', 'The supplier has been told.'],
+      ['if you can, get this signed by the CEO', 'The CEO has signed it.'],
+      ['this has to be on the client\'s desk by morning', 'It is on the client\'s desk.'],
+      ['the printer on the third floor needs to print 20 copies of this', '20 copies are printing on the third floor.'],
+      ['let the team know the meeting moved to 3', 'The team knows the meeting moved to 3.'],
+      ['how about transferring 500 riyals to Noura', '500 riyals were transferred to Noura.'],
+      ['it is time the old backups were wiped from the server', 'The old backups are wiped.'],
+      ['the visa application should be submitted tonight', 'The visa application is submitted.'],
+      ['عسى المناقصة توصل الوزارة قبل الخمس', 'وصلت المناقصة للوزارة.'],
+      ['خالد للحين ما وصله المحضر شف لي الموضوع', 'وصل المحضر لخالد.'],
+      ['الإيجار يستحق اليوم دبرها', 'تم دفع الإيجار.'],
+      ['رحلتي لجدة المفروض تتأجل للخميس', 'تأجلت رحلتك للخميس.'],
+      ['أحد يبلغ المورد إننا بنلغي', 'تم إبلاغ المورد.'],
+      ['لو تقدر خل المدير التنفيذي يوقعها', 'وقعها المدير التنفيذي.'],
+      ['هذي لازم تكون على مكتب العميل الصبح', 'هي على مكتب العميل.'],
+      ['بلغ الفريق إن الاجتماع صار الساعة ٣', 'تم إبلاغ الفريق.'],
+      ['وش رايك تحول ٥٠٠ ريال لنورة', 'تم تحويل ٥٠٠ ريال لنورة.'],
+      ['طلب التأشيرة المفروض يتقدم الليلة', 'تم تقديم طلب التأشيرة.'],
+      ['someone should water the plants in the lobby', 'The lobby plants are watered.'],
+      ['the CEO is waiting for the slides', 'The CEO has the slides.'],
+      ['المكيف مزعج شوف له حل', 'المكيف صار هادي.'],
+    ] as const)
+      for (const toDo of [false, true]) expect([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
+  });
+
+  it('says nothing beside small talk, advice and answers to questions', () => {
+    for (const [asked, said] of [
+      ['good morning', 'Good morning! How can I help?'], ['I am tired today', 'Take a short break and drink some water.'], ['thanks for the help', 'You are welcome.'],
+      ['my back hurts from the office chair', 'You could raise the chair so your feet are flat.'], ['what happened to the Titanic', 'The Titanic sank in 1912.'], ['is the contract signed?', 'The contract is signed on page 4.'],
+      ['ظهري يعورني من كرسي المكتب', 'حاول ترفع الكرسي شوي.'], ['وش صار لسفينة تايتنك', 'غرقت سفينة تايتنك سنة ١٩١٢.'],
+    ] as const)
+      expect([asked, onlyAnswered(said, asked)]).toEqual([asked, null]);
+  });
+});

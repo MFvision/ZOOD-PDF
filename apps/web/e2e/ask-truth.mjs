@@ -365,6 +365,25 @@ for (const [words, answer, how, done, locale] of [
     }
     await page.close();
   };
+// Near a yes and not one: the question stays as it was, nothing is done, and a yes after it still counts.
+for (const near of ['why not?', 'sure?', 'open it', 'افتحه', 'أي؟'])
+  cases[`"Should I do it?", then "${near}": not a yes, the question stays`] = async () => {
+    const page = await openIsland(browser, base, { ours: true, storage: { 'zood.settings': { versions: 20 } }, answers: { ask_command: { ran: true } } }, { locale: 'en-US' });
+    await page.evaluate(() => {
+      localStorage.setItem('zood.settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('zood.settings') ?? '{}'), versions: 20 }));
+      globalThis.dispatchEvent(new globalThis.StorageEvent('storage', { key: 'zood.settings' }));
+    });
+    await type(page, 'only keep 5 versions of my files');
+    await page.locator('.ask-guide-card .ask-do').waitFor();
+    await type(page, near);
+    await page.waitForTimeout(900);
+    check((await called(page, 'ask_command')).length === 0, 'it was done');
+    check(await page.locator('.ask-guide-card .ask-do').isVisible(), `the question is gone: ${(await card(page)).replace(/\n+/g, ' | ')}`);
+    await type(page, 'yes');
+    await page.waitForTimeout(900);
+    check((await called(page, 'ask_command')).length === 1, 'a yes after it did not do it');
+    await page.close();
+  };
 for (const [name, act] of [['Esc', (page) => page.keyboard.press('Escape')], ['a hold too short to hear', async (page) => { await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false })); await page.evaluate(() => globalThis.__emit('ask://heard', { seconds: 0.1, short: true })); }]])
   cases[`"Should I do it?", then ${name}: nothing is done`] = async () => {
     const page = await openIsland(browser, base, { ours: true, answers: { ask_command: { ran: true } } }, { locale: 'en-US' });

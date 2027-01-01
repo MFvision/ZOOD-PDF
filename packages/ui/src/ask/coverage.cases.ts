@@ -236,6 +236,8 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['stop saving my chats I am paranoid', 'keepChats'], ['الثيم الأبيض يعمي خله اسود', 'theme'], ['كبر الحلقة يدي كبيرة', 'ringSize'], ['خل اللغة انجليزية الموظف هندي', 'lang'],
   ['شغل وضع القراءة الليلية عندي صداع', 'nightReading'], ['طف التحديثات النت ضعيف', 'checkUpdates'], ['وقف حفظ المحادثات ما أبي أحد يشوفها', 'keepChats'], ['غير صوتك إلى رجل', 'voice'],
   ['خل الأزرار أكبر أصابعي عريضة', 'iconSize'], ['استخدم المظهر الزجاجي يعجبني', 'look'],
+  // The wrong one was changed at once (the third judge, 2026-12-31): «ابدأ» is "start", not «أبدًا», and the assistant's web search is not the assistant.
+  ['ابدأ بملفاتي الأخيرة مو الرئيسية الفاضية', 'startWith=reopen'], ['start with my last files, not the empty home', 'startWith=reopen'], ['uh can you like switch off the web search thing for the assistant', 'askWeb=off'], ['answer me in Arabic even when the PDF is English', 'answerLanguage=ar'], ['put the tools panel away when I open a file', 'toolsPanel=off'],
   ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
   // Written after the rule, to try it: 25 of 30 at first.
   ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],

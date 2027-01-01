@@ -4,6 +4,7 @@ import {
   answerLanguages,
   asksBack,
   historyMessages,
+  isClearYes,
   isNo,
   isYes,
   linkIn,
@@ -15,6 +16,18 @@ import {
   siteName,
   stillFresh,
 } from './followUp';
+
+describe('the answer to "Should I do it?"', () => {
+  it('is a plain yes, and nothing that asks, waits or says more', () => {
+    for (const yes of ['yes', 'Yes.', 'ok', 'sure, go ahead', 'do it', 'yes please', 'yep', 'go ahead', 'نعم', 'إي', 'ايوه', 'تمام', 'يلا سوها', 'أكيد', 'okay do it', 'طيب نفذها', 'zood, yes'])
+      expect([yes, isClearYes(yes)]).toEqual([yes, true]);
+    for (const not of [
+      'open it', 'take me there', 'take me', 'افتحه', 'افتحها', 'ودني', 'خذني', 'why not?', 'why not', 'right?', 'right', 'sure?', 'yes?', 'ok?', 'أي؟', 'correct', 'صح؟', 'let’s go', 'wait', 'ok not now', 'yes but keep 10', 'no wait yes', 'not sure', 'do it later', 'ok zood, stop', 'طيب وش بيصير؟',
+      'yes, take me there', 'ايه افتحه', 'ok open the contract', 'please', 'no', 'لا', '',
+    ])
+      expect([not, isClearYes(not)]).toEqual([not, false]);
+  });
+});
 
 describe('siteAsked', () => {
   it('opens the site the owner asked for, the last one when he corrected himself', () => {
