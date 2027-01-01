@@ -131,6 +131,17 @@ fn what_an_arabic_page_has_set_from_the_left_is_read_as_it_was_typed() {
     assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
 }
 
+/// The date at the head of an Arabic speech stands at its right edge, as the
+/// lines over and under it do. It is drawn in one go in any text, which says
+/// nothing of its side: in Word it came out at the left.
+#[test]
+fn a_date_alone_on_its_line_runs_as_the_lines_about_it_do() {
+    let name = "../../corpus/arabic/realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools";
+    let lines = open(name).text_lines(0).unwrap();
+    let date = lines.iter().find(|line| line.text == "06/13/2021").unwrap();
+    assert_eq!(date.direction, Direction::Rtl);
+}
+
 /// The English of a contract beside its Arabic, and the two labels of a form:
 /// each is one text, and runs its own way, whichever way the row is read.
 #[test]
