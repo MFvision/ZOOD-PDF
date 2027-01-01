@@ -230,6 +230,7 @@ struct LibraryShell: View {
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
     var body: some View {
+        let _ = noteColumns()
         Group {
             if sizeClass == .compact {
                 if menuStyle == .tabs {
@@ -402,10 +403,7 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
-        .onChange(of: columnVisibility) { was, now in DebugLaunch.note("columns-\(was)-\(now)") }
-        .onChange(of: restored) { DebugLaunch.note("restored-\(columnVisibility)") }
         .onChange(of: library.opened?.id) {
-            DebugLaunch.note("opened-\(library.opened != nil)")
             if sizeClass == .compact { columnVisibility = columns(for: width) }
             // The scene remembers the open document by a bookmark.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
@@ -544,6 +542,10 @@ struct LibraryShell: View {
     /// On a book-width screen a document opened takes the whole screen and
     /// the Library comes back when it is closed. Wider screens keep their
     /// columns as the person left them.
+    private func noteColumns() {
+        DebugLaunch.note("body-\(columnVisibility)-restored-\(restored)-open-\(library.opened != nil)")
+    }
+
     private func arrangeBook() {
         guard bookWidth else { return }
         columnVisibility = columns(for: width)
