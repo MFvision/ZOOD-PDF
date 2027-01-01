@@ -10,8 +10,10 @@
 use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
-use super::stacked::{part_headed, stand_on};
-use super::wraps::{broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing};
+use super::stacked::{is_set_apart, part_headed, stand_on};
+use super::wraps::{
+    broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing, WIDEST_SPACING,
+};
 use super::{
     cut_line, direction_of_all, grow, line_cells, FoundTable, Ladder, LineCell, PageItem, TableCell,
 };
@@ -20,6 +22,8 @@ use super::{
 pub(super) const ROW_GAP: f32 = 2.5;
 /// More columns than this are no table.
 const MOST_COLUMNS: usize = 200;
+/// A row's fonts past this many are not told.
+const MOST_FONTS: usize = 16;
 /// The page's width is looked at in at most this many steps.
 const STEPS: usize = 4_000;
 
@@ -44,6 +48,8 @@ pub(super) struct Row {
     pub between: bool,
     /// Whether a table begins with it, whatever stands close over it.
     pub begins: bool,
+    /// The fonts its letters are set in, each once.
+    pub fonts: Vec<u32>,
 }
 
 /// A text of `line` read from its own glyphs.
@@ -108,6 +114,7 @@ impl Row {
             step: None,
             between: false,
             begins: false,
+            fonts: Vec::new(),
         }
     }
 
@@ -431,6 +438,15 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
         let count = filled(r).count();
         if rows[r].step.is_some() || count * 2 > most {
             continue;
+        }
+        // The title of a part of the table stands as far under a row as the
+        // next row does, or is set in other letters.
+        let (over, own) = (&rows[r - 1], &rows[r]);
+        let down = own.line.y - over.line.y + (own.line.height - over.line.height) / 1.2;
+        if is_set_apart(own, over)
+            || down > WIDEST_SPACING * own.line.height.max(over.line.height) / 1.2
+        {
+            return none;
         }
         let goes_on = filled(r).all(|(c, cell, b)| {
             // The nearest line of the same cell above it.
@@ -901,6 +917,7 @@ fn space_out(rows: &mut [Row], mut next: usize) {
             b.step.is_none()
                 && !a.between
                 && !b.between
+                && !b.begins
                 && gap <= ROW_GAP * a.line.height.max(b.line.height)
         };
         let more = rows[from..].windows(2).take_while(|w| near(&w[0], &w[1]));
@@ -959,11 +976,20 @@ pub(super) fn items(
     let near =
         |a: &TextLine, b: &TextLine| b.y - (a.y + a.height) <= ROW_GAP * a.height.max(b.height);
     let mut run: Vec<Row> = Vec::new();
+    let homes = ink::lines_of(&lines, glyphs);
     let mut rows: Vec<Row> = lines
         .into_iter()
         .zip(own)
         .map(|(line, own)| Row::of(line, &own, glyphs, spaces, narrow))
         .collect();
+    for (glyph, home) in glyphs.iter().zip(homes) {
+        if let Some(row) = home.and_then(|k| rows.get_mut(k)) {
+            let blank = glyph.text.as_ref().is_some_and(|t| t.trim().is_empty());
+            if !blank && row.fonts.len() < MOST_FONTS && !row.fonts.contains(&glyph.font) {
+                row.fonts.push(glyph.font);
+            }
+        }
+    }
     let next = stand_on(&mut rows, ladders);
     part_headed(&mut rows);
     space_out(&mut rows, next);
