@@ -259,3 +259,55 @@ fn letters_in_a_row_that_overlap_are_all_read() {
         .unwrap();
     assert_eq!(read.matches('l').count(), 3, "{read}");
 }
+
+/// The iPhone's own PDFs of an old Word and PowerPoint file, as GitHub's
+/// simulator made them (run 53087769517): an empty box stood where the page
+/// breaks and where a slide has a small bullet, and read as an unreadable sign.
+fn iphone(name: &str) -> Vec<u8> {
+    let at =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/legacy/iphone");
+    std::fs::read(at.join(format!("{name}.pdf"))).unwrap()
+}
+
+#[test]
+fn an_empty_box_beside_whole_words_is_neither_seen_nor_read() {
+    for name in ["report-ar.doc", "slides-ar.ppt"] {
+        let made = iphone(name);
+        let shown = text(&made);
+        assert_eq!(shown.matches('\u{FFFD}').count(), 1, "{name}: {shown}");
+        let words = shown.replace('\u{FFFD}', "");
+        let (mended, said) = mend(made.clone(), &words);
+        assert_eq!(said, json!({ "named": 0, "unread": 0 }), "{name}");
+        let lines = |t: &str| t.lines().map(|l| l.trim().to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            lines(&text(&mended)),
+            lines(&words),
+            "{name}: every word stays"
+        );
+        // And off the page: nothing else of the picture changes.
+        let picture = |pdf: &[u8]| {
+            let doc = Document::open(pdf.to_vec(), None).unwrap();
+            doc.render_page(0, 2.0).unwrap()
+        };
+        let (before, after) = (picture(&made), picture(&mended));
+        let changed = before
+            .rgba
+            .chunks(4)
+            .zip(after.rgba.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!((20..1200).contains(&changed), "{name}: {changed} dots");
+    }
+}
+
+/// Inside a word the box may be a letter the font has not: it stays to be
+/// seen, and the word is counted as one that cannot be searched.
+#[test]
+fn an_empty_box_in_a_word_of_the_file_stays() {
+    let made = iphone("report-ar.doc");
+    // The word before it is another one in the file, longer by what the box may be.
+    let words = text(&made).replace('\u{FFFD}', "").replace("الأول", "الأولى");
+    let (mended, said) = mend(made.clone(), &words);
+    assert_eq!(said, json!({ "named": 0, "unread": 1 }));
+    assert_eq!(text(&mended), text(&made));
+}
