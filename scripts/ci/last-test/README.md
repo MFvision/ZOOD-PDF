@@ -13,7 +13,7 @@ By hand, `.github/workflows/reopen-check.yml` ("last test (installers)"):
 | --- | --- |
 | `run` | the number of a CI run: its installers are tested |
 | `version` | or a pre-release, like `1.0.0`: the files people will download |
-| `parts` | `all`, or some of `engine clicks plain update mac fresh-apple renewed-apple` |
+| `parts` | `all`, or some of `engine clicks plain scaled update mac fresh-apple renewed-apple` |
 | `specs` | with `clicks` alone: only these specs. With `mac` alone: only the things with this word |
 | `old` | the version people have now (0.4.45) |
 
@@ -28,6 +28,7 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 | --- | --- | --- |
 | `clicks` | 6 Windows machines | our browser specs (`specs.txt`) inside the **installed app**: its own engine, Windows' real Open and Save windows, saved files read back from the disk; print, through Windows' printer to sheets that are read; which engine draws |
 | `plain` | Windows | as a person, nothing reaching into the app: version, 45 seconds open, double-click and a save, coming back where it was left, the ring, right-click tools, Quick View, Ask ZOOD's key, screenshots, memory and processor at rest, uninstalling |
+| `scaled` | Windows | the same app on a screen at 175 %, the most GitHub offers: the ring and its drop panel, right-click tools, Quick View, and six of the specs |
 | `update` | Windows | 0.4.45 used (tabs, My details, a look, a signature, a Library file, models and voices), then the new installer as the updater runs it, and all of it looked for again; then uninstalled, and the person's own file is still there |
 | `mac` | Mac | the main things with the system's own mouse and keyboard, by the names VoiceOver reads: correct a bold, a red and an Arabic word, redact, search in Arabic, PDF to Word, fill and sign a form, print, which engine draws |
 | `fresh-apple` | Mac | as `plain`: version, the seal, 45 seconds, Finder and a save, coming back where it was left |
@@ -50,7 +51,7 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 
 For the owner's own PC, or a real device:
 
-- a screen at 200 %, two screens, and a window dragged between them;
+- a screen at 200 % (175 % is tried), two screens, and a window dragged between them;
 - Windows' own "unknown publisher" question, and an antivirus;
 - the update started from the app's own button: the update file is checked by
   its signature, and the installer is run with the updater's own switches, but

@@ -171,17 +171,56 @@ jobs:
           path: ${{ runner.temp }}/plain
           retention-days: 7
 
-  # Which screens and scales GitHub's Windows can be given.
-  scales:
-    needs: what
-    if: ${{ contains(inputs.parts, 'scales') }}
+  # The owner's PC draws everything at 200 %. GitHub's screen goes to 175 %:
+  # the same road, and not his exact number.
+  scaled:
+    name: a screen at 175 % (Windows)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'scaled')) }}
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
           sparse-checkout: scripts/ci/last-test
-      - shell: pwsh
-        run: ./scripts/ci/last-test/scale.ps1
+      - uses: actions/cache/restore@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: the screen
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/scale.ps1 -Scale 175
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
+      - name: the ring, the drop panel, right-click tools and Quick View
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Only 'ring|right-click|Quick View'
+      - name: click through it
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" e2e/edit-looks.spec.ts e2e/signature-saved.spec.ts e2e/typed-on-page.spec.ts e2e/redact-apply.spec.ts e2e/form-fill.spec.ts e2e/tabs.spec.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-scaled
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
 
   # An update as a person lives it: 0.4.45 used for a while, then the new one
   # over it, as the app's own updater puts it there.
@@ -349,7 +388,7 @@ jobs:
 
   # One list, one answer.
   verdict:
-    needs: [what, engine, clicks, plain, update, mac, update-mac, plain-mac]
+    needs: [what, engine, clicks, plain, scaled, update, mac, update-mac, plain-mac]
     if: ${{ !cancelled() && needs.what.result == 'success' }}
     runs-on: ubuntu-latest
     steps:

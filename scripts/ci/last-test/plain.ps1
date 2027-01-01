@@ -2,8 +2,9 @@
 # reaches into it here. Each part writes one line, and a part that fails does
 # not stop the ones after it. Ends with an error when any of them failed.
 #   -Tested  the tree the installer was built from (its own checks are used)
+#   -Only    just the parts whose name matches
 #   -Want    the version that must be shown, when it is known (1.0.0)
-param([Parameter(Mandatory = $true)][string]$Tested, [string]$Want)
+param([Parameter(Mandatory = $true)][string]$Tested, [string]$Want, [string]$Only)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $app = $env:ZOOD_APP
@@ -12,6 +13,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $sample = Join-Path $Tested 'tests/fixtures/layers/layers.pdf'
 $script:lines = @()
 function Part($name, [scriptblock]$what) {
+  if ($Only -and $name -notmatch $Only) { return }
   Write-Host "::group::$name"
   try { $global:LASTEXITCODE = 0; & $what; if ($LASTEXITCODE) { throw "it ended with $LASTEXITCODE" }; $line = "ok      $name" }
   catch { $line = "FAILED  ${name}: $($_.Exception.Message)" }
