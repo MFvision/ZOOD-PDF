@@ -60,6 +60,13 @@ async function indexFiles(page: Page, files: string[]): Promise<Locator> {
   return library;
 }
 
+/** How far down the document the view is, in pixels. */
+const pagesTop = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const all = document.querySelector('embedpdf-container')?.shadowRoot?.querySelectorAll('div') ?? [];
+    return Math.max(0, ...[...all].map((one) => one.scrollTop));
+  });
+
 test.describe('the home screen', () => {
   test('⌘K searches recent files by name; the Library’s text too once there is an index, and a hit opens at its page', async ({
     page,
@@ -152,6 +159,35 @@ test.describe('the home screen', () => {
     // The wait was really longer than the 20 seconds.
     expect(Date.now() - chosen).toBeGreaterThan(21_000);
     await expect(documentStatus(page)).toContainText('Page 3 of 3');
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test('a hit opens at its page when the file loads slowly beside one already open', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    // The viewer's engine takes this file up late, as it does a very long one.
+    await page.addInitScript(() => {
+      const slow = globalThis as unknown as { slowLoad?: boolean };
+      const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+      Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+        const late = slow.slowLoad === true && (args[0] as { method?: string } | null)?.method === 'openDocumentBuffer';
+        if (late) setTimeout(() => post.apply(this, args), 26_000);
+        else post.apply(this, args);
+      };
+    });
+    await home(page);
+    const library = await indexFiles(page, [INVOICE, THREE]);
+    await page.reload();
+    await openPdf(page, INVOICE);
+    await chooseTool(page, 'Library');
+    await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+    const hit = library.locator('.library-hit-open').first();
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = true));
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    await chooser.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText('Page 3 of 3', { timeout: 60_000 });
+    // And it is the page on screen, not only the one named.
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
   });
 
   test('files added with New folder open from their folder with one click; a Word file becomes a PDF', async ({ page, stayLocal: _ }) => {
