@@ -121,6 +121,14 @@ pub enum Image<'a, 'b> {
 }
 
 impl Image<'_, '_> {
+    /// ZOOD PDF: how many points are unpacked to draw it, its mask's too.
+    pub fn points(&self) -> f64 {
+        match self {
+            Self::Stencil(image) => image.image_xobject.points(),
+            Self::Raster(image) => image.0.points(),
+        }
+    }
+
     // These are hidden since clients are supposed to call get the
     // width/height from `LumaData/RgbData` instead.
     #[doc(hidden)]

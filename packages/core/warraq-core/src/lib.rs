@@ -282,10 +282,14 @@ pub struct Document {
     seen_at: std::cell::Cell<Option<(usize, Option<f32>)>>,
 }
 
-/// The longest one look at a page may take (`Document::page_seen`), in
-/// seconds: an edit takes two. A page that takes longer is drawn smaller, and
-/// one that still does is not looked at.
-const LONGEST_LOOK: f64 = 1.5;
+/// How long one look at a page may take (`Document::page_seen`), in seconds,
+/// before it is drawn smaller for that: an edit takes two.
+const LONG_LOOK: f64 = 1.5;
+/// And how long at most. Past it the page is not looked at, and words that are
+/// in a picture too, as on a scan, come to stand over the old ones: a plan
+/// scanned in tiles and a page of photos take two to five seconds, and are
+/// worth them (the judge of L85, 2027-01-01).
+const LONGEST_LOOK: f64 = 10.0;
 
 impl Document {
     pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, CoreError> {
@@ -376,9 +380,12 @@ impl Document {
         let (width, height) = self.page_size(index)?;
         let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
         let work = self.render.work(index)?;
+        let least = work.seconds(scale.min(1.0));
+        // Smaller only where that is quicker: a photo is unpacked whole.
+        let enough = LONG_LOOK.max(1.1 * least);
         let scale = [scale, scale.min(1.5), scale.min(1.0)]
             .into_iter()
-            .find(|scale| work.seconds(*scale) <= LONGEST_LOOK);
+            .find(|scale| least <= LONGEST_LOOK && work.seconds(*scale) <= enough);
         self.seen_at.set(Some((index, scale)));
         Ok(scale)
     }
@@ -1307,6 +1314,10 @@ mod tests {
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
         ];
         objects.extend(masks);
+        file_of(&objects)
+    }
+
+    fn file_of(objects: &[String]) -> Document {
         let mut out = String::from("%PDF-1.7\n");
         let mut places = String::new();
         for (k, object) in objects.iter().enumerate() {
@@ -1322,6 +1333,40 @@ mod tests {
         Document::open(out.into_bytes(), None).unwrap()
     }
 
+    /// A page of `count` pictures, each of a size of its own.
+    fn photos_of(count: usize, size: &str) -> Document {
+        let (mut names, mut painted) = (String::new(), String::new());
+        for k in 0..count {
+            names += &format!("/P{k} {} 0 R ", 4 + k);
+            painted += &format!(
+                "q 40 0 0 30 {} {} cm /P{k} Do Q\n",
+                20 + k % 10 * 50,
+                20 + k / 10 * 40
+            );
+        }
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            format!(
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] \
+                 /Resources << /XObject << {names} >> >> >>"
+            ),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
+                4 + count
+            ),
+        ];
+        let photo = format!(
+            "<< /Type /XObject /Subtype /Image {size} /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Length 0 >>\nstream\n\nendstream"
+        );
+        objects.extend(std::iter::repeat_n(photo, count));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{painted}\nendstream",
+            painted.len()
+        ));
+        file_of(&objects)
+    }
+
     /// An edit looks at the page round the words, which is drawn for that:
     /// two minutes for a page of fifteen hundred pictures through masks (L85).
     #[test]
@@ -1331,10 +1376,20 @@ mod tests {
         assert_eq!(scale(8), Some(2.0));
         assert_eq!(scale(50), Some(1.5));
         assert_eq!(scale(90), Some(1.0));
-        assert_eq!(scale(400), None);
+        assert_eq!(scale(1500), None);
+
+        // Photos, which are unpacked whole however small the page is drawn.
+        let scale = |photos: usize, points: usize| {
+            let photo = format!("/Width {points} /Height 1000");
+            let doc = photos_of(photos, &photo);
+            doc.scale_to_look(0).unwrap()
+        };
+        assert_eq!(scale(13, 12_000), Some(2.0));
+        assert_eq!(scale(4, 48_000), Some(2.0));
+        assert_eq!(scale(100, 48_000), None);
 
         // Its words are put right all the same.
-        let mut doc = through_masks(400);
+        let mut doc = through_masks(1500);
         assert!(doc.page_seen(0, true).unwrap().is_none());
         let args = r#"{"page":0,"para":0,"text":"few words"}"#;
         doc.call("text.replace", args, vec![]).unwrap();

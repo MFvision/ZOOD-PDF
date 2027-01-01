@@ -16,10 +16,12 @@ lost its time to one thing, and the ordinary pages with a little of the same gai
 
 - **The page is drawn to look round one line.** Edit draws the page twice to see whether a picture
   under the words holds them as well, and how much room there is. A page tells now how much work it
-  is before it is drawn (`warraq-render/src/work.rs`); past a second and a half a look
-  (`LONGEST_LOOK`) it is drawn smaller, and one that is still too much is not looked at. Its words
-  are changed all the same. What is lost there: words that are also in a picture under them are not
-  covered, and the text box does not say how far it can grow.
+  is before it is drawn (`warraq-render/src/work.rs`). Past a second and a half a look
+  (`LONG_LOOK`) it is drawn smaller, where that is quicker; past ten (`LONGEST_LOOK`) it is not
+  looked at. Its words are changed all the same. What is lost there: words that are also in a
+  picture under them are not covered, and the text box does not say how far it can grow. The limit
+  stood at a second and a half at first, and a plan scanned in tiles and a page of photos came out
+  wrong: they are corrected now as in version 1.0, in the same time.
 - **Read again for every letter:** a graphics state, its mask, a font, a colour space (patches 16
   and 17 in `vendor/hayro-interpret/ZOOD-PATCHES.md`), and the steps of a letter that the page draws
   itself, as Chrome does with variable fonts (`OwnLetters` in `hayro_backend.rs`).

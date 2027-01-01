@@ -430,6 +430,23 @@ impl<'a> ImageXObject<'a> {
         &self.stream
     }
 
+    /// ZOOD PDF: how many points are unpacked to draw it, the picture's own and
+    /// those of its mask: a picture of sixteen points may be seen through one
+    /// of a hundred million (bug L85, 2027-01-01).
+    pub(crate) fn points(&self) -> f64 {
+        let dict = self.stream.dict();
+        let mask = dict
+            .get::<Stream<'_>>(SMASK)
+            .or_else(|| dict.get::<Stream<'_>>(MASK));
+        let side = |mask: &Stream<'_>, short: &[u8], long: &[u8]| {
+            let dict = mask.dict();
+            let side = dict.get::<u32>(short).or_else(|| dict.get::<u32>(long));
+            f64::from(side.unwrap_or(0))
+        };
+        let of_mask = mask.map_or(0.0, |mask| side(&mask, W, WIDTH) * side(&mask, H, HEIGHT));
+        f64::from(self.width) * f64::from(self.height) + of_mask
+    }
+
     fn has_mask(&self) -> bool {
         let dict = self.stream.dict();
 
