@@ -1,0 +1,74 @@
+Row L162: My details typed in Settings and not saved are lost. Repair 095b8233 (one commit, tests and repair together)
+on 5fbdb081, bundle /mnt/project-files/leftover-faults/l162/l162.bundle, by "Fix leftover faults from earlier builds".
+Third judge, 2027-01-01, written 12:55 UTC.
+Linux only: the built web app in Chromium, and for Quit a stand-in for the computer's host. Not Windows, not a Mac, not
+Android, not the real desktop app. What is said of the real host below is READ in its code, not run.
+
+How it was run: two builds of the app, with the repair (095b8233) and without it (its three interface files as at
+5fbdb081: WalletEditor.tsx, walletState.ts, AppContext.tsx), each in a folder of its own, the same engine in both.
+My tests and the config that serves a build from its folder: /mnt/project-files/judge3/l162/ (j-l162.spec.ts 17 tests,
+j-l162-more.spec.ts 9, j-l162-desk.spec.ts 7, j-l162-remove.spec.ts 3, j.config.ts; outputs in out/).
+
+1. The row's own tests (wallet.spec.ts, quit-unsaved.spec.ts)
+   without the repair: 3 failed, 15 passed (wallet.spec.ts:68 and :77, quit-unsaved.spec.ts:131), as they should
+   with the repair:    18 passed
+   Neighbours with the repair: kept-settings 4, learn-details 6, settings-behaviour 29 of its tests: none failed
+   (the rest of settings-behaviour was still running when this was written).
+
+2. Every way out of the page, inside the app (browser build). Kept = there again after the app is loaded again.
+                                                   without the repair   with the repair
+   another page of Settings and back                lost                 kept
+   the search box of Settings takes the page away   lost                 kept
+   the Close button, Settings opened again at once  lost                 kept
+   Esc; Esc with the caret still in the box         lost                 kept
+   a click beside the Settings window               lost                 kept
+   a narrow screen (375 wide), Esc                  lost                 kept
+   saved, then one box changed, and left            the change lost      the change kept
+   Save pressed and letters typed in the same breath  the letters lost   kept
+   a second profile added and named, and left       lost                 kept
+   typed in Arabic with the app in Arabic, Esc      lost                 kept
+   Forget asked for and cancelled, then left        lost                 kept
+   Forget with something typed, then left           nothing comes back   nothing comes back
+   typed and wiped out again by hand, then left     nothing kept         nothing kept
+   a store that refuses the write on leaving        (nothing tried)      said in words: "could not be saved"
+   Counts: my 17 + 9 tests with the repair 20 passed, 6 failed; without it 2 passed, 24 failed.
+   The six that fail with the repair are 3, 4 and 5 below.
+
+3. STILL LOST with the repair: Quit and the window's close button (the computer app)
+   The repair keeps the details when the host asks the page how much is unsaved (`unsavedNow`). The host asks only when
+   a window has a document open and none has told of unsaved changes. Read in apps/desktop/src-tauri/src/quit.rs:
+     quit_asking:  "if known > 0 || labels.is_empty() { ask_to_quit(app, known, false); return; }"
+                   (labels = windows_to_ask = the windows with a document open; open_report with count 0 removes one)
+     ask_to_quit:  with no document open and nothing unsaved: "Ask::Nothing => app.exit(0)"
+     close_asking: "if unsaved == 0 && !windows_to_ask(app).contains(&label) { return; }" (the window closes)
+   On the builder's stand-in host, with that rule added (j-l162-desk.spec.ts), with the repair:
+     a document open, nothing unsaved, Quit                    kept (the builder's case; also with Arabic)
+     NO document open (Home alone, as on the first day), Quit  LOST: the page is not asked
+     a document with an unsaved change and details typed, Quit LOST: the host asks about the document only; the
+                                                               person who presses Close loses the details unasked
+     the store refuses the write, Quit                         the host is answered "0 unsaved" and closes the app
+                                                               over details that are only in memory
+     the store is slow (5 s), Quit                             safe: the host is not answered in its 3 s and asks
+     another page of Settings, then Quit; Esc, then reopened   kept
+   4 passed, 3 failed with the repair; all 7 fail without it.
+   The first is the ordinary case: a new person opens ZOOD, goes to Settings, types their details and closes the app.
+
+4. STILL LOST with the repair: the browser app and Android (the same web build in a shell)
+   With Settings still open: the page loaded again at once, a second after typing, the tab closed, the window hidden
+   and the page loaded again: lost in all four, with and without the repair. Nothing listens for the page going away.
+   (After Esc the details are in the store within 20 ms: loaded again 0 ms after Esc lost, 20 ms and later kept.)
+
+5. NEW HARM the repair brings: a removal by one click is now for good
+   "Remove <profile>", and the × of an address, a bank account or a detail, ask nothing; they change the draft. Until
+   now, leaving the page without Save took a slip back. With the repair the draft is saved on leaving:
+     two profiles saved; "Remove" pressed on one (no question); Esc; the app loaded again:
+        without the repair: 2 profiles      with the repair: 1 profile, the other gone for good
+     the same with another page of Settings in place of Esc: 2 profiles / 1 profile
+     a saved phone number wiped from its box, Esc: without the repair still "0505550134", with it empty
+   (j-l162-remove.spec.ts: 2 of 2 pass without the repair, 2 of 2 fail with it.)
+   Also, small and needing two windows: details typed in one window and left without Save are now written whole over
+   what another window saved meanwhile (its phone number gone). Pressing Save did the same before.
+
+Verdict: SENT BACK. Inside the app the repair does what the row asks, by every way out I tried. It goes back for two
+things people will meet: the details are still lost on Quit in the most ordinary case (no document open), and a profile
+removed by one unasked click can no longer be taken back by leaving without Save.
