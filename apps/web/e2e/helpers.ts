@@ -409,3 +409,13 @@ export async function pageOnScreen(page: Page, pages: number): Promise<number> {
     return Math.floor((scroller.scrollTop + span / 2) / span) + 1;
   }, pages);
 }
+
+/** From here on every message to the engine is held back, as on a slow or busy computer. */
+export async function engineAnswersLate(page: Page, late = 500): Promise<void> {
+  await page.evaluate((ms) => {
+    const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+      setTimeout(() => post.apply(this, all), ms);
+    };
+  }, late);
+}

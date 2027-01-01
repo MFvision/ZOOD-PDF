@@ -1038,12 +1038,120 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return !own || sameBytes(own, bytes);
   }, []);
 
+  /** The tab this file is already open in, with the same things in it. */
+  const tabHolding = useCallback(
+    async (file: File): Promise<DocTab<SaveTarget> | undefined> => {
+      const path = nativePathOf(file);
+      const what = { name: file.name, size: file.size, path };
+      const open = tabOf(tabsRef.current, what);
+      if (!open || path) return open;
+      // Without a path a name and a size are all there is to go by, and two
+      // files can share both: a form filled by two people, the second never
+      // opened (break-test, 2026-12-31). So what is in them is compared too.
+      const alike = tabsRef.current.filter((tab) => tabOf([tab], what));
+      const bytes = await file.arrayBuffer();
+      for (const tab of alike) if (await holds(tab, bytes)) return tab;
+      return undefined;
+    },
+    [holds],
+  );
+
+  /** Lists a file just opened under Recent, with its picture; settled once that is made. */
+  const noteRecent = useCallback(async (file: File, opened: RemoteDocument, password: string | undefined, still: () => boolean): Promise<void> => {
+    if (!getSettings().keepRecent) return;
+    setRecent(addRecent(file.name, Date.now(), file.size));
+    // On the desktop, where it came from too, so it opens again directly.
+    const path = nativePathOf(file);
+    if (path) rememberRecentPath(file.name, path);
+    await keepFirstPage(file.name, opened, password, still);
+  }, []);
+
+  // The newest open under way, settled once it is over: opened, refused, or
+  // waiting for a password.
+  const opening = useRef<{ sequence: number; done: Promise<void> } | null>(null);
+  // The last file opened has its tab, behind the one in front (`openBehind`).
+  const keptBehind = useRef(false);
+  const openAgain = useRef<(file: File, password?: string, options?: OpenOptions) => Promise<boolean>>(async () => false);
+  /**
+   * A file whose opening was overtaken: another tab was clicked, another file
+   * opened or the one on screen closed before it was ready. The newest still
+   * comes in front, and this one gets its tab behind it. It used to be let go
+   * of, and nothing said so: on a slow or busy computer the file the person
+   * chose simply never opened (bug L77, 2027-01-01).
+   */
+  const openBehind = useCallback(
+    async (sequence: number, file: File, password: string | undefined, options: OpenOptions | undefined, fresh: DocTab<SaveTarget> | null, outcome: { opened: RemoteDocument } | { error: unknown }): Promise<boolean> => {
+      const opened = 'opened' in outcome ? outcome.opened : null;
+      try {
+        while (opening.current && opening.current.sequence !== sequence) await opening.current.done;
+        // In front after all: nothing else came on screen, or what was asked
+        // for is done there (a tool, work brought back after a crash).
+        const asking = lockedFile.current !== null;
+        if (!asking && ((!documentRef.current && options?.tab === undefined) || options?.recovered || options?.tool)) return await openAgain.current(file, password, options);
+        // Going back to a tab that is still there, as it was left: nothing is lost.
+        if (options?.tab !== undefined && !options.recovered && !fresh) return false;
+        const needsPassword = !opened && 'error' in outcome && errorKeyFor(outcome.error) === 'error.password';
+        // One that could not be read is named, without taking away a question for a password.
+        if (!opened && 'error' in outcome && !needsPassword && !isNotCurrent(outcome.error)) {
+          letGoOf(file);
+          if (asking) dispatch({ type: 'TOAST', key: 'error.openNamed', params: { name: file.name } });
+          else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
+          return false;
+        }
+        if (fresh) {
+          // The tab takes the file as it is on the disk now, unless it was
+          // worked in or shown meanwhile. What could be undone was the old copy's.
+          const now = tabsRef.current.find((tab) => tab.key === fresh.key);
+          if (!now?.parked || now.edited) return false;
+          tabHistories.take(fresh.key);
+          commitTabs(
+            tabsRef.current.map((tab) => (tab.key === fresh.key ? { ...tab, parked: file, saved: undefined, size: file.size } : tab)),
+            activeTabRef.current,
+          );
+          keptBehind.current = true;
+          return false;
+        }
+        // Chosen twice, it has its tab already.
+        if (await tabHolding(file)) return false;
+        if (tabsRef.current.length >= (options?.outside ? MAX_TABS_OUTSIDE : MAX_TABS)) {
+          if (options?.outside && !asking) dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideFull', name: file.name });
+          else dispatch({ type: 'TOAST', key: 'tabs.full' });
+          return false;
+        }
+        const live = tabsRef.current.find((tab) => tab.key === activeTabRef.current);
+        commitTabs(
+          insertAfter(tabsRef.current, activeTabRef.current, {
+            ...(live?.group !== undefined ? { group: live.group } : {}),
+            key: nextTabKey.current++,
+            name: file.name,
+            path: nativePathOf(file),
+            size: file.size,
+            parked: file,
+            // Asked for when the tab is shown, if it is still to be given.
+            password: needsPassword ? undefined : password,
+            page: Math.min(Math.max(1, options?.page ?? 1), opened?.pageCount ?? Number.MAX_SAFE_INTEGER),
+            edited: options?.unsaved === true,
+            save: null,
+          }),
+          activeTabRef.current,
+        );
+        if (opened && options?.recent !== false) await noteRecent(file, opened, password, () => true).catch(onlyLogged('keeping a picture of the first page'));
+        keptBehind.current = true;
+        return false;
+      } finally {
+        void opened?.free();
+      }
+    },
+    [commitTabs, tabHistories, tabHolding, noteRecent],
+  );
+
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
   const openFileNow = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
       sentToWindow.current = false;
+      keptBehind.current = false;
       // By content, not by name: see `pdfFile.ts`.
       if (!(await isPdf(file))) {
         // A Word, Excel or other file Create can make a PDF of goes there,
@@ -1060,22 +1168,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const keepError = options?.keepError === true;
       // A file already open in a tab is shown there, not opened twice.
       let switching = options?.tab;
+      /** The tab that takes this file because the one on the disk is newer. */
+      let renewed: DocTab<SaveTarget> | null = null;
       if (switching === undefined) {
-        let open = tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) });
         // Work brought back after a crash is shown in its file's tab whatever
         // that tab holds: the session had already opened the file as it is on
         // disk, "already open" was answered, and the recovered copy was then
         // thrown away unread (launch review, 2026-11-15).
         const recovered = options?.recovered;
-        // Without a path a name and a size are all there is to go by, and two
-        // files can share both: a form filled by two people, the second never
-        // opened (break-test, 2026-12-31). So what is in them is compared too.
-        if (open && !recovered && !nativePathOf(file)) {
-          const alike = tabsRef.current.filter((tab) => tabOf([tab], { name: file.name, size: file.size }));
-          const bytes = await file.arrayBuffer();
-          open = undefined;
-          for (const tab of alike) if (!open && (await holds(tab, bytes))) open = tab;
-        }
+        let open = recovered ? tabOf(tabsRef.current, { name: file.name, size: file.size, path: nativePathOf(file) }) : await tabHolding(file);
         // Work brought back takes its file's tab, unless that has newer work of
         // its own, not saved yet: it was replaced without a word (break-test, 2026-12-31).
         // Both stay then, the older beside the newer, under a name that says
@@ -1094,6 +1195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (await unsavedIn(open.key)) dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.changedOnDisk', name: file.name });
           else {
             fresh = true;
+            renewed = open;
             password = open.password;
           }
         }
@@ -1109,7 +1211,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // A tab brought back from the last run, not read yet: this file is it,
           // read just now (or work brought back after a crash, still unsaved).
           switching = open.key;
-          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(recovered ? { recovered } : {}), ...(options?.page !== undefined ? { page: options.page } : {}) };
+          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(options?.tool ? { tool: options.tool } : {}), ...(recovered ? { recovered } : {}), ...(options?.page !== undefined ? { page: options.page } : {}) };
         } else if (recovered) {
           // Never sent to a window of its own (that reads the file on disk),
           // and never refused for the number of tabs.
@@ -1129,6 +1231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       openSequence.current += 1;
       const sequence = openSequence.current;
+      let settle = (): void => {};
+      opening.current = { sequence, done: new Promise<void>((resolve) => (settle = resolve)) };
       dispatch({ type: 'DOCUMENT_LOADING', name: file.name, keepError: switching !== undefined || keepError });
       try {
         // The live document, as it is now, for its tab while another shows.
@@ -1178,10 +1282,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
         }
         const opened = await client.open(bytes, password);
-        if (sequence !== openSequence.current) {
-          void opened.free();
-          return false;
-        }
+        if (sequence !== openSequence.current) return await openBehind(sequence, file, password, options, renewed, { opened });
         // The document being left was read a moment ago, and the other file
         // has been opened since. Changed meanwhile (a letter typed, a stroke
         // landing), its tab would be put away without that, and say nothing:
@@ -1211,7 +1312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // crash is another file, with nothing before it to go back to.
           const left = tabHistories.take(switching);
           if (back.parked === file) history = left;
-          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, edited: tab.edited || options?.unsaved === true } : tab));
+          tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, password, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
           const page = Math.min(switching === activeTabRef.current ? pageHere : back.page, opened.pageCount);
@@ -1272,16 +1373,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
-        if (options?.recent !== false && getSettings().keepRecent) {
-          setRecent(addRecent(file.name, Date.now(), file.size));
-          // On the desktop, where it came from too, so it opens again directly.
-          const path = nativePathOf(file);
-          if (path) rememberRecentPath(file.name, path);
-          void keepFirstPage(file.name, opened, password, () => !pictureBlocked.current);
-        }
+        if (options?.recent !== false) void noteRecent(file, opened, password, () => !pictureBlocked.current);
         return true;
       } catch (err) {
-        if (sequence !== openSequence.current) return false;
+        if (sequence !== openSequence.current) return openBehind(sequence, file, password, options, renewed, { error: err });
         if (isNotCurrent(err)) {
           dispatch({ type: 'DOCUMENT_FAILED', error: 'file.notReady' });
           return false;
@@ -1298,10 +1393,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // screen through later steps and read as if they had failed (First Five, Rami).
         dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
         return false;
+      } finally {
+        settle();
+        if (opening.current?.sequence === sequence) opening.current = null;
       }
     },
-    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView],
+    [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView, tabHolding, openBehind, noteRecent],
   );
+  useEffect(() => {
+    openAgain.current = openFileNow;
+  }, [openFileNow]);
 
   /** Opens a file, once the pages on their way to another tab are there, at the page asked for. */
   const openFile = useCallback(
@@ -1881,7 +1982,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!mounted.current) return;
       // A file that is not a PDF, is damaged or needs its password says so itself.
       const shown = await openFileRef.current(toFile(picked), undefined, { outside: true, tool: request.tool, ...(failed ? { keepError: true } : {}) });
-      if (!shown) failed = true;
+      if (!shown && !keptBehind.current) failed = true;
       if (!shown || !mounted.current) continue;
       // In a window of its own ("Open documents in: New windows"): the tool
       // went with it. Applied here it reached the document this window
@@ -3228,7 +3329,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // Onto "+": the pages as a document of their own, in a new tab.
           const name = extractedFileName(from.name, pages.map((page) => page + 1));
           const shown = await openFileNow(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
-          if (shown && asks) tellOpen({ made: 'taken', names: [from.name] });
+          if ((shown || keptBehind.current) && asks) tellOpen({ made: 'taken', names: [from.name] });
           return;
         }
         const target = tabNow();
@@ -3309,7 +3410,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         dispatch({ type: 'SET_ACTIVE_TOOL', tool: null });
         const shown = await openFile(new File([bytes], combinedFileName(files.map((file) => file.name), word), { type: 'application/pdf' }), undefined, { unsaved: true });
-        if (shown) tellOpen({ made: 'combined', names: [...new Set(files.filter((file) => file.asks).map((file) => file.name))] });
+        if (shown || keptBehind.current) tellOpen({ made: 'combined', names: [...new Set(files.filter((file) => file.asks).map((file) => file.name))] });
       } catch (error) {
         // The engine refuses a file that brings no readable pages: say which
         // problem it is, not just that combining failed.

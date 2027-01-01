@@ -1246,6 +1246,16 @@ unread. Not released.
   A file that did not open at all (damaged, its password not given, a Word file no PDF could be made
   of) left its page to the next one too: the page is now part of opening (`OpenOptions.page`).
   Linux web build only; the slow file is a fast one held back, not a real long one.
+- **A file being opened was lost when something else was done before it was ready** (L77, on
+  2027-01-01; 0.4.45 has it too by reading): another tab clicked, a second file chosen, or the document
+  on screen closed, and on a slow or busy computer the file never opened and nothing said so. The
+  newest still comes in front; the one overtaken now gets its tab behind it (`openBehind` in
+  `state/AppContext.tsx`), asks for its password when that tab is clicked, and is named if it cannot be
+  read. It still comes in front when nothing else is on screen, when it was sent here to be signed,
+  printed or asked about, and when it is work brought back after a crash. A tab's password typed once
+  is kept with the tab, also for one brought back from the last run. Tests: `open-then-tab.spec.ts`,
+  `open-from-outside.spec.ts`, `recovery.spec.ts`. Linux web build only, with the engine held back half
+  a second; not tried on a slow Windows computer.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app

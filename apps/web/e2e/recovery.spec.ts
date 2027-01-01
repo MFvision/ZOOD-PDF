@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
-import { chooseTool, corpus, documentStatus, openPdf, test } from './helpers';
+import { INVOICE, chooseTool, corpus, documentStatus, engineAnswersLate, openPdf, test } from './helpers';
 
 /**
  * Autosave's recovery copy, brought back after the app went away with work
@@ -132,4 +132,52 @@ test('restoring over the same file, already on screen, shows the recovered work'
   await page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true }).click();
   await download;
   await expect.poll(keptSize).toBe(0);
+});
+
+/** On a slow computer, a tab clicked just after Restore dropped the work, and nothing said so (bug L77, 2027-01-01). */
+test('work restored comes on screen also when another tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await openPdf(page, corpus('generated/chrome-notonaskh-justified-3pages.pdf'));
+  await chooseTool(page, 'Organize');
+  const pane = page.locator('.pane-end');
+  await pane.getByRole('button', { name: 'Select all', exact: true }).click();
+  await pane.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
+  await pane.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(documentStatus(page)).toContainText('Edited');
+  await page.clock.fastForward(65_000);
+  const kept = () =>
+    page.evaluate(async () =>
+      // Only once the app has made it: an empty one made here would lack its store.
+      !(await indexedDB.databases()).some((db) => db.name === 'zood-recovery')
+        ? 0
+        : new Promise<number>((resolve) => {
+            const open = indexedDB.open('zood-recovery');
+            open.onerror = () => resolve(0);
+            open.onsuccess = () => {
+              const db = open.result;
+              if (!db.objectStoreNames.contains('entries')) return resolve(0);
+              const count = db.transaction('entries').objectStore('entries').count();
+              count.onsuccess = () => resolve(count.result);
+              count.onerror = () => resolve(0);
+            };
+          }),
+    );
+  await expect.poll(kept).toBe(1);
+  await page.reload();
+  const banner = page.locator('.banner-recovery');
+  await expect(banner).toBeVisible();
+  const tabs = page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
+  await page.locator('input[type="file"]').first().setInputFiles(INVOICE);
+  await expect(tabs).toHaveCount(1);
+  await page.locator('input[type="file"]').first().setInputFiles(corpus('generated/chrome-cairo-mixed-invoice.pdf'));
+  await expect(tabs).toHaveCount(2);
+  await page.waitForTimeout(1000);
+  await engineAnswersLate(page);
+  await banner.getByRole('button', { name: 'Restore' }).click();
+  await page.waitForTimeout(200);
+  await tabs.nth(0).click();
+  await expect(tabs).toHaveCount(3, { timeout: 20_000 });
+  await expect(tabs.filter({ hasText: 'notonaskh' })).toContainText('•');
+  await expect(documentStatus(page)).toContainText('of 3', { timeout: 20_000 });
 });
