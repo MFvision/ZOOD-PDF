@@ -71,6 +71,19 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+## Pages asked for in the wrong file, and protected files with a page lost (2027-01-01, L63 and L69)
+
+- A Library hit whose file had become shorter sent the next file opened to the hit's page. The page
+  is now asked for in the file it belongs to, and only if that file has it (`openFile` in
+  `state/AppContext.tsx`). The same made a page named in an AI answer about the open documents come
+  up at the page its tab had been left at: the page now goes with the tab (`activateTab(key, page)`).
+  Tests: `home.spec.ts`, `ai-chat.spec.ts`.
+- A protected file whose streams have lost their length lost a page now and then: the last byte of
+  protected data can look like half a line end, and went with it. Data protected with AES is whole
+  blocks of 16 bytes, and that tells which it is (`warraq-pdf/src/mend.rs`). Files protected the old
+  way (RC4) have no blocks and are read as before: there a lost last byte costs that byte alone.
+  Test: `damaged_pages.rs`.
+- Run on Linux only.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
