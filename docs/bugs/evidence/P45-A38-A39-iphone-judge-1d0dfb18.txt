@@ -1,0 +1,161 @@
+TOUCH two fingers on the page zoom with no tool: true, page (0.0, 168.66666666666666, 402.0, 705.3333333333333): ["down, 2 on the screen, from 0.0 to 5.0, now 0.6666666666666666", "pinch began by 0.6666666666666666, from 0.0 to 5.0, now 0.6666666666666666", "up, from 0.0 to 5.0, now 1.1884596288896407", "pinch ended by 1.1884596288896407, from 0.0 to 5.0, now 1.1884596288896407", "at rest, from 0.0 to 5.0, now 1.1884596288896407"]
+TOUCH and back with no tool: ["down, 2 on the screen, from 0.0 to 5.0, now 1.1884596288896407", "up, from 0.0 to 5.0, now 1.1884596288896407", "at rest, from 0.0 to 5.0, now 1.1884596288896407"]
+TOUCH two fingers on the page zoom with the highlighter: true, page (0.0, 160.0, 402.0, 714.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.1884596288896407", "pinch began by 1.1884596288896407, from 0.0 to 5.0, now 1.1884596288896407", "up, from 0.0 to 5.0, now 2.1186544342507636", "pinch ended by 2.1186544342507636, from 0.0 to 5.0, now 2.1186544342507636", "at rest, from 0.0 to 5.0, now 2.1186544342507636"]
+TOUCH and back with the highlighter: ["down, 2 on the screen, from 0.0 to 5.0, now 2.1186544342507636", "up, from 0.0 to 5.0, now 2.1186544342507636", "at rest, from 0.25 to 5.0, now 2.1186544342507636"]
+TOUCH two fingers on the page zoom with the pen: true, page (0.0, 160.0, 402.0, 714.0): ["down, 2 on the screen, from 0.25 to 5.0, now 2.1186544342507636", "pinch began by 2.1186544342507636, from 0.25 to 5.0, now 2.1186544342507636", "up, from 0.25 to 5.0, now 3.776902894012599", "pinch ended by 3.776902894012599, from 0.25 to 5.0, now 3.776902894012599", "at rest, from 0.25 to 5.0, now 3.776902894012599"]
+TOUCH and back with the pen: ["down, 2 on the screen, from 0.25 to 5.0, now 3.776902894012599", "up, from 0.25 to 5.0, now 3.776902894012599", "at rest, from 0.25 to 5.0, now 3.776902894012599"]
+TOUCH two fingers on the page zoom with the bar open and no tool: true, page (0.0, 160.0, 402.0, 714.0): ["down, 2 on the screen, from 0.25 to 5.0, now 3.776902894012599", "pinch began by 3.776902894012599, from 0.25 to 5.0, now 3.776902894012599", "up, from 0.25 to 5.0, now 6.286969668887256", "pinch ended by 6.733044917655667, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0"]
+TOUCH and back with the bar open and no tool: ["down, 2 on the screen, from 0.25 to 5.0, now 5.0", "up, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0"]
+TOUCH two fingers on the page zoom after the tool: false, page (0.0, 168.66666666666666, 402.0, 705.3333333333333): ["down, 1 on the screen, from 0.25 to 5.0, now 5.0", "up, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0", "down, 1 on the screen, from 0.25 to 5.0, now 5.0", "up, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0"]
+TOUCH two fingers on the page, fast zoom after the tool: false, page (0.0, 168.66666666666666, 402.0, 705.3333333333333): ["down, 2 on the screen, from 0.25 to 5.0, now 5.0", "pinch began by 5.0, from 0.25 to 5.0, now 5.0", "up, from 0.25 to 5.0, now 7.19524899937273", "pinch ended by 8.913447216672305, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0"]
+TOUCH two fingers on the whole app zoom after the tool: false, page (0.0, 0.0, 402.0, 874.0): ["down, 2 on the screen, from 0.25 to 5.0, now 5.0", "pinch began by 5.0, from 0.25 to 5.0, now 5.0", "up, from 0.25 to 5.0, now 7.087184548232384", "pinch ended by 8.582761391501469, from 0.25 to 5.0, now 5.0", "at rest, from 0.25 to 5.0, now 5.0"]
+TOUCH two fingers on the page zoom with no tool: false, page (0.0, 139.0, 1032.0, 1237.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.7114427860696517", "pinch began by 1.7114427860696517, from 0.0 to 5.0, now 1.7114427860696517", "up, from 0.0 to 5.0, now 1.7114427860696517", "pinch ended by 3.260268984275289, from 0.0 to 5.0, now 1.7114427860696517", "at rest, from 0.0 to 5.0, now 1.7114427860696517"]
+TOUCH two fingers on the page, fast zoom with no tool: false, page (0.0, 139.0, 1032.0, 1237.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.7114427860696517", "pinch began by 1.7114427860696517, from 0.0 to 5.0, now 1.7114427860696517", "up, from 0.0 to 5.0, now 1.7114427860696517", "pinch ended by 3.260268984275289, from 0.0 to 5.0, now 1.7114427860696517", "at rest, from 0.0 to 5.0, now 1.7114427860696517"]
+TOUCH two fingers on the whole app zoom with no tool: false, page (0.0, 0.0, 1032.0, 1376.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.7114427860696517", "pinch began by 1.7114427860696517, from 0.0 to 5.0, now 1.7114427860696517", "up, from 0.0 to 5.0, now 1.7114427860696517", "pinch ended by 3.1841752760214703, from 0.0 to 5.0, now 1.7114427860696517", "at rest, from 0.0 to 5.0, now 1.7114427860696517"]
+TOUCH two fingers on the page zoom with the highlighter: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on the page, fast zoom with the highlighter: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on its scroll view zoom with the highlighter: false, page (0.0, 130.0, 150.0, 1246.0): []
+TOUCH two fingers on the whole app zoom with the highlighter: false, page (0.0, 0.0, 1032.0, 1376.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.719816381601673, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on the page zoom with the pen: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on the page, fast zoom with the pen: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on its scroll view zoom with the pen: false, page (0.0, 130.0, 150.0, 1246.0): []
+TOUCH two fingers on the whole app zoom with the pen: false, page (0.0, 0.0, 1032.0, 1376.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.719816381601673, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on the page zoom with the bar open and no tool: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on the page, fast zoom with the bar open and no tool: false, page (150.5, 130.0, 881.5, 1246.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.8979623475990026, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+TOUCH two fingers on its scroll view zoom with the bar open and no tool: false, page (0.0, 130.0, 150.0, 1246.0): []
+TOUCH two fingers on the whole app zoom with the bar open and no tool: false, page (0.0, 0.0, 1032.0, 1376.0): ["down, 2 on the screen, from 0.0 to 5.0, now 1.4618573797678276", "pinch began by 1.4618573797678276, from 0.0 to 5.0, now 1.4618573797678276", "up, from 0.0 to 5.0, now 1.4618573797678276", "pinch ended by 2.719816381601673, from 0.0 to 5.0, now 1.4618573797678276", "at rest, from 0.0 to 5.0, now 1.4618573797678276"]
+==A38-A39
+[36;1m    grep -E "Test Case .*(passed|failed)|error:|TOUCH|TYPED|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true[0m
+Test Case '-[PDFEditorTests.FormAutofillTests testABirthDateIsWrittenAsTheFieldAsks]' passed (0.400 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAFieldsBoxIsComparedWithTheLinesInTheCoresSpace]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAHeadingThatIsNoTitleStillCounts]' passed (0.056 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALetterheadOverTheTitleSaysNothing]' passed (0.026 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALineToReadAQuestionAndTheWordsOfATickBoxAreNoHeading]' passed (0.022 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAModelsPickForSomebodyNotKnownIsDropped]' passed (0.005 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsFieldIsNeverOfferedMyDetails]' passed (0.032 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsNumberIsNeverThePersonsOwn]' passed (0.113 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testANumberLongerThanItsFieldIsNeverCutNorOverflows]' passed (0.226 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testARefusedValueIsMarkedOnTheReviewSheet]' passed (0.205 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleAboutSomebodyElseAsksButForThePersonsOwn]' passed (0.024 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsNotAHeading]' passed (0.061 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsToldFromAPersonByItsMainWord]' passed (0.369 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAutofillDoesNotWriteADateTheFormRefuses]' passed (0.161 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testEachBoxOfALineTakesItsOwnWords]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFieldsOnOneLineEachTakeTheirOwnDetail]' passed (0.445 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFillFormDoesNotSaveADateTheFormRefuses]' passed (0.235 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testLabelsComeFromTheLineBesideTheField]' passed (0.001 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testListsTheArabicFormsTextFieldsWithTheirLabels]' passed (0.528 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne]' passed (0.099 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMyOwnFieldsAreStillOffered]' passed (0.017 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testNothingInventedReachesAField]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testOfTwoPeopleWhoAgreeNeitherIsTakenForThePerson]' passed (0.067 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheCheckersHeadings]' passed (1.072 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheEngineIsHandedKeysNeverValues]' passed (0.538 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheFakeEngineMapsFieldsToTheProfile]' passed (0.514 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' passed (0.253 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' passed (0.181 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOwnerOrTheTenantIsThePersonWhereNobodyElseCouldBe]' passed (0.165 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testThePartsOfAFormAreReadOverAllItsPages]' passed (0.048 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingNobodyListedTheBoxesAreAsked]' passed (0.326 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingOfOrdinaryWordsNothingIsAsked]' passed (0.522 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingThatIsNotKnownItIsAsked]' passed (0.065 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderATradeNobodyListedTheFormIsAsked]' passed (0.047 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderSomebodyByTheirTradeOrTheCompanyTheBoxesAreAsked]' passed (0.274 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked]' passed (0.050 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn]' passed (0.219 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.100 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWritesValuesThatReadBackAndLeavesTheFileUntilSave]' passed (1.554 seconds).
+	 Executed 39 tests, with 0 failures (0 unexpected) in 9.029 (9.050) seconds
+Test Case '-[PDFEditorTests.FormLabelTests testADetailBesideSomebodyNotKnownIsNotThePersons]' passed (0.020 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testAHeadingNumbersPeopleInEitherDigitsOrByALetter]' passed (0.002 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testALetterStoredInTwoPartsIsTheSameLetter]' passed (0.052 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreSomebodyElsesOrSomethingElse]' passed (0.022 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreThePersonsOwn]' passed (0.027 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testOrdinaryLabelsAreStillFilled]' passed (0.034 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testThePersonsOwnOnRealFormsIsStillTheirs]' passed (0.031 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheSecondApplicantIsNotThePerson]' passed (0.020 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheWordsLearntLetNobodyElseThrough]' passed (0.026 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testWhicheverOfTheBoxsWordsSaysSo]' passed (0.004 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.237 (1.010) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 9.266 (10.060) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 9.266 (10.914) seconds
+Test Case '-[PDFEditorTests.FormAutofillTests testABirthDateIsWrittenAsTheFieldAsks]' passed (0.385 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAHeadingThatIsNoTitleStillCounts]' passed (0.048 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALetterheadOverTheTitleSaysNothing]' passed (0.023 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALineToReadAQuestionAndTheWordsOfATickBoxAreNoHeading]' passed (0.017 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAModelsPickForSomebodyNotKnownIsDropped]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsFieldIsNeverOfferedMyDetails]' passed (0.046 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsNumberIsNeverThePersonsOwn]' passed (0.029 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testANumberLongerThanItsFieldIsNeverCutNorOverflows]' passed (0.230 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testARefusedValueIsMarkedOnTheReviewSheet]' passed (0.212 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleAboutSomebodyElseAsksButForThePersonsOwn]' passed (0.021 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsNotAHeading]' passed (0.054 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsToldFromAPersonByItsMainWord]' passed (0.308 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAutofillDoesNotWriteADateTheFormRefuses]' passed (0.081 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testEachBoxOfALineTakesItsOwnWords]' passed (0.002 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFieldsOnOneLineEachTakeTheirOwnDetail]' passed (0.341 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFillFormDoesNotSaveADateTheFormRefuses]' passed (0.132 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testListsTheArabicFormsTextFieldsWithTheirLabels]' passed (0.421 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne]' passed (0.134 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMyOwnFieldsAreStillOffered]' passed (0.031 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testNothingInventedReachesAField]' passed (0.007 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testOfTwoPeopleWhoAgreeNeitherIsTakenForThePerson]' passed (0.102 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheCheckersHeadings]' passed (0.831 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheEngineIsHandedKeysNeverValues]' passed (0.494 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheFakeEngineMapsFieldsToTheProfile]' passed (0.515 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' passed (0.251 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' passed (0.151 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOwnerOrTheTenantIsThePersonWhereNobodyElseCouldBe]' passed (0.208 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testThePartsOfAFormAreReadOverAllItsPages]' passed (0.043 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingNobodyListedTheBoxesAreAsked]' passed (0.393 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingOfOrdinaryWordsNothingIsAsked]' passed (0.443 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingThatIsNotKnownItIsAsked]' passed (0.046 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderATradeNobodyListedTheFormIsAsked]' passed (0.083 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderSomebodyByTheirTradeOrTheCompanyTheBoxesAreAsked]' passed (0.324 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked]' passed (0.022 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn]' passed (0.299 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.110 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWritesValuesThatReadBackAndLeavesTheFileUntilSave]' passed (1.578 seconds).
+	 Executed 39 tests, with 0 failures (0 unexpected) in 8.424 (8.473) seconds
+Test Case '-[PDFEditorTests.FormLabelTests testADetailBesideSomebodyNotKnownIsNotThePersons]' passed (0.030 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testAHeadingNumbersPeopleInEitherDigitsOrByALetter]' passed (0.005 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testALetterStoredInTwoPartsIsTheSameLetter]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreSomebodyElsesOrSomethingElse]' passed (0.029 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreThePersonsOwn]' passed (0.037 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testOrdinaryLabelsAreStillFilled]' passed (0.038 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheSecondApplicantIsNotThePerson]' passed (0.011 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheWordsLearntLetNobodyElseThrough]' passed (0.027 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testWhicheverOfTheBoxsWordsSaysSo]' passed (0.005 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.217 (0.222) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 8.641 (8.696) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 8.641 (8.697) seconds
+[36;1mgrep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" before-test.log | sort -u | head -80 || true[0m
+[36;1mgrep -q "Test Case .*failed" before-test.log[0m
+	 Executed 2 tests, with 30 failures (0 unexpected) in 1.700 (1.702) seconds
+	 Executed 2 tests, with 30 failures (0 unexpected) in 1.700 (1.703) seconds
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - المتقدم المشارك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدم الطلب المشارك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدمة الطلب المشاركة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - بيانات مقدم الطلب المشارك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدم الطلب (ب)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:851: error: -[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدم الطلب 2
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:865: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - المؤمن له, المؤمن له المشترك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:865: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدم الطلب, مقدم الطلب المشترك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:865: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - مقدم الطلب, مقدمة الطلب المشتركة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:865: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - العميل, العميل المشترك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:865: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]") - المتقدم, المتقدم المشترك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:866: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - المؤمن له المشترك, المؤمن له
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:866: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - مقدم الطلب المشترك, مقدم الطلب
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:866: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - مقدمة الطلب المشتركة, مقدم الطلب
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:866: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - العميل المشترك, العميل
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:866: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - المتقدم المشترك, المتقدم
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - المشاركة في الورشة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - المشارك في الفعالية
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - الموظف المشارك في المسابقة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - المتدرب المشارك في البرنامج
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Course participants
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Event attendee
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Participant in the workshop
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:871: error: -[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Program participant
+Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' failed (1.450 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' failed (0.250 seconds).
