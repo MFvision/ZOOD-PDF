@@ -1,3 +1,4 @@
+import CoreText
 import Foundation
 import Observation
 import PDFKit
@@ -259,7 +260,7 @@ final class EditModel {
     /// core. On Automatic the paragraph's own font is tried first — the core
     /// draws with it when every letter is one the document has — and the
     /// closest bundled face is embedded otherwise; a chosen face is embedded
-    /// as it is. Nothing is written when the text is the same.
+    /// as it is, unless it lacks letters another has (`EditFace.orBetter`). Nothing is written when the text is the same.
     func commit() async {
         guard let editing, !working else { return }
         let text = draft
@@ -268,7 +269,8 @@ final class EditModel {
             return
         }
         let automatic = automaticFont
-        let drawn = automatic ? closestFace : font
+        let chosen = font
+        let drawn = automatic ? closestFace : chosen.orBetter(for: text)
         guard let face = drawn.bytes else {
             error = "The bundled font is missing."
             return
@@ -288,6 +290,7 @@ final class EditModel {
                 return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: face)
             }
             notice = Self.notice(for: result, drawnIn: drawn, automatic: automatic)
+                ?? (automatic ? nil : EditFace.insteadNote(chosen: chosen, drawn: drawn))
             cancel()
             edits += 1
         } catch {
@@ -320,7 +323,8 @@ final class EditModel {
             return
         }
         // A new line has no paragraph to match: its script chooses the face.
-        let drawn = automaticFont ? EditFace.closest(fontClass: nil, text: trimmed, rightToLeft: false) : font
+        let drawn = automaticFont ? EditFace.closest(fontClass: nil, text: trimmed, rightToLeft: false) : font.orBetter(for: trimmed)
+        let instead = automaticFont ? nil : EditFace.insteadNote(chosen: font, drawn: drawn)
         guard let face = drawn.bytes else {
             error = "The bundled font is missing."
             return
@@ -335,6 +339,7 @@ final class EditModel {
                 try await core.addText(page: page, x: Float(point.x), y: Float(point.y),
                                        size: size, text: trimmed, font: face, color: hex)
             }
+            notice = instead
             cancel()
             placingArmed = false
             edits += 1
@@ -604,8 +609,56 @@ enum EditFace: String, CaseIterable, Identifiable {
             }
         }
         let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if hasArabic || (empty && rightToLeft) { return fontClass == "sans" ? .cairo : .amiri }
-        return fontClass == "serif" ? .amiri : .inter
+        let close: EditFace = if hasArabic || (empty && rightToLeft) {
+            fontClass == "sans" ? .cairo : .amiri
+        } else {
+            fontClass == "serif" ? .amiri : .inter
+        }
+        return close.orBetter(for: text)
+    }
+
+    /// This face, unless another the app carries has more of the letters of
+    /// `text`: a letter a face does not have is drawn as an empty box, on the
+    /// page and in the saved file (Arabic with Inter chosen, 2026-12-31; the
+    /// desktop's `faceFor`).
+    func orBetter(for text: String) -> EditFace {
+        var best = self
+        var fewest = lettersMissing(in: text)
+        guard fewest > 0 else { return self }
+        let others: [EditFace] = switch self {
+        case .inter: [.cairo, .amiri]
+        case .cairo: [.amiri, .inter]
+        case .amiri: [.cairo, .inter]
+        }
+        for face in others {
+            let missing = face.lettersMissing(in: text)
+            if missing < fewest { (best, fewest) = (face, missing) }
+        }
+        return best
+    }
+
+    /// How many different characters of `text` this face does not have.
+    /// Spaces, marks over and under a letter and signs that draw nothing are
+    /// not asked for, as in the core (`Shaper::covers`).
+    func lettersMissing(in text: String) -> Int {
+        guard let has = EditFaceStore.characters(of: self) else { return 0 }
+        return Set(text.unicodeScalars).filter { Self.isDrawn($0) && !has.contains($0) }.count
+    }
+
+    private static func isDrawn(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .nonspacingMark, .spacingMark, .enclosingMark,
+             .spaceSeparator, .lineSeparator, .paragraphSeparator:
+            return false
+        default:
+            return scalar.value != 0x0640
+        }
+    }
+
+    /// Said where a chosen face was not used, because it lacks letters of the text.
+    static func insteadNote(chosen: EditFace, drawn: EditFace) -> LocalizedStringKey? {
+        guard drawn != chosen else { return nil }
+        return "\(chosen.name) does not have all the letters of this text, so it is written in \(drawn.name)."
     }
 }
 
@@ -613,7 +666,20 @@ enum EditFace: String, CaseIterable, Identifiable {
 /// and an edit asks for the same one again and again.
 private enum EditFaceStore {
     nonisolated(unsafe) private static var cache: [EditFace: Data] = [:]
+    nonisolated(unsafe) private static var characters: [EditFace: CharacterSet] = [:]
     private static let lock = NSLock()
+
+    /// The characters a face has, read from its file once.
+    static func characters(of face: EditFace) -> CharacterSet? {
+        guard let data = bytes(of: face) else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        if let held = characters[face] { return held }
+        guard let provider = CGDataProvider(data: data as CFData), let font = CGFont(provider) else { return nil }
+        let found = CTFontCopyCharacterSet(CTFontCreateWithGraphicsFont(font, 12, nil, nil)) as CharacterSet
+        characters[face] = found
+        return found
+    }
 
     static func bytes(of face: EditFace) -> Data? {
         lock.lock()

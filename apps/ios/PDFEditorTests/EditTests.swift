@@ -221,6 +221,30 @@ final class EditTests: XCTestCase {
         }
     }
 
+    /// Arabic typed with Inter chosen was drawn as empty boxes, and nothing
+    /// said so (found on the desktop, 2026-12-31).
+    func testAFaceWithoutTheLettersIsNotUsed() async throws {
+        XCTAssertEqual(EditFace.inter.orBetter(for: "معتمد من الإدارة"), .cairo)
+        XCTAssertEqual(EditFace.inter.orBetter(for: "Invoice فاتورة"), .cairo)
+        XCTAssertEqual(EditFace.amiri.orBetter(for: "Договор"), .inter)
+        for face in EditFace.allCases {
+            XCTAssertEqual(face.orBetter(for: "Invoice 2026, 50%"), face, "a face that has the letters is kept")
+        }
+        XCTAssertEqual(EditFace.amiri.orBetter(for: "فاتورة رقم ٥٠، مُعتمَدة"), .amiri)
+
+        let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
+        let edit = EditModel(model: model)
+        edit.font = .inter
+        edit.beginLine(at: CGPoint(x: 80, y: 60), onPage: 0)
+        edit.draft = "معتمد من الإدارة"
+        await edit.addLine()
+        try await settle(edit)
+        XCTAssertNotNil(edit.notice, "the person is told that it is not in Inter")
+        let added = model.bytes
+        XCTAssertNotNil(added.range(of: Data("WARRAQ+Cairo".utf8)), "the line is embedded in Cairo")
+        XCTAssertNil(added.range(of: Data("WARRAQ+Inter".utf8)))
+    }
+
     func testAnEmptyLineWritesNothing() async throws {
         let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         let edit = EditModel(model: model)

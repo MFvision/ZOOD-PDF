@@ -258,7 +258,7 @@ enum BatchEngine {
         let chosen = try pages(step, count: count)
         if chosen.isEmpty { return doc }
         let form = markForm(step, locale: context.locale)
-        guard let font = form.font.bytes else { throw CoreError.badReply("the bundled font is missing") }
+        guard let font = MarkSpec.face(for: form, fileName: context.name, now: context.now).bytes else { throw CoreError.badReply("the bundled font is missing") }
         struct Args: Encodable {
             let password: String?
             let mark: [String: JSONValue]
