@@ -12,6 +12,9 @@ import UIKit.UIGestureRecognizerSubclass
 final class TouchLog: UIGestureRecognizer {
     private var file: URL?
     private weak var pinch: UIGestureRecognizer?
+    private var moves = 0
+    private var steps = 0
+    private static var plainWindow: UIWindow?
 
     static func watch(_ pages: PDFView) {
         let arguments = ProcessInfo.processInfo.arguments
@@ -21,6 +24,25 @@ final class TouchLog: UIGestureRecognizer {
         log.cancelsTouchesInView = false
         log.delaysTouchesEnded = false
         pages.addGestureRecognizer(log)
+        // `-warraqPlainPages YES`: PDFKit's own view of the same file over
+        // everything, with nothing of ZOOD's on it. What fails there too is
+        // PDFKit's or the simulator's.
+        guard plainWindow == nil, UserDefaults.standard.bool(forKey: "warraqPlainPages"), let file = pages.document?.dataRepresentation() else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard plainWindow == nil, let scene = pages.window?.windowScene else { return }
+            let plain = PDFView()
+            plain.autoScales = true
+            plain.document = PDFDocument(data: file)
+            let controller = UIViewController()
+            controller.view = plain
+            let window = UIWindow(windowScene: scene)
+            window.windowLevel = .alert + 1
+            window.rootViewController = controller
+            window.isHidden = false
+            plainWindow = window
+            watch(plain)
+        }
     }
 
     override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
@@ -35,7 +57,20 @@ final class TouchLog: UIGestureRecognizer {
             found.addTarget(self, action: #selector(pinched(_:)))
             pinch = found
         }
-        note("down, \(event.allTouches?.count ?? 0) on the screen")
+        (moves, steps) = (0, 0)
+        note("down, \(event.allTouches?.count ?? 0) on the screen at \(places(event))")
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesMoved(touches, with: event)
+        moves += 1
+    }
+
+    private func places(_ event: UIEvent) -> String {
+        (event.allTouches ?? []).map { touch in
+            let at = touch.location(in: view)
+            return "(\(Int(at.x)) \(Int(at.y)))"
+        }.sorted().joined(separator: " ")
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -49,7 +84,7 @@ final class TouchLog: UIGestureRecognizer {
     }
 
     private func lifted(_ how: String, _ event: UIEvent) {
-        note(how)
+        note("\(how) at \(places(event)) after \(moves) moves")
         let down = (event.allTouches ?? []).contains { $0.phase != .ended && $0.phase != .cancelled }
         guard !down else { return }
         state = .failed
@@ -61,14 +96,21 @@ final class TouchLog: UIGestureRecognizer {
     }
 
     @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
-        guard gesture.state != .changed else { return }
-        note("pinch \(gesture.state == .began ? "began" : "ended") by \(gesture.scale)")
+        if gesture.state == .changed {
+            steps += 1
+            // The first few say whether the pages follow the fingers.
+            if steps <= 3 { note("pinch goes on by \(gesture.scale)") }
+            return
+        }
+        note("pinch \(gesture.state == .began ? "began" : "ended") by \(gesture.scale) after \(steps) steps")
     }
 
     /// One line, which ends with how far the pages are zoomed.
     private func note(_ what: String) {
         guard let file, let pages = view as? PDFView else { return }
-        let line = "\(what), from \(pages.minScaleFactor) to \(pages.maxScaleFactor), now \(pages.scaleFactor)\n"
+        let scroller = pages.documentView?.superview as? UIScrollView
+        let inner = scroller.map { "scroll view \($0.zoomScale) of \($0.minimumZoomScale) to \($0.maximumZoomScale)\($0.isZooming ? " zooming" : "")" } ?? "no scroll view"
+        let line = "\(what), \(inner), \(pages.autoScales ? "fitted" : "free"), from \(pages.minScaleFactor) to \(pages.maxScaleFactor), now \(pages.scaleFactor)\n"
         guard let handle = try? FileHandle(forWritingTo: file) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()

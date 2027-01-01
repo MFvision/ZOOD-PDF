@@ -149,43 +149,9 @@ final class AnnotateUITests: XCTestCase {
     /// page scrolls, zooms and selects its words as before. (A tool puts
     /// PDFKit in its markup mode, and that must not stay behind.)
     func testThePageScrollsZoomsAndSelectsAfterATool() throws {
-        // The app writes down each touch that reaches the pages and how far
-        // they are zoomed, so a page that stands still says whether the
-        // fingers never came (the simulator) or ZOOD ignored them.
-        let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
-        try Data().write(to: log)
-        let ui = try PartBApp.launch(fixture: PartBApp.threePages, arguments: ["-warraqTouchLog", log.path])
-        ui.waitForPage(containing: "الفصل")
-        var read = 0
-        /// What the app wrote since it was last asked.
-        func heard() -> [String] {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
-            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
-            defer { read = lines.count }
-            return Array(lines.dropFirst(read))
-        }
-        func zoom(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
-        /// Whether two fingers zoom in, said in the log for each state. Not
-        /// every pinch a simulator makes arrives, so there are four tries,
-        /// each on another element.
-        func zooms(_ when: String) -> Bool {
-            let pages = ui.app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > 300 }
-            let tries: [(name: String, element: XCUIElement?, speed: CGFloat)] = [
-                ("the page", ui.page, 1.5), ("the page, fast", ui.page, 4), ("its scroll view", pages, 1.5), ("the whole app", ui.app, 1.5),
-            ]
-            for one in tries {
-                guard let element = one.element, element.exists else { continue }
-                element.pinch(withScale: 2, velocity: one.speed)
-                let lines = heard()
-                let larger = zoom(lines.last) > zoom(lines.first) * 1.2
-                print("TOUCH two fingers on \(one.name) zoom \(when): \(larger), page \(element.frame): \(lines)")
-                guard larger else { continue }
-                element.pinch(withScale: 0.5, velocity: -one.speed)
-                print("TOUCH and back \(when): \(heard())")
-                return true
-            }
-            return false
-        }
+        let fingers = try TwoFingers(PartBApp.threePages)
+        let ui = fingers.ui
+        func zooms(_ when: String) -> Bool { fingers.zoom(ui.page, when) }
         let first = zooms("with no tool")
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
@@ -212,6 +178,59 @@ final class AnnotateUITests: XCTestCase {
         // is enough.
         for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
+    }
+
+    /// PDFKit's own view of the same file, with nothing of ZOOD's on it: what
+    /// two fingers fail to do there is not ZOOD's doing.
+    func testTwoFingersZoomPDFKitsOwnView() throws {
+        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqPlainPages", "YES"])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 6))
+        XCTAssertTrue(fingers.zoom(fingers.ui.app, "on PDFKit's own view"), "PDFKit's own view zooms")
+    }
+
+    /// Two fingers on the pages, and what the app says of them: it writes down
+    /// each touch that arrives and how far the pages are zoomed, so a page
+    /// that stands still says whether the fingers never came or were ignored.
+    @MainActor
+    private final class TwoFingers {
+        let ui: PartBApp
+        private let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+        private var read = 0
+
+        init(_ fixture: String, arguments: [String] = []) throws {
+            try Data().write(to: log)
+            ui = try PartBApp.launch(fixture: fixture, arguments: ["-warraqTouchLog", log.path] + arguments)
+            ui.waitForPage(containing: "الفصل")
+        }
+
+        /// What the app wrote since it was last asked.
+        private func heard() -> [String] {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            defer { read = lines.count }
+            return Array(lines.dropFirst(read))
+        }
+
+        private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
+
+        /// Whether two fingers zoom in, and then back. Slowly first: a busy
+        /// simulator hands a quick pinch over in one piece.
+        func zoom(_ element: XCUIElement, _ when: String) -> Bool {
+            for speed in [0.5, 1.5] as [CGFloat] {
+                element.pinch(withScale: 2, velocity: speed)
+                var lines = heard()
+                let larger = zoomed(lines.last) > zoomed(lines.first) * 1.2
+                print("TOUCH two fingers at \(speed), \(when), larger \(larger):")
+                lines.forEach { print("TOUCH   \(speed) \(when) + \($0)") }
+                guard larger else { continue }
+                element.pinch(withScale: 0.5, velocity: -speed / 2)
+                lines = heard()
+                print("TOUCH and back \(when), smaller \(zoomed(lines.last) < zoomed(lines.first) * 0.9):")
+                lines.forEach { print("TOUCH   \(speed) \(when) - \($0)") }
+                return true
+            }
+            return false
+        }
     }
 
     private func waitFor(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {

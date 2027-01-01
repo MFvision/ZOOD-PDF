@@ -89,19 +89,29 @@ final class AIAndReadAloudTests: XCTestCase {
         let emailSwitch = ui.app.switches["autofill.accept.البريد الإلكتروني"]
         XCTAssertEqual(nameSwitch.value as? String, "0")
         // The person replaces the name, keeps the email, leaves the ID.
-        // Tapped once the sheet stands still, and again only when it still
-        // says off: on a busy iPad one tap of two runs was not taken
-        // (run 53053946635). The log says when it was.
+        // Pressed once the sheet stands still.
         var place = CGRect.null
         _ = ui.poll(timeout: 10) {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
             defer { place = nameSwitch.frame }
             return nameSwitch.frame == place
         }
-        for attempt in 1...2 where nameSwitch.value as? String != "1" {
-            if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
+        // Three ways of pressing it, each said in the log with what stands
+        // there: on an iPad two taps in a row did nothing (run 53060640317).
+        let knob = nameSwitch.switches.firstMatch
+        let ways: [(name: String, press: () -> Void)] = [
+            ("a tap", { if knob.exists { knob.tap() } else { nameSwitch.tap() } }),
+            ("a press on the knob", { (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.15) }),
+            ("a press at the row's end", { nameSwitch.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5)).press(forDuration: 0.15) }),
+        ]
+        for way in ways where nameSwitch.value as? String != "1" {
+            way.press()
             let on = ui.poll(timeout: 10) { nameSwitch.value as? String == "1" }
-            print("TOUCH the name's switch, tap \(attempt): \(on), at \(nameSwitch.frame), in reach \(nameSwitch.isHittable)")
+            print("TOUCH the name's switch, \(way.name): \(on), at \(nameSwitch.frame), knob \(knob.exists ? "\(knob.frame) in reach \(knob.isHittable)" : "none")")
+            guard !on else { break }
+            for line in ui.app.debugDescription.split(separator: "\n") where ["Switch", "Sheet", "Keyboard", "autofill", "Alert", "Popover", "Window"].contains(where: line.contains) {
+                print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(200))")
+            }
         }
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")
         let id = ui.app.textFields["autofill.value.رقم الهوية"]
