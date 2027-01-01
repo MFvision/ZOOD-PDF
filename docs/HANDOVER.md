@@ -98,6 +98,27 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+## A framed table of two rows keeps its rows apart (2027-01-01, L123 of `docs/bugs/BUGS.md`)
+
+PDF to Word and Excel joined the two rows of a small table that has a shaded heading and one frame,
+with no line between its rows: where no rule parts rows, `row_starts` (`tables/ruled.rs`) asks a
+column of figures over three rows or more, and two rows, or rows of words alone, had nothing to go
+by. `even_rows` is asked where that finds nothing: every line fills every column, all stand evenly,
+they take up the frame from end to end, and a column of figures, lines well apart or room left where
+a line ends says that they are rows.
+
+Measured: of 48 pages made here with two rows in a frame, 0 were right before and 39 are now; of 32
+with three or four rows, 15 before and 29 now; the 16 with one row of wrapped text stay right. The
+4 of the finder's pages looked at have their rows. Of 1,941 other PDFs, 4,619 pages, none changed.
+Tests: `a_framed_table_of_two_rows_keeps_them_apart` and
+`a_framed_row_of_cells_of_two_lines_stays_one` (`tables/drawn.rs`).
+
+**Known.** Rows of words alone that stand as close as the lines of one text, in columns no wider than
+their words, are still joined. One row whose every cell was broken by hand into as many lines, with
+no room round them, looks the same as rows and is now parted (8 of 48 such pages made here, right
+before). A table with a shaded heading and no frame is not helped. Run on Linux only; no result was
+opened in Word or Excel.
+
 ## Two Word tables in a frame each stay two (2027-01-01, L116 of `docs/bugs/BUGS.md`)
 
 PDF to Word and Excel made one table of two that stand under each other in a Word "list" style: a
