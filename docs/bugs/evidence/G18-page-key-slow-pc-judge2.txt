@@ -50,7 +50,7 @@ How it was judged
    3 s, then back), 10 tries a run:
      without the repair, slowed 4 times: 12 of 20 wrong     with: 12 of 20 wrong     with, at full speed: 7 of 10
      with, continuous layout: 2 of 10
-   What is wrong: back in the first file it stands on page 10 (the turn is gone), in 5 of the 44 wrong-or-right tries
+   What is wrong: back in the first file it stands on page 10 (the turn is gone), in 5 of the 60 tries
    on page 1 (its place in a 100-page file is gone); and while the other tab is in front its page box says 11, the
    first file's page, though it is a one-page file on page 1 (18 tries, for the whole 3 s looked at).
 
@@ -58,3 +58,8 @@ Counts are taken by script from the notes. Files: /mnt/project-files/judge-finds
 /mnt/project-files/judge4/g18/judge4-strip6.spec.ts, /mnt/project-files/judge4/pr163/judge4-*.spec.ts.
 Run, from apps/web of a built tree:  J_NOTES=/tmp/g18.txt RATE=8 J_DENSE=1 J_TIMES=4 J_LANG=en \
   npx playwright test --trace off e2e/j-g18.spec.ts -g "part A" --workers=1
+
+Added 06:44 UTC, the two runs that were still going: judge4-keys3 (quick keys against slow keys, full speed and slowed
+4 times) 70 of 70 with the repair. Part B in Arabic: 17 of 20 right; the three others are the two things of points 3
+and 5, the same as in English and as without the repair (zoom at 0 ms: the right page at its top; another tab at 0 and
+150 ms: back on page 10, row G23).
