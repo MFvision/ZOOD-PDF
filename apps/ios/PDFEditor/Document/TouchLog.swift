@@ -1,3 +1,15 @@
+import Foundation
+
+/// Measuring only (2027-01-01, the iPad's switches): whether a test asked for
+/// the app without one of its parts, `-warraqWithout <part>`.
+func triedWithout(_ part: String) -> Bool {
+    #if DEBUG
+    UserDefaults.standard.string(forKey: "warraqWithout") == part
+    #else
+    false
+    #endif
+}
+
 #if DEBUG
 import PDFKit
 import SwiftUI
@@ -77,6 +89,9 @@ final class TouchLog: UIGestureRecognizer {
             if on.count < 8 { on.append("\(type(of: one))") }
             if pressed == nil { pressed = one as? UISwitch }
             at = one.superview
+        }
+        if pressed != nil, !(view is PDFView) {
+            MainWatch.look { [weak self] lines in lines.forEach { self?.note($0) } }
         }
         note("down \(late(event)) ms late, \(numberOfTouches) here, \(event.allTouches?.count ?? 0) on the screen at \(places(event)) on \(on.joined(separator: " < "))")
     }
@@ -177,7 +192,7 @@ private struct BareList: View {
     }
 }
 
-private struct BareRows: View {
+struct BareRows: View {
     let place: String
     @State private var on = [false, false, false]
     @State private var words = ["", "", ""]
@@ -196,6 +211,46 @@ private struct BareRows: View {
                 }
             }
         }
+    }
+}
+
+/// What the main thread is doing in the quarter of a second after a finger
+/// came down on a switch: where it stands, every few thousandths. A signal is
+/// the one way to ask a thread that is busy.
+enum MainWatch {
+    nonisolated(unsafe) fileprivate static let frames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 160)
+    nonisolated(unsafe) fileprivate static var count: Int32 = 0
+
+    @MainActor
+    static func look(_ tell: @escaping @MainActor @Sendable ([String]) -> Void) {
+        nonisolated(unsafe) let main = pthread_self()
+        frames[0] = nil
+        count = 0
+        signal(SIGUSR1) { _ in MainWatch.count = backtrace(MainWatch.frames, 160) }
+        Thread.detachNewThread {
+            Thread.current.threadPriority = 1
+            var seen: [(Int, [UnsafeMutableRawPointer])] = []
+            let begun = ProcessInfo.processInfo.systemUptime
+            while ProcessInfo.processInfo.systemUptime - begun < 0.25 {
+                count = 0
+                let at = Int((ProcessInfo.processInfo.systemUptime - begun) * 1000)
+                guard pthread_kill(main, SIGUSR1) == 0 else { break }
+                usleep(4000)
+                seen.append((at, (0..<Int(count)).compactMap { frames[$0] }))
+            }
+            let lines = seen.map { at, stack in
+                "STACK \(at) | " + stack.dropFirst(2).map(name).joined(separator: " < ")
+            }
+            Task { @MainActor in tell(lines) }
+        }
+    }
+
+    private static func name(_ address: UnsafeMutableRawPointer) -> String {
+        var info = Dl_info()
+        guard dladdr(address, &info) != 0 else { return "?" }
+        let image = info.dli_fname.map { String(cString: $0).split(separator: "/").last.map(String.init) ?? "?" } ?? "?"
+        let symbol = info.dli_sname.map { String(cString: $0) } ?? "?"
+        return "\(image.prefix(12)):\(symbol.prefix(70))"
     }
 }
 #endif

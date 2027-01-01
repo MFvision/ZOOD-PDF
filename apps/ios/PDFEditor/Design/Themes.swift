@@ -359,7 +359,7 @@ private struct ThemedScrollBackground: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        if theme == .zood {
+        if theme == .zood, !triedWithout("ground") {
             let style = ThemeStyle(theme: theme, scheme: scheme, reduceTransparency: reduceTransparency)
             content
                 .scrollContentBackground(.hidden)
@@ -387,7 +387,7 @@ struct ThemeTint: ViewModifier {
 
     func body(content: Content) -> some View {
         let style = ThemeStyle(theme: theme, scheme: scheme, reduceTransparency: reduceTransparency)
-        content.tint(style.tint)
+        content.tint(triedWithout("tint") ? nil : style.tint)
     }
 }
 
