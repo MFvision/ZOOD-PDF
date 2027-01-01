@@ -1258,10 +1258,10 @@ impl<'a> Walker<'a> {
                     unsaid(list);
                 }
             }
-            Ok(Object::Dictionary(list)) => {
-                if SAID.iter().any(|key| list.has(key)) && !self.said.contains(list) {
-                    self.said.push(list.clone());
-                }
+            Ok(Object::Dictionary(list))
+                if SAID.iter().any(|key| list.has(key)) && !self.said.contains(list) =>
+            {
+                self.said.push(list.clone());
             }
             _ => {}
         }
