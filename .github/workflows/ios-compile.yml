@@ -315,7 +315,7 @@ jobs:
                 test-without-building > "only-$kind.log" 2>&1 || status=$?
               # Every result first. Some four hundred lines of TOUCH came before
               # them once, and half the iPad's results were cut (2027-01-01).
-              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|HOLDUPS|Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
+              grep -E "^BREAK|Test Case .*(passed|failed|skipped)|error:|TYPED|HOLDUPS|SCAN-NUMBERS|COPY |Executed [0-9]+ test|\*\* TEST" "only-$kind.log" | grep -vE "^BREAK old-office-file|^TOUCH" | awk '!seen[$0]++' | cut -c1-900 | head -500 || true
               grep "TOUCH" "only-$kind.log" | awk '!seen[$0]++' | cut -c1-900 | head -200 || true
               grep "^BREAK old-office-file" "only-$kind.log" || true
               # The log can be read only when the whole job is over; these sooner.

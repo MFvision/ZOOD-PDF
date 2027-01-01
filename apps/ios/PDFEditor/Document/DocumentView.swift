@@ -143,6 +143,7 @@ struct DocumentView: View {
 
     /// One of the quick options, from the strip or from "Just added".
     private func runQuick(_ option: QuickOption) {
+        DebugLaunch.note("quick option \(option.rawValue) asked for")
         // Signing and autofill write PDFKit's document: no reading highlight in it.
         reader.stop()
         switch option {
@@ -470,6 +471,7 @@ struct DocumentView: View {
                 pendingAutofill = makeAutofill()
                 self.assistant = nil
             }
+            .onAppear { DebugLaunch.note("quick option's sheet is up") }
         }
         .sheet(item: $screen.autofill) { autofill in
             AutofillReviewSheet(autofill: autofill)

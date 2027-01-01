@@ -176,6 +176,14 @@ private final class TouchNotes: UIGestureRecognizer, UIGestureRecognizerDelegate
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         note("up", touches, event)
+        // What the press brought up, if anything: a sheet asked for and never
+        // shown looks the same from outside as a press that did nothing.
+        let root = (view as? UIWindow)?.rootViewController
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            let over = root?.presentedViewController.map { String(describing: type(of: $0)).prefix(60) } ?? "nothing"
+            DebugLaunch.note("finger's press, 3 s later: \(over) is over the screen")
+        }
         state = .failed
     }
 

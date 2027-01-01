@@ -101,7 +101,7 @@ final class ArrivalsUITests: XCTestCase {
     /// it wrote them down itself. Short: a run's log cuts a long line.
     private func fingers() -> String {
         guard let holdups, let lines = try? String(contentsOf: holdups, encoding: .utf8) else { return "nothing written" }
-        return lines.split(separator: "\n").filter { $0.contains("finger") || $0.contains("at rest") }.suffix(6).joined(separator: "; ")
+        return lines.split(separator: "\n").filter { $0.contains("finger") || $0.contains("quick option") || $0.contains("at rest") }.suffix(8).joined(separator: "; ")
     }
 
     private func shot(_ name: String) {
@@ -293,6 +293,39 @@ final class ArrivalsUITests: XCTestCase {
             XCTAssertEqual(missed.count, 0, "busy \(busy): \(missed.first ?? "")")
             app.terminate()
         }
+    }
+
+    /// The first press after the app starts. Twice the first tap on Summarize
+    /// did nothing (iPhone, 2027-01-01), while 80 later presses on a busy app
+    /// all counted. Each start is pressed once, half of them as soon as the
+    /// strip is there.
+    func testTheFirstPressAfterAStartCounts() throws {
+        continueAfterFailure = true
+        var missed = [String]()
+        let starts = 40
+        for start in 1...starts {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+            XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 120))
+            let summarize = app.buttons["quick.summarize"]
+            XCTAssertTrue(summarize.waitForExistence(timeout: 30))
+            if start.isMultiple(of: 2) {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 2.5))
+                XCTAssertTrue(app.buttons["quick.autofill"].isHittable && summarize.isHittable)
+            }
+            summarize.tap()
+            if !app.buttons["sheet.done"].firstMatch.waitForExistence(timeout: 20) {
+                let first = fingers()
+                let said = onScreen(app)
+                summarize.tap()
+                let second = app.buttons["sheet.done"].firstMatch.waitForExistence(timeout: 20)
+                missed.append("start \(start)")
+                print("HOLDUPS missed first press, start \(start): \(first)")
+                print("HOLDUPS missed first press, start \(start): on screen \(said); pressed again: \(second ? "came" : "nothing")")
+            }
+            app.terminate()
+        }
+        print("HOLDUPS first press: \(missed.count) of \(starts) missed")
+        XCTAssertEqual(missed, [])
     }
 
     func testSeveralSharedFilesAreAtTheTopOfHome() throws {
