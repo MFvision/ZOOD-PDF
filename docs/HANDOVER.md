@@ -111,11 +111,47 @@ fixed, each with a test that fails on the commit before its fix.
   search that finds nothing is a cross. `e2e/ask-truth.mjs`.
 - **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
   `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
-  (`AT_START` in `ask/elsewhere.ts`).
+  (`AT_START` in `ask/elsewhere.ts`). A request that names another program or the computer's own
+  things ("open a new window in Excel", «حوّل الكيبورد للعربي») changes no setting (`asksOfAnother`).
+- **A reminder is only a note.** Nothing in ZOOD speaks up at a time, so "remind me at 9" is kept
+  as a note, gets no tick, and says so (`asksToBeReminded` in `ask/agent.ts`). Real reminders would
+  be a new feature.
+- **What resets, deletes or clears** says exactly what it will do and waits for a yes
+  (`ask/losing.ts`). "Reset all settings", "clear recent files" and "delete chat history" only open
+  Settings at the button, say what it does and that nothing is done yet, and get no tick; the
+  button asks again (Clear recent files did not). Keeping fewer versions, recent files or undo
+  steps, and Flatten form, were done at once: they are said and asked now. Home's own "Clear" link
+  still clears at once, being pressed by hand.
+- **A sentence with a word that no setting has** ("reset my phone") is not a setting
+  (`ask/vocabulary.ts`). By itself that rule lost real settings: "use the gold theme", "turn off the
+  glow, it distracts me". So what is asked for is first read apart from why (`ask/reason.ts`): the
+  part that names a setting by itself, with a new sentence beside it. Measured on wordings written
+  after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
+  the misses were then mended. A new wording can still miss, and then goes to the model. What a
+  setting is not ("not the empty home", «مو الرئيسية») and whatever else is so ("even when the PDF is
+  English") are read apart too: each had changed the wrong setting.
+- **An order said sideways** ("the rent is due today, take care of it") and answered as if it were
+  done has "nothing was sent" beside it. Lists of such orders never held, so none is looked for
+  (`saysHowItIs` in `ask/checks.ts`): all but questions, things to look up, and answers that are only
+  advice or a kind word have the line. Some small talk has it too (5 of 31 tries); it is true there as well.
+- **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
+  "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
+  in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
+  it says so and lights Ask ZOOD's own. Any other "don't" says that nothing was done and no setting changed.
+- **"Let it see the screen" off means no window is looked at.** A tap (to type, or twice for a reply)
+  took the picture without asking that switch, and a model that sees was shown it; the picture never
+  left the computer. The host now asks it everywhere (`eyes` in `src/ask/mod.rs`). A double tap then
+  says that the switch is off. The switch is shown for the models that only read words as well.
+- **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
+  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). Only a plain
+  yes counts (`isClearYes`): "why not?", "sure?", "open it", «افتحه» leave the question standing. It
+  says that a step may send, delete, pay or sign only where it may.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
-- **A reply with a phone or other long number, a web, email or street address, or a date (Hijri
-  too) found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **An example of its own instructions** ("The capital of France is Paris") given as the answer to
+  something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+- **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
+  or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
@@ -127,7 +163,12 @@ fixed, each with a test that fails on the commit before its fix.
 - **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
   `ai.rs`, `ai/device/inert.ts`).
 - **A spoken yes or no**: a short answer is heard in the language of the question
-  (`answerLanguages`); the host reads `langs` (#170). The two were not run together in the real app.
+  (`answerLanguages`); the host reads `langs` (#170). After an English question an answer that is
+  not in Arabic letters is heard a second time as Arabic (`readAgainAs`), and two readings that
+  disagree are asked again (`settledAnswer`). Measured with the app's hearing model (1.7B) on the 137
+  recordings of `artur-muratov/multilingual-speech-commands-15lang` that say yes or no: after an
+  English question 49 of 57 Arabic answers right and 8 asked again (20 right before), 78 of 80
+  English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
 tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,

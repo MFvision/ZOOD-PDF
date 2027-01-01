@@ -645,6 +645,8 @@ for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly L
         await page.keyboard.press(key);
         await expect.poll(async () => (await scrolled(page)).top, `after ${key}`).toBeLessThan(before);
       }
+      // Pressed while Page Up is still gliding, End is taken over by that glide in Chrome: at rest first, as above.
+      await settled(page);
       await page.keyboard.press('End');
       await expect.poll(async () => (await scrolled(page)).top).toBe((await scrolled(page)).maxTop);
       await expect.poll(() => embedPage(page)).toBeGreaterThanOrEqual(99);

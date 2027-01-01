@@ -73,6 +73,33 @@ for (const [asked, wanted, question] of [
     await page.close();
   };
 
+// Of 20 people saying «لا» after an English question, 12 were heard as "La." or "Love." (2026-12-31), and that went to the model as a new request.
+cases['«لا» after an English question, first heard as "La.": read again as Arabic, and it is a no'] = async () => {
+  const page = await openIsland(browser, base, { words: 'what is the capital of Oman?', heard: { 'ar,en': 'La.', ar: 'لا.' } });
+  await say(page);
+  await reply(page, '-answer', 'Muscat is the capital of Oman. Would you like to know more about it?');
+  await page.getByRole('button', { name: 'Reply' }).waitFor();
+  await say(page);
+  await page.waitForTimeout(900);
+  const langs = (await called(page, 'ask_transcribe')).map((args) => args.langs ?? null);
+  check(JSON.stringify(langs) === '[null,["ar","en"],["ar"]]', `the languages sent: ${JSON.stringify(langs)}`);
+  const pending = await page.evaluate(() => globalThis.__pending());
+  check(pending.length === 0, `"La." was asked as a request: ${JSON.stringify(pending)}`);
+  await page.close();
+};
+
+cases['«نعم» after an English question, first heard as "No.": neither is taken, and it asks again'] = async () => {
+  const page = await openIsland(browser, base, { words: 'what is the capital of Oman?', heard: { 'ar,en': 'No.', ar: '' } });
+  await say(page);
+  await reply(page, '-answer', 'Muscat is the capital of Oman. Would you like to know more about it?');
+  await page.getByRole('button', { name: 'Reply' }).waitFor();
+  await say(page);
+  await page.waitForTimeout(900);
+  const card = await page.locator('.ask-island').innerText();
+  check(/hear|catch/i.test(card), `it does not ask again: ${card.replace(/\n+/g, ' | ')}`);
+  await page.close();
+};
+
 const heard = (problem) => async () => {
   const page = await openIsland(browser, base, {});
   await page.evaluate(() => globalThis.__emit('ask://listen', { screen: false }));

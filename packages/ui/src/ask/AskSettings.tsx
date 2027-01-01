@@ -385,14 +385,13 @@ export function AskSettings() {
           update({ brain: value || null });
         }}
       />
-      {brain.sees && (
-        <Toggle
-          label={t('ask.settings.screen')}
-          hint={t('ask.settings.screenHint')}
-          checked={prefs.screen}
-          onChange={(screen) => update({ screen })}
-        />
-      )}
+      {/* A model that does not see is read the window's words, so the switch is its too. */}
+      <Toggle
+        label={t('ask.settings.screen')}
+        hint={t(brain.sees ? 'ask.settings.screenHint' : 'ask.settings.screenHintWords')}
+        checked={prefs.screen}
+        onChange={(screen) => update({ screen })}
+      />
       <h4 className="prefs-subhead">{t('ask.settings.style')}</h4>
       <p className="tool-panel-note">{t('ask.settings.styleNote')}</p>
       <Row

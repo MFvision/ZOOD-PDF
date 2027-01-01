@@ -552,6 +552,7 @@ export async function configureAsk(
     enabled: voice,
     shortcut: toAccelerator(prefs.shortcut),
     sees: Boolean(brain.sees && prefs.screen),
+    looks: prefs.screen,
     taps: {
       on: taps,
       key: prefs.tapKey,
