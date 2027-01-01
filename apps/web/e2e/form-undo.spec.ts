@@ -93,7 +93,7 @@ async function fill(page: Page, file = OWN): Promise<void> {
 }
 
 /** Chooses a field and opens its properties. */
-async function open(page: Page, lang: Lang, name: Name): Promise<void> {
+async function open(page: Page, lang: Lang, name: Name, called?: string): Promise<void> {
   await expect(async () => {
     await press2(page, name);
     await expect(gear(page, lang)).toBeVisible({ timeout: 1000 });
@@ -101,7 +101,7 @@ async function open(page: Page, lang: Lang, name: Name): Promise<void> {
   if (!(await nameBox(page, lang).isVisible())) await gear(page, lang).click();
   // The properties are this field's, not the one's that was open before.
   const group = { red: 'Colour', cash: 'Pay', card: 'Pay' } as Partial<Record<Name, string>>;
-  await expect(nameBox(page, lang)).toHaveValue(group[name] ?? name);
+  await expect(nameBox(page, lang)).toHaveValue(called ?? group[name] ?? name);
 }
 
 async function remove(page: Page, lang: Lang, name: Name): Promise<void> {
@@ -490,10 +490,32 @@ test('two fields that share a name in the file: one renamed, deleted and both ta
   await expect.poll(() => held(page)).toEqual(before);
   const saved = await save(page, 'undo-twins');
   expect(await fieldsIn(saved)).toEqual(await fieldsIn(twins));
-  // Their pictures may be drawn again, as after any rename; the fields themselves are not written.
-  const added = readFileSync(saved).subarray(readFileSync(twins).length).toString('latin1');
-  expect(added).not.toMatch(/\/FT|\/Kids|\/Annots|zood/i);
+  expect(readFileSync(saved).equals(readFileSync(twins))).toBe(true);
 });
+
+// Row L49, 2027-01-01: every box of the name was drawn again where one of them holds words, a tick
+// too, so a form's own cross came back as a check mark in a box. A name changes no picture.
+for (const [what, words, name] of [
+  ['a field', [], 'City'],
+  ['one of two fields that share a name', [['/T (Town)', '/T (City)']], 'City'],
+  ['a tick box that shares its name with a field of words', [['/T (Agree) ', '/T (City)  ']], 'Agree'],
+] as [string, [string, string][], Name][]) {
+  test(`${what}, renamed and the name taken back: the saved file is the file that was opened`, async ({ page, stayLocal: _ }) => {
+    const file = changed('name-back.pdf', words);
+    await prepare(page, 'en', file);
+    const before = await held(page);
+    await open(page, 'en', name, 'City');
+    await nameBox(page, 'en').fill('Home');
+    await nameBox(page, 'en').press('Tab');
+    await expect.poll(async () => (await held(page)).some((line) => line.startsWith('Home='))).toBe(true);
+    await leave(page);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => held(page)).toEqual(before);
+    const saved = await save(page, 'undo-name-back');
+    expect(readFileSync(saved).subarray(readFileSync(file).length).toString('latin1')).toBe('');
+    expect(readFileSync(saved).equals(readFileSync(file))).toBe(true);
+  });
+}
 
 // Undo took the name back first, as the new name was a step only once all of it was done: the
 // field stayed deleted, and of two with one name it came back under the new one (2026-12-31).
