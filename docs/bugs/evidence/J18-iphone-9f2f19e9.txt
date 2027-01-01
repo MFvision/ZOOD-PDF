@@ -1,0 +1,50 @@
+J18, read 2027-01-01 by the extra iPhone judge from the log of run 53058901973 (PR 169 at 9f2f19e9), GitHub's iPhone simulator. No real phone.
+== AFTER (9f2f19e9): unit tests
+	 Executed 12 tests, with 0 failures (0 unexpected) in 3.738 (3.750) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 36.189 (36.197) seconds
+	 Executed 14 tests, with 0 failures (0 unexpected) in 21.887 (21.895) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.904 (0.907) seconds
+	 Executed 2 tests, with 27 failures (12 unexpected) in 4.208 (4.211) seconds
+	 Executed 2 tests, with 27 failures (12 unexpected) in 4.208 (4.213) seconds
+	 Executed 21 tests, with 0 failures (0 unexpected) in 12.236 (12.253) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.016 (0.026) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.616 (0.620) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 2.895 (2.902) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.112 (0.117) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.494 (1.503) seconds
+	 Executed 95 tests, with 0 failures (0 unexpected) in 82.320 (82.416) seconds
+	 Executed 95 tests, with 0 failures (0 unexpected) in 82.320 (82.418) seconds
+no ExportTests failure there; 14 tests in ExportTests
+== BEFORE (9d71fff5, the tests' own commit)
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - bold, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “heavy words” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertFalse failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - plain, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “The plain words come first, then” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - 16 points, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “larger words” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - its own face, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “typewriter words” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - bold Arabic, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “كلام عريض” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - red Arabic, layout true
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “كلام أحمر” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : XCTAssertTrue failed - the raised 2 of m², layout true
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - bold
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “heavy words” is a run of its own
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - the page's own face, not Arial for all
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “The plain words come first, then” is a run of its own
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - red
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “كلام أحمر” is a run of its own
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed - the raised 2 of m²
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed - a table
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed - white words on the dark header, not black ones
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - underlined
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “Thursday noon” is a run of its own
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTAssertTrue failed: threw error "UnwrappingOptional(errorCode: 105, errorUserInfo: ["XCTestErrorUserInfoKeyShouldIgnore": true])" - crossed out
+  PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables] : XCTUnwrap failed: expected non-nil value of type "NSTextCheckingResult" - “Friday” is a run of its own
+  PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph] : failed: caught error: "Error Domain=NSCocoaErrorDomain Code=516 "“mixed-looks.pdf” couldn’t be copied to “PartB-D68DB558-0588-4A5C-BD44-EE84C0EFA437” because an item with the same name already exists." UserInfo={NS
+Test Case '-[PDFEditorTests.ExportTests testPowerPointKeepsFacesColoursAndTables]' failed (2.816 seconds).
+Test Case '-[PDFEditorTests.ExportTests testWordKeepsTheLookOfWordsInsideAParagraph]' failed (1.391 seconds).
+== the run's only red screen test
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/ArabicScreensUITests.swift:21: error: -[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic] : Application 'app.warraq.ios' does not have a process ID
