@@ -150,13 +150,16 @@ fn as_set(
         .collect()
 }
 
+/// A line of a page with its letters.
+type Lettered = (TextLine, Vec<Letter>);
+
 /// The lines of a page to be edited, what is filled in on the ruled lines of
 /// a form told apart from them (`crate::filled_in`): those answers are the
 /// last of the lines, as many as is said. And the rows of signs to write on.
 fn lines_and_answers(
     glyphs: &[PositionedGlyph],
     runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
-) -> (Vec<(TextLine, Vec<Letter>)>, usize, Vec<Ruled>) {
+) -> (Vec<Lettered>, usize, Vec<Ruled>) {
     let lines = lines_and_glyphs(glyphs);
     let ruled = ruled(glyphs, &lines);
     let run_of = |g: usize| match runs_of(g).as_slice() {
