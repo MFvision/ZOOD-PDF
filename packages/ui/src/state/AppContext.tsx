@@ -46,9 +46,11 @@ import type { CoreClient, RemoteDocument } from '../core/client';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { formHistory } from '../forms/embedForms';
 import type { PageInView } from '../embed/embedControl';
-import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, capability, commandActive, disabledCategories, ownHistoryCommands, pageInView, printAllowed, recheckCommands, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
+import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, applyRedactionsWith, capability, commandActive, disabledCategories, ownHistoryCommands, pageInView, printAllowed, recheckCommands, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
+import { keepPlace } from '../embed/samePlace';
+import { tookToo } from '../redact/tookToo';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { loadEditFont, loadFieldFaces } from '../edit/editFont';
@@ -573,6 +575,8 @@ interface ReplaceOptions {
   before?: ArrayBuffer | null;
   /** It is a step of the history itself, which leaves `stack`; `current`, the file until now, takes the copy's place. */
   step?: { stack: AppState['edit']['stack']; snapshot: number; current: ArrayBuffer };
+  /** The same pages of the same size: the view stays where it is on them. */
+  samePages?: boolean;
 }
 
 const TOAST_MS = 3000;
@@ -2994,6 +2998,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (change: (copy: RemoteDocument) => Promise<boolean>) => viewChanges.track(changePagesInViewNow(change)),
     [viewChanges, changePagesInViewNow],
   );
+  /**
+   * Apply redactions, made as a tool makes a change: on the file as it is on
+   * screen, by Warraq's core, and what comes of it takes the document's
+   * place in both holders. The marks are in that file, as annotations, so
+   * their names are enough. No Undo: it would bring the words back.
+   */
+  const applyRedactionsNow = useCallback(
+    async (names: readonly string[] | null): Promise<boolean> => {
+      const doc = documentRef.current;
+      if (!doc) return false;
+      try {
+        const own = await liveBytes.current(true);
+        const generation = own ? readAt.current.get(own) : undefined;
+        if (!own || generation === undefined) throw new NotCurrentError();
+        return await underWay(
+          (async () => {
+            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            // Pressed twice: the first press applied them.
+            if (!blobs[0]) return true;
+            if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
+            await replaceLive.current(blobs[0], { samePages: true });
+            // The copies kept for Undo hold what was taken out, and so does
+            // every update of the bytes from before.
+            setHistory(EMPTY_EDIT_STACK);
+            clearFailure('redactApply');
+            dispatch({ type: 'TOOK_TOO', took: tookToo(activeTabRef.current, result) });
+            return true;
+          })(),
+        );
+      } catch (error) {
+        // Its tab closed or left meanwhile: nothing is said over the document that took its place.
+        if (!stillOpen(doc)) return false;
+        if (isNotCurrent(error)) dispatch({ type: 'DOCUMENT_FAILED', error: 'file.notReady' });
+        else reportFailure('redactApply', error);
+        return false;
+      }
+    },
+    [client, truth, underWay, stillOpen, setHistory],
+  );
+  const applyingRedactions = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => {
+    if (!embed) return;
+    // One after the other, and never in the document of another tab, chosen
+    // while the first was being done.
+    const inTurn = (names: readonly string[] | null) => {
+      const tab = activeTabRef.current;
+      const done = applyingRedactions.current.then(() => activeTabRef.current === tab && applyRedactionsNow(names));
+      applyingRedactions.current = done;
+      return done;
+    };
+    // Part of the file from the moment it is asked for: Save pressed
+    // straight after it waits.
+    return applyRedactionsWith(embed, (_id, names) => viewChanges.track(inTurn(names)));
+  }, [embed, viewChanges, applyRedactionsNow]);
+
   // A page change is part of the file from the moment it is asked for, as a
   // text edit is (`underWay`): Save, the recovery copy and a tab being left
   // wait for it. Delete pressed and another tab chosen at once: the tab was
@@ -3487,7 +3546,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       void documentRef.current?.free();
       documentRef.current = opened;
       setDocument(opened);
-      returnToPage.current = stateRef.current.currentPage;
+      if (options.samePages && embedRef.current) keepPlace(embedRef.current);
+      else returnToPage.current = stateRef.current.currentPage;
       // The history with this on it, before the view is given the new file:
       // what was done in the view until now is a step of its own.
       let stack: AppState['edit']['stack'] | undefined;
@@ -3955,6 +4015,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (generation: number): boolean => {
       if (!writtenIsCurrent(truth, generation)) return false;
       tellDocument({ type: 'DOCUMENT_SAVED' });
+      dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
       markLiveSaved();
       return true;
     },

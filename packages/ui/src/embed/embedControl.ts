@@ -1,4 +1,6 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { PdfErrorCode, PdfTaskHelper, Task } from '@embedpdf/models';
+import type { PdfErrorReason } from '@embedpdf/models';
 import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
 /**
@@ -584,6 +586,40 @@ export function watchPendingRedactions(registry: PluginRegistry, onCount: (count
   ];
   read();
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
+}
+
+/** What the redaction plugin calls to apply its marks, once it has checked that the file allows it. */
+interface RedactionAppliers {
+  applyAllRedactionsAnnotationMode(documentId: string): Task<boolean, PdfErrorReason>;
+  applyRedactionAnnotationMode(documentId: string, document: unknown, page: unknown, id: string): Task<boolean, PdfErrorReason>;
+}
+
+/**
+ * Apply goes to `apply`, whichever button asks for it (the panel's, the one
+ * beside a mark), instead of to PDFium. PDFium writes a redacted page again
+ * from what it understood of it: on a page from InDesign one redacted letter
+ * turned the blue ground black, and words in a soft mask stayed in the file
+ * (2027-01-01, bug list L68 and L76). `names` are the marks' own (`/NM` in
+ * the file), null for all of them. `apply` answers whether it was done, and
+ * tells the person itself when it was not: the marks are then still there.
+ */
+export function applyRedactionsWith(registry: PluginRegistry, apply: (documentId: string, names: readonly string[] | null) => Promise<boolean>): Unsubscribe {
+  const plugin = registry.getPlugin('redaction') as unknown as RedactionAppliers | null;
+  const redaction = capability<Redaction>(registry, 'redaction');
+  if (!plugin || !redaction) return () => undefined;
+  const ask = (documentId: string, names: readonly string[] | null) => {
+    const task = new Task<boolean, PdfErrorReason>();
+    const failed = () => task.reject({ code: PdfErrorCode.Unknown, message: 'The redactions were not applied' });
+    void apply(documentId, names).then((done) => (done ? task.resolve(true) : failed()), failed);
+    return task;
+  };
+  plugin.applyAllRedactionsAnnotationMode = (documentId) => ((redaction.forDocument(documentId).getState().pendingCount ?? 0) === 0 ? PdfTaskHelper.resolve(true) : ask(documentId, null));
+  plugin.applyRedactionAnnotationMode = (documentId, _document, _page, id) => ask(documentId, [id]);
+  return () => {
+    // The plugin's own again: these were set over its class's.
+    delete (plugin as Partial<RedactionAppliers>).applyAllRedactionsAnnotationMode;
+    delete (plugin as Partial<RedactionAppliers>).applyRedactionAnnotationMode;
+  };
 }
 
 /* ---- The keyboard in the viewer (First Five, 2026-10-31) ------------------ */

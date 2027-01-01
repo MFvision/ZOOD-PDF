@@ -192,7 +192,11 @@ fn visit_dicts(object: &Object, depth: usize, f: &mut dyn FnMut(&Dictionary)) {
 }
 
 /// `visit_dicts`, allowed to change what it visits.
-fn visit_dicts_mut(object: &mut Object, depth: usize, f: &mut dyn FnMut(&mut Dictionary)) {
+pub(crate) fn visit_dicts_mut(
+    object: &mut Object,
+    depth: usize,
+    f: &mut dyn FnMut(&mut Dictionary),
+) {
     if depth > MAX_DEPTH {
         return;
     }
@@ -1995,7 +1999,7 @@ impl PdfDocument {
     }
 }
 
-fn collect_refs(object: &Object, out: &mut Vec<ObjectId>, depth: usize) {
+pub(crate) fn collect_refs(object: &Object, out: &mut Vec<ObjectId>, depth: usize) {
     if depth > MAX_DEPTH {
         return;
     }

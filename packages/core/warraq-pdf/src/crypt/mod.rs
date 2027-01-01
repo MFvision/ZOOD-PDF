@@ -318,6 +318,10 @@ pub fn decrypt_document(doc: &mut Document, password: &str) -> Result<Sealer, Cr
         .cloned()
         .map_err(|_| CryptError::NotEncrypted)?;
     let encrypt_id = entry.as_reference().ok();
+    let dictionary = match doc.dereference(&entry) {
+        Ok((_, held)) => held.clone(),
+        Err(_) => entry.clone(),
+    };
 
     let ids: Vec<ObjectId> = doc.objects.keys().copied().collect();
     for id in ids {
@@ -340,6 +344,7 @@ pub fn decrypt_document(doc: &mut Document, password: &str) -> Result<Sealer, Cr
         handler,
         file_key,
         entry,
+        dictionary,
     })
 }
 
@@ -352,6 +357,8 @@ pub struct Sealer {
     handler: Handler,
     file_key: Vec<u8>,
     entry: Object,
+    /// What `entry` names, for a file written whole.
+    dictionary: Object,
 }
 
 impl Sealer {
@@ -381,6 +388,23 @@ impl Sealer {
             Direction::Encrypt,
         )?;
         Ok(sealed)
+    }
+
+    /// Every object of `doc` sealed, and its trailer given the protection: a
+    /// file written whole that opens with the same passwords. Nothing may be
+    /// numbered again after this, since each key is made from the number.
+    pub fn seal_whole(&self, doc: &mut Document) -> Result<(), CryptError> {
+        for (id, object) in doc.objects.iter_mut() {
+            crypt_value(
+                &self.handler,
+                &self.file_key,
+                *id,
+                object,
+                Direction::Encrypt,
+            )?;
+        }
+        doc.trailer.set("Encrypt", self.dictionary.clone());
+        Ok(())
     }
 
     /// The `/Encrypt` entry an update's trailer must carry.
