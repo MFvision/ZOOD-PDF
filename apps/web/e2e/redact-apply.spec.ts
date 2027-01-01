@@ -96,6 +96,13 @@ test.describe('Apply redactions', () => {
     await chooseTool(page, 'Redact');
     await drawArea(page, 612, [50, 60, 400, 300]);
     await applied(page);
+    // Said until it is closed: it cannot be undone.
+    const said = page.locator('.banner', { hasText: 'taken off' });
+    await expect(said).toContainText('Comments taken off with the words, because they were under a mark: 1.');
+    await expect(said).toContainText('Form fields taken off with the words, because they were under a mark: 1.');
+    await page.screenshot({ path: info.outputPath('said.png') });
+    await said.getByRole('button').click();
+    await expect(said).toHaveCount(0);
     const raw = readable(readFileSync(await save(page, info.outputPath('saved.pdf'))));
     for (const word of HIDING) expect(raw, word).not.toContain(word);
     for (const kept of ['Keepone', 'Keeptwo']) expect(raw).toContain(kept);
@@ -164,6 +171,24 @@ test.describe('Apply redactions', () => {
       expect(Math.abs(after.width - before.width)).toBeLessThan(6);
     }
   });
+
+  for (const [what, file, word, times, kept] of [
+    ['comment', corpus('generated/variant-arabic-metadata-outlines-annots.pdf'), 'المتصلة', 3, /\/Highlight/g],
+    ['filled field', fixture('forms/rating-filled-row.pdf'), 'score5', 1, /\/Widget/g],
+  ] as const) {
+    test(`a ${what} beside the word, which it only touches, stays`, async ({ page, stayLocal: _ }, info) => {
+      const count = (path: string) => (readable(readFileSync(path)).match(kept) ?? []).length;
+      await page.goto('/');
+      await openPdf(page, file);
+      await chooseTool(page, 'Redact');
+      await mark(page, word, times);
+      await applied(page);
+      await expect(page.locator('.banner', { hasText: 'taken off' })).toHaveCount(0);
+      const saved = await save(page, info.outputPath('saved.pdf'));
+      expect(count(file)).toBeGreaterThan(0);
+      expect(count(saved)).toBe(count(file));
+    });
+  }
 
   test('one mark applied beside it, and the other still waits', async ({ page, stayLocal: _ }, info) => {
     await page.goto('/');
