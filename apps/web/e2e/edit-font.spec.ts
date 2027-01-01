@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { INVOICE, answer, chooseTool, enterEditText, neverAskedAboutFonts, openPdf, test } from './helpers';
-import { readable, textOf } from './pdfBytes';
+import { emptyBoxes, readable, textOf } from './pdfBytes';
 
 /**
  * One blue line, "Meeting Intelligence quarterly", in an embedded subset
@@ -170,6 +170,40 @@ test.describe('replaced text keeps the font it was set in', () => {
     await expect(notice).toContainText('The face chosen in the Edit panel');
     await expect(notice).toContainText('Amiri');
     expect(readable(readFileSync(await save(page)))).toContain('/BaseFont /WARRAQ+Amiri');
+  });
+
+  test('a chosen face that has none of the letters is not used: no empty boxes, and the notice says so', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, SUBSET);
+    const first = await enterEditText(page);
+    await fontControl(page).selectOption('inter');
+
+    // A new line in Arabic, which Inter does not have.
+    await page.getByRole('button', { name: 'Add text' }).click();
+    const target = first.locator('.edit-place-target');
+    await expect(target).toBeVisible();
+    const place = (await target.boundingBox())!;
+    await target.click({ position: { x: place.width * 0.5, y: place.height * 0.7 } });
+    const input = page.getByRole('textbox', { name: 'New text' });
+    await input.fill('معتمد من الإدارة');
+    await input.press('Enter');
+    await expect(first.locator('.text-layer')).toContainText('معتمد من الإدارة');
+    const notice = page.locator('.banner-warning');
+    await expect.soft(notice).toContainText('\u2068Inter\u2069 does not have all the letters');
+    await expect.soft(notice).toContainText('Cairo');
+
+    // The page's own line, rewritten in Arabic.
+    await first.locator('.edit-box').filter({ hasNotText: 'معتمد' }).first().click();
+    const area = first.locator('.paragraph-editor-area');
+    await area.fill('تقرير الاجتماع');
+    await area.press(APPLY);
+    await expect(first.locator('.text-layer')).toContainText('تقرير الاجتماع');
+
+    const saved = await save(page);
+    const bytes = readFileSync(saved);
+    expect(emptyBoxes(bytes), 'empty boxes on the page').toBe(0);
+    expect(readable(bytes)).toContain('/BaseFont /WARRAQ+Cairo');
+    expect(await textOf(saved)).toContain('معتمد من الإدارة');
   });
 
   test('Arabic is never drawn by the document\'s own codes: it is reshaped in the closest face', async ({
