@@ -1,0 +1,130 @@
+A32 at c7b1737d (on PR 165's 00faca8d; bundle /mnt/project-files/page-turn-join/excel-sides-on-00faca8d.bundle, branch excel-sides)
+Judge 1, 2027-01-01 04:04 UTC. Linux web build, the engine built from 00faca8d. Not run: Windows, Mac, real Excel.
+
+1. The builder's tests, with 00faca8d's xlsx.ts (before) and with the repair (after)
+unit, before:
+     × takes a title that stands at the right, as Excel people set it over amounts 5ms
+     × is the side of the other numbers for an amount in ر.س, its minus on the left 12ms
+     × a number, an amount in SAR, a percentage, a date and a time stand at the right 3ms
+     × TRUE, FALSE and an error stand in the middle 2ms
+     × words stand and read by their first letter 2ms
+     × a side or a way of reading the file says is the one it gets 5ms
+     × a number, an amount in SAR, a percentage, a date and a time stand at the right 3ms
+     × TRUE, FALSE and an error stand in the middle 2ms
+     × words stand and read by their first letter 2ms
+     × a side or a way of reading the file says is the one it gets 4ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 10 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  2 failed (2)
+      Tests  10 failed | 67 passed (77)
+unit, after (src/create, src/export, src/peek):
+ Test Files  26 passed | 1 skipped (27)
+      Tests  416 passed | 2 skipped (418)
+browser, before (create.spec.ts -g 'stands on the side'):
+  ✘  1 e2e/create.spec.ts:108:5 › Create PDF makes a PDF of other files, here on this device › on an English Excel sheet every cell stands on the side Excel gives it (1.9s)
+  ✘  2 e2e/create.spec.ts:108:5 › Create PDF makes a PDF of other files, here on this device › on an Arabic Excel sheet every cell stands on the side Excel gives it (1.9s)
+  2 failed
+browser, after:
+  ✓  1 e2e/create.spec.ts:108:5 › Create PDF makes a PDF of other files, here on this device › on an English Excel sheet every cell stands on the side Excel gives it (1.8s)
+  ✓  2 e2e/create.spec.ts:108:5 › Create PDF makes a PDF of other files, here on this device › on an Arabic Excel sheet every cell stands on the side Excel gives it (1.6s)
+  2 passed (6.5s)
+
+2. The judge's own cells (judge-finds/a32/judge-a32.spec.ts), made into a PDF by clicking through Create PDF, saved,
+   and each line's side measured in the saved PDF; LibreOffice 's PDF of the same file measured the same way.
+   'Excel's rule' is what the judge expected before the run, from ECMA-376 18.18.40 and Microsoft's pages on
+   right-to-left languages (General: left-to-right text left, right-to-left text right, whatever the sheet's direction;
+   a side said in the file is a side of the page). '?' = the judge does not know Excel's answer.
+
+en | words Invoice                                 | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words in Arabic                               | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | English first, then Arabic                    | Excel's rule: left   | before: right  | after: left   | LibreOffice: left   | ok
+en | a figure, then Arabic                         | Excel's rule: right  | before: right  | after: right  | LibreOffice: left   | ok
+en | a bracket, then Arabic                        | Excel's rule: right  | before: right  | after: right  | LibreOffice: left   | ok
+en | Arabic first, then English                    | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | number 1500                                   | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | number -42.5                                  | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | amount -SAR 2,500                             | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | amount 1,500.00 ر.س                           | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | date 04/03/2026                               | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+en | date with an Arabic month                     | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | percentage 25%                                | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | time 12:00                                    | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+en | FALSE                                         | Excel's rule: middle | before: left   | after: middle | LibreOffice: right  | ok
+en | an error                                      | Excel's rule: middle | before: left   | after: middle | LibreOffice: right  | ok
+en | digits kept as words                          | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | a number in a cell kept as text               | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words with no letters                         | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words, left said                              | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words, right said                             | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | number, middle said                           | Excel's rule: middle | before: middle | after: middle | LibreOffice: middle | ok
+en | number, general said                          | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | English words, right-to-left reading said     | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+en | Arabic words, left-to-right reading said      | Excel's rule: left   | before: right  | after: left   | LibreOffice: right  | ok
+en | amount SAR 3,500, left said                   | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words, middle over cells said                 | Excel's rule: middle | before: middle | after: middle | LibreOffice: middle | ok
+en | number, right said                            | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | number, left said                             | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | Arabic words, left said                       | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | English words, right said                     | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | words, left said with an indent               | Excel's rule: left   | before: left   | after: left   | LibreOffice: 15 from the left, 192 from the right | ok
+en | Arabic words, right and right-to-left said    | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | words from a formula                          | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | number, right-to-left reading said            | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+en | words, justified said                         | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | words, distributed said                       | Excel's rule: middle | before: left   | after: left   | LibreOffice: left   | DIFFERS
+en | a phone number as words                       | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+en | English, then Arabic                          | Excel's rule: left   | before: right  | after: left   | LibreOffice: left   | ok
+en | amount -1,500.00 ر.س                          | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | words Invoice                                 | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | words in Arabic                               | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | English first, then Arabic                    | Excel's rule: left   | before: right  | after: left   | LibreOffice: left   | ok
+ar | a figure, then Arabic                         | Excel's rule: right  | before: right  | after: right  | LibreOffice: left   | ok
+ar | a bracket, then Arabic                        | Excel's rule: right  | before: right  | after: right  | LibreOffice: left   | ok
+ar | Arabic first, then English                    | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | number 1500                                   | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | number -42.5                                  | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | amount -SAR 2,500                             | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | amount 1,500.00 ر.س                           | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | date 04/03/2026                               | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | date with an Arabic month                     | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | percentage 25%                                | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | time 12:00                                    | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | FALSE                                         | Excel's rule: middle | before: left   | after: middle | LibreOffice: right  | ok
+ar | an error                                      | Excel's rule: middle | before: left   | after: middle | LibreOffice: right  | ok
+ar | digits kept as words                          | Excel's rule: ?      | before: right  | after: right  | LibreOffice: left   | ??
+ar | a number in a cell kept as text               | Excel's rule: ?      | before: right  | after: right  | LibreOffice: left   | ??
+ar | words with no letters                         | Excel's rule: ?      | before: right  | after: right  | LibreOffice: left   | ??
+ar | words, left said                              | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | words, right said                             | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | number, middle said                           | Excel's rule: middle | before: middle | after: middle | LibreOffice: middle | ok
+ar | number, general said                          | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | English words, right-to-left reading said     | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | Arabic words, left-to-right reading said      | Excel's rule: left   | before: right  | after: left   | LibreOffice: right  | ok
+ar | amount SAR 3,500, left said                   | Excel's rule: left   | before: right  | after: left   | LibreOffice: left   | ok
+ar | words, middle over cells said                 | Excel's rule: middle | before: middle | after: middle | LibreOffice: middle | ok
+ar | number, right said                            | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | number, left said                             | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | Arabic words, left said                       | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | English words, right said                     | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | words, left said with an indent               | Excel's rule: left   | before: left   | after: left   | LibreOffice: 15 from the left, 192 from the right | ok
+ar | Arabic words, right and right-to-left said    | Excel's rule: right  | before: right  | after: right  | LibreOffice: right  | ok
+ar | words from a formula                          | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | number, right-to-left reading said            | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+ar | words, justified said                         | Excel's rule: left   | before: left   | after: left   | LibreOffice: left   | ok
+ar | words, distributed said                       | Excel's rule: middle | before: left   | after: left   | LibreOffice: left   | DIFFERS
+ar | a phone number as words                       | Excel's rule: ?      | before: right  | after: right  | LibreOffice: left   | ??
+ar | English, then Arabic                          | Excel's rule: left   | before: right  | after: left   | LibreOffice: left   | ok
+ar | amount -1,500.00 ر.س                          | Excel's rule: right  | before: left   | after: right  | LibreOffice: right  | ok
+AFTER  {"name": "merged-en", "arabic": false, "table": [40, 555], "titles": [0, 0], "merged": [{"before": 217, "after": 217}, {"before": 441, "after": 0}, {"before": 0, "after": 447}, {"before": 493, "after": 0}], "page2": ["Name      Qty     Amount", "Item 37   37    SAR 3,700", "Item 38   38    SAR 3,800"]}
+BEFORE {"name": "merged-en", "arabic": false, "table": [40, 555], "titles": [0, 0], "merged": [{"before": 217, "after": 217}, {"before": 441, "after": 0}, {"before": 0, "after": 447}, {"before": 493, "after": 0}], "page2": ["Item 37   37   SAR 3,700", "Item 38   38   SAR 3,800", "Item 39   39   SAR 3,900"]}
+AFTER  {"name": "merged-ar", "arabic": true, "table": [40, 555], "titles": [130, 139], "merged": [{"before": 217, "after": 217}, {"before": 441, "after": 0}, {"before": 0, "after": 447}, {"before": 493, "after": 0}], "page2": ["  Amount    Qty Name", "SAR 3,700   37 Item 37", "SAR 3,800   38 Item 38"]}
+BEFORE {"name": "merged-ar", "arabic": true, "table": [40, 555], "titles": [130, 139], "merged": [{"before": 217, "after": 217}, {"before": 441, "after": 0}, {"before": 0, "after": 447}, {"before": 0, "after": 493}], "page2": ["SAR 3,700 37   Item 37", "SAR 3,800 38   Item 38", "SAR 3,900 39   Item 39"]}
+AFTER  {"name": "amount-first", "page2": ["Item 41   41", "Item 42   42", "Item 43   43"]}
+BEFORE {"name": "amount-first", "page2": ["Item 41   41", "Item 42   42", "Item 43   43"]}
+
+   Counted: 80 cells. After: 74 as Excel's rule, 4 not known (text with no letters on an Arabic sheet: ZOOD right, LibreOffice left;
+   the same before the repair), 2 differ (horizontal=distributed stays left where Excel centres one word; the same before).
+   Before the repair: 52 of 80 as Excel's rule; after: 74. After agrees with LibreOffice in 64 of 80.
+
+3. Neighbours after: create, convert-quality, export-office, batch
+  31 passed (2.0m)
+typecheck (pnpm --filter @warraq/ui build) exit 0; eslint on the three changed files exit 0
