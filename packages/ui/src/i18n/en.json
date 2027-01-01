@@ -1297,7 +1297,7 @@
   "tool.prepareForm": "Prepare form",
   "tool.protect": "Protect",
   "tool.redact": "Redact",
-  "tool.redactNote": "Applying redactions removes the text and images underneath from the file, not just the view. It cannot be undone after you save.",
+  "tool.redactNote": "Applying redactions removes the text and images underneath from the file, not just the view. It cannot be undone.",
   "present.label": "Present mode",
   "present.start": "Present",
   "present.pageOf": "Page {page} of {total}",

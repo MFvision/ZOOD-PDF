@@ -28,6 +28,7 @@ use crate::{Error, PdfDocument, Result};
 
 mod drawn;
 pub(crate) mod fonts;
+mod patterns;
 mod pixels;
 mod samples;
 mod shapes;
@@ -208,7 +209,8 @@ impl PdfDocument {
             let page_id = copy.page_id(page)?;
             report.pages += 1;
             applied += work.applied.len();
-            copy.redact_page(page_id, &work, &mut report, &mut gone, &mut redrawn)?;
+            let seen = copy.display_frame(page)?.crop;
+            copy.redact_page(page_id, seen, &work, &mut report, &mut gone, &mut redrawn)?;
         }
         // A mark that was applied is not one of the page's own annotations.
         report.annotations = gone.len().saturating_sub(applied);
@@ -389,6 +391,7 @@ impl PdfDocument {
     fn redact_page(
         &mut self,
         page_id: ObjectId,
+        seen: Rect,
         work: &Work,
         report: &mut RedactReport,
         gone: &mut HashSet<ObjectId>,
@@ -397,12 +400,15 @@ impl PdfDocument {
         let mut looks = self.looks_of(page_id, &work.applied);
         let content = self.content_as_one(page_id)?;
         let resources = self.page_resources(page_id).cloned().unwrap_or_default();
-        let mut walker = Walker::new(self, &work.marks, &work.letters);
+        let mut walker = Walker::new(self, &work.marks, &work.letters, seen);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
         let inner = std::mem::take(&mut walker.inner);
         for (original, copy) in std::mem::take(&mut walker.redrawn) {
             redrawn.entry(original).or_default().push((page_id, copy));
+        }
+        for left_out in std::mem::take(&mut walker.unread) {
+            redrawn.entry(left_out).or_default();
         }
         let mut content = outcome.content.unwrap_or(content);
         self.adopt(page_id, &content, &outcome.dropped, outcome.names)?;

@@ -3879,6 +3879,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (generation: number): boolean => {
       if (!writtenIsCurrent(truth, generation)) return false;
       tellDocument({ type: 'DOCUMENT_SAVED' });
+      dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
       markLiveSaved();
       return true;
     },

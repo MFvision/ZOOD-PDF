@@ -2694,7 +2694,7 @@ fn marks_that_wait_in_a_made_up_file_never_stop_a_redaction() {
                 )
                 .as_bytes(),
                 "/Pattern << /A 5 0 R >>",
-                all,
+                area,
                 "",
                 &[tile("0.01", "", "0 0 1 1 re f")],
             ),

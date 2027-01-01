@@ -102,7 +102,11 @@ private notes stayed in the file where another program reads them.
   redacted page's old picture stayed there, whole (`redaction/drawn.rs`).
 - **The colour behind words stays:** a word redacted in a dark table heading took the cell's colour with
   it, and the white word beside it could not be seen. A plain shape now stays, cut off at the mark only
-  where the mark hides its end, as a bar's in a chart (`redaction/shapes.rs`).
+  where the mark hides its end, as a bar's in a chart (`redaction/shapes.rs`). So do an arrow, a ribbon
+  and a frame behind words; what turns under the mark is drawn straight there.
+- **A picture used as a background** (a tiling pattern, as browsers print one) loses what the marks cover,
+  but not when a repeat of it is seen whole elsewhere: one cell draws every repeat, and the page's
+  background would be full of holes (`redaction/patterns.rs`, row L91).
 - **A comment or a filled field goes only when it lies under a mark** (`drop_annotations_over`), and a
   banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.

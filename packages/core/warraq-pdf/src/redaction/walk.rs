@@ -48,6 +48,7 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use super::fonts::Font;
+use super::patterns::{Clip, Outline, Places, Tiling, MAX_LOOKS};
 use super::pixels;
 use super::shapes::{covered, Fate, Sketch};
 use crate::lex::{ops, Op, Operand};
@@ -65,13 +66,6 @@ const MAX_DEPTH: usize = 12;
 const MAX_FORMS: usize = 2_000;
 /// A form's content is not decoded past this.
 pub(super) const MAX_FORM_BYTES: usize = 64 * 1024 * 1024;
-/// Tiles of a pattern looked at under one mark at most; of more than these,
-/// one lies wholly under it.
-const MAX_TILES: f32 = 1_024.0;
-/// Boxes that all the marks come to in a pattern's cell at most; past these
-/// the cell is taken as marked whole. A pattern painted with patterns, each
-/// laid in tiles, came to more at every step until the memory ran out.
-const MAX_ON_CELL: usize = 20_000;
 
 /// What was taken out, counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -193,42 +187,6 @@ impl Marks {
             m[0] <= b[0] + 0.5 && m[1] <= b[1] + 0.5 && m[2] >= b[2] - 0.5 && m[3] >= b[3] - 0.5
         })
     }
-
-    /// The same marks where a tiling pattern's cell is drawn from: each tile
-    /// under one is the one cell, so what any of them has under a mark is cut
-    /// from it. `pattern` takes the cell's space to the page's.
-    fn on_cell(&self, pattern: Matrix, cell: &Rect, step: (f32, f32)) -> Marks {
-        let Some(back) = pattern.invert() else {
-            return Marks::over(vec![*cell]);
-        };
-        let mut out = Vec::new();
-        for m in &self.boxes {
-            let quad = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])]
-                .map(|(x, y)| back.apply(x, y));
-            let m = bounds(&quad);
-            let tiles = |lo: usize, hi: usize, step: f32| {
-                let first = ((m[lo] - cell[hi]) / step).ceil();
-                let last = ((m[hi] - cell[lo]) / step).floor();
-                (first, (last - first + 1.0).max(0.0))
-            };
-            let ((x0, nx), (y0, ny)) = (tiles(0, 2, step.0), tiles(1, 3, step.1));
-            let count = nx * ny;
-            if count.is_nan() || count > MAX_TILES {
-                // So many that one of them is under it whole.
-                return Marks::over(vec![*cell]);
-            }
-            for i in 0..nx as usize {
-                for k in 0..ny as usize {
-                    let (dx, dy) = ((x0 + i as f32) * step.0, (y0 + k as f32) * step.1);
-                    out.push([m[0] - dx, m[1] - dy, m[2] - dx, m[3] - dy]);
-                }
-            }
-            if out.len() > MAX_ON_CELL {
-                return Marks::over(vec![*cell]);
-            }
-        }
-        Marks::over(out)
-    }
 }
 
 /// A glyph of a show operator, where it is drawn.
@@ -264,6 +222,17 @@ struct Shown {
 }
 
 impl Shown {
+    /// The box round its letters, with room for what leaves their own.
+    fn area(&self) -> Rect {
+        let points = self.glyphs.iter().flat_map(|g| {
+            let room = g.em.0.hypot(g.em.1) * 1.5;
+            [g.at, g.end]
+                .into_iter()
+                .flat_map(move |(x, y)| [(x - room, y - room), (x + room, y + room)])
+        });
+        bounds(&points.collect::<Vec<_>>())
+    }
+
     fn last_letter(&self) -> Option<Letter> {
         let last = self.glyphs.iter().rev().find(|g| !g.loose)?;
         Some(Letter::of(last, self.inside.last().copied()))
@@ -378,11 +347,34 @@ struct Gs {
     scale: f32,
     leading: f32,
     rise: f32,
+    render: i32,
+    line: f32,
     /// What is painted shows only through a soft mask.
     masked: bool,
-    /// The patterns painted with, for filling and for strokes: where the
-    /// operator that chose each stands, and its name.
-    patterns: [Option<(Range<usize>, Vec<u8>)>; 2],
+    /// What is painted is so thin that it does not show.
+    thin: bool,
+    /// The patterns chosen as the colours to fill and to draw lines with.
+    fill: Option<Rc<[u8]>>,
+    stroke: Option<Rc<[u8]>>,
+    around: Around,
+}
+
+/// What is round a drawing: the clip it is cut to, and whether something
+/// else, a soft mask or the letters of a clip, decides what is seen of it.
+#[derive(Clone, Default)]
+struct Around {
+    clip: Option<Rc<Clip>>,
+    veiled: bool,
+}
+
+impl Gs {
+    /// What is round a drawing made now.
+    fn seen_through(&self) -> Around {
+        Around {
+            clip: self.around.clip.clone(),
+            veiled: self.around.veiled || self.masked || self.thin,
+        }
+    }
 }
 
 /// An open marked-content sequence.
@@ -502,6 +494,11 @@ pub(super) struct Walker<'a> {
     marks: Marks,
     /// What is walked is drawn through a soft mask.
     masked: bool,
+    /// What is round the stream being walked.
+    around: Around,
+    /// Layers open round what is being drawn: they may be hidden.
+    layers: usize,
+    looks_left: usize,
     /// Masks walked already: a program sets the same one again and again.
     masks: HashMap<MaskAt, Option<ObjectId>>,
     fonts: HashMap<ObjectId, Rc<Font>>,
@@ -510,6 +507,9 @@ pub(super) struct Walker<'a> {
     /// file may point at the original from elsewhere too, as its structure
     /// does.
     pub redrawn: Vec<(ObjectId, Option<ObjectId>)>,
+    /// What something that was left out unread drew: nothing does now, unless
+    /// it is drawn elsewhere too.
+    pub unread: BTreeSet<ObjectId>,
     /// Marked-content ids round text that was cut in a form, which has its
     /// own numbers for them.
     pub inner: BTreeSet<(ObjectId, i64)>,
@@ -518,7 +518,13 @@ pub(super) struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    pub fn new(pdf: &'a mut PdfDocument, marks: &[Rect], letters: &[(f32, f32)]) -> Self {
+    /// The walk of a page of which `seen` is shown.
+    pub fn new(
+        pdf: &'a mut PdfDocument,
+        marks: &[Rect],
+        letters: &[(f32, f32)],
+        seen: Rect,
+    ) -> Self {
         let mut letters = letters.to_vec();
         letters.sort_by(|a, b| a.0.total_cmp(&b.0));
         Self {
@@ -528,10 +534,17 @@ impl<'a> Walker<'a> {
                 letters,
             },
             masked: false,
+            around: Around {
+                clip: Some(Clip::rect(None, seen)),
+                veiled: false,
+            },
+            layers: 0,
+            looks_left: MAX_LOOKS,
             masks: HashMap::new(),
             fonts: HashMap::new(),
             counts: Counts::default(),
             redrawn: Vec::new(),
+            unread: BTreeSet::new(),
             inner: BTreeSet::new(),
             forms_left: MAX_FORMS,
             walking: Vec::new(),
@@ -597,8 +610,13 @@ impl<'a> Walker<'a> {
             scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            render: 0,
+            line: 1.0,
             masked: self.masked,
-            patterns: [None, None],
+            thin: false,
+            fill: None,
+            stroke: None,
+            around: self.around.clone(),
         };
         let mut saved: Vec<Gs> = Vec::new();
         let (mut tm, mut tlm) = (Matrix::IDENTITY, Matrix::IDENTITY);
@@ -606,6 +624,7 @@ impl<'a> Walker<'a> {
         // first: one may close before it is known whether it held cut text.
         let mut mc: Vec<Mc> = Vec::new();
         let mut open: Vec<usize> = Vec::new();
+        let layers_round = self.layers;
         // Show operators whose dots wait for the letter after them, and the
         // last letter drawn before them.
         let mut waiting: Vec<Shown> = Vec::new();
@@ -616,6 +635,7 @@ impl<'a> Walker<'a> {
         let mut path_box: Option<Rect> = None;
         let mut only_boxes = true;
         let mut sketch = Sketch::default();
+        let mut outline = Outline::default();
         let mut clip = false;
         let mut count = 0usize;
         let xobjects = self.group(resources, Group::XObject.key());
@@ -625,15 +645,7 @@ impl<'a> Walker<'a> {
             .into_iter()
             .flat_map(|group| group.iter().map(|(k, _)| k.clone()))
             .collect();
-        // Where a pattern was chosen that paints something near a mark.
-        let mut painted: BTreeMap<usize, (Range<usize>, Vec<u8>)> = BTreeMap::new();
-        let mut paint = |gs: &Gs| {
-            for (range, name) in gs.patterns.iter().flatten() {
-                painted
-                    .entry(range.start)
-                    .or_insert_with(|| (range.clone(), name.clone()));
-            }
-        };
+        let mut tilings: BTreeMap<Vec<u8>, Option<Tiling>> = BTreeMap::new();
 
         for op in ops(content) {
             count += 1;
@@ -655,6 +667,7 @@ impl<'a> Walker<'a> {
                         gs.ctm = Matrix(m).then(gs.ctm);
                     }
                 }
+                b"w" => gs.line = op.number(0).unwrap_or(gs.line),
                 b"gs" => {
                     let state = op.name(0).and_then(|n| Some((n, states.get(n).ok()?)));
                     let Some((n, state)) =
@@ -671,6 +684,12 @@ impl<'a> Walker<'a> {
                         gs.font = Some(Rc::new(Font::read(&self.pdf.doc, &font)));
                         gs.size = num(&self.resolve(&size)).unwrap_or(gs.size);
                     }
+                    if let Some(w) = state.get(b"LW").ok().and_then(|v| num(&self.resolve(v))) {
+                        gs.line = w;
+                    }
+                    if let Some(a) = state.get(b"ca").ok().and_then(|v| num(&self.resolve(v))) {
+                        gs.thin = a < 0.05;
+                    }
                     let Ok(mask) = state.get(b"SMask").map(|m| self.resolve(m)) else {
                         continue;
                     };
@@ -685,16 +704,26 @@ impl<'a> Walker<'a> {
                         names.push((Group::State, fresh, id));
                     }
                 }
-                b"cs" | b"CS" | b"g" | b"G" | b"rg" | b"RG" | b"k" | b"K" => {
-                    gs.patterns[usize::from(name[0].is_ascii_uppercase())] = None;
-                }
+                b"cs" | b"sc" | b"g" | b"rg" | b"k" => gs.fill = None,
+                b"CS" | b"SC" | b"G" | b"RG" | b"K" => gs.stroke = None,
                 b"scn" | b"SCN" => {
-                    gs.patterns[usize::from(name == b"SCN")] = op
-                        .operands
-                        .len()
-                        .checked_sub(1)
-                        .and_then(|last| op.name(last))
-                        .map(|n| (op.range.clone(), n.to_vec()));
+                    let chosen = match op.operands.last() {
+                        Some((Operand::Name(n), at)) => {
+                            let tiling = tilings.entry(n.clone()).or_insert_with(|| {
+                                let held = patterns.get(n).ok()?;
+                                Tiling::read(&self.pdf.doc, held, ctm)
+                            });
+                            tiling.as_mut().map(|t| {
+                                t.chosen.push((op.range.clone(), at.clone()));
+                                Rc::from(n.as_slice())
+                            })
+                        }
+                        _ => None,
+                    };
+                    match name {
+                        b"scn" => gs.fill = chosen,
+                        _ => gs.stroke = chosen,
+                    }
                 }
                 b"BT" => {
                     tm = Matrix::IDENTITY;
@@ -711,6 +740,11 @@ impl<'a> Walker<'a> {
                 b"Tz" => gs.scale = op.number(0).map(|z| z / 100.0).unwrap_or(gs.scale),
                 b"TL" => gs.leading = op.number(0).unwrap_or(gs.leading),
                 b"Ts" => gs.rise = op.number(0).unwrap_or(gs.rise),
+                b"Tr" => {
+                    gs.render = op.number(0).map_or(gs.render, |n| n as i32);
+                    // The letters shown from here on are a clip.
+                    gs.around.veiled |= gs.render >= 4;
+                }
                 b"Td" | b"TD" => {
                     if let (Some(x), Some(y)) = (op.number(0), op.number(1)) {
                         if name == b"TD" {
@@ -731,11 +765,16 @@ impl<'a> Walker<'a> {
                     tm = tlm;
                 }
                 b"Tj" | b"TJ" | b"'" | b"\"" => {
-                    paint(&gs);
                     match self.show(&op, content, &mut gs, &mut tm, &mut tlm, &mut edits)? {
                         Placing::Nothing => {}
                         Placing::Gone => open.iter().for_each(|k| mc[*k].cut = true),
                         Placing::Shown(mut shown) => {
+                            if gs.render != 3 && (gs.fill.is_some() || gs.stroke.is_some()) {
+                                let area = shown.area();
+                                for used in [&gs.fill, &gs.stroke].into_iter().flatten() {
+                                    self.painted(&mut tilings, used, &area, None, &gs);
+                                }
+                            }
                             shown.inside = open.clone();
                             let own = open.last().copied();
                             let first = shown.glyphs.iter().find(|g| !g.loose);
@@ -771,6 +810,7 @@ impl<'a> Walker<'a> {
                         .map(<[u8]>::to_vec)
                         .unwrap_or_else(|| b"Span".to_vec());
                     let mcid = self.mcid(&op, content, resources);
+                    self.layers += usize::from(tag == b"OC");
                     open.push(mc.len());
                     mc.push(Mc {
                         open: Some((op.range.clone(), tag)),
@@ -779,7 +819,8 @@ impl<'a> Walker<'a> {
                     });
                 }
                 b"EMC" => {
-                    open.pop();
+                    let ended = open.pop().and_then(|k| mc[k].open.as_ref());
+                    self.layers -= usize::from(ended.is_some_and(|(_, tag)| tag == b"OC"));
                 }
                 b"m" | b"l" | b"c" | b"v" | b"y" | b"re" | b"h" => {
                     let numbers: Vec<f32> = op
@@ -818,20 +859,50 @@ impl<'a> Walker<'a> {
                     }
                     only_boxes &= matches!(name, b"re" | b"h");
                     sketch.add(name, &points);
+                    outline.add(name, &numbers, gs.ctm);
                     path.push(op.range.clone());
                 }
                 b"W" | b"W*" => clip = true,
                 b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
-                    if path_box.is_some_and(|b| self.marks.touch(&b)) {
-                        paint(&gs);
-                    }
+                    let fills = !matches!(name, b"n" | b"S" | b"s");
+                    let lines = !matches!(name, b"n" | b"f" | b"F" | b"f*");
+                    let tiled: [Option<Rc<[u8]>>; 2] = [
+                        gs.fill.clone().filter(|_| fills),
+                        gs.stroke.clone().filter(|_| lines),
+                    ];
+                    let by_tiles = tiled.iter().any(Option::is_some);
                     // A box painted through a mask is the colour of the words
                     // in it, all along the line: taken out for one of them,
                     // the others would no longer show.
                     let colour = gs.masked && only_boxes;
                     let boxes = &self.marks.boxes;
                     let held = path_box.is_some_and(|b| self.marks.hold(&b));
-                    if name != b"n" && !clip && (held || !colour) {
+                    if by_tiles {
+                        // A picture painted as a colour is blanked under the
+                        // mark, like any other: it goes only when all of it
+                        // is under one.
+                        let goes = held && !clip;
+                        if let Some(b) = path_box {
+                            let out = gs.line.abs() * gs.ctm.scale();
+                            let wide = [b[0] - out, b[1] - out, b[2] + out, b[3] + out];
+                            let [fill, stroke] = &tiled;
+                            for (used, area, outline) in
+                                [(fill, b, Some(&outline)), (stroke, wide, None)]
+                            {
+                                let Some(used) = used else { continue };
+                                if goes {
+                                    self.taken_out(&mut tilings, used, &area, &gs);
+                                } else {
+                                    self.painted(&mut tilings, used, &area, outline, &gs);
+                                }
+                            }
+                        }
+                        if goes {
+                            edits.extend(path.drain(..).map(|range| (range, Vec::new())));
+                            edits.push((op.range.clone(), Vec::new()));
+                            self.counts.paths += 1;
+                        }
+                    } else if name != b"n" && !clip && (held || !colour) {
                         let drawn = matches!(name, b"S" | b"s");
                         match sketch.fates(drawn, boxes) {
                             Some(fates) => {
@@ -853,6 +924,11 @@ impl<'a> Walker<'a> {
                             None => {}
                         }
                     }
+                    let outline = std::mem::take(&mut outline);
+                    if clip {
+                        let within = path_box.unwrap_or_default();
+                        gs.around.clip = Some(Clip::inside(gs.around.clip.take(), outline, within));
+                    }
                     path.clear();
                     path_box = None;
                     only_boxes = true;
@@ -861,9 +937,19 @@ impl<'a> Walker<'a> {
                 }
                 b"Do" => {
                     if let Some(x) = op.name(0) {
-                        paint(&gs);
+                        if gs.fill.is_some() || gs.stroke.is_some() {
+                            // A shape given as a picture of one bit, or a form
+                            // that takes its colours from here.
+                            if let Some(area) = self.takes_colours(x, &xobjects, gs.ctm) {
+                                for used in [&gs.fill, &gs.stroke].into_iter().flatten() {
+                                    self.painted(&mut tilings, used, &area, None, &gs);
+                                }
+                            }
+                        }
                         let outer = std::mem::replace(&mut self.masked, gs.masked);
+                        let outside = std::mem::replace(&mut self.around, gs.seen_through());
                         let drawn = self.draw(x, &xobjects, resources, gs.ctm, depth);
+                        self.around = outside;
                         self.masked = outer;
                         if let Some(drawn) = drawn? {
                             // What is said of a drawing round it may say what
@@ -887,6 +973,9 @@ impl<'a> Walker<'a> {
                 b"BI" => {
                     let quad = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
                         .map(|(x, y)| gs.ctm.apply(x, y));
+                    if let Some(used) = &gs.fill {
+                        self.painted(&mut tilings, used, &bounds(&quad), None, &gs);
+                    }
                     if self.marks.touch(&bounds(&quad)) {
                         let bytes = &content[op.range.clone()];
                         match pixels::paint_inline(
@@ -912,6 +1001,7 @@ impl<'a> Walker<'a> {
                 _ => {}
             }
         }
+        self.layers = layers_round;
         for mut w in waiting {
             let last = w.last_letter().or(before);
             if self.settle(&mut w, before.as_ref(), None, &mut edits) {
@@ -924,25 +1014,27 @@ impl<'a> Walker<'a> {
         for met in mc {
             close(met, &mut edits, &mut mcids);
         }
-        for (range, name) in painted.into_values() {
-            let Ok(held) = patterns.get(&name) else {
+        for (name, tiling) in tilings {
+            let Some(tiling) = tiling else { continue };
+            if tiling.taken_out && !tiling.painted {
+                edits.extend(tiling.chosen.iter().map(|(op, _)| (op.clone(), Vec::new())));
+                self.note(tiling.id, &Drawn::Gone);
+                self.unread_with_all_in(&tiling.stream.dict);
+                dropped.insert((Group::Pattern, name));
+                continue;
+            }
+            let Some(places) = tiling.places() else {
                 continue;
             };
-            let Some(id) = self.pattern(held, resources, ctm, depth)? else {
+            let Some(id) = self.cell(&tiling, places, resources, depth)? else {
                 continue;
             };
             let fresh = fresh_name(&mut taken);
-            // The name is the operator's last operand: what is before it, the
-            // colour of a pattern that has none, stays.
-            let text = &content[range.clone()];
-            let Some(at) = text.iter().rposition(|b| *b == b'/') else {
-                continue;
-            };
-            let stroke = text.ends_with(b"SCN");
-            let mut with = text[..at].to_vec();
-            with.extend_from_slice(name_text(&fresh).as_bytes());
-            with.extend_from_slice(if stroke { b" SCN" } else { b" scn" });
-            edits.push((range, with));
+            let with = name_text(&fresh).into_bytes();
+            // The name alone: what is before it, the colour of a pattern that
+            // has none, stays.
+            let chosen = tiling.chosen.iter();
+            edits.extend(chosen.map(|(_, at)| (at.clone(), with.clone())));
             dropped.insert((Group::Pattern, name));
             names.push((Group::Pattern, fresh, id));
         }
@@ -976,6 +1068,91 @@ impl<'a> Walker<'a> {
             dropped,
             mcids,
         })
+    }
+
+    /// Something whose box is `area` is painted with the pattern `used`. Its
+    /// `outline` is given when it is a shape filled whole.
+    fn painted(
+        &mut self,
+        tilings: &mut BTreeMap<Vec<u8>, Option<Tiling>>,
+        used: &[u8],
+        area: &Rect,
+        outline: Option<&Outline>,
+        gs: &Gs,
+    ) {
+        if let Some(Some(tiling)) = tilings.get_mut(used) {
+            tiling.paint(
+                area,
+                outline.filter(|_| self.layers == 0 && !gs.seen_through().veiled),
+                gs.around.clip.as_ref(),
+                &self.marks,
+                &mut self.looks_left,
+            );
+            tiling.painted = true;
+        }
+    }
+
+    /// The same for something that is not painted any more: what it showed
+    /// goes from the pattern too, which may be painted with elsewhere.
+    fn taken_out(
+        &mut self,
+        tilings: &mut BTreeMap<Vec<u8>, Option<Tiling>>,
+        used: &[u8],
+        area: &Rect,
+        gs: &Gs,
+    ) {
+        if let Some(Some(tiling)) = tilings.get_mut(used) {
+            let clip = gs.around.clip.as_ref();
+            tiling.paint(area, None, clip, &self.marks, &mut self.looks_left);
+            tiling.taken_out = true;
+        }
+    }
+
+    /// Where the XObject `name` paints with the colours in force, if it may.
+    fn takes_colours(&self, name: &[u8], xobjects: &Dictionary, ctm: Matrix) -> Option<Rect> {
+        let Object::Stream(s) = self.resolve(xobjects.get(name).ok()?) else {
+            return None;
+        };
+        if matches!(
+            s.dict.get(b"Subtype").and_then(Object::as_name),
+            Ok(b"Form")
+        ) {
+            return Some([-1e6, -1e6, 1e6, 1e6]);
+        }
+        let stencil = s.dict.get(b"ImageMask").map(|m| self.resolve(m));
+        matches!(stencil, Ok(Object::Boolean(true))).then(|| {
+            bounds(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| ctm.apply(x, y)))
+        })
+    }
+
+    /// A form or a pattern is drawn no more, unread: nor is what it drew,
+    /// unless something else does, and no list may keep that in the file.
+    fn unread_with_all_in(&mut self, dict: &Dictionary) {
+        let mut next = vec![dict.clone()];
+        while let Some(dict) = next.pop() {
+            let Ok(Object::Dictionary(resources)) = dict.get(b"Resources").map(|r| self.resolve(r))
+            else {
+                continue;
+            };
+            let mut met = Vec::new();
+            for kind in [Group::XObject, Group::State, Group::Pattern] {
+                for (_, held) in self.group(&resources, kind.key()).iter() {
+                    crate::hidden::collect_refs(held, &mut met, 0);
+                }
+            }
+            while let Some(id) = met.pop() {
+                // Each is looked into once, however they name one another.
+                if !self.unread.insert(id) {
+                    continue;
+                }
+                match self.pdf.doc.get_object(id) {
+                    Ok(Object::Stream(s)) => next.push(s.dict.clone()),
+                    // A graphics state, or its mask: what it is drawn through.
+                    Ok(o) => crate::hidden::collect_refs(o, &mut met, 0),
+                    Err(_) => {}
+                }
+            }
+        }
     }
 
     /// The `/MCID` of a `BDC`, from its properties written in place or named
@@ -1375,11 +1552,18 @@ impl<'a> Walker<'a> {
             if !self.marks.touch(&bounds(&quad)) {
                 return Ok(None);
             }
+            let mut outline = Outline::default();
+            outline.add(b"re", &[b[0], b[1], b[2] - b[0], b[3] - b[1]], form_ctm);
+            let clip = self.around.clip.take();
+            self.around.clip = Some(Clip::inside(clip, outline, bounds(&quad)));
         }
+        // One of a layer may not be shown at all.
+        self.around.veiled |= stream.dict.has(b"OC");
         let cycle = id.is_some_and(|id| self.walking.contains(&id));
         if cycle || depth >= MAX_DEPTH || self.forms_left == 0 {
             // Over a mark and beyond what can be walked: not drawn.
             self.counts.images_removed += 1;
+            self.unread_with_all_in(&stream.dict);
             return Ok(Some(Drawn::Gone));
         }
         self.forms_left -= 1;
@@ -1392,6 +1576,7 @@ impl<'a> Walker<'a> {
         let form_resources = own.clone().unwrap_or_else(|| resources.clone());
         let Ok(bytes) = stream.decompressed_content_with_limit(MAX_FORM_BYTES) else {
             self.counts.images_removed += 1;
+            self.unread_with_all_in(&stream.dict);
             return Ok(Some(Drawn::Gone));
         };
         if let Some(id) = id {
@@ -1488,67 +1673,45 @@ impl<'a> Walker<'a> {
         Ok(Some(self.pdf.doc.add_object(state)))
     }
 
-    /// The tiling pattern `held`, used in content that began under `ctm`: a
-    /// copy whose cell has nothing under a mark in any tile, or `None`.
-    fn pattern(
+    /// A copy of a pattern with what the marks cover taken out of its cell;
+    /// `None` when that is nothing.
+    fn cell(
         &mut self,
-        held: &Object,
+        tiling: &Tiling,
+        places: Places,
         resources: &Dictionary,
-        ctm: Matrix,
         depth: usize,
     ) -> Result<Option<ObjectId>> {
-        // One of shadings has no content.
-        let Object::Stream(mut stream) = self.resolve(held) else {
-            return Ok(None);
+        let Places::At(places) = places else {
+            // Not to be told what of it is clear: an empty cell.
+            self.counts.images_removed += 1;
+            self.note(tiling.id, &Drawn::Gone);
+            self.unread_with_all_in(&tiling.stream.dict);
+            return Ok(Some(self.emptied(tiling.stream.dict.clone())));
         };
-        let numbers = |key: &[u8]| -> Vec<f32> {
-            match stream.dict.get(key).map(|o| self.resolve(o)) {
-                Ok(Object::Array(a)) => a.iter().filter_map(|o| num(&self.resolve(o))).collect(),
-                Ok(o) => num(&o).into_iter().collect(),
-                Err(_) => Vec::new(),
-            }
-        };
-        let matrix = <[f32; 6]>::try_from(numbers(b"Matrix")).map_or(Matrix::IDENTITY, Matrix);
-        let Ok(cell) = <[f32; 4]>::try_from(numbers(b"BBox")) else {
-            return Ok(None);
-        };
-        let cell = bounds(&[(cell[0], cell[1]), (cell[2], cell[3])]);
-        let step = |key: &[u8], size: f32| {
-            let step = numbers(key).first().map_or(size, |s| s.abs());
-            if step > 1e-3 {
-                step
-            } else {
-                size.max(1e-3)
-            }
-        };
-        let step = (
-            step(b"XStep", cell[2] - cell[0]),
-            step(b"YStep", cell[3] - cell[1]),
-        );
-        let marks = self.marks.on_cell(matrix.then(ctm), &cell, step);
-        // Walked in the cell's own space: its matrix places the tiles.
+        // Walked where its first cell lies on the page, with the marks over
+        // every repeat moved there.
+        let mut stream = tiling.stream.clone();
         let own = stream.dict.remove(b"Matrix");
-        let outer = std::mem::replace(&mut self.marks, marks);
-        let walked = self.behind(
-            held.as_reference().ok(),
-            stream,
-            resources,
-            Matrix::IDENTITY,
-            depth,
-        );
+        let outer = std::mem::replace(&mut self.marks, Marks::over(places));
+        let walked = self.behind(tiling.id, stream, resources, tiling.matrix, depth);
         self.marks = outer;
         let copy = walked?;
         if let (Some(id), Some(own)) = (copy, own) {
-            if let Ok(copy) = self
-                .pdf
-                .doc
-                .get_object_mut(id)
-                .and_then(Object::as_stream_mut)
-            {
+            let held = self.pdf.doc.get_object_mut(id);
+            if let Ok(copy) = held.and_then(Object::as_stream_mut) {
                 copy.dict.set("Matrix", own);
             }
         }
         Ok(copy)
+    }
+
+    /// What is left of a form or a pattern that draws nothing any more.
+    fn emptied(&mut self, mut dict: Dictionary) -> ObjectId {
+        for key in [b"Filter".as_slice(), b"DecodeParms", b"Resources"] {
+            dict.remove(key);
+        }
+        self.pdf.doc.add_object(Stream::new(dict, Vec::new()))
     }
 
     /// A form that is not drawn but drawn through, or with: a copy with
@@ -1562,19 +1725,21 @@ impl<'a> Walker<'a> {
         ctm: Matrix,
         depth: usize,
     ) -> Result<Option<ObjectId>> {
-        let mut empty = stream.dict.clone();
+        let dict = stream.dict.clone();
         let masked = std::mem::replace(&mut self.masked, true);
+        // What is seen of it is for what it is used on to say.
+        let veiled = Around {
+            clip: None,
+            veiled: true,
+        };
+        let outside = std::mem::replace(&mut self.around, veiled);
         let drawn = self.form(id, stream, resources, ctm, depth);
+        self.around = outside;
         self.masked = masked;
         Ok(match drawn? {
             None => None,
             Some(Drawn::Copy(id)) => Some(id),
-            Some(Drawn::Gone) => {
-                for key in [b"Filter".as_slice(), b"DecodeParms", b"Resources"] {
-                    empty.remove(key);
-                }
-                Some(self.pdf.doc.add_object(Stream::new(empty, Vec::new())))
-            }
+            Some(Drawn::Gone) => Some(self.emptied(dict)),
         })
     }
 }

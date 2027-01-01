@@ -145,6 +145,7 @@ export type AppAction =
   | { type: 'OPEN_COPY'; copy: OpenCopy }
   | { type: 'OPEN_COPY_READ' }
   | { type: 'TOOK_TOO'; took: TookToo | null }
+  | { type: 'TOOK_TOO_SAVED'; tab: number | null }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
   | { type: 'SCROLL_TO_PAGE'; page: number }
@@ -436,6 +437,8 @@ function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, openCopy: action.copy };
     case 'TOOK_TOO':
       return state.tookToo === action.took ? state : { ...state, tookToo: action.took };
+    case 'TOOK_TOO_SAVED':
+      return state.tookToo && state.tookToo.tab === action.tab ? { ...state, tookToo: { ...state.tookToo, saved: true } } : state;
     case 'OPEN_COPY_READ':
       return state.openCopy === null ? state : { ...state, openCopy: null };
     case 'CORE_STATUS':

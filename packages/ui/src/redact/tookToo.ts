@@ -12,6 +12,8 @@ export interface TookToo {
   fields: number;
   /** Pictures that could not be changed in part. */
   pictures: number;
+  /** The file was saved since: it has them no more. */
+  saved?: boolean;
 }
 
 /** What `redact.applyWaiting` answered, as a notice; null when only words went. */
@@ -20,12 +22,12 @@ export function tookToo(tab: number | null, answer: { comments?: number; fields?
   return tab === null || took.comments + took.fields + took.pictures === 0 ? null : { tab, ...took };
 }
 
-/** Its sentences, in order: each kind that went, and where it still is. */
+/** Its sentences, in order: each kind that went, and until it is saved where it still is. */
 export function tookTooSentences(took: TookToo): { key: TKey; n: number }[] {
   const said: { key: TKey; n: number }[] = [
     { key: 'redact.took.comments', n: took.comments },
     { key: 'redact.took.fields', n: took.fields },
     { key: 'redact.took.pictures', n: took.pictures },
   ];
-  return [...said.filter(({ n }) => n > 0), { key: 'redact.took.unsaved', n: 0 }];
+  return [...said.filter(({ n }) => n > 0), ...(took.saved ? [] : [{ key: 'redact.took.unsaved' as const, n: 0 }])];
 }

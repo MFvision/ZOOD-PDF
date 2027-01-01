@@ -8,6 +8,11 @@
 //! as what is seen of it round the mark tells all there is to tell; unless a
 //! mark hides where it ends, as the end of a bar in a chart: then it is cut
 //! off at the mark.
+//!
+//! Any other outline bigger than a mark on it, such as an arrow or a ribbon
+//! behind words, stays too, but for its edges under the mark: there it is
+//! drawn straight from where it goes under to where it comes out. All that is
+//! seen of it round the mark is as it was, and nothing tells what was under.
 use super::walk::{area, bounds, smallest, Rect};
 
 pub(super) type Point = (f32, f32);
@@ -22,6 +27,9 @@ const MAX_CORNERS: usize = 400;
 /// a mark that stops this close to an edge covers it all the same.
 const LEAST: f32 = 1.0;
 const CLOSE: f32 = 0.5;
+/// Pairs of outlines looked at to tell a hole from what it is a hole in; past
+/// it each has its own fate.
+const MAX_PAIRS: usize = 20_000_000;
 /// Edges this close to upright or level are: what numbers are rounded to.
 const LEVEL: f32 = 0.02;
 
@@ -133,13 +141,71 @@ impl Sketch {
             return None;
         }
         let ends = (self.outlines.iter().skip(1).map(|o| o.first)).chain([self.operators]);
-        Some(
-            self.outlines
-                .iter()
-                .zip(ends)
-                .map(|(o, end)| (o.first..end, o.fate(drawn, marks)))
-                .collect(),
-        )
+        let mut fates: Vec<Fate> = (self.outlines.iter())
+            .map(|o| o.fate(drawn, marks))
+            .collect();
+        if !drawn {
+            self.holes(&mut fates, marks);
+        }
+        let parts = self.outlines.iter().zip(ends).map(|(o, end)| o.first..end);
+        Some(parts.zip(fates).collect())
+    }
+
+    /// A hole goes with what it is a hole in, and never alone: the inside of
+    /// a frame with notched corners went, and the frame was filled over the
+    /// words in it (the judge of row L68, 2027-01-01).
+    fn holes(&self, fates: &mut [Fate], marks: &[Rect]) {
+        let goes: Vec<usize> = (0..fates.len())
+            .filter(|k| fates[*k] == Fate::Goes)
+            .collect();
+        let mut left = MAX_PAIRS;
+        // What the outline `k` lies in.
+        let round = |k: usize, left: &mut usize| -> Option<Vec<usize>> {
+            *left = left.checked_sub(self.outlines.len())?;
+            let mut found = Vec::new();
+            for (i, o) in self.outlines.iter().enumerate() {
+                if i != k && o.boxed(&self.outlines[k]) {
+                    *left = left.checked_sub(o.points.len())?;
+                    if o.holds(&self.outlines[k]) {
+                        found.push(i);
+                    }
+                }
+            }
+            Some(found)
+        };
+        for k in goes {
+            let Some(within) = round(k, &mut left) else {
+                return;
+            };
+            if within.len() % 2 == 1 {
+                // A letter cut out of a plate is a hole that goes, and the
+                // plate is whole there.
+                let o = &self.outlines[k];
+                let under = |m: &Rect| smallest(m, &o.around).map_or(0.0, |r| area(&r));
+                let most = marks.iter().map(under).fold(0.0, f32::max);
+                let stays = within.iter().any(|i| fates[*i] != Fate::Goes);
+                if stays && most < 0.75 * area(&o.around) {
+                    fates[k] = o.straightened(false, marks);
+                }
+                continue;
+            }
+            let Some(rest) = left.checked_sub(self.outlines.len()) else {
+                return;
+            };
+            left = rest;
+            for i in 0..self.outlines.len() {
+                let (hole, o) = (&self.outlines[i], &self.outlines[k]);
+                if i == k || !o.boxed(hole) || !o.holds(hole) {
+                    continue;
+                }
+                let Some(held) = round(i, &mut left) else {
+                    return;
+                };
+                if held.len() == within.len() + 1 {
+                    fates[i] = Fate::Goes;
+                }
+            }
+        }
     }
 }
 
@@ -168,11 +234,19 @@ fn edges(points: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
 
 impl Outline {
     fn fate(&self, drawn: bool, marks: &[Rect]) -> Fate {
-        if !covered(&self.around, marks) {
+        let much = covered(&self.around, marks);
+        if !much && !marks.iter().any(|m| smallest(m, &self.around).is_some()) {
             return Fate::Stays;
         }
         if !self.plain() {
-            return Fate::Goes;
+            return if much && !self.stands_out(marks) {
+                Fate::Goes
+            } else {
+                self.straightened(drawn, marks)
+            };
+        }
+        if !much {
+            return Fate::Stays;
         }
         let mut lines = vec![(self.points.clone(), self.closed || !drawn)];
         let mut b = bounds(&self.points);
@@ -211,6 +285,79 @@ impl Outline {
         }
     }
 
+    /// It is no letter under a mark: each mark that covers much of it, it
+    /// leaves on every side, or far out on two; or no edge of it is under one.
+    fn stands_out(&self, marks: &[Rect]) -> bool {
+        let b = &self.around;
+        (marks.iter().filter(|m| covered(b, &[**m]))).all(|m| {
+            let out = |k: usize| m[k] > b[k] + CLOSE && m[k + 2] < b[k + 2] - CLOSE;
+            let far = |k: usize| out(k) && b[k + 2] - b[k] >= 2.0 * (m[k + 2] - m[k]);
+            out(0) && out(1) || far(0) || far(1) || !self.runs_under(m)
+        })
+    }
+
+    /// An edge of it is under `mark`, not only along its rim.
+    fn runs_under(&self, mark: &Rect) -> bool {
+        let m = [
+            mark[0] + CLOSE,
+            mark[1] + CLOSE,
+            mark[2] - CLOSE,
+            mark[3] - CLOSE,
+        ];
+        let last = self
+            .closed
+            .then(|| self.points.last().zip(self.points.first()))
+            .flatten();
+        (self.points.array_windows().map(|[a, b]| (*a, *b)))
+            .chain(last.map(|(a, b)| (*a, *b)))
+            .any(|(a, b)| under(a, b, &m).is_some())
+    }
+
+    /// It turns or ends under `mark`: an edge that only passes, seen on both
+    /// sides of it, tells nothing more there.
+    fn turns_under(&self, m: &Rect) -> bool {
+        self.points.iter().any(|p| {
+            p.0 > m[0] + CLOSE && p.0 < m[2] - CLOSE && p.1 > m[1] + CLOSE && p.1 < m[3] - CLOSE
+        })
+    }
+
+    /// With its edges under the marks drawn straight, or not at all when it
+    /// is only `drawn` along.
+    fn straightened(&self, drawn: bool, marks: &[Rect]) -> Fate {
+        let mut lines = vec![(self.points.clone(), self.closed || !drawn)];
+        let mut cut = false;
+        for m in marks {
+            if smallest(m, &self.around).is_some() && self.turns_under(m) {
+                cut = true;
+                lines = (lines.into_iter())
+                    .flat_map(|(line, closed)| round_mark(line, closed, drawn, m))
+                    .collect();
+            }
+        }
+        match (cut, lines.is_empty()) {
+            (false, _) => Fate::Stays,
+            (true, true) => Fate::Goes,
+            _ => Fate::Cut(lines),
+        }
+    }
+
+    /// The box of `o` is in its own.
+    fn boxed(&self, o: &Outline) -> bool {
+        let (a, b) = (&self.around, &o.around);
+        a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3] && a != b
+    }
+
+    /// It lies round the start of `o`.
+    fn holds(&self, o: &Outline) -> bool {
+        let Some(&(x, y)) = o.points.first() else {
+            return false;
+        };
+        let over = |(a, b): &(Point, Point)| {
+            (a.1 <= y) != (b.1 <= y) && a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0) > x
+        };
+        edges(&self.points).filter(over).count() % 2 == 1
+    }
+
     /// A line or a box along the page, or one outline without a dent.
     fn plain(&self) -> bool {
         if self.points.len() > MAX_CORNERS {
@@ -244,6 +391,73 @@ impl Outline {
         }
         ways.len() > 2 && left != right && turned.abs() < 1.5 * std::f32::consts::TAU
     }
+}
+
+/// The part of the line from `a` to `b` that is in `r`, by how far along it is.
+fn under(a: Point, b: Point, r: &Rect) -> Option<(f32, f32)> {
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for (start, step, low, high) in [(a.0, b.0 - a.0, r[0], r[2]), (a.1, b.1 - a.1, r[1], r[3])] {
+        if step.abs() < 1e-6 {
+            if start <= low || start >= high {
+                return None;
+            }
+            continue;
+        }
+        let (s, e) = ((low - start) / step, (high - start) / step);
+        from = from.max(s.min(e));
+        to = to.min(s.max(e));
+    }
+    (to - from > 1e-6).then_some((from, to))
+}
+
+/// A line without what the mark `m` lies over. A closed one that is filled
+/// goes straight from where it went under to where it came out: that way is
+/// under the mark too, so the same is filled all round it as before. One that
+/// is `drawn` is open there.
+fn round_mark(line: Vec<Point>, closed: bool, drawn: bool, m: &Rect) -> Vec<(Vec<Point>, bool)> {
+    let hidden = |p: &Point| p.0 > m[0] && p.0 < m[2] && p.1 > m[1] && p.1 < m[3];
+    let mut line = line;
+    if closed {
+        let out = line.iter().position(|p| !hidden(p)).unwrap_or(0);
+        line.rotate_left(out);
+        line.extend(line.first().copied());
+    }
+    let mut parts: Vec<Vec<Point>> = Vec::new();
+    let mut part: Vec<Point> = (line.first().copied().filter(|p| !hidden(p)))
+        .into_iter()
+        .collect();
+    let mut met = false;
+    for [a, b] in line.array_windows() {
+        let passes = !hidden(a) && !hidden(b);
+        if let Some((from, to)) = under(*a, *b, m).filter(|_| !passes) {
+            let at = |t: f32| (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1));
+            met = true;
+            if from > 0.0 {
+                part.push(at(from));
+            }
+            if drawn && !part.is_empty() {
+                parts.push(std::mem::take(&mut part));
+            }
+            if to < 1.0 {
+                part.push(at(to));
+            }
+        }
+        if !hidden(b) {
+            part.push(*b);
+        }
+    }
+    if !met {
+        // Closed as it was.
+        line.truncate(line.len() - usize::from(closed));
+        return vec![(line, closed)];
+    }
+    if closed && !drawn && part.len() > 1 && part.first() == part.last() {
+        part.pop();
+    }
+    parts.push(part);
+    (parts.into_iter().filter(|p| p.len() > 1))
+        .map(|p| (p, closed && !drawn))
+        .collect()
 }
 
 /// What of a line is on one side of `at` on the `axis`: above it or below. A
