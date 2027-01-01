@@ -378,7 +378,8 @@ describe('a draft that is no reply', () => {
       const words = question.split(' ');
       for (const [at, word] of words.entries()) {
         const half = Math.ceil(word.length / 2);
-        for (const read of ['Lif', `${word.slice(0, half - 1)}${word.slice(half)}`, `${word.slice(0, half)} ${word.slice(half)}`, '']) {
+        // A word not read at all looks like one of the answer's own, so a short question may lose none.
+        for (const read of ['Lif', `${word.slice(0, half - 1)}${word.slice(half)}`, `${word.slice(0, half)} ${word.slice(half)}`, ...(words.length >= 7 ? [''] : [])]) {
           const window = email([...words.slice(0, at), read, ...words.slice(at + 1)].filter(Boolean).join(' ') + '؟', 'شكرا، سارة');
           if (replyFault(`مرحباً، ${question}؟`, window, style) !== 'echo') missed.push(`${question}: ${word} as "${read}"`);
         }
@@ -387,6 +388,11 @@ describe('a draft that is no reply', () => {
           if (replyFault(`مرحباً، ${question}؟`, window, style) !== 'echo') missed.push(`${question}: joined at ${word}`);
         }
       }
+    }
+    // Two words of seven, as a line of Arabic was really read («أنا مريض اليوم وما راح أقدر أحضر» had "Lif" and "aly").
+    for (let one = 0; one < 7; one += 1) for (let two = one + 1; two < 7; two += 1) {
+      const read = asked[1]!.split(' ').map((word, at) => (at === one || at === two ? 'aly' : word)).join(' ');
+      if (replyFault(`Hi Sara, ${asked[1]}?`, email(`${read}?`, 'Thanks, Sara'), style) !== 'echo') missed.push(read);
     }
     expect(missed).toEqual([]);
   });
