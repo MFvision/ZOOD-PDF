@@ -140,6 +140,7 @@ pub fn interpret_page<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     interpret(page.typed_operations(), resources, context, device);
 
@@ -156,6 +157,7 @@ pub fn interpret_annotations<'a>(
     context: &mut Context<'a>,
     device: &mut impl Device<'a>,
 ) {
+    begin_page();
     let resources = page.resources();
     if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
@@ -287,6 +289,17 @@ std::thread_local! {
     /// (active `interpret` calls on this thread, content streams run since
     /// the outermost one began)
     static WORK: core::cell::Cell<(u32, u32)> = const { core::cell::Cell::new((0, 0)) };
+}
+
+/// ZOOD PDF: a page is drawn from its own beginning, whatever was under way.
+/// In WebAssembly a crash unwinds nothing: the page it stopped stayed "being
+/// drawn" for good, its content counted on against the limit above, and after
+/// one crash the pages of every other file came out blank, or without the
+/// forms the crashed page was in, until the app was started again (bug L99,
+/// 2027-01-01).
+fn begin_page() {
+    WORK.with(|w| w.set((0, 0)));
+    crate::x_object::forget_forms();
 }
 
 /// Interpret the instructions from `ops` and render them into the device.

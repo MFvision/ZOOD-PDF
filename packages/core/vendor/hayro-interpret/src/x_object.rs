@@ -95,6 +95,11 @@ std::thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// ZOOD PDF: no form is being drawn; see `interpret::begin_page`.
+pub(crate) fn forget_forms() {
+    DRAWING.with(|d| d.borrow_mut().clear());
+}
+
 pub(crate) fn draw_xobject<'a>(
     x_object: &XObject<'a>,
     resources: &Resources<'a>,
@@ -246,6 +251,15 @@ pub(crate) fn draw_image_xobject<'a, 'b>(
     ]));
     let transform = context.get().ctm;
 
+    // ZOOD PDF: how many points wide and high it is drawn, whichever way it
+    // lies. The renderer measures from the page's corner to the picture's
+    // instead, which on a page turned by a quarter is nothing.
+    let [a, b, c, d, ..] = transform.as_coeffs();
+    let points = |x: f64, y: f64| x.hypot(y).ceil() as u32;
+    let mut x_object = x_object.clone();
+    x_object.drawn = (points(a * width, b * width), points(c * height, d * height));
+    let x_object = &x_object;
+
     let has_alpha = x_object.has_mask();
 
     let mut soft_mask = std::mem::take(&mut context.get_mut().graphics_state.soft_mask);
@@ -310,6 +324,8 @@ pub(crate) struct ImageXObject<'a> {
     stream: Stream<'a>,
     transfer_function: Option<ActiveTransferFunction>,
     warning_sink: WarningSinkFn,
+    /// ZOOD PDF: how many points wide and high it is drawn, once it is.
+    drawn: (u32, u32),
 }
 
 impl<'a> ImageXObject<'a> {
@@ -371,7 +387,16 @@ impl<'a> ImageXObject<'a> {
             stream: stream.clone(),
             is_mask,
             is_stencil_mask,
+            drawn: (0, 0),
         })
+    }
+
+    /// ZOOD PDF: the size to read the picture for, never smaller than it is
+    /// drawn (it would be a blur) and never nothing (a JPEG 2000 reader
+    /// divides by it, which ended the engine; bug L98, 2027-01-01).
+    fn at_least_as_drawn(&self, wanted: Option<(u32, u32)>) -> Option<(u32, u32)> {
+        let (w, h) = self.drawn;
+        wanted.map(|(width, height)| (width.max(w).max(1), height.max(h).max(1)))
     }
 
     pub(crate) fn decoded_mask(&self, target_dimension: Option<(u32, u32)>) -> Option<DecodedMask> {
@@ -379,7 +404,7 @@ impl<'a> ImageXObject<'a> {
             return None;
         }
 
-        decode_mask(self, target_dimension)
+        decode_mask(self, self.at_least_as_drawn(target_dimension))
     }
 
     pub(crate) fn decoded_raster(
@@ -390,7 +415,7 @@ impl<'a> ImageXObject<'a> {
             return None;
         }
 
-        decode_raster(self, target_dimension)
+        decode_raster(self, self.at_least_as_drawn(target_dimension))
     }
 
     pub(crate) fn width(&self) -> u32 {

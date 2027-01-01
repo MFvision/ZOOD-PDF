@@ -1178,6 +1178,83 @@ mod tests {
         assert!(columns >= 3, "left, middle and right borders: {columns}");
     }
 
+    /// Draws page after page while another is being drawn, which is how a page
+    /// that crashed is left in WebAssembly: nothing there unwinds.
+    struct Meanwhile<'d> {
+        doc: &'d HayroDoc,
+        dark: Vec<bool>,
+    }
+
+    impl<'a> Device<'a> for Meanwhile<'_> {
+        fn set_soft_mask(&mut self, _: Option<SoftMask<'a>>) {}
+        fn set_blend_mode(&mut self, _: BlendMode) {}
+        fn draw_path(&mut self, _: &BezPath, _: Affine, _: &Paint<'a>, _: &PathDrawMode) {
+            for page in [0, 1, 1, 1] {
+                let shown = self.doc.render(page, 1.0).unwrap();
+                self.dark
+                    .push(shown.rgba.iter().step_by(4).any(|r| *r < 128));
+            }
+        }
+        fn push_clip_path(&mut self, _: &ClipPath) {}
+        fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+        fn draw_glyph(
+            &mut self,
+            _: &Glyph<'a>,
+            _: Affine,
+            _: Affine,
+            _: &Paint<'a>,
+            _: &GlyphDrawMode,
+        ) {
+        }
+        fn draw_image(&mut self, _: hayro_interpret::Image<'a, '_>, _: Affine) {}
+        fn pop_clip_path(&mut self) {}
+        fn pop_transparency_group(&mut self) {}
+    }
+
+    /// After one crash every page with a form of the same number came out
+    /// without it, and after ten thousand pieces of content every page blank,
+    /// whatever the file, until the app was started again (bug L99,
+    /// 2027-01-01).
+    #[test]
+    fn a_page_that_never_finished_takes_nothing_from_the_next() {
+        // Two pages that draw one square through a form, the second often.
+        let often = "/F Do ".repeat(4_000);
+        let bodies = [
+            "<</Type/Catalog/Pages 2 0 R>>".to_string(),
+            "<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2/MediaBox[0 0 20 20]\
+             /Resources<</XObject<</F 5 0 R>>>>>>"
+                .into(),
+            "<</Type/Page/Parent 2 0 R/Contents 6 0 R>>".into(),
+            "<</Type/Page/Parent 2 0 R/Contents 7 0 R>>".into(),
+            "<</Type/XObject/Subtype/Form/BBox[0 0 20 20]/Length 12>>\n\
+             stream\n5 5 9 9 re f\nendstream"
+                .into(),
+            "<</Length 5>>\nstream\n/F Do\nendstream".into(),
+            format!("<</Length {}>>\nstream\n{often}\nendstream", often.len()),
+        ];
+        let mut file = String::from("%PDF-1.7\n");
+        for (i, body) in bodies.iter().enumerate() {
+            file += &format!("{} 0 obj\n{body}\nendobj\n", i + 1);
+        }
+        file += "trailer\n<</Root 1 0 R/Size 8>>\n%%EOF";
+        let doc = HayroDoc::open(file.into_bytes(), None).unwrap();
+        let page = &doc.pdf.pages()[0];
+        let cache = InterpreterCache::new();
+        let mut ctx = Context::new(
+            Affine::IDENTITY,
+            Rect::new(0.0, 0.0, 20.0, 20.0),
+            &cache,
+            page.xref(),
+            InterpreterSettings::default(),
+        );
+        let mut dev = Meanwhile {
+            doc: &doc,
+            dark: vec![],
+        };
+        interpret_page(page, &mut ctx, &mut dev);
+        assert_eq!(dev.dark, [true; 4]);
+    }
+
     /// A scan is one picture over the whole page, and says so; the interpreter
     /// hands a picture over in its own pixels, and reading that as a square of
     /// one point left every page without pictures (2026-12-31).

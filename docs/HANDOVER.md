@@ -246,6 +246,20 @@ private notes stayed in the file where another program reads them.
   banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
 - **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
+## A scanned page turned by a quarter, and damaged scans, no longer end ZOOD's engine (2027-01-01, L98 and L99)
+
+Measured on Linux, in the engine and in the web app; not tried on a Mac, on Windows or on a phone.
+
+- **Turned by 90 or 270 degrees**, a page whose picture is JPEG 2000 (many scanners' PDFs) ended the engine
+  for the whole document. The picture was asked for in a size of nothing, and the size was divided by. The
+  size it is really drawn in is worked out now (`vendor/hayro-interpret/ZOOD-PATCHES.md`, 14). The same
+  reckoning drew a picture cut by the page's corner blurred.
+- **After one such crash later pages came out blank**, in every file, until ZOOD was opened again: what the
+  page before had counted was never taken back. Each page begins afresh (patch 15 there).
+- **Damaged JPEG 2000 pictures**: about 1 in 800 (104 of 82,600 made by changing bytes) ended the engine too,
+  by a tile that says it lies outside the picture. None of 81,700 does now. The reader is a patched copy for it
+  (`vendor/hayro-jpeg2000`).
+- Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
 
 ## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
 
