@@ -1,0 +1,60 @@
+A40, the iPhone and iPad copy, at 3cfea8ce (PR 171's branch claude/project-thread-p1q420)
+Judge 1, read from GitHub's Mac log: run 53071060584, job 164338433838, simulators of iOS 26.4.1. Not run on a real phone.
+
+After (3cfea8ce), iPhone then iPad:
+	 Executed 40 tests, with 0 failures (0 unexpected) in 13.009 (14.280) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.268 (1.300) seconds
+	 Executed 50 tests, with 0 failures (0 unexpected) in 13.277 (15.582) seconds
+	 Executed 50 tests, with 0 failures (0 unexpected) in 13.277 (15.584) seconds
+** TEST EXECUTE SUCCEEDED **
+	 Executed 40 tests, with 0 failures (0 unexpected) in 9.332 (9.355) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.232 (0.240) seconds
+	 Executed 50 tests, with 0 failures (0 unexpected) in 9.564 (9.598) seconds
+	 Executed 50 tests, with 0 failures (0 unexpected) in 9.564 (9.600) seconds
+** TEST EXECUTE SUCCEEDED **
+
+Before (the new test with 1d0dfb18's FormLabel.swift):
+  BEFORE: 1d0dfb18ae8b186877b1aacbd20c15518d34598d
+  TESTS: PDFEditorTests/FormAutofillTests/testUnderACourseOrAHospitalTheNameIsItsOwn
+  FILES: apps/ios/PDFEditor/AI/FormLabel.swift
+##[endgroup]
+From https://github.com/MFvision/ZOOD-PDF
+ * branch            1d0dfb18ae8b186877b1aacbd20c15518d34598d -> FETCH_HEAD
+	 Executed 1 test, with 26 failures (0 unexpected) in 1.822 (1.824) seconds
+	 Executed 1 test, with 26 failures (0 unexpected) in 1.822 (1.828) seconds
+
+The new test (testUnderACourseOrAHospitalTheNameIsItsOwn) in the after run:
+30Z Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' passed (0.275 seconds).
+900Z Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' passed (0.223 seconds).
+100Z   TESTS: PDFEditorTests/FormAutofillTests/testUnderACourseOrAHospitalTheNameIsItsOwn
+260Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+300Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+470Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+320Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+080Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+990Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+930Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+300Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+050Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+880Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+070Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:885: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+230Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+720Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+210Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+010Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+880Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+050Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+100Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+320Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+870Z /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:892: error: -[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheName
+110Z Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' failed (1.822 seconds).
+
+The run is red for other steps, not for A40:
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:176: error: -[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool] : XCTAssertTrue failed - and the page zooms
+Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed (123.263 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:163: error: -[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool] : XCTAssertTrue failed - two fingers zoom: with no tool false, the highlighter false, the pen false, the bar alone false
+Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed (98.883 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:188: error: -[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView] : XCTAssertTrue failed - PDFKit's own view zooms
+Test Case '-[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView]' failed (57.990 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/PartBSupport.swift:65: error: -[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves] : Failed to get matching snapshots: Timed out while evaluating UI query.
+Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' failed (94.830 seconds).
