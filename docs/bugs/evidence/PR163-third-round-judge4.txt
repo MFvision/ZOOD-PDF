@@ -72,3 +72,29 @@ embed/pageStrip.ts) -> 5b467043 (G12) -> abab28af (H16's tests) -> ce1b9f91 -> 3
    Page 100 also shows for half a second on the way in 8 Arabic rounds of 20 with the change (3 of 18 before,
    in the page box only). Arabic is the interface most of the company uses; "One page at a time" is a setting,
    the usual layout (continuous) is not touched by this.
+
+7. Added 01-01 02:37 UTC: the repair be67b43c (G14 and G17). Verdict: both PASS. Linux only.
+   - Its three new tests ("whatever moved it in the same breath", "the strip moved by hand is not pulled back", "in
+     Arabic a file opens on its first page") on the code before it (34486c66), 4 times each: 5 pass, 7 fail. On
+     be67b43c, 6 times each: 18 of 18.
+   - G14's own test ("one page is in the window and no other"), 20 times in two window sizes: 40 of 40 (15 of 42 failed
+     at 34486c66).
+   - G17, judge4-strip4 (a second file opened in "one page at a time", English and Arabic, 5 times each): 40 of 40,
+     Arabic 20 of 20 (12 of 20 wrong at 34486c66).
+   - judge4-strip3 (the window made smaller and larger, keys, the wheel): 96 of 96 (17 of 96 wrong at 34486c66).
+   - judge4-strip5, new for this repair (page 10, a key, then a second move 0, 80, 200, 400 or 700 ms later: the wheel
+     down or up, the same key, the key back, Page Down, End, page 30 typed; against the same move made 3 s later;
+     English and Arabic, two window sizes): 140 of 140 on be67b43c, and 140 of 140 on 34486c66. The repair's "a strip
+     moved by hand is not pulled back" undoes no move of the person's.
+   - judge4-strip (the first spec): 211 right, 5 not, all five "page 40 typed, looked at 0.9 s later": the page number
+     is right and the page is still on its way (no page in the window yet, once two). 4 s later all are right. At
+     34486c66 the same look was wrong 8 of 8, and 31 lines were wrong.
+   - Neighbours (reader-basics, view, typed-on-page, added-text, tabs, and the page-layout parts of
+     settings-behaviour): 126 of 126. Unit tests of the viewer and the shell: 207 of 207. Types of the app and of the
+     browser tests: clean. G6's test (End and Home while a glide runs) 8 times, four at once: 8 of 8.
+   - judge4-keys3 (quick keys against slow keys, processor at full speed and slowed 4 times): 69 of 70. The one: "Page
+     Down four times, Page Up, Right, Left, Page Down, 200 ms apart" ended on page 4, slowly on page 5. Repeated with
+     judge4-keys4 (the same keys and three shorter runs of them, 150 to 300 ms apart, processor slowed 4 times): 43 of 44
+     on be67b43c and 43 of 44 on 34486c66, a different line each time. The page box after each key shows one key that
+     did nothing: "2 3 4 5 4 4 3" (Right, 200 ms after Page Up) and "2 3 4 5 4 5 4 4" (the last Page Down, 300 ms after
+     Left). It is not from the repair; it is its own small row, G18.

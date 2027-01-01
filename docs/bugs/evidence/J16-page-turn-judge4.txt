@@ -128,3 +128,81 @@ G16  A wheel turn made in the half second in which the view arrives at a page
      In the tester's whole file it passed 2 of 2 on 8275ad71, f493131d, fd5ce234.
 G13  "One page at a time", every second Space: see its row; fix 2310d535 judged
      apart.
+
+==============================================================================
+Added 2027-01-01 02:37 UTC: G15 (fix ec4bf865) and G16 (fix 867b15f5), on PR 158's
+own branch and on the joined copy e19606bc (page-turns-3 on PR 165's 5af4d341,
+/mnt/project-files/page-turn-join/). Verdict: both PASS. Linux only.
+
+5. G15: keys and the wheel in the first moments after a page is asked for
+-------------------------------------------------------------------------
+  the fix's tests on the commit before it / on ec4bf865      0 of 8 / 8 of 8
+  judge4-early2 (two keys 100 or 250 ms apart, 150 to 500 ms after asking,
+  against the same keys pressed late), two rounds:
+      444df99a (has ec4bf865)     77 right, 7 not: the second key's page was
+                                  put back once ("1127:41 1311:40"), the
+                                  same thing G16 describes, through a key
+      867b15f5                    84 of 84
+      joined e19606bc             42 of 42
+  judge4-early on the joined copy, the cases that differed on PR 158's own
+  branch: early and late keys end on the same page (42/42, 41/41). On PR 158's
+  own branch three early Page Downs end one page further than three late ones
+  (43 against 42): there an early key counts as a whole page and a late one as
+  one window. Nothing is lost by it, and the joined copy does not show it.
+
+6. G16: the wheel or a key while the view still glides to the page asked for
+----------------------------------------------------------------------------
+  the fix's browser tests, before (444df99a with the tests) / after     0 of 4 / 4 of 8
+      The 4 that fail on 867b15f5 are its wheel tests: their bound (at most
+      page 46) fits the joined copy, where pages open larger; on PR 158's own
+      branch the right answer is 47. On the joined copy: 27 of 27, three times
+      each.
+  judge4-glide (the wheel 6000, 1200, -1200, before the page is on screen, as
+  it comes to rest, and 4 s later; the end must be the late one's):
+      444df99a                    6 of 6 early turns lost
+      867b15f5                    15 of 15
+      joined e19606bc             15 of 15 (pages 45, 41, 39, within 100 px)
+  the tester's "box 40, then the person scrolls on", 5 times: 20 of 20 on both.
+
+7. Neighbours
+-------------
+                                        867b15f5          joined e19606bc
+  phone page turns                      64 of 64          64 of 64
+  tester's opening cases (53), twice    51 and 52         53 and 53
+  tester's "box 40" cases               18 of 18          12 of 18 (*)
+  J19 (a page asked for twice)          56 of 56          56 of 56
+  judge4-fit                            9 of 9            9 of 9
+  reader-basics, view, tabs and others  92 of 95 (**)     165 of 167 (***)
+  unit tests                            1,813 of 1,813    3,413 of 3,413
+  types                                 clean             clean (app and tests)
+  (*)   all nine Page Down cases end on page 42 on screen; six are marked
+        because the page box says 41 where my ruler says 42, at a page border.
+        The same on fd5ce234, before this fix. The wheel cases end 45 of 45.
+  (**)  2 are the wheel tests above; 1 is reader-basics:263 (after ArrowDown:
+        expected 2, received 1), then 12 of 12 alone on 867b15f5 and 444df99a.
+  (***) reader-basics:1364 (Ctrl+O's file window did not come), then 6 of 6;
+        reader-basics:371 (G6's test, End and Home while a glide runs, on a
+        slow computer), then 5 of 6 beside another browser queue, and alone
+        10 of 10 on the joined copy and 10 of 10 on its base 5af4d341. The
+        builder's own runs with 8 browsers at once fail 13 of 16 on the base
+        and 12 of 16 on the joined copy: the test does not stand an
+        overloaded machine, with or without these fixes.
+
+8. Two things found on the way, rows of their own
+--------------------------------------------------
+G19  The first page turn after a file opens is taken back about 1 time in 20
+     only on a badly overloaded machine (four cores, three browser queues,
+     load 18 to 30): the tester's "Next, 0 ms", "Next, twice, 600 ms", "page
+     box 2, 0 ms": 51 and 52 of 53 on 867b15f5, 29 of 30 on 444df99a. With one
+     browser and its processor slowed 6 times: 40 of 40 on 867b15f5 and on
+     8275ad71 (8 of 40 on 77ed1564, before J16's fix). On the joined copy at
+     load 7: 53 of 53 twice.
+G20  Ctrl+F and words typed at once (pr158/judge4-find2.spec.ts). The search
+     field takes the cursor a moment after Ctrl+F; what is typed in that
+     moment goes to the page: the first letter is lost, a space turns the page
+     ("b c " in the field, page box 41). And in the first third of a second
+     after a file shows, Ctrl+F does nothing and the letters run single-key
+     shortcuts: the viewer is left. It takes typing within a tenth of a second
+     of Ctrl+F. Old: the same on 77ed1564, before any page-turn fix; the only
+     change is that a space typed in that moment while the view glides now
+     turns a page, where before it was dropped (G15's own subject).
