@@ -1,5 +1,6 @@
 import { toolCommand } from './agent';
-import { aboutSize, flat, writtenInIt } from './fileSize';
+import { aboutSize, writtenInIt } from './fileSize';
+import { flat } from './flat';
 import { ordersIt } from './orders';
 
 /**
@@ -63,6 +64,7 @@ const NOT_EN = new RegExp(
     `(?:^| )where (?:is|are|s|did|can|should)(?= |$)`,
     `(?:^| )(?:is|are|was|were|isn t) (?:${FILE_EN}|${IT_EN}) (?:\\S+ )?(?:open|opened|selected|chosen|saved|safe|locked|encrypted|protected|password|ready|damaged|corrupt(?:ed)?|broken|scanned|searchable|editable|a (?:pdf|word|scan|picture|virus)|on (?:my|the)|in (?:my|the) (?:folder|desktop|library|downloads))(?= |$)`,
     `(?:^| )(?:did|have|has) (?:i|we|you|anyone|someone) (?:\\S+ )?(?:open|opened|save|saved|download|downloaded|delete|deleted|rename|renamed|move|moved|edit|edited|send|sent|select|selected)(?= |$)`,
+    String.raw`(?:^| )(?:can|could|won|does|doesn|did|didn|cannot|do|don)(?: t)? (?:i |we |it |zood )?(?:edit|open|print|save|copy|convert|compress|send|share|delete|move|rename|search|select|scroll|load)(?= |$)`,
     `(?:^| )(?:created|modified|downloaded|last (?:opened|changed|saved|edited))(?= |$)`,
   ].join('|'),
 );
@@ -97,6 +99,54 @@ const WH_EN = new RegExp(`^${POLITE_EN}(?:what|when|who|which|why|how (?:much|ma
 /** A file named after what it is. */
 const A_KIND = new RegExp(`^(?:${NOUN_EN}|(?:ال)?${NOUN_AR})$`);
 
+// What papers have in them, asked with no paper named: "is there a termination clause?", «متى موعد الدفع؟». Left to the
+// model, 23 of 82 such questions were, and it said "12 months" of a warranty nobody had read (the judge, 2027-01-01).
+const IN_PAPERS_EN =
+  '(?:rent|payments?|installments?|instalments?|invoice|penalt(?:y|ies)|late fees?|fees?|fine|deposit|down payment|warranty|guarantee|notice|notice period|termination|terms?|clauses?|landlord|tenant|lessor|lessee|supplier|vendor|contractor|buyer|seller|client|customer|employer|employee|part(?:y|ies)|first party|second party|salary|allowances?|bonus|probation(?: period)?|working hours|overtime|vat|tax|total|subtotal|amount|balance|discount|price|cost|delivery|delivery date|due date|duration|annual leave|sick leave|vacation|obligations?|responsibilit(?:y|ies)|liability|insurance|coverage|deductible|jurisdiction|governing law|signatures?|signatory|expiry|expiration|renewal|auto renewal|effective date|start date|end date|scope(?: of work)?|deliverables|milestones|arbitration|non compete|confidentiality|exclusivity|contract|agreement|lease|policy|invoice number|reference number|bank account|address|phone number|recommendations?|conclusions?|findings|results|results section)';
+/** Asked of the world and not of a paper: "what is the average salary", "the laws in Saudi". */
+const OF_THE_WORLD = /(?:^| )(?:average|typical|typically|usual|usually|normal|normally|generally|in general|best|minimum wage|laws?|legal|market|gold|oil|dollars?|euros?|riyals?|zakat|ramadan|eid|hajj|visa|iqama|country|world|mean|means|meaning|stand for|definition|example|examples|difference)(?= |$)|(?:^| )in (?!this|that|the (?:contract|agreement|lease|invoice|policy|file|document|report|letter)|it|my|our|total|advance|full|cash|case|writing|words|arabic|english)\S+(?: \S+)?$|(?:^| )(?:متوسط|عاده|غالبا|افضل|قانون|قوانين|الالكترونيه|القيمه المضافه|نظام العمل|يعني|معني|تعريف|الفرق|الذهب|الدولار|الزكاه|رمضان|العيد|الحج)(?= |$)|(?:^| )(?:في |ب)(?:ال)?(?:سعوديه|رياض|جده|عالم|امارات|مملكه)(?= |$)/;
+const PART_OF_ONE_EN = new RegExp(
+  `^${POLITE_EN}(?!.*(?:^| )my (?:phone|mobile|address|email|bank|name|id)(?= |$))(?:${[
+    `(?:is|are|was|were) there (?:an?|any|some) (?:\\S+ ){0,2}${IN_PAPERS_EN}(?: .*)?`,
+    `any (?:\\S+ ){0,2}${IN_PAPERS_EN}(?: clauses?| fees?| terms?)?`,
+    `(?:is|are|was|were) (?:the |our |my )?${IN_PAPERS_EN} (?:included|paid|due|refundable|covered|payable|extra|fixed|monthly|yearly|annual|inclusive|exclusive|separate|correct|right|signed|mentioned|stated|valid|renewable|transferable|free)(?: .*)?`,
+    `(?:do|does|did) (?:the |our |my )(?:\\S+ )?${IN_PAPERS_EN}(?: .*)?`,
+    `(?:what|whats|who|when|how much|how long|how often|which|where)(?: (?:is|are|s|was|were|re|will|does|do))? (?:the|our|my) (?:\\S+ ){0,2}${IN_PAPERS_EN}(?: s)?(?: (?!of )\\S+){0,3}`,
+    `what(?: is| s| are)? the (?:penalty|fine|fee|charge|process|terms|conditions|deadline|limit|cost) for (?:late|early|delayed|missed|cancell?ing|cancell?ation|termination|breaking|leaving|not) ?.*`,
+    `what happens (?:if|when) (?:we|i|they|he|she|someone|the \\S+|either party) (?:\\S+ )?(?:pays?|cancels?|terminates?|leaves?|breach(?:es)?|break|miss(?:es)?|delays?|quits?|defaults?|signs?|return|renew|stop|late|am late|are late)(?: .*)?`,
+    `how much (?:do|did|must|should|will) (?:we|i|they) (?:owe|pay|have to pay|need to pay|get|receive)(?: .*)?`,
+    `how many (?:\\S+ )?(?:days? off|(?:vacation|leave|holiday|sick|annual leave|working|notice|probation) (?:days?|hours?|months?)|days? of (?:leave|notice|vacation)|installments?|payments?|copies|signatures|parties|clauses|pages|rooms)(?: .*)?`,
+    `(?:can|could|may|must|should|do|am) (?:we|i|they|he|she|the \\S+|either party) (?:\\S+ )?(?:\\S+ )?(?:cancel|terminate|end|break|renew|extend|sublet|withdraw|get out of|opt out|allowed|entitled|obliged|required|responsible|liable|owe)(?: (?:the|this|my|our|it|a) ?)?(?:contract|agreement|lease|order|policy|early|to .*|for .*|notice|refund)?(?: early| before .*| at any time| anytime| without .*)?`,
+    `(?:what|anything) (?:do|should|must) (?:i|we) (?:need to |have to |should )?(?:know|check|look at|watch|look out for|worry about)(?: \\S+)? ?before (?:i |we )?sign(?:ing)?(?: .*)?`,
+    `(?:does|will|is) it (?:auto|automatically|renew|really|still|ever|include|have).*`,
+    `who (?:(?:has to |must |should |will )?pays?|(?:is|are) (?:responsible|liable)) for .*`,
+    `(?:is|are) (?:the )?\\S+ (?:included|refundable|covered)(?: .*)?`,
+    `(?:do|did|will|when do|when will) (?:we|i) (?:get|have|receive) (?:an?|any|the|paid)(?: (?:\\S+ )?${IN_PAPERS_EN})?(?: .*)?`,
+    `who (?:is|are) (?:it|they|we) (?:with|for|from|addressed to|between)`,
+  ].join('|')})$`,
+);
+const IN_PAPERS_AR =
+  '(?:(?:ال|لل|بال|ل|ب)?(?:ايجار|دفع|دفعات|دفعه|سداد|قسط|اقساط|غرامه|غرامات|شرط|شروط|شرط جزائي|شرط الجزائي|عربون|ضمان|كفاله|اشعار|الغاء|فسخ|انهاء|تجديد|مورد|موجر|مستاجر|بائع|مشتري|عميل|مقاول|موظف|طرف|اطراف|طرفين|راتب|بدل|بدلات|اجازه|اجازات|ضريبه|مجموع|اجمالي|مبلغ|خصم|تسليم|توصيل|تامين|تغطيه|مسووليه|التزامات|بند|بنود|سريه|تحكيم|توقيع|تواقيع|استحقاق|انتهاء|بدايه|نهايه|نطاق العمل|فتره التجربه|ساعات العمل|نتائج|توصيات|خلاصه|قيمه|تكلفه|رسوم|عقد|فاتوره|اتفاقيه|خطاب|تقرير|سياسه|لائحه|وثيقه|بوليصه))';
+const PART_OF_ONE_AR = new RegExp(
+  `^${POLITE_AR}و?(?:${[
+    `(?:فيه|في|فيها|يوجد|توجد|هناك|هنالك|عليه|عليها|علينا|يتضمن|يشمل|تشمل) (?:\\S+ ){0,2}?${IN_PAPERS_AR}(?: .*)?`,
+    `(?:متي|كم|مين|من|لمن) (?:هو |هي |هم )?(?:\\S+ ){0,2}?${IN_PAPERS_AR}(?: .*)?`,
+    `(?:وش|ايش|شو|ما|ماهو|ماهي|ماذا) (?:هو |هي |هم )?(?:اسم|رقم|شروط|شرط|قيمه|مبلغ|مده|فتره|تاريخ|موعد|نسبه|عنوان|عقوبه|غرامه|التزامات|حقوق|بنود|تفاصيل|طريقه|اليه|مسووليات|اسماء) ${IN_PAPERS_AR}(?: .*)?`,
+    `(?:وش|ايش|شو|ما|ماهو|ماهي) (?:هو |هي |هم )?(?!(?:ال)?(?:ضريبه|ضمان|كفاله|تامين|عقد|فاتوره|اتفاقيه|سياسه)$)(?=ال)${IN_PAPERS_AR}(?: (?!ال(?!مطلوب|مستحق|جزائي|كلي|اجمالي|نهائي)).*)?`,
+    `(?:وش|ايش|شو|ماذا) (?:يصير|يحصل|يحدث|بيصير|صار) (?:اذا|لو|ان) .*(?:تاخر|الغ|لغ|فسخ|دفع|ندفع|ادفع|سدد|انسحب|جدد|خالف|وقع).*`,
+    `(?:كم|وش|ايش) (?:يوم|شهر|ساعه|دفعه|قسط) .*(?:اجاز|اشعار|انذار|مهله|لي|لنا|علينا|عمل|دوام|تجرب).*`,
+    `(?:ا|ن)?(?:قدر|يحق لي|يحق لنا|يحق|لازم|يلزمني|يلزمنا) (?:ان )?(?:\\S+ )?(?:\\S*(?:لغي|فسخ|نهي|جدد|مدد|نسحب|طلع|دفع)\\S*)(?: .*)?`,
+    `(?:مين|من) (?:هو )?(?:المسوول|مسوول|يدفع|يتحمل|الملزم)(?: .*)?`,
+    `(?:كم|وش) (?:باقي|بقي|المتبقي|المطلوب) (?:علي|علينا|مني|منا|لنا|لي)(?: .*)?`,
+    `ال\\S+ (?:مشمول|مشموله|يشمل|تشمل|مدفوع|مدفوعه|مسترد|مسترده|ضمن)(?: .*)?`,
+    `(?:كم|وش|ماهي|ما هي) (?:راتبي|اجازتي|اجازاتي|التزاماتي|التزاماتنا|حقوقي|حقوقنا|مسوولياتي|مسوولياتنا|مستحقاتي|مستحقاتنا)(?: .*)?`,
+    `(?:يتجدد|تتجدد|ينتهي|تنتهي|يشمل|تشمل|يتضمن|ساري|موقع|مدفوع|مدفوعه) ?.*`,
+  ].join('|')})$`,
+);
+/** What is made of the whole of it, with no file named: "give me the key points", «ابي ملخص», «قارن بين العقدين». */
+const OF_ALL_OF_IT =
+  /^(?:(?:please|can you|could you|just|zood) )*(?:(?:give|show|tell|send|write)(?: me| us)? |i (?:want|need) |make |do )?(?:the |an? |some |its )?(?:quick |short |brief |full |main |key |important |most important )*(?:summary|overview|key points|main points|points|highlights|takeaways|bullet points|tl ?dr|gist)(?: please| of it| in (?:arabic|english)| in \S+ (?:points|lines|words))?$|(?:^| )(?:turn|put|make) (?:this|it|these|them) (?:in|into) (?:\S+ ){0,2}(?:points|bullets|summary|table)(?= |$)|(?:^| )(?:summari[sz]ing|summary of|key points (?:of|in|from)|main points (?:of|in|from)) (?:it|this|(?:the|this|that|my|our) (?:\S+ )?(?:contract|agreement|lease|invoice|report|letter|file|document|pdf|policy|attachment))(?= |$)|(?:^| )و?(?:عطني|اعطني|ابي|ابغي|ابغا|اريد|هات|جهز لي|سو لي|سوي لي|اكتب لي|حط لي|طلع لي|ممكن)(?: لي)? (?:ال|اهم ال|اهم |ابرز ال|ابرز )?(?:ملخص|نقاط|نقاط (?:ال)?(?:مهمه|رئيسيه)|خلاصه|زبده|نبذه)(?: (?:سريع|سريعه|قصير|مختصر|عنه|عنها|له|لها|منه|منها|بالعربي|بالانجليزي))*$|(?:^| )(?:قارن|الفرق|فرق)(?: لي)? (?:بين )?(?:ال)?(?:عقدين|ملفين|فاتورتين|تقريرين|عرضين|نسختين|مستندين|اتفاقيتين)(?= |$)|(?:^| )(?:وش|ايش|شو|ماذا|عن ايش|عن وش) (?:يتكلم|يتحدث|تتكلم|تتحدث|يقول|تقول)(?: (?:عنه|عنها|فيه|فيها))?$/;
+
 /** The words given with the request: "translate this: …", "explain: «…»". Nothing of the file is wanted. */
 const GIVEN = /[:：\n]\s*\S[\s\S]{14,}|["«“][^"»”]{15,}["»”]/;
 
@@ -106,7 +156,7 @@ const GIVEN = /[:：\n]\s*\S[\s\S]{14,}|["«“][^"»”]{15,}["»”]/;
  * of (an answer still on the island's card).
  */
 export function asksWhatItSays(words: string, names: readonly string[], alone = true): boolean {
-  if (names.length === 0 || words.length > 300 || GIVEN.test(words)) return false;
+  if (names.length === 0) return false;
   let said = flat(words);
   // A file said by its name is "this file".
   const arabic = /[\u0600-\u06FF]/.test(words.replace(/\S+\.\w{2,4}(?=\s|$)/g, ''));
@@ -123,9 +173,25 @@ export function asksWhatItSays(words: string, names: readonly string[], alone = 
       said = `${before} ${arabic ? 'هذا الملف' : 'this file'} ${after}`.replace(/\s+/g, ' ').trim();
     }
   }
+  return ofAPaper(said, words, alone);
+}
+
+/**
+ * Whether the words ask what a paper says, one chosen, open in front or only
+ * spoken of: "how much is the rent?", «هل فيه شرط جزائي؟». "What is a contract?"
+ * does not.
+ */
+export function asksOfAPaper(words: string): boolean {
+  return ofAPaper(flat(words), words, true);
+}
+
+/** `said`: the words as they are compared. */
+function ofAPaper(said: string, words: string, alone: boolean): boolean {
+  if (words.length > 300 || GIVEN.test(words)) return false;
   if (toolCommand(words) !== null || (aboutSize(words) && !writtenInIt(words))) return false;
   const works = WORKS_EN.test(said) || GETS_EN.test(said) || REPLIES_EN.test(said) || WORKS_AR.test(said) || GETS_AR.test(said) || REPLIES_AR.test(said);
   if (NOT_EN.test(said) || NOT_AR.test(said)) return false;
+  if (alone && (OF_ALL_OF_IT.test(said) || ((PART_OF_ONE_EN.test(said) || PART_OF_ONE_AR.test(said)) && !OF_THE_WORLD.test(said)))) return true;
   if (works || MAY_EN.test(said) || AT_A_PLACE.test(said)) return true;
   // "Can I add a password to this file?" is of what ZOOD does.
   if (CAN_IT.test(said) || (ordersIt(words) && !WH_EN.test(said))) return false;

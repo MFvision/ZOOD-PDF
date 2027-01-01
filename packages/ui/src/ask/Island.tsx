@@ -609,6 +609,8 @@ function Island() {
   const lastTurn = useRef<LastTurn | null>(null);
   /** What was last said of a chosen file that nobody has read: "when does it end?" after it is of that file still. */
   const unreadSaid = useRef('');
+  /** The names of the files chosen for this request that nobody has read: every answer written beside them says so. */
+  const notRead = useRef<readonly string[]>([]);
   /** A request split into steps, done one after another (`agent.ts`). */
   const plan = useRef<PlanRun | null>(null);
   const [planView, setPlanView] = useState<PlanView | null>(null);
@@ -1206,7 +1208,7 @@ function Island() {
    */
   const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | 'echo' | null = null, missing = '') => {
     const placed = { kind: 'placed' as const, words, say, text, app, ...(missing ? { missing } : {}) };
-    if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
+    if (plan.current) verdict.current = answered(besideAnswer(translate(languageOf(words), 'ask.check.wrote'), languageOf(words)));
     if (TERMINAL.test(app)) return setPhase({ ...placed, held: 'terminal' });
     if (quotes) return setPhase({ ...placed, held: 'library' });
     if (unsure.length > 0) return setPhase({ ...placed, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
@@ -1438,7 +1440,7 @@ function Island() {
     const written = [decision.say, decision.text].filter(Boolean).join('\n');
     const found = known ?? onlyAnswered(written, words, toDo);
     if (!found) return false;
-    const note = translate(language, 'ask.check.answer.notDone');
+    const note = besideAnswer(translate(language, 'ask.check.answer.notDone'), language);
     // The steps after it are given nothing that is not so.
     verdict.current = { ...answered(note), ...(found === 'claim' ? { result: '' } : {}) };
     if (found === 'claim') {
@@ -1933,6 +1935,17 @@ function Island() {
     return lines.filter((line) => chosen.has(baseName(line.name).toLowerCase()));
   };
 
+  /**
+   * What stands under an answer: `note`, and that a chosen file was not read
+   * for it. Wordings that ask what a file says will always be missed, and
+   * the lighter model then says "12 months" of a warranty it never saw.
+   */
+  const besideAnswer = (note: string, language: 'ar' | 'en'): string => {
+    const names = notRead.current;
+    const unread = names.length === 0 ? '' : translate(language, names.length > 1 ? 'ask.unread.notFromMany' : 'ask.unread.notFrom', { name: names[0]!, count: names.length });
+    return [note, unread].filter(Boolean).join(' ');
+  };
+
   /** "What is this contract about?" of a file that is only chosen: said that nobody has read it, no model asked. False when it asks something else. */
   const unreadLane = async (words: string, spoken: boolean, moment: HostMoment): Promise<boolean> => {
     const lines = await still(era.current, linesOfChosen(words, moment));
@@ -1983,6 +1996,7 @@ function Island() {
     const text = how.general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !how.general && (moment.app !== '' || moment.title !== '' || text !== '');
     const ofChosen = (await still(mine, linesOfChosen(question, moment))) ?? [];
+    notRead.current = ofChosen.length || onlyAFeeling(whole) ? [] : moment.files.map(baseName);
     const documents = ofChosen.length ? ofChosen : await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
     // One window size for every answer on this computer: the kept instructions go back into it.
     const context = Math.min(contextTokensFor(memory, false), LARGE_CONTEXT);
@@ -2133,8 +2147,10 @@ function Island() {
           : held),
       result: all,
     };
+    const unread = besideAnswer('', language);
+    verdict.current.note = besideAnswer(verdict.current.note, language);
     // With more of the list to do, only its first line is said: the whole answer is on the last card.
-    if (shouldTalk(prefs.talkBack, spoken)) void utter((moreToDo() ? decision.say || all.slice(0, 300) : all).slice(0, SPOKEN_MOST));
+    if (shouldTalk(prefs.talkBack, spoken)) void utter([(moreToDo() ? decision.say || all.slice(0, 300) : all).slice(0, SPOKEN_MOST), unread].filter(Boolean).join('\n'));
     setPhase({ kind: 'said', words: whole, decision });
   };
 
@@ -2410,6 +2426,7 @@ function Island() {
     asked += 1;
     const id = `ask-${Date.now()}-${asked}`;
     const moment = momentOf(await still(mine, invokeHost('ask_moment')));
+    notRead.current = [];
     // "Is this file under 5 MB?": from the file itself, before anything that would guess.
     if (!chosen && !past && refused === null && !replying && (await still(mine, sizeLane(words, spoken, moment)))) return;
     // "What is this contract about?" of a file nobody has opened. With a tool named beside it, the planner reads it first.
@@ -2493,6 +2510,7 @@ function Island() {
     const tapped = !general && (moment.app !== '' || moment.title !== '' || text !== '');
     const documents = await still(mine, lookUp(general ? '' : moment.title, `${text}\n${words}`));
     const sized = aboutSize(words) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), words) : null;
+    notRead.current = (await still(mine, linesOfChosen(words, moment)))?.length ? [] : moment.files.map(baseName);
     const context: Moment = {
       // With nothing chosen they stay none: a quick tool needs a file chosen (`plan.ts`).
       files: moment.files.length ? (sized ?? moment.files) : moment.files,
@@ -2610,10 +2628,12 @@ function Island() {
     const offer = decision.act === 'tool' && decision.tool ? translate(languageOf(words), 'ask.quick.tool', { tool: toolName(decision.tool, languageOf(words)), count: moment.files.length }) : '';
     if (offer) decision.say = '';
     if (decision.act === 'answer' && answeredOnly(words, decision, spoken, one?.kind === 'do' || (part && plan.current?.steps[plan.current.at]?.kind === 'do'))) return;
+    const unread = decision.act === 'answer' ? besideAnswer('', languageOf(words)) : '';
+    if (unread) verdict.current = answered(unread);
     // A summary or an answer is said whole, not only its first line; "read this to me" always is.
     const whole = offer || (decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say);
     if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
-    else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
+    else if (shouldTalk(prefs.talkBack, spoken)) void utter([whole.slice(0, SPOKEN_MOST), unread].filter(Boolean).join('\n'));
     if (decision.act === 'write') {
       const unsure = await still(mine, unsureParts(decision.text, [words, text, ...documents.map((line) => line.text)], moment, screen));
       return await place(mine, words, decision.say, decision.text, moment.app, documents.length > 0, unsure, true, wrong, asksForReply(words) ? detailLeftOut(decision.text, text)?.question : '');

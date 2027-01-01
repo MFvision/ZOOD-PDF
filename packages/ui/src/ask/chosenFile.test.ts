@@ -107,6 +107,79 @@ describe('a question about what a chosen file says', () => {
     expect(asksWhatItSays(words, CONTRACT)).toBe(false);
   });
 
+  it.each([
+    "how much is the security deposit?", "when does the warranty run out?", "who pays for maintenance?", "is there a late fee?",
+    "do we get a discount?", "what is the delivery date?", "is there an arbitration clause?", "what's the notice period?",
+    "can we renew the lease?", "who is responsible for insurance?", "what happens if I leave early?", "are utilities included?",
+    "how many annual leave days do I have?", "is the deposit refundable?", "what is the PO number?", "when do we get paid?",
+    "what's the supplier's address?", "does the contract renew automatically?", "what are the milestones?", "am I allowed to sublet?",
+    "what's our liability?", "when was it signed?", "which law governs the contract?", "is overtime paid?",
+    "what is the scope of work?", "anything I should worry about in the contract?", "كم العربون؟", "متى ينتهي الضمان؟",
+    "مين يدفع الصيانة؟", "هل التأمين مشمول؟", "وش يصير إذا لغيت العقد؟", "كم فترة الإشعار؟",
+    "كم راتبي؟", "هل فيه خصم؟", "متى موعد التسليم؟", "وش رقم الفاتورة؟",
+    "كم باقي علينا؟", "هل يتجدد العقد تلقائي؟", "وش التزاماتنا؟", "كم مدة الضمان؟",
+    "هل الإيجار يشمل الكهرباء؟", "كم دفعة علينا؟", "وش نسبة الضريبة؟", "summarise it in arabic",
+    "how much do we owe?", "how much is the rent?", "what's the penalty for late payment?", "is there a termination clause?",
+    "does it auto-renew?", "what are the payment terms?", "can I cancel the contract early?", "is the contract signed?",
+    "what does clause 7 say?", "what does page 2 say?", "translate this contract to arabic", "explain this contract to me in simple words",
+    "give me the key points", "list all the dates in this file", "write an email to Sara summarizing this contract", "draft a reply to this letter",
+    "is this contract fair?", "what are the risks in this agreement?", "what do I need to know before signing this?", "what's in this pdf?",
+    "read this to me", "how many vacation days do I get?", "what is the total on this invoice?", "is VAT included?",
+    "when is the payment due?", "what is the landlord's name?", "tell me about this document", "does the contract mention a notice period?",
+    "what happens if we pay late?", "turn this into bullet points", "what company is this contract with?", "how long is the warranty?",
+    "لخص لي هذا الملف", "مين وقع على العقد؟", "هل العقد يتجدد تلقائياً؟", "كم الغرامة إذا تأخرنا؟",
+    "وش شروط الدفع؟", "مين الأطراف؟", "ترجم العقد للإنجليزي", "اشرح لي العقد بشكل بسيط",
+    "عطني أهم النقاط", "طلع لي التواريخ من الملف", "اكتب إيميل لسارة فيه ملخص العقد", "وش المطلوب مني في هذا الخطاب؟",
+    "هل فيه شرط جزائي؟", "كم يوم إجازة لي حسب العقد؟", "وش رأيك في العقد؟", "اقرأ لي الملف",
+    "وش مكتوب في الصفحة الثانية؟", "كم الضريبة في الفاتورة؟", "متى موعد الدفع؟", "هل العقد في صالحي؟",
+    "وش اسم المورد؟", "هل الفاتورة مدفوعة؟", "ابي ملخص", "وش يتكلم عنه؟",
+    "قارن بين العقدين",
+  ])('asks of a part of it: %s', (words) => {
+    expect(asksWhatItSays(words, CONTRACT)).toBe(true);
+  });
+
+  it.each([
+    "what is the weather today?", "how long is the flight to London?", "how much is a Tesla?", "what is the average rent in Riyadh?",
+    "what is a security deposit?", "how many vacation days are normal in Saudi?", "who won the world cup?", "when is the next holiday?",
+    "what is the capital of France?", "is there a pharmacy near me?", "can I eat eggs every day?", "what happens if I drink too much coffee?",
+    "how do I negotiate the rent?", "what are good team names?", "does it rain in Abha?", "who is the CEO of Apple?",
+    "what is the best way to save money?", "how many people live in Jeddah?", "what is the meaning of liability?", "should I learn Python?",
+    "what is the tallest building?", "when should I plant tomatoes?", "is there life on Mars?", "what are the five pillars of Islam?",
+    "how much water should I drink?", "what does a lawyer do?", "how long does a visa take?", "what is inflation?",
+    "who invented the phone?", "what's the time in Tokyo?", "write a poem", "what can I cook with chicken?",
+    "what is the exchange rate?", "how much does an iPhone cost?", "explain the rules of chess", "what is the minimum wage in Saudi Arabia?",
+    "what is a fair notice period?", "كم سعر الآيفون؟", "وش أفضل مطعم في الرياض؟", "كم يوم في السنة؟",
+    "متى صلاة المغرب؟", "مين مدرب الهلال؟", "وش يعني ضمان؟", "كيف أتفاوض على الإيجار؟",
+    "كم متوسط الإيجار في الرياض؟", "وش الطقس اليوم؟", "هل فيه حياة في المريخ؟", "كم عمر الأرض؟",
+    "متى العطلة؟", "ما هي عاصمة فرنسا؟", "وش أسوي إذا زعلت زوجتي؟", "كم لازم أشرب ماء؟",
+    "متى تفتح البنوك؟", "هل القهوة مضرة؟", "من هو مخترع الهاتف؟", "كم ضريبة القيمة المضافة في السعودية؟",
+    "وش الأخبار؟", "make this smaller than 5 MB", "convert this to word", "add a password to this contract",
+    "where is this file?", "how do I sign this pdf?", "can I add a signature to this contract?", "send this file to Sara",
+    "rotate the pages of this pdf", "what is the weather like in Riyadh in winter?", "who is the president of France?", "what time is it?",
+    "how much is 250 dollars in riyals?", "what is the capital of Japan?", "write an email to Ahmed asking him to send the contract", "write an email to Sara that I am attaching the contract",
+    "remind me to sign the contract tomorrow", "write a letter of resignation", "draft a rental contract for an apartment", "translate \"the contract is ready to be signed by both parties\" to arabic",
+    "how do I remove the password from this pdf?", "why can't I edit this pdf?", "is it safe to open this file?", "make the app dark",
+    "what are the laws for rental contracts in Saudi?", "how long does it take to learn Arabic?", "how many days in February 2028?", "extract page 2 from this file",
+    "split this contract into pages", "print this document", "rename this file to final", "what is VAT?",
+    "give me 5 tips for a job interview", "how do I make a summary in word?", "what should I say to a late client?", "what is your name?",
+    "is it going to rain?", "which tool makes a pdf smaller?", "كيف أكتب عقد؟", "وش يعني عقد؟",
+    "حول هذا الملف وورد", "حط كلمة سر على العقد", "وين الملف؟", "افتح الملف",
+    "اكتب إيميل لأحمد يرسل العقد", "ذكرني أوقع العقد بكرة", "كيف الجو في الرياض؟", "متى رمضان؟",
+    "اكتب لي عقد إيجار", "احذف الصفحة الثالثة", "كم سعر الدولار؟", "وش تقدر تسوي بالملف؟",
+    "اطبع العقد", "وش اسمك؟", "اكتب خطاب استقالة", "كيف أطلب إجازة؟",
+    "ادمج الملفين", "وش أفضل طريقة أتعلم إنجليزي؟", "كم يوم في فبراير؟", "خل الخط كبير",
+    "وش هي ضريبة القيمة المضافة؟", "قل لي نكتة",
+  ])('asks the world, or for something else: %s', (words) => {
+    expect(asksWhatItSays(words, CONTRACT)).toBe(false);
+  });
+
+  it('takes no time over long words with no end', () => {
+    const began = performance.now();
+    for (const word of ['is there a ', 'what the rent ', 'هل فيه شرط ', 'كم الايجار في ', 'summarize the the ', 'a '])
+      asksWhatItSays(word.repeat(300 / word.length).slice(0, 299), CONTRACT);
+    expect(performance.now() - began).toBeLessThan(500);
+  });
+
   it('knows a file by its name', () => {
     expect(asksWhatItSays('when does Al Noor lease end?', ['Al Noor lease.pdf'])).toBe(true);
     expect(asksWhatItSays('what does the Budget 2026 file say about travel?', ['Budget 2026.xlsx'])).toBe(true);

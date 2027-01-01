@@ -504,6 +504,11 @@ for (const [words, scenario, locale, truth] of [
   ['write a reply to this letter', big, 'en-US', /I have not read Contract\.pdf/],
   ['what is this document about?', { files: ['/docs/Plan.docx'] }, 'en-US', /I have not read Plan\.docx.*on your screen/],
   ['summarize these files', many, 'en-US', /I have not read the 2 files/],
+  ['is there a termination clause?', big, 'en-US', /I have not read Contract\.pdf/],
+  ['how long is the warranty?', big, 'en-US', /I have not read Contract\.pdf/],
+  ['write an email to Sara summarizing this contract', big, 'en-US', /I have not read Contract\.pdf/],
+  ['هل فيه شرط جزائي؟', big, 'ar', /لم أقرأ Contract\.pdf/],
+  ['وش اسم المورد؟', big, 'ar', /لم أقرأ Contract\.pdf/],
   ['وش يقول العقد عن الإلغاء؟', big, 'ar', /لم أقرأ Contract\.pdf/],
   ['كم مبلغ العقد؟', big, 'ar', /لم أقرأ Contract\.pdf/],
   ['لخص هذا الملف', big, 'ar', /لم أقرأ Contract\.pdf/],
@@ -539,6 +544,23 @@ for (const [words, locale, planned] of [['how do I write a contract?', 'en-US', 
     check(!/have not read|لم أقرأ/.test(await card(page)), 'said that the file is not read');
     await page.close();
   };
+// Other words for it will always be missed: under every answer a model writes beside a chosen file stands that it was not read.
+for (const [words, locale, answer, truth] of [
+  ['what is the capital of Saudi Arabia?', 'en-US', 'The capital of Saudi Arabia is Riyadh.', /I have not read Contract\.pdf: this is not from what it says/],
+  ['وش عاصمة السعودية؟', 'ar', 'عاصمة السعودية هي الرياض.', /لم أقرأ Contract\.pdf، فهذا الجواب ليس مما كُتب فيه/],
+])
+  cases[`"${words}" with a file chosen: the answer says that the file was not read for it`] = async () => {
+    const page = await ends(words, { kind: 'answer', planned: false, answer, locale, scenario: big });
+    const note = await page.locator('.ask-step-note').innerText();
+    check(truth.test(note), `beside it: ${note}`);
+    check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
+    await page.close();
+  };
+cases['an answer with no file chosen says nothing of one'] = async () => {
+  const page = await ends('what is the capital of Saudi Arabia?', { kind: 'answer', planned: false, answer: 'The capital of Saudi Arabia is Riyadh.', scenario: { files: [] } });
+  check(!/have not read/.test(await card(page)), 'it says that a file was not read');
+  await page.close();
+};
 cases['a summary of a chosen file and then a smaller copy: the first is said not to be read, the second is done'] = async () => {
   const page = await openIsland(browser, base, big, { locale: 'en-US' });
   await type(page, 'summarize this file and then compress it');
