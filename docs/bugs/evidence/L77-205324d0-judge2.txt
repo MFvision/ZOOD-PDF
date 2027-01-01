@@ -1,0 +1,82 @@
+L77: a file being opened never opened when another tab was clicked before it was ready
+The second judge, 2027-01-01. Repair 205324d0 (one commit on version 1.0's branch at 78521954;
+bundle /mnt/project-files/fix-branches-1231/l77-open-then-tab-205324d0.bundle).
+Linux web build only. Not tried on Windows or a Mac, nor in the real desktop app: the desktop
+is played by the tests' stand-in. The engine is the same in both builds (the repair changes
+packages/ui/src/state/AppContext.tsx only), so "before" is the same tree with that one file
+as it was at 78521954, under the new tests.
+
+What the repair does (read, 157 lines added): an opening that is overtaken (another tab
+clicked, another file chosen, the document on screen closed) is no longer let go of. It waits
+for the newest opening to end, then: comes in front after all when nothing else is on screen
+or when it was sent for a tool or is work brought back; otherwise gets a tab behind the one in
+front, holding the file (with its password if one was given; marked unsaved if it is unsaved
+work). One that cannot be read is named. At twelve tabs it says the tabs are full.
+
+1. The builder's tests (open-then-tab.spec.ts, open-from-outside.spec.ts, recovery.spec.ts)
+   before: 10 failed, 11 passed. The 10 are exactly the new ones (6 in open-then-tab, 3 in
+           open-from-outside, 1 in recovery).
+   after:  21 passed.
+   after, open-then-tab.spec.ts 15 times: 90 passed, 0 failed.
+   after, the 4 new desktop and recovery tests 8 times: 32 passed, 0 failed.
+
+2. The first judge's own cases (/mnt/project-files/judge-finds/open-then-tab/, engine held back
+   0, 250, 1,000 ms; the tab clicked at once, 300 ms, 1,500 ms later; and real files of 100 and
+   500 pages with nothing held back)
+   after: 34 of 34 right (the first judge measured 10 of 24 wrong before).
+
+3. Tries of my own the builder has not seen (/mnt/project-files/judge-finds/l77/j-l77.spec.ts).
+   Slowed three ways: the engine answering 250 ms late, 1,000 ms late, and the page's own
+   thread slowed six times (Chrome's CPU throttle). 14 tries each way, 42 in all.
+   after: 38 right, 4 not (all four are point 5 below).
+   - three files chosen 0, 60, 300 ms apart: all three have their tabs, the last in front, each
+     shows its own pages when clicked (9 of 9). Before (held back 250 ms): only the last opens.
+   - unsaved work in the document on screen (a page deleted), a 500-page file chosen, another
+     tab clicked 0, 150, 700 ms later: the clicked tab is in front, the work's tab is marked
+     unsaved, the new file's tab is not; back in the work it has five pages, is called Edited,
+     and Save writes five pages (pdfinfo) (9 of 9).
+   - the tab in front closed while a file opens: the file has its tab and opens (3 of 3).
+   - a protected file, its right password given, then another tab clicked while it opens: it
+     has its tab and opens from it without asking again (3 of 3). With a wrong password the
+     question stays up (the tab cannot be clicked under it) and the file opens with the right
+     one (3 of 3).
+   - a file that cannot be read, then a protected one 80 ms later: the first is named, the
+     question for the second stays up, and it opens (3 of 3).
+   - thirteen files chosen 40 ms apart with one open: twelve tabs, "Twelve documents are open:
+     close one to open another." (3 of 3). LIMIT: it does not say which two did not open.
+   - a tab that was never shown is closed without a question, and its file opens again (3 of 3).
+   before, the same tries held back 250 ms (stopped after six, each lost the file as the row
+   says): three files 0 and 60 ms apart leave 2 tabs; the same file twice and then a tab clicked
+   leaves it no tab.
+   No error was thrown by the page in any try.
+
+4. Pages dragged to a tab of their own in Organize, another tab clicked 0 to 4,500 ms after the
+   drop, engine held back 250 and 1,000 ms (j-l77-new.spec.ts): the new tab is there, marked
+   unsaved, with its page. 14 of 14 before and 14 of 14 after: no change, no harm (L53's repair
+   already held this).
+
+5. LEFTOVER, its own row (L112): the same file asked for twice and then something else done.
+   j-l77-desk.spec.ts, 32 tries on the repair: 27 right, 5 not.
+   - In a browser (a file has no path there): chosen twice 0, 60 ms apart (engine held back
+     250 ms) or 0, 60, 500 ms apart (held back 1,000 ms), then another tab clicked: the file has
+     TWO tabs. 2,000 ms apart: one tab. Chosen twice and nothing more done: one tab (8 of 8).
+     In j-l77.spec.ts the same: twice 40 ms apart and then a third file or a tab clicked gives
+     two tabs in both held-back settings (4 of 4); with the page's thread slowed instead, one tab.
+   - On the desktop stand-in (a file with a path, double-clicked twice): one tab in all 16 tries.
+   - Before the repair the same clicks left the file with NO tab, so this is better than it was,
+     and nothing is lost: the two tabs hold the same file. Cause, read in the code: two overtaken
+     openings of the same file wake together, and each asks "has it a tab already?" before the
+     other has made one (openBehind, tabHolding).
+   People could meet it, rarely: it needs the same file chosen twice within the time it takes
+   to open, and a third thing done in that time.
+
+6. Neighbouring tests on the repair (tabs, lifecycle, save-integrity, open-save, recovery,
+   open-from-outside, copy-to-tab, cloud, desktop-files, recent, quit-unsaved, saving,
+   shared-files, home, large-file, combine, quick-combine, stored-state, versions,
+   protected-copies, undo): 235 passed, 0 failed, 3 skipped (the three
+   are cloud.spec.ts's pictures for the design notes, skipped by the test file itself).
+
+Verdict (01-01 08:14 UTC): PASS at 205324d0, Linux web build. The file a person chose is no longer lost; the
+last thing asked for is in front; unsaved work is kept. Limits written in the row: the leftover of point 5
+(its own row, L112), and at twelve tabs the message does not name the files that did not open.
+Not tried on Windows, a Mac or in the real desktop app.
