@@ -24,6 +24,7 @@ pub use extract::{
     with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Told, Turned,
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
+pub use guests::begins_on_the_left;
 pub use normalize::{
     fold_presentation_forms, is_mark_or_control, mirror_bracket, normalize_for_search, strip_marks,
     SearchNormalization,

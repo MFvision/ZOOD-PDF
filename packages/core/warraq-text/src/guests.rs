@@ -59,10 +59,21 @@ pub(crate) fn after_arabic(units: &[Unit]) -> Vec<bool> {
     out
 }
 
+/// Whether it is one of the digits of Arabic itself (UAX #9 class AN). They go
+/// with Arabic words, never with Latin ones.
+pub(crate) fn is_arabic_digit(c: char) -> bool {
+    ('\u{0660}'..='\u{0669}').contains(&c)
+}
+
+pub(crate) fn has_arabic_digit(unit: &Unit) -> bool {
+    unit.chars.iter().any(|c| is_arabic_digit(*c))
+}
+
 /// Whether the part `k` is a sign that is written after its number, and the
-/// number on its right stands `after` an Arabic letter: "15%" is seen as "%15"
-/// there.
+/// number on its right stands `after` an Arabic letter, or is in the digits of
+/// Arabic: "15%" is seen as "%15" there.
 pub(crate) fn ends_its_number(units: &[Unit], k: usize, after: bool) -> bool {
+    let after = after || units.get(k + 1).is_some_and(has_arabic_digit);
     after && sign(&units[k]).is_some_and(|c| "%٪‰°".contains(c))
 }
 
@@ -188,41 +199,82 @@ fn is_beside_an_arabic_word(units: &[Unit], gap: &Range<usize>) -> bool {
     after > 0 && word.is_some_and(|unit| unit.class == Class::Rtl)
 }
 
-/// Whether a hyphen, at `k`, stands between the two ends of a range that are
-/// seen the wrong way round: "12-15" as "15-12", as it is after an Arabic
-/// letter. Telephone numbers and dates have more than one.
-pub(crate) fn is_a_range_turned(units: &[Unit], k: usize) -> bool {
-    let counted =
-        |unit: &Unit| unit.class == Class::Num || sign(unit).is_some_and(|c| ".,:/".contains(c));
-    let left = units[..k]
-        .iter()
-        .rev()
-        .take(MAX_LOOK)
-        .take_while(|unit| counted(unit))
-        .count();
-    let right = units[k + 1..]
-        .iter()
-        .take(MAX_LOOK)
-        .take_while(|unit| counted(unit))
-        .count();
-    let hyphen = |unit: Option<&Unit>| unit.and_then(sign).is_some_and(|c| "-–+".contains(c));
-    let alone = !hyphen(k.checked_sub(left + 1).and_then(|k| units.get(k)))
-        && !hyphen(units.get(k + right + 1));
-    let value = |of: &[Unit]| -> Option<Vec<u32>> {
-        let text: String = of.iter().flat_map(|unit| &unit.chars).collect();
-        text.split(['.', ',', ':', '/'])
-            .map(|part| part.parse().ok())
-            .collect()
+/// Whether the hyphen at `k` parts two numbers, so that the one on its right is
+/// read first. It always does in the digits of Arabic: "٠١١-٢٢٢-٣٣٤٤" is seen as
+/// "٣٣٤٤-٢٢٢-٠١١". Others are drawn so `after` an Arabic letter, where many a
+/// writer has turned them to be seen the right way round. What they are tells.
+/// And one in the digits of Arabic may be drawn by a program that knows no
+/// directions (`begins_on_the_left`).
+pub(crate) fn parts_its_numbers(units: &[Unit], k: usize, after: bool) -> bool {
+    let hyphen = |c| unicode_bidi::bidi_class(c) == unicode_bidi::BidiClass::ES;
+    let arabic = |k: Option<usize>| k.and_then(|k| units.get(k)).is_some_and(has_arabic_digit);
+    if !sign(&units[k]).is_some_and(hyphen) {
+        return false;
+    }
+    let (round, text) = joined(units, k);
+    if arabic(k.checked_sub(1)) || arabic(Some(k + 1)) {
+        return !begins_on_the_left(&text);
+    }
+    after && is_turned(units, &round, &text)
+}
+
+/// The numbers joined by signs round the one at `k`, and what they say from the
+/// left.
+fn joined(units: &[Unit], k: usize) -> (Range<usize>, String) {
+    let of_it =
+        |unit: &&Unit| unit.class == Class::Num || sign(unit).is_some_and(|c| ".,:/-".contains(c));
+    let before = units[..k].iter().rev().take(MAX_LOOK).take_while(of_it);
+    let after = units[k + 1..].iter().take(MAX_LOOK).take_while(of_it);
+    let round = k - before.count()..k + 1 + after.count();
+    let text = units[round.clone()].iter().flat_map(|unit| &unit.chars);
+    let text = text.collect();
+    (round, text)
+}
+
+/// Whether groups of Arabic digits joined by hyphens, as they are seen from
+/// the left, begin there. By the rules the first stands on the right, but some
+/// programs, and the text under a scan, set "٠٥٠-١٢٣٤٥٦٧" from the left. A
+/// telephone number tells, by the ٠ it begins with and no later group has, and
+/// by its length: an account may end in "-٠٥٠" too. Not a date: "٠١-٠٢-٢٠٢٧" is
+/// how one typed from its year is seen.
+pub fn begins_on_the_left(seen: &str) -> bool {
+    let groups: Vec<&str> = seen.split('-').collect();
+    let digits = |group: &str| group.chars().filter(|c| is_arabic_digit(*c)).count();
+    let all: usize = groups.iter().map(|group| digits(group)).sum();
+    let telephone = (9..=14).contains(&all) && all + groups.len() == seen.chars().count() + 1;
+    let zero = |group: &&str| group.starts_with('\u{0660}');
+    telephone
+        && groups.len() > 1
+        && groups.first().is_some_and(zero)
+        && !groups.last().is_some_and(zero)
+}
+
+/// Whether the numbers at `round`, `text`, are seen the wrong way round: a
+/// range that goes down, "12-15" as "15-12", and a telephone number that ends
+/// as one begins, with a 0 or the + of a country. Not a date: it is one from
+/// either end.
+fn is_turned(units: &[Unit], round: &Range<usize>, text: &str) -> bool {
+    let numbers: Vec<&str> = text.split('-').collect();
+    let is = |k: Option<usize>, signs: &str| {
+        let sign = k.and_then(|k| units.get(k)).and_then(sign);
+        sign.is_some_and(|c| signs.contains(c))
     };
-    sign(&units[k]) == Some('-')
-        && alone
-        && match (
-            value(&units[k - left..k]),
-            value(&units[k + 1..k + 1 + right]),
-        ) {
-            (Some(one), Some(other)) => one > other,
-            _ => false,
+    let country = is(Some(round.end), "+") && units.get(round.end + 1).is_none_or(blank);
+    match numbers[..] {
+        _ if numbers.contains(&"") => false,
+        _ if country => true,
+        [one, other] => {
+            let value = |of: &str| -> Option<Vec<u32>> {
+                let parts = of.split(['.', ',', ':', '/']);
+                parts.map(|part| part.parse().ok()).collect()
+            };
+            let alone = !is(round.start.checked_sub(1), "–+") && !is(Some(round.end), "–+");
+            let down = value(one).zip(value(other));
+            alone && down.is_some_and(|(one, other)| one > other)
         }
+        [one, .., other] => other.starts_with('0') && !one.starts_with('0'),
+        _ => false,
+    }
 }
 
 /// What goes with the Arabic words of a line that runs from left to right, but
@@ -232,11 +284,6 @@ pub(crate) fn is_a_range_turned(units: &[Unit], k: usize) -> bool {
 /// "2027 ,سارة": the comma is on the left of its word, where the space is not).
 pub(crate) fn with_arabic(units: &[Unit]) -> Vec<bool> {
     let mut with = brackets_of(units, Class::Rtl);
-    let arabic = |unit: &Unit| {
-        unit.chars
-            .iter()
-            .any(|c| ('\u{0660}'..='\u{0669}').contains(c))
-    };
     let known: Vec<usize> = (units.iter().enumerate())
         .filter(|(_, unit)| unit.class != Class::Neutral)
         .map(|(k, _)| k)
@@ -259,7 +306,7 @@ pub(crate) fn with_arabic(units: &[Unit]) -> Vec<bool> {
         let after = after.map(|by| to + 1 + by).filter(|k| rtl(*k));
         let between = between.is_some_and(|unit| unit.class == Class::Rtl) && after.is_some();
         for &k in numbers {
-            with[k] |= between || arabic(&units[k]);
+            with[k] |= between || has_arabic_digit(&units[k]);
         }
         // The one right beside the word's sign.
         let Some(after) = after else { continue };
@@ -410,6 +457,48 @@ mod tests {
             ],
             Rtl,
         );
+    }
+
+    #[test]
+    fn a_hyphen_parts_the_digits_of_arabic() {
+        let lines = [
+            "الهاتف ٠١١-٢٢٢-٣٣٤٤ أو الجوال",
+            "حساب رقم ٦٠٨-٠١٠١-٦٧٥١٩",
+            "من ٨-١٠ صباحا",
+            "بتاريخ ٠١-٠٢-٢٠٢٧",
+            "بتاريخ ٢٠٢٧-٠٢-٠١",
+            "نسبة ٥-٧٪ فقط",
+            "الهاتف 011-222-3344",
+            "الجوال +966-55-123-4567",
+            "العام 2026-2027",
+            "٠١١-٢٢٢-٣٣٤٤",
+        ];
+        come_back(&lines, Rtl);
+        come_back(
+            &["Call ٠١١-٢٢٢-٣٣٤٤ today", "From ٨-١٠ am", "٠١١-٢٢٢-٣٣٤٤"],
+            Ltr,
+        );
+    }
+
+    #[test]
+    fn a_telephone_number_drawn_from_the_left_is_read_from_there() {
+        let read = |seen: &str| {
+            let seen: Vec<String> = seen.chars().map(String::from).collect();
+            let direction = Rtl;
+            let range = 0..seen.len();
+            let stretches = vec![Stretch { range, direction }];
+            read_in(
+                &seen,
+                &Way {
+                    stretches,
+                    direction,
+                },
+            )
+        };
+        assert_eq!(read("٠٥٠-١٢٣٤٥٦٧ لاوج"), "جوال ٠٥٠-١٢٣٤٥٦٧");
+        assert_eq!(read("١٢٣٤٥٦٧-٠٥٠ لاوج"), "جوال ٠٥٠-١٢٣٤٥٦٧");
+        assert_eq!(read("٠-٧ لاوج"), "جوال ٧-٠");
+        assert_eq!(read("-٠٥٠ لاوج"), "جوال ٠٥٠-");
     }
 
     #[test]

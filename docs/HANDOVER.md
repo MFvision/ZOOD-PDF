@@ -367,10 +367,16 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
   line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
   can show to be wrong. A sign of money is read on the side it is seen.
-- **Left for the next pieces,** as they were before this one: numbers in the digits of Arabic joined
-  by hyphens («٠١١-٢٢٢-٣٣٤٤») are read from their last group; and where two languages stand side by
-  side, a contract in two columns, each is read right, but Edit takes a text of the one to run the
-  way its row does.
+- **Numbers in the digits of Arabic (2027-01-01):** joined by hyphens («٠١١-٢٢٢-٣٣٤٤») they were read
+  from their last group, and Find and redact passed over them. A hyphen joins no such digits
+  (`parts_its_numbers`, `guests.rs`), and the text under a scan is written to match
+  (`shape_word`, `ocr.rs`). Some programs draw a telephone number from the left all the same: one
+  of 9 to 14 digits that begins with ٠ there is read from there. So an account of that length whose
+  last group alone begins with ٠ is read from that group. "011-222-3344" after an Arabic word, which
+  Chrome turns round too, is read from its 0.
+- **Left for the next piece,** as it was before this one: where two languages stand side by side, a
+  contract in two columns, each is read right, but Edit takes a text of the one to run the way its
+  row does.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
 
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)

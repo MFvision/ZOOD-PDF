@@ -16,6 +16,7 @@
 
 use crate::bidi::Direction;
 use crate::extract::{classify, Class, Told};
+use crate::guests::is_arabic_digit;
 use std::ops::Range;
 
 /// A line as it is seen, from its left end to its right.
@@ -267,7 +268,20 @@ impl<'a> Look<'a> {
     /// Its signs that stand as in a text that runs from right to left, less
     /// those that stand as in one that runs the other way.
     fn signs(&self) -> i32 {
-        self.closing() + self.brackets() + self.bullets()
+        self.closing() + self.brackets() + self.bullets() + self.percents()
+    }
+
+    /// "٥٠٪" alone in a cell has its sign on the left where the text runs from
+    /// the right. Not "50%": the sign goes with such a number in any text.
+    fn percents(&self) -> i32 {
+        let arabic = |k: usize| {
+            let text = self.visual.get(k);
+            text.is_some_and(|text| text.contains(is_arabic_digit))
+        };
+        let sign = |k: &usize| matches!(self.visual[*k].as_str(), "٪" | "%");
+        let on_the_left = |k: &usize| arabic(k + 1) && !k.checked_sub(1).is_some_and(arabic);
+        let mut signs = (0..self.visual.len()).filter(sign);
+        i32::from(self.words.is_empty() && signs.any(|k| on_the_left(&k)))
     }
 
     /// A full stop or a comma is right after its word: on the left of it in a
@@ -558,7 +572,8 @@ type Beside = Vec<Vec<(usize, f32)>>;
 
 /// How each of a page's lines is read, given in their order down the page.
 pub(crate) fn ways(lines: &[Seen]) -> Vec<Way> {
-    let rtl = |text: &String| text.chars().any(|c| classify(c) == Class::Rtl);
+    let of_arabic = |c| classify(c) == Class::Rtl || is_arabic_digit(c);
+    let rtl = |text: &String| text.chars().any(of_arabic);
     let told = |told: &Option<Told>| told.is_some_and(|told| told.direction == Direction::Rtl);
     let from_right = |line: &Seen| line.visual.iter().any(rtl) || line.told.iter().any(told);
     if !lines.iter().any(from_right) {

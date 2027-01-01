@@ -464,6 +464,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
             match units[i].class {
                 Class::Ltr => attached = true,
                 Class::Rtl => attached = false,
+                Class::Num if guests::has_arabic_digit(&units[i]) => attached = false,
                 Class::Num if member[i] => latin_kind[i] |= attached,
                 // A number that is read after Latin words goes with them, over
                 // a bracket too (W7); one before them is only taken to.
@@ -499,7 +500,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
                             && units[i - 1].class == Class::Num
                             && units[j].class == Class::Num;
                         words && !guests::number_goes_first(&units, &(i..j))
-                            || numbers && !(after_arabic[j] && guests::is_a_range_turned(&units, i))
+                            || numbers && !guests::parts_its_numbers(&units, i, after_arabic[j])
                     }
                     Direction::Ltr => true,
                 };
