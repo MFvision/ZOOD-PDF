@@ -1016,6 +1016,12 @@ a list or a table changed the lines round it. Not released.
   Linux web build only; the slow file is a fast one held back, not a real long one.
 - **A damaged file picked for a Library hit** (L62, web app) was kept for it, so the next press said
   "damaged" again and the good one could not be given. A file that does not open is let go of.
+- **Two faults in files with a wrong index** (L66, L67; made-up files only, none from a person yet).
+  A stream with no end written took in the object after it, a page, so deleting page 2 took two
+  (`Ends::data` in `mend.rs` ends it where PDFium does). And a change saved to such a file was not
+  on the screen when it also held a text left open: our index led back to the wrong one. It is now
+  saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
+  60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
