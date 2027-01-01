@@ -1,6 +1,7 @@
 // What the lighter model gets wrong, and what stands between that and the person. Each case is a reply
 // the real one gave (Qwen3.5 2B, the tester's run of 2027-01-01), played back: an example out of its
-// instructions given as the answer, and a quick tool offered for something no tool does. The replies come in their order, the last one again and again, so a
+// instructions given as the answer, a quick tool offered for something no tool does, a text written in
+// another language than it was asked for in. The replies come in their order, the last one again and again, so a
 // second try is seen to be asked for and used.
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
@@ -108,6 +109,64 @@ for (const [words, locale, tool, name] of [
     check(name.test(shown), `what it does is not said: ${shown}`);
     await page.close();
   };
+
+/** Asked for in one language and written in the other: what the real model wrote for «اكتب رسالة اعتذار…» (K37). */
+const OUTLOOK = { window: { app: 'Word', title: 'Document1', lines: ['Document1'] }, answers: { ask_window_png: null } };
+const APOLOGY = 'اكتب رسالة اعتذار قصيرة عن التأخير';
+const IN_ENGLISH = decided({ act: 'write', say: 'إليك نص رسالة اعتذار قصيرة عن التأخير.', text: 'Dear [Name],\n\nI am writing to apologize for the delay in [task/event].' });
+Object.assign(cases, {
+  'an Arabic request written in English: asked again, and the Arabic is pasted': async () => {
+    const { page, told } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH, decided({ act: 'write', say: 'هذه رسالة الاعتذار.', text: 'أعتذر عن التأخير، وسأكمل العمل اليوم.' })], scenario: OUTLOOK, locale: 'ar' });
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2, `the model was asked ${told.length} times`);
+    check(/in Arabic/.test(told[1] ?? ''), 'it is not told the language again');
+    check(pasted.length === 1 && /أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'an Arabic request written in English twice: shown, and not pasted': async () => {
+    const { page } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH], scenario: OUTLOOK, locale: 'ar' });
+    const shown = await card(page);
+    check((await called(page, 'ask_paste')).length === 0, 'the English was pasted');
+    check(/لم تُكتب بالعربية/.test(shown) && /Dear/.test(shown), `it is not said: ${shown}`);
+    await page.locator('.ask-do').click();
+    await page.waitForTimeout(200);
+    check((await called(page, 'ask_paste')).length === 1, 'it cannot be pasted at all');
+    await page.close();
+  },
+  'an English request written in Arabic twice: shown, and not pasted': async () => {
+    const { page } = await asks('write a short apology for the delay', { kind: 'do', thinks: [decided({ act: 'write', say: 'Here it is.', text: 'أعتذر لكم عن التأخير في الرد على رسالتكم.' })], scenario: OUTLOOK });
+    check((await called(page, 'ask_paste')).length === 0, 'the Arabic was pasted');
+    check(/did not come out in English/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'asked for in the other language: written and pasted at once': async () => {
+    const { page, told } = await asks('اكتب اعتذار قصير بالإنجليزي', { kind: 'do', thinks: [IN_ENGLISH], scenario: OUTLOOK, locale: 'ar' });
+    check(told.length === 1 && (await called(page, 'ask_paste')).length === 1, `asked ${told.length} times: ${await card(page)}`);
+    await page.close();
+  },
+});
+
+/** A translation handed back as it went in (K38). */
+const TO_ARABIC = 'translate to Arabic: the meeting moved to Monday';
+Object.assign(cases, {
+  'a translation that comes back untranslated: asked again, and the Arabic is shown': async () => {
+    const { page, told } = await asks(TO_ARABIC, { kind: 'answer', answers: ['The meeting moved to Monday.', 'نُقل الاجتماع إلى يوم الاثنين.'] });
+    check(told.length === 2 && /in Arabic/.test(told[1]), `asked ${told.length} times`);
+    check(/يوم الاثنين/.test(await card(page)), await card(page));
+    check((await page.locator('.ask-step-note').count()) === 0, 'something is said beside a right answer');
+    await page.close();
+  },
+  'a translation that comes back untranslated twice: said so': async () => {
+    const { page } = await asks(TO_ARABIC, { kind: 'answer', answers: ['The meeting moved to Monday.'] });
+    check(/This is not in Arabic, as you asked/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'a translation into English that stays Arabic twice: said so': async () => {
+    const { page } = await asks('ترجم للإنجليزي: تأجل الاجتماع إلى الاثنين', { kind: 'answer', answers: ['تأجل الاجتماع إلى الاثنين.'], locale: 'ar' });
+    check(/ليس بالإنجليزية كما طلبت/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+});
 
 const failed = [];
 const queue = Object.entries(cases).filter(([name]) => only.length === 0 || only.some((word) => name.includes(word)));
