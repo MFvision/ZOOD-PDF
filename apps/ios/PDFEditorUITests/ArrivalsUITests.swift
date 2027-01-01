@@ -11,7 +11,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String, trying: String = "") throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String, trying: String = "", importing: URL? = nil) throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -31,6 +31,7 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
         ]
+        if let importing { app.launchArguments += ["-warraqImport", importing.path] }
         if !trying.isEmpty { app.launchArguments += ["-warraqTry", trying] }
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
@@ -90,15 +91,29 @@ final class ArrivalsUITests: XCTestCase {
     func testWhatKeepsTheScreenBusy() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
         continueAfterFailure = true
-        for language in ["ar", "en"] {
-            for change in ["old", "openlate", "openlate,late", "openlate,late,notitle", "openlate,late,nobar", "openlate,late,noeditor",
-                           "openlate,late,nosearch", "ready"] {
-                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language, trying: change)
+        // Files being read into the index: Home changes beside the document.
+        let library = FileManager.default.temporaryDirectory.appending(path: "library-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        for fixture in ["coretext-sfarabic-mixed-invoice", "chrome-notonaskh-justified-3pages"] {
+            let source = try XCTUnwrap(Bundle(for: ArrivalsUITests.self).url(forResource: fixture, withExtension: "pdf"))
+            for k in 1...5 { try FileManager.default.copyItem(at: source, to: library.appending(path: "\(fixture)-\(k).pdf")) }
+        }
+        for _ in 1...3 {
+            for change in ["beside", "beside,nofocus", "beside,nosearch", "beside,nobar", "beside,notitle"] {
+                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: change, importing: library)
                 // Nothing is asked of the app: a question to it takes its time too.
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 22))
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 20))
                 app.terminate()
             }
         }
+        // On its side all three columns stand beside each other.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        for change in ["side", "side,nofocus", "side", "side,nofocus"] {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: change, importing: library)
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 20))
+            app.terminate()
+        }
+        XCUIDevice.shared.orientation = .portrait
     }
 
     /// The Library's columns after the document is put away, the sidebar

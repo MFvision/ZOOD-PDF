@@ -3,6 +3,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WarraqCore
 
+private struct Commanded: ViewModifier {
+    let actions: DocumentActions
+
+    func body(content: Content) -> some View {
+        if DebugLaunch.trying("nofocus") {
+            content
+        } else {
+            content.focusedSceneValue(\.documentActions, actions)
+        }
+    }
+}
+
 /// A document on screen: PDFKit draws the pages; the toolbar's title block
 /// names the file and the page; around it the find bar, the markup bar,
 /// the thumbnails, and the sheets — pages, outline, export, protect, info.
@@ -288,7 +300,7 @@ struct DocumentView: View {
             .toolbar { if !DebugLaunch.trying("nobar") { toolbar } }
             .toolbarRole(DebugLaunch.trying("noeditor") ? .automatic : .editor)
             .themedToolbar()
-            .focusedSceneValue(\.documentActions, actions)
+            .modifier(Commanded(actions: actions))
             .task(id: model.id) {
                 if editor == nil {
                     editor = AnnotationEditor(model: model)

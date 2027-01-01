@@ -222,7 +222,7 @@ struct LibraryShell: View {
     /// for up to 80 seconds as a shared file opened (2026-12-31).
     private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
         if width >= Self.bookBreakpoint { return .all }
-        return library.opened != nil ? .detailOnly : .doubleColumn
+        return library.opened != nil && !DebugLaunch.trying("beside") ? .detailOnly : .doubleColumn
     }
 
     /// The two halves of a book: the Library up to the fold.
@@ -237,7 +237,7 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else if width > 0 && (restored || !DebugLaunch.trying("ready")) || DebugLaunch.trying("old") {
+            } else if width > 0 && restored || DebugLaunch.trying("old") {
                 regular
             } else {
                 // Measured first: the columns are right from the start (`columns(for:)`).
@@ -403,9 +403,9 @@ struct LibraryShell: View {
         }
         .task {
             guard !restored else { return }
-            if !DebugLaunch.trying("ready") { restored = true }
+            if DebugLaunch.trying("old") { restored = true }
             defer {
-                if DebugLaunch.trying("ready") {
+                if !restored {
                     columnVisibility = columns(for: width)
                     restored = true
                 }
