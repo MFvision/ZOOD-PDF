@@ -442,6 +442,28 @@ final class DocumentPDFView: PDFView {
             .sorted { $0.accessibilityIdentifier ?? "" < $1.accessibilityIdentifier ?? "" }
     }
 
+    /// The pinch of PDFKit's scroll view, which it makes anew with a layout.
+    private weak var pinch: UIGestureRecognizer?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scroller = documentView?.superview as? UIScrollView
+        guard let found = scroller?.pinchGestureRecognizer, found !== pinch else { return }
+        found.addTarget(self, action: #selector(pinched(_:)))
+        pinch = found
+    }
+
+    /// Two fingers let go of "as wide as the screen". PDFKit does this by
+    /// itself on an iPhone; on an iPad of iOS 26.4 its own view, with nothing
+    /// of ZOOD's on it, stays fitted under the fingers and never grows
+    /// (measured on a simulator, 2027-01-01).
+    @objc private func pinched(_ gesture: UIPinchGestureRecognizer) {
+        guard gesture.state == .began, autoScales else { return }
+        let scale = scaleFactor
+        autoScales = false
+        scaleFactor = scale
+    }
+
     private var toolLayerRefs: [WeakView] = []
 
     func register(toolLayer: UIView) {

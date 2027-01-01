@@ -151,7 +151,7 @@ final class AnnotateUITests: XCTestCase {
     func testThePageScrollsZoomsAndSelectsAfterATool() throws {
         let fingers = try TwoFingers(PartBApp.threePages)
         let ui = fingers.ui
-        func zooms(_ when: String) -> Bool { fingers.zoom(ui.page, when) }
+        func zooms(_ when: String) -> Bool { fingers.zoom(when) }
         let first = zooms("with no tool")
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
@@ -180,12 +180,11 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
     }
 
-    /// PDFKit's own view of the same file, with nothing of ZOOD's on it: what
-    /// two fingers fail to do there is not ZOOD's doing.
+    /// PDFKit's own view of the same file, with nothing of ZOOD's on it, let
+    /// go of "as wide as the screen" before any finger comes.
     func testTwoFingersZoomPDFKitsOwnView() throws {
-        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqPlainPages", "YES"])
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 6))
-        XCTAssertTrue(fingers.zoom(fingers.ui.app, "on PDFKit's own view"), "PDFKit's own view zooms")
+        let fingers = try TwoFingers(PartBApp.threePages, arguments: ["-warraqPlainPages", "free"])
+        XCTAssertTrue(fingers.zoom("on PDFKit's own view"), "PDFKit's own view zooms")
     }
 
     /// Two fingers on the pages, and what the app says of them: it writes down
@@ -201,33 +200,41 @@ final class AnnotateUITests: XCTestCase {
             try Data().write(to: log)
             ui = try PartBApp.launch(fixture: fixture, arguments: ["-warraqTouchLog", log.path] + arguments)
             ui.waitForPage(containing: "الفصل")
+            XCTAssertTrue(middles.firstMatch.waitForExistence(timeout: 20), "the middle of the pages")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: arguments.isEmpty ? 2 : 8))
         }
+
+        private var middles: XCUIElementQuery { ui.app.descendants(matching: .any).matching(identifier: "touch.middle") }
+        /// The middle of the pages in front.
+        private var middle: XCUIElement { middles.allElementsBoundByIndex.first(where: \.isHittable) ?? middles.firstMatch }
 
         /// What the app wrote since it was last asked.
         private func heard() -> [String] {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
             let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
             defer { read = lines.count }
-            return Array(lines.dropFirst(read))
+            // The pages' own lines: the window's are for other tests.
+            return lines.dropFirst(read).filter { !$0.hasPrefix("window:") }
         }
 
         private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
 
-        /// Whether two fingers zoom in, and then back. Slowly first: a busy
+        /// Whether two fingers zoom in and then back out. Slowly first: a busy
         /// simulator hands a quick pinch over in one piece.
-        func zoom(_ element: XCUIElement, _ when: String) -> Bool {
+        func zoom(_ when: String) -> Bool {
             for speed in [0.5, 1.5] as [CGFloat] {
-                element.pinch(withScale: 2, velocity: speed)
+                middle.pinch(withScale: 2, velocity: speed)
                 var lines = heard()
                 let larger = zoomed(lines.last) > zoomed(lines.first) * 1.2
                 print("TOUCH two fingers at \(speed), \(when), larger \(larger):")
                 lines.forEach { print("TOUCH   \(speed) \(when) + \($0)") }
                 guard larger else { continue }
-                element.pinch(withScale: 0.5, velocity: -speed / 2)
+                middle.pinch(withScale: 0.5, velocity: -speed / 2)
                 lines = heard()
-                print("TOUCH and back \(when), smaller \(zoomed(lines.last) < zoomed(lines.first) * 0.9):")
+                let smaller = zoomed(lines.last) < zoomed(lines.first) * 0.9
+                print("TOUCH and back \(when), smaller \(smaller):")
                 lines.forEach { print("TOUCH   \(speed) \(when) - \($0)") }
-                return true
+                return smaller
             }
             return false
         }

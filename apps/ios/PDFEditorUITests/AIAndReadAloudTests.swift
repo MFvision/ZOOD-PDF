@@ -21,10 +21,10 @@ final class AIAndReadAloudTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true) throws -> PartBApp {
+    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true, more: [String] = []) throws -> PartBApp {
         var arguments = ["-warraqReset", "1", "-warraqProfileJSON", Self.profileJSON]
         if fakeAI { arguments += ["-warraqFakeAI", "1"] }
-        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments)
+        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments + more)
     }
 
     /// A toolbar button, from the bar or, when the bar has folded it away
@@ -64,7 +64,9 @@ final class AIAndReadAloudTests: XCTestCase {
     }
 
     func testFillsTheArabicFormFromTheProfileAfterReviewAndSaves() throws {
-        let ui = try launch(fixture: Self.form)
+        let touches = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+        try Data().write(to: touches)
+        let ui = try launch(fixture: Self.form, more: ["-warraqTouchLog", touches.path])
         ui.waitForPage(containing: "الاسم")
         tapToolbar(ui, "document.ai")
         let autofill = ui.app.buttons["ai.autofill"]
@@ -108,6 +110,8 @@ final class AIAndReadAloudTests: XCTestCase {
             way.press()
             let on = ui.poll(timeout: 10) { nameSwitch.value as? String == "1" }
             print("TOUCH the name's switch, \(way.name): \(on), at \(nameSwitch.frame), knob \(knob.exists ? "\(knob.frame) in reach \(knob.isHittable)" : "none")")
+            for line in ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n").suffix(12) { print("TOUCH   \(way.name) | \(line)") }
+            print("TOUCH sheets' edges: \(ui.app.debugDescription.components(separatedBy: "PopoverDismissRegion").count - 1)")
             guard !on else { break }
             for line in ui.app.debugDescription.split(separator: "\n") where ["Switch", "Sheet", "Keyboard", "autofill", "Alert", "Popover", "Window"].contains(where: line.contains) {
                 print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(200))")
