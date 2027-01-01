@@ -418,7 +418,16 @@ fn ends_sentence(text: &str) -> bool {
 /// after it is no small letter.
 fn is_running(text: &str) -> bool {
     let stops = ['.', '؟', '?', '!', '۔'];
-    let word = |word: &str| word.chars().filter(|c| c.is_alphabetic()).count() >= 4;
+    // Arabic writes a word with fewer letters than English does.
+    let word = |word: &str| {
+        let letters = word.chars().filter(|c| c.is_alphabetic());
+        letters.clone().count()
+            >= if letters.clone().any(|c| c.is_ascii()) {
+                4
+            } else {
+                3
+            }
+    };
     let begins = |word: &str| {
         !word
             .chars()
@@ -1286,6 +1295,7 @@ mod tests {
             "goods are taken back. them too",
             "Repairs are free for two years. Bring the receipt.",
             "the 3. Floor of no. 5 and St. James",
+            "يراجع د. سالم في ص. ب. المبنى",
             "",
         ] {
             assert!(!is_running(cell), "{cell}");
@@ -1574,7 +1584,8 @@ mod tests {
 
     /// What is between the lines of a text when a table has each in a row of
     /// its own, up to 250 across the page, with rules under its rows or none.
-    fn ends_in_rows(texts: &[&str], drawn: bool) -> Vec<End> {
+    /// What stands beside them has its lines `pitch` of theirs apart.
+    fn ends_in_rows(texts: &[&str], drawn: bool, pitch: f32) -> Vec<End> {
         let rtl = texts[0].starts_with(|c: char| !c.is_ascii());
         let text = lines(texts, if rtl { 250.0 } else { 72.0 });
         let cell = |row: usize| {
@@ -1588,7 +1599,7 @@ mod tests {
                 } else {
                     ("Side", 260.0)
                 };
-                line(word, x, row as f32)
+                line(word, x, row as f32 * pitch)
             })
             .collect();
         let sheet = Sheet {
@@ -1612,16 +1623,26 @@ mod tests {
             "each month for the whole",
             "administration of the mills",
         ];
-        assert_eq!(ends_in_rows(&english, false), [Full, Full]);
+        assert_eq!(ends_in_rows(&english, false, 1.15), [Full, Full]);
         let arabic = [
             "قادت فريقا من ستة أشخاص وأقفلت في",
             "أربعة أيام حسابات الشركة كلها مع",
             "المراجعين وأعدت التقرير",
         ];
-        assert_eq!(ends_in_rows(&arabic, false), [Full, Full]);
-        // With a rule between them they are cells, whatever they say.
-        assert_eq!(ends_in_rows(&english, true), [Apart, Apart]);
-        assert_eq!(ends_in_rows(&arabic, true), [Apart, Apart]);
+        assert_eq!(ends_in_rows(&arabic, false, 1.15), [Full, Full]);
+        // With a rule between them they are cells, whatever they say, and so
+        // they are with something at the height of each.
+        for (drawn, pitch) in [(true, 1.15), (false, 1.0)] {
+            assert_eq!(ends_in_rows(&english, drawn, pitch), [Apart, Apart]);
+            assert_eq!(ends_in_rows(&arabic, drawn, pitch), [Apart, Apart]);
+        }
+        // But where a sentence ends and another begins within a line.
+        let running = [
+            "Led a team of six for years. Closed",
+            "the books each month for the whole",
+            "administration of the mills",
+        ];
+        assert_eq!(ends_in_rows(&running, false, 1.0), [Full, Full]);
     }
 
     #[test]
@@ -1643,7 +1664,9 @@ mod tests {
                 "يدفع للموردين في اليوم العاشر",
             ],
         ] {
-            assert_eq!(ends_in_rows(&cells, false), [Apart], "{cells:?}");
+            for pitch in [1.0, 1.15] {
+                assert_eq!(ends_in_rows(&cells, false, pitch), [Apart], "{cells:?}");
+            }
         }
     }
 
