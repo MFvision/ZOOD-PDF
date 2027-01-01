@@ -1,0 +1,5 @@
+# L50, the computer extra judge (thread "Break-test Ask ZOOD and phone connection"); copied by the checker from `/mnt/project-files/judge-finds/computer-verdicts.md`
+
+## L50, quick Combine of a print-limited PDF with a protected one (new fault 10), at 8596b8ad (bundle `leftover-faults/l27/l50-combine.bundle`, before: 2279a4d8), 2027-01-01 03:20 UTC
+
+Ready line: **L50 PASS at 8596b8ad.** Linux web build with the real engine and a stand-in for the desktop. Builder's two new browser tests fail before and pass after (quick-combine 11 of 11), and its unit test fails before. Judge's own 15 tries pass after, 3 of them fail before: two limited and two protected files with a password each and a wrong one first; limited files alone; a limited, a damaged and a protected one together; and all of L27's tries again. The note "asks for a password" names only the files that do. Neighbours 79 of 79 (quick-convert, quick-split, protected-copies, drop-panel, scissors), units of quick, batch and sort 153. Not run: the installed app, Windows, Mac. Evidence: `l27-own/`.
