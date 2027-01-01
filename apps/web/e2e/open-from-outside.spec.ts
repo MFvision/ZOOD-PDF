@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { INVOICE, corpus, test } from './helpers';
+import { INVOICE, corpus, documentStatus, engineAnswersLate, test } from './helpers';
 
 /**
  * A PDF opened from outside the window on the desktop: double-clicked in
@@ -45,6 +45,8 @@ interface Given {
   label?: string;
   /** Settings > Viewing > Open documents in, as the person left it. */
   openIn?: 'tabs' | 'windows';
+  /** The welcome tour is over: its window lies over the tabs a test clicks. */
+  toured?: boolean;
   /** The tabs of the last run (`session.rs`). */
   session?: { tabs: { path: string; page: number; group: null }[]; groups: []; active: number | null } | null;
 }
@@ -53,6 +55,10 @@ async function desktopApp(page: Page, given: Given) {
   await page.addInitScript((start) => {
     const w = window as unknown as Record<string, unknown>;
     if (start.openIn) localStorage.setItem('zood.settings', JSON.stringify({ openIn: start.openIn }));
+    if (start.toured) {
+      localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));
+      localStorage.setItem('warraq.fontLibrary', JSON.stringify({ allowed: false }));
+    }
     /** The document windows the page asked the host for. */
     const windows: { path?: string; tool?: string | null }[] = [];
     w.__windows = windows;
@@ -61,6 +67,8 @@ async function desktopApp(page: Page, given: Given) {
     let next = 1;
     const waiting = [...(start.waiting ?? [])];
     const files = start.files;
+    /** The disk, for a file another program saves again. */
+    w.__files = files;
     const stub = {
       metadata: { currentWindow: { label: start.label ?? 'main' } },
       transformCallback: (callback: (payload: unknown) => void) => {
@@ -131,7 +139,8 @@ async function desktopApp(page: Page, given: Given) {
   await expect(page.locator('.shell')).toBeVisible();
 }
 
-const arrive = (page: Page, paths: string[]) => page.evaluate((list) => (window as unknown as { __arrive: (paths: string[]) => void }).__arrive(list), paths);
+const arrive = (page: Page, paths: string[], tool: string | null = null) =>
+  page.evaluate(([list, at]) => (window as unknown as { __arrive: (paths: string[], tool: string | null) => void }).__arrive(list, at), [paths, tool] as const);
 
 const tabsOf = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
 const inFront = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true });
@@ -173,6 +182,57 @@ test('PDFs that arrive together all open', async ({ page, stayLocal: _ }) => {
   await expect(inFront(page)).toContainText('invoice');
   const names = await page.locator('.tab:not(.tab-home) .tab-title').allTextContents();
   expect(names.map((name) => name.trim())).toEqual(['عقد الإيجار', 'report two', 'invoice']);
+});
+
+/**
+ * Another tab clicked before the double-clicked file was ready: on a slow or
+ * busy computer the file was dropped without a word (bug L77, 2027-01-01).
+ */
+test('a PDF double-clicked has its tab, and is not called a failure, when another tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B]);
+  await expect(inFront(page)).toContainText('report two');
+  await page.waitForTimeout(1000);
+  await engineAnswersLate(page);
+  await arrive(page, [C]);
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(tabsOf(page)).toHaveCount(3, { timeout: 20_000 });
+  await expect(inFront(page)).toContainText('عقد الإيجار');
+  await expect(page.locator('.banner-error')).toHaveCount(0);
+  await tabsOf(page).filter({ hasText: 'invoice' }).click();
+  await expect(inFront(page)).toContainText('invoice', { timeout: 20_000 });
+});
+
+test('a PDF sent here to be signed opens at Fill & sign, also when a tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(THREE_PAGES), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B]);
+  await expect(inFront(page)).toContainText('report two');
+  await page.waitForTimeout(1000);
+  await engineAnswersLate(page);
+  await arrive(page, [C], 'fillSign');
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(inFront(page)).toContainText('invoice', { timeout: 20_000 });
+  await expect(toolOpen(page)).toBeVisible();
+  await expect(tabsOf(page)).toHaveCount(3);
+});
+
+test('a file saved again by another program is shown as it is now, also when a tab is clicked before it is ready', async ({ page, stayLocal: _ }) => {
+  await desktopApp(page, { files: { [A]: base64(MIXED), [B]: base64(MIXED), [C]: base64(INVOICE) }, toured: true });
+  await arrive(page, [A, B, C]);
+  await expect(inFront(page)).toContainText('invoice');
+  await page.waitForTimeout(1000);
+  await page.evaluate(([path, now]) => ((window as unknown as { __files: Record<string, string> }).__files[path] = now), [A, base64(THREE_PAGES)] as const);
+  await engineAnswersLate(page);
+  await arrive(page, [A]);
+  await page.waitForTimeout(200);
+  await tabsOf(page).filter({ hasText: 'report two' }).click();
+  await expect(inFront(page)).toContainText('report two', { timeout: 20_000 });
+  await page.waitForTimeout(3000);
+  await tabsOf(page).filter({ hasText: 'عقد الإيجار' }).click();
+  await expect(documentStatus(page)).toContainText('of 3', { timeout: 20_000 });
+  await expect(tabsOf(page)).toHaveCount(3);
 });
 
 test('several files named by one launch all open', async ({ page, stayLocal: _ }) => {

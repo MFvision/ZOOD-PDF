@@ -46,6 +46,7 @@ pub mod tounicode;
 mod unnamed;
 pub mod word_lines;
 pub mod word_looks;
+mod word_shapes;
 
 pub use annotate::MarkAt;
 pub use appearance::{needs_shaping, AppearanceReport};

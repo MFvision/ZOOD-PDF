@@ -332,6 +332,7 @@ mod tests {
                 text: Some("a".into()),
                 gid: 0,
                 font: 0,
+                typed: false,
             };
             Letters::of(&places.map(glyph).collect::<Vec<_>>())
         };

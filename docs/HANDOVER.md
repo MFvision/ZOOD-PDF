@@ -9,6 +9,83 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
+
+One letter corrected in an item of a list moved its words against the number and its other rows to
+the edge, because Edit set a text again with one blank between two words and every row from the
+edge. In Arabic the bullet of a Word list, a letter of a symbol font, went to the wrong end of the
+line. A paragraph lost the room its first line begins with and, if it was justified, its even edge;
+"From: Jeddah Road" lost the column its answer stood in.
+
+**What does it now.** `warraq-core/src/indents.rs` reads from the old rows where each began, which
+words have a place of their own after a wide gap, and which words stood in one row; `Ruled`
+(`warraq-text/src/paragraph.rs`) carries that to the new text, and `set_lines` sets it. Places are
+in points, not in the size of the letters: they stay when the letters are made smaller to fit. A
+row stays the row it was where its words nearly fit it. A bullet is drawn in its own font, though
+the words beside it take another.
+
+**Tests.** `warraq-core/tests/edit_indents.rs` (8) over `tests/fixtures/edit/indents.pdf`, a page
+in English and one in Arabic that LibreOffice made, and a Word and a Google Docs file of the
+corpus; `apps/web/e2e/edit-lists.spec.ts` (2), where PDFium says where the letters are.
+
+**Measured on Linux.** One letter corrected in 812 texts of 193 other files, before and after: 53
+stay better in place. 13 counted as worse and were looked at: words of a text that was given
+another font, or that broke elsewhere before too. In one of them two items with a number in a
+drawn circle are read as one text, and the second number moves, as it did before.
+
+**Known.** In the middle of a row a word may stand up to 5 points elsewhere when the text takes
+another font, or from a program that measures blanks otherwise; the first two words of each row do
+not. A centred text whose rows are nearly as wide as each other may still be set from its edge, as
+before. An item made longer than the room under it has its letters made smaller, as any text.
+Not run on Windows, a Mac or the iPhone.
+
+## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
+
+**L54.** In a CV with a side column a paragraph came apart into a text for each of its lines, so a longer correction of one
+ran into the margin and the others made no room. Three causes, all measured:
+
+- A line with nothing beside it in the other column counted as a line across the page, and the next one as another
+  column's. It is its column's now when it fits between what stands beside the column (`edit_paragraphs`).
+- Two columns at one line spacing look like a table without rules. A sentence that goes on through the "rows" of such a
+  table, in lines that had no room for the next word, is one text (`runs_through` in `line_ends.rs`). A table whose rows
+  are drawn keeps its cells whatever they say.
+- What stands beside one line of a text ends the room of its other lines too: a narrow text lost its line ends when a
+  correction beside it took another line.
+
+The first repair (`f2ce4281`) was sent back: it took the sentences in a column of a table that draws nothing for one text, in
+Arabic and, where cells begin with a small letter, in English, and correcting one wrote all the rows again as running
+words. Two lines with something beside them at one height are two rows now (`stays_level`), unless a sentence ends in the
+middle of one of them (`is_running`); and in a script without capitals only what stands beside a line says that it is full,
+not how long the other lines are.
+
+On 192 made-up pages (CVs, news, tables; 1,440 paragraphs) 258 were cut before and 126 are now: 64 on pages with no space
+between the paragraphs, where both columns stand in step as a table's do, 48 in tables (the same as before), 14 in Arabic
+CVs. That is the side it errs on: a cut paragraph is a nuisance, a table whose rows run together is wrong. On 600 tables of
+chance sentences in one line each no more cells share a text than before the repair, but for three; on 300 more whose cells
+run over several lines 632 do, and 610 did before (older: such a table is often not seen at all). Of 770 other PDFs 22
+read differently, each better, seven of our own help guides among them, where a picture stands beside the text.
+
+**L59.** An underline was lost when its words were moved to within a hair of the height of another underline, to the left of
+it, and then corrected: the two were read as one long line, under nobody's words (`joined` in `line_looks.rs`). 16 of 704
+tries before, none now.
+
+Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
+letters' size from the next is read as running lines (older; 124 cells on the same pages).
+
+## Pages asked for in the wrong file, and protected files with a page lost (2027-01-01, L63 and L69)
+
+- A Library hit whose file had become shorter sent the next file opened to the hit's page. The page
+  is now asked for in the file it belongs to, and only if that file has it (`openFile` in
+  `state/AppContext.tsx`). The same made a page named in an AI answer about the open documents come
+  up at the page its tab had been left at: the page now goes with the tab (`activateTab(key, page)`).
+  Tests: `home.spec.ts`, `ai-chat.spec.ts`.
+- A protected file whose streams have lost their length lost a page now and then: the last byte of
+  protected data can look like half a line end, and went with it. Data protected with AES is whole
+  blocks of 16 bytes, and that tells which it is (`warraq-pdf/src/mend.rs`). Files protected the old
+  way (RC4) have no blocks and are read as before: there a lost last byte costs that byte alone.
+  Test: `damaged_pages.rs`.
+- Run on Linux only.
+
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
 Correcting the first cell of a table without rules could set the heading over it anew, in another
@@ -61,6 +138,28 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   opening a file and Quit wait for them (`pageCopies` in `state/AppContext.tsx`). Before, the tab
   clicked at once had no new pages and the copy was given up. On a long file the click waits until
   they are there. Linux, web build.
+- **Titles with a soft shadow (L65):** Chrome writes a shadow as a second copy of the words, and
+  they were read, searched and exported as "AAnnnnuuaall". `warraq-text/src/copies.rs` finds the
+  copies and every reading leaves them out; Find and redact takes them away with the word. Copying
+  one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
+  words drawn exactly over one another in one font count as one word. Tried on Linux only.
+- **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
+  end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
+  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
+- **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
+  was handed, so its search result neither opened it nor asked for it. Each press now tries the file
+  first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
+  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
+  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
+  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
+- **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
+  words in it and the live words hidden over it, since the damaged files were mended. The picture
+  is now drawn from the copy without its words (`open_renderer`).
+- **A Library result on the desktop opened an old copy:** a file added in this session was opened
+  from the copy in memory, so pages deleted and saved came back in the tab, and the next Save would
+  have written them over the work. A file with a path is now read from it each time
+  (`library-desktop.spec.ts`, with a stand-in host on Linux; not tried on Windows or a Mac).
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -74,6 +173,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   open documents, as the comments' panel has tabs too.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
+- **A browser test that waited for a file window now and then never got it (L102):** the test tool
+  stopped listening between two windows, and the browser cancelled the second; the app had asked for
+  it every time. `stayLocal` in `apps/web/e2e/helpers.ts` listens all through a test now.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
@@ -93,9 +195,25 @@ with the engine built for the web, on Linux.
 - **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
   Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
   goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
-- **Not solved by this:** in the computer app the page view does the redacting, and it takes every
-  letter its box touches: in lines set close together (a Google Docs file) the ل and ن of the line
-  above go too. Urdu in Nastaliq stands higher than the box, and its first letters stay.
+- **Letters of other words went along, in the computer app.** There the page view does the redacting,
+  and it takes every letter its box touches: in lines set close together (Google Docs, Word) the ي or
+  ن of the line above, and the ل of «الفاتورة» with «فاتورة». A mark is now fitted to what the letters
+  paint (`Inks::fit` in `tools/redact.rs`): it holds all of its word, vowel signs under the line and
+  the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by
+  one, 36 took something else along before and 6 do now, where letters stand inside each other (Urdu,
+  and two lines that overlap): there the word goes and its neighbour with it. None of a word stays.
+  A mark drawn by hand, a slanted line and a scan's invisible text are as they were.
+- **A name without its ال, in Amiri** (row L73, a judge's find). Amiri draws the ح of «الحداد» under
+  the ل, so the mark for «حداد» was drawn in off it and the letter stayed. A letter is now known by
+  its place in the line (`LetterInk` in `warraq-core/src/lib.rs`); where the two cannot be told apart
+  by a box, the ل goes too.
+- **Pictures under a mark, on iPhone and iPad and in the batch tool** (`redaction/samples.rs`,
+  `pixels.rs`). A photo in printing inks turned the page black; fax, JBIG2 and JPEG 2000 scans and
+  large plans left the page whole; pictures packed in two ways came back garbled; a small scan grew
+  eightfold. All are painted out in place now, and nothing outside the mark moves, but for lossy
+  scans, which are packed again at high quality when the exact copy would be over twice the size.
+  A picture that cannot be read at all still goes whole. Tests: `redact_pictures.rs`; 21,000 damaged
+  pictures were tried with no crash. Tried on Linux only, not in the iPhone app.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
 
@@ -468,6 +586,39 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+
+## Arabic quotation marks and brackets are read the way they were typed (2027-01-01)
+
+Every « » of an Arabic page was read inside out, »مرحباً« for «مرحباً»: copied so, written so into
+Word, and turned round on the page itself as soon as another word of its line was corrected. So
+was a bracket whose other half stands on another line. Not released.
+
+- **Why.** In right-to-left text an opening mark is drawn as a closing one. Programs do not agree
+  on what they call it: Chrome and Google Docs write what was typed beside the glyph
+  (`/ActualText`), InDesign gives the glyph itself the name of what it stands for, and Word names
+  what is seen. The reader turned every one of them round, and put only brackets that stood in
+  pairs on one line right again.
+- **The rule now** (`warraq-text/src/extract.rs`): what a file says was typed is taken as it is
+  (`PositionedGlyph::typed`). For the rest, a font has one way for a whole page (`name_signs`): the
+  pairs that stand on one line tell which, and the signs whose other half is on the next line go by
+  it. Quotation marks that were not turned are left: German writes them »so«.
+- **A page that ZOOD read from a scan** has its words written one by one as they were recognised, and
+  some amounts come with both of their brackets turned, `)1,100(`. Going by the font alone left those
+  turned (the checker found it: a search for `(1,100)` found nothing). A pair that is inside out
+  right about what it holds is now turned back by itself, whichever way its font goes
+  (`turn_about_words`). The end of one pair and the start of another on one line, «نعم» قال «لا», have
+  their words on the other side, and stay.
+- **Measured** on 316 files: 630 texts and lines of 67 files read otherwise, each in nothing but
+  which way a mark faces. Of their pairs 500 are better and none worse. The two lines a count calls
+  worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and right.
+  On eight scanned statements all 158 amounts in brackets are right (20 were turned by the first
+  repair). Of 354 made-up scanned rows 214 were right before any of this, all are now.
+- **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, a scan that was read
+  here, and a correction beside the marks), and six in `extract.rs`.
+- **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
+  runs the other way, as before: its words can come in the order they are seen.
+- **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
+
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
 
 A file can store ؤ, ئ, أ, إ and آ as the bare letter and a hamza or madda after it. Every search
@@ -1159,7 +1310,7 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
-## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43 and D8)
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43, L60 and D8)
 
 Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
 a list or a table changed the lines round it. Not released.
@@ -1187,6 +1338,15 @@ a list or a table changed the lines round it. Not released.
   words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
   another font of the text made heavier, or in the font the host gives. In the sample files 47
   texts have such words, and every one of them lost some of it before.
+- **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
+  face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
+  no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
+  through a mask of its letters, and does the same. Edit wrote the new words as the unseen ones
+  were: they were in the file, and nobody could see them. What is seen is tied to its words now
+  (`word_shapes.rs` in `warraq-pdf`), by standing right before them, or by the letters in its mask.
+  It goes with them when they are moved, made larger or deleted, and new words have its colours
+  and are as heavy. Where nothing tells whose a drawing is, and over a scan, what was there is
+  covered and the new words have the colour the page shows; they were black, on a dark band too.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word
@@ -1196,9 +1356,10 @@ a list or a table changed the lines round it. Not released.
 - **The keyboard** stays with a text that is added right after another was deleted. A text grabbed
   again before the page has caught up with its last move sets out from where it is now (D8).
 - **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
-  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
-  Tests: `edit_lines.rs`, `edit_ground.rs`, `edit_looks.rs`, `undrawn_spaces.rs`, `text_blocks.rs`,
-  and in a browser `edit-underline.spec.ts`, `edit-looks.spec.ts` and `added-text.spec.ts`.
+  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, `words-as-shapes.pdf`,
+  `gradient-titles.pdf`, and the scripts that make them. Tests: `edit_lines.rs`, `edit_ground.rs`,
+  `edit_looks.rs`, `edit_unseen.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
+  `edit-underline.spec.ts`, `edit-looks.spec.ts`, `edit-unseen.spec.ts` and `added-text.spec.ts`.
 - **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
   beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
   it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
@@ -1208,7 +1369,11 @@ a list or a table changed the lines round it. Not released.
   Of the looks (L33): letters set wider apart or stretched are drawn as the font has them; where the
   only font given is a bold one, plain Arabic words beside bold ones come bold; two figures over
   each other (SO₄²⁻) come beside each other, each on its own side; and of a text with more than 64
-  looks the rest are drawn as most of it.
+  looks the rest are drawn as most of it. Of words shown as drawings (L60): where the drawing does
+  not stand right before them, the new ones are not made heavy. Titles whose letters are a clip that
+  colours are painted through (`7 Tr`) are not read at all, so they cannot be found or corrected.
+  Words that are made heavier look more so on a screen of few dots (100%) than at 200% or in print:
+  the viewer draws no outline thinner than one dot.
 - **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
   in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 
@@ -1405,6 +1570,16 @@ unread. Not released.
   A file that did not open at all (damaged, its password not given, a Word file no PDF could be made
   of) left its page to the next one too: the page is now part of opening (`OpenOptions.page`).
   Linux web build only; the slow file is a fast one held back, not a real long one.
+- **A file being opened was lost when something else was done before it was ready** (L77, on
+  2027-01-01; 0.4.45 has it too by reading): another tab clicked, a second file chosen, or the document
+  on screen closed, and on a slow or busy computer the file never opened and nothing said so. The
+  newest still comes in front; the one overtaken now gets its tab behind it (`openBehind` in
+  `state/AppContext.tsx`), asks for its password when that tab is clicked, and is named if it cannot be
+  read. It still comes in front when nothing else is on screen, when it was sent here to be signed,
+  printed or asked about, and when it is work brought back after a crash. A tab's password typed once
+  is kept with the tab, also for one brought back from the last run. Tests: `open-then-tab.spec.ts`,
+  `open-from-outside.spec.ts`, `recovery.spec.ts`. Linux web build only, with the engine held back half
+  a second; not tried on a slow Windows computer.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app

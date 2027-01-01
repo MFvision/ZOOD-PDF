@@ -174,7 +174,8 @@ class Page:
             self.gap()
 
 
-def make():
+def blank():
+    """A document of pages like those of a letter, in the faces of the repository."""
     doc = Document()
     for section in doc.sections:
         section.page_width, section.page_height = Pt(595), Pt(842)
@@ -182,18 +183,15 @@ def make():
     normal = doc.styles["Normal"]
     normal.font.name = "Arial"
     normal.element.rPr.rFonts.set(qn("w:cs"), "Amiri")
-    pages = []
-    for words, arabic in ((ENGLISH, False), (ARABIC, True)):
-        for part in ("letter", "tables"):
-            if pages:
-                doc.add_page_break()
-            page = Page(doc, words, arabic)
-            getattr(page, part)()
-            pages.append(page.typed)
-    with open(os.path.join(HERE, "line-ends.txt"), "w", encoding="utf-8") as out:
-        out.write("\n---\n".join("\n".join(typed) for typed in pages) + "\n")
+    return doc
+
+
+def printed(doc, name, typed):
+    """Writes name.pdf and, for what was typed on each page, name.txt."""
+    with open(os.path.join(HERE, f"{name}.txt"), "w", encoding="utf-8") as out:
+        out.write("\n---\n".join("\n".join(page) for page in typed) + "\n")
     with tempfile.TemporaryDirectory() as home:
-        source = os.path.join(home, "line-ends.docx")
+        source = os.path.join(home, f"{name}.docx")
         doc.save(source)
         config = os.path.join(home, "fonts.conf")
         with open(config, "w", encoding="utf-8") as out:
@@ -205,6 +203,19 @@ def make():
             ["soffice", f"-env:UserInstallation=file://{home}/profile", "--headless", "--convert-to", "pdf", "--outdir", HERE, source],
             check=True, env={**os.environ, "HOME": home, "FONTCONFIG_FILE": config}, stdout=subprocess.DEVNULL, timeout=170,
         )
+
+
+def make():
+    doc = blank()
+    pages = []
+    for words, arabic in ((ENGLISH, False), (ARABIC, True)):
+        for part in ("letter", "tables"):
+            if pages:
+                doc.add_page_break()
+            page = Page(doc, words, arabic)
+            getattr(page, part)()
+            pages.append(page.typed)
+    printed(doc, "line-ends", pages)
 
 
 if __name__ == "__main__":

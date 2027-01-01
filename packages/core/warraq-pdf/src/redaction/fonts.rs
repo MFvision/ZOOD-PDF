@@ -517,6 +517,13 @@ fn read_w(doc: &Document, w: &[Object], out: &mut BTreeMap<u32, (u32, f32)>) {
     }
 }
 
+/// A letter is taken to reach no further than this above and below its line.
+/// A Nastaliq font says two ems and one, for words that climb: a letter was
+/// then looked for far over where it is drawn, and the first ones of a redacted
+/// word stayed on the page (2027-01-01).
+const MAX_ASCENT: f32 = 1.0;
+const MAX_DESCENT: f32 = -0.4;
+
 /// How far a glyph reaches above and below the baseline, from the font's
 /// descriptor when it says something sensible; never less than a Latin
 /// face's, so a box is not smaller than the letters it holds.
@@ -533,7 +540,10 @@ fn extent(doc: &Document, descriptor: Option<&Dictionary>) -> (f32, f32) {
     let descent = read(b"Descent")
         .filter(|d| (-1.0..=0.0).contains(d))
         .unwrap_or(-0.25);
-    (ascent.max(0.75), descent.min(-0.2))
+    (
+        ascent.clamp(0.75, MAX_ASCENT),
+        descent.clamp(MAX_DESCENT, -0.2),
+    )
 }
 
 /// A Type 3 font's extent, from its `/FontBBox` through its matrix.

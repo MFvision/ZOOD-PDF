@@ -56,7 +56,7 @@ export function StarredView({ index }: { index: LibraryIndex }) {
     }
     const key = item.id.slice('library:'.length);
     void (async () => {
-      if (mustChooseAgain(index.meta, key)) {
+      if (await mustChooseAgain(index.meta, key)) {
         setProblem({ id: item.id, note: t('starred.chooseAgain', { name: item.name }) });
         const chosen = await chooseAgain(key, item.name);
         if (!chosen) return;

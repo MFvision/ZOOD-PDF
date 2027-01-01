@@ -22,11 +22,14 @@ use crate::text_walk::Matrix;
 use crate::{Error, PdfDocument, Result};
 
 pub(crate) mod fonts;
+mod patterns;
 mod pixels;
+mod samples;
 #[rustfmt::skip]
 mod standard;
 mod walk;
 
+use samples::resolve;
 use walk::{Counts, Rect, Walker};
 
 /// Elements of the structure tree visited at most.
@@ -112,6 +115,7 @@ impl PdfDocument {
         let mut copy = self.detached_copy();
         let mut report = RedactReport::default();
         let mut gone: HashSet<ObjectId> = HashSet::new();
+        let mut replaced: BTreeSet<ObjectId> = BTreeSet::new();
         for (page, rects) in by_page {
             let frame = copy.display_frame(page)?;
             let [cx0, _, _, cy1] = frame.crop;
@@ -121,7 +125,14 @@ impl PdfDocument {
                 .collect();
             let page_id = copy.page_id(page)?;
             report.pages += 1;
-            copy.redact_page(page_id, &user, fill, &mut report, &mut gone)?;
+            replaced.extend(copy.redact_page(
+                page_id,
+                &user,
+                frame.crop,
+                fill,
+                &mut report,
+                &mut gone,
+            )?);
         }
         report.annotations = gone.len();
         copy.forget_fields_of(&mut gone);
@@ -130,19 +141,16 @@ impl PdfDocument {
             copy.doc.trailer.remove(key);
         }
         copy.prune_unreachable();
+        if !replaced.is_empty() {
+            copy.unlist(&replaced)?;
+            copy.prune_unreachable();
+        }
         Ok((copy.save_to_vec()?, report))
     }
 
-    fn redact_page(
-        &mut self,
-        page_id: ObjectId,
-        user: &[Rect],
-        fill: Option<[f32; 3]>,
-        report: &mut RedactReport,
-        gone: &mut HashSet<ObjectId>,
-    ) -> Result<()> {
-        // The page's streams as one: an operation may run from one into the
-        // next, and the state certainly does.
+    /// The page's streams as one: an operation may run from one into the
+    /// next, and the state certainly does.
+    fn whole_content(&self, page_id: ObjectId) -> Result<Vec<u8>> {
         let mut content = Vec::new();
         for id in self.content_ids(page_id) {
             let bytes = self.stream_bytes(id)?;
@@ -154,10 +162,26 @@ impl PdfDocument {
             content.extend_from_slice(&bytes);
             content.push(b'\n');
         }
+        Ok(content)
+    }
+
+    /// Redacts one page of which `seen` is shown. Answers what something
+    /// else is drawn in place of now.
+    fn redact_page(
+        &mut self,
+        page_id: ObjectId,
+        user: &[Rect],
+        seen: Rect,
+        fill: Option<[f32; 3]>,
+        report: &mut RedactReport,
+        gone: &mut HashSet<ObjectId>,
+    ) -> Result<BTreeSet<ObjectId>> {
+        let content = self.whole_content(page_id)?;
         let resources = self.page_resources(page_id).cloned().unwrap_or_default();
-        let mut walker = Walker::new(self, user);
+        let mut walker = Walker::new(self, user, seen);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
+        let replaced = std::mem::take(&mut walker.replaced);
         let mut content = outcome.content.unwrap_or(content);
         if !outcome.names.is_empty() || !outcome.dropped.is_empty() {
             // The page's own resources, so another page sharing them keeps
@@ -165,19 +189,28 @@ impl PdfDocument {
             // them, or they would stay in the file.
             let still = walk::drawn_names(&content);
             self.own_resources(page_id)?;
-            let group = self.own_xobjects(page_id)?;
-            for name in &outcome.dropped {
-                if !still.contains(name) {
-                    group.remove(name);
+            for kind in [walk::XOBJECT, walk::PATTERN] {
+                let dropped = outcome.dropped.iter().filter(|(k, _)| *k == kind);
+                let names = outcome.names.iter().filter(|(k, _, _)| *k == kind);
+                if dropped.clone().next().is_none() && names.clone().next().is_none() {
+                    continue;
                 }
-            }
-            for (name, id) in outcome.names {
-                group.set(name, Object::Reference(id));
+                let group = self.own_group(page_id, kind)?;
+                for (_, name) in dropped {
+                    if !still.contains(&(kind, name.clone())) {
+                        group.remove(name);
+                    }
+                }
+                for (_, name, id) in names {
+                    group.set(name.clone(), Object::Reference(*id));
+                }
             }
         }
         if let Some([r, g, b]) = fill {
-            // Back to the page's own space, then a box over each mark.
-            content.extend_from_slice("\nQ".repeat(outcome.depth).as_bytes());
+            // Back to the page's own space, then a box over each mark. Chrome
+            // scales a page at its start and never takes that back: painted
+            // in it, the boxes were small and over other words.
+            content = crate::blocks::settled(content);
             let mut boxes = format!("\nq {r} {g} {b} rg");
             for [x0, y0, x1, y1] in user {
                 boxes.push_str(&format!(" {x0} {y0} {} {} re", x1 - x0, y1 - y0));
@@ -197,7 +230,165 @@ impl PdfDocument {
         if !outcome.mcids.is_empty() {
             self.forget_structure_text(page_id, &outcome.mcids);
         }
+        Ok(replaced)
+    }
+
+    /// Takes what was `replaced` off every list of resources whose page,
+    /// form, pattern or font never draws it. Many programs give all their
+    /// pages one list: a picture redacted on the page that draws it stayed
+    /// whole in the file, as the other pages' list still named it
+    /// (2027-01-01). What is drawn elsewhere is that place's own, and stays.
+    fn unlist(&mut self, replaced: &BTreeSet<ObjectId>) -> Result<()> {
+        const KINDS: [walk::Group; 2] = [walk::XOBJECT, walk::PATTERN];
+        // The names `resources` gives them.
+        let named = |pdf: &Self, resources: &Dictionary| -> BTreeSet<(walk::Group, Vec<u8>)> {
+            let mut out = BTreeSet::new();
+            for kind in KINDS {
+                let group = resources.get(kind).ok().map(|g| resolve(&pdf.doc, g));
+                let Some(Ok(group)) = group.map(Object::as_dict) else {
+                    continue;
+                };
+                for (name, held) in group.iter() {
+                    if held.as_reference().is_ok_and(|id| replaced.contains(&id)) {
+                        out.insert((kind, name.clone()));
+                    }
+                }
+            }
+            out
+        };
+        // `resources` with its own groups, without `gone`.
+        let without =
+            |pdf: &Self, mut resources: Dictionary, gone: &BTreeSet<(walk::Group, Vec<u8>)>| {
+                for kind in KINDS {
+                    let held = resources.get(kind).ok().map(|g| resolve(&pdf.doc, g));
+                    let Some(Ok(mut group)) = held.map(|g| g.as_dict().cloned()) else {
+                        continue;
+                    };
+                    for (_, name) in gone.iter().filter(|(k, _)| *k == kind) {
+                        group.remove(name);
+                    }
+                    resources.set(kind, Object::Dictionary(group));
+                }
+                resources
+            };
+
+        for page_id in self.pages.clone() {
+            let Some(resources) = self.page_resources(page_id).cloned() else {
+                continue;
+            };
+            let mut gone = named(self, &resources);
+            if gone.is_empty() {
+                continue;
+            }
+            // A page that cannot be read draws nothing that is known.
+            let content = self.whole_content(page_id).unwrap_or_default();
+            for drawn in self.drawn_through(&content, &resources) {
+                gone.remove(&drawn);
+            }
+            // Of its own in any case: none is left to the page tree's list.
+            let own = without(self, resources, &gone);
+            if let Ok(page) = self.doc.get_dictionary_mut(page_id) {
+                page.set("Resources", Object::Dictionary(own));
+            }
+            self.mark_touched(page_id);
+        }
+        let others: Vec<ObjectId> = self.doc.objects.keys().copied().collect();
+        for id in others {
+            if self.pages.contains(&id) {
+                continue;
+            }
+            let Some(object) = self.doc.objects.get(&id) else {
+                continue;
+            };
+            let dict = match object {
+                Object::Stream(s) => &s.dict,
+                Object::Dictionary(d) => d,
+                _ => continue,
+            };
+            let Some(Ok(resources)) = dict
+                .get(b"Resources")
+                .ok()
+                .map(|r| resolve(&self.doc, r).as_dict().cloned())
+            else {
+                continue;
+            };
+            let mut gone = named(self, &resources);
+            if gone.is_empty() {
+                continue;
+            }
+            let mut content = Vec::new();
+            match object {
+                Object::Stream(s) => content.extend(
+                    s.decompressed_content_with_limit(MAX_PAGE_CONTENT)
+                        .unwrap_or_default(),
+                ),
+                _ => {
+                    let letters = dict.get(b"CharProcs").map(|c| resolve(&self.doc, c));
+                    for (_, held) in letters.and_then(Object::as_dict).into_iter().flatten() {
+                        if let Object::Stream(s) = resolve(&self.doc, held) {
+                            let room = MAX_PAGE_CONTENT.saturating_sub(content.len());
+                            content.extend(
+                                s.decompressed_content_with_limit(room).unwrap_or_default(),
+                            );
+                            content.push(b'\n');
+                        }
+                    }
+                }
+            }
+            for drawn in self.drawn_through(&content, &resources) {
+                gone.remove(&drawn);
+            }
+            if gone.is_empty() {
+                continue;
+            }
+            let own = Object::Dictionary(without(self, resources, &gone));
+            match self.doc.objects.get_mut(&id) {
+                Some(Object::Stream(s)) => s.dict.set("Resources", own),
+                Some(Object::Dictionary(d)) => d.set("Resources", own),
+                _ => continue,
+            }
+            self.mark_touched(id);
+        }
         Ok(())
+    }
+
+    /// What `content` draws by name from `resources`, with what the forms and
+    /// patterns it draws that have no resources of their own take from them.
+    fn drawn_through(
+        &self,
+        content: &[u8],
+        resources: &Dictionary,
+    ) -> BTreeSet<(walk::Group, Vec<u8>)> {
+        let mut drawn = walk::drawn_names(content);
+        let mut next: Vec<(walk::Group, Vec<u8>)> = drawn.iter().cloned().collect();
+        while let Some((kind, name)) = next.pop() {
+            let held = resources
+                .get(kind)
+                .ok()
+                .and_then(|g| resolve(&self.doc, g).as_dict().ok())
+                .and_then(|g| g.get(&name).ok())
+                .map(|o| resolve(&self.doc, o));
+            let Some(Object::Stream(s)) = held else {
+                continue;
+            };
+            let image = matches!(
+                s.dict.get(b"Subtype").and_then(Object::as_name),
+                Ok(b"Image")
+            );
+            if image || s.dict.has(b"Resources") {
+                continue;
+            }
+            let Ok(bytes) = s.decompressed_content_with_limit(MAX_PAGE_CONTENT) else {
+                continue;
+            };
+            for found in walk::drawn_names(&bytes) {
+                // Each is followed once: a form that draws itself ends here.
+                if drawn.insert(found.clone()) {
+                    next.push(found);
+                }
+            }
+        }
+        drawn
     }
 
     /// Takes off the page every annotation whose box meets a mark, and the
@@ -423,5 +614,7 @@ impl PdfDocument {
     }
 }
 
+#[cfg(test)]
+mod pattern_tests;
 #[cfg(test)]
 mod tests;
