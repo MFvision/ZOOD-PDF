@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 03:18 UTC, 01-01; 309 rows; recounted row by row at 03:18)
+## Count (updated 03:19 UTC, 01-01; 311 rows; recounted row by row at 03:19)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 230 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 19 | 39 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 231 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 21 | 38 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -30,53 +30,53 @@ Read from the rows below; right to within two, because some cells hold several v
 6. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (57)
+## Open faults people will meet, in order of harm (58)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
 **Work lost, something wrong saved or said with no warning, or the app stops**
 
 1. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
-2. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *being fixed*
+2. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *fix built, waiting for a judge*
 3. P1: iPhone and iPad: a signature drawn in dark mode is white, the page is saved looking unsigned. *fix built, waiting for a judge*
-4. P9: iPhone and iPad: scanning a book past 50 pages closes the app with every page. *fix built, waiting for a judge*
-5. P35: iPad: after the app is ended, the kept copy of unsaved words is not shown. *being fixed*
-6. C21: Scan: an amount is saved broken (49,810.11 as «49 1») and no page is named; in what 1.0 holds. *being fixed*
-7. C13: Scan: wrong amounts saved, nothing said (1/2 as 172, 99.9 as 9959). *sent back*
-8. C17: Scan: Arabic numbers saved as Latin letters, nothing said. *sent back*
-9. C18: Scan: a page of wrong lengths is no longer named as unclear. *sent back*
-10. C20: Scan: a date that begins with 11 is saved as another date (third repair only). *being fixed*
-11. C14: Scan: a column of «لا» answers is not read, nothing said. *sent back*
-12. L43: Edit text: a phone number in an Arabic line loses its spaces and is written so on the page. *being fixed*
-13. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *being fixed*
-14. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
-15. G21: Ctrl+F in a form puts the cursor in the form's first field: the search words are typed over what it held. *fix built, waiting for a judge*
-16. K35: Ask ZOOD: says "I am deleting them now" and offers another act (nothing is deleted). *being fixed*
+4. P35: iPad: after the app is ended, the kept copy of unsaved words is not shown. *being fixed*
+5. C21: Scan: an amount is saved broken (49,810.11 as «49 1») and no page is named; in what 1.0 holds. *being fixed*
+6. C13: Scan: wrong amounts saved, nothing said (1/2 as 172, 99.9 as 9959). *sent back*
+7. C17: Scan: Arabic numbers saved as Latin letters, nothing said. *sent back*
+8. C18: Scan: a page of wrong lengths is no longer named as unclear. *sent back*
+9. C20: Scan: a date that begins with 11 is saved as another date (third repair only). *being fixed*
+10. C14: Scan: a column of «لا» answers is not read, nothing said. *sent back*
+11. L43: Edit text: a phone number in an Arabic line loses its spaces and is written so on the page. *being fixed*
+12. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *being fixed*
+13. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
+14. G21: Ctrl+F in a form puts the cursor in the form's first field: the search words are typed over what it held. *fix built, waiting for a judge*
+15. K35: Ask ZOOD: says "I am deleting them now" and offers another act (nothing is deleted). *being fixed*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-17. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
-18. L36: Version 1.0's own build check (clippy) fails: blocks the release build, not a person. *being fixed*
-19. J26: A picture over 40 megapixels (a phone's 48 MP photo) cannot be made into a PDF, and the message does not say why. *being fixed*
-20. L25: Library: a search hit opens the file on page 1, not on the page of the hit. *fix built, waiting for a judge*
-21. K37: Ask ZOOD (8 GB computers): a letter asked for in Arabic is written in English. *being fixed*
-22. K36: Ask ZOOD (8 GB computers): Arabic small talk is answered with two example sentences. *being fixed*
-23. K40: Ask ZOOD: a passing sentence with "say" in it changes the two-page order, with a tick. *being fixed*
-24. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
-25. C15: Scan: Latin codes alone in an Arabic table are saved as Arabic numbers. *sent back*
-26. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
-27. A32: Excel to PDF: where numbers and mixed Arabic and English stand on a right-to-left sheet. *being fixed*
-28. J28: A long PDF to Word is slow (2,000 pages: 12 minutes). *fix built, waiting for a judge*
-29. J27: To Excel: an amount with the new riyal sign stays text. *fix built, waiting for a judge*
-30. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
-31. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
-32. P52: iPhone and iPad, not proven: the Library search does not list a file whose reading ends after the words were typed. *being fixed*
-33. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *fix built, waiting for a judge*
-34. P49: iPad with a keyboard: the keys for Redact and Prepare form do nothing. *fix built, waiting for a judge*
-35. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
-36. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
-37. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
-38. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+16. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
+17. L36: Version 1.0's own build check (clippy) fails: blocks the release build, not a person. *being fixed*
+18. J26: A picture over 40 megapixels (a phone's 48 MP photo) cannot be made into a PDF, and the message does not say why. *being fixed*
+19. L25: Library: a search hit opens the file on page 1, not on the page of the hit. *fix built, waiting for a judge*
+20. K37: Ask ZOOD (8 GB computers): a letter asked for in Arabic is written in English. *being fixed*
+21. K36: Ask ZOOD (8 GB computers): Arabic small talk is answered with two example sentences. *being fixed*
+22. K40: Ask ZOOD: a passing sentence with "say" in it changes the two-page order, with a tick. *being fixed*
+23. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
+24. C15: Scan: Latin codes alone in an Arabic table are saved as Arabic numbers. *sent back*
+25. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
+26. A32: Excel to PDF: where numbers and mixed Arabic and English stand on a right-to-left sheet. *being fixed*
+27. J28: A long PDF to Word is slow (2,000 pages: 12 minutes). *fix built, waiting for a judge*
+28. J27: To Excel: an amount with the new riyal sign stays text. *fix built, waiting for a judge*
+29. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
+30. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
+31. P52: iPhone and iPad, not proven: the Library search does not list a file whose reading ends after the words were typed. *being fixed*
+32. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *fix built, waiting for a judge*
+33. P49: iPad with a keyboard: the keys for Redact and Prepare form do nothing. *fix built, waiting for a judge*
+34. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
+35. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
+36. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+37. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+38. P54: iPhone and iPad, by reading: the Text sheet kept old words after pages changed. *fix built, waiting for a judge*
 
 **Small**
 
@@ -90,15 +90,16 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 46. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
 47. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
 48. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *being fixed*
-49. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
-50. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
-51. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
-52. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
-53. P30: iPad: English texts say "this iPhone". *being fixed*
-54. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
-55. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-56. L6: 54 help guide PDFs name the website's old address. *being fixed*
-57. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
+49. P53: iPhone and iPad: the scanner took its opening pictures twice. *fix built, waiting for a judge*
+50. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
+51. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
+52. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
+53. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
+54. P30: iPad: English texts say "this iPhone". *being fixed*
+55. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
+56. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+57. L6: 54 help guide PDFs name the website's old address. *being fixed*
+58. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (9)
 
@@ -529,7 +530,7 @@ Run 52994363821 on GitHub's Mac, on PR 159's branch at `c8c97f63` with the tests
 | P41 | iPhone and iPad: a field drawn by hand (also a highlight or a redaction) starts up to 14 points late | `FormUITests.testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn` (113.9 for 100), run 53031990668 (PR 159 at `cb41378e`); thread "Break-test the iPhone and iPad app"; sorted test by test in `/mnt/project-files/break-test-1231/iphone/ipad-failures-53024763879.md` | simulators on GitHub's Mac, PR 159 at `cb41378e` | not known to the checker | thread "Fix iPhone autofill using wrong details" (PR 159) | **checked, PASS** 01-01 01:25 UTC by the extra iPhone judge, entered by the checker 01-01 01:17 UTC; on GitHub's simulators, read from the logs (run 53050106708 at `b9896024`, PR 171, and what the stopped run 53057998185 at `e7093392` had read; `evidence/P10-P46-iphone-b9896024.txt`); no real phone: at `12f9623a` (fix `39ce4739`), iPhone and iPad: a field drawn at 100 was made at 113.9 (run 53031990668, `cb41378e`) and is within 3 points since (run 53044579403). Only the drawn field was measured, not a highlight or a redaction. To be read again on PR 171. Earlier: **reported by its finder as proven on the simulator; not read by the checker**; a fix is built at `39ce4739`, not run Passes on PR 171 too (iPhone): the extra iPhone judge, 01-01 03:11 UTC, run 53067641212 at `8991b284`, simulators, read from the logs (entered by the checker 01-01 03:11 UTC). |
 | P42 | iPhone: Read aloud passes over a scanned page between pages with words and says nothing | `BreakTests.testReadAloudDoesNotSkipAScannedPageSilently`; sorted in `/mnt/project-files/break-test-1231/iphone/iphone-failures-53024763879.md` | iPhone simulator on GitHub's Mac, run 53024763879 (PR 171 at `7fea217e`) | not known to the checker | thread "Fix iPhone saving, undo and signing" (PR 171) | **OPEN, with a likely cause**: the extra iPhone judge, 01-01 03:11 UTC, run 53067641212 at `8991b284`, simulators, read from the logs (entered by the checker 01-01 03:11 UTC): it failed on the iPhone too; scanned pages were read on the library's slow background queue, so Read aloud stood silent for over 30 seconds on a busy machine. Mended at `1fd1865c`, not run. Earlier: **still open** 01-01 03:10 UTC, the iPhone builders' thread (entered by the checker 01-01 03:10 UTC): in the full run 53067641212 (`8991b284`) `testReadAloudDoesNotSkipAScannedPageSilently` failed on the iPhone too, not only the iPad: the scanned page was not reached in 30 seconds on either. Logs: `/mnt/project-files/iphone-joined/run4/`. Earlier: **OPEN AGAIN, the pass is withdrawn until the next run** 01-01 02:22 UTC, the extra iPhone judge (thread "Break-test the iPhone and iPad app"; entered by the checker 01-01 02:25 UTC): its test failed on the iPad at `8991b284` (run 53067641212): 30 seconds after page 1, Read aloud had not reached the scanned page. It passed on both devices at `b9896024` with the same Read aloud code, so it is a slow Mac or a fault that comes and goes. `dfc04ab0` waits up to 150 seconds and prints the time; decided from that run. Earlier: **checked, PASS** 01-01 01:25 UTC by the extra iPhone judge, entered by the checker 01-01 01:17 UTC; on GitHub's simulators, read from the logs (run 53050106708 at `b9896024`, PR 171, and what the stopped run 53057998185 at `e7093392` had read; `evidence/P10-P46-iphone-b9896024.txt`); no real phone: at `b9896024`, iPhone and iPad: the scanned page between two others is read; fails at `7fea217e` (iPhone); all 9 tests of Read aloud pass. Earlier: **reported by its finder as proven on the simulator; not read by the checker**; a fix is built at `bd6e2275`, not run |
 | P43 | iPhone: Read aloud of a file whose last page is blank ends with "There is no text to read" | `BreakTests.testReadAloudEndsQuietlyOnABlankLastPage`; sorted in `/mnt/project-files/break-test-1231/iphone/iphone-failures-53024763879.md` | iPhone simulator on GitHub's Mac, run 53024763879 (PR 171 at `7fea217e`) | not known to the checker | thread "Fix iPhone saving, undo and signing" (PR 171) | **checked, PASS** 01-01 01:25 UTC by the extra iPhone judge, entered by the checker 01-01 01:17 UTC; on GitHub's simulators, read from the logs (run 53050106708 at `b9896024`, PR 171, and what the stopped run 53057998185 at `e7093392` had read; `evidence/P10-P46-iphone-b9896024.txt`); no real phone: at `b9896024`, iPhone and iPad: a blank last page ends quietly; fails at `7fea217e` (iPhone). Earlier: **reported by its finder as proven on the simulator; not read by the checker**; a fix is built at `bd6e2275`, not run the extra iPhone judge, 01-01 03:11 UTC, run 53067641212 at `8991b284`, simulators, read from the logs (entered by the checker 01-01 03:11 UTC): the pass stands for `b9896024` (both devices) and `8991b284` (iPad); nothing is proven for the iPhone at `8991b284`, where the judge's test passed while the blank page was still being read (the test now also asks that the reading ends, `00364d54`, not run). |
-| P44 | iPhone and iPad: "Delete everything" while files are still being read could leave their words behind | found by reading the code, thread "Fix iPhone cloud copies and scanning"; no failing test seen by the checker | by reading only | not known to the checker | thread "Fix iPhone cloud copies and scanning" | **reported, not proven** (by reading); a fix is built at `95245960`, running in 53048131419; **HELD** 01-01 01:25 UTC by the extra iPhone judge (run 53050106708, `evidence/P10-P46-iphone-b9896024.txt`): its test passes on both, but was never shown failing: needs a "before" with the older `LibraryIndexer.swift` (`95245960^`) |
+| P44 | iPhone and iPad: "Delete everything" while files are still being read could leave their words behind | found by reading the code, thread "Fix iPhone cloud copies and scanning"; no failing test seen by the checker | by reading only | not known to the checker | thread "Fix iPhone cloud copies and scanning" | **still held for its "before"**: its builder (thread "Fix iPhone cloud copies and scanning"), 01-01 03:17 UTC, entered by the checker 01-01 03:19 UTC: its test has not been run on the code before; it passes on the iPhone's screens in run 53067641212. Earlier: **reported, not proven** (by reading); a fix is built at `95245960`, running in 53048131419; **HELD** 01-01 01:25 UTC by the extra iPhone judge (run 53050106708, `evidence/P10-P46-iphone-b9896024.txt`): its test passes on both, but was never shown failing: needs a "before" with the older `LibraryIndexer.swift` (`95245960^`) |
 | P45 | iPad: two fingers do not zoom the page in the screen test, with the highlighter in hand and with no tool; it works on the iPhone | `AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool` fails on the iPad in run 53044579403 (`12f9623a`), read by the checker | iPad simulator on GitHub's Mac | not known: the app, or the test's own pinch (run 53051654169 looks for a pinch that works first) | thread "Fix iPhone autofill using wrong details" (PR 159) | **open**: the extra iPhone judge, 01-01 03:11 UTC, run 53067641212 at `8991b284`, simulators, read from the logs (entered by the checker 01-01 03:11 UTC): on the iPhone this time the bar alone did not zoom, the other three did. Earlier: **not settled** 01-01 02:23 UTC, the extra iPhone judge (thread "Break-test the iPhone and iPad app"; entered by the checker 01-01 02:25 UTC), from the logs (`evidence/P45-A38-A39-iphone-judge-1d0dfb18.txt`): on the iPhone the failure is the test's (the page was already at its largest after four good pinches, so a fifth could not enlarge it; zooming out is not proven either way). **On the iPad it stays open:** the fingers arrive and the pinch is recognised, but the page does not grow; run 53071060584 compares it with Apple's plain page view. Earlier: **not settled**, its builder 01-01 01:41 UTC (entered by the checker 01-01 01:54 UTC): run 53060640317 read the touches: on the iPad the pinch is recognised and the page stays at 1.71; on the iPhone the zoom back out is not recognised. Run 53070698516 pinches PDFKit's own view beside ZOOD's, slowly too, to tell ZOOD, PDFKit and the simulator apart. Also open: the iPad's Arabic Autofill screen failed twice at the name's switch. Earlier: **not settled** (seen failing; app or test not known) 01-01 00:15 UTC, its builder, run 53055694895 at `a7c38e1e`: still not decided. On the iPad the test stopped before its first pinch (the simulator could not close the earlier app). On the iPhone two fingers zoomed with no tool, the highlighter and the pen, but not with the bar open and no tool, a step that passed at `12f9623a`: so it has an iPhone side that comes and goes. `4baaf821` makes a test build write down which touches reached the page; run 53060640317 is to say whether the simulator or ZOOD missed the pinch. Drawing with a finger passes on both.; 01-01 01:25 UTC, the extra iPhone judge: iPhone, two fingers zoom with no tool, the highlighter, the pen and the bar alone, then not after the tool; iPad, never; run 53060640317 looks for the cause |
 | P46 | iPhone: nothing is typed into a form box of several lines in the screen test; on the iPad the words are typed and saved | `FormTypingUITests.testWordsTypedIntoABoxOfSeveralLinesAreSaved` fails on the iPhone and passes on the iPad in run 53050040904 (`856fc20a`), read by the checker | iPhone simulator on GitHub's Mac | not known: the app, or the tip that covers a new simulator's keyboard | thread "Fix iPhone autofill using wrong details" (PR 159) | **CLOSED as not a fault of the app** (01-01 00:15 UTC, the extra iPhone judge, on simulators, read from the log of run 53053946635; `evidence/A36-A37-P46-iphone-0c839ffe.txt`): words typed in a box of several lines are saved and read back on the iPhone and the iPad, with no change to the app's typing since the failure; the iPhone's first-use keyboard tip lay over the keys, and the test now puts it away. Earlier: **not settled** (seen failing; app or test not known) |
 | P47 | iPhone, small: asking Ask ZOOD for «رقم الفاتورة», «رقم جواز السفر» or «رقم الهوية» (an invoice, passport or ID number) opens Quick tools, because «رقم» is also "number the pages" | extra iPhone judge, 12-31, by reading `CommandBook.swift`; test written, not run: `testAskZoodDoesNotTakeANumberAskedForAsACommand` (`ea6e07d0`, PR 166) | not run | the word «رقم» alone is taken for the page-numbering command | thread "Finish the iPhone app's Arabic" | a fix is written at `f356bbdb` with its failing test at `c80f146f` (PR 154), not run on a Mac (23:30 UTC). reported 12-31 23:25 UTC, **not proven** (by reading only); sent to the fixer |
@@ -538,6 +539,8 @@ Run 52994363821 on GitHub's Mac, on PR 159's branch at `c8c97f63` with the tests
 | P50 | **Not settled; people could meet it.** iPhone: in the screen test an Arabic header and page numbers are added and listed, then the header is taken off: that step failed once in the full run 53067641212 and passed in the two runs before it | the iPhone builders' thread, 01-01 03:10 UTC: `EditUITests.testAnArabicHeaderAndPageNumbersAreAddedAndListed` in `/mnt/project-files/iphone-joined/run4/iphone.log`; read by the checker in that log (one failure), not rerun | GitHub's iPhone simulator, PR 171's app at `8991b284`; passed in two earlier runs; nothing on a real phone | not known: the app, or a test that acts too early | thread of PR 171 (the iPhone app for 1.0) | **reported, comes and goes** 01-01 03:10 UTC, entered by the checker from the builders' note; to be sorted by the extra iPhone judge (app fault or test mistake) from the next run The extra iPhone judge, 03:11 UTC: Remove was pressed and the mark stayed for 90 seconds; the builder's test is changed; still open. |
 | P51 | **Small; people will meet it (an old Word file).** iPhone and iPad: a PDF made from an old .doc joins the headings of a table («السعرالكميةالصنف»), so copying them gives one word; the same files hold one unreadable sign after a paragraph (.doc) and before a table (.ppt) | its builder, seen in the log of run 53067641212 on both devices; no test yet; told by the extra iPhone judge 01-01 03:11 UTC | GitHub's simulators, PR 171's app at `8991b284`; whether the computer does the same is not tried | not known | thread "Fix leftover faults from earlier builds" (it offered to take it) | **reported** 01-01 03:11 UTC, entered by the checker from the extra iPhone judge's note; no test, no fix yet |
 | P52 | **Reported, not proven; people will meet it.** iPhone and iPad: the Library's search keeps its first answer, so a file still being read when the words are typed is not listed until they are typed again | PR 171's builder, from the code only; told by the extra iPhone judge 01-01 03:12 UTC. Test: `LibraryUITests.testWhatIsReadAfterTheSearchJoinsTheResults`, in the next short run; it can pass without the mend if the files were read first, so it is judged by its printed line "LIBRARY search while reading", not by the pass alone | not run yet | the search answers once and is not asked again when a file's reading ends (the builder's reading) | thread of PR 171 (the iPhone app for 1.0) | **reported** 01-01 03:12 UTC, entered by the checker; a mend is at `2f6529f0`, not compiled or run; with the extra iPhone judge from the next run |
+| P53 | **Small; people will meet it.** iPhone and iPad: the scanner took its opening pictures twice | its builder, 01-01 03:17 UTC: fails in run 1 (`/mnt/project-files/iphone-joined/run1/iphone.log`), passes in run 53067641212; not yet read by a judge | GitHub's simulators, PR 171's app at `8991b284`; not a real camera | not written in the note | thread "Fix iPhone cloud copies and scanning" (PR 171's branch) | **fix pushed, waiting for a judge (the extra iPhone judge)** 01-01 03:19 UTC, entered by the checker: in `8991b284` (the work is among `357bf263`, `0c9a9f0b`, `95245960`, `ab4ca74a`); by its builder it fails before and passes now |
+| P54 | **Reported by reading; people could meet it.** iPhone and iPad: the Text sheet kept old words after pages changed, and a page that could not be read was passed off as one with no words | its builder, by reading, 01-01 03:17 UTC; its test has not been run on the code before | not proven; GitHub's simulators run the test after the fix only | not written in the note | thread "Fix iPhone cloud copies and scanning" (PR 171's branch) | **reported, fix built, held for its "before" (the extra iPhone judge)** 01-01 03:19 UTC, entered by the checker: in `8991b284`; the test passes now and was never shown failing |
 
 ## I. iPhone and iPad: the My details faults in the phone's own code
 
@@ -597,6 +600,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 03:19 UTC: iPhone cloud copies, "Delete everything" and the scanner are ready to judge at `8991b284` (P2, P9, P10, P11, P23; P9 has passed with the second judge). Two new rows from their builder: P53 (the scanner took its opening pictures twice; fails before, passes now) and P54 (the Text sheet kept old words after pages changed; by reading, no before yet); both with the extra iPhone judge.
 - 2027-01-01 03:18 UTC: second judge, on simulators, read from logs (run 53067641212 on `8991b284`; three of five Mac jobs in). **P9 PASSES** (the crash test and the builder's pass on the iPhone and the iPad; `ScanTests` 3 of 3 again on the iPhone). **P1 and P5 pass on the iPhone whole**, unit and screen tests; both wait for the iPad's screens job, still running. The reread keeps P2, P3, P4, P6, P7 passed: `UnsavedWorkTests` 22 of 22 on the iPhone and on the iPad. Not my rows, still failing on both: the finger on the page and read aloud on a scanned page (`BreakTests` 31 of 33). `evidence/P1-P9-iphone-logs-judge2.txt`, part 2.
 - 2027-01-01 03:12 UTC: new row P52 (iPhone and iPad, reported from the code, not proven): the Library's search does not list a file whose reading ends after the words were typed. A mend is at `2f6529f0`, not run.
 - 2027-01-01 03:11 UTC: **L50 passes at `8596b8ad`** (computer extra judge): quick Combine takes a file that only limits printing beside a protected one. iPhone half of run 53067641212 read by the extra iPhone judge: P10 to P25 and P27 pass again; P33 passes on both devices (limit off); P41 passes on PR 171 too; P35, P36, P38 are right on the iPhone and wait for the iPad's screens; P42 stays open with a likely cause (mended at `1fd1865c`, not run). New small row P51 (an old .doc made into a PDF joins a table's headings).
