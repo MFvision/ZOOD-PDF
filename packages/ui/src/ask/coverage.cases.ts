@@ -232,10 +232,15 @@ export const SOMETHING_ELSE: readonly string[] = [
   'سكر التبويبات في ايدج', 'طف الموقع في الجوال', 'غير كلمة سر الشبكة', 'سجل الشاشة', 'اكتم الاجتماع',
   'خل الجوال اهتزاز', 'طف التدقيق الإملائي في وورد', 'غير لغة التيمز', 'كبر الشاشة الثانية',
   'my keyboard types in Arabic, switch it to English', 'غير تحية البريد الصوتي', 'change my voicemail greeting',
+  // Asked of a word, a name or a title on the page (the computer extra judge, 2027-01-01).
+  'بدل اسم الشركة القديم بالجديد', 'كبر اسم العميل', 'خل العنوان بالعربي والإنجليزي', 'غير لون العنوان إلى أزرق', 'make the amount black', 'put the signature in arabic', 'خل الخانة أسود',
 ];
 
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
 export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
+  // ZOOD as the program that opens PDFs: each of these got only words (the third judge, 2027-01-01).
+  ['خل زود يفتح البي دي اف', 'defaultApp'], ['أبي زود يفتح البي دي اف دايم', 'defaultApp'], ['خل زود هو برنامج البي دي اف الافتراضي بدل ايدج', 'defaultApp'], ['أبي البي دي اف يفتح على زود مو ايدج', 'defaultApp'],
+  ['خل زود يفتح ال PDF', 'defaultApp'], ['اجعل زود يفتح البي دي اف تلقائياً', 'defaultApp'], ['خل زود الافتراضي', 'defaultApp'], ['let ZOOD open my PDFs', 'defaultApp'], ['خل ملفات بي دي اف تنفتح عند زود', 'defaultApp'],
   // About pages, files and names, and settings all the same (beside `asksOfThePage` and `OF_THE_DOCUMENT`).
   ['show two pages side by side', 'pageLayout'], ['open documents with two pages next to each other', 'pageLayout'], ['خل اتجاه الصفحات من اليمين', 'readingDirection'], ['change the page direction to right to left', 'readingDirection'], ['make pages go left to right', 'readingDirection'],
   ['hide the page thumbnails when i open a file', 'pagePanel'], ['أبي أشوف مصغرات الصفحات أول ما أفتح الملف', 'pagePanel'], ['open every pdf in its own window', 'openIn'], ['افتح كل ملف في نافذة لحاله', 'openIn'], ['خل الملفات تفتح في تبويبات', 'tabPosition'],
