@@ -15,6 +15,7 @@ mod carry;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod filled_in;
 mod ground;
 mod in_picture;
 mod indents;
@@ -101,19 +102,20 @@ enum Reading {
     Own,
 }
 
-/// The glyphs a reading takes.
 /// What one letter of a line paints, and where it stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LetterInk {
     /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
     pub ink: [f32; 4],
-    /// The middle of the room the line gives it, on the baseline; none for a
-    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// The middle of the room the line gives it, on the baseline; for a dot or
+    /// a vowel sign, which is given no room of its own, that of its letter,
+    /// and none where that cannot be told. In some fonts
     /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
     /// under the ل before it.
     pub place: Option<(f32, f32)>,
 }
 
+/// The glyphs a reading takes.
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
@@ -121,6 +123,68 @@ struct GlyphSet {
     /// page draws, and which of `glyphs` says what it says: a run marked with
     /// `/ActualText` is one.
     from: Vec<(usize, Option<usize>)>,
+}
+
+/// How much nearer, in ems, a sign stands to its own letter than to another.
+const NEARER: f32 = 0.05;
+
+/// For each dot or vowel sign the letter it is drawn for: the nearest of the
+/// two that were drawn before and after it, and whether it stands over that one
+/// and clear of the other. One that stands as near to both has none.
+///
+/// Told by its own ink, the tanween at the end of «كِتَابٍ» hangs out of the
+/// word by a thirtieth of its size in Amiri: taken for the next word's, it was
+/// left out of the mark, and how a compiler rounds could decide it (L114,
+/// 2027-01-01).
+fn letters_of_signs(
+    glyphs: &[warraq_text::PositionedGlyph],
+    inks: &[Option<[f32; 4]>],
+) -> Vec<Option<(usize, bool)>> {
+    let blank = |k: usize| {
+        glyphs[k]
+            .text
+            .as_deref()
+            .is_some_and(|t| t.trim().is_empty())
+    };
+    let letters: Vec<usize> = (0..glyphs.len())
+        .filter(|k| moves_the_pen(&glyphs[*k]) && !blank(*k))
+        .collect();
+    let mut out = vec![None; glyphs.len()];
+    for k in 0..glyphs.len() {
+        let (false, Some(Some(ink))) = (moves_the_pen(&glyphs[k]), inks.get(k)) else {
+            continue;
+        };
+        let sign = ((ink[0] + ink[2]) / 2.0, (ink[1] + ink[3]) / 2.0);
+        let next = letters.partition_point(|l| *l < k);
+        let near = [next.checked_sub(1), Some(next)];
+        let near = near.into_iter().flatten().filter_map(|n| letters.get(n));
+        // How far outside the letter's room the sign stands, along its line.
+        let mut near: Vec<(f32, usize)> = near
+            .filter_map(|l| {
+                let g = &glyphs[*l];
+                let (s, c) = g.angle.sin_cos();
+                let (dx, dy) = (sign.0 - g.x, sign.1 - g.y);
+                let (along, across) = (dx * c - dy * s, dx * s + dy * c);
+                let (from, to) = (g.advance.min(0.0), g.advance.max(0.0));
+                let away = (from - along).max(along - to).max(0.0) / g.size;
+                (away <= 1.0 && across.abs() <= 1.5 * g.size).then_some((away, *l))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out[k] = match near[..] {
+            [(_, l)] => Some((l, false)),
+            [(a, l), (b, _)] if b - a > NEARER => Some((l, a <= 0.0)),
+            _ => None,
+        };
+    }
+    out
+}
+
+/// Whether a glyph has a place of its own in the line, however narrow: Amiri
+/// gives the ح of «الحميد» a thirtieth of its size.
+fn moves_the_pen(g: &warraq_text::PositionedGlyph) -> bool {
+    let half = g.advance / 2.0;
+    half.is_finite() && half.abs() > 1e-3 * g.size.abs()
 }
 
 /// One reading of a page's glyphs.
@@ -213,7 +277,19 @@ pub struct Document {
     /// The page last looked at for an edit, as it is drawn (`page_seen`),
     /// with its text and without.
     seen: std::cell::RefCell<Vec<Seen>>,
+    /// That page, and the scale it is drawn at for that; none for one that
+    /// takes too long to draw.
+    seen_at: std::cell::Cell<Option<(usize, Option<f32>)>>,
 }
+
+/// How long one look at a page may take (`Document::page_seen`), in seconds,
+/// before it is drawn smaller for that: an edit takes two.
+const LONG_LOOK: f64 = 1.5;
+/// And how long at most. Past it the page is not looked at, and words that are
+/// in a picture too, as on a scan, come to stand over the old ones: a plan
+/// scanned in tiles and a page of photos take two to five seconds, and are
+/// worth them (the judge of L85, 2027-01-01).
+const LONGEST_LOOK: f64 = 10.0;
 
 impl Document {
     pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, CoreError> {
@@ -239,6 +315,7 @@ impl Document {
             tables: Default::default(),
             textless: Default::default(),
             seen: Default::default(),
+            seen_at: Default::default(),
         })
     }
 
@@ -266,13 +343,22 @@ impl Document {
     /// for the room there is and for what a picture under the words shows,
     /// and the interface asks for the room before that: the page is drawn
     /// once for all of them, with its `text` and without.
-    pub(crate) fn page_seen(&self, index: usize, text: bool) -> Result<Rc<Bitmap>, CoreError> {
+    ///
+    /// None for a page that is too much work to draw for that: fifteen hundred
+    /// pictures painted over each other through masks took two minutes each
+    /// time a word was put right (2027-01-01).
+    pub(crate) fn page_seen(
+        &self,
+        index: usize,
+        text: bool,
+    ) -> Result<Option<Rc<Bitmap>>, CoreError> {
         let key = (index, text);
         if let Some((_, bitmap)) = self.seen.borrow().iter().find(|(k, _)| *k == key) {
-            return Ok(bitmap.clone());
+            return Ok(Some(bitmap.clone()));
         }
-        let (width, height) = self.page_size(index)?;
-        let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
+        let Some(scale) = self.scale_to_look(index)? else {
+            return Ok(None);
+        };
         let bitmap = Rc::new(if text {
             self.render_page(index, scale)?
         } else {
@@ -281,7 +367,27 @@ impl Document {
         let mut seen = self.seen.borrow_mut();
         seen.retain(|((page, _), _)| *page == index);
         seen.push((key, bitmap.clone()));
-        Ok(bitmap)
+        Ok(Some(bitmap))
+    }
+
+    /// How large a page is drawn for that.
+    fn scale_to_look(&self, index: usize) -> Result<Option<f32>, CoreError> {
+        if let Some((page, scale)) = self.seen_at.get() {
+            if page == index {
+                return Ok(scale);
+            }
+        }
+        let (width, height) = self.page_size(index)?;
+        let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
+        let work = self.render.work(index)?;
+        let least = work.seconds(scale.min(1.0));
+        // Smaller only where that is quicker: a photo is unpacked whole.
+        let enough = LONG_LOOK.max(1.1 * least);
+        let scale = [scale, scale.min(1.5), scale.min(1.0)]
+            .into_iter()
+            .find(|scale| least <= LONGEST_LOOK && work.seconds(*scale) <= enough);
+        self.seen_at.set(Some((index, scale)));
+        Ok(scale)
     }
 
     /// The page's text, without Warraq's own page marks: what Edit,
@@ -364,14 +470,16 @@ impl Document {
         if inks.is_empty() {
             return Ok(vec![]);
         }
+        let middle = |g: &warraq_text::PositionedGlyph| {
+            let half = g.advance / 2.0;
+            (g.x + half * g.angle.cos(), g.y - half * g.angle.sin())
+        };
         let places: Vec<Option<(f32, f32)>> = glyphs
             .iter()
-            .map(|g| {
-                let half = g.advance / 2.0;
-                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
-                // of its size.
-                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
-                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            .zip(letters_of_signs(&glyphs, &inks))
+            .map(|(g, own)| match own {
+                Some((letter, _)) => Some(middle(&glyphs[letter])),
+                None => moves_the_pen(g).then(|| middle(g)),
             })
             .collect();
         let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
@@ -397,6 +505,20 @@ impl Document {
             }
         }
         Ok(out)
+    }
+
+    /// The dots and vowel signs of a page that stand near two letters, over
+    /// one and clear of the other: where the pen stood before the sign, and before its
+    /// letter, in the same space as `text_lines`.
+    pub(crate) fn signs_of(&self, index: usize) -> Result<Vec<[(f32, f32); 2]>, CoreError> {
+        let (glyphs, _, inks) = self.render.inked_glyphs(index)?;
+        let pen = |k: usize| (glyphs[k].x, glyphs[k].y);
+        let own = letters_of_signs(&glyphs, &inks);
+        let told = own.iter().enumerate().filter_map(|(k, own)| match own {
+            Some((letter, true)) => Some([pen(k), pen(*letter)]),
+            _ => None,
+        });
+        Ok(told.collect())
     }
 
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
@@ -733,6 +855,7 @@ impl Document {
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
+        self.seen_at.take();
         &mut self.pdf
     }
 
@@ -776,6 +899,7 @@ impl Document {
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
+        self.seen_at.take();
         Ok(std::mem::replace(&mut self.render, render))
     }
 }
@@ -1150,5 +1274,127 @@ mod tests {
         assert!(text.contains("رقم الفاتورة: INV-2026-0042"), "{text}");
         let m = d.metadata();
         assert_eq!(m.pages, 1);
+    }
+
+    /// A page of one line of words, over `count` pictures as large as itself,
+    /// each painted through a mask of its own.
+    fn through_masks(count: usize) -> Document {
+        let form = |dict: &str, content: &str| {
+            format!(
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] {dict} /Length {} >>\n\
+                 stream\n{content}\nendstream",
+                content.len()
+            )
+        };
+        let (mut states, mut painted, mut masks) = (String::new(), String::new(), vec![]);
+        for k in 0..count {
+            states += &format!("/M{k} {} 0 R ", 7 + 2 * k);
+            painted += &format!("q /M{k} gs 1 1 .9 rg 0 0 595 842 re f Q\n");
+            masks.push(form(
+                "/Group << /S /Transparency /CS /DeviceGray >>",
+                "1 g 20 20 300 300 re f",
+            ));
+            masks.push(format!(
+                "<< /Type /ExtGState /SMask << /S /Luminosity /G {} 0 R >> >>",
+                6 + 2 * k
+            ));
+        }
+        let content = format!("{painted}0 g BT /F1 12 Tf 72 700 Td (a few words) Tj ET");
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+                 /Resources << /Font << /F1 5 0 R >> /ExtGState << {states} >> >> >>"
+            ),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        objects.extend(masks);
+        file_of(&objects)
+    }
+
+    fn file_of(objects: &[String]) -> Document {
+        let mut out = String::from("%PDF-1.7\n");
+        let mut places = String::new();
+        for (k, object) in objects.iter().enumerate() {
+            places += &format!("{:010} 00000 n \n", out.len());
+            out += &format!("{} 0 obj\n{object}\nendobj\n", k + 1);
+        }
+        let xref = out.len();
+        let size = objects.len() + 1;
+        out += &format!(
+            "xref\n0 {size}\n0000000000 65535 f \n{places}trailer\n\
+             << /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        );
+        Document::open(out.into_bytes(), None).unwrap()
+    }
+
+    /// A page of `count` pictures, each of a size of its own.
+    fn photos_of(count: usize, size: &str) -> Document {
+        let (mut names, mut painted) = (String::new(), String::new());
+        for k in 0..count {
+            names += &format!("/P{k} {} 0 R ", 4 + k);
+            painted += &format!(
+                "q 40 0 0 30 {} {} cm /P{k} Do Q\n",
+                20 + k % 10 * 50,
+                20 + k / 10 * 40
+            );
+        }
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            format!(
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 595 842] \
+                 /Resources << /XObject << {names} >> >> >>"
+            ),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
+                4 + count
+            ),
+        ];
+        let photo = format!(
+            "<< /Type /XObject /Subtype /Image {size} /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Length 0 >>\nstream\n\nendstream"
+        );
+        objects.extend(std::iter::repeat_n(photo, count));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{painted}\nendstream",
+            painted.len()
+        ));
+        file_of(&objects)
+    }
+
+    /// An edit looks at the page round the words, which is drawn for that:
+    /// two minutes for a page of fifteen hundred pictures through masks (L85).
+    #[test]
+    fn a_page_that_takes_long_to_draw_is_looked_at_smaller_or_not_at_all() {
+        let scale = |count: usize| through_masks(count).scale_to_look(0).unwrap();
+        assert_eq!(scale(0), Some(2.0));
+        assert_eq!(scale(8), Some(2.0));
+        assert_eq!(scale(50), Some(1.5));
+        assert_eq!(scale(90), Some(1.0));
+        assert_eq!(scale(1500), None);
+
+        // Photos, which are unpacked whole however small the page is drawn.
+        let scale = |photos: usize, points: usize| {
+            let photo = format!("/Width {points} /Height 1000");
+            let doc = photos_of(photos, &photo);
+            doc.scale_to_look(0).unwrap()
+        };
+        assert_eq!(scale(13, 12_000), Some(2.0));
+        assert_eq!(scale(4, 48_000), Some(2.0));
+        assert_eq!(scale(100, 48_000), None);
+
+        // Its words are put right all the same.
+        let mut doc = through_masks(1500);
+        assert!(doc.page_seen(0, true).unwrap().is_none());
+        let args = r#"{"page":0,"para":0,"text":"few words"}"#;
+        doc.call("text.replace", args, vec![]).unwrap();
+        assert_eq!(doc.paragraphs(0).unwrap()[0].text, "few words");
+        let room = doc.text_room(0, 0).unwrap();
+        assert!(room.width > 0.0 && room.height > 0.0);
     }
 }

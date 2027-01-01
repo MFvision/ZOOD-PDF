@@ -155,7 +155,9 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     let tails = asked.under.map_or(tails, |under| tails.min(under - y));
     let foot = tails.max(0.0) + 0.35 * size;
 
-    let bitmap = doc.page_seen(index, true)?;
+    let Some(bitmap) = doc.page_seen(index, true)? else {
+        return Ok(nothing_more);
+    };
     let mut seen = Seen {
         px: bitmap.width as f32 / page_width,
         width: i64::from(bitmap.width),

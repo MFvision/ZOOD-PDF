@@ -90,7 +90,7 @@ impl Document {
         (x, y, w, h): Rect,
         size: f32,
     ) -> Option<[f32; 3]> {
-        let page = self.page_seen(index, false).ok()?;
+        let page = self.page_seen(index, false).ok()??;
         let (width, _) = self.page_size(index).ok()?;
         if page.width == 0 || page.height == 0 || !(width > 0.0 && w > 0.0 && h > 0.0) {
             return None;
@@ -117,8 +117,8 @@ impl Document {
         if !(page_width > 0.0 && page_height > 0.0 && w > 0.0 && h > 0.0) {
             return None;
         }
-        let without = self.page_seen(index, false).ok()?;
-        let shown = self.page_seen(index, true).ok()?;
+        let without = self.page_seen(index, false).ok()??;
+        let shown = self.page_seen(index, true).ok()??;
         let (width, height) = (i64::from(without.width), i64::from(without.height));
         let same_size = (shown.width, shown.height) == (without.width, without.height);
         if width == 0 || height == 0 || !same_size {

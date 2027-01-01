@@ -416,10 +416,25 @@ fn eval_inner(procedure: &[PostScriptOp], arg_stack: &mut InterpreterStack) -> O
 
 fn parse_procedure(data: &[u8]) -> Option<Vec<PostScriptOp>> {
     let mut r = Reader::new(data);
-    parse_procedure_inner(&mut r)
+    parse_procedure_inner(&mut r, 0, &mut 0)
 }
 
-fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
+/// ZOOD: the most operators a function has, and the deepest its procedures
+/// stand in each other. It is worked out for each colour that is painted, and
+/// for each pixel of a gradient, so a file could make a page take minutes by
+/// one long function. Inks of a print job are told in a few hundred.
+const MAX_OPS: usize = 10_000;
+const MAX_DEPTH: usize = 32;
+
+fn parse_procedure_inner(
+    r: &mut Reader<'_>,
+    depth: usize,
+    count: &mut usize,
+) -> Option<Vec<PostScriptOp>> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+
     let mut stack = ParseStack::new();
 
     let mut ops = vec![];
@@ -434,8 +449,13 @@ fn parse_procedure_inner(r: &mut Reader<'_>) -> Option<Vec<PostScriptOp>> {
 
             break;
         } else if r.peek_byte()? == b'{' {
-            stack.push(parse_procedure_inner(r)?);
+            stack.push(parse_procedure_inner(r, depth + 1, count)?);
         } else {
+            *count += 1;
+            if *count > MAX_OPS {
+                return None;
+            }
+
             let op = PostScriptOp::from_reader(r, &mut stack)?;
             ops.push(op);
         }

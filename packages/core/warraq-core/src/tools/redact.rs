@@ -663,6 +663,46 @@ fn touched(areas: &[[f32; 4]], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// Whose each dot and vowel sign on `pages` is, as their ink tells it. Asked
+/// for only when a redaction met one between a letter that goes and one that
+/// stays: drawing every letter of a page costs more than redacting it.
+///
+/// A page that cannot be read tells nothing, and its signs go with either
+/// letter, as they did in the redaction that asked.
+fn signs_on(
+    doc: &warraq_pdf::PdfDocument,
+    pdf: &[u8],
+    password: Option<&str>,
+    pages: std::collections::BTreeSet<usize>,
+) -> Vec<warraq_pdf::SignOf> {
+    let Ok(read) = Document::open(pdf.to_vec(), password) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for page in pages {
+        let (Ok(signs), Ok(shown)) = (read.signs_of(page), read.page_size(page)) else {
+            continue;
+        };
+        let rotation = doc.page_rotation(page).unwrap_or(0);
+        let stored = |(x, y): (f32, f32)| {
+            let at = Rect {
+                x,
+                y,
+                width: 0.0,
+                height: 0.0,
+            };
+            let at = unrotate(at, rotation, shown);
+            (at.x, at.y)
+        };
+        out.extend(signs.iter().map(|[sign, letter]| warraq_pdf::SignOf {
+            page,
+            sign: stored(*sign),
+            letter: stored(*letter),
+        }));
+    }
+    out
+}
+
 fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
     let pdf = std::sync::Arc::new(pdf);
     let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
@@ -718,7 +758,12 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
             }
         }
     }
-    let (bytes, r) = doc.waiting_applied(&chosen, &letters)?;
+    let (mut bytes, mut r) = doc.waiting_applied(&chosen, &letters, &[])?;
+    if r.between > 0 {
+        let pages = chosen.iter().map(|w| w.page).collect();
+        let signs = signs_on(&doc, &pdf, a.password.as_deref(), pages);
+        (bytes, r) = doc.waiting_applied(&chosen, &letters, &signs)?;
+    }
     Ok(Reply::of(&serde_json::json!({
         "applied": chosen.len(),
         "pages": r.pages,
@@ -769,12 +814,18 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             let a: Apply = args(json)?;
             let marks = marks_of(&a)?;
             let fill = a.fill.as_deref().map(rgb).transpose()?;
-            let doc = warraq_pdf::PdfDocument::open(pdf()?, a.password.as_deref())?;
+            let pdf = std::sync::Arc::new(pdf()?);
+            let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
             if doc.was_encrypted() {
                 return Reply::of(&serde_json::json!({ "refused": "protected" }));
             }
             let signed = doc.hidden_report().signed;
-            let (bytes, r) = doc.redacted(&marks, fill)?;
+            let (mut bytes, mut r) = doc.redacted(&marks, fill)?;
+            if r.between > 0 {
+                let pages = marks.iter().map(|m| m.page).collect();
+                let signs = signs_on(&doc, &pdf, a.password.as_deref(), pages);
+                (bytes, r) = doc.redacted_knowing(&marks, fill, &signs)?;
+            }
             Ok(Reply::of(&serde_json::json!({
                 "pages": r.pages,
                 "glyphs": r.glyphs,

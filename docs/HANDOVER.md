@@ -9,6 +9,31 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit no longer waits on pages made to be slow (2027-01-01, L85 of `docs/bugs/BUGS.md`)
+
+Four made-up pages took from fifteen seconds to some minutes each time a word was put right. Each
+lost its time to one thing, and the ordinary pages with a little of the same gained too:
+
+- **The page is drawn to look round one line.** Edit draws the page twice to see whether a picture
+  under the words holds them as well, and how much room there is. A page tells now how much work it
+  is before it is drawn (`warraq-render/src/work.rs`). Past a second and a half a look
+  (`LONG_LOOK`) it is drawn smaller, where that is quicker; past ten (`LONGEST_LOOK`) it is not
+  looked at. Its words are changed all the same. What is lost there: words that are also in a
+  picture under them are not covered, and the text box does not say how far it can grow. The limit
+  stood at a second and a half at first, and a plan scanned in tiles and a page of photos came out
+  wrong: they are corrected now as in version 1.0, in the same time.
+- **Read again for every letter:** a graphics state, its mask, a font, a colour space (patches 16
+  and 17 in `vendor/hayro-interpret/ZOOD-PATCHES.md`), and the steps of a letter that the page draws
+  itself, as Chrome does with variable fonts (`OwnLetters` in `hayro_backend.rs`).
+- **Looked through again for every letter:** the figures of a line, for one over another
+  (`edit_view.rs`, `line_looks.rs`).
+- **Packed at the slowest setting:** a page's drawing of more than 1 MB (patch 7 in
+  `vendor/lopdf/ZOOD-PATCHES.md`).
+
+A colour formula nested two hundred thousand deep stopped the engine; it is refused now. Tests:
+`no_page_makes_edit_wait_for_minutes` in `hostile.rs` (with `--release`), and
+`a_page_that_takes_long_to_draw_is_looked_at_smaller_or_not_at_all`. Run on Linux only.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
@@ -293,9 +318,27 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   between what was drawn before and after stays a gap between two words. On the judge's 390 filled
   forms all 3,000 values are read, 456 before. Of 375 PDFs four read differently: 190 words of a UN
   document that were broken in two are whole. "Whole word" in search looks past the line.
-- **Left:** corrected in Edit, a line of underscores or dots is written again as the text says it,
-  with no signs under the words, so it ends a little sooner. An English label beside an Arabic value
-  on a right-to-left form ("Name: سارة") still reads in the wrong order (row L78's work).
+- **In Edit what is filled in is a text of its own** (rows L93 and L121). A name corrected on a line of
+  underscores, dots or dashes took the line with it: the label, the line and the field below were set
+  again in the font of the correction, with no line under the name and an end that came too soon.
+  Words written over such a row are told from it by what draws them (`filled_in.rs` in
+  `warraq-core`), and are corrected, moved or deleted alone. A longer one runs on over the rest of its
+  line in its own size, and over large dots too (Amiri's stopped it, and it came back in small print).
+  On the judge's filled forms all 1,800 values on such lines were corrected one by one: each alone,
+  and nothing else on the page changed. 375 sample PDFs read in Edit as before. Words drawn in one
+  piece with their label stay one text with it, and a value on underlined spaces is corrected with
+  its label, whose line stays whole as it did.
+- **A vowel sign that leans out of its word** (row L114): the tanween of «كِتَابٍ» stands a thirtieth of
+  its size past the word, was taken for the next one's, and stayed in the file when the word was
+  redacted on the computer. A sign has the place of the letter it is drawn for now
+  (`signs_with_their_letters` in `warraq-core/src/lib.rs`). Of 6,078 marks on 75 files 7 changed.
+- **A sign between a letter that goes and one that stays** (row L132): «كِتَابَ» redacted inside
+  «الْكِتَابَ» took the sukun of the ل too. The engine asks the page's drawing whose such a sign is now
+  (`signs_on` in `tools/redact.rs`, `goes` in `redaction/walk.rs`), only when it meets one. A sign that
+  is not plainly the staying letter's still goes: none of a redacted word is left behind.
+- **Left:** an English label beside an Arabic value on a right-to-left form ("Name: سارة") still reads
+  in the wrong order (row L78's work). A number in such a form grows towards its label and wraps
+  when it meets it.
 - **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
   then corrected lost their own line. Lines that lie over each other are told apart now by where
   their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the

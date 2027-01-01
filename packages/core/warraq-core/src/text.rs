@@ -132,7 +132,7 @@ fn asked_about(
         size: how.first().0,
         rtl: para.direction == Direction::Rtl,
         loose,
-        lines: lines.boxes.clone(),
+        lines: [lines.boxes.as_slice(), &how.on].concat(),
         by: (0.0, 0.0),
         across: right - left,
         text: around.text,
@@ -468,8 +468,12 @@ impl Document {
                 .filter(|(c, _)| c.is_numeric())
                 .take(MAX_FIGURES_MEASURED)
             {
-                let here = own.iter().find(|((x, _), _)| (*x0..=*x1).contains(x));
-                if let (Some((_, was)), Some(is)) = (here, said.tall(c)) {
+                // The tallest there: on a form's line of underscores one of
+                // those lies under each figure, and a number came smaller by
+                // a quarter each time it was corrected (2027-01-01).
+                let here = own.iter().filter(|((x, _), _)| (*x0..=*x1).contains(x));
+                let here = here.map(|(_, tall)| *tall).reduce(f32::max);
+                if let (Some(was), Some(is)) = (here, said.tall(c)) {
                     ratios.push(was / (is * size));
                 }
             }
@@ -834,8 +838,8 @@ impl Document {
 
     /// Whether a box of the page looks the same without the page's text.
     fn unseen(&self, index: usize, (x, y, w, h): Rect) -> Option<bool> {
-        let shown = self.page_seen(index, true).ok()?;
-        let without = self.page_seen(index, false).ok()?;
+        let shown = self.page_seen(index, true).ok()??;
+        let without = self.page_seen(index, false).ok()??;
         let (width, height) = (shown.width as usize, shown.height as usize);
         let same_size = (without.width, without.height) == (shown.width, shown.height);
         if !same_size || width == 0 || height == 0 {

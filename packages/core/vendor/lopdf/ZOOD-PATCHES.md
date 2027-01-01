@@ -25,6 +25,11 @@ as it is asked, however long it is: a file of two megabytes took a minute to ope
 6. **A file with no index.** `scan_object_markers` looks for an `endstream` no more
    once none is left, and `payload_end_by_length` looks back no further than
    `MAX_HINT` for a stream's dictionary (L48).
+7. **Long streams packed at the usual level.** `Stream::compress`
+   (`src/object.rs`): past 1 MiB (`MAX_BEST`) at flate's usual level, not its
+   best. 20 MB of a page's drawing took 16 s to pack in place of one, each time
+   a word beside it was put right. The three files measured came out the
+   same size, 0.2% and 0.9% larger (L85).
 
 Two of the limits are counted for one thread, so the `rayon` feature stays off.
 
