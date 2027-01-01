@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: with-1.0, ref: 780e0578 }
+          - { which: with-1.0, ref: '780e0578aed1cb8dc9fef1c86d3acc10839e5840' }
     name: ${{ matrix.which }}
     steps:
       - uses: actions/checkout@v4
