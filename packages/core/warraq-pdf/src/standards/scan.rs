@@ -187,11 +187,16 @@ impl Default for ScanOptions {
     }
 }
 
+/// A marked-content sequence that is open, with what the ones around it say
+/// already added. Said once as it opens: every sequence around each thing
+/// drawn was gone through, which took seconds on a page of deeply nested ones
+/// (2026-12-31).
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Mark {
-    Mcid(i64),
-    Artifact,
-    Other,
+struct Mark {
+    /// The innermost identifier.
+    mcid: Option<i64>,
+    /// It, or one around it, has an identifier or is an artifact.
+    accounted_for: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -555,16 +560,11 @@ impl<'a> Walker<'a> {
     }
 
     fn inside_mcid(&self) -> Option<i64> {
-        self.marks.iter().rev().find_map(|m| match m {
-            Mark::Mcid(n) => Some(*n),
-            _ => None,
-        })
+        self.marks.last()?.mcid
     }
 
     fn tagged_or_artifact(&self) -> bool {
-        self.marks
-            .iter()
-            .any(|m| matches!(m, Mark::Mcid(_) | Mark::Artifact))
+        self.marks.last().is_some_and(|m| m.accounted_for)
     }
 
     /// A painting operator: counted, checked for tagging, placed.
@@ -664,9 +664,9 @@ impl<'a> Walker<'a> {
             .and_then(|c| resolve(doc, c).as_dict().ok());
         for (_, proc) in procs.into_iter().flatten() {
             if let Ok(stream) = resolve(doc, proc).as_stream() {
-                let saved = self.marks.clone();
+                let open = self.marks.len();
                 self.walk_stream(stream, own.or(resources), gs, Kind::Aside, 1);
-                self.marks = saved;
+                self.marks.truncate(open);
             }
         }
     }
@@ -909,10 +909,11 @@ impl<'a> Walker<'a> {
                     } else {
                         None
                     };
-                    self.marks.push(match (tag, mcid) {
-                        (b"Artifact", _) => Mark::Artifact,
-                        (_, Some(m)) => Mark::Mcid(m),
-                        _ => Mark::Other,
+                    let artifact = tag == b"Artifact";
+                    let mcid = mcid.filter(|_| !artifact);
+                    self.marks.push(Mark {
+                        mcid: mcid.or(self.inside_mcid()),
+                        accounted_for: artifact || mcid.is_some() || self.tagged_or_artifact(),
                     });
                 }
                 "EMC" => {
@@ -980,13 +981,13 @@ impl<'a> Walker<'a> {
                             .get(b"Resources")
                             .ok()
                             .and_then(|r| resolve(doc, r).as_dict().ok());
-                        let saved = self.marks.clone();
+                        let open = self.marks.len();
                         let inner = GState {
                             ctm: gs.ctm,
                             ..gs.clone()
                         };
                         self.walk_stream(group, own.or(resources), &inner, Kind::Aside, depth + 1);
-                        self.marks = saved;
+                        self.marks.truncate(open);
                     }
                 }
             }
@@ -1062,9 +1063,9 @@ impl<'a> Walker<'a> {
                     .get(b"Resources")
                     .ok()
                     .and_then(|r| resolve(doc, r).as_dict().ok());
-                let saved = self.marks.clone();
+                let open = self.marks.len();
                 self.walk_stream(cell, own.or(resources), gs, Kind::Aside, depth + 1);
-                self.marks = saved;
+                self.marks.truncate(open);
             }
             // Shading pattern.
             Object::Dictionary(d) => {

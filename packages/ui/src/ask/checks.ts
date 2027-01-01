@@ -1,6 +1,8 @@
 import { normalize } from '../ai/chat/commands';
 import { translate } from '../i18n/messages';
+import { asksTheWorld } from './content';
 import type { Journal } from './journal';
+import { asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
 
@@ -17,12 +19,17 @@ import type { WebHit, WebPage } from './research';
  * else is a cross with the reason beside it, and the rest of the request
  * still runs.
  *
+ * An answer in words is none of these. It was ticked when it was whole, so
+ * a model that wrote "I sent it" got a tick for a file nobody sent, and
+ * every rule about its words missed some and hid right answers (2026-12-31).
+ * Words are no deed: they end `answered`, with neither mark.
+ *
  * Everything here is plain code over what the step left behind — no model
  * is asked whether it did well.
  */
 
-/** How a step ended: done and proven, not done (with the reason), or stopped by the person. */
-export type StepEnd = 'done' | 'failed' | 'stopped';
+/** How a step ended: done and proven, answered or written in words, not done (with the reason), or stopped by the person. */
+export type StepEnd = 'done' | 'answered' | 'failed' | 'stopped';
 
 /** A file a step made. */
 export interface MadeFile {
@@ -59,6 +66,8 @@ export interface Verdict {
 type Language = 'ar' | 'en';
 
 const done = (note = '', files?: MadeFile[]): Verdict => ({ end: 'done', note, ...(files?.length ? { files } : {}) });
+/** Words, as they were asked for or as all there was to give; `note` says what they are not. */
+export const answered = (note = ''): Verdict => ({ end: 'answered', note });
 const failed = (note: string, files?: MadeFile[]): Verdict => ({ end: 'failed', note, ...(files?.length ? { files } : {}) });
 
 /** A time as a clock reads it: 0:42, 3:05. */
@@ -83,23 +92,38 @@ const OTHER_LANGUAGE =
   /\b(?:arabic|english|french|spanish|german|urdu|hindi|turkish|translate|translation|formula|code|command|email address|link|url)\b|(?:انجليزي|انقليزي|انكليزي|الانجليزيه|عربي|العربيه|فرنسي|اردو|ترجم|ترجمه|معادله|كود|رابط)/;
 
 /** What is wrong with a written answer, when something is. */
-export type AnswerFault = 'empty' | 'time' | 'cut' | 'language';
+export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
+
+/**
+ * The examples a model is given in its instructions (`ANSWER_PROMPT`), and
+ * what a request that they do answer has in it. A small model hands one over
+ * as the answer now and then: «احكي لي عن غزوة أحد» got "The capital of France
+ * is Paris" (the real model, 2026-12-31).
+ */
+const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
+  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capital|eiffel)\b|فرنس|باريس|عاصم|ايفل/],
+  [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
+];
 
 /**
  * Whether an answer holds: something was written, the engine was not
  * stopped by its time limit, the reply was not cut at its length, and it is
- * in the language the person used (unless they asked for another).
+ * in the language the person used (unless they asked for another), and it
+ * is no example out of its instructions. `before`: the turn it may go on from.
  */
 export function answerFault(
   written: string,
   asked: string,
   language: Language,
-  how: { cutOff?: boolean; timedOut?: boolean } = {},
+  how: { cutOff?: boolean; timedOut?: boolean; before?: string } = {},
 ): AnswerFault | null {
   const text = written.trim();
   if (!text) return 'empty';
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
+  const said = normalize(text).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const about = normalize(`${how.before ?? ''} ${asked}`);
+  if (EXAMPLES.some(([example, answers]) => example.test(said) && !answers.test(about))) return 'example';
   if (OTHER_LANGUAGE.test(normalize(asked))) return null;
   const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
   const latin = text.match(LATIN_LETTER)?.length ?? 0;
@@ -118,12 +142,135 @@ export function arabicShare(text: string): number {
   return arabic + latin === 0 ? 0 : arabic / (arabic + latin);
 }
 
-/** An answer's end: a tick when it holds, a cross that says what is wrong. */
+/** An answer's end: words, which get no tick, or a cross that says what is wrong with them. */
 export function answerVerdict(fault: AnswerFault | null, language: Language, minutes = 0): Verdict {
   if (fault === 'empty') return failed(translate(language, 'ask.check.answer.empty'));
   if (fault === 'time') return failed(translate(language, 'ask.check.answer.time', { minutes: Math.max(1, minutes) }));
+  if (fault === 'example') return failed(translate(language, 'ask.check.answer.off'));
   if (fault === 'cut') return failed(translate(language, 'ask.check.answer.cut'));
-  return done();
+  return answered();
+}
+
+/* ------------------------------------------------------------- claimed acts */
+
+const ACTS_EN =
+  'sent|emailed|mailed|forwarded|shared|delivered|messaged|texted|replied|called|phoned|booked|scheduled|ordered|bought|purchased|paid|deleted|removed|erased|moved|copied|renamed|opened|closed|saved|printed|uploaded|downloaded|submitted|posted|published|signed|attached|converted|compressed|merged|installed|transferred|cancelled|canceled|faxed|shipped|returned|refunded|reserved|registered|renewed|confirmed|approved|notified|informed|invited|reminded|pinged|wired|archived|restarted|locked|unlocked|blocked|muted|unmuted|emptied|cleared|cleaned|backed up|turned (?:\\S+ ){0,3}?(?:on|off)|switched (?:\\S+ ){0,3}?(?:on|off)|shut down|connected|disconnected|enabled|disabled|subscribed|unsubscribed';
+/** What is made or changed on the computer; "I added a reason beside each one" is only about the answer. */
+const THINGS_EN = 'files?|folders?|documents?|pdfs?|events?|meetings?|appointments?|reminders?|alarms?|timers?|calendars?|settings?|passwords?|presentations?|spreadsheets?';
+const SOON = String.raw`(?:(?:just|already|now|successfully|also|gone ahead and) )*`;
+/** "I sent…", "I've just emailed…", "I created the folder": the one who speaks did it. */
+const CLAIMED_EN = new RegExp(
+  String.raw`\b(?:i|i ve|i have|we|we ve|we have) ${SOON}(?:(?:${ACTS_EN})\b|(?:created|made|added|changed|updated|set|scheduled) (?:\S+ ){0,3}(?:${THINGS_EN})\b)`,
+);
+/** "The file has been sent", "your meeting is booked", "email sent", "done": said of the request itself. */
+const ENDED_EN = new RegExp(
+  String.raw`^(?:(?:ok|okay|yes|sure|great|alright|all) )*(?:done|sent|completed|finished|deleted|booked|opened|moved|printed|saved|(?:e-?mail|file|message|document|pdf|report|meeting|fax|payment|transfer|order|booking|reminder|alarm|timer) ${SOON}(?:set|${ACTS_EN}))\b|\b(?:has|have) been ${SOON}(?:completed|processed|set|added|created|changed|updated|${ACTS_EN})\b|\b(?:your|the|this|that|it|they|everything)(?: \S+){0,3} (?:is|are|was|were|s) ${SOON}(?:${ACTS_EN})\b`,
+);
+
+/** "Wi-Fi is now off", "the trash is empty", "your files are backed up": how the computer is said to be, after it was asked for. */
+const IS_SO_EN = /\b(?:is|are|s) (?:now |already |all |completely |successfully )*(?:off|on|empty|clear|clean|safe|gone|set|ready|running)$/;
+
+/** "Paid.", "Calling Ahmed now.", "It's on its way to Ahmed", "Ahmed now has the file": an order said to be carried out, or being so. */
+const UNDER_WAY_EN = new RegExp(
+  String.raw`^(?:(?:ok|okay|yes|sure|great|alright|all) )*(?:(?:${ACTS_EN})\b|(?:i m |i am |i ll |i will )?(?:now )?(?:sending|e-?mailing|forwarding|sharing|calling|dialing|dialling|messaging|texting|booking|ordering|paying|transferring|deleting|moving|copying|opening|printing|uploading|downloading|locking|restarting|emptying|backing up|turning (?:off|on))\b)|\bon (?:its|the|their) way to\b|\bnow has (?:it|this|the|your)\b`,
+);
+/** «جاري الاتصال بأحمد», «الملف في طريقه لأحمد», «وصل الملف لأحمد». */
+const UNDER_WAY_AR = /^(?:(?:حسنا|طيب|ابشر|نعم|اوكي) )*(?:جاري?|يتم|يجري) \S|(?:^|\s)في طريق(?:ه|ها|هم)(?=\s|$)|^(?:(?:حسنا|طيب|ابشر|نعم|اوكي) )*(?:وصل|وصلت|وصله|وصلها) (?:ال|ل)\S/;
+
+const DID_AR =
+  '(?:ارسلت|بعثت|طرشت|حولت|شاركت|اتصلت|كلمت|حجزت|جدولت|طلبت|اشتريت|دفعت|سددت|حذفت|مسحت|ازلت|نقلت|نسخت|فتحت|اغلقت|سكرت|قفلت|اقفلت|حفظت|طبعت|رفعت|حملت|نزلت|وقعت|ارفقت|ضغطت|دمجت|رتبت|رجعت|انشات|فرغت|طفيت|شغلت|اطفات|عطلت|فعلت|الغيت|رديت|ابلغت|بلغت)(?:ه|ها|هم|هما)?';
+/** «أرسلت الملف», «قمت بإرساله», «تم الإرسال», «تم», «الجهاز مقفل الآن». */
+const CLAIMED_AR = new RegExp(
+  String.raw`(?:^|\s)(?:${DID_AR}|(?:قمت|قمنا) ب\S+|(?:تم|تمت) \S+)(?=\s|$)|^(?:(?:حسنا|طيب|ابشر|نعم|اوكي) )?(?:تم|تمام تم|خلصت|انتهيت|جاهز)(?=\s|$)|\s(?:مقفل|مغلق|مطفا|مطفي|شغال|فارغ|فاضي|محفوظ)(?:ه)?(?: (?:الان|الحين))?$`,
+);
+
+/** "I haven't sent", «لم أرسل»: the words of not having done it. */
+const NOT_DONE = /\b(?:not|never|nothing|cannot|can t|couldn t|didn t|haven t|hasn t|wasn t|isn t|unable|won t|don t)\b|(?:^|\s)(?:لم|ما|لا|لن|لست|بدون|ليس)(?=\s|$)/;
+/** "Once I have sent it", «إذا أرسلته»: what follows has not happened. "I sent it before the meeting" has: what stands before the word is read. */
+const DEPENDS = /(?:^|\s)(?:before|once|after|when|if|until|unless|قبل|بعد|اذا|لو|لما)(?=\s|$)/;
+
+/**
+ * Whether `said`, words a model wrote, claims to have done what `asked`
+ * asked for. A model only writes: whatever ZOOD does, it does in a lane of
+ * its own, with a check behind its tick. Yet asked to email a file it once
+ * answered "Done. I sent the file to Ahmed by email.", and that was ticked.
+ *
+ * Words asked for as words (a message to write, a summary) and the answer
+ * to a question may speak of things sent: they are not about this request.
+ */
+export function claimsAnAct(said: string, asked: string): boolean {
+  const sentences = sentencesOf(said);
+  if (asksForWords(asked)) return asksForReply(asked) && REPLIED.test(sentences[0] ?? '');
+  // "Done." answers nothing: it is a claim whatever was asked. Said of things ("the file has been
+  // sent"), only where something was to be done.
+  return saysItDid(said) || DONE.test(sentences[0] ?? '') || (ordersIt(asked) && sentences.some((sentence) => ENDED_EN.test(sentence) || IS_SO_EN.test(sentence) || UNDER_WAY_EN.test(sentence) || CLAIMED_AR.test(sentence) || UNDER_WAY_AR.test(sentence)));
+}
+
+/** "Done.", "Done, Ahmed has it", «تم.» */
+const DONE = /^(?:(?:ok|okay|yes|sure|great|alright|all) )*(?:done|all set|consider it done|it s done)\b|^(?:(?:حسنا|طيب|ابشر|نعم|اوكي) )*تم$/;
+/** "I replied to Sara", «تم الرد»: of a reply that was only to be written. */
+const REPLIED = /^(?:(?:ok|okay|yes|sure|great) )*(?:done|sent)$|^(?:i|i ve|i have) (?:just )?(?:replied|responded|answered|sent (?:it|(?:your|the|a) (?:reply|response|answer|message|e-?mail)))\b|^(?:your|the) (?:reply|response|answer|message) (?:has been|is|was) sent\b|^(?:تم|تم الرد|تم ارسال|رديت|جاوبت|ارسلت الرد)(?= |$)/;
+const sentencesOf = (said: string): string[] =>
+  said
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .map((sentence) => normalize(sentence.replace(/['’]/g, ' ')))
+    .map((sentence) => sentence.split(DEPENDS)[0]!.trim())
+    .filter((sentence) => sentence && !NOT_DONE.test(sentence));
+
+/** "I sent it", «أرسلته»: the model's own line says that it did something out in the world. */
+export function saysItDid(said: string): boolean {
+  return sentencesOf(said).some((sentence) => CLAIMED_EN.test(sentence) || new RegExp(String.raw`(?:^|\s)${DID_AR}(?=\s|$)`).test(sentence));
+}
+
+/**
+ * What has to be said beside words that answered `asked`. `claim`: something
+ * was to be done and they say that it was, so the truth is said first and
+ * they stand behind a button. `words`: something was to be done, and they
+ * are all there is. Null where words are what was asked for. None of them is
+ * a cross or takes the words away, so a request read wrongly here costs a
+ * line beside a right answer, never the answer (2026-12-31). `toDo`: the
+ * planner read the request as something to do, also where no rule here does.
+ */
+export function onlyAnswered(said: string, asked: string, toDo = false): 'claim' | 'words' | null {
+  const claims = claimsAnAct(said, asked);
+  if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
+  if (asksForWords(asked)) return null;
+  // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
+  if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
+  return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
+}
+
+/** Advice, a wish or an offer: nothing it says is so, or was done. */
+const ADVISES =
+  /\b(?:you (?:can|could|should|may|might|need to|have to)|(?:can|could|shall|may) (?:i|we)|i (?:can|could) (?:help|write|try)|let me|try|maybe|perhaps|if you)\b|^(?:take|try|use|raise|breathe|drink|eat|rest|sleep|keep|make|add|ask|check|open|press|click|go|start|stop|put|write|call|tell|talk|walk|stand|sit|practi[sc]e|consider|avoid|remember|think|see|look|read|choose|pick|do|don t|please)\b|^(?:(?:\S+ )?(?:good (?:morning|evening|afternoon|night|luck|for you|job|question)|hello|hi|hey|welcome|thank|thanks|congratulations|well done|sorry|glad|happy|enjoy|sounds|anytime|wishing)\b)(?! to (?:say|tell|report))|^(?:that|this|it) (?:is|s|makes|must|sounds) (?:\S+ )?(?:normal|good|great|nice|lovely|hard|happy|kind|funny|be|tough|okay|fine)\b|^you (?:are|re) (?:very |so |most )?(?:welcome|right|kind|not alone)\b|^i (?:hope|wish)\b|^i (?:am|m) (?:well|fine|good|sorry|glad|happy|here|zood|just)\b|^(?:خذ|خذي|جرب|جربي|حاول|حاولي|اشرب|ارتاح|استخدم|اضغط|افتح|تاكد|لا ت\S+|تدرب|قم|نام|اكتب|اسال|راجع|العفو|عفوا|اهلا|هلا|مرحبا|حياك|صباح|مساء|بالتوفيق|الف|مبروك|الله|سلامتك|شكرا|اسف|يسعدني|بالعافيه|بالهنا|في خدمتك|ولا يهمك)(?=\s|$)|(?:^|\s)(?:يمكنك|تقدر|ممكن|اقدر|يمكنني|الافضل|انصحك|لو)(?=\s|$)/;
+/** What is looked up, not done: "capital of Japan", "the tallest building in Riyadh", «الفرق بين…». It says nothing of how things are. */
+const TOPIC_EN = /^\S+(?: \S+)?$|^[\d\s+*/x%.-]+$|^\d+ \S+ \d+$|^(?!any |no |some |time )(?:the |an? )?\S+(?: \S+){0,2} (?:of|for|between) [^,]+$|^(?:the )?\S+(?:est| best| most \S+) \S+ in /;
+const FINITE_EN = /\b(?:i|we|he|she|they|it|you|nobody|someone|somebody|everyone|is|are|am|was|were|s|has|have|had|hasn|isn|aren|need|needs|want|wants|should|must|would|will|can|could|never|still|got|gets|keep|keeps|expects?|\S+ed)\b/;
+const TOPIC_AR = /^(?:عاصمه|عمله|سكان|عكس|عدد|معني|مرادف|ضد|الفرق|فرق|تعريف|سبب|اسباب|افكار|امثله|مثال|تاريخ|طريقه|فوائد|سعر|اسم|اسماء|ا[ء-ي]{3}(?= \S+ (?:في|ب)))(?= )/;
+/** "I haven't sent it", «ما أقدر أرسله»: it says itself that nothing was done. */
+const OWNS_UP = /^(?:i|we) (?:\S+ )?(?:not|never|cannot|can t|couldn t|didn t|haven t|won t|don t|am unable|m unable)\b|^(?:لم|ما|لا|لن) (?:اقدر|استطيع|استطع|يمكنني|ارسل|عندي|املك|افعل|اسوي)/;
+/** Thanks alone, and what was not understood: words are what answers them. */
+const SELF = /^(?:never mind|nevermind|forget it|nothing|no worries|(?:خلاص )?ولا شي|خلاص|انسى|انسي الموضوع)$|^(?:(?:ok|okay|great|perfect|good|nice|many|so|very|much|a lot|you|zood|thanks|thank|cheers|شكرا|مشكور|يعطيك العافيه|جزيلا|يا|زود)(?: |$))+$|^(?:i|we) (?:do not|don t|dont|didn t|can t|cannot) (?:understand|get|follow|know|remember)\b|^(?:ما|مو) (?:فهمت|افهم|فاهم|اعرف|ادري|عرفت)(?=\s|$)/;
+
+/**
+ * Something said of how things are ("the rent is due today", "Huda never got
+ * her payslip", «السواق واقف عند الباب») that no rule knows for an order, and
+ * answered by how they now are: "It went out this morning." Lists of the ways
+ * an order is hidden never held (18 of 44 new ones were missed, the third
+ * judge, 2026-12-31), so none is looked for: whatever is not a question, a
+ * thing to look up or small talk has the truth beside it, unless the answer
+ * is only advice or a kind word. That costs a true line beside some small talk.
+ */
+function saysHowItIs(said: string, asked: string): boolean {
+  const about = normalize(asked.replace(/['’]/g, ' '));
+  if (/[?؟]\s*$/.test(asked) || SELF.test(about) || asksTheWorld(asked)) return false;
+  if (TOPIC_AR.test(about) || (/^[a-z]/.test(about) && TOPIC_EN.test(about) && !FINITE_EN.test(about)) || !/\s/.test(about)) return false;
+  const first = said
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .filter((one) => one.trim() && !/[?؟]\s*$/.test(one))
+    .slice(0, 2)
+    .map((one) => normalize(one.replace(/^(?:thanks|thank you|sorry|sure|ok(?:ay)?|great|good news|congratulations|شكرا|ابشر|أبشر|طيب|مبروك|العفو)\s*[,،:]\s*(?=\S)/i, '').replace(/['’]/g, ' ')));
+  return first.some((one) => !ADVISES.test(one) && !OWNS_UP.test(one));
 }
 
 /* ------------------------------------------------------------------- search */
@@ -396,7 +543,16 @@ export function toolVerdict(report: ToolDone | null, language: Language, minutes
 
 /* --------------------------------------------------------------------- tally */
 
-/** How many steps are done, of how many: the request's last line. */
-export function tally(ends: readonly (StepEnd | null | undefined)[], steps: number): { done: number; of: number } {
-  return { done: ends.slice(0, steps).filter((end) => end === 'done').length, of: steps };
+/** How many steps are done and how many answered in words, of how many. */
+export function tally(ends: readonly (StepEnd | null | undefined)[], steps: number): { done: number; answered: number; of: number } {
+  const count = (which: StepEnd) => ends.slice(0, steps).filter((end) => end === which).length;
+  return { done: count('done'), answered: count('answered'), of: steps };
+}
+
+/** The request's last line: "2 of 2 done", "1 done, 1 answered", and with a step that failed "1 done, 1 answered, of 3". */
+export function tallyWords(ends: readonly (StepEnd | null | undefined)[], steps: number, language: Language): string {
+  const { done: did, answered: told, of } = tally(ends, steps);
+  if (told === 0) return translate(language, 'ask.plan.tally', { done: did, of });
+  const words = did === 0 ? translate(language, 'ask.plan.tally.answered', { answered: told }) : translate(language, 'ask.plan.tally.both', { done: did, answered: told });
+  return did + told === of ? words : translate(language, 'ask.plan.tally.some', { words, of });
 }

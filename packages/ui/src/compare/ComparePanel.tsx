@@ -15,6 +15,7 @@ import { isTauriHost, pickPdfFile } from '../core/host-tauri';
 import { useI18n } from '../i18n/useT';
 import type { Direction, TKey, TParams } from '../i18n/messages';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { asksForPassword } from '../state/openCopy';
 import { isPdf } from '../state/pdfFile';
 import { comparisonFileName } from '../state/saveFile';
 import { comparePages } from './comparison';
@@ -70,6 +71,8 @@ interface Texts {
   open: 'older' | 'newer';
   /** The pages that look different, pictured as the open document has them; null if that could not be compared. */
   looks: Look[] | null;
+  /** The files compared that ask for a password, by name: the report has their words, and opens for anyone. */
+  asking: string[];
 }
 
 /** One side of a comparison, as bytes to open. */
@@ -314,6 +317,7 @@ export function ComparePanel() {
       };
       const looks = (older: Side, newer: Side, pictured: 'older' | 'newer') =>
         compareLooks(client, older, newer, pictured).catch(() => null);
+      const asking = asksForPassword(services.document, password) ? [name] : [];
       if (source === 'revision' && selected) {
         const earlierBytes = bytes.slice(0, selected.length);
         const pages = await readPages(client, earlierBytes.slice(0), password);
@@ -322,6 +326,7 @@ export function ComparePanel() {
           older: { is: { kind: 'revision', number: selected.number, name }, pages },
           newer: open,
           open: 'newer',
+          asking,
           looks: await looks(
             { bytes: earlierBytes, password },
             { bytes: current, password },
@@ -335,6 +340,8 @@ export function ComparePanel() {
           older: open,
           newer: { is: { kind: 'file', name: other.name }, pages },
           open: 'older',
+          // One chosen here has a password only when it asked for it.
+          asking: other.password === undefined ? asking : [...new Set([...asking, other.name])],
           looks: await looks(
             { bytes: current, password },
             { bytes: other.bytes, password: other.password },
@@ -437,6 +444,8 @@ export function ComparePanel() {
     });
     void services
       .saveReport(html, comparisonFileName(state.document?.name ?? 'document'))
+      // The report quotes both versions, for anyone who has it.
+      .then((saved) => saved && services.tellOpen({ made: 'taken', names: shown.asking }))
       .catch(() => dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveFailed' }));
   };
 
@@ -547,7 +556,7 @@ export function ComparePanel() {
                 </span>
               </div>
               {other.locked && (
-                <form
+                <form noValidate
                   className="compare-unlock"
                   onSubmit={(event) => {
                     event.preventDefault();

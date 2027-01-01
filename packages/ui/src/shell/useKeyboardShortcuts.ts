@@ -4,12 +4,12 @@ import { SHEET_QUERY } from './sheetDrag';
 import { comboOf, normalizeKeys, shortcutLetter } from './shortcutEcho';
 import { isApplePlatform, useMenuModel } from './menuModel';
 import type { MenuItemModel } from './menuModel';
-import { isEditable } from './typing';
+import { isCovered, isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
 import { linkJumpsIn } from '../embed/linkJumps';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway } from '../embed/markKeys';
+import { deleteSelectedMarks, embedLayerOpen, formToolInHand, putToolAway } from '../embed/markKeys';
 import { remoteView } from '../remote/store';
 import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
@@ -89,12 +89,14 @@ export function useKeyboardShortcuts(): void {
       }
       // Delete and Backspace remove the mark selected on the page, as its bin
       // button does (embed/markKeys.ts). While words are typed they are the
-      // typing's, and nothing goes from behind a dialog or the slides.
+      // typing's, and nothing goes from behind a dialog, the slides or one of
+      // EmbedPDF's own windows: Delete with its Print window open took away
+      // the mark that was selected behind it (2026-12-31).
       if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && !event.shiftKey) {
         const target = event.composedPath()[0] as Element | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
-        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting) return;
+        if (isEditable(target) || target?.closest?.('select') || isCovered() || embedLayerOpen(registry)) return;
         if (deleteSelectedMarks(registry)) event.preventDefault();
         return;
       }
@@ -105,8 +107,15 @@ export function useKeyboardShortcuts(): void {
         const target = event.composedPath()[0] as HTMLElement | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || layerOpenRef.current || !services.embedShowing || warraqOwnsDocument(current)) return;
-        const onPage = target?.isContentEditable === true && target.getRootNode() instanceof ShadowRoot;
-        if (isEditable(target) && !onPage) return;
+        const inView = target?.getRootNode() instanceof ShadowRoot;
+        const onPage = target?.isContentEditable === true && inView;
+        if (isEditable(target) && !onPage) {
+          // The boxes of a field's properties, open beside the page while the
+          // tool that made it is still in the hand: left first, which keeps
+          // what was typed (row J25, 2026-12-31). Any other box is its own.
+          if (!inView || !formToolInHand(registry)) return;
+          target?.blur();
+        }
         if (!putToolAway(registry)) return;
         event.preventDefault();
         if (onPage) target.blur();

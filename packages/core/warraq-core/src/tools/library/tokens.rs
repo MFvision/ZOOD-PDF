@@ -91,6 +91,19 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_stored_as_two_characters_makes_the_same_word() {
+        // A Mac hands over file names this way.
+        assert_eq!(
+            terms("شو\u{0654}ون الموظفين ري\u{0654}يس رى\u{0654}يس ا\u{0654}حمد"),
+            terms("شؤون الموظفين رئيس رئيس أحمد")
+        );
+        let line = "قسم شو\u{0654}ون، ثم غادر";
+        let tokens = tokenize(line);
+        let word = tokens.iter().find(|t| t.text == "شؤون").expect("found");
+        assert_eq!(&line[word.start..word.start + word.len], "شو\u{0654}ون");
+    }
+
+    #[test]
     fn a_token_points_back_at_the_original_bytes_marks_and_all() {
         let line = "قال: «مَرْحَباً» ثم غادر.";
         let tokens = tokenize(line);

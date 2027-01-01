@@ -12,7 +12,7 @@ import { startRecognizer } from '../ocr/engine';
 import type { Recognizer } from '../ocr/engine';
 import { startPdfium } from '../batch/pdfium';
 import type { PdfiumTools } from '../batch/pdfium';
-import { friendlyError, rawMessage } from '../batch/friendlyError';
+import { friendlyError } from '../batch/friendlyError';
 import type { FailedPhase } from '../batch/friendlyError';
 import { runBatch, withoutPassword } from '../batch/run';
 import type { FileState, LeftOut } from '../batch/run';
@@ -39,6 +39,8 @@ export interface QuickRun {
   files: readonly QuickFile[];
   options: unknown;
   password?: string;
+  /** Passwords given before this one: Combine takes its files all at once, and two of them can have one each. */
+  earlier?: readonly string[];
   /** Convert to PDF: one PDF of all the files. */
   onePdf?: boolean;
   client: CoreClient;
@@ -56,12 +58,8 @@ export function quickSuffix(tool: QuickTool, t: (key: TKey) => string): string {
   return key in dictionaries.en ? t(key) : '';
 }
 
-const failure = (error: unknown, phase?: FailedPhase): FileState => ({
-  state: 'failed',
-  step: null,
-  key: friendlyError(error, phase),
-  message: rawMessage(error),
-});
+const failed = (key: TKey): FileState => ({ state: 'failed', step: null, key });
+const failure = (error: unknown, phase?: FailedPhase): FileState => failed(friendlyError(error, phase));
 
 const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
@@ -120,20 +118,85 @@ export async function runQuick(run: QuickRun): Promise<void> {
   if (tool.id === 'topdf') return convertAll(run, out);
 }
 
+/** What keeps a file from being read, by itself and with the password given; null when nothing does. */
+async function whyClosed(client: CoreClient, path: string, password?: string | null): Promise<FileState | null> {
+  let phase: FailedPhase = 'read';
+  try {
+    const bytes = await readBatchFile(path);
+    phase = 'step';
+    void (await client.open(bytes, password || undefined)).free();
+    return null;
+  } catch (error) {
+    return asksPassword(error) ? failed(password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword') : failure(error, phase);
+  }
+}
+
+/**
+ * How each file stands when they were not made into one. The engine says that
+ * one of them did not open, not which, and a plain file was called protected
+ * beside one that is (row L27 of the bug list). So each is tried by itself:
+ * the others wait for a password with it, and where no password will do they
+ * are told that it was another of them.
+ */
+async function notCombined({ files, client, signal }: QuickRun, passwords: readonly (string | null)[], error: unknown): Promise<FileState[]> {
+  const why: (FileState | null)[] = [];
+  for (const [key, file] of files.entries()) {
+    if (signal.aborted) return files.map(() => ({ state: 'cancelled' }));
+    why.push(await whyClosed(client, file.path, passwords[key]));
+  }
+  const closed = why.filter((state) => state !== null);
+  if (closed.length === 0) return files.map(() => failure(error));
+  const waits = closed.every(wantsPassword);
+  return why.map((state) => {
+    if (waits) return state ?? { state: 'waiting' };
+    return state && !wantsPassword(state) ? state : failed('quick.combine.another');
+  });
+}
+
+/**
+ * What opens each file: nothing, for most, then the last password given, or one
+ * given before for another file. Nothing first: a PDF that only limits
+ * printing or copying opens for everybody, and refused the password typed for
+ * the file beside it (L50, 2027-01-01).
+ */
+async function passwordsOf({ files, client, password, earlier = [], signal }: QuickRun): Promise<(string | null)[]> {
+  const last = password || null;
+  const found = files.map(() => last);
+  if (!last) return found;
+  for (const [key, file] of files.entries()) {
+    for (const tried of [null, last, ...earlier]) {
+      if (signal.aborted) return found;
+      if (await whyClosed(client, file.path, tried)) continue;
+      found[key] = tried;
+      break;
+    }
+  }
+  return found;
+}
+
 /** Every file into one, in the order given, beside the first. */
-async function combineAll({ files, client, password, onState, onOutput }: QuickRun, suffix: string, out: Output) {
+async function combineAll(run: QuickRun, suffix: string, out: Output) {
+  const { files, client, signal, onState, onOutput } = run;
   files.forEach((_, key) => onState(key, { state: 'working', step: 0 }));
+  const passwords = await passwordsOf(run);
+  let made = false;
   try {
     const blobs = await Promise.all(files.map((file) => readBatchFile(file.path)));
-    const { blobs: made } = await client.callStatic<{ pageCount: number }>('pages.combine', { passwords: files.map(() => password || null) }, blobs);
-    const bytes = made[0];
+    const { blobs: combined } = await client.callStatic<{ pageCount: number }>('pages.combine', { passwords }, blobs);
+    const bytes = combined[0];
     if (!bytes) throw new Error('E_COMBINE: nothing came back');
+    made = true;
+    if (signal.aborted) return files.forEach((_, key) => onState(key, { state: 'cancelled' }));
     const first = files[0]!;
     const written = await writeBatchResult(new Uint8Array(bytes), out.name(first.name, suffix, 'pdf'), out.target(first.path));
     onOutput(0, written);
-    files.forEach((_, key) => onState(key, { state: 'done', output: baseName(written) }));
+    for (const [key, file] of files.entries()) {
+      // Said of those alone that did not open without one.
+      onState(key, { state: 'done', output: baseName(written), ...(passwords[key] !== null && { leftOut: [{ key: 'openCopy.combined' as const, params: { name: file.name } }] }) });
+    }
   } catch (error) {
-    files.forEach((_, key) => onState(key, failure(error)));
+    const states = made ? files.map(() => failure(error)) : await notCombined(run, passwords, error);
+    states.forEach((state, key) => onState(key, signal.aborted ? { state: 'cancelled' } : state));
   }
 }
 
@@ -159,7 +222,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
         const groups = splitGroups(options as SplitOptions, open.pageCount);
         // One of several files, and too short for any of the parts.
         if (!groups) {
-          onState(key, { state: 'failed', step: null, key: 'batch.error.noPages' });
+          onState(key, failed('batch.error.noPages'));
           continue;
         }
         let first = '';
@@ -168,6 +231,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
           onState(key, { state: 'working', step: 0, detail: { key: 'quick.split.detail', params: { part: index + 1, of: groups.length } } });
           const { blobs } = await open.call('pages.extract', { pages });
           if (!blobs[0]) throw new Error('E_SPLIT: a part came back empty');
+          if (signal.aborted) break;
           const written = await writeBatchResult(new Uint8Array(blobs[0]), out.name(file.name, suffix, 'pdf', index + 1), out.target(file.path));
           if (index === 0) {
             first = written;
@@ -185,7 +249,7 @@ async function splitAll({ files, options, client, password, signal, onState, onO
         void open.free();
       }
     } catch (error) {
-      if (asksPassword(error)) onState(key, { state: 'failed', step: null, key: password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword' });
+      if (asksPassword(error)) onState(key, failed(password ? 'batch.error.wrongPassword' : 'batch.error.needsPassword'));
       else onState(key, failure(error, phase));
     }
   }
@@ -206,13 +270,17 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const names = group.map((key, at) => (group.slice(0, at).some((other) => files[other]!.name === files[key]!.name) ? `${at + 1}/${files[key]!.name}` : files[key]!.name));
       const sources = await Promise.all(group.map(async (key, at) => ({ name: names[at]!, bytes: await readBatchFile(files[key]!.path) })));
       const result = await createPdf(sources, DEFAULT_CREATE_OPTIONS, environment);
+      if (signal.aborted) {
+        group.forEach((key) => onState(key, { state: 'cancelled' }));
+        continue;
+      }
       const first = files[group[0]!]!;
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      const leftOut = lostIn(result.report);
+      const leftOut = lostIn(result.report).map((what) => (group.length < files.length ? { ...what, of: first.name } : what));
       group.forEach((key, at) => {
-        if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
+        if (result.report.tooLarge.includes(names[at]!)) onState(key, failed('batch.error.tooBig'));
         else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
         else {
           // What the PDF as a whole lacks is said once, on its first file.
@@ -230,11 +298,11 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
 /** What a report counts as not in the PDF. Another count added to it does not compile until it is said here too. */
 type Counted = Exclude<{ [K in keyof CreateReport]: CreateReport[K] extends number ? K : never }[keyof CreateReport], 'pages'>;
 const SAID: Record<Counted, TKey> = {
-  missingGlyphs: 'create.missingGlyphs',
-  picturesLeftOut: 'create.picturesLeftOut',
   formulasLeftOut: 'create.formulasLeftOut',
-  commentsLeftOut: 'create.commentsLeftOut',
+  picturesLeftOut: 'create.picturesLeftOut',
   embeddedLeftOut: 'create.embeddedLeftOut',
+  commentsLeftOut: 'create.commentsLeftOut',
+  missingGlyphs: 'create.missingGlyphs',
 };
 
 /** What a new PDF does not have of its files, as the Create panel says it. */
@@ -255,4 +323,13 @@ export function cutShort(state: FileState): boolean {
 /** Whether a failed file only wants its password: the quick window can ask for it. */
 export function wantsPassword(state: FileState | undefined): boolean {
   return state?.state === 'failed' && (state.key === 'batch.error.needsPassword' || state.key === 'batch.error.wrongPassword');
+}
+
+/**
+ * What a tool takes again when `some` of its files did not work: those alone,
+ * or `all` of them where one file is made of all. Combine with the protected
+ * file by itself would make a PDF without the others.
+ */
+export function takenAgain<T>(tool: QuickTool, some: readonly T[], all: readonly T[]): T[] {
+  return tool.id === 'combine' && some.length > 0 ? [...all] : [...some];
 }

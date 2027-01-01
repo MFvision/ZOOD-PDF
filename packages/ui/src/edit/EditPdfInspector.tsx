@@ -182,7 +182,7 @@ function LinkForm({
   const uriOk = /^(https?:\/\/[^\s/]+|mailto:\S+@\S+)/i.test(uri.trim()) && isOpenableUrl(uri);
   const valid = kind === 'uri' ? uriOk : pageOk;
   return (
-    <form
+    <form noValidate
       className="edit-pdf-link-form"
       onSubmit={(event) => {
         event.preventDefault();
@@ -205,7 +205,7 @@ function LinkForm({
         {kind === 'uri' ? (
           <label className="field">
             <span>{t('editPdf.address')}</span>
-            <input className="text-input" dir="ltr" type="url" value={uri} onChange={(e) => setUri(e.target.value)} aria-invalid={!uriOk} />
+            <input className="text-input" dir="ltr" type="url" title="" value={uri} onChange={(e) => setUri(e.target.value)} aria-invalid={!uriOk} />
           </label>
         ) : (
           <label className="field">

@@ -34,6 +34,17 @@ Middle value of three runs, unless the row says otherwise.
 | 79 MB scan: save after one page deleted (1 run each) | 1.7 s | 0.9 s |
 | 100 pages: first picture on screen | 751 ms | 707 ms |
 | 100 pages: export to Word (1 run each) | 9.9 s | 10.6 s (not worked on) |
+| 500 pages: export to Word (3 runs each, 2027-01-01) | 82.4, 82.6, 83.0 s | 49.5, 50.5, 50.9 s |
+| 2,000 pages: export to Word (1 run each, 2027-01-01) | 738 s | 188 s |
+
+**Export to Word no longer costs more a page in a longer file** (row J28). Reading a page's web
+links went through the engine's door for changes, which forgets everything prepared for the
+whole file, so the copy of the file without its text was made again for every page: 11 ms of
+drawing waited for 337 ms of preparing on 2,000 pages. It is made once now. Drawing a page
+without its text, a page, over 40 pages (one-time preparing included): 34.6, 87.0 and 307.1 ms
+on 100, 500 and 2,000 pages before; 13.5, 15.0 and 21.3 ms after. The Word file made from the
+2,000 pages has the same size to the byte. The lines of the pages read are kept as well, which
+costs the engine 8 MB on 500 pages (56 to 64 MB). All on the web build on Linux.
 
 The native engine with PDFium, which only the Mac app uses (`--features pdfium`; here with
 PDFium's Linux library, one run each):
@@ -69,7 +80,7 @@ PDFium's Linux library, one run each):
   the first results are listed after 9 s; the search goes on for 15 s more, because the
   viewer's own engine searches every page as well.
 - **Export to Word is the slowest thing measured:** 150 to 190 ms a page (87 s for 500 pages),
-  and 2,000 pages did not finish in 10 minutes.
+  and 2,000 pages did not finish in 10 minutes. (Since row J28: 50 s and 188 s, above.)
 - **Memory:** the page takes about 280 MB with no file open and 390 to 450 MB with a text file
   open. A 79 MB scan takes it to 1.2 GB when opened and **2.4 GB after one page is deleted and
   the file saved**. The interface's own script memory is small throughout (9 to 29 MB).
@@ -161,8 +172,8 @@ the browser is still compiling the engine's code as it first runs.
   panel waits after a key before it searches.
 - Export to Word on 2,000 pages was tried once and **had not finished after 600 seconds**; the
   other two runs of that file left the export out. At the 150 to 190 ms a page of the shorter
-  files it would have taken 5 to 6 minutes, so it also grows faster than the page count. Why
-  was not looked into.
+  files it would have taken 5 to 6 minutes, so it also grew faster than the page count. Why,
+  and the fix (188 s now), is under "After the speed and memory work" above.
 - The Word file made from the 79 MB scan is 111.6 MB: larger than the PDF it came from.
 - The times move with the load, the proportions less. A first try of the 100-page file while
   the machine was far busier (load average 24 to 28) showed its first page after 4.5 s,
@@ -309,11 +320,9 @@ for run in 1 2 3; do for f in text-10 text-100 text-500 text-2000 scan-100; do
   node scripts/bench/engine-wasm.mjs $OUT/files/$f.pdf >> $OUT/out/wasm.jsonl
 done; done
 
-# 4. The web app in Chrome (about half an hour; it serves apps/web/dist itself, on port 4417)
+# 4. The web app in Chrome (about forty minutes; it serves apps/web/dist itself, on port 4417)
 LANG=C.UTF-8 node scripts/bench/web.mjs $OUT/files --runs 3 \
-  --only text-10.pdf,text-100.pdf,text-500.pdf,scan-100.pdf --out $OUT/out/web.jsonl
-LANG=C.UTF-8 node scripts/bench/web.mjs $OUT/files --runs 3 \
-  --only text-2000.pdf --no-export --out $OUT/out/web.jsonl
+  --only text-10.pdf,text-100.pdf,text-500.pdf,text-2000.pdf,scan-100.pdf --out $OUT/out/web.jsonl
 LANG=C.UTF-8 node scripts/bench/web.mjs $OUT/files --runs 3 \
   --only text-500.pdf,text-2000.pdf --stop-after-search --out $OUT/out/web-search.jsonl
 
@@ -343,8 +352,8 @@ folder and a doubled engine each fail it.
   engine alone or 1 second in the browser, where it is mostly noise.
 - **Sizes: a quarter more than today.** A download weighs the same on every run, so twice
   would let it double unnoticed.
-- **Export to Word on 2,000 pages has no limit**, because today it does not finish. Run that
-  file with `--no-export` until it does; then give it one.
+- **Export to Word on 500 and 2,000 pages** had their limits set by hand on 2027-01-01, after
+  row J28: twice the median of three runs (500) and twice the one run (2,000).
 - **Refreshing the limits** is `node scripts/bench/summarize.mjs $OUT/out --write-limits`, only
   for a change that was meant, committed with that change and saying so: the same rule as the
   other baselines in `CLAUDE.md`.
@@ -361,7 +370,6 @@ over as they are.
   the engine is the native one (the faster table) and the page runs in the system's web view,
   not Chrome; the proportions should be similar, and that is an inference.
 - The released web build's engine, which has one more optimisation step than the one here.
-- Export to Word on 2,000 pages (not finished in 10 minutes, one try).
 - Which buffers the page's three to five copies are, and how the renderer's memory divides
   between copies of the file and drawn pages.
 - Whether the viewer's memory keeps growing while a very long file is read from end to end.

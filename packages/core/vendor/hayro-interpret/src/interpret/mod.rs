@@ -18,7 +18,7 @@ use crate::x_object::{
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
 use hayro_syntax::object::dict::keys::{ANNOTS, AP, AS, F, MCID, N, OC, PARENT, RECT, V};
-use hayro_syntax::object::{Array, Dict, Name, Object, Rect, Stream, dict_or_stream};
+use hayro_syntax::object::{Array, Dict, Name, Number, Object, Rect, Stream, dict_or_stream};
 use hayro_syntax::page::{Page, Resources};
 use kurbo::{Affine, Point, Shape};
 use smallvec::smallvec;
@@ -159,10 +159,11 @@ pub fn interpret_annotations<'a>(
     let resources = page.resources();
     if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
-            let flags = annot.get::<u32>(F).unwrap_or(0);
+            let flags = annotation_flags(&annot);
 
-            // Annotation should be hidden.
-            if flags & 2 != 0 {
+            // Annotation should be hidden: 2, or 32, which keeps it off the
+            // screen. ZOOD PDF: 32 was not looked at (2026-12-31).
+            if flags & (2 | 32) != 0 {
                 continue;
             }
 
@@ -225,6 +226,25 @@ pub fn interpret_annotations<'a>(
             }
         }
     }
+}
+
+/// ZOOD PDF: an annotation's flags as PDFium reads them: a negative number as
+/// the bits it stands for, a whole one that does not fit 32 bits as no flags,
+/// and a real cut to its whole part, or to the most 31 bits hold.
+/// Upstream drew a box whose flags are negative.
+/// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
+/// the marks in a box are met by one and not the other.
+fn annotation_flags(annot: &Dict<'_>) -> u32 {
+    let Some(number) = annot.get::<Number>(F) else {
+        return 0;
+    };
+    if !number.is_integer() {
+        return number.as_f32() as i32 as u32;
+    }
+    let number = number.as_i64();
+    u32::try_from(number)
+        .or_else(|_| i32::try_from(number).map(|number| number as u32))
+        .unwrap_or(0)
 }
 
 /// ZOOD PDF: the picture an annotation shows now.
@@ -665,6 +685,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, s.0);
             }
             TypedInstruction::ShowTexts(s) => {
@@ -678,6 +699,7 @@ fn interpret_inner<'a>(
                     .map(TextStateFont::Fallback);
                 }
 
+                text::begin_show(context, device);
                 for obj in s.0.iter::<Object<'_>>() {
                     match obj {
                         Object::Number(num) => {
@@ -711,6 +733,7 @@ fn interpret_inner<'a>(
             }
             TypedInstruction::NextLineAndShowText(n) => {
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, n.0);
             }
             TypedInstruction::TextRenderingMode(r) => {
@@ -818,6 +841,7 @@ fn interpret_inner<'a>(
                 context.get_mut().text_state.word_space = t.0.as_f32();
                 context.get_mut().text_state.char_space = t.1.as_f32();
                 text::next_line(context, 0.0, -context.get().text_state.leading as f64);
+                text::begin_show(context, device);
                 text::show_text_string(context, device, resources, t.2);
             }
             _ => {

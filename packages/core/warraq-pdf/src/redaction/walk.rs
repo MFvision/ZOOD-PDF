@@ -13,9 +13,10 @@
 //!   string, and an adjustment the width of what was cut is put in its
 //!   place, so every glyph after it on the line stays exactly where it was.
 //!   A glyph with no advance of its own (a haraka, a mark set over its
-//!   letter) goes with the glyph before it. A font whose advances are
-//!   guesses (`fonts::Font::unsure`) loses the whole run when any of it is
-//!   under a mark. Marked content round a cut glyph loses its properties
+//!   letter) goes with the glyph before it, and the glyphs ZOOD draws one
+//!   letter with go together ("لا" is one drawing and two characters). A
+//!   font whose advances are guesses (`fonts::Font::unsure`) loses the whole
+//!   run when any of it is under a mark. Marked content round a cut glyph loses its properties
 //!   bar its `/MCID` — an `/ActualText`, `/Alt` or `/E` there would still
 //!   say what was cut.
 //! * **Pictures.** An image drawn over a mark is drawn from a copy whose
@@ -607,6 +608,7 @@ impl<'a> Walker<'a> {
             match item {
                 Object::String(bytes, _) => {
                     let mut before_cut = false;
+                    let first = glyphs.len();
                     for code in font.codes(bytes) {
                         let spacing =
                             gs.char_spacing + if code.space { gs.word_spacing } else { 0.0 };
@@ -642,6 +644,9 @@ impl<'a> Walker<'a> {
                         before_cut = cut;
                         glyphs.push((k, code.bytes.clone(), adv, cut));
                         *tm = along(adv).then(*tm);
+                    }
+                    if font.whole_strings && glyphs[first..].iter().any(|g| g.3) {
+                        glyphs[first..].iter_mut().for_each(|g| g.3 = true);
                     }
                 }
                 other => {

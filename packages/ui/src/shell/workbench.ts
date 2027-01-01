@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
 import { useAppState } from '../state/AppContext';
 import type { ToolId } from '../tools/tools';
 
@@ -21,7 +22,7 @@ export const WORKBENCH_MODES: readonly { tool: ToolId; label: 'workbench.edit' |
 
 /** Letters as typed and as written compared alike: case, Arabic marks and the forms of alef, ya and ta marbuta. */
 export function foldForSearch(text: string): string {
-  return text
+  return joinTwoPartLetters(text)
     .toLocaleLowerCase()
     .normalize('NFKD')
     .replace(/[̀-ًͯ-ٰٟـ]/g, '')

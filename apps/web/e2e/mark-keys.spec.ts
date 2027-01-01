@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, showWholePage, test } from './helpers';
+import { activeMode, annotationTypes, corpus, embedTiles, pageBox, pendingRedactions, showWholePage, test, typingOnPage } from './helpers';
 
 /**
  * The keys a person presses at a mark on the page (the break-tests of
@@ -69,9 +69,12 @@ async function makeAndSelect(page: Page, lang: Lang, kind: 'rectangle' | 'draw' 
   if (kind === 'highlight') await drag(page, await at(page, 0.9, 0.149), await at(page, 0.55, 0.149));
   else if (kind === 'rectangle' || kind === 'draw') await drag(page, await at(page, 0.3, 0.75), await at(page, 0.5, 0.8));
   else await page.mouse.click(...(await at(page, 0.3, 0.75)));
+  // Words are a mark once they are typed, and not before.
+  if (kind === 'textBox') {
+    await page.keyboard.type('Sara 12');
+    await page.keyboard.press('Enter');
+  }
   await expect.poll(() => annotationTypes(page)).toContain(KIND[kind]);
-  // Typed at once, over the words the box starts with.
-  if (kind === 'textBox') await page.keyboard.type('Sara 12');
   // A drawing is made a moment after its last stroke.
   await page.waitForTimeout(900);
   if ((await activeMode(page)) !== 'pointerMode') await action(page, lang, `action.${kind}`).click();
@@ -196,15 +199,15 @@ test('while words are typed on the page, Delete and Backspace are the typing’s
   await start(page, 'en', 'tool.comment');
   await take(page, 'en', 'action.textBox');
   await page.mouse.click(...(await at(page, 0.3, 0.75)));
-  await expect.poll(() => annotationTypes(page)).toContain(KIND.textBox);
-  await page.waitForTimeout(300);
+  await expect(typingOnPage(page)).toBeFocused();
   await page.keyboard.type('Sarah');
   await page.keyboard.press('Backspace');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Delete');
-  await expect(embed(page).locator('[contenteditable="true"]')).toHaveText('Sar');
+  await expect(typingOnPage(page)).toHaveValue('Sar');
   await page.mouse.click(...(await at(page, 0.75, 0.9)));
-  expect(await annotationTypes(page)).toContain(KIND.textBox);
+  await expect.poll(() => annotationTypes(page)).toEqual([KIND.textBox]);
+  await expect(embed(page).getByText('Sar', { exact: true })).toBeVisible();
 });
 
 test('in the toolbar’s page box, Delete and Backspace leave the selected mark alone', async ({ page, stayLocal: _ }) => {
@@ -216,6 +219,73 @@ test('in the toolbar’s page box, Delete and Backspace leave the selected mark 
   await page.waitForTimeout(400);
   expect(await annotationTypes(page)).toContain(KIND.rectangle);
 });
+
+test('with the viewer’s Print window open, Delete and Backspace leave the selected mark behind it alone', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', 'tool.comment');
+  await makeAndSelect(page, 'en', 'rectangle');
+  const before = await annotationTypes(page);
+  await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+  await embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first().click();
+  await embed(page).getByRole('menuitem', { name: 'Print' }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first().click();
+  const print = embed(page).getByRole('heading', { name: 'Print' });
+  await expect(print).toBeVisible();
+  for (const key of ['Delete', 'Backspace', 'Escape']) await page.keyboard.press(key);
+  await expect(print).toBeHidden();
+  expect(await annotationTypes(page)).toEqual(before);
+});
+
+/**
+ * Presses Escape in the very moment `text` is first on the screen, which no
+ * test can do from outside the page: the press has to come before the next
+ * picture is drawn. `pressed` says whether it has been.
+ */
+async function escapeAsItShows(page: Page, text: string): Promise<{ pressed(): Promise<boolean> }> {
+  await page.evaluate((words) => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    const seen = () => [...root.querySelectorAll('h2, button, [role="menuitem"]')].some((one) => one.textContent?.trim() === words);
+    if (seen()) throw new Error(`"${words}" was there already`);
+    const watch = new MutationObserver(() => {
+      if (!seen()) return;
+      watch.disconnect();
+      document.documentElement.dataset.escaped = words;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, composed: true, cancelable: true }));
+    });
+    watch.observe(root, { childList: true, subtree: true });
+  }, text);
+  return { pressed: () => page.evaluate((words) => document.documentElement.dataset.escaped === words, text) };
+}
+
+// GitHub's full run of 2027-01-01: the Print window stayed open after Escape.
+// It was on the screen for up to 50 ms before it listened for the key, and a
+// key that came in between was lost. EmbedPDF's menus were the same, but for
+// the sheet a phone has for them, which is drawn only once it listens.
+for (const [name, width] of [['in its menu', 1280], ['in the sheet a phone has for its menu', 390]] as const) {
+  test(`Escape in the moment EmbedPDF’s own window or menu shows closes it, ${name}`, async ({ page, stayLocal: _ }) => {
+    await start(page, 'en', 'tool.comment');
+    await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+    await page.setViewportSize({ width, height: 800 });
+    if (width < 700) {
+      // On a phone the tool's own panel has come up over the page: put away first.
+      const behind = embed(page).locator('.bg-bg-overlay');
+      await behind.click({ position: { x: 30, y: 30 } });
+      await expect(behind).toHaveCount(0);
+    }
+    const menu = embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first();
+    const print = embed(page).getByRole('menuitem', { name: 'Print', exact: true }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first();
+
+    const first = await escapeAsItShows(page, 'Print');
+    await menu.click();
+    await expect.poll(first.pressed).toBe(true);
+    await expect(print).toBeHidden({ timeout: 5000 });
+
+    await menu.click();
+    await expect(print).toBeVisible();
+    const second = await escapeAsItShows(page, 'Print Settings');
+    await print.click();
+    await expect.poll(second.pressed).toBe(true);
+    await expect(embed(page).getByRole('heading', { name: 'Print Settings' })).toBeHidden({ timeout: 5000 });
+  });
+}
 
 for (const lang of ['en', 'ar'] as const) {
   test.describe(`Escape, ${lang}`, () => {
@@ -242,8 +312,7 @@ for (const lang of ['en', 'ar'] as const) {
       await start(page, lang, 'tool.comment');
       await take(page, lang, 'action.textBox');
       await page.mouse.click(...(await at(page, 0.3, 0.75)));
-      await expect.poll(() => annotationTypes(page)).toContain(KIND.textBox);
-      await page.waitForTimeout(300);
+      await expect(typingOnPage(page)).toBeFocused();
       await page.keyboard.type('Sara 12');
       await page.keyboard.press('Escape');
       await expect.poll(() => activeMode(page), { timeout: 5000 }).toBe('pointerMode');

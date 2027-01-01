@@ -424,7 +424,7 @@ enum FormLabel {
     /// «مسؤول» is looked for. The rule is the engine's, `join_two_part_letters`
     /// in `warraq-text/src/normalize.rs`; the system does not join the yaa
     /// without dots, nor the Persian one, which look the same here.
-    private static func joinTwoPartLetters(_ scalars: some Sequence<Unicode.Scalar>) -> [Unicode.Scalar] {
+    static func joinTwoPartLetters(_ scalars: some Sequence<Unicode.Scalar>) -> [Unicode.Scalar] {
         var out: [Unicode.Scalar] = []
         // Where the letter is that a mark after it may belong to.
         var letter: Int?

@@ -28,7 +28,7 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
     why: "Closing or freeing a handle, a recogniser or an engine that is no longer needed: nothing the person did or kept depends on it.",
   },
   "ai/device/tauriEngine.ts": {
-    count: 2,
+    count: 1,
     why: "Cancelling or stopping work that is already ending (a download, a model answer, a sign-in, an upload session): there is nothing to tell.",
   },
   "ai/device/wllamaEngine.ts": {
@@ -110,10 +110,6 @@ export const ALLOWED_SILENT_CATCHES: Readonly<Record<string, { count: number; wh
   "core/host-tauri.ts": {
     count: 7,
     why: "Unsubscribing from host events, the window-ready and log calls, the debug self-check and a recent file's folder name for display: nothing kept or asked for depends on them. Recent paths, the session and the Library's places are NOT here: they are retried and reported.",
-  },
-  "create/createPdf.ts": {
-    count: 1,
-    why: "Pictures the engine cannot read are listed to the person as unreadable on the next line.",
   },
   "create/environment.ts": {
     count: 1,

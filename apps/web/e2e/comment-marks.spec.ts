@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { INVOICE, test } from './helpers';
+import { INVOICE, showWholePage, test } from './helpers';
 import { textOf } from './pdfBytes';
 import { ENGLISH, changed, click, drag, dragAcross, draw, expectPart, lineOf, marksOn, press, save, start, tool, viewer, words } from './markProof';
 import type { Lang } from './markProof';
@@ -73,6 +73,7 @@ for (const lang of ['en', 'ar'] as const) {
     const text = lang === 'ar' ? 'راجع السعر قبل الاعتماد' : 'Check the price before approval';
     const reply = lang === 'ar' ? 'تمت المراجعة' : 'Checked today';
     await start(page, lang, file);
+    await showWholePage(page);
     await tool(page, lang, 'tool.comment');
     await press(page, lang, 'action.note');
     await click(page, [0.5, 0.75]);
@@ -90,6 +91,7 @@ for (const lang of ['en', 'ar'] as const) {
     expectPart(seen!.part, (await marksOn(page))[0]!.part, 0.02, 'the note');
 
     await start(page, lang, saved);
+    await showWholePage(page);
     await expect.poll(async () => (await marksOn(page)).map((mark) => mark.contents)).toEqual([text]);
     await tool(page, lang, 'tool.comment');
     const note = (await marksOn(page))[0]!.part;

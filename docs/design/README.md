@@ -134,7 +134,7 @@ names its own values in `looks.css`.
 | `--control-background`                       | `#fdfdfe`                     | white at 12 %                   | Push buttons, pop-up buttons, the selected segment                    |
 | `--control-border`                           | black at 12 %                 | white at 10 %                   | The edge of a control                                                 |
 | `--glass` / `--glass-edge`                   | white at 70 / 80 %            | `#3a3a3c` at 62 %, white at 12 % | A floating piece of glass and its edge                               |
-| `--label` / `--secondary-label` / `--tertiary-label` / `--quaternary-label` | black at 85 / 50 / 26 / 10 % | white at 88 %, grey at 58 / 28 / 14 % | Text by importance; tertiary is also disabled text                    |
+| `--label` / `--secondary-label` / `--tertiary-label` / `--quaternary-label` | black at 85 / 50 / 26 / 10 % | white at 88 %, grey at 58 / 28 / 14 % | Text by importance; tertiary is glyphs, and never words: a disabled button's words are secondary |
 | `--separator` / `--opaque-separator`         | black at 10 %, `#d9d9dd`      | white at 10 %, `#38383a`        | Hairlines (always `0.5px`), and a line that must not show through     |
 | `--fill` … `--quaternary-fill`               | black at 10 / 7 / 5 / 3 %     | white at 16 / 11 / 8 / 5 %      | Pressed, selected, hover and resting plates                           |
 | `--accent` / `--accent-contrast`             | `#007aff`, white              | `#0a84ff`, white                | What is selected and what is primary, and the text on it. In this look it becomes CSS `AccentColor` where the engine has it (Safari, and so the macOS app). Each other look sets its own, and the person's accent colour wins over both |
@@ -398,7 +398,7 @@ tabs are not in the drawing.
 | Class / component                               | What it is                                    | Notes                                                                 |
 | ----------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------- |
 | `IconButton` → `.icon-btn`                      | Borderless button, with a plate on hover and press | Toolbar, headers, close boxes. Uses `aria-pressed` for toggles     |
-| `IconButton showLabel` → `.icon-btn-labeled`    | Push button (bezelled)                        | Anywhere except a toolbar or menu bar. Disabled keeps the bezel       |
+| `IconButton showLabel` → `.icon-btn-labeled`    | Push button (bezelled)                        | Anywhere except a toolbar or menu bar. Disabled keeps the bezel, its words `--secondary-label`; a primary one loses the accent |
 | `.push-btn`                                     | The same bezelled push button, as a class     | Styled in `components.css` and `motion.css`. No component uses the class by name today |
 | `variant="primary"` → `.icon-btn-primary`       | The default button, filled with the accent    | One per panel or sheet. Its text is `--accent-contrast`               |
 | `.icon-btn-destructive`                         | A button whose label and icon are `--destructive` | A class added to an `IconButton`                                  |

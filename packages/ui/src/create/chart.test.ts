@@ -130,9 +130,16 @@ describe('a chart that cannot be drawn', () => {
 
   it('ends in a moment when one big chart is shown a thousand times', () => {
     const big = chartOf(bars(`<c:ser><c:idx val="0"/>${numbers('val', Array.from({ length: 30_000 }, (_, k) => k % 97))}</c:ser>`) + axes());
-    const from = performance.now();
-    const read = readPptx(deck(big, 1000));
-    expect(performance.now() - from).toBeLessThan(6000);
+    const took = (times: number) => {
+      const from = performance.now();
+      const read = readPptx(deck(big, times));
+      return { read, ms: performance.now() - from };
+    };
+    // Told against the same machine at the same moment, not by the clock: six
+    // seconds were too few on a busy one. Drawn each time it would be 1,000.
+    const one = Math.min(took(1).ms, took(1).ms);
+    const { read, ms } = took(1000);
+    expect(ms).toBeLessThan(50 * one);
     expect(read.picturesLeftOut).toBeGreaterThan(900);
   }, 60_000);
 });

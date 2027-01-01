@@ -95,6 +95,15 @@ const tell = async (page, error) => {
     await expect.poll(async () => (await called(page, 'ask_configure')).length).toBeGreaterThan(told);
     await shoot(page, '2-chosen-again');
 
+    // The screen's switch is sent on its own: off, the host looks at no window, whatever the model.
+    const looks = async () => (await called(page, 'ask_configure')).at(-1)?.looks;
+    check((await looks()) === true, `the host is told looks: ${await looks()}`);
+    const sight = page.getByLabel('Let it see the screen');
+    await sight.click();
+    await expect.poll(looks).toBe(false);
+    await sight.click();
+    await expect.poll(looks).toBe(true);
+
     // The island's own window, not started again: it reads the host's list once more and answers with the 4B.
     await island.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'ai_struck').length >= 2);
     await type(island, 'what is the capital of France?');

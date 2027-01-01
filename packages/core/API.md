@@ -12,7 +12,8 @@ export class RenderedPage { readonly width: number; readonly height: number; rea
 export class TextLine   { readonly text: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly direction: "rtl" | "ltr"; free(): void; }
 
 export class ParagraphInfo {
-  readonly index: number; readonly text: string;
+  readonly index: number;
+  readonly text: string;                       // its lines run on as one, with a space between them; `\n` where its writer ended a line (an address, a letter's head)
   readonly x: number; readonly y: number; readonly width: number; readonly height: number;
   readonly direction: "rtl" | "ltr";
   readonly alignment: "start" | "end" | "center" | "justify";
@@ -23,6 +24,9 @@ export class ParagraphInfo {
   readonly fontItalic: boolean;
   readonly fontClass: "serif" | "sans" | "unknown";
   readonly ownFont: boolean;                   // its own font can draw the text it has now (never for right-to-left text)
+  readonly movable: boolean;                   // false for a scan's words, unseen over its picture or hidden under it: the printed ones would stay behind
+  readonly added: boolean;                     // a block of its own: words that were added, changed or moved (read from the file, not remembered)
+  readonly run?: number;                       // how wide its lines run from their start edge before they wrap; none: on into the free room (`text.room`)
   free(): void;
 }
 
@@ -37,13 +41,15 @@ export class Document {
   metadata(): string;                                            // JSON: {title, author, producer, creator, pages, encrypted}
 
   // editing (Phase 2)
-  paragraphs(index: number): ParagraphInfo[];                    // device space, same coordinates as text_lines
+  paragraphs(index: number): ParagraphInfo[];                    // device space, same coordinates as text_lines; blocks (`added`) among them where they are read, the first 1000 of a page
   replace_paragraph(index: number, para: number, text: string, font: Uint8Array): string; // JSON {lines_drawn, font_substituted, shrunk, overflowed, font_size}
     // font EMPTY: redraw in the paragraph's OWN font resource by its own character codes (same size and
     //   colour, nothing embedded; font_substituted false). Only left-to-right text whose every character
     //   the document's font already has (Latin, Greek, Cyrillic, digits, punctuation — never Arabic);
     //   otherwise throws "E_OWN_FONT: …" with nothing changed, and the host calls again with a font.
     // font given: shaped and embedded as a subset (an installed, downloaded or bundled face the host chose).
+    // The same work as `text.replace` below, which also says where the paragraph is afterwards.
+  add_text(index: number, x: number, y: number, size: number, text: string, font: Uint8Array): void; // as `text.add`
   save(): Uint8Array;                                            // incremental update over the original bytes
 
   // tool operations (ADR-0008): one entry point for every tool's work
@@ -69,6 +75,7 @@ Tool operations (`warraq-core/src/tools`), all answering JSON plus bytes:
 | `file.rebase` (static) | `{password?: string}` + the file as opened + the same file written whole by another engine (PDFium, through EmbedPDF) | `{rebased: bool}` + the file's own bytes with the changes appended, when `rebased` (not when the protection differs) |
 | `file.annotate` (static) | `{password?: string, pages?: number[], remove?: [{page, subtype, rect: [x0, y0, x1, y1]}]}` + the file + (with `pages`) a small PDF whose page k holds, on a blank page of the same coordinates, the marks to put on page `pages[k]` | `{added, removed}` + the file, as an update: the marks alone are taken from the small PDF, with their appearances, and nothing else of the file is written; a mark is removed by its kind and its box in user space, its pop-up with it. `E_EDIT: E_MARK…` when it is not there |
 | `font.check` (static) | `{text: string, family?: string}` + a font file a host found for an edit (installed, or downloaded from the open library) | `{usable: bool, reason: null \| "not-a-font" \| "too-large" \| "not-truetype" \| "not-embeddable" \| "other-family" \| "missing-glyphs", family, weight, italic, variable}` — usable only when the bytes are a TrueType-outline font (≤ 32 MB) of that family, whose licence bits (`OS/2.fsType`) allow embedding a subset, with a glyph for every character of `text` |
+| `pages.for_paper` | `{}` | `{pageCount, pageSizes}`: what the file marks for paper only (annotation flags Print and NoView together) is drawn by `render_page` from here on, which otherwise draws a page as a screen shows it. For a copy about to be printed; never save it |
 | `pages.insert_file` | `{at: number, password?: string}` + the other file (its pages go in at `at`, with their form fields) | `{pageCount, pageSizes}` |
 | `pages.extract` | `{pages: number[]}` (in that order) | `{pageCount}` + the new file |
 | `pages.combine` (static) | `{passwords?: (string\|null)[]}` + one blob per file | `{pageCount}` + the new file |
@@ -85,6 +92,12 @@ Tool operations (`warraq-core/src/tools`), all answering JSON plus bytes:
 | `images.transform` | `{page, id, matrix, clip?: [u0, v0, u1, v1]}` | `{images}`; a picture in a form may not leave the form's `/BBox` (`E_EDIT`) |
 | `images.replace` | `{page, id}` + the PNG/JPEG (fitted inside what showed) | `{images}` |
 | `images.delete` | `{page, id}` | `{images}`; the picture leaves the page's (or form's) resources too when nothing else there draws it — `images.replace` likewise for the old one |
+| `text.add` | `{page, x, y, size, text, color?: [r, g, b] (0 to 1; black without it), width?}` + a font | `{para}`: words put on the page as a block of their own, `x` the edge their lines start at (the right one for Arabic), `y` the top of the first. `\n` starts a line, an empty one keeps its row; `width` is how far a line runs before it wraps. Never made smaller, whatever is printed under them. `E_EDIT` for a place off the page, and for letters under 0.5 or over 4000 points |
+| `text.move` | `{page, para, by: [dx, dy]}` | `{para}`: the paragraph as it looks and reads, somewhere else. One of the page's own is lifted out of what clipped it and becomes a block; a block moves by its matrix alone. `E_PICTURE` when `movable` is false, `E_EDIT` when nothing of it would stay on the page |
+| `text.scale` | `{page, para, factor}` (0.2 to 5) | `{para, fontSize}`: larger or smaller about its start edge and its top, nothing laid out again; refused as `text.move` is |
+| `text.delete` | `{page, para}` | `{}`; words that are part of a picture are covered in the colour round them, `E_PICTURE` where no one colour can |
+| `text.replace` | `{page, para, text, by?: [dx, dy], width?}` + a font, or none for the paragraph's own (`E_OWN_FONT` when that cannot draw the text, as for `replace_paragraph`) | `{para, linesDrawn, fontSubstituted, shrunk, overflowed, fontSize}`. Without `width` one line runs on into the free room beside it and several keep the width they had; more lines go down into the room below, and the letters are made smaller (`shrunk`) only when that is used up. With `width` the lines are that wide and the letters keep their size, whatever they run down over (`overflowed`: off the page). `\n` starts a line |
+| `text.room` | `{page, para}` | `{width, height}`: how far a line may run from the start edge, and the paragraph from its top, before it meets other ink, a picture's edge or the margin the page's other text keeps |
 | `links.list` | `{page}` (also static) | `{links: [{id, rect: [x, y, w, h], to: {uri} \| {page} \| {}}]}`; `id` is `"n.g"`, or `"#k"` for a link written straight into `/Annots` at place `k` (changed and removed in place) |
 | `links.add` | `{page, rect, to: {uri} \| {page}}` (only `http`, `https`, `mailto`, at most 4096 bytes, nothing that hides itself — controls, bidi and other invisible format characters; see `allowed_uri`) | `{links, id}` |
 | `links.update` | `{page, id, rect?, to?}` | `{links}` |
@@ -115,7 +128,7 @@ Tool operations (`warraq-core/src/tools`), all answering JSON plus bytes:
 | `signatures.add_validation` (static) | `{password?, now, kinds}` + the PDF, one answer per `kinds` entry, trusted certificates | `{certs, ocsps, crls, rejected}` + the file with them in `/DSS` |
 | `signatures.certificates` (static) | a certificate file (DER, PEM, PKCS#7) | `{certificates: [...]}` + each one's DER |
 | `standards.pdfa_validate` (static) | `{password?, level?: "2b"\|"2u"\|"3b"\|"1b"}` + the PDF | `{level, findings: {total, passed, items: [{clause, rule, detail, page \| null, object \| null}]}, rules: [{rule, clause}]}` — Warraq's own validator; `rules` is what it checks (ISO 19005-2/-3 clause numbers, -1 for 1b) |
-| `standards.pdfa` (static) | `{password?, level?, now (ISO 8601), title?, faces: [{name, serif}]}` + the PDF, then one font per `faces` entry (substitutes for fonts the file does not carry) | `{level, findings, substituted: [{font, face, missing}], unicodeAdded, changes: [{kind, detail}], size}` + the copy, written whole and validated; `{refused: "signed"}` or `{refused: "level", reasons}` (1b: transparency, layers, jpeg2000, deepImages) |
+| `standards.pdfa` (static) | `{password?, level?, now (ISO 8601), title?, faces: [{name, serif}]}` + the PDF, then one font per `faces` entry (substitutes for fonts the file does not carry) | `{level, findings, substituted: [{font, face, missing}], unicodeAdded, changes: [{kind, detail}], size}` (`protection` among the kinds when the file was protected: the copy opens without a password) + the copy, written whole and validated; `{refused: "signed"}` or `{refused: "level", reasons}` (1b: transparency, layers, jpeg2000, deepImages) |
 | `standards.pdfx_validate` (static) | `{password?}` + the PDF | `{findings, rules: [{rule, clause}]}` (PDF/X-4, ISO 15930-7) |
 | `standards.pdfx` (static) | `{password?, now, title?, condition?, bleed?: points, faces}` + the PDF, the printer's ICC output profile, the fonts | as `standards.pdfa` + the PDF/X-4 copy (PDF 1.6); `E_EDIT: E_PROFILE…` for a profile that is not a printer's |
 | `standards.profile` (static) | an ICC profile | `{profile: false}` or `{profile: true, class, space, version, description, press}` (`press`: an output profile that converts both ways) |
@@ -127,21 +140,21 @@ Tool operations (`warraq-core/src/tools`), all answering JSON plus bytes:
 | `accessibility.figures` (static) | `{password?}` + the PDF | `{figures: [{id: "n g", page, rect \| null, alt}]}` |
 | `accessibility.alt` (static) | `{password?, alts: [{id, alt}]}` + the PDF | `{set}` + the file, as an update |
 | `export.tables` | `{page}` | `{items: [...]}` top to bottom: `{kind: "table", ruled, direction, widths: number[] (points, left to right), left?, top?, heights?, rows: (({text, rows, columns, box?}) \| null)[][]}` (`null` where a merged cell covers; no `left`, `top`, `heights` or `box` for a table read off a page set sideways) and `{kind: "line", text, direction, cells: [{text, x0, x1, direction}]}` — tables from the page's ruling lines (`RenderDoc::rulings`) or its columns of text, text in reading order |
-| `export.lines` | `{page}` | `{lines: [{text, x, y, width, height, direction, font?: {family, weight, italic}, size?, links?, runs?: [{from, to, size, font?, color?, raised?, underline?, strike?}]}]}`: the page's lines as the editor has them, a line across a table's cells or a page's columns cut into a piece for each (Word and PowerPoint with the layout kept); `font` and `size` are what most of the line's own runs are set in, as the file names it (absent for a turned line or a font with no name); `runs` are the stretches of `text` set alike, `from` up to `to` in UTF-16 units, `color` as `RRGGBB`, `raised` 1 for a power and -1 for an index, `underline` and `strike` where the page draws a line under or through it (absent where the letters' places are not known) |
+| `export.lines` | `{page}` | `{lines: [{text, x, y, width, height, direction, font?: {family, weight, italic}, size?, links?, baseline?, runs?: [{from, to, size, font?, color?, raised?, underline?, strike?}]}]}`: the page's lines as the editor has them, a line across a table's cells, a page's  or the blanks of a form cut into a piece for each (Word and PowerPoint with the layout kept); `font` and `size` are what most of the line's own runs are set in, as the file names it (absent for a turned line or a font with no name); `runs` are the stretches of `text` set alike, `from` up to `to` in UTF-16 units, and with them `baseline` is where most of its letters stand, down the page (the box is the topmost letter's, which may be a raised 2); `color` as `RRGGBB`, `raised` 1 for a power and -1 for an index, `underline` and `strike` where the page draws a line under or through it (absent where the letters' places are not known) |
 | `export.picture` | `{page, scale, wordLines?}` | `{width, height, textHidden}` + RGBA of the page drawn without its text — text that clips (render modes 4–7) is kept, with what is painted through it (`warraq-pdf/src/textless.rs`); `textHidden` when all its text was invisible (a scan's text layer). `wordLines: false` takes out the lines under and through words that `export.lines` calls `underline` and `strike`, for text that is given its own; one the letters do not make whole (blanks to write on, half an Arabic word) stays |
 | `create.document` (static) | `{page: {width, height, margins: [t, r, b, l], header?, footer?}, blocks, header?, footer?, fonts: blobIndex[], fontNames?, pictures?: blobIndex[], title?, lang?, created?}` + the faces (TTF/OTF) and pictures (PNG, JPEG, GIF, BMP, WebP, TIFF). Blocks: `{type: "text", text \| runs: [{text, bold?, italic?, underline?, strike?, color?: "#rrggbb", link?}], size?, bold?, italic?, color?, align?: "start"\|"center"\|"end"\|"justify", dir?: "auto"\|"rtl"\|"ltr", spaceBefore?, spaceAfter?, indent?, marker?, keepWithNext?, spacing?, shade?, preserve?}`, `{type: "table", rows: [{text, bold?, align?, dir?, span?, mergeUp?, fill?, color?, face?, blocks?, bare?, borders?: {top?, bottom?, start?, end?: {color, width}}, anchor?: "top"\|"middle"\|"bottom"}][], widths?, headerRows?, dir?, size?, ownBorders?, heights?: number[]}` (a cell's `blocks` — text, pictures, tables up to 8 deep, rules — are drawn in it in place of its `text`; `bare`: room in the row, with no box; `ownBorders`: only the `borders` its cells list are drawn, and no shade behind the header, where every cell otherwise has a thin grey box; a heading taller than a third of the page is not repeated; a cell merged down is drawn over all its rows; `heights`: points each row is at least tall, and `anchor`: where a cell's words stand in a row taller than they are), `{type: "image", index, width?, height?, align?}`, `{type: "frame", x, y, width, height, fill?, line?: {color, width}, inset?, anchor?: "top"\|"middle"\|"bottom", turn?, blocks}` (placed on the page, y down; `turn`: degrees clockwise about its middle), `{type: "drawing", shapes: [{steps, at, fill?: "#rrggbb", line?: {color, width, dash?: number[]}}], clip?: [x, y, width, height]}` (in a frame: shapes from its top-left corner, y down, over each other in their order and taking no room; `steps` is a letter each, `M` to a place, `L` a line to one, `C` a curve to one by two more, `Z` back to the start, and `at` those places as `x, y, x, y…`; a shape whose places do not add up is left out), `{type: "page", width, height, margins?, background?}`, `{type: "section", header?, footer?, first?: {header?, footer?}, even?: {header?, footer?}, start?, numbers?: "lowerRoman"\|"upperRoman"\|"lowerLetter"\|"upperLetter"\|"arabicIndic"}` (`start`: its first page's number; other headers and footers from this page on, or from the next when text is on it already; `first` on its first page and `even` on pages of an even number in place of the others, empty or not), `{type: "pageBreak"}`, `{type: "rule"}`; the text starts under a header taller than the top margin and ends above such a footer, and a frame in either is placed on the page under everything else; `\uE000` / `\uE001` in a header or footer are the page number and count | `{pages, missingGlyphs, picturesLeftOut}` + the new PDF |
-| `create.images` (static) | `{paper: "own" \| {width, height}, orientation?: "auto"\|"portrait"\|"landscape", margin?, title?, created?}` + the pictures, one page each (every page of a TIFF), upright by EXIF, JPEG unchanged | `{pages, leftOut: number[], cutShort: number[]}` + the new PDF; both are places in the list of pictures: those that could not be read at all, and those of which some pages (or parts of them) could not |
+| `create.images` (static) | `{paper: "own" \| {width, height}, orientation?: "auto"\|"portrait"\|"landscape", margin?, title?, created?}` + the pictures, one page each (every page of a TIFF), upright by EXIF, JPEG unchanged | `{pages, leftOut: number[], tooLarge: number[], cutShort: number[]}` + the new PDF; all three are places in the list of pictures: those that could not be read at all, those of more than 72 million pixels (or 16,384 on a side), and those of which some pages (or parts of them) could not be read. With no picture left, `E_IMAGE_LARGE` when each was too large, else `E_IMAGE` |
 | `create.mendText` (static) | `{text}`: all the words of the file, in any order + a PDF the system drew of it | `{named, unread}` + the PDF: glyphs its fonts' ToUnicode maps leave out (Apple's writer does that to joined Arabic letters) are named by the words they stand in; the file is new, so it is written whole; `named` how many were, `unread` how many words on the pages still have one that is not. Nothing is guessed: a glyph its words do not settle stays as it was. One that only stands alone or beside words that are whole without it (a page break, a picture's place) is named a space. With nothing to name, the same bytes come back |
 | `forms.inspect` (static) | `{password?}` + the PDF | `{xfa: none\|static\|dynamic, order: name[], fields: [{name, type, value, tooltip, readOnly, maxLength, widgets: [{page, rect}], scripts: {keystroke, format, validate, calculate}, supported, format, range, calculate, options, optionLabels, states, editable}], documentScripts: text[], notRun: [{place, page?, field?, event, text}]}` — rects as shown, `[x0, top, x1, bottom]`; `options`: a list's export values, or what a check box's or radio's on `states` stand for (their `/Opt` entries, else the state names); `optionLabels`: what each of a list's options shows, in the same order (the same words where the form stores no other value for them); `editable`: a combo box that takes typed text; `maxLength`: the most characters a text field takes, null where it does not say |
-| `forms.detect` (static) | `{password?, pages?: number[]}` (every page when empty) + the PDF | `{pages: [{index, width, height, fields: [{kind: text\|checkbox\|date\|hijri\|signature, name, tooltip, rect, rtl, source, pattern}]}]}`, names unique in the file |
-| `forms.create` (static) | `{password?, fields: [{page, kind, name, tooltip, rect, rtl, pattern?, options?}]}` + the PDF; `kind`: text, checkbox, radio, choice, date, hijri, signature — radio buttons under one name are one field, each button's `options[0]` what it stands for (its `/Opt` entry, state `0`, `1`, …); a choice is a combo box of `options` | `{created: name[]}` + the file with the fields, as an update |
+| `forms.detect` (static, and on an open document without the PDF) | `{password?, pages?: number[], pictures?: bool (default true), words?: [{index, angle?, words: [{text, bbox: [x0, top, x1, bottom]}]}], taken?: name[]}` (every page when `pages` is empty) + the PDF | `{pages: [{index, width, height, picture: null \| {angle, words: page\|given\|none}, fields: [{kind: text\|checkbox\|date\|hijri\|signature, name, named, tooltip, rect, rtl, pattern, source, from: page\|picture, comb}]}]}`, names unique in the file: see “Blanks on a scanned form” below |
+| `forms.create` (static) | `{password?, fields: [{page, kind, name, tooltip, rect, rtl, pattern?, options?, comb?}]}` + the PDF; `kind`: text, checkbox, radio, choice, date, hijri, signature — radio buttons under one name are one field, each button's `options[0]` what it stands for (its `/Opt` entry, state `0`, `1`, …); a choice is a combo box of `options`; `comb` (2 to 100) on a text or date field is a row of letter boxes: at most that many letters, one to a box (a date in boxes is kept as typed, with no slashes put in); `forms.fill` draws them one to a box, Arabic from the right | `{created: name[]}` + the file with the fields, as an update |
 | `forms.fill` (static) | `{password?, values: [{name, value}]}` + the PDF + a font, optionally + more fonts, for the signs and letters it lacks (✓, Cyrillic) | `{filled, drawn}` + the file, as an update: text and list values in `/V` (a list's value must be one of its options unless it is editable), a check box on (`Yes` or its own state) or `Off`, a radio by its state or what it stands for, every button's `/AS` set; the form's calculations run, its own scripts included (as `forms.recalculate` runs them), and a list's own keystroke script as if chosen from by hand; the written and recalculated fields' appearances drawn in the font (Arabic shaped). `E_EDIT: E_FIELD…` for a field that is not there, read-only, a signature, or a value it does not take |
 | `forms.set_actions` (static) | `{password?, fields: [{name, format?: {kind: number\|percent\|date\|hijri, …} \| null, range?: {min?, max?} \| null, calculate?: {op, fields} \| {expression} \| null}]}` (a key left out is left as it is; `null` removes it) + the PDF + a font | `{ok: true, changed}` + the file, calculated values stored and drawn; or `{ok: false, error: {kind: noField\|cycle\|expression, …}}` and no file |
 | `forms.check_expression` (static) | `{expression, fields: name[]}` | `{ok, uses?, typed?, error?: {kind: syntax\|unknownField\|empty\|tooLong, start, end, name?}}` |
 | `forms.recalculate` (static) | `{fields: [{name, value, keystroke?, format?, validate?, calculate?, chosen?}], order, changed?, document?: text[]}` | `{normalized?, rejected?: {kind: number\|date\|hijri\|special\|range\|script, …}, values: {name: value}, shown: {name: {text, red}}}` — the built-in functions `warraq_pdf::forms::script` parses, and the form's own calculation, validation and format scripts through the bounded interpreter `warraq_pdf::forms::interp` (a subset of JavaScript read and walked in Rust: no `eval`, 400,000 steps a recalculation, no dates, `util`, network or files); `document` is `forms.inspect`'s `documentScripts`, the functions those scripts call; `values` holds every field a script changed; `chosen`, for a list or drop-down, is what the option it holds shows: when that field is `changed`, its own keystroke script runs as a reader runs it — once as the option is chosen (`event.willCommit` false, `event.change` the words, `event.changeEx` the stored value), once as it is committed — while a text field's own keystroke script is never run |
 | `forms.drop_xfa` (static) | `{password?}` + the PDF | `{dropped}` + the file without `/XFA` (and `/NeedsRendering`), as an update |
-| `forms.fix_appearances` (static) | `{password?}` + the PDF + a font, optionally + the file as it was opened (or an empty blob) + more fonts | `{fields, comments}` + the file with Arabic and formatted values drawn, and, when more fonts are given, values and text boxes written since the file was opened that hold signs or letters the standard fonts lack (✓, ş, Cyrillic); a field with one box for each letter has one in each box; and a drop-down drawn with the words of its chosen option where it was drawn with the value stored for them; when the opened file is signed, only annotations changed since are redrawn; unsigned, what is unchanged is kept only where its author drew it in fonts embedded in the file (a browser's unjoined Arabic in a system font is redrawn); text is made smaller, down to 4 pt, until all of it shows in its box |
-| `forms.flatten` (static) | `{password?}` + the PDF + a font | `{fields}` + the file whole, every field's appearance drawn into its page (Arabic redrawn first), and with them signatures, stamps and words typed on the page (other comments stay), with no `/AcroForm` and no scripts; refused for an encrypted file |
+| `forms.fix_appearances` (static) | `{password?, view?: bool}` + the PDF + a font, optionally + the file as it was opened (or an empty blob) + more fonts | `{fields, comments, settled}` + the file with Arabic and formatted values drawn, and, when more fonts are given, values and text boxes written since the file was opened that hold signs or letters the standard fonts lack (✓, ş, Cyrillic); a field with one box for each letter has one in each box; and a drop-down drawn with the words of its chosen option where it was drawn with the value stored for them; when the opened file is signed, only annotations changed since are redrawn; unsigned, what is unchanged is kept only where its author drew it in fonts embedded in the file (a browser's unjoined Arabic in a system font is redrawn); text is made smaller, down to 4 pt, until all of it shows in its box. With `view` (the bytes come from the page view) it first carries out what the view marked on the form's boxes (`/ZoodField`: a field deleted, given back, renamed or linked; `warraq-pdf/src/forms/settle.rs`) and takes those marks off, leaving alone a mark that stood in the file as it was opened, and fields that shared a name there already; `settled` counts them, and an unprotected file with any is written whole, so that a deleted field is in no earlier part of it. `file.rebase` does the same |
+| `forms.flatten` (static) | `{password?}` + the PDF + a font | `{fields}` + the file whole, every field's appearance drawn into its page (Arabic redrawn first), and with them signatures, stamps and words typed on the page (other comments stay), with no `/AcroForm` and no scripts; `E_EDIT: E_PROTECTED…` for an encrypted file, which would lose its password |
 | `ocr.add_text_layer` (static) | `{password?, pages: [{index, words: [{text, bbox: [x0, top, x1, bottom]}], angle?, replace?: bool, image?: blob index}], modified?: "D:…"}` + the PDF + a font + the cleaned-up pages (PNG/JPEG: the whole page as shown, its slant taken out; a page on its side or upside down stays so) | `{pages, words, skipped, images, imagesKept}` + the file with an invisible, shaped layer, as an update; `replace` takes Warraq's earlier layer on the page out first; `image` replaces a page that is one scanned picture (its words are then written level with it); the words are kept in the page's `/PieceInfo /Warraq` |
 | `ocr.find_pages` (static) | `{password?, pages?: number[]}` + the PDF as it was read + the same PDF as it is now | `{found: [[then, now]], changed: number[], gone: number[]}`: where each page (zero-based; all when absent) is by now; `changed` (numbered as now) shows something else than it did, `gone` (numbered as then) is no longer there; marks, comments and fields put on a page do not change it |
 | `ocr.layer_words` (static) | `{password?, pages?: number[]}` + the PDF | `{pages: [{index, angle, words: [{text, bbox}]}]}` — the words kept with each layer Warraq wrote (what an OCR correction starts from) |
@@ -292,10 +305,94 @@ the way the file is written; `library.save` writes the real thing. On the
 Arabic corpus the two are within a few per cent, and a test keeps them within
 a quarter of each other.
 
+**Text on a page** (`text.*`, on the open document). Places are in points from
+the top-left of the page as shown (after its crop box and `/Rotate`), y down, as
+`paragraphs` reports them. `para` is a paragraph's index there; the `para` of an
+answer is its index in a fresh reading, and any change may renumber the others.
+Words that are added, changed or moved are written after the page's own content
+as one stretch, `/WarraqText <</Id n …>> BDC q … cm … Q EMC`, so they are still
+one block when the file is opened again, here or elsewhere. Text inside a form
+XObject is changed in a copy of the form made for that one place. A call that is
+refused leaves the file exactly as it was, and every change of a page that was
+not read whole (a damaged file) is refused with `E_EDIT`: the page is written
+again from what was read of it. (`warraq-core/src/text.rs`,
+`warraq-pdf/src/blocks.rs`; `warraq-core/tests/text_blocks.rs`.)
+
+## Blanks on a scanned form (`forms.detect`)
+
+A scanned page is one picture: no letters and no lines of its own. Where the
+pictures on a page cover a quarter of it or more, `forms.detect` also looks at
+the page as it is drawn and finds the places to write on in it: ruled lines,
+dotted and dashed leaders, boxes, empty table cells, tick boxes and circles,
+rows of letter boxes. A page with no such picture is read exactly as before,
+and costs nothing more. A page with text of its own and a scanned part gets
+both kinds.
+
+**Asking.**
+
+* `pages`: zero-based; empty or left out is every page. A page with a picture
+  takes a fraction of a second, so a host asks for the page on screen first and
+  then the others one by one, and can show how far it is. On a document that is
+  already open, `document.call('forms.detect', args)` saves opening the file
+  again for each page.
+* `words`: what the host has read off a page with OCR, for a page that has no
+  text of its own; the shape Scan & OCR writes with (`ocr.add_text_layer`):
+  boxes in points from the page's top-left, in the page straightened by
+  `angle` (degrees counter-clockwise the scan is turned; 0 when left out).
+  They name the blanks and decide their kind. A page that has text over its
+  picture (after Scan & OCR) needs none: its own text is used, and a given word
+  is left out where the page already has text.
+* `taken`: names not to give again: those of the pages asked before.
+* `pictures: false`: only what the page draws, as before.
+
+**The answer.** Every proposal says where it came from:
+
+* `from`: `page` (letters and lines the page draws) or `picture`.
+* `source`: the shape it was found from: `underscores`, `dots` (dotted or
+  dashed leaders), `line`, `box`, `cell`, `glyph` (a typed ☐), and in a picture
+  also `circle`, `comb` (a row of letter boxes) and `date` (the two slashes of
+  a date with nothing round them).
+* `named`: false when no words were found to name it after. Its `name` is then
+  a number in reading order (`حقل 3`, `Field 3`, `خيار 2`, `Option 2`), and its
+  `tooltip` is empty. The language of the numbers, and `rtl`, come from the
+  page's words, or without any from the side its labels stand on: the right of
+  their blanks in Arabic, the left in English.
+* `comb`: how many letter boxes a row of them has; `null` for anything else.
+  One row is one proposal, and `forms.create` makes it one field when `comb` is
+  passed back.
+* `rect`: `[x0, top, x1, bottom]` in points on the page as shown, always along
+  the page's own sides, also when the scan is turned.
+* the page's `picture`: `null` when there was none to look into; else `angle`,
+  how far the scan is turned (degrees counter-clockwise, as Scan & OCR counts
+  it), and `words`, whose words named the blanks: `page` (its own text),
+  `given` (`words`), or `none`: then reading the page and asking again with
+  `words` gives the same places, with names. Where there is a blank is always
+  judged by the ink, never by the words.
+
+```jsonc
+// forms.detect {"pages": [0]} on a scan with no text
+{ "pages": [{ "index": 0, "width": 595, "height": 842,
+  "picture": { "angle": 0.7, "words": "none" },
+  "fields": [
+    { "kind": "text", "name": "حقل 1", "named": false, "tooltip": "", "rect": [90, 151, 420, 169],
+      "rtl": true, "pattern": null, "source": "line", "from": "picture", "comb": null },
+    { "kind": "checkbox", "name": "خيار 1", "named": false, "tooltip": "", "rect": [402, 210, 414, 222],
+      "rtl": true, "pattern": null, "source": "box", "from": "picture", "comb": null } ] }] }
+
+// the same, with "words": [{"index": 0, "angle": 0.7, "words": [{"text": "الاسم:", "bbox": [428, 153, 470, 169]}, …]}]
+//   → "name": "الاسم", "named": true, "tooltip": "الاسم:", the same "rect"
+```
+
+A page whose picture cannot be drawn (too large, damaged) answers as a page
+with none (`picture: null`), never with an error.
+
 Signing never reaches the network: the core builds a request and takes the answer; the desktop host sends it (`net_exchange`), and signs on a smart card through `pkcs11_certificates` / `pkcs11_sign`, which call `tools::signatures::sign_with` with a card-backed `warraq_sign::keys::Signer`.
 
-Errors add `E_ARGS` (arguments that do not parse), `E_UNKNOWN_OP`, and
-`E_INDEX` (a Library index that cannot be read).
+Errors add `E_ARGS` (arguments that do not parse), `E_UNKNOWN_OP`,
+`E_INDEX` (a Library index that cannot be read), and for the text of a page
+`E_OWN_FONT` (its own font cannot draw the words: call again with a font),
+`E_PICTURE` (the words are part of a picture) and `E_EDIT` (it cannot be done,
+in words for a log).
 
 Rules: every method is synchronous and pure; the host puts the module in a
 Web Worker (extension: offscreen document). Errors are `Error` objects with an

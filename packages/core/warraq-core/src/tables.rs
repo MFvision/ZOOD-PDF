@@ -10,11 +10,16 @@
 //! reading of it — Arabic in reading order — and a table whose text is
 //! mostly right to left says so, so the sheet can put its first column on
 //! the right.
+use std::rc::Rc;
+
 use warraq_render::Rule as Drawn;
 use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 
+use crate::{CoreError, Document};
+
 mod columns;
 mod ink;
+mod prose;
 mod ruled;
 mod stripes;
 mod wraps;
@@ -166,29 +171,80 @@ fn grow(a: Option<[f32; 4]>, b: [f32; 4]) -> Option<[f32; 4]> {
 /// `lines` with each that runs across cells of a table cut into a piece a
 /// cell. The reader makes one line of a row; a word set in bold or underlined
 /// in its last cell is that cell's, and was lost when the row was asked for.
+/// A line outside a table is cut at its wide gaps, where a form leaves room
+/// to write: set as one text, its words closed up over the blanks. So is one
+/// that is a whole cell of a table without rules: such a table is a guess,
+/// and two lines of a form, one under the other, are often taken for one.
 pub fn cut_at_cells(lines: Vec<TextLine>, tables: &[&FoundTable]) -> Vec<TextLine> {
-    let boxes: Vec<[f32; 4]> = tables
+    let boxes: Vec<CellBox> = tables
         .iter()
         .filter(|t| t.placed && t.widths.len() > 1)
-        .flat_map(|t| t.grid.iter().flatten().flatten())
-        .filter_map(|cell| cell.bounds)
+        .flat_map(|t| {
+            let cells = t.grid.iter().flatten().flatten();
+            cells.filter_map(|cell| Some((cell.bounds?, t.ruled)))
+        })
         .collect();
-    if boxes.is_empty() {
-        return lines;
-    }
     lines
         .into_iter()
-        .flat_map(|line| cell_pieces(line, &boxes))
+        .flat_map(|line| pieces_of(line, &boxes))
         .collect()
 }
 
-fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+/// Where a cell stands, and whether rules are drawn round it.
+type CellBox = ([f32; 4], bool);
+
+/// Whether a line's first piece is what counts or marks an item of a list.
+fn marks_an_item(text: &str) -> bool {
+    let long = text.chars().count() > 5;
+    let word = text.chars().any(char::is_alphabetic);
+    !long && (!word || text.ends_with(['.', ')', '-', 'ـ']))
+}
+
+/// The boxes a line's wide gaps part it into, or none.
+fn gap_boxes(line: &TextLine) -> Vec<[f32; 4]> {
+    let cells = line_cells(line);
+    let first = match line.direction {
+        Direction::Ltr => cells.first(),
+        Direction::Rtl => cells.last(),
+    };
+    if cells.len() < 2 || first.is_some_and(|c| marks_an_item(&c.text)) {
+        return vec![];
+    }
+    cells
+        .iter()
+        .map(|c| [c.x0, line.y, c.x1, line.y + line.height])
+        .collect()
+}
+
+/// Whether the words of a line run through a cell's.
+fn runs_through(line: &TextLine, b: &[f32; 4]) -> bool {
     let middle = line.y + line.height / 2.0;
     let (x0, x1) = (line.x, line.x + line.width);
-    let row: Vec<&[f32; 4]> = boxes
-        .iter()
-        .filter(|b| (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0)
-        .collect();
+    (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0
+}
+
+/// A line as `cut_at_cells` has it.
+fn pieces_of(line: TextLine, boxes: &[CellBox]) -> Vec<TextLine> {
+    let over = |(b, _): &&CellBox| runs_through(&line, b);
+    let cells: Vec<&CellBox> = boxes.iter().filter(over).collect();
+    let row: Vec<[f32; 4]> = match cells.as_slice() {
+        _ if line.turned.is_some() || line.spans.len() != line.text.chars().count() => vec![],
+        [] | [(_, false)] => gap_boxes(&line),
+        cells => cells.iter().map(|(b, _)| *b).collect(),
+    };
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of these cells it has words in, `boxes`
+/// being where the cells' text is.
+pub(crate) fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+    let over = |b: &&[f32; 4]| runs_through(&line, b);
+    let row: Vec<[f32; 4]> = boxes.iter().filter(over).copied().collect();
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of the boxes of its `row`.
+fn cut_at(line: TextLine, row: &[[f32; 4]]) -> Vec<TextLine> {
     let known = line.turned.is_none() && line.spans.len() == line.text.chars().count();
     if row.len() < 2 || !known {
         return vec![line];
@@ -739,6 +795,65 @@ pub fn page_items(
     level_items(lines, glyphs, drawn)
 }
 
+/// What is on a page: its items, and what they were found by.
+pub(crate) struct PageTables {
+    pub drawing: warraq_render::Drawing,
+    pub items: Vec<PageItem>,
+    /// Of each item, whether it is a table of rows of text: neither columns
+    /// of running text nor two texts side by side.
+    rows: Vec<bool>,
+}
+
+impl PageTables {
+    fn of(document: &Document, index: usize) -> Result<PageTables, CoreError> {
+        let (lines, glyphs) = document.lines_and_glyphs(index)?;
+        let drawing = document.drawing(index)?;
+        let items = page_items(&lines, &glyphs, &drawing.rules);
+        let letters = std::cell::OnceCell::new();
+        let in_rows = |item: &PageItem| match item {
+            PageItem::Table(table) => {
+                let level = || table.is_level(letters.get_or_init(|| prose::Letters::of(&glyphs)));
+                table.ruled || (!table.is_prose() && table.has_rows() && level())
+            }
+            PageItem::Line { .. } => false,
+        };
+        Ok(PageTables {
+            rows: items.iter().map(in_rows).collect(),
+            drawing,
+            items,
+        })
+    }
+
+    /// Its tables, each with whether it is one of rows of text.
+    pub fn tables(&self) -> impl Iterator<Item = (&FoundTable, bool)> {
+        let items = self.items.iter().zip(&self.rows);
+        items.filter_map(|(item, in_rows)| match item {
+            PageItem::Table(table) => Some((table, *in_rows)),
+            PageItem::Line { .. } => None,
+        })
+    }
+}
+
+impl Document {
+    /// The tables of the page last asked for.
+    pub(crate) fn known_tables(&self, index: usize) -> Option<Rc<PageTables>> {
+        let known = self.tables.borrow();
+        let (page, found) = known.as_ref()?;
+        (*page == index).then(|| found.clone())
+    }
+
+    /// The tables of a page. Kept for the page last asked for: the export
+    /// asks twice, and so does who corrects one word after another.
+    pub(crate) fn page_tables(&self, index: usize) -> Result<Rc<PageTables>, CoreError> {
+        if let Some(known) = self.known_tables(index) {
+            return Ok(known);
+        }
+        let found = Rc::new(PageTables::of(self, index)?);
+        *self.tables.borrow_mut() = Some((index, found.clone()));
+        Ok(found)
+    }
+}
+
 /// How a page whose text runs sideways or upside down is turned level.
 #[derive(Clone, Copy)]
 struct Turn {
@@ -979,6 +1094,52 @@ mod tests {
         assert_eq!(cut_at_cells(vec![unknown], &[&table]).len(), 1);
         table.placed = false;
         assert_eq!(cut(&table, &l).len(), 1);
+    }
+
+    #[test]
+    fn a_form_line_is_cut_at_its_blanks_and_a_list_line_is_not() {
+        let pieces = |l: TextLine| -> Vec<(String, f32)> {
+            let cut = cut_at_cells(vec![l], &[]);
+            cut.into_iter().map(|p| (p.text, p.x)).collect()
+        };
+        // "Date: ____ Place: ____", the blanks drawn, not typed: as one text
+        // "Place:" was set right after "Date:", on top of the first blank.
+        assert_eq!(
+            pieces(line("Date: Place: x", Direction::Ltr, &[(6, 49.0)])),
+            [
+                ("Date:".to_string(), 100.0),
+                ("Place: x".to_string(), 179.0)
+            ]
+        );
+        // A number or a sign with its item is one text, however far apart.
+        for item in [
+            "12. First item",
+            "12 First",
+            "a) First item",
+            "• First item",
+        ] {
+            let at = item.find(' ').unwrap();
+            let at = item[..at].chars().count() + 1;
+            assert_eq!(pieces(line(item, Direction::Ltr, &[(at, 40.0)])).len(), 1);
+        }
+        // Words with nothing between them but spaces.
+        assert_eq!(pieces(line("one two", Direction::Ltr, &[])).len(), 1);
+    }
+
+    #[test]
+    fn two_form_lines_that_line_up_in_nothing_are_no_table() {
+        // "Employee name: ____ ID:" over "Date: ____ Place:": one came out
+        // as two cells and the other as one, its blank closed up.
+        let upper = line("Employee name: ID:", Direction::Ltr, &[(15, 80.0)]);
+        let mut lower = line("Date: Place:", Direction::Ltr, &[(6, 30.0)]);
+        lower.y = 74.0;
+        let items = page_items(&[upper, lower], &[]);
+        assert!(
+            items
+                .iter()
+                .all(|item| matches!(item, PageItem::Line { .. })),
+            "{items:?}"
+        );
     }
 
     #[test]

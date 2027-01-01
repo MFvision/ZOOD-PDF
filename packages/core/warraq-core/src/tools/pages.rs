@@ -206,6 +206,11 @@ pub fn call(
                 doc.pdf_mut().crop_pages(&[index], margins)?;
             }
         }
+        "for_paper" => {
+            if !doc.pdf_mut().show_paper_only()? {
+                return Reply::of(&shape(doc)?);
+            }
+        }
         "insert_file" => {
             let a: InsertFile = args(json)?;
             let bytes = blobs.into_iter().next().ok_or_else(|| {

@@ -241,11 +241,7 @@ impl PdfDocument {
                 if matches!(subtype, b"PrinterMark" | b"TrapNet" | b"Link" | b"Popup") {
                     continue;
                 }
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 if flags & 4 == 0 || flags & 2 != 0 {
                     continue;
                 }
@@ -358,6 +354,10 @@ impl PdfDocument {
         }
         let mut report = Conversion::default();
         let mut copy = self.detached_copy();
+        // As in PDF/A: the standard allows no protection, and it is told.
+        if self.was_encrypted {
+            report.changes.push(("protection", String::new()));
+        }
         copy.was_encrypted = false;
         copy.sealer = None;
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {
@@ -600,11 +600,7 @@ impl PdfDocument {
                     gone.insert(*id);
                     continue;
                 }
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 if flags & 4 != 0 && flags & 2 == 0 {
                     if let Some((stream, m)) = self.flattened_placement(annot) {
                         forms.push((stream, m.0));
@@ -728,6 +724,18 @@ mod tests {
             assert!(inside(trim, bleed));
             assert!(out.bytes.starts_with(b"%PDF-1.6"));
         }
+    }
+
+    #[test]
+    fn a_protected_file_loses_its_password_and_says_so() {
+        let doc = PdfDocument::open(
+            corpus("generated/variant-encrypted-aes256.pdf"),
+            Some("warraq"),
+        )
+        .unwrap();
+        let out = doc.to_pdfx(&options(PRESS)).unwrap();
+        assert!(PdfDocument::open(out.bytes, None).is_ok());
+        assert!(out.changes.contains(&("protection", String::new())));
     }
 
     #[test]

@@ -13,7 +13,13 @@ use crate::{Error, Result};
 /// A picture bigger than this is refused rather than decoded.
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SIDE: u32 = 16_384;
-const MAX_PIXELS: u64 = 40_000_000;
+/// An A3 page at 600 dpi has 70 million and a phone's largest photo 50: both
+/// were refused past 40. Measured in the web engine, an A3 page at 600 dpi takes
+/// 75 MB as a grey JPEG, 407 MB as a colour PNG and 603 MB as one with transparency.
+pub(crate) const MAX_PIXELS: u64 = 72_000_000;
+/// What a picture past these limits is refused with: it is not damaged, and
+/// the person is told so.
+pub(crate) const TOO_LARGE: &str = "E_IMAGE_LARGE: the picture is too large";
 
 /// What was added: the XObject and its size in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,7 +72,7 @@ fn check_size(width: u32, height: u32) -> Result<()> {
         return Err(refuse("the picture has no pixels"));
     }
     if width > MAX_SIDE || height > MAX_SIDE || width as u64 * height as u64 > MAX_PIXELS {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     Ok(())
 }
@@ -153,9 +159,10 @@ fn decode(bytes: &[u8], format: image::ImageFormat) -> Result<image::DynamicImag
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_PIXELS * 4 + (1 << 20));
     reader.limits(limits);
-    reader
-        .decode()
-        .map_err(|e| refuse(&format!("the picture could not be read: {e}")))
+    reader.decode().map_err(|e| match e {
+        image::ImageError::Limits(_) => Error::Edit(TOO_LARGE.into()),
+        e => refuse(&format!("the picture could not be read: {e}")),
+    })
 }
 
 /// What a PNG or JPEG says about itself before it is decoded: its size, the
@@ -400,7 +407,7 @@ pub fn upright_matrix(orientation: u8, x: f32, y: f32, w: f32, h: f32) -> [f32; 
 /// `doc` as an image XObject.
 pub fn add_picture(doc: &mut Document, bytes: &[u8]) -> Result<Picture> {
     if bytes.len() > MAX_BYTES {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         let (width, height, components) =
@@ -461,7 +468,7 @@ pub struct PicturePages {
 /// added to `doc`, with how each is to be shown.
 pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<PicturePages> {
     if bytes.len() > MAX_BYTES {
-        return Err(refuse("the picture is too large"));
+        return Err(Error::Edit(TOO_LARGE.into()));
     }
     if picture_kind(bytes) == Some(PictureKind::Tiff) {
         return crate::tiff::add_tiff_pages(doc, bytes);
@@ -470,7 +477,8 @@ pub fn add_picture_pages(doc: &mut Document, bytes: &[u8]) -> Result<PicturePage
     let picture = add_picture(doc, bytes)?;
     Ok(PicturePages {
         pages: vec![(picture, info)],
-        whole: true,
+        // The other kinds are refused when they are not whole.
+        whole: picture_kind(bytes) != Some(PictureKind::Jpeg) || crate::jpeg::is_whole(bytes, None),
     })
 }
 

@@ -5,7 +5,7 @@ import { useServices } from '../state/AppContext';
 import { isEditable } from './typing';
 
 /** What keeps the reading keys for itself when it has the focus. */
-const OWN_KEYS = 'input, textarea, select, button, a[href], [contenteditable="true"], [role="button"], [role="listbox"], [role="option"], [role="textbox"]';
+export const OWN_KEYS = 'input, textarea, select, button, a[href], [contenteditable="true"], [role="button"], [role="listbox"], [role="option"], [role="textbox"], [role="slider"]';
 
 /**
  * Page Down and Up, Space, Home, End and the arrows on the pages of

@@ -123,7 +123,7 @@ One engine, one interface, thin hosts:
 packages/core/            the Rust engine (its own cargo workspace)
   warraq-core/src/tools/  one module per tool; every tool operation is added here
   warraq-core/tests/      tool tests, golden renders, robustness and hostile-input suites
-  vendor/                 hayro crates patched with hard limits (ZOOD-PATCHES.md in each)
+  vendor/                 hayro crates and lopdf, patched with hard limits (ZOOD-PATCHES.md in each)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
@@ -157,7 +157,8 @@ tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OF
 scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
                           open-a-file check of the built app, and dry-run/, which tries that
                           check on Linux against a stand-in app), support/ (guide pictures
-                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
+                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory),
+                          fonts/ (signs added to the bundled faces)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
                           architecture-assessment.md (rebuild or repair, measured), decisions/
                           (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
@@ -405,7 +406,8 @@ Tests:
   Save, another tool or another tab in the same breath as a change, which is where an older
   copy of the file used to be written (0.4.45 passed 14 of the first one's 29 tests).
 - **The owner's method for fix work (2026-12-31)**, from the pstack rules he sent (the method
-  only: the plugin is not installed, and it stays one agent at a time). Write the job's steps
+  only; one agent at a time stays the rule unless he asks for more, as he did for the fixes of
+  version 1.0: builders, checkers and a judge). Write the job's steps
   into the checklist first, and leave a skipped step on it with its reason. Reproduce before
   fixing, and run the same reproduction after. Say of every claim whether it was measured,
   inferred or guessed. Prove a fix on the real thing where the problem showed (his are on
@@ -444,7 +446,7 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
   design (2026-11-15): Home shows the tools in more than one way (the sidebar, the grid, the
   Tools menu) so each person finds them their way. Do not call that clutter or cut tools.
 - **Build from the parts that exist:** `IconButton`, `Dialog`, `Popover`, `ContextMenu`,
-  `Stepper`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
+  `Stepper`, `FileButton`, `DateField`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
   with choices in `fieldset`/`legend` and one primary button. Icons are Lucide.
 - **Motion with a purpose.** A control answers on press; things come in from where they live.
   All motion sits under `prefers-reduced-motion` and the app's own Reduce motion setting.
@@ -561,9 +563,19 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
+| The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
+| Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. In the host the hands take the act they press for and look before each press (`ask/still.rs`), and `src-tauri/tests/one_way.rs` keeps every press in `ask/hands.rs`. A new kind of request gets a line in the first script |
+| Something called done that was not: a claim of the model's ticked, a cancelled Save (2026-12-31, and twice more with other wordings the same day, because the words were judged) | In the island a tick needs an act of the host (`acted`) or a lane's proof: a step with neither ends `answered`, with no mark. `e2e/ask-truth.mjs`; `e2e/ask-editor.spec.ts`. Never decide a tick from words again; `ask/orders.ts` decides only what is said beside an answer. A new command that ends later than it answers must return how it ended (`shell/askBridge.ts`): nothing stops one that does not |
+| An everyday request taken for a setting, or a setting missed for one (2026-12-31) | `SOMETHING_ELSE` in `ask/coverage.cases.ts`, and "finds how ZOOD opens" and "takes none of its own settings for another program's" in `coverage.test.ts`: add the sentence that was misread. Both directions: a real setting with a reason or an odd word beside it goes in `OWN_WAY` |
+| ZOOD's own settings reset, or something deleted or cleared, by a sentence misheard or misread (2026-12-31) | `ask/losing.test.ts`: a setting named for resetting, deleting or clearing is only shown, whatever is added next; `e2e/ask-truth.mjs`, "said first" and "only shown". A command that takes something away and whose name does not say so goes in `takesAway` (`ask/losing.ts`): nothing stops one that does not |
+| "Should I do it?" carried out by words that are not a yes: "why not?", "open it", «افتحه» (2026-12-31) | `followUp.test.ts`, "is a plain yes", and `e2e/ask-truth.mjs`, "the question stays". `isYes` is for offers only; before an act ask `isClearYes` |
+| Something promised that ZOOD cannot do: a reminder ticked "Done", which nothing would have given (2026-12-31) | `e2e/ask-truth.mjs`, "cannot remind". Another kind of promise: nothing |
+| ZOOD told not to do something it does by itself, answering that it won't and changing nothing; a privacy switch one way in did not ask (2026-12-31) | `ask/negation.test.ts`, "told not to do what ZOOD does by itself", both directions, and `e2e/ask-truth.mjs`, "told not to". In the host `eyes` decides every look at the screen (its test in `ask/mod.rs`). A new thing ZOOD does by itself goes in `HABITS`: nothing stops one that does not |
+| The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
+| A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
 | A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
 | A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, activeMode, fieldValues, pageBox, test } from './helpers';
-import { ENGLISH, changed, darkOnScreen, drag, draw, pane, press, save, start, tool, viewer, words } from './markProof';
+import { INVOICE, activeMode, fieldValues, pageBox, showWholePage, test } from './helpers';
+import { ENGLISH, changed, darkOnScreen, drag, draw, pane, press, save, start as open, tool, viewer, words } from './markProof';
 import type { Lang } from './markProof';
 import { callOn } from './pdfBytes';
 
@@ -26,6 +26,12 @@ interface Field {
 
 /** The fields a saved file holds, read by ZOOD's own engine (PDFium wrote them). */
 const fieldsIn = async (file: string): Promise<Field[]> => (await callOn<{ fields: Field[] }>('forms.inspect', file)).result.fields;
+
+/** Opens a file with its whole page on screen: these fields are near its foot. */
+async function start(page: Page, lang: Lang, file: string): Promise<void> {
+  await open(page, lang, file);
+  await showWholePage(page);
+}
 
 /** What the document on screen holds in its first field, asked of PDFium. */
 const valueNow = async (page: Page) => (await fieldValues(page))[0] ?? '';
@@ -223,33 +229,31 @@ test('a radio button drawn on its own and then given the name of another joins i
 
 for (const lang of ['ar', 'en'] as const) {
   test(`a name another field has, ${lang === 'ar' ? 'Arabic' : 'English'}: asked in that language; No keeps the old name, Yes links the two; another kind of field is refused in words`, async ({ page, stayLocal: _ }) => {
-    const asked: string[] = [];
-    let yes = false;
     page.on('dialog', (dialog) => {
-      asked.push(dialog.message());
-      void (yes ? dialog.accept() : dialog.dismiss());
+      throw new Error(`the browser asked: ${dialog.message()}`);
     });
     const name = lang === 'ar' ? 'رقم الموظف' : 'Employee number';
-    const question = lang === 'ar' ? `يوجد حقل آخر باسم «${name}». هل تريد ربط الحقلين ليحملا الإجابة نفسها دائمًا؟` : `Another field is already named "${name}". Link the two, so that both always hold the same answer?`;
+    const question = page.getByRole('dialog', { name: words(lang, 'forms.link.title') });
     await start(page, lang, FILES[lang]);
     await tool(page, lang, 'tool.prepareForm');
     await make(page, lang, 'action.textField', [0.3, 0.76], [0.5, 0.785], name);
     await make(page, lang, 'action.textField', [0.55, 0.76], [0.75, 0.785], name);
-    expect(asked).toEqual([question]);
+    await expect(question).toContainText(name);
+    await question.getByRole('button', { name: words(lang, 'confirm.cancel') }).last().click();
     await expect(named(page, lang), 'No: the name it had').not.toHaveValue(name);
 
-    yes = true;
     await named(page, lang).fill(name);
     await named(page, lang).press('Tab');
+    await question.getByRole('button', { name: words(lang, 'forms.link.go') }).click();
+    await expect(question).toHaveCount(0);
     await pause(page);
-    expect(asked).toEqual([question, question]);
     await expect(named(page, lang)).toHaveValue(name);
 
     // A tick box cannot hold the answer of a text field: said under its name, not asked.
     await press(page, lang, 'action.checkbox');
     await make(page, lang, 'action.checkbox', [0.3, 0.82], [0.33, 0.842], name);
     await expect(viewer(page).getByText(lang === 'ar' ? 'هذا الاسم مستخدم لحقل من نوع آخر. اختر اسمًا آخر.' : 'That field name is already used by a different widget type.')).toBeVisible();
-    expect(asked).toHaveLength(2);
+    await expect(question).toHaveCount(0);
 
     const saved = await save(page, `kind-shared-name-${lang}`);
     const shared = (await fieldsIn(saved)).filter((field) => field.name === name);

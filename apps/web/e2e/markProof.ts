@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import ar from '../../../packages/ui/src/i18n/ar.json' with { type: 'json' };
 import en from '../../../packages/ui/src/i18n/en.json' with { type: 'json' };
-import { activeMode, openPdf, pageBox } from './helpers';
+import { activeMode, openPdf, pageBox, showWholePage, test } from './helpers';
 import { core } from './pdfBytes';
 
 /**
@@ -44,6 +44,8 @@ export async function start(page: Page, lang: Lang, file: string): Promise<void>
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   }
   await openPdf(page, file);
+  // Points are given in parts of the page: all of it has to be on screen.
+  await showWholePage(page);
 }
 
 export const pane = (page: Page) => page.locator('.pane-end');
@@ -201,7 +203,8 @@ export async function save(page: Page, name: string): Promise<string> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: /^(Save|حفظ)$/ }).click(),
   ]);
-  const path = `test-results/${name}.pdf`;
+  // In the test's own folder: two run side by side read each other's file (2026-12-31).
+  const path = test.info().outputPath(`${name}.pdf`);
   await download.saveAs(path);
   return path;
 }
@@ -237,3 +240,25 @@ export const inFind = (page: Page): Promise<boolean> =>
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     return active instanceof HTMLInputElement && active.placeholder !== '' && active.closest('dialog') === null && active.getRootNode() instanceof ShadowRoot;
   });
+
+/**
+ * Clicks the first stamp of the list beside the page, which is Approved. The
+ * page itself is a picture in the same view, and the only one there until
+ * the list has come: the stamp is the first picture under the list's title.
+ */
+export async function clickFirstStamp(page: Page, lang: Lang): Promise<void> {
+  const title = viewer(page).getByText(lang === 'ar' ? 'الأختام' : 'Rubber Stamps', { exact: true });
+  await expect(title).toBeVisible();
+  const at = () =>
+    title.evaluate((heading) => {
+      const column = heading.getBoundingClientRect();
+      for (const image of (heading.getRootNode() as ShadowRoot).querySelectorAll('img')) {
+        const box = image.getBoundingClientRect();
+        if (image.naturalWidth > 0 && box.width > 0 && box.width < 120 && box.top > column.bottom && Math.abs(box.x - column.x) < 250) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      }
+      return null;
+    });
+  await expect.poll(at).not.toBeNull();
+  const point = (await at())!;
+  await page.mouse.click(point.x, point.y);
+}

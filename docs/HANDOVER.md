@@ -22,14 +22,26 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **The quick tools (#162)** put every chosen file, page and picture in what they make, or say what
   they left out: more than 500 files, Accessibility past 2,000 pages, a saved page list, the number
   boxes. Quick Convert to PDF says the same things as the Create panel.
+- **Damaged files (#172 and the one after it):** the engine reads a badly written file as the screen
+  does (`warraq-pdf/src/mend.rs`): content with no length, dropped objects, an index that names the
+  wrong places, odd contents lists and page sizes. Before, tools gave blank or empty files or took
+  the wrong page. A damaged JPEG or fax scan is named when it is made into a PDF
+  (`warraq-pdf/src/jpeg.rs`), except in uncompressed scans, BMP and lossy WebP, where nothing in the
+  file shows it. Pictures may have 72 million pixels. Tried on Linux only. A file
+  kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
+  whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
+  a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
-- **Known and waiting:** Undo pressed straight after Delete can lose the mark on a slow machine
-  (GitHub's own run showed it on 2026-12-31). The fix is on #160 and goes in once it is checked.
+- **Known and waiting:** the pull request's table of what is not in, and the open rows of the bug
+  list.
+- **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
+  page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
+  open documents, as the comments' panel has tabs too.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
@@ -100,6 +112,7 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.
+
 ## iPhone and iPad: cloud copies, "Delete everything" and the scanner (2026-12-31, draft pull request 157)
 
 Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on a Mac before.
@@ -134,6 +147,181 @@ Faults P2, P23 and P9 to P11 of the iPhone break-test; each failed in its run on
   sample files were read. Seen once, cause not found by reading; the next run prints its report.
 - Tests: `PDFEditorTests/CloudScanTests.swift`, in `ios-compile.yml`.
 - Not tried: a real OneDrive or Google Drive, a real phone's camera.
+
+## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
+
+Combine makes one file of all it is given, so one file that does not open stops them all. The quick
+window then said the same of each: a plain file was called protected beside one that is, and a good
+one "not a PDF" beside a damaged one.
+
+- **When the engine refuses, each file is tried by itself** (`notCombined` in `quick/runQuick.ts`).
+  The protected one says so, the others wait. With a damaged file among them no password is asked
+  for, and the good ones say that another file could not be opened.
+- **A password typed for one file combines all of them again** (`takenAgain`), in the window, and
+  from the ring and the drop panel, which open that window. With the protected file alone the result
+  would lack every other file, and say "done".
+- **Two files with a password each** are combined once both were typed: the passwords given in the
+  window are kept until it closes, in memory only.
+- **No file is given a password it does not ask for (L50).** A PDF that only limits printing or
+  copying opens for everybody, and refused the password typed for the file beside it: nothing was
+  combined. Each file is tried without one first (`passwordsOf`), as the other quick tools do.
+- **The engine's own line ("E_PASSWORD: …") is no longer shown on hover**, in the quick window, Batch
+  and the Library. It is in the log.
+- **Tried:** `e2e/quick-combine.spec.ts` in a browser on Linux, with the real engine and a stand-in
+  for the desktop (`e2e/quickWindow.ts`, which opens the ring and the drop panel too now). Not tried:
+  the installed app on Windows or a Mac, and a real drag onto the ring.
+
+## Prepare form: Undo takes back everything, and no words in the browser's language (2026-12-31, pull request 160)
+
+Found while fixing Undo of a field's name, each proven on a form someone else made
+(`tests/fixtures/forms/own-fields.pdf`) and fixed with a test that fails before it.
+
+- **A deleted field is gone.** Only its box used to go: its name, answer and calculation stayed in
+  the saved file. PDFium cannot take a field out of a form, nor put one back as it was, so the page
+  view only marks what was done on the box itself (`/ZoodField`, `vite/embedPatches.ts`) and the
+  engine carries it out as the file leaves the view (`warraq-pdf/src/forms/settle.rs`). Undo takes
+  the mark off: the saved file is then the opened one, byte for byte. (A save adds to
+  the opened bytes, as always, so a reader of raw bytes still finds the old field in the first part;
+  Remove hidden information is the tool for that.)
+- **Linking two fields works for any two of a kind,** the file's own too, asks in the app's own
+  window, and is undone by one Undo (`packages/ui/src/forms/fieldNames.ts`). Ticks that stand for
+  different answers, buttons that stand for the same one, and a field inside a group of the file are
+  refused in words.
+- **One Undo for one change.** A change to a radio button made a second step for the buttons beside
+  it, so Undo of moving one did nothing. The limit of letters and the first choice of a question
+  could not be taken back at all.
+- **Moving a drop-down keeps what its options stand for** ("S" for "Small"); where options are
+  changed, `rebase.rs` puts back the ones whose words the file had.
+- **A drawn field is printed** by readers that go by the Print flag, Acrobat among them.
+- **The browser's own words are gone:** file buttons in Digital signature, the Library's dates, the
+  small warnings over a required field or a number out of range. `core/browserWords.test.ts` keeps
+  them out.
+- **Three small ones the judge of the earlier batch added** (rows L28, L29, L30): a paper-only box
+  whose flags the file writes elsewhere was printed nowhere, and a page with a flag written oddly
+  lost its words: every reader of an annotation's flags now asks `annotation_flags` (`marked.rs`),
+  which reads them as the renderer and PDFium do (`tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  Prepare form's five tools, and the small bar over the page in the Workbench look, showed nothing
+  as on: every panel's tools are now drawn by `tools/ToolActions.tsx` (`e2e/one-tool-on.spec.ts`).
+  A field renamed and then deleted comes back with Undo under its new name.
+- **What the judges found after that** (rows L19, L37, L38, L39), fixed the same night: Undo of the
+  first choice in a question worked only for its first button, and not at all in a drop-down. Two
+  fields that shared a name in the file became one at Save after a rename that had been undone. A
+  mark like ours that came with a file hid its field and lost it at the next save: each run of the
+  page view now signs its marks, and the engine compares with the file as it was opened
+  (`forms.fix_appearances` takes `view`). The box for the most characters spoke English in Arabic.
+  All in `e2e/form-undo.spec.ts`, `e2e/browser-words.spec.ts`, `settle.rs` and `drawn_states.rs`.
+  Undo pressed while an answer, a new name or a link was still being written took back the step
+  before it (row L42, and the same for ticks and choices on a slow computer): `stepInView` in
+  `AppContext.tsx` now waits for the view to have written, as Save does.
+  In a file over 150 MB, which is saved without that comparison, a mark that came with it is
+  still taken for ours.
+- **A new name draws nothing again** (row L49): giving a field a name drew every box of it again, in
+  PDFium's way, and Undo with it; a tick that shared the name lost the form's own cross for a check
+  mark. Only boxes whose answer is another are drawn now (`write` in `forms/fieldNames.ts`), and a
+  name taken back saves the very file that was opened.
+- **A reference to a reference says nothing** (row L37, sent back once): the drawing engine read an
+  object that is only `18 0 R` as the number 18, so a box whose flags stood behind two references
+  was hidden by the number of an object. Mended where every object is read (`is_reference` in the
+  vendored hayro-syntax), not in the flags alone. `marked.rs` followed both references for a box's
+  picture, which the drawing does not, and the page lost its words: it now stops at one too.
+- **A key that was lost** (GitHub's full run of 2027-01-01: the Print window stayed open after
+  Escape, once in 917 tests). EmbedPDF's windows and menus were on the screen for up to 50 ms
+  before they listened for Escape, and a key in between was lost. Two patches in `embedPatches.ts`;
+  the test in `e2e/mark-keys.spec.ts` presses in that very moment and fails every time without
+  them. That this is what happened on GitHub is inferred: it was not seen to fail here by itself.
+- **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so
+  side by side one read another's file (seen as "redacted words still there"). Each has its own now.
+- **Not done:** while options are being changed the page view answers with an option's words rather
+  than its stored value, so a calculation that reads it is right again only once the file is
+  handed to the next tool. A field that belongs to a group in the file cannot be linked to one outside it.
+- **Tried, and where:** the Linux web build only. Not in Acrobat, and not on Windows, a Mac or a phone.
+
+## Ask ZOOD: stop means stop, and a tick means done (2026-12-31, draft pull request 168 onto 165)
+
+The break-test of the day found that Ask ZOOD pasted a reply after Esc, ticked things it had not
+done, took everyday requests for settings, and froze the AI model's download bar. All of it is
+fixed, each with a test that fails on the commit before its fix.
+
+- **Stop.** In the island only `act()` asks the host to do something, and never for a request that
+  has gone. What the host has already begun (a paste, typing, a click, a tidy, a file tool) looks
+  before each press (`ask/still.rs`, `ask/hands.rs`). `e2e/ask-stop.mjs` presses Esc at every
+  step of each kind of request.
+- **A tick comes only from what ZOOD did**: the host carried out an act for the step (`acted` in
+  `Island.tsx`), or a lane proved its result (a file on the disk, pages found, a fact read back).
+  Words end `answered`, with neither tick nor cross, and are always there to read. Two earlier
+  rules guessed from the words: a list of verbs missed "fax this to the bank" and ticked it, and
+  its successor hid right answers about the battle of Badr («وقعت» is "took place" and "I signed").
+  Now the words (`ask/orders.ts`, `onlyAnswered` in `checks.ts`) decide only what is said beside
+  the answer: "Only words. Nothing was sent, opened or changed.", and where the model claims an
+  order was carried out, the truth first with its words behind "Show what it wrote" (they are not
+  kept in History, which the model reads later). A letter says "I wrote it. Nothing was sent."; what
+  it writes for "email this to Ahmed" or "turn off the Wi-Fi" is shown and not pasted. A library
+  search that finds nothing is a cross. `e2e/ask-truth.mjs`.
+- **Requests taken for settings** ("send this file to Ahmed"): `SOMETHING_ELSE` in
+  `ask/coverage.cases.ts` lists what must never be one. "Open my last files at start" is one
+  (`AT_START` in `ask/elsewhere.ts`). A request that names another program or the computer's own
+  things ("open a new window in Excel", «حوّل الكيبورد للعربي») changes no setting (`asksOfAnother`).
+- **A reminder is only a note.** Nothing in ZOOD speaks up at a time, so "remind me at 9" is kept
+  as a note, gets no tick, and says so (`asksToBeReminded` in `ask/agent.ts`). Real reminders would
+  be a new feature.
+- **What resets, deletes or clears** says exactly what it will do and waits for a yes
+  (`ask/losing.ts`). "Reset all settings", "clear recent files" and "delete chat history" only open
+  Settings at the button, say what it does and that nothing is done yet, and get no tick; the
+  button asks again (Clear recent files did not). Keeping fewer versions, recent files or undo
+  steps, and Flatten form, were done at once: they are said and asked now. Home's own "Clear" link
+  still clears at once, being pressed by hand.
+- **A sentence with a word that no setting has** ("reset my phone") is not a setting
+  (`ask/vocabulary.ts`). By itself that rule lost real settings: "use the gold theme", "turn off the
+  glow, it distracts me". So what is asked for is first read apart from why (`ask/reason.ts`): the
+  part that names a setting by itself, with a new sentence beside it. Measured on wordings written
+  after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
+  the misses were then mended. A new wording can still miss, and then goes to the model. What a
+  setting is not ("not the empty home", «مو الرئيسية») and whatever else is so ("even when the PDF is
+  English") are read apart too: each had changed the wrong setting.
+- **An order said sideways** ("the rent is due today, take care of it") and answered as if it were
+  done has "nothing was sent" beside it. Lists of such orders never held, so none is looked for
+  (`saysHowItIs` in `ask/checks.ts`): all but questions, things to look up, and answers that are only
+  advice or a kind word have the line. Some small talk has it too (5 of 31 tries); it is true there as well.
+- **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
+  "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
+  in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
+  it says so and lights Ask ZOOD's own. Any other "don't" says that nothing was done and no setting changed.
+- **"Let it see the screen" off means no window is looked at.** A tap (to type, or twice for a reply)
+  took the picture without asking that switch, and a model that sees was shown it; the picture never
+  left the computer. The host now asks it everywhere (`eyes` in `src/ask/mod.rs`). A double tap then
+  says that the switch is off. The switch is shown for the models that only read words as well.
+- **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
+  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). Only a plain
+  yes counts (`isClearYes`): "why not?", "sure?", "open it", «افتحه» leave the question standing. It
+  says that a step may send, delete, pay or sign only where it may.
+- **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
+  model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
+- **An example of its own instructions** ("The capital of France is Paris") given as the answer to
+  something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+- **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
+  or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
+- **Downloads** of the models and the voices are held by one owner outside the screen that shows
+  them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
+- **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
+  The model's instructions, grammar and model were not changed, so the long exams were not run.
+- **Settings' search** finds a setting by its choices and by the other names people call it ("new
+  windows"), from Ask ZOOD's settings book, when no setting's own name matches.
+- **Save by asking** was answered "done" when the person cancelled the window or the write failed.
+  The command now waits for the save and says how it ended (`shell/askBridge.ts`).
+- **A page's own words** can no longer speak as the system in the AI chat (`from_the_page` in
+  `ai.rs`, `ai/device/inert.ts`).
+- **A spoken yes or no**: a short answer is heard in the language of the question
+  (`answerLanguages`); the host reads `langs` (#170). After an English question an answer that is
+  not in Arabic letters is heard a second time as Arabic (`readAgainAs`), and two readings that
+  disagree are asked again (`settledAnswer`). Measured with the app's hearing model (1.7B) on the 137
+  recordings of `artur-muratov/multilingual-speech-commands-15lang` that say yes or no: after an
+  English question 49 of 57 Arabic answers right and 8 asked again (20 right before), 78 of 80
+  English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
+
+Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
+tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
+the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
+page is not marked.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -189,6 +377,109 @@ fail a check rather than add another rule. The table of every rule and what stop
   (Windows) and starting at sign-in (Mac) do not compile on Linux; the pull request's builds are
   their first proof. The bubble's delayed write was compiled, not watched on a screen. The
   release's new first job runs at the next release.
+## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
+
+A file can store ؤ, ئ, أ, إ and آ as the bare letter and a hamza or madda after it. Every search
+dropped that hamza as if it were a vowel, so شؤون became شوون and was not found.
+
+- **One rule, in two places that must agree:** `join_two_part_letters` in `warraq-text` (the find
+  panel, Redact by word, the Library, form labels in the engine, Compare) and `joinTwoPartLetters`
+  in `i18n/arabicLetters.ts` (My details labels, commands, the Settings, tools and Help searches,
+  choosing a file by name, Compare). Call it before the marks are taken off. It also joins ى and
+  the Persian ی with a hamza, which NFC does not.
+- **What was missed in a PDF** was mostly ئ on those two yaas: the reader already joins the others.
+  Text from Word and Markdown files, and a word typed or pasted in two parts, missed all of ؤ and ئ.
+- **A Library built before this** is put right as it is opened (`rejoin_letters`): a file that did
+  not change is never read again, so its words would have stayed lost.
+- A word without a hamza is still another word: سوال does not find سؤال.
+- Not done: the text the page gives when it is copied or converted keeps ى and its hamza as the
+  file has them. The iPhone app has the same rule
+  (`FormLabel.joinTwoPartLetters`), for a form's labels and for what is asked of Ask ZOOD.
+## Whose detail is it: a word ZOOD does not know leaves the box empty (A33, 2026-12-31)
+
+"Uncle mobile", «جوال العم» and "Applicant 2 mobile" were read as the person's own phone: the rule
+left a box alone only when it knew the other person's word. It is turned round (`ai/profile/wallet.ts`,
+`readLabel`): beside a phone, email, address or birth date, every word of the label must be one the
+rule knows to be the person's own or to say nothing about whose it is; anything else leaves the box
+empty. A name taught by hand still stands. What that costs: a box with an unusual word beside it stays
+empty until the person fills it once. If one is reported, add its word to `CONTEXT`, not an exception.
+The checker measured it: 14 of 165 ordinary labels had gone empty ("Daytime phone", "Subscriber
+mobile", «جوال صاحب الحساب»). Those are learnt, with some 60 more ZOOD never knew («تلفون», "WhatsApp
+number", "D.O.B."), beside 57 that must stay empty. What a form calls the person is one list (`SELF`),
+so a word added there is also somebody else's with a number or a letter after it ("Patient 2", «المتقدم ٢»,
+"Applicant B"). A second or office phone is `phone2`. "Account holder mobile" used to get the holder's name.
+
+- A heading counts too, on ordinary forms as on scans (`forms/blankOffers.ts`, `aboutOthers`): a field
+  under "Guarantor details", or after "Manager's name" on its line, is shown and never ticked.
+- A title is no heading: "Doctor visit form" or «تسجيل مراجع» near the top of a page had left the whole
+  form empty (`titleAbout`). It is told from a person by its main word, the last in English and the
+  first in Arabic: "Clinic doctor" and «مدير المركز» are somebody else. A title about a relative, a
+  guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
+- The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
+  gets nothing, unless the title or "Personal details" stands between it and the field.
+- Only a heading ZOOD knows is ticked (A35, `headsAnUnknown`). A list of trades never ended: 24 of the
+  checker's 74 headings still ticked the person's own name ("Notary", «أمين الصندوق»). So it is the
+  ordinary words that are listed (`THINGS`), and under any other heading the values are shown and asked.
+  If an ordinary heading asks, add its word there; never one that may be somebody ("reference",
+  "approval", "family") or has a name or a telephone of its own ("hotel", "course").
+- "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
+  form could be. With a seller, an applicant or a company named on any page, they are asked
+  (`rolesIn`). A label "Owner name" is still left empty.
+- "Signatory", "Declarant", «النزيل», «المشتكي» are the same (A36), and «الرئيسي» is "main", no longer
+  read as «رئيس», somebody's head. «المقر» stays asked: it is also a head office.
+- A form with boxes that asks "Patient" and "Insured" for the same detail ticks neither (A37,
+  `calledIn`, `calledOn`): they may be two people. "Your details" and "Applicant" stay ticked beside
+  them, and so do the same person named twice and whoever signs at the end ("Employee declaration").
+  The words beside a tick box are no heading there either.
+- «مقدم الطلب المشارك», «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
+  "Co-applicant" was. «المشارك» alone, or «الموظف المشارك», is who takes part: the person.
+- «المشترك» after another name is the second of two (A39): «مقدم الطلب المشترك», and «صاحب الحساب المشترك»
+  where the account's first holder is on the form too (`maybeAnother`). By itself it is a subscriber,
+  the person. So is "Event participant" or «المشارك في الدورة» (`TAKES_PART`); under "Event" alone
+  "Name" is the event's, and is asked.
+- «الدورة», «بيانات الدورة», "Hospital details" and the like head the thing itself (A40, `ITS_OWN`): the name
+  under them is its own, and is asked. «طلب دورة» and "Hospital visit" are still the person's form.
+  «المشترك في الخدمة» and "Insurance subscriber" are the person.
+- Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
+- Talking through a form asks for such a box and does not offer the person's own detail, nor remember
+  the answer as theirs (`ai/talk/formQuestions.ts`).
+- Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
+  the commit after it.
+- Run on Linux only (web build). Not on Windows or a Mac. The iPhone app fills forms with its own
+  Swift code and was not checked for this.
+
+## A scanned form is filled in from My details (N1, 2026-12-31, branch `claude/project-thread-si28d2`)
+
+A scan has no fields, so Fill & sign had nothing to offer on it. The engine now finds its lines and
+boxes (`forms.detect`), and Fill & sign (`forms/ScanBlanks.tsx`) marks them on the page, shows what
+My details has for each, and writes nothing until the person presses Fill in. The fields and values
+go in as one change, so one Undo takes both back. "Let me type in them" makes them empty fields.
+
+- **How a label is read** (`forms/findBlanks.ts`, `forms/blankNames.ts`): up to three readings of the
+  page, compared place by place, because no one of them reads every label. Measured on eight
+  made-up scans, labels right of 125: 48 as the page is, 66 in black and white, 99 all three
+  compared, 105 with the scan reading of PR 152 joined.
+- **What is ticked** (`forms/blankOffers.ts`): only a label whose every word is known, asked once, and
+  not under a heading, on a line or after a name that is somebody else's. A reading that names
+  somebody else wins over the others. Anything less sure is shown and not ticked, or left empty.
+  On 55 made-up scans with a full set of details, every ticked value was on the blank it belongs
+  to but one: "student's name" on a slip a guardian signs, now asked and not ticked.
+- **A scan a phone app stamped** ("Scanned with ...") is read too, and a page that lies on its side or
+  upside down says so and asks to be turned first: what is written there would stand the wrong way.
+  On a scan where nothing is found, one page is read to tell (some 15 seconds in the cloud, in the
+  background).
+- **Tried and dropped:** cutting out and enlarging the paper beside unread places. It read two labels
+  more and gave some places their neighbour's.
+- **Not covered:** the iPhone app (its own code). Not tried on Windows, a Mac or a phone, nor on a
+  real form: the forms are made up (`tests/fixtures/forms-scanned`). Reading takes 20 to 30 seconds
+  a page on the cloud machine; the time on a real PC was not measured.
+
 ## Undo and Redo: one history for the document (2026-12-31, E1 to E6 of `docs/bugs/BUGS.md`)
 
 Undo was lost on leaving Edit or Organize pages, did nothing for pages changed in the reading view's
@@ -295,8 +586,31 @@ committed before its fix, failing there and passing after.
 - **Tried, and where:** the web build in headless Chromium on Linux, and the engine's own tests.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; its ✓ came with PR 159 (below).
-- **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
-  `--fully-parallel`: its tests write to the same file names and read each other's files.
+- **Rows L3, L4, L8, J24 and J25** (same day, same branch, on version 1.0 as joined in PR 165):
+  - Marks nested 100,000 deep are read as fast as marks side by side; with text inside them
+    Accessibility had run out of memory (`standards/scan.rs`, `hayro_backend.rs`,
+    `tests/nested_marks.rs`).
+  - A switched-off button can be read in every look, light and dark, and a main one is plain until
+    there is something to do (`e2e/off-buttons.spec.ts`: 3.5 to 1 or better; it was 1.06 at worst).
+  - Fill & sign, Comment and Redact show the tool in the hand as the one that is on; Fill form
+    fields is on when nothing is, and pressing it puts the tool away (`e2e/one-tool-on.spec.ts`).
+  - A box marked not to be shown on screen is not drawn, and is still printed when it is for paper
+    (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
+    unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
+    asked about first (one Undo takes it back since the section at the top).
+  - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
+    whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
+  - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is
+    sometimes not gone to (about 1 in 20). PR 158 has it cured (80 of 80 tries, its own report):
+    keep its `embed/journeys.ts` and page box when the two are joined.
+  - The help guides' pictures were not retaken: one that shows a switched-off main button shows it
+    in its old colour.
+- **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
+  Its tests wrote to the same file names and read each other's files, which once looked like a
+  signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
+  just before Save, are kept by a test there.
+
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -321,6 +635,14 @@ committed before its fix, failing there and passing after.
   numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
 - **A fault found on the way:** the viewer's queue could run an edit after the save that was
   asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **A page asked for right after a file opens is gone to** (J16 on the bug list): the opening zoom,
+  and a bar or panel changing the size of the view a moment later, put it back on page 1. It waits
+  for the zoom (`home/pendingPage.ts`), and `embed/journeys.ts`, taken from pull request 160, sees
+  it there. That file changed here: take this version of it when the two are joined.
+  Most of these jumps had one root: every message that comes up above the pages makes the view less
+  tall, and the viewer then set the same zoom again and scrolled back (`embed/steadyZoom.ts`). The
+  page box holds still while a number is typed or selected in it, follows the wheel, and names the
+  page asked for when several are whole on screen (G11).
 - **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
   Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
 - **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
@@ -532,19 +854,70 @@ the 50 pass there. What the 10 found:
 Seen, not judged a fault: the stamps are in English only in the Arabic app. Run on Linux, web build
 only; not on Windows, macOS or a phone.
 
-## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
+## Faults left over from earlier builds, the second round (2026-12-31)
+
+G6, G7, H5, H9, H15, H16, H18 and one Windows row, the same day as the first round above:
+
+- **End and Home always arrive** (`embed/readingKeys.ts`), pressed in the middle of Page Up's glide
+  too, and so does the key pressed straight after them: for about a tenth of a second the browser
+  drops it, so ZOOD moves the pages itself while it holds them. In "One page at a time" the side
+  arrows count from the page just turned to.
+- **Turning a page or changing tabs leaves the marking toolbar and the page panel as they were.**
+- **AI summaries** come from the best model on the computer, and from the pages themselves while
+  one request can hold them: `docs/local-ai.md`, "Summaries, measured". A computer with none of
+  Ask ZOOD's models is now offered a larger download than before (2.0 or 3.4 GB, was 1.1).
+- **Windows, the open command** is written with the program's path in quotes
+  (`src-tauri/windows/hooks.nsh`), and **very many files** chosen in Explorer reach ZOOD in several
+  command lines and one window (`shell-ext/src/menu.rs`, `src/quick.rs`).
+- **The nine tests that failed on his Mac** were faults in the tests: they pressed one system's keys
+  whatever system they ran on. They now say which (`runsOn` in `e2e/helpers.ts`), and
+  `ZOOD_POSE=mac` runs a spec with the browser saying it is a Mac.
+- **No longer happen, nothing changed:** the confusing lines in Settings (every page of Settings
+  looked at), and Convert failing once on Windows in October. That one was never pinned to a file:
+  43 files went to every format in the engine, and two files to seven formats in the real app on
+  Linux, without a failure.
+- **Tried, and where:** Linux only. The open command was checked in what the real installer
+  compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
+  **Not tried** on Windows or on a Mac.
+
+What the checker met while testing the second round (G12 to G14, and two tests):
+
+- **"One page at a time" shows one page (G14).** A window wider than the page had the next page in
+  it too, and at 1920 wide two whole ones: the page box said 2 on opening and Space went on by two.
+  `embed/pageStrip.ts` sets the pages of EmbedPDF's strip half a window apart and the page in the
+  middle, and keeps the page when the window, the layout or the turn of the pages changes (choosing
+  this layout on page 40 used to show page 1). Zoomed out by hand, more pages come into view.
+  A page gone to is looked at again when the view lies still and brought to the middle: keys in one
+  breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
+  strip stays where it is left.
+- **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
+  `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
+  leaves the strip alone.
+- **A page key turns the page every time (G13)**: PR 158's fix, taken over as it is.
+- **The key after End or Home (G12)**: for 1.2 seconds after the pages lie still, ZOOD does it itself.
+  On a slowed and busy computer 3 presses of 160 were lost before, none of 160 after.
+- Tests: the end of a text box is reached without a key (`caretToEnd`), as no key does it on both
+  systems, and Ctrl+W is pressed where the page says it is on Windows.
+- Not tried on a real Mac or on Windows.
+
+## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
 are coming. They were checked against 0.4.45 and against the pull request below: **neither fixes
 any of them.** They are written up, with what was tried and what a fix needs, in
-`docs/backlog/owner-notes-2026-12-31.md`. No fix work has started: he asked for the list first.
+`docs/backlog/owner-notes-2026-12-31.md`. He asked for the list first and said go the same day.
+Built is not released: each part goes into version 1.0 once a checker has passed it.
 
 - **N1.** On a scanned form nothing finds the places to fill: field detection reads only what a
-  page draws, a scan draws one picture, and Fill & sign never runs detection anyway.
+  page draws, a scan draws one picture, and Fill & sign never runs detection anyway. *Built the
+  same day: see "A scanned form is filled in from My details" above; how well the places are
+  found is in `docs/testing/scanned-forms.md`.*
 - **N2.** Text added to the page cannot be handled afterwards. Edit › Add text: no move, no
   delete, and a longer correction shrinks the letters. Fill & sign › Type on the page: it can
   be moved and binned once clicked, but nothing says so and the Delete key does nothing.
-- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job.
+  *Built the same day, with N3: "Text on a page is moved, changed and deleted", below.*
+- **N3.** Edit text does not feel like Acrobat (no details from him yet): a design job. *Built
+  the same day, with N2.*
 - **N4.** The ring's scissors (Extract pages) asks for typed page numbers beside twelve small
   pictures that cannot be clicked. He expects to pick the pages themselves. *Built the same day:
   "The scissors open the document", below.*
@@ -556,14 +929,144 @@ any of them.** They are written up, with what was tried and what a fix needs, in
 - **Also changed:** the three rows of `docs/testing/feature-map.md` these reports touch said
   "none found, low": they now name the gap, and its count of high-risk features is 27.
 - **The method he asked for the fixes** (same day): the pstack rules for coding agents and five
-  prompts that each end in a check. The method is taken, the plugin is not installed, and it
-  stays one agent at a time. It is written out at the end of the notes file and, in short,
+  prompts that each end in a check. The method is taken. (Later that day he had the plugin
+  installed on his Mac, and for this fix work he asked for many agents that check each other's
+  work, in place of one at a time.) It is written out at the end of the notes file and, in short,
   under "Tests" in `CLAUDE.md`: steps first, reproduce before and after, every claim labelled
   measured, inferred or guessed, proof on Windows where the problems showed, a break-it review
   before "done", and his five checks.
-- **Waits on the owner:** his "go" for the fix work; the rest of his notes; which button he used
-  to add his name (Edit › Add text is the likelier one); what "like Acrobat" should cover in N3;
-  whether N4 is about whole pages or about cutting out part of a page.
+- **Waits on the owner:** a try of each on his PC; what "like Acrobat" should cover beyond what
+  is built; whether N4 can also mean cutting out part of a page.
+
+## Text on a page is moved, changed and deleted (N2 and N3, 2026-12-31, branch `fix/text-screen`)
+
+"After I write it I can't move it, I can't delete it, I can't change anything about it." Not
+released.
+
+- **What a person can do now, in Edit** (text they added and the document's own alike). A click
+  chooses a text and shows its tools beside it: Move, Smaller and Larger with the size between
+  them, Delete text. A drag moves it, and so do the arrow keys (Shift goes further) and Move
+  followed by a click; Delete or Backspace takes it away. A second click opens it: the words are
+  typed on the page itself, in the face, the size and the lines they will have, and a handle on
+  the end edge says how wide the lines run. A longer correction runs on at its own size where it
+  used to shrink. Every step is one Undo. The words of a scan's picture say why they cannot be
+  moved; they can be deleted.
+- **In Fill & sign › Type on the page and Comment › Text box, the same.** What is typed is there
+  from the first letter, starts where the page was clicked, wraps at the edge of the page, and
+  stays chosen with its tools. A form is filled by clicking and typing, place after place: the
+  tools keep above the text, off the place that comes next, and what is typed right after a click
+  on the next place is typed there.
+- **A number alone** (an ID number, a date) has no letter that says which way it runs: it stands as
+  the text nearest to it does, so in an Arabic form it ends at the click and not on the label.
+  "Type on the page" stays on from one text to the next, and its button in the panel says so.
+- **Whose key it is.** The chosen text hears Delete, Backspace, Enter and Escape with the keyboard
+  nowhere in particular, but never while something is open over the pages: a window, a menu, a
+  pop-over, the slides while presenting, or one of the viewer's own menus and windows
+  (`isCovered` in `shell/typing.ts`, `isForPages` in `embed/textView.ts`). Until it asked, Delete
+  took the text away behind the open Print window, and Backspace, which turns back a page while
+  presenting, did the same.
+- **How it is built.** In the file, a text that is added, changed or moved is a marked block of
+  its own at the end of the page (`text.add`, `text.move`, `text.delete`, `text.scale`,
+  `text.replace`, `text.room`: `packages/core/API.md`; `warraq-pdf/src/text_blocks`), so moving it
+  again does not touch the rest of the page. On screen, `edit/` holds what both ways of typing
+  share: `blockGeometry.ts` (the rules, no element in it), `ToolCard.tsx` (the tools' place),
+  `useHand.ts` and `followPress.ts` (a drag, with the page pulled along at its edge), `lift.ts`
+  and `pageInk.ts` (the text off its page while it is in the hand), `TypingBox.tsx`. The reading
+  view's own layer is `embed/EmbedTextLayer.tsx`; two small changes to EmbedPDF's viewer are patched in
+  while it is built (`vite/embedPatches.ts`), each with a test that fails when the viewer changes.
+- **Run on Linux:** the engine's own tests, 736, the 48 of `text_blocks.rs` among them; 1,888 unit
+  tests of the interface, types and lint clean. In a browser: `added-text.spec.ts`,
+  `typed-on-page.spec.ts` and the four specs that share their code, 79 of 79; `save-integrity`,
+  `lifecycle` and `saving`, 50 of 50; ninety deletes in a row; and the 22 specs of everything else
+  that uses Edit or typing, 239 tests. Two of those failed while the machine ran other browsers and
+  a build beside them, and passed 10 of 10 and 5 of 5 alone, as they do without this work: in
+  `read-aloud.spec.ts` Pause was pressed after the short stand-in voice had finished, and in
+  `reader-basics.spec.ts` ("viewing: continuous") End right after Page Up was not followed. The
+  second is an older fault (measured: a slowed browser misses it without this work too), repaired
+  in pull request 163.
+- **Joined with version 1.0** (pull request 165) by hand where both had changed the same place.
+  - Undo is the document's one history ("Undo and Redo", above): a text added, moved, changed, made
+    larger or deleted is one step of it, taken back after Edit was left as well, and Ctrl+Y makes
+    it again. In Edit an Undo takes its turn among the changes asked for around it
+    (`stepHistory` in `AppContext.tsx`), so a move, Undo and another move in one breath are made in
+    that order; Undo's buttons no longer go grey while a change is on its way.
+  - Escape while words are typed on a page in the reading view keeps them and puts the tool away, as
+    it does for every tool there ("Keys on marks" in this file); Cancel gives them up. In Edit,
+    Escape gives up what was typed, as it always has.
+  - A box that is still open, with words typed in it or the text carried off its place, counts as
+    unsaved work when the program is closed (`data-unapplied`, read by `unsavedNow`).
+  - What neither side could test alone is in `e2e/text-in-history.spec.ts` and in
+    `e2e/quit-unsaved.spec.ts`.
+  - Run on Linux on the joined tree, version 1.0 as it was just before the scanned form came in: the
+    engine's tests, 810 passed, 7 left out by design; the interface's unit tests, 2,488 passed; in a
+    browser the 37 specs of text, keys, Undo, saving, forms, signatures and comments, 355 tests. The
+    faults those runs found were in tests: pages open larger in version 1.0, so a press low on a
+    page needs the whole page shown first.
+- **At the edge of the page** (row D5, fixed after the check): a text stops a hundredth of a point
+  inside it. It used to stop on the edge itself, and the file rounded it to 0.0001 pt past: whole to
+  look at, but programs that leave out what is off the page read "age" for "Page". Measured with the
+  engine and poppler, every text of 25 pages (made-up and real, upright and turned) dragged three
+  times to each edge: a letter was lost in 96 of 826 saved files before and in 6 of 605 after. Those
+  six are two fully vowelled Arabic lines whose last mark the font draws from a point 1 pt off the
+  page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
+  the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
+  offered where the letters would end past the edge by however little.
+- **Taken up again at once** (row D7, fixed after the check): a text let go and grabbed again just as
+  the page caught up with it did not move, and the page did not come along at the edge of the view.
+  What was on screen a moment ago said that nobody held it, so it was let go of. Each is asked as it
+  is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
+  before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
+  while the page catches up: it stood as far off as the first drag had gone.
+- **Limits.** A link box drawn with the words stays where it was when they are moved (a line
+  under them goes along since the next day: see the next section). Two spaces in a row become one
+  in the document's own text. A block with a set width that
+  is corrected on the iPhone, which sends no width, can still shrink.
+- **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
+  WebView2), a Mac, and the iPhone app, which has the engine's part and none of the screen's; its
+  Swift was not compiled here.
+- **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
+
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L43 and D8)
+
+Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
+a list or a table changed the lines round it. Not released.
+
+- **A line ends where its writer ended it (L31).** Edit took lines close under one another for one
+  running text, so "Gate 4" and "Riyadh 11564" came out on one line, and the cells under a
+  corrected one slid up out of their rows. `warraq-core/src/line_ends.rs` now tells of every line
+  whether it ran out of room or was ended there: by the room the next word would have had, by
+  numbers and bullets before the words (a letter, or a small shape as browsers draw them), by what
+  stands beside the line, and by how the sentence goes on. An ended line is a `\n` in the text
+  `paragraphs` gives, and each cell of a table is a text of its own (`tables/prose.rs`). Made to
+  be broken by another checker: 152 of 152 texts whole on its pages, and of 554 corrections on 90
+  fresh pages 16 touch another line, where 79 did.
+- **Words stand on what is behind them (L32).** A word corrected in a dark heading row came out
+  white on a white patch. What the words stand on is looked for where they are (`ground.rs`), and a
+  longer word may run on over its band, and past it where it can still be read.
+- **A line under words, or through them, goes with them.** Moved, sized, corrected or deleted:
+  the line the page draws for them is found in the page's own content (`word_lines.rs`, in
+  `warraq-pdf` and in `warraq-core`), and new words get it where the old ones had it. A table's
+  rules, and the line of a form that an answer is written on, stay.
+- **A space that the program left out is read (L43).** Chrome, for a font with several weights in
+  one file, and Google Docs leave out spaces; only the distance between the letters shows them.
+  "011 555 0199" was read from its wrong end and written so into the page as soon as another word
+  of its line was corrected. The reader now compares a gap with the spaces the page does draw
+  (`spaces_left_out` in `warraq-text/src/extract.rs`). This reading is everyone's: search, export,
+  read aloud and Ask ZOOD too.
+- **The keyboard** stays with a text that is added right after another was deleted. A text grabbed
+  again before the page has caught up with its last move sets out from where it is now (D8).
+- **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
+  `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
+  Tests: `edit_lines.rs`, `edit_ground.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
+  `edit-underline.spec.ts` and `added-text.spec.ts`.
+- **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
+  beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
+  it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
+  can still be cut or joined wrongly (16 of the 554 above). Columns closer than 1.6 times the size
+  of their letters are read as one. On a band that changes colour a longer word wraps. A heading
+  set very wide and alone in its line is read letter by letter.
+- **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
+  in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 
 ## Charts on slides, and how fonts and tables come across (2026-12-31, rows H8 and H7)
 
@@ -648,8 +1151,8 @@ it." Not released.
   the window says which pages it did not have, and stays. "2 4" is two pages (it was page 2 alone,
   in the page marks too); every list of pages is now read in one place (`piecesOf` and `parseList`
   in `batch/pages.ts`). What Extract and Split make of a file that asks for a password opens
-  without one, as it always has: the window and the batch now say so. Not said yet by the editor's
-  own Extract and Split, nor by Combine.
+  without one, as it always has: the window and the batch now say so. The editor's own tools say it
+  since the same day (L10, the next section).
 - **Left for a release:** the PDF guides and the website's help pages (`make-guides.mjs`).
 - **Found, belongs to the engine:** when a page object holds a whole number too long for 64 bits,
   the engine's page list loses that page while the renderer still counts and draws it, so a tool
@@ -658,6 +1161,124 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
+
+## Conversions and scans (2026-12-31, PR #152)
+
+The break-test of that day found conversions with wrong values and scans that came out blank or
+unread. Not released.
+
+- **Scans.** Numbers in a table and numbers beside names are read (a second look at the page had
+  lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
+  a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
+  what it does not). Words have spaces between them when copied. A page with small print along its
+  foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
+  not read as words or numbers, and a blank page with only dirt on it is named as not read.
+  Tables of short names and small quantities are read (Tesseract dropped most of their lines,
+  before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
+  read is named in the result, in Scan & OCR and in a batch.
+- **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
+  Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
+  and get no borders; tables without lines keep every row when their cells wrap.
+- **Sort** puts files away only when the one PDF made of them holds all of each.
+- **Where it was proven.** Linux, web build. The invoice number his Mac doubled
+  (INV-2026-0042), 22,144.29, 11/11/2026 and the Arabic numbers also on GitHub's Apple-silicon Mac. Nothing on Windows, and
+  the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
+  and the kept signs, which the engine writes, and that was not tried there.
+- **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
+  and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
+  the test page by a pixel or two shows the same misses on Linux: do that before calling a change
+  to `ocr/lines.ts` done.
+- **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
+  not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
+  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  with as many digits as the print has is not noticed: amounts off a poor scan need checking.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
+- **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
+  and others read "الرشكة" for "الشركة" and "السالم" for "السلام" in PDFs made here, so search and
+  copy were wrong everywhere but in ZOOD. They take a right-to-left word as it stands and turn it
+  round letter by letter, and a glyph that says two letters, or is pulled under its neighbour,
+  comes out in the wrong order. `/ActualText` does not help. Every such letter now has a glyph of
+  its own in the embedded font (`warraq-pdf/src/letters.rs`), with the same drawing. It covers all
+  that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
+  text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
+  Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
+  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. The
+  checker read 1,922 words of its own with six readers and passed it. Still so: a haraka on the
+  last letter of a word ("جداً") comes out beside its word in MuPDF and in Firefox's reader, which
+  hang a mark on whatever was drawn before it. The other order was tried and breaks every reader.
+  Not tried in Adobe Acrobat or Apple's Preview.
+- **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
+  in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
+- **A small line close under or over a large one** (H27) is read as its own line, in every tool that
+  reads text: "Annual Report 2026" with a tight caption came out letter by letter mixed. 469 PDFs
+  read before and after: 5 differ, 3 of them repaired, one gained a space, one is a manuscript's
+  broken OCR, broken in both.
+- **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
+  runs through several cells of a right-to-left row was written in its table and again under it.
+  Words doubled on pages with tables: 364 before, 16 now, none lost.
+  The checker sent back 22 rows of one guide whose words the page parts elsewhere than its cells
+  do; that repair then lost the numbers beside a chart, which stand level with its table and say
+  what one of its cells says. Now only the cells a line really runs through can take it, piece by
+  piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
+  checker's charts among them, and their letters counted against the page's: none lost.
+- **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
+- **A table's last row written once more** (H33), when the text beside it stands a little lower, when
+  the row is thinner than its words, or when a cell's words run out over its edge. What a cell's text
+  is drawn over now counts as the cell, and lower words are cut from the line they were read into.
+  261 PDFs converted before and after: five differ, each by the doubled words alone.
+- The iPhone's converter is not joined yet, so none of this is on the iPhone.
+- **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
+  of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
+  the 2- raised. 405 PDFs read before and after: only such lines changed.
+- **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
+  not be added up; now it is a number shown with its sign. It was also lost from every PDF made
+  here, because no bundled face had it, and words put on a page, edited text and headers drew an
+  empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
+  Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
+  same files. A sign or an emoji none of them has is still an empty box in added text, and the app
+  now says so. The sign read from a scan was not tried.
+- **A search hit opens at its page, however long the file takes** (L25). Two causes. A zoom set just
+  after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
+  tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
+  took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
+  file was already open: a page asked for now waits until the file is loaded, five minutes at most,
+  and stays with that file: another one opened meanwhile was sent to its page.
+  Linux web build only; the slow file is a fast one held back, not a real long one.
+- **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
+  in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
+  Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
+  says which ("Inter does not have all the letters of this text, so it is written in Cairo").
+  `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
+  compares it with the files). The iPhone's half is not joined yet. Still so: one text is written in one font, so Arabic and Russian in the same line leave
+  boxes for one of them, and the app says so.
+
+## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
+
+A file that asks for a password was opened with it, pages were extracted in Organize, and the new
+file opened for anybody. The only words were "The pages were saved as a new file." The same silence
+was in Split, pages dragged to a new tab, pages inserted from a protected file, Combine, Export (to
+Word and the rest, by itself and as a step of a batch), tables saved from the AI tool, a report on
+two versions, and the archive (PDF/A) and print (PDF/X) copies. Not released.
+
+- **The choice, the same as for the quick window (G10): it is said, the copy is not protected.** The
+  file that was opened keeps its password. A copy with a password nobody asked for is one more file
+  its receiver cannot open.
+- **How it is said.** One line above the pages: "“Contract.pdf” asks for a password. What was taken
+  from it opens without one." It stays until it is closed, whatever tab is open by then
+  (`shell/OpenCopyNotice.tsx`, `state/openCopy.ts`). Undo takes it away with the pages that were
+  inserted. Export and the archive and print copies say it where they say what else changed, and the
+  batch beside the files' names.
+- **Who asks for a password.** `asksForPassword` in `state/openCopy.ts`: a password was typed to open
+  the file, or was given to it in Protect. A file that only limits printing or copying opens for
+  everybody, before and after: nothing is said. Nor for an attachment saved out of a protected file:
+  it is a file of its own, exactly as it was put in. Nor when Save was cancelled.
+- **Flatten form** refuses a protected file, as before, and now says why.
+- **Tests:** `e2e/protected-copies.spec.ts`, 13 (12 failed before), `batch/protectedCopies.test.ts`
+  (every step of a batch on a protected file, with the real engine) and two in the engine
+  (`pdfa.rs`, `pdfx.rs`).
+- **Not tried:** Windows and a Mac. **Not done:** the iPhone and iPad app. Its Extract, Split, Merge
+  and batch are written in Swift, and nothing in them says this (read in the code, not run).
 
 ## The second reliability wave, joined onto 0.4.45 (2026-12-26, branch `claude/project-thread-cjhshp`)
 
@@ -734,10 +1355,10 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   checks may still need fixes in what a stand-in cannot show, and they have no
   `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
   code compiles only on CI; it was read line by line for this branch, which proves nothing.
-  Seen while reading, left as it is: Tauri's installer registers the open command with the
-  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
-  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
-  would need our own copy of Tauri's installer template.
+  Seen while reading: Tauri's installer registers the open command with the program's path
+  unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`), so a program named `ZOOD.exe` beside
+  the folder would be started instead. Fixed 2026-12-31: the hook that runs after Tauri's
+  lines writes the command again with quotes, and `open-check.ps1` asks for them.
 - **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real

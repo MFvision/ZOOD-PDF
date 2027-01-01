@@ -13,6 +13,7 @@ describe('Ask ZOOD on the web', () => {
       'ابحث في الإنترنت عن أسعار الطابعات',
       'اقترح لي ثلاث سماعات أقل من 300 ريال',
       'وش الأخبار اليوم',
+      'let zood search the web for the gold price', 'stop looking and search the web for the gold price', 'شغل البحث في النت عن سعر الذهب',
     ]) {
       expect(researchAsked(asked), asked).toBe(true);
     }
@@ -26,6 +27,8 @@ describe('Ask ZOOD on the web', () => {
       'make me a presentation about our sales',
       'summarize this email',
       'find the invoice under 100 riyals in my files',
+      // The search itself, on or off: it was looked up on the web, and so sent there (the third judge, 2027-01-01).
+      'طف البحث في الإنترنت', 'وقف البحث في النت', 'طف البحث في الإنترنت للمساعد شغلي سري', 'لا تبحث في النت', 'turn off searching the internet', 'stop searching the web', 'شغل البحث في النت', 'let the assistant search the web', 'stop searching the web for the assistant',
     ]) {
       expect(researchAsked(asked), asked).toBe(false);
     }
