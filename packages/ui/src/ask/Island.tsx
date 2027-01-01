@@ -104,7 +104,7 @@ import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
 import { asksOfAnother, asksSomethingElse } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
-import { asksForReply, asksToFind, asksToSayTo, ordersIt } from './orders';
+import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
 import { asksToSee, leftToThePerson, takesAway } from './losing';
 import { getSettings } from '../state/settings';
 import { ASKS_FIRST, keysOf, shortcutAsked } from './shortcuts';
@@ -1370,12 +1370,13 @@ function Island() {
    * A request to do something that the model only answered. Its words are
    * shown with no tick, and beside them that nothing was done; when they say
    * that it was done, that comes first, is what is said and kept, and they
-   * stand behind a button (`checks.ts`). True when it was said here.
+   * stand behind a button (`checks.ts`). `known`: they are known not to be
+   * so already. True when it was said here.
    */
-  const answeredOnly = (words: string, decision: Decision, spoken: boolean, toDo = false): boolean => {
+  const answeredOnly = (words: string, decision: Decision, spoken: boolean, toDo = false, known: 'claim' | null = null): boolean => {
     const language = languageOf(words);
     const written = [decision.say, decision.text].filter(Boolean).join('\n');
-    const found = onlyAnswered(written, words, toDo);
+    const found = known ?? onlyAnswered(written, words, toDo);
     if (!found) return false;
     const note = translate(language, 'ask.check.answer.notDone');
     // The steps after it are given nothing that is not so.
@@ -2368,9 +2369,18 @@ function Island() {
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
     // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
     if (decision.act !== 'answer' && saysItDid(decision.say)) decision.say = '';
+    // A quick tool picked for something no tool does («احذف الملفات القديمة» got Compress) is not offered.
+    if (decision.act === 'tool' && decision.tool && notForATool(words, decision.tool)) {
+      uiLog(`ask: the model picked ${decision.tool} for something else`);
+      answeredOnly(words, { ...decision, act: 'answer', tool: null }, spoken, true, 'claim');
+      return;
+    }
+    // And one that is offered is told in the words of what its button does, never in the model's.
+    const offer = decision.act === 'tool' && decision.tool ? translate(languageOf(words), 'ask.quick.tool', { tool: toolName(decision.tool, languageOf(words)), count: moment.files.length }) : '';
+    if (offer) decision.say = '';
     if (decision.act === 'answer' && answeredOnly(words, decision, spoken, one?.kind === 'do' || (part && plan.current?.steps[plan.current.at]?.kind === 'do'))) return;
     // A summary or an answer is said whole, not only its first line; "read this to me" always is.
-    const whole = decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say;
+    const whole = offer || (decision.act === 'answer' && decision.text ? `${decision.say}\n${decision.text}` : decision.say);
     if (readOut && decision.text) void utter(decision.text.slice(0, SPOKEN_MOST));
     else if (shouldTalk(prefs.talkBack, spoken)) void utter(whole.slice(0, SPOKEN_MOST));
     if (decision.act === 'write') {

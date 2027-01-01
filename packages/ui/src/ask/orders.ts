@@ -1,6 +1,8 @@
 import { normalize } from '../ai/chat/commands';
+import { namesTool } from './agent';
 import { asksAboutWords, asksForText } from './content';
 import { asksSomethingElse } from './elsewhere';
+import type { AskTool } from './plan';
 
 /**
  * What a request is for: words, or something done. It decides whether an
@@ -126,6 +128,31 @@ export function ordersIt(asked: string): boolean {
     OF_THIS_AR.test(said) ||
     OF_SOMEONE.test(asked.trim())
   );
+}
+
+/** What no quick tool does, by the verb it is asked with: a file deleted, sent, moved, printed or opened, a person called, money paid. */
+const NO_TOOL_EN = new RegExp(
+  `^(?:delete|erase|trash|send|resend|e-?mail|mail|forward|share|fax|text|message|whatsapp|call|phone|dial|move|copy|rename|print|open|close|play|restart|reboot|shut|install|uninstall|order|buy|book|pay|post|publish|upload|download|remind|empty|invite|transfer|archive|back ?up|(?:remove|clear|get rid of|throw away|tidy|organi[sz]e|sort) (?:\\S+ ){0,4}(?:${FILES_EN}|downloads?|desktop))\\b`,
+);
+const NO_TOOL_AR = new RegExp(
+  `^و?(?:احذف|امسح|ارسل|ابعث|طرش|رسل|دز|ودي?|شارك|اتصل|دق|كلم|راسل|بلغ|خبر|انقل|انسخ|اطبع|افتح|سكر|اغلق|شغل|اشتر|اطلب|احجز|ادفع|سدد|انشر|ارفع|حمل|نزل|ذكر|نبه|فضي|فرغ|(?:شيل|ازل|رتب|نظم|نظف)(?= (?:\\S+ )?(?:ال)?(?:${FILES_AR}|تنزيلات|سطح)))(?:ي|ه|ها|هم|لي|ني)?(?= |$)`,
+);
+/** Of a part of the file, where a tool near to it may be just what is meant: "delete page 3", «انسخ النص», "open this locked file". */
+const OF_A_PART = /\b(?:pages?|passwords?|locked|protected|watermarks?|stamps?|numbers|text|words|tables?|size|smaller|lighter)\b|صفح|كلمه (?:ال)?(?:مرور|سر)|رقم سري|باسورد|مقفل|محمي|علامه|ختم|ترقيم|نص|كلام|جدول|جداول|حجم|اصغر|اخف|(?:^| )ك(?:صور|وورد|اكسل)/;
+
+/**
+ * Whether the quick tool a model picked is for something else than what was
+ * asked. «احذف الملفات القديمة من سطح المكتب» got Compress on the file that
+ * was selected, under the words "I am deleting the old files now" (the real
+ * lighter model, 2027-01-01). A tool the words name, or one for a part of
+ * the file, is always offered: its card says what it does.
+ */
+export function notForATool(asked: string, tool: AskTool): boolean {
+  if (namesTool(tool, asked)) return false;
+  const said = strip(asked);
+  // «ابي ترسل الملف», «ممكن تطبع»: the verb as it is told.
+  const asTold = /^ت[ء-ي]{2}/.test(said) ? [said, said.slice(1), `ا${said.slice(1)}`] : [said];
+  return asTold.some((one) => NO_TOOL_EN.test(one) || NO_TOOL_AR.test(one)) && !OF_A_PART.test(said);
 }
 
 /** A reply asked for: it is written, and sent by the person. */
