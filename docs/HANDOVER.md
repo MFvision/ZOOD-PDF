@@ -212,6 +212,36 @@ private notes stayed in the file where another program reads them.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
 - **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
 
+## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
+
+After L126 the redaction code was read for other places where a word could stay in the file under the
+black box, with a small page for each (`redaction/leak_tests.rs`). Thirteen of the sixteen places
+did, and no longer do:
+
+- **Said again beside the word** (`/ActualText`, `/Alt`, `/E`), where that stood in a list of the
+  page's resources (written there, or an object of its own), or round a colour seen through a mask of
+  words, a box painted with words, a picture in the content, or a word drawn as shapes.
+- **Said in the structure** of a tagged file, where an element is written within the one above it, and
+  of a link, comment or field that was taken out.
+- **An XFA form** holds its words and what was filled in a second time. Any redaction takes the XFA
+  part out; the plain form beside it stays.
+- **Not found under the mark:** a form that takes its stretch, its rise or its line spacing from the
+  page that draws it; a form whose `/Subtype` or `/Matrix` is kept in another object; a mask
+  that draws by the names of whatever sets it, looked at once for two of them.
+
+**Clean as they were:** a form on two pages redacted on both, a form that draws by the page's names,
+and what the structure says of a word, each element an object of its own.
+
+**Limits.** PDFium does not give a form the page's stretch and rise, as the rules and our own engine do:
+a mark drawn by hand over such words on a computer is over another place. None of 400 files has
+such a form. A mask with no list of names, which the page and a form both set for different drawings,
+leaves the form's drawing in the file, drawn nowhere. Bookmarks, the title and attachments are not
+under a mark, and Redact leaves them: a bookmark with the same words still says them.
+
+**Measured:** 813 redactions in 481 real files and test files, before and after: the same picture and
+the same words left on every page; only files with an XFA part differ, by that. The computer, the web, several
+files at once and the iPhone all redact here. Run on Linux only.
+
 ## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
 
 A picture of one point, stretched over a large piece of the page, is how some programs paint a

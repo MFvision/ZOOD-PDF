@@ -215,6 +215,11 @@ impl PdfDocument {
         // A mark that was applied is not one of the page's own annotations.
         report.annotations = gone.len().saturating_sub(applied);
         copy.forget_fields_of(&mut gone);
+        // An XFA form says all its pages say, and what was filled in, a second
+        // time. Without it the form is the plain one every reader shows.
+        if let Some(form) = copy.acroform_mut() {
+            form.remove(b"XFA");
+        }
         copy.forget_originals(&redrawn);
         copy.unreach(&gone);
         for key in [b"Prev".as_slice(), b"XRefStm"] {
@@ -410,6 +415,16 @@ impl PdfDocument {
         for left_out in std::mem::take(&mut walker.unread) {
             redrawn.entry(left_out).or_default();
         }
+        let said = std::mem::take(&mut walker.said);
+        if !said.is_empty() {
+            for object in self.doc.objects.values_mut() {
+                crate::hidden::visit_dicts_mut(object, 0, &mut |d| {
+                    if said.contains(d) {
+                        walk::unsaid(d);
+                    }
+                });
+            }
+        }
         let mut content = outcome.content.unwrap_or(content);
         self.adopt(page_id, &content, &outcome.dropped, outcome.names)?;
         if let Some([r, g, b]) = work.fill {
@@ -430,10 +445,10 @@ impl PdfDocument {
             page.remove(b"Thumb");
             page.remove(b"PieceInfo");
         }
+        let before = gone.len();
         self.drop_annotations_over(page_id, work, gone, report);
-        if !outcome.mcids.is_empty() || !inner.is_empty() {
-            let said: [&[u8]; 4] = [b"ActualText", b"Alt", b"E", b"T"];
-            self.forget_structure(page_id, &outcome.mcids, &inner, &said);
+        if !outcome.mcids.is_empty() || !inner.is_empty() || gone.len() > before {
+            self.forget_structure(page_id, &outcome.mcids, &inner, gone);
         }
         Ok(())
     }
@@ -888,16 +903,44 @@ impl PdfDocument {
         reached
     }
 
-    /// Takes `keys` off every structure element that holds one of `mcids` on
-    /// the page, or one of `inner` in a form drawn there, and off the elements
-    /// above it: a replacement text or a title there would still say what was
+    /// The kids of the structure element `id`. Those written within it are made
+    /// objects of their own first, as the rules ask, so that each is looked at.
+    fn structure_kids(&mut self, id: ObjectId) -> Vec<Object> {
+        let held = self.doc.get_dictionary(id).ok();
+        let mut kids: Vec<Object> = match held.and_then(|d| d.get(b"K").ok()) {
+            Some(Object::Array(k)) => k.clone(),
+            Some(Object::Reference(r)) => match self.doc.get_object(*r) {
+                Ok(Object::Array(k)) => k.clone(),
+                _ => vec![Object::Reference(*r)],
+            },
+            Some(k) => vec![k.clone()],
+            None => vec![],
+        };
+        let within = |kid: &Object| {
+            matches!(kid, Object::Dictionary(d)
+                if d.has(b"S") && !d.has(b"MCID") && !d.has(b"Obj"))
+        };
+        if kids.iter().any(within) {
+            for kid in kids.iter_mut().filter(|kid| within(kid)) {
+                *kid = Object::Reference(self.doc.add_object(kid.clone()));
+            }
+            if let Ok(element) = self.doc.get_dictionary_mut(id) {
+                element.set("K", Object::Array(kids.clone()));
+            }
+        }
+        kids
+    }
+
+    /// Takes what says it again off every structure element that holds one of
+    /// `mcids` on the page, one of `inner` in a form drawn there, or an
+    /// annotation that is `gone`, and off the elements above it: a replacement text or a title there would still say what was
     /// cut.
     fn forget_structure(
         &mut self,
         page_id: ObjectId,
         mcids: &BTreeSet<i64>,
         inner: &BTreeSet<(ObjectId, i64)>,
-        keys: &[&[u8]],
+        gone: &HashSet<ObjectId>,
     ) {
         let held = |n: &i64| mcids.contains(n);
         let Some(root) = self
@@ -926,15 +969,7 @@ impl PdfDocument {
                 .ok()
                 .and_then(|p| p.as_reference().ok())
                 .or(inherited);
-            let kids: Vec<Object> = match elem.get(b"K") {
-                Ok(Object::Array(k)) => k.clone(),
-                Ok(Object::Reference(r)) => match self.doc.get_object(*r) {
-                    Ok(Object::Array(k)) => k.clone(),
-                    _ => vec![Object::Reference(*r)],
-                },
-                Ok(k) => vec![k.clone()],
-                Err(_) => vec![],
-            };
+            let kids = self.structure_kids(id);
             let mut path = above.clone();
             path.push(id);
             for kid in kids {
@@ -944,11 +979,15 @@ impl PdfDocument {
                         .doc
                         .get_object(*r)
                         .ok()
-                        .filter(|own| matches!(own, Object::Dictionary(d) if d.has(b"MCID"))),
+                        .filter(|own| matches!(own, Object::Dictionary(d) if d.has(b"MCID") || d.has(b"Obj"))),
                     _ => None,
                 };
                 let holds = match own.unwrap_or(&kid) {
                     Object::Integer(n) => page == Some(page_id) && held(n),
+                    Object::Dictionary(d) if d.has(b"Obj") => {
+                        let held = d.get(b"Obj").and_then(Object::as_reference);
+                        held.is_ok_and(|id| gone.contains(&id))
+                    }
                     Object::Dictionary(d) => {
                         let on = d
                             .get(b"Pg")
@@ -977,7 +1016,7 @@ impl PdfDocument {
         }
         for id in hit {
             if let Ok(d) = self.doc.get_dictionary_mut(id) {
-                for key in keys {
+                for key in [b"ActualText".as_slice(), b"Alt", b"E", b"T"] {
                     d.remove(key);
                 }
             }

@@ -48,7 +48,7 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use super::fonts::Font;
-use super::patterns::{both, Clip, Outline, Places, Tiling, MAX_LOOKS};
+use super::patterns::{both, numbers, Clip, Outline, Places, Tiling, MAX_LOOKS};
 use super::pixels;
 use super::samples::NOWHERE;
 use super::shapes::{covered, Fate, Sketch};
@@ -337,10 +337,9 @@ fn goes(g: &Placed, inside: Option<usize>, beside: [Option<&Letter>; 2]) -> bool
     taken || (least > 0.05 && g.cut)
 }
 
-/// The graphics state a `q` saves: the transform and the text state.
+/// How text is set.
 #[derive(Clone)]
-struct Gs {
-    ctm: Matrix,
+struct Setting {
     font: Option<Rc<Font>>,
     size: f32,
     char_spacing: f32,
@@ -349,9 +348,33 @@ struct Gs {
     leading: f32,
     rise: f32,
     render: i32,
+}
+
+impl Default for Setting {
+    fn default() -> Self {
+        Setting {
+            font: None,
+            size: 0.0,
+            char_spacing: 0.0,
+            word_spacing: 0.0,
+            scale: 1.0,
+            leading: 0.0,
+            rise: 0.0,
+            render: 0,
+        }
+    }
+}
+
+/// The graphics state a `q` saves: the transform and the text state.
+#[derive(Clone)]
+struct Gs {
+    ctm: Matrix,
+    text: Setting,
     line: f32,
     /// What is painted shows only through a soft mask.
     masked: bool,
+    /// And something was cut in that.
+    mask_cut: bool,
     /// What is painted is so thin that it does not show.
     thin: bool,
     /// The patterns chosen as the colours to fill and to draw lines with.
@@ -397,6 +420,8 @@ struct Mc {
     /// The `BDC` that opened it (none for `BMC`) and its tag.
     open: Option<(Range<usize>, Vec<u8>)>,
     mcid: Option<i64>,
+    /// The name of its properties, where they are kept in the resources.
+    list: Option<Vec<u8>>,
     cut: bool,
 }
 
@@ -516,6 +541,9 @@ pub(super) struct Walker<'a> {
     looks_left: usize,
     /// Masks walked already: a program sets the same one again and again.
     masks: HashMap<MaskAt, Option<ObjectId>>,
+    /// How text is set where the stream walked next is drawn: a form takes it
+    /// over, a mask and a pattern begin anew.
+    setting: Setting,
     fonts: HashMap<ObjectId, Rc<Font>>,
     pub counts: Counts,
     /// What was redrawn from a copy, or not at all, as the file had it: the
@@ -528,6 +556,9 @@ pub(super) struct Walker<'a> {
     /// Marked-content ids round text that was cut in a form, which has its
     /// own numbers for them.
     pub inner: BTreeSet<(ObjectId, i64)>,
+    /// Lists of properties, each written in a stream's resources, that said
+    /// what was cut.
+    pub said: Vec<Dictionary>,
     forms_left: usize,
     walking: Vec<ObjectId>,
 }
@@ -557,11 +588,13 @@ impl<'a> Walker<'a> {
             layers: 0,
             looks_left: MAX_LOOKS,
             masks: HashMap::new(),
+            setting: Setting::default(),
             fonts: HashMap::new(),
             counts: Counts::default(),
             redrawn: Vec::new(),
             unread: BTreeSet::new(),
             inner: BTreeSet::new(),
+            said: Vec::new(),
             forms_left: MAX_FORMS,
             walking: Vec::new(),
         }
@@ -619,16 +652,10 @@ impl<'a> Walker<'a> {
         let mut mcids = BTreeSet::new();
         let mut gs = Gs {
             ctm,
-            font: None,
-            size: 0.0,
-            char_spacing: 0.0,
-            word_spacing: 0.0,
-            scale: 1.0,
-            leading: 0.0,
-            rise: 0.0,
-            render: 0,
+            text: self.setting.clone(),
             line: 1.0,
             masked: self.masked,
+            mask_cut: false,
             thin: false,
             fill: None,
             stroke: None,
@@ -697,8 +724,8 @@ impl<'a> Walker<'a> {
                         .map(|f| self.resolve(f))
                         .and_then(|f| <[Object; 2]>::try_from(f.as_array().ok()?.clone()).ok())
                     {
-                        gs.font = Some(Rc::new(Font::read(&self.pdf.doc, &font)));
-                        gs.size = num(&self.resolve(&size)).unwrap_or(gs.size);
+                        gs.text.font = Some(Rc::new(Font::read(&self.pdf.doc, &font)));
+                        gs.text.size = num(&self.resolve(&size)).unwrap_or(gs.text.size);
                     }
                     if let Some(w) = state.get(b"LW").ok().and_then(|v| num(&self.resolve(v))) {
                         gs.line = w;
@@ -710,7 +737,9 @@ impl<'a> Walker<'a> {
                         continue;
                     };
                     gs.masked = mask.as_dict().is_ok();
-                    if let Some(id) = self.mask(&state, &mask, resources, gs.ctm, depth)? {
+                    let copy = self.mask(&state, &mask, resources, gs.ctm, depth)?;
+                    gs.mask_cut = copy.is_some();
+                    if let Some(id) = copy {
                         let fresh = fresh_name(&mut taken);
                         edits.push((
                             op.range.clone(),
@@ -747,24 +776,27 @@ impl<'a> Walker<'a> {
                 }
                 b"Tf" => {
                     if let Some(font) = op.name(0) {
-                        gs.font = Some(self.font(resources, font));
+                        gs.text.font = Some(self.font(resources, font));
                     }
-                    gs.size = op.number(1).filter(|s| s.is_finite()).unwrap_or(gs.size);
+                    gs.text.size = op
+                        .number(1)
+                        .filter(|s| s.is_finite())
+                        .unwrap_or(gs.text.size);
                 }
-                b"Tc" => gs.char_spacing = op.number(0).unwrap_or(gs.char_spacing),
-                b"Tw" => gs.word_spacing = op.number(0).unwrap_or(gs.word_spacing),
-                b"Tz" => gs.scale = op.number(0).map(|z| z / 100.0).unwrap_or(gs.scale),
-                b"TL" => gs.leading = op.number(0).unwrap_or(gs.leading),
-                b"Ts" => gs.rise = op.number(0).unwrap_or(gs.rise),
+                b"Tc" => gs.text.char_spacing = op.number(0).unwrap_or(gs.text.char_spacing),
+                b"Tw" => gs.text.word_spacing = op.number(0).unwrap_or(gs.text.word_spacing),
+                b"Tz" => gs.text.scale = op.number(0).map(|z| z / 100.0).unwrap_or(gs.text.scale),
+                b"TL" => gs.text.leading = op.number(0).unwrap_or(gs.text.leading),
+                b"Ts" => gs.text.rise = op.number(0).unwrap_or(gs.text.rise),
                 b"Tr" => {
-                    gs.render = op.number(0).map_or(gs.render, |n| n as i32);
+                    gs.text.render = op.number(0).map_or(gs.text.render, |n| n as i32);
                     // The letters shown from here on are a clip.
-                    gs.around.veiled |= gs.render >= 4;
+                    gs.around.veiled |= gs.text.render >= 4;
                 }
                 b"Td" | b"TD" => {
                     if let (Some(x), Some(y)) = (op.number(0), op.number(1)) {
                         if name == b"TD" {
-                            gs.leading = -y;
+                            gs.text.leading = -y;
                         }
                         tlm = translate(x, y).then(tlm);
                         tm = tlm;
@@ -777,7 +809,7 @@ impl<'a> Walker<'a> {
                     }
                 }
                 b"T*" => {
-                    tlm = translate(0.0, -gs.leading).then(tlm);
+                    tlm = translate(0.0, -gs.text.leading).then(tlm);
                     tm = tlm;
                 }
                 b"Tj" | b"TJ" | b"'" | b"\"" => {
@@ -785,10 +817,10 @@ impl<'a> Walker<'a> {
                         Placing::Nothing => {}
                         Placing::Gone => open.iter().for_each(|k| mc[*k].cut = true),
                         Placing::Shown(mut shown) => {
-                            if gs.render != 3 && (gs.fill.is_some() || gs.stroke.is_some()) {
+                            if gs.text.render != 3 && (gs.fill.is_some() || gs.stroke.is_some()) {
                                 let area = shown.area();
                                 for used in [&gs.fill, &gs.stroke].into_iter().flatten() {
-                                    self.painted(&mut tilings, used, &area, None, &gs);
+                                    self.painted(&mut tilings, used, &area, None, &gs, &open);
                                 }
                             }
                             shown.inside = open.clone();
@@ -817,6 +849,7 @@ impl<'a> Walker<'a> {
                     mc.push(Mc {
                         open: None,
                         mcid: None,
+                        list: None,
                         cut: false,
                     });
                 }
@@ -831,6 +864,7 @@ impl<'a> Walker<'a> {
                     mc.push(Mc {
                         open: Some((op.range.clone(), tag)),
                         mcid,
+                        list: op.name(1).map(<[u8]>::to_vec),
                         cut: false,
                     });
                 }
@@ -893,6 +927,10 @@ impl<'a> Walker<'a> {
                     let colour = gs.masked && only_boxes;
                     let boxes = &self.marks.boxes;
                     let held = path_box.is_some_and(|b| self.marks.hold(&b));
+                    // What is said of a shape says what it showed: a word
+                    // drawn as shapes, or a colour seen through a mask of
+                    // words, some of them cut.
+                    let mut less = gs.mask_cut && path_box.is_some_and(|b| self.marks.touch(&b));
                     if by_tiles {
                         // A picture painted as a colour is blanked under the
                         // mark, like any other: it goes only when all of it
@@ -909,7 +947,7 @@ impl<'a> Walker<'a> {
                                 if goes {
                                     self.taken_out(&mut tilings, used, &area, &gs);
                                 } else {
-                                    self.painted(&mut tilings, used, &area, outline, &gs);
+                                    self.painted(&mut tilings, used, &area, outline, &gs, &open);
                                 }
                             }
                         }
@@ -917,6 +955,7 @@ impl<'a> Walker<'a> {
                             edits.extend(path.drain(..).map(|range| (range, Vec::new())));
                             edits.push((op.range.clone(), Vec::new()));
                             self.counts.paths += 1;
+                            less = true;
                         }
                     } else if name != b"n" && !clip && (held || !colour) {
                         let drawn = matches!(name, b"S" | b"s");
@@ -924,6 +963,7 @@ impl<'a> Walker<'a> {
                             Some(fates) => {
                                 let laid = lay_out(&path, fates, gs.ctm, &mut edits);
                                 self.counts.paths += usize::from(laid.changed);
+                                less |= laid.changed;
                                 if laid.empty && laid.changed {
                                     edits.push((op.range.clone(), Vec::new()));
                                 } else if laid.last && name == b"s" {
@@ -936,9 +976,13 @@ impl<'a> Walker<'a> {
                                 edits.extend(path.drain(..).map(|range| (range, Vec::new())));
                                 edits.push((op.range.clone(), Vec::new()));
                                 self.counts.paths += 1;
+                                less = true;
                             }
                             None => {}
                         }
+                    }
+                    if less {
+                        open.iter().for_each(|k| mc[*k].cut = true);
                     }
                     let outline = std::mem::take(&mut outline);
                     if clip {
@@ -958,19 +1002,24 @@ impl<'a> Walker<'a> {
                             // that takes its colours from here.
                             if let Some(area) = self.takes_colours(x, &xobjects, gs.ctm) {
                                 for used in [&gs.fill, &gs.stroke].into_iter().flatten() {
-                                    self.painted(&mut tilings, used, &area, None, &gs);
+                                    self.painted(&mut tilings, used, &area, None, &gs, &open);
                                 }
                             }
                         }
                         let outer = std::mem::replace(&mut self.masked, gs.masked);
                         let outside = std::mem::replace(&mut self.around, gs.seen_through());
+                        let setting = std::mem::replace(&mut self.setting, gs.text.clone());
                         let drawn = self.draw(x, &xobjects, resources, gs.ctm, depth);
+                        self.setting = setting;
                         self.around = outside;
                         self.masked = outer;
-                        if let Some(drawn) = drawn? {
+                        let drawn = drawn?;
+                        if drawn.is_some() || gs.mask_cut {
                             // What is said of a drawing round it may say what
                             // was taken out of it.
                             open.iter().for_each(|k| mc[*k].cut = true);
+                        }
+                        if let Some(drawn) = drawn {
                             dropped.insert((Group::XObject, x.to_vec()));
                             match drawn {
                                 Drawn::Gone => edits.push((op.range.clone(), Vec::new())),
@@ -990,9 +1039,10 @@ impl<'a> Walker<'a> {
                     let quad = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
                         .map(|(x, y)| gs.ctm.apply(x, y));
                     if let Some(used) = &gs.fill {
-                        self.painted(&mut tilings, used, &bounds(&quad), None, &gs);
+                        self.painted(&mut tilings, used, &bounds(&quad), None, &gs, &open);
                     }
                     if self.marks.touch(&bounds(&quad)) {
+                        open.iter().for_each(|k| mc[*k].cut = true);
                         let bytes = &content[op.range.clone()];
                         match pixels::paint_inline(
                             &self.pdf.doc,
@@ -1014,6 +1064,7 @@ impl<'a> Walker<'a> {
                         }
                     }
                 }
+                b"sh" if gs.mask_cut => open.iter().for_each(|k| mc[*k].cut = true),
                 _ => {}
             }
         }
@@ -1024,11 +1075,6 @@ impl<'a> Walker<'a> {
                 w.inside.iter().for_each(|k| mc[*k].cut = true);
             }
             before = last;
-        }
-        // One left open at the end of the stream is closed by no EMC here,
-        // but its properties are as telling.
-        for met in mc {
-            close(met, &mut edits, &mut mcids);
         }
         for (name, tiling) in tilings {
             let Some(tiling) = tiling else { continue };
@@ -1045,6 +1091,7 @@ impl<'a> Walker<'a> {
             let Some(id) = self.cell(&tiling, places, resources, depth)? else {
                 continue;
             };
+            tiling.inside.iter().for_each(|k| mc[*k].cut = true);
             let fresh = fresh_name(&mut taken);
             let with = name_text(&fresh).into_bytes();
             // The name alone: what is before it, the colour of a pattern that
@@ -1053,6 +1100,14 @@ impl<'a> Walker<'a> {
             edits.extend(chosen.map(|(_, at)| (at.clone(), with.clone())));
             dropped.insert((Group::Pattern, name));
             names.push((Group::Pattern, fresh, id));
+        }
+        // One left open at the end of the stream is closed by no EMC here,
+        // but its properties are as telling.
+        for met in mc {
+            if let Some(list) = met.list.as_ref().filter(|_| met.cut) {
+                self.forget_said(resources, list);
+            }
+            close(met, &mut edits, &mut mcids);
         }
         if edits.is_empty() {
             return Ok(Outcome {
@@ -1095,8 +1150,12 @@ impl<'a> Walker<'a> {
         area: &Rect,
         outline: Option<&Outline>,
         gs: &Gs,
+        open: &[usize],
     ) {
         if let Some(Some(tiling)) = tilings.get_mut(used) {
+            if self.marks.touch(area) {
+                tiling.inside.extend(open);
+            }
             tiling.paint(
                 area,
                 outline.filter(|_| self.layers == 0 && !gs.seen_through().veiled),
@@ -1130,8 +1189,8 @@ impl<'a> Walker<'a> {
             return None;
         };
         if matches!(
-            s.dict.get(b"Subtype").and_then(Object::as_name),
-            Ok(b"Form")
+            s.dict.get(b"Subtype").map(|s| self.resolve(s)),
+            Ok(Object::Name(n)) if n == b"Form"
         ) {
             return Some([-1e6, -1e6, 1e6, 1e6]);
         }
@@ -1190,6 +1249,24 @@ impl<'a> Walker<'a> {
         props.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok()
     }
 
+    /// The properties `name` said what was cut: the list stays in the file
+    /// with the resources, which other pages may share, and no longer says it.
+    fn forget_said(&mut self, resources: &Dictionary, name: &[u8]) {
+        match self.group(resources, b"Properties").get(name) {
+            Ok(Object::Reference(id)) => {
+                if let Ok(list) = self.pdf.doc.get_dictionary_mut(*id) {
+                    unsaid(list);
+                }
+            }
+            Ok(Object::Dictionary(list)) => {
+                if SAID.iter().any(|key| list.has(key)) && !self.said.contains(list) {
+                    self.said.push(list.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// A show operator: its glyphs placed, and the pen moved as the reader
     /// moves it. What is cut of them is for [`Walker::settle`] to say: a dot
     /// drawn before its letter goes with a letter not met yet. `None` when it
@@ -1224,27 +1301,31 @@ impl<'a> Walker<'a> {
                 ) else {
                     return Ok(Placing::Nothing);
                 };
-                gs.word_spacing = aw;
-                gs.char_spacing = ac;
+                gs.text.word_spacing = aw;
+                gs.text.char_spacing = ac;
                 prefix = format!("{} Tw {} Tc T* ", number_text(aw), number_text(ac));
                 operation.operands.get(2).cloned().into_iter().collect()
             }
             _ => operation.operands.first().cloned().into_iter().collect(),
         };
         if name == b"'" || name == b"\"" {
-            *tlm = translate(0.0, -gs.leading).then(*tlm);
+            *tlm = translate(0.0, -gs.text.leading).then(*tlm);
             *tm = *tlm;
             if name == b"'" {
                 prefix = "T* ".into();
             }
         }
-        let font = gs.font.clone().unwrap_or_else(|| Rc::new(Font::unknown()));
-        let size = gs.size;
+        let font = gs
+            .text
+            .font
+            .clone()
+            .unwrap_or_else(|| Rc::new(Font::unknown()));
+        let size = gs.text.size;
         let along = |adv: f32| -> Matrix {
             if font.vertical {
                 translate(0.0, adv)
             } else {
-                translate(adv * gs.scale, 0.0)
+                translate(adv * gs.text.scale, 0.0)
             }
         };
         let mut glyphs: Vec<Placed> = Vec::new();
@@ -1255,19 +1336,24 @@ impl<'a> Walker<'a> {
                 Object::String(bytes, _) => {
                     let first = glyphs.len();
                     for code in font.codes(bytes) {
-                        let spacing =
-                            gs.char_spacing + if code.space { gs.word_spacing } else { 0.0 };
+                        let spacing = gs.text.char_spacing
+                            + if code.space {
+                                gs.text.word_spacing
+                            } else {
+                                0.0
+                            };
                         let (quad, adv) = if font.vertical {
-                            let trm = Matrix([size, 0.0, 0.0, size, 0.0, gs.rise])
+                            let trm = Matrix([size, 0.0, 0.0, size, 0.0, gs.text.rise])
                                 .then(*tm)
                                 .then(gs.ctm);
                             let q = [(-0.5, -1.1), (0.5, -1.1), (0.5, 0.0), (-0.5, 0.0)]
                                 .map(|(x, y)| trm.apply(x, y));
                             (q, -code.advance * size + spacing)
                         } else {
-                            let trm = Matrix([size * gs.scale, 0.0, 0.0, size, 0.0, gs.rise])
-                                .then(*tm)
-                                .then(gs.ctm);
+                            let trm =
+                                Matrix([size * gs.text.scale, 0.0, 0.0, size, 0.0, gs.text.rise])
+                                    .then(*tm)
+                                    .then(gs.ctm);
                             let w = code.advance;
                             let q = [
                                 (0.0, font.descent),
@@ -1281,9 +1367,10 @@ impl<'a> Walker<'a> {
                         if self.marks.touch(&bounds(&quad)) {
                             touched = true;
                         }
-                        let frame = Matrix([size * gs.scale, 0.0, 0.0, size, 0.0, gs.rise])
-                            .then(*tm)
-                            .then(gs.ctm);
+                        let frame =
+                            Matrix([size * gs.text.scale, 0.0, 0.0, size, 0.0, gs.text.rise])
+                                .then(*tm)
+                                .then(gs.ctm);
                         glyphs.push(Placed {
                             item: k,
                             bytes: code.bytes.clone(),
@@ -1431,7 +1518,7 @@ impl<'a> Walker<'a> {
         tm: &Matrix,
         edits: &mut Vec<(Range<usize>, Vec<u8>)>,
     ) -> Result<bool> {
-        let size = gs.size.abs().max(1.0);
+        let size = gs.text.size.abs().max(1.0);
         let trm = tm.then(gs.ctm);
         let (x, y) = trm.apply(0.0, 0.0);
         let reach = size * trm.scale().max(1.0) * 50.0;
@@ -1463,12 +1550,9 @@ impl<'a> Walker<'a> {
         let Object::Stream(stream) = self.resolve(held) else {
             return Ok(None);
         };
-        let subtype = stream
-            .dict
-            .get(b"Subtype")
-            .and_then(Object::as_name)
-            .unwrap_or(b"");
-        let drawn = match subtype {
+        let subtype = stream.dict.get(b"Subtype").map(|s| self.resolve(s));
+        let subtype = subtype.as_ref().ok().and_then(|s| s.as_name().ok());
+        let drawn = match subtype.unwrap_or(b"") {
             b"Image" => {
                 let quad =
                     [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|(x, y)| ctm.apply(x, y));
@@ -1545,29 +1629,14 @@ impl<'a> Walker<'a> {
         ctm: Matrix,
         depth: usize,
     ) -> Result<Option<Drawn>> {
-        let matrix = stream
-            .dict
-            .get(b"Matrix")
-            .ok()
-            .map(|m| self.resolve(m))
-            .and_then(|m| {
-                let v: Vec<f32> = m.as_array().ok()?.iter().filter_map(num).collect();
-                (v.len() == 6).then(|| Matrix([v[0], v[1], v[2], v[3], v[4], v[5]]))
-            })
-            .unwrap_or(Matrix::IDENTITY);
+        let matrix = match numbers(&self.pdf.doc, &stream.dict, b"Matrix").as_deref() {
+            Some(&[a, b, c, d, e, f]) => Matrix([a, b, c, d, e, f]),
+            _ => Matrix::IDENTITY,
+        };
         let form_ctm = matrix.then(ctm);
         // A form draws nothing outside its box: one clear of every mark
         // has nothing under one.
-        let bbox: Option<Vec<f32>> = stream
-            .dict
-            .get(b"BBox")
-            .ok()
-            .map(|b| self.resolve(b))
-            .and_then(|b| {
-                b.as_array()
-                    .ok()
-                    .map(|a| a.iter().filter_map(num).collect())
-            });
+        let bbox = numbers(&self.pdf.doc, &stream.dict, b"BBox");
         if let Some(b) = bbox.filter(|b| b.len() == 4) {
             let quad = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
                 .map(|(x, y)| form_ctm.apply(x, y));
@@ -1671,7 +1740,15 @@ impl<'a> Walker<'a> {
             return Ok(None);
         };
         let id = held.as_reference().ok();
-        let at = id.map(|id| (id, ctm.0.map(f32::to_bits)));
+        // One with no list of its own draws by the names of what sets it, and
+        // is looked at for each.
+        let listed = id.is_some_and(|id| {
+            let held = self.pdf.doc.get_object(id).and_then(Object::as_stream);
+            held.is_ok_and(|s| s.dict.has(b"Resources"))
+        });
+        let at = id
+            .filter(|_| listed)
+            .map(|id| (id, ctm.0.map(f32::to_bits)));
         let known = at.and_then(|at| self.masks.get(&at)).copied();
         let group = match known {
             Some(group) => group,
@@ -1768,7 +1845,9 @@ impl<'a> Walker<'a> {
             window,
         };
         let outside = std::mem::replace(&mut self.around, veiled);
+        let setting = std::mem::take(&mut self.setting);
         let drawn = self.form(id, stream, resources, ctm, depth);
+        self.setting = setting;
         self.around = outside;
         self.masked = masked;
         Ok(match drawn? {
@@ -1812,6 +1891,16 @@ fn fresh_name(taken: &mut BTreeSet<Vec<u8>>) -> Vec<u8> {
         }
         n += 1;
     }
+}
+
+/// What says a word again, in the properties of marked content.
+const SAID: [&[u8]; 3] = [b"ActualText", b"Alt", b"E"];
+
+/// Takes the words out of a list of properties.
+pub(super) fn unsaid(list: &mut Dictionary) {
+    SAID.iter().for_each(|key| {
+        list.remove(key);
+    });
 }
 
 /// A sequence that held cut text loses what its properties said of it.

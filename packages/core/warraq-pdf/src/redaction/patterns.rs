@@ -13,6 +13,7 @@
 //!
 //! Limits: what is painted over a background later (a white panel) is not
 //! known here, and counts as seen.
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -276,6 +277,9 @@ pub(super) struct Tiling {
     pub matrix: Matrix,
     /// The operators that choose it: each whole, and the name in it.
     pub chosen: Vec<(Range<usize>, Range<usize>)>,
+    /// The sequences of marked content that a part of it under a mark is
+    /// painted in.
+    pub inside: BTreeSet<usize>,
     /// What of it marks cover, on the page.
     under: Vec<Rect>,
     /// There are more of them than are kept.
@@ -329,6 +333,7 @@ impl Tiling {
             cell,
             matrix,
             chosen: Vec::new(),
+            inside: BTreeSet::new(),
             under: Vec::new(),
             lost: false,
             cut: false,
@@ -443,7 +448,7 @@ pub(super) enum Places {
     Unknown,
 }
 
-fn numbers(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<Vec<f32>> {
+pub(super) fn numbers(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<Vec<f32>> {
     let held = resolve(doc, d.get(key).ok()?).as_array().ok()?;
     Some(
         held.iter()
