@@ -957,6 +957,8 @@ impl Sheet {
         let mut open = vec![];
         let mut roomy = vec![false; lines.len()];
         let mut needless = vec![false; lines.len()];
+        // Whether any line but the last was left shorter than it had to be.
+        let mut spared = false;
         for (k, end) in ends.iter_mut().enumerate() {
             let line = &lines[k];
             let mut paper = papers[k];
@@ -975,8 +977,9 @@ impl Sheet {
                 let (left, right) = sides(line);
                 let paper = (paper.0.min(left + past.0), paper.1.min(right + past.1));
                 roomy[k] = free(paper) >= 0.5 * width;
-                needless[k] =
-                    roomy[k] && free(sides(line)) + between >= need[k] - NEARLY * line.height / 1.2;
+                let spare = free(sides(line)) + between >= need[k] - NEARLY * line.height / 1.2;
+                needless[k] = roomy[k] && spare;
+                spared |= spare;
                 if !justified {
                     open.push(k);
                 }
@@ -999,7 +1002,7 @@ impl Sheet {
                 most: 2 * ended >= ends.len(),
                 roomy: false,
                 needless: false,
-                alone,
+                alone: 0,
                 endless: false,
                 item: None,
                 loose: false,
@@ -1007,6 +1010,10 @@ impl Sheet {
             open.retain(|&k| {
                 signs.roomy = roomy[k];
                 signs.needless = needless[k];
+                // In a narrow column each of three lines may end a sentence by
+                // chance, all of them as full as they can be (L143).
+                let told = roomy[k] || spared || lines.len() > 3;
+                signs.alone = if told { alone } else { 0 };
                 signs.endless = endless && (signs.most || !short);
                 signs.item = hangs(&lines[k + 1]);
                 signs.loose = is_loose(&lines[k], &lines[k + 1]);

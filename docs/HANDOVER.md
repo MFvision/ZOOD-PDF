@@ -1677,6 +1677,14 @@ a list or a table changed the lines round it. Not released.
   browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
   words of that family too; a typewriter web font, or a typewriter word with a letter its font lacks,
   comes in the given font. Not tried on Windows, a Mac or the iPhone.
+- **Separate lines with no bullet stay lines (L143, 2027-01-01).** Sentences one under another, and verses, were
+  taken for one paragraph where each was about as long as the next, and a corrected word moved words up a line.
+  Three more things tell them apart where there is free paper beside them (`line_ends.rs`): the next word had
+  room on the line; each line ends a sentence or begins with a large letter; or none of four or more ends one.
+  On 1,120 made pages, half of them with paragraphs, lines joined wrongly went from 526 to 224 and paragraphs cut
+  wrongly from 229 to 252 of some 2,300 each; of 2,008 real PDFs 8 are read otherwise. Limit: a narrow box of several short
+  paragraphs without room between them is still a guess. Sample: `tests/fixtures/edit/separate-lines.pdf`; test:
+  `edit_separate_lines.rs`. Not tried on Windows, a Mac or the iPhone.
 - **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
   know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
   guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now
