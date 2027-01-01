@@ -63,6 +63,7 @@ import {
   unprovenMoney,
   todayWords,
   answerThisToo,
+  answersItNow,
   detailLeftOut,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
@@ -1285,7 +1286,7 @@ function Island() {
           uiLog(`ask: the second draft failed: ${String(error)}`);
           return null;
         });
-        if (again?.kind === 'reply' && !detailLeftOut(again.text, text)) {
+        if (again?.kind === 'reply' && answersItNow(again.text, text, missing)) {
           result = again;
           missing = null;
         }

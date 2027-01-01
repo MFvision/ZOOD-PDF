@@ -3,6 +3,7 @@ import {
   asciiDigits,
   draftGrammar,
   draftSystemPrompt,
+  answersItNow,
   detailLeftOut,
   draftUserMessage,
   fitWindowText,
@@ -342,5 +343,13 @@ describe('a detail that was asked for and left out', () => {
       ['', 'Hello'],
     ] as const)
       expect(detailLeftOut(reply, window(line)), line).toBeNull();
+  });
+  it('is put right by a draft that gives it, not by one that asks it back (the real model again)', () => {
+    const asked = window('When can we meet, and where is your office?');
+    const left = detailLeftOut('We can meet on Friday.', asked)!;
+    expect(left.blank).toBe('The address is [address].');
+    expect(answersItNow('We can meet on Friday. The address is [address].', asked, left)).toBe(true);
+    expect(answersItNow('When can we meet, and where is your office?\n\nThe address is [address].', asked, left)).toBe(false);
+    expect(answersItNow('We can meet on Friday.', asked, left)).toBe(false);
   });
 });

@@ -482,6 +482,12 @@ export interface LeftOut {
   blank: string;
 }
 
+/** Whether the draft written again is the better one: it leaves nothing out, and does not put the question back to the one who asked it. */
+export function answersItNow(reply: string, window: string, { question }: LeftOut): boolean {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').toLowerCase();
+  return detailLeftOut(reply, window) === null && !plain(reply).includes(plain(question));
+}
+
 /** Said after a draft that left such a question out, for the one written again: the lighter model puts a sentence in where it would not think of one. */
 export function answerThisToo({ question, blank }: LeftOut): string {
   return `Your last draft did not answer this: ${question}\nWrite the reply again, and put this sentence in it, word for word: ${blank}`;
