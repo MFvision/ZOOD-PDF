@@ -420,7 +420,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks, the size of a file), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks, the size of a file, a chosen file nobody has read), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
 | Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |

@@ -126,7 +126,7 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, toolsNamed, planGrammar, plannerTurn, readPlan, settle } from './agent';
 import { ANSWER_PROMPT, FEELING_PROMPT, letterPrompt, onlyAFeeling, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
@@ -199,6 +199,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
+import { asksWhatItSays } from './chosenFile';
 import { aboutSize, sizeAnswer, sizeAsked, withSizes } from './fileSize';
 import type { SizedFile } from './fileSize';
 import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
@@ -606,6 +607,8 @@ function Island() {
   const request = useRef<string | null>(null);
   /** The last answer, so "yes" or "and in summer?" right after it answers it (`followUp.ts`). */
   const lastTurn = useRef<LastTurn | null>(null);
+  /** What was last said of a chosen file that nobody has read: "when does it end?" after it is of that file still. */
+  const unreadSaid = useRef('');
   /** A request split into steps, done one after another (`agent.ts`). */
   const plan = useRef<PlanRun | null>(null);
   const [planView, setPlanView] = useState<PlanView | null>(null);
@@ -1914,6 +1917,37 @@ function Island() {
   };
 
   /**
+   * Lines the Library has of what a question asks of a chosen file: of that
+   * file, or of any when it is only "the total" that is asked. Null when it
+   * asks nothing of one (`chosenFile.ts`).
+   */
+  const linesOfChosen = async (words: string, moment: HostMoment): Promise<DocumentLine[] | null> => {
+    const names = moment.files.map(baseName);
+    const last = lastTurn.current;
+    // "When does it end?" may be of the answer before; not when that was only that the file is not read.
+    const alone = !plan.current?.done.length && (!stillFresh(last, Date.now()) || last.say === unreadSaid.current);
+    if (!asksWhatItSays(words, names, alone)) return null;
+    const lines = await lookUp('', words);
+    if (!asksWhatItSays(words, names, false)) return lines;
+    const chosen = new Set(names.map((name) => name.toLowerCase()));
+    return lines.filter((line) => chosen.has(baseName(line.name).toLowerCase()));
+  };
+
+  /** "What is this contract about?" of a file that is only chosen: said that nobody has read it, no model asked. False when it asks something else. */
+  const unreadLane = async (words: string, spoken: boolean, moment: HostMoment): Promise<boolean> => {
+    const lines = await still(era.current, linesOfChosen(words, moment));
+    if (!lines || lines.length > 0) return false;
+    uiLog('ask: asked what a chosen file says, which was not read');
+    const name = baseName(moment.files[0]!);
+    const pdf = moment.files.every((file) => /\.pdf$/i.test(file));
+    const many = moment.files.length > 1;
+    const say = translate(languageOf(words), many ? (pdf ? 'ask.unread.many' : 'ask.unread.manyOther') : pdf ? 'ask.unread.one' : 'ask.unread.other', { name, count: moment.files.length });
+    unreadSaid.current = say;
+    sayOnly(words, say, spoken, true);
+    return true;
+  };
+
+  /**
    * An answer in plain words, shown as it is written (`answer.ts`). `question`
    * is what to answer; `whole` the whole message when the rest of it was
    * other steps'. A general question is answered without the window or a
@@ -1937,6 +1971,7 @@ function Island() {
     const mine = era.current;
     // A step of a list that asks a file's size, or a question the planner read first ("is Contract.pdf under 5 MB?").
     if (await still(mine, sizeLane(question, spoken, moment))) return;
+    if (await still(mine, unreadLane(question, spoken, moment))) return;
     // Asked about size in other words: the model is told the sizes, or it makes one up.
     const sized = aboutSize(question) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), question) : null;
     soloIs('answer');
@@ -1947,7 +1982,8 @@ function Island() {
     setPhase({ kind: 'thinking', words: whole, screen });
     const text = how.general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !how.general && (moment.app !== '' || moment.title !== '' || text !== '');
-    const documents = await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
+    const ofChosen = (await still(mine, linesOfChosen(question, moment))) ?? [];
+    const documents = ofChosen.length ? ofChosen : await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
     // One window size for every answer on this computer: the kept instructions go back into it.
     const context = Math.min(contextTokensFor(memory, false), LARGE_CONTEXT);
     const roomy = context >= LARGE_CONTEXT;
@@ -2376,6 +2412,9 @@ function Island() {
     const moment = momentOf(await still(mine, invokeHost('ask_moment')));
     // "Is this file under 5 MB?": from the file itself, before anything that would guess.
     if (!chosen && !past && refused === null && !replying && (await still(mine, sizeLane(words, spoken, moment)))) return;
+    // "What is this contract about?" of a file nobody has opened. With a tool named beside it, the planner reads it first.
+    const couldBeUnread = !chosen && !past && refused === null;
+    if (couldBeUnread && toolsNamed(words).length === 0 && (await still(mine, unreadLane(words, spoken, moment)))) return;
     // A question for a general assistant ("what is the weather like in winter?", «كيف أسوي مشروع؟»):
     // answered in words by the best model, without a picture of the screen or the window's text.
     const general = !chosen && (replying || refused !== null || (asksAGeneralQuestion(words) && !asksForASetting(words)));
@@ -2488,6 +2527,7 @@ function Island() {
     let decision = await decide(`${id}-think`);
     // A reply that is no decision is no reason to say "I didn't catch that": the request is answered in plain words.
     if (!decision) return await answerNow(words, spoken, moment, { general, history });
+    if (couldBeUnread && /^(?:answer|write|explain)$/.test(decision.act) && (await still(mine, unreadLane(words, spoken, moment)))) return;
     // Written in another language than it was asked for in: asked once more, and never pasted as if it were right (`tongue.ts`).
     const wrongIn = async (one: Decision): Promise<'ar' | 'en' | null> => {
       const language = languageOf(words);

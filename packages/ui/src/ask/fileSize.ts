@@ -34,7 +34,7 @@ export interface SizeQuestion {
 }
 
 /** The words as they are compared: small letters, one alef, Western figures, no marks. The point in "2.5" is kept. */
-function flat(text: string): string {
+export function flat(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
@@ -94,6 +94,8 @@ const WRITTEN_IN_IT =
 /** Sets the file beside the size: one that is only named ("does this invoice bill us for 500 MB?", "this 5 MB file") is not asked about. */
 const SET_BESIDE =
   /(?:^| )(?:exceeds?|over|above|under|below|beyond|past|pass|passes|than|fits?|within|through|limits?|max|maximum|cap|allowed|allows?|allowable|uploads?|uploaded|accepts?|accepted|takes?|weighs?|reach|reaches|enough|up to|at most|ok|okay|fine|alright|good)(?= |$)|(?:^| )و?(?:اقل|اكثر|اكبر|اصغر|اثقل|اخف|فوق|تحت|دون|يزيد|زايد|يتعدي|يعدي|اعدي|اتعدي|يتجاوز|يجتاز|اتجاوز|اتجاوزه|يتجاوزه|يوصل|يدخل|يناسب|مناسب|(?:ال|ب|ل)?حدود|(?:ال|ب)?حد|حده|اقصي|الاقصي|ينفع|يمشي|يقبل|يقبله|يسمح|مسموح|يكفي|ارفع|ارفعه|ارفعها)(?= |$)/;
+/** Whether the words are about what is written in a file. */
+export const writtenInIt = (words: string): boolean => WRITTEN_IN_IT.test(flat(words));
 /** A form used beside others: its parts are not told apart. */
 const unnamed = (form: string): string => form.replace(/\(\?<\w+>/g, '(?:');
 /** "Is this 5 MB?", «هل حجم الملف ٥ ميجا؟» */

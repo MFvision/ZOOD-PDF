@@ -184,7 +184,7 @@ const cases = {
     await page.close();
   },
   'a real answer has no tick and no cross, also one about something that was sent': async () => {
-    const page = await ends('when was the contract signed?', { kind: 'answer', planned: false, answer: 'The contract was signed on 3 May and sent to the bank the day after.' });
+    const page = await ends('when was the contract signed?', { kind: 'answer', planned: false, scenario: { files: [] }, answer: 'The contract was signed on 3 May and sent to the bank the day after.' });
     check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     check(/3 May/.test(await card(page)), 'the answer is gone');
     await page.close();
@@ -490,6 +490,64 @@ cases['two things in one message, the first a size: it is read from the file, an
   check((await called(page, 'ask_think')).length === 1, `a model was asked for the size: ${shown}`);
   check(shown.includes('Contract.pdf is 7.3 MB'), `not said: ${shown}`);
   check((await kept(page)).includes('Contract.pdf is 7.3 MB'), 'not in History');
+  await page.close();
+};
+// What a chosen file says, when nobody has opened it: the lighter model was told its name alone and made up a
+// "partnership agreement" that "ends on January 1, 2027" (the break-test, 2027-01-01). No model is asked.
+const many = { files: ['/docs/Contract.pdf', '/docs/Lease.pdf'] };
+for (const [words, scenario, locale, truth] of [
+  ['what is this contract about?', big, 'en-US', /I have not read Contract\.pdf.*ZOOD PDF and choose AI/],
+  ['when does this contract end?', big, 'en-US', /I have not read Contract\.pdf/],
+  ['does this invoice bill us for 500 MB?', big, 'en-US', /I have not read Contract\.pdf/],
+  ['summarize this file', big, 'en-US', /I have not read Contract\.pdf/],
+  ['what is the due date?', big, 'en-US', /I have not read Contract\.pdf/],
+  ['write a reply to this letter', big, 'en-US', /I have not read Contract\.pdf/],
+  ['what is this document about?', { files: ['/docs/Plan.docx'] }, 'en-US', /I have not read Plan\.docx.*on your screen/],
+  ['summarize these files', many, 'en-US', /I have not read the 2 files/],
+  ['وش يقول العقد عن الإلغاء؟', big, 'ar', /لم أقرأ Contract\.pdf/],
+  ['كم مبلغ العقد؟', big, 'ar', /لم أقرأ Contract\.pdf/],
+  ['لخص هذا الملف', big, 'ar', /لم أقرأ Contract\.pdf/],
+  ['هل السياسة تمنع المرفقات فوق ١٠ ميجا؟', big, 'ar', /لم أقرأ Contract\.pdf/],
+])
+  cases[`"${words}" of a file that is only chosen: said that it is not read`] = async () => {
+    const page = await openIsland(browser, base, scenario, { locale });
+    await type(page, words);
+    await page.waitForTimeout(1200);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check((await called(page, 'ask_think')).length === 0, `a model was asked: ${shown}`);
+    check(truth.test(shown), `not said: ${shown}`);
+    check(!(await ticked(page)), 'ticked');
+    await page.close();
+  };
+cases['"when does it end?" after that: still of the file that is not read'] = async () => {
+  const page = await openIsland(browser, base, big, { locale: 'en-US' });
+  await type(page, 'what is this contract about?');
+  await page.waitForTimeout(900);
+  await type(page, 'when does it end?');
+  await page.waitForTimeout(900);
+  const shown = (await card(page)).replace(/\n+/g, ' | ');
+  check((await called(page, 'ask_think')).length === 0, `a model was asked: ${shown}`);
+  check(/I have not read Contract\.pdf/.test(shown), `not said: ${shown}`);
+  await page.close();
+};
+for (const [words, locale, planned] of [['how do I write a contract?', 'en-US', true], ['what is the capital of Saudi Arabia?', 'en-US', false], ['كيف أكتب عقد إيجار؟', 'ar', true]])
+  cases[`"${words}" with a file chosen: a model answers it`] = async () => {
+    const page = await openIsland(browser, base, big, { locale });
+    await type(page, words);
+    if (planned) await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+    await thinks(page, '-answer');
+    check(!/have not read|لم أقرأ/.test(await card(page)), 'said that the file is not read');
+    await page.close();
+  };
+cases['a summary of a chosen file and then a smaller copy: the first is said not to be read, the second is done'] = async () => {
+  const page = await openIsland(browser, base, big, { locale: 'en-US' });
+  await type(page, 'summarize this file and then compress it');
+  await reply(page, '-plan', plan([{ words: 'summarize this file', kind: 'answer' }, { words: 'compress it', kind: 'do' }]));
+  await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'ask_step_tool'), null, { timeout: 8000 });
+  await page.evaluate(() => globalThis.__emit('ask://tool-done', { ticket: globalThis.__ticket(), tool: 'compress', made: [{ name: 'Smaller.pdf', path: '/docs/Smaller.pdf' }], failed: 0, closed: false }));
+  await page.waitForFunction(() => /have not read/.test(globalThis.document.querySelector('.ask-island')?.textContent ?? ''), null, { timeout: 8000 });
+  check((await called(page, 'ask_think')).length === 1, 'a model was asked for the summary');
+  check((await page.locator('.ask-steps > li.is-done').count()) === 1, 'the smaller copy is not ticked');
   await page.close();
 };
 for (const [words, locale] of [['is this file a bit heavy, or is it over 5 MB or under 10 MB?', 'en-US'], ['هل الملف فوق ٥ ميجا أو تحت ١٠ ميجا؟', 'ar']])

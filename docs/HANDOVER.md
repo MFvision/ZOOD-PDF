@@ -833,6 +833,15 @@ page is not marked; the lighter model still gets facts of history wrong, and not
   a size only named in it ("email this 5 MB file to Sara", "print it if it is under 10 MB"); wanted at a size, also as a
   question ("can this be 5 MB instead?", «هل تقدر تخلي الملف أقل من ٥ ميجا؟»), the file goes to Compress. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
   model; a file shown in another program and not chosen in File Explorer is not measured.
+- **What a chosen file says is not made up** (2027-01-01). With a file chosen in the file window and not open, the
+  lighter model is told its name alone. "When does this contract end?" got "January 1, 2027", and "does this invoice
+  bill us for 500 MB?" got "$150 per month" (the break-test, 5 of 8). `ask/chosenFile.ts` knows what needs the words of
+  the file: questions, summaries, translations, replies to it. ZOOD says "I have not read Contract.pdf" and how to ask it
+  (a PDF in the AI tool, another file while it is on the screen), with a cross and no model. Lines the Library has of that
+  very file still go to the model; lines of another file do not stand for it. "How do I write a contract?", a tool, a
+  size and where the file is stay as they were. "What is this?" is left to the model. Not tried with the real model, nor
+  on Windows or a Mac. Left: a file open in front whose question does not point at it («كم مبلغ العقد؟») is answered
+  without reading the window, as before.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
