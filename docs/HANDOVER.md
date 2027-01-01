@@ -85,6 +85,28 @@ letters' size from the next is read as running lines (older; 124 cells on the sa
   way (RC4) have no blocks and are read as before: there a lost last byte costs that byte alone.
   Test: `damaged_pages.rs`.
 - Run on Linux only.
+## Changing tabs: the page box and the top of a file (2027-01-01, G23 of `docs/bugs/BUGS.md`)
+
+- Page Down and another tab clicked at once, while the pages were still gliding: the other file's
+  page box went on saying the first one's page (11 for a file of one page). EmbedPDF says the page
+  of the file just left once more after the other has taken its place; `watch` in
+  `embed/embedControl.ts` now listens to the file on screen only.
+- A file left at its top stood a quarter of a page down each time its tab was come back to: only a
+  file opened for the first time was put at its start after its zoom (`holdStart` in
+  `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to, or the person has
+  moved its pages already (`movedSince` in `embed/readingKeys.ts`).
+- The wheel turned in the first half second of a file on screen could be lost: EmbedPDF moves the
+  view for its opening zoom to a place worked out a moment before (4 of 18 tries without these
+  repairs). Such a turn is kept until the pages have their size, a fifth of a second at most on a
+  fast computer, and then made (`keepWheelWhileSettling` in `embed/embedControl.ts`).
+- A tab clicked with the mouse kept the keyboard: Page Down and Space did nothing for the pages until
+  they were clicked. It lets go of it now (`TabBar.tsx`); a tab chosen by key keeps it.
+- G23's other half, the turn gone on coming back: Page Down glides, and a tab clicked within a tenth
+  of a second of it was left with the page the glide started from (every time in the continuous
+  layout). Leaving a tab waits for the glide, half a second at most and only after such a key
+  (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
+
+Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 

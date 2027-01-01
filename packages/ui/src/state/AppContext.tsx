@@ -73,6 +73,7 @@ import { changesUnderWay } from './underWay';
 import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
+import { glided } from '../embed/readingKeys';
 import { asksForPassword } from './openCopy';
 import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -1287,6 +1288,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
         }
         const opened = await client.open(bytes, password);
+        if (parked) await glided();
         if (sequence !== openSequence.current) return await openBehind(sequence, file, password, options, renewed, { opened });
         // The document being left was read a moment ago, and the other file
         // has been opened since. Changed meanwhile (a letter typed, a stroke
@@ -1304,6 +1306,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let history: AppState['edit']['stack'] | undefined;
         // The page the file on screen is on, or was asked for: read again in place, it comes back there.
         const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        // And the tab being left the page it is on now: a page turned a moment
+        // before the other tab was clicked arrives while that file opens (row G23).
+        if (parked) parked = { ...parked, page: pageHere };
         // A page asked for in the file being left is kept with its tab, not gone to in this one.
         forgetWantedHere();
         // Held from here, not from when the view takes the file up: the page box shows first.
