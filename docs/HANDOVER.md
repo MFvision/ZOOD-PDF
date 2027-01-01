@@ -304,6 +304,9 @@ with the engine built for the web, on Linux.
   pictures were tried with no crash. Tried on Linux only, not in the iPhone app.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
+- **A box whose pictures stand behind two references** (an object that only names another; no program
+  we know writes one) showed its tick on the page and printed without it. Ours follows both for the
+  pictures now, and one for everything else, as the page view does (row L58).
 
 ## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
 

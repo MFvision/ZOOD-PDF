@@ -169,8 +169,10 @@ pub fn interpret_annotations<'a>(
                 continue;
             }
 
+            // ZOOD PDF: the pictures may stand behind two references, as PDFium
+            // has it (`marked.rs` in warraq-pdf reads them the same way).
             if let Some(apx) = annot
-                .get::<Dict<'_>>(AP)
+                .get_through_two::<Dict<'_>>(AP)
                 .and_then(|ap| shown_appearance(&annot, &ap))
                 .and_then(|o| FormXObject::new(&o))
             {
