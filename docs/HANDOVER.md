@@ -692,6 +692,9 @@ fixed, each with a test that fails on the commit before its fix.
   (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of seven, and two run together
   or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A short
   question from which the picture lost a whole word is still not noticed.
+- **A tool asked for politely in Arabic with a question mark** («ممكن تضغط الملف؟») got an answer in words:
+  the mark made it a general question before the tools were looked at. Words that name one tool to run
+  are never that (`asksAGeneralQuestion`, `ask/content.ts`), nor is «هل ممكن…» or «هل تقدر…» before them.
 - **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
   now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
