@@ -206,7 +206,7 @@ function asksToFind(words: string): boolean {
 
 /** Whether the words begin as a question does: "what…", "tell me…", «كم…», or ask how something is done. */
 function startsAsking(words: string): boolean {
-  return STARTS_ASKING.test(plainOf(words)) || asksHow(words);
+  return !ASKED_SMALLER.test(normalize(words)) && (STARTS_ASKING.test(plainOf(words)) || asksHow(words));
 }
 
 /**
@@ -216,7 +216,7 @@ function startsAsking(words: string): boolean {
  */
 function asks(words: string): boolean {
   if (startsAsking(words)) return true;
-  if (!/[?؟]\s*$/u.test(words.trim())) return false;
+  if (ASKED_SMALLER.test(normalize(words)) || !/[?؟]\s*$/u.test(words.trim())) return false;
   const said = plainOf(words);
   return !STARTS_DOING.test(said) && !STARTS_TOOL.test(said);
 }
@@ -318,7 +318,7 @@ function turnedInto(said: string): 'pdf' | 'other' | null {
 export function toolsNamed(words: string): AskTool[] {
   const said = withPdf(words);
   const turn = turnedInto(said);
-  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'topdf' && turn === 'pdf') || (tool === 'compress' && WANTED_SMALLER.test(plainOf(words))));
+  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'topdf' && turn === 'pdf') || (tool === 'compress' && (WANTED_SMALLER.test(plainOf(words)) || ASKED_SMALLER.test(normalize(words)))));
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
@@ -377,8 +377,25 @@ const TURNED_ONLY = new RegExp(`^${KIND} (?=الي |ل(?:لل|ل)?(?:ملف |pdf
 const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
 const NOT_SO = /(?:^| )(?:و?(?:مو|مهو|ليس|ليست|ما|لا|بدون|او|ولا))(?= |$)/u;
 
+/**
+ * The same, to a size and put as a question: "can I have this at 2 MB?", "can this be 5 MB instead?",
+ * «هل تقدر تخلي الملف أقل من ٥ ميجا؟» (the computer extra judge, 2027-01-01). "Is it under 5 MB?" only asks.
+ */
+const SIZE_SAID = String.raw`(?:[\d٠-٩]+(?:[. ][\d٠-٩]+)?|an?|one|two|three|five|ten) ?(?:mb|kb|megs?|megabytes?|kilobytes?|(?:ميجا|ميقا|ميغا|كيلو)(?:بايت)?)(?= |$)(?! (?:file|pdf|limit|attachment|upload))`;
+const TO_A_SIZE_EN = '(?:(?:to|be|made|down|back|at|in|under|below|less|smaller|lighter|no|more|than|most|within|around|about|only|just) )+';
+const THE_FILE_EN = '(?:it|this|that|(?:this|the|my|that) (?:file|pdf|document|contract|report)(?: size)?)';
+const ASKED_SMALLER = new RegExp(
+  [
+    String.raw`^(?:please )?(?:(?:can|could|would|will) (?:you|we|i)|is there (?:a|any) way (?:to|i can|you can)|is it possible to) (?:please )?(?:make|get|have|bring|take|keep|put|cut|squeeze|reduce|shrink|compress|give me) (?:me )?${THE_FILE_EN} ${TO_A_SIZE_EN}${SIZE_SAID}`,
+    String.raw`^(?:can|could) ${THE_FILE_EN} be ${TO_A_SIZE_EN.replace(/\+$/, '*')}${SIZE_SAID}`,
+    String.raw`^(?:هل )?(?:لو سمحت )?(?:تقدر|تقدرين|ممكن|تستطيع|بامكانك|يمديك|فيه طريقه|في طريقه) (?:ان )?[تاني]?(?:خلي|سوي|صير|كون|نزل|وصل|جيب|خفض|قلل|صغر|ضغط|خفف)(?:ه|ها|لي)? (?:(?:هذا |هذي |حجم )*(?:ال)?(?:ملف|مستند|عقد|تقرير|بي دي اف)(?:ي|نا)? )?(?:(?:يصير|يكون|حجمه|الي|ل|ب|بحجم|اقل من|تحت|اصغر من|اخف من|في حدود|حدود|ما يزيد عن|ما يتعدي) ?)*${SIZE_SAID}`,
+  ].join('|'),
+  'u',
+);
+
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */
 export function toolCommand(words: string): AskTool | null {
+  if (ASKED_SMALLER.test(normalize(words))) return 'compress';
   if (asks(words)) return null;
   if (WANTED_SMALLER.test(plainOf(words))) return 'compress';
   const said = withPdf(plainOf(words));

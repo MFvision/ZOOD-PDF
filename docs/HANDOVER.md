@@ -707,7 +707,9 @@ page is not marked; the lighter model still gets facts of history wrong, and not
   exceed 5 MB?", «هل يتعدى الملف ٢٠ ميجا؟») is set beside the file's own, more or less, with no yes or no: the lighter
   model, told the size, still said that 7.4 is under 2. "Small enough to email?" gets the size and a plain word about
   what email takes. Whatever still goes to a model carries the comparison already made. A question about a size written
-  in the file ("does it mention a 5 MB limit?") is left to the model. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
+  in the file ("does it mention a 5 MB limit?") is left to the model. So is what is to be done with
+  a size only named in it ("email this 5 MB file to Sara", "print it if it is under 10 MB"); wanted at a size, also as a
+  question ("can this be 5 MB instead?", «هل تقدر تخلي الملف أقل من ٥ ميجا؟»), the file goes to Compress. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
   model; a file shown in another program and not chosen in File Explorer is not measured.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)

@@ -1,3 +1,4 @@
+import { ordersIt } from './orders';
 import { translate } from '../i18n/messages';
 import { sizeWords } from './checks';
 
@@ -80,16 +81,38 @@ const HELD: ReadonlyArray<readonly [asked: boolean, form: RegExp]> = [
 
 // A question with a size in it, in words of any kind. The lighter model was given the file's size and still said "yes,
 // 7.4 is under 2" (the computer extra judge, 2027-01-01): it is never left to compare two sizes.
-const NAMED = new RegExp(`(?:^| )${NUMBER} ${UNIT}(?= |$)`, 'gu');
+const NAMED = new RegExp(`(?:^| )${NUMBER} ?${UNIT}(?= |$)`, 'gu');
 const YES_OR_NO =
   /(?:^| )(?:is|are|isn t|aren t|does|do|doesn t|will|would|won t|can|could|should|has|have|if|whether|ok|okay)(?= |$)|(?:^| )و?(?:هل|يتعدي|يتجاوز|يزيد|يناسب|ينفع|يمشي|يقبل|مناسب|اقدر|ممكن|اذا|عادي)(?= |$)/;
-const OF_A_FILE = /(?:^| )(?:it|this|that|these|those|they|my|files?|pdfs?|documents?|docs?|contracts?|reports?|letters?|invoices?|attachments?|cv)(?= |$)|ملف|مستند|عقد|تقرير|خطاب|فاتور|مرفق|وثيق|(?:^| )(?:هذا|هذي|هذه|حجمه|حجمها|ارسله|ارسلها|ارفعه|ارفعها)(?= |$)/;
+const OF_A_FILE = /(?:^| )(?:it|this|that|these|those|they|my|files?|pdfs?|documents?|docs?|contracts?|reports?|letters?|invoices?|attachments?|cv)(?= |$)|ملف|مستند|عقد|تقرير|خطاب|فاتور|مرفق|وثيق|(?:^| )(?:هذا|هذي|هذه|حجمه|حجمها|ارسله|ارسلها|ارفعه|ارفعها|اتجاوزه|يتجاوزه|تتجاوزه)(?= |$)/;
 /** Asks for something other than yes or no, or for something to be done. */
 const NOT_THAT =
   /^(?:how|why|what|which|when|where|who|find|search|list|show|open)(?= |$)|(?:^| )(?:make|made|get|bring|reduce|reduced|compress|compressed|shrink|shrunk|cut|split|turn|convert|save|keep|memory|ram|download|screen)(?= |$)|(?:^| )(?:كيف|ليش|لماذا|متي|وين|اين|مين|دور|ابحث|افتح|خل|خلي)(?= |$)|صغر|ضغط|قلل|خفف|قسم|حول|ذاكر|تنزيل|نزل/;
 /** About what is written in the file ("does this contract mention a 5 MB limit?"), not how big the file is. */
 const WRITTEN_IN_IT =
-  /(?:^| )(?:mentions?|includes?|contains?|says?|states?|stated|covers?|charges?|charged|lists?|allows? (?:me|us)|describes?|there|about|per|data|storage|internet|plan|package|quota|(?:in|inside) (?:the|this|that|my|it))(?= |$)|(?:^| )(?:فيه|فيها|في|ينص|تنص|يشمل|تشمل|يذكر|تذكر|مذكور|مكتوب|يتضمن|تتضمن|يحتوي|تحتوي|يتكلم|عن (?:باقه|حد|سعه)|لكل|شهريا|يوميا)(?= |$)|بيانات|انترنت|تخزين|باقه/;
+  /(?:^| )(?:mentions?|includes?|contains?|says?|states?|stated|covers?|charges?|charged|bills?|costs?|lists?|allows? (?:me|us)|describes?|requires?|blocks?|bans?|forbids?|prohibits?|permits?|policy|policies|rules?|clauses?|articles?|there|about|per|data|storage|internet|plan|package|quota|(?:in|inside) (?:the|this|that|my|it))(?= |$)|(?:^| )(?:فيه|فيها|في(?! حدود)|ينص|تنص|يشمل|تشمل|يذكر|تذكر|مذكور|مكتوب|يتضمن|تتضمن|يحتوي|تحتوي|يتكلم|يمنع|تمنع|السياسه|سياسه|اللائحه|النظام|البند|الماده|الشروط|عن (?:باقه|حد|سعه)|لكل|شهريا|يوميا)(?= |$)|بيانات|انترنت|تخزين|باقه/;
+/** Sets the file beside the size: one that is only named ("does this invoice bill us for 500 MB?", "this 5 MB file") is not asked about. */
+const SET_BESIDE =
+  /(?:^| )(?:exceeds?|over|above|under|below|beyond|past|pass|passes|than|fits?|within|through|limits?|max|maximum|cap|allowed|allows?|allowable|uploads?|uploaded|accepts?|accepted|takes?|weighs?|reach|reaches|enough|up to|at most|ok|okay|fine|alright|good)(?= |$)|(?:^| )و?(?:اقل|اكثر|اكبر|اصغر|اثقل|اخف|فوق|تحت|دون|يزيد|زايد|يتعدي|يعدي|اعدي|اتعدي|يتجاوز|يجتاز|اتجاوز|اتجاوزه|يتجاوزه|يوصل|يدخل|يناسب|مناسب|(?:ال|ب|ل)?حدود|(?:ال|ب)?حد|حده|اقصي|الاقصي|ينفع|يمشي|يقبل|يقبله|يسمح|مسموح|يكفي|ارفع|ارفعه|ارفعها)(?= |$)/;
+/** A form used beside others: its parts are not told apart. */
+const unnamed = (form: string): string => form.replace(/\(\?<\w+>/g, '(?:');
+/** "Is this 5 MB?", «هل حجم الملف ٥ ميجا؟» */
+const IS_IT = new RegExp(`^(?:(?:is|are) (?:${unnamed(THING_EN)})(?: (?:around|exactly|really|still))?|(?:هل )?(?:${unnamed(THING_AR)})) ${unnamed(SIZE)}$`, 'u');
+/** To be done, whatever size it names: "can you email this 5 MB file to Sara?", "can this be under 5 MB?", «هل تقدر تخليه …». */
+const TO_BE_DONE = new RegExp(
+  [
+    String.raw`(?:^| )(?:can|could|would|will) (?:you|we)(?= |$)|(?:^| )(?:can|could|may) i (?:have|get)(?= |$)|(?:^| )(?:please|instead|way to|possible to)(?= |$)|(?:^| )(?:i|we) (?:want|need|d like|would like)(?= |$)`,
+    `^(?:can|could|should) (?:${unnamed(THING_EN)}) be(?= |$)(?! (?:over|above|more|bigger|larger|up to|sent|e ?mailed|uploaded|attached|accepted|shared|submitted)(?= |$))`,
+    // "Send this to Sara if it is under 5 MB": the rest of it is not to be forgotten.
+    String.raw`(?:^| )(?:and|then) (?:then )?(?!(?:is|are|does|will|if|tell|say|the|it|this|my)(?= |$))\S+ (?:it|this|that|them)(?= |$)|(?:^| )(?:ثم|بعدين|وبعدين) `,
+    `(?:^| )${unnamed(SIZE)} (?:files?|pdfs?|documents?|copy|version|one)(?= |$)`,
+    String.raw`(?:^| )(?:تقدر|تقدرين|تقدرون|تستطيع|بامكانك|يمكنك|يمديك|لو سمحت|من فضلك|ابي|ابيه|ابغي|ابغاه|ابغا|اريد|اريده|ودي|اللي حجمه|الي حجمه)(?= |$)|(?:^| )(?:ممكن|يمكن) (?:ان )?(?:[تني])\S+`,
+  ].join('|'),
+  'u',
+);
+/** Asked to look, not to do: "can you tell me if…", «تقدر تقول لي اذا…». */
+const TO_LOOK =
+  /^(?:(?:please|zood|hey) )*(?:(?:can|could|would|will) you )?(?:(?:please )?(?:tell me|check|see|confirm|find out|let me know)|do you know)(?: (?:if|whether))? |^(?:(?:لو سمحت|ممكن|تقدر|يا زود|زود) )*(?:ت?(?:قول|قل|علمني|خبرني|شيك|تشيك|شوف|اكد|تاكد|تتاكد)(?: لي)?) (?:اذا|هل|لو|ان) /;
 const BY_EMAIL = [
   /^(?:is|are) (?:this|the|my|it|that)(?: (?:file|pdf|document|contract|report|letter|one))? (?:(?:too|very) (?:big|large|heavy)|(?:small|light) enough|ok|okay|small) (?:to (?:be )?(?:e ?mail(?:ed)?|send|sent|attach(?:ed)?)|for (?:an )?e ?mail)(?: .{0,30})?$/,
   /^(?:هل )?(?:حجم )?(?:هذا )?(?:ال)?(?:ملف|مستند|عقد|تقرير)(?: هذا)?(?: حجمه)? (?:كبير|ثقيل|صغير|مناسب|خفيف)(?: (?:مره|جدا|كفايه|بما يكفي))? (?:علي |لل|ل|في |عشان )?(?:ارسله |ارساله |ينرسل )?(?:ب|ل|علي |في )?(?:ال)?(?:ايميل|بريد)(?: الالكتروني)?$/,
@@ -147,7 +170,9 @@ export function sizeAsked(words: string, names: readonly string[] = []): SizeQue
   const yesOrNo = question || YES_OR_NO.test(said);
   if (!yesOrNo || NOT_THAT.test(said) || !(named || OF_A_FILE.test(said))) return null;
   // With nothing chosen these may be about anything: `loose`.
-  const sizes = WRITTEN_IN_IT.test(said) ? [] : [...said.matchAll(NAMED)];
+  const asked = said.replace(TO_LOOK, '');
+  const beside = IS_IT.test(asked) || (!(asked === said && ordersIt(words)) && SET_BESIDE.test(asked) && !TO_BE_DONE.test(asked) && !WRITTEN_IN_IT.test(asked));
+  const sizes = beside ? [...asked.matchAll(NAMED)] : [];
   // Two sizes ("over 5 MB or under 10?"): a model is told how the file stands to each.
   const size = sizes.length === 1 && sizes[0]?.groups ? bytesOf(sizes[0].groups) : null;
   // Gigabytes in a question about a contract are a phone plan's or a computer's.

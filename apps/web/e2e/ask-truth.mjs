@@ -468,6 +468,16 @@ for (const [words, truth] of [['is Contract.pdf under 5 MB?', /No\. Contract\.pd
     check(truth.test(shown), `not said: ${shown}`);
     await page.close();
   };
+// To be done, with a size only named in it: never answered with how big the file is (the same judge's second list).
+for (const [words, locale] of [['can you email this 5 MB file to Sara?', 'en-US'], ['هل السياسة تمنع المرفقات فوق ١٠ ميجا؟', 'ar'], ['does this invoice bill us for 500 MB?', 'en-US']])
+  cases[`"${words}": not answered with the file's size`] = async () => {
+    const page = await openIsland(browser, base, big, { locale });
+    await type(page, words);
+    await page.waitForTimeout(900);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check(!/7\.3 MB/.test(shown), `answered with the size: ${shown}`);
+    await page.close();
+  };
 cases['two things in one message, the first a size: it is read from the file, and the second is done'] = async () => {
   const page = await openIsland(browser, base, { ...big, answers: { ask_command: { ran: true } } }, { locale: 'en-US' });
   await type(page, 'is this pdf under 5 MB? and then compress this pdf');

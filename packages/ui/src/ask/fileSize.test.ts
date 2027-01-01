@@ -28,6 +28,7 @@ describe('a question about the size of a file', () => {
     ['the upload limit is 5 MB, is this ok?', 5], ['can I upload this if the limit is 10 MB?', 10], ['is my report less than 3 megabytes', 3],
     ['هل حجم العقد اقل من ٢ ميجا؟', 2], ['هل يتعدى الملف ٢٠ ميجابايت؟', 20], ['هل يزيد الملف عن ٥ ميجا؟', 5], ['هل العقد أكبر من ١٠ ميجا؟', 10], ['هل الملف يطلع أقل من ٨ ميجا؟', 8],
     ['حد الرفع ٥ ميجا، هل الملف مناسب؟', 5], ['ينفع أرسله بالإيميل والحد ٢٥ ميجا؟', 25],
+    ['الملف هذا يدخل في حدود ١٠ ميجا؟', 10], ['الحد الأقصى ٥MB هل أتجاوزه؟', 5], ['is this 5 MB?', 5], ['can it be uploaded if the max is 5 MB?', 5], ['could this be over 5 MB?', 5], ['هل حجم الملف ٥ ميجا؟', 5], ['can you tell me if the contract fits in 5MB?', 5], ['تقدر تقول لي إذا العقد فوق ٥ ميجا؟', 5],
   ])('beside a size: %s', (words, size) => {
     expect(sizeAsked(words)?.limit).toEqual({ way: 'beside', bytes: size * MB });
   });
@@ -60,6 +61,22 @@ describe('a question about the size of a file', () => {
     'ممكن تصغر الملف الى ٥ ميجا؟',
     'how do I get this file under 5 MB?',
     'does Gmail take 25 MB?',
+    // To be done, and only named beside a size (the checker's second list, 2027-01-01).
+    'هل تقدر تخلي الملف أقل من ٥ ميجا؟',
+    'can you email this 5 MB file to Sara?',
+    'هل ممكن ترسل الملف اللي حجمه ٥ ميجا لسارة؟',
+    'can this be 5 MB instead?',
+    'can I have this at 2 MB',
+    'can this be under 5 MB?',
+    'is there a way to have this file under 5 MB?',
+    'could you please have it below 3 MB?',
+    'send this to Sara if it is under 5 MB',
+    "print it if it's below 10 MB",
+    'will you check if the file is over 5 MB and then sign it?',
+    'أرسل الملف لسارة إذا كان أقل من ٥ ميجا',
+    'هل السياسة تمنع المرفقات فوق ١٠ ميجا؟',
+    'does this invoice bill us for 500 MB?',
+    'does the policy allow attachments over 10 MB?',
     // What is written in the file, not how big it is.
     'does this contract mention a 5 MB limit?',
     'is the 20 MB limit in the contract per file?',

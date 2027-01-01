@@ -28,6 +28,8 @@ describe('a file wanted smaller', () => {
     for (const words of [
       'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابغى الملف أخف شوي', 'الملف كبير على الايميل', 'الملف ثقيل مرة', 'خل الملف أصغر عشان أرسله', 'المستند كبير ممكن تصغره',
       'can you get this pdf under 5 MB', 'I need this document below 10 megabytes', 'the file must be under 5 MB', 'bring this pdf down to 3 MB', 'ابي الملف أقل من ٥ ميجا', 'خل الملف تحت 5 ميقا', 'نزل حجم الملف ل 5 ميجا',
+      'can I have this at 2 MB', 'can this be 5 MB instead?', 'can you make this under 5 MB?', 'is there a way to have this file at 5 MB?', 'could you get it down to 3 megabytes?',
+      'هل تقدر تخلي الملف أقل من ٥ ميجا؟', 'ممكن تخليه ٥ ميجا؟', 'تقدر تنزل حجم العقد إلى ٣ ميجا؟', 'ممكن يصير الملف تحت ٥ ميجا؟',
       'the file is too big to email', 'this PDF is too large', 'I need this pdf smaller', 'I want the file to be lighter',
     ])
       expect(toolCommand(words), words).toBe('compress');
@@ -39,6 +41,7 @@ describe('a file wanted smaller', () => {
   it('is not what is said of something else, or asked', () => {
     for (const words of [
       'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',
+      'can you email this 5 MB file to Sara?', 'هل ممكن ترسل الملف اللي حجمه ٥ ميجا لسارة؟', 'can this go over 5 MB?', 'can you tell me if this is under 5 MB?', 'can I upload this if the limit is 10 MB?', 'هل الملف أقل من ٥ ميجا؟', 'ممكن أرفع الملف والحد ١٠ ميجا؟',
       'is this file under 5 MB', 'the file is under 5 MB', 'how do I get this pdf under 5 MB', 'keep the pdf under 5 pages', 'get this file under the folder',
       'the file is too big to read in one day', 'I want the icons smaller', 'why is the file too big', 'the file is too big, split it', 'this document is too long',
     ])
