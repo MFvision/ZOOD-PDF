@@ -229,6 +229,10 @@ test.describe('the home screen', () => {
   test.describe('the file picked for a hit', () => {
     /** The Library open beside a file, and the picker a hit at page 3 asks with. */
     const pickFor = async (page: Page) => {
+      // Playwright catches the file picker only while something listens, and
+      // turns that off and on between two waits: on a busy machine the second
+      // picker slipped through, though the app had asked for it.
+      page.on('filechooser', () => undefined);
       await home(page);
       const library = await indexFiles(page, [INVOICE, THREE]);
       await page.reload();
