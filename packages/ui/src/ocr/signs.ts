@@ -247,7 +247,7 @@ function checked(word: LineWord, seen: Skeleton | null, shapes: readonly Shape[]
 }
 
 /** Whether a piece of ink is a line of the table, and none of the number's. */
-function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
+export function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
   const wide = shape.x1 - shape.x0;
   // Two lines that meet are one piece, as large as the cell: beside it the digits were too small to be any, and the 7 that came of 71 stood (2027-01-01).
   const atEdges = (shape.x0 === 0 || shape.x1 === width) && (shape.y0 === 0 || shape.y1 === high);
@@ -322,7 +322,7 @@ export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   });
 }
 
-interface Shape {
+export interface Shape {
   x0: number;
   y0: number;
   x1: number;
@@ -344,7 +344,7 @@ const LEAN_THIN = 0.3;
 const LEAN_STRAIGHT = 0.08;
 
 /** The separate pieces of ink in a line's picture, and where each lies. */
-function shapesOf(line: GreyLine): Shape[] {
+export function shapesOf(line: GreyLine): Shape[] {
   const { width, height, data } = line;
   /** 1 for ink nothing has been made of yet, and from 2 on the piece it belongs to. */
   const ink = new Uint32Array(data.length);

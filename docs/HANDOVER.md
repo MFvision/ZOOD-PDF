@@ -1609,8 +1609,12 @@ unread. Not released.
   dates such as 11/11/2011 are still misread, on pages that are named.
   Numbers inside the lines of a table and in brackets are checked against their print too (110 was
   saved as 10, 11,100.00 as 11,700.00, «(11)» as 11). On a Mac the dot of a letter was taken for a
-  line of its own and saved as a «0» the page does not have; a dot inside a line is no line now. What still cannot be told names the page: two
-  numbers in one cell, a length read as letters.
+  line of its own and saved as a «0» the page does not have; a dot inside a line is no line now.
+  Lengths, areas and weights keep their number («120م» was saved as «0م», «12كم» as «2م», "12m" as 1200,
+  in tables and in sentences, and not every page was named): the unit is found by its print, which is the
+  same all down a column, and the number beside it is read by itself (`ocr/units.ts`, 2027-01-01). «120م²»
+  and «2.5م» too. What still cannot be told names the page: two numbers in one cell, lengths in Arabic
+  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test).
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.

@@ -35,6 +35,7 @@ import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
 import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
 import { piecesIn, rangesInOrder, withSigns } from './signs';
+import { measuredCells, measuredWords, settleMeasured } from './units';
 import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 
 /**
@@ -441,8 +442,13 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const coded = codes.length > 0 ? settleCodes(grey, answered.byLine, codes, await readHeld(grey, boxes, codes, CODE_LETTERS)) : { byLine: answered.byLine, unclear: 0 };
     const strays = strayCells(coded.byLine);
     const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
-    const measured = settleLengths(spelled.byLine);
-    const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
+    const lengths = settleLengths(spelled.byLine);
+    const beside = [...measuredCells(grey, boxes, lengths.byLine), ...measuredWords(grey, boxes, lengths.byLine)];
+    const powers = beside.flatMap(({ power }) => (power ? [power] : []));
+    const small = powers.length > 0 ? (await readHeld(grey, powers, powers.map((_, k) => k), '23')).flatMap((reading) => reading.flatMap((words) => words.map(({ text }) => text))) : [];
+    const alone = beside.length > 0 ? settleMeasured(grey, lengths.byLine, beside, await readHeld(grey, beside.map(({ number }) => number), beside.map((_, k) => k), NUMBER_SIGNS), small) : null;
+    const measured = alone ? settleLengths(alone.byLine) : lengths;
+    const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear + (alone?.unclear ?? 0);
     const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear, (word) => piecesIn(grey, word));
     if (numbers.length === 0) return { byLine: measured.byLine, unclear };
     let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
