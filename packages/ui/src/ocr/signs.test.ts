@@ -118,6 +118,20 @@ it('a number after a Latin word stands as it is read, whatever Arabic the line h
   expect(read('هاتف Tel ٣٣٤٤-٢٢٢-٠١١')).toBe('هاتف Tel ٠١١-٢٢٢-٣٣٤٤');
 });
 
+it('a long number is turned only right after an Arabic word, and not beside a Latin one on its left', () => {
+  const read = (...words: [string, number][]) => rangesInOrder(words.map(([text, x]) => ({ text, box: [x, 0, x + 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  // The reader gives the words of «كتاب ISBN 978-603-04» in this order too.
+  expect(read(['كتاب', 2191], ['978-603-04', 1878], ['ISBN', 1732])).toBe('كتاب 978-603-04 ISBN');
+  // «PO», and «Invoice», were read as figures.
+  expect(read(['8800-012', 2052], ['00', 1957], ['أمر', 1876], ['شراء', 1774])).toBe('8800-012 00 أمر شراء');
+  expect(read(['الفاتورة', 900], ['111170106', 600], ['2026-012', 700], ['مدفوعة', 400])).toBe('الفاتورة 111170106 2026-012 مدفوعة');
+  expect(read(['الفاتورة', 900], ['2026-012', 700], ['111170106', 600], ['مدفوعة', 400])).toBe('الفاتورة 2026-012 111170106 مدفوعة');
+  // Two telephones side by side are each turned.
+  expect(read(['هاتف', 900], ['3344-222-011', 700], ['7788-222-011', 400])).toBe('هاتف 011-222-3344 011-222-7788');
+  // A sign of its own between them parts nothing.
+  expect(read(['فاكس', 900], [':', 880], ['5566-444-011', 700])).toBe('فاكس : 011-444-5566');
+});
+
 it('a 1 that was read for two is put back where two stand', () => {
   /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
   const drawn = (print: string, rule: boolean | 'corner' = false): GreyLine => {
