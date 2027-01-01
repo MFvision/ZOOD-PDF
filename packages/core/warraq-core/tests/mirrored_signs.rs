@@ -72,3 +72,53 @@ fn a_correction_leaves_the_marks_as_they_were() {
         texts[at].text
     );
 }
+
+/// A page that was scanned and read here. An amount in brackets, alone in its
+/// column, is now and then recognised with both of them turned, `)1,100(`, and
+/// that is what stands under the picture. Right about what they hold they are
+/// one pair, and it is inside out, whatever the other pairs of the page are.
+#[test]
+fn an_amount_in_brackets_on_a_scanned_page_has_them_the_right_way_round() {
+    let rows = [
+        (")1,100(", "متفرقات"),
+        ("(1,250.00)", "إيجار المكتب"),
+        ("(450)", "فاتورة الماء (يناير)"),
+        (")45(", "هاتف"),
+        ("(120)", "رسوم الصيانة"),
+        ("نقلا عن) الفرع (الرئيسي", ""),
+    ];
+    let mut words = vec![];
+    for (k, (amount, label)) in rows.into_iter().enumerate() {
+        let top = 60.0 + 40.0 * k as f32;
+        let mut put = |text: &str, right: f32| {
+            let mut x = right;
+            for word in text.split_whitespace() {
+                let wide = 9.0 * word.chars().count() as f32;
+                let at = [x - wide, top, x, top + 16.0];
+                words.push(json!({"text": word, "bbox": at}));
+                x -= wide + 6.0;
+            }
+        };
+        put(label, 540.0);
+        put(amount, if label.is_empty() { 540.0 } else { 220.0 });
+    }
+    let mut blank = open(CHROME);
+    let page = json!({"at": 0, "like": 0}).to_string();
+    blank.call("pages.insert_blank", &page, vec![]).unwrap();
+    let files = vec![blank.save().unwrap(), AMIRI.to_vec()];
+    let args = json!({"pages": [{"index": 0, "words": words}]}).to_string();
+    let read = warraq_core::call_static("ocr.add_text_layer", &args, files).unwrap();
+    let doc = Document::open(read.blobs[0].clone(), None).unwrap();
+    assert_eq!(
+        lines(&doc, 0),
+        [
+            "متفرقات (1,100)",
+            "إيجار المكتب (1,250.00)",
+            "فاتورة الماء (يناير) (450)",
+            "هاتف (45)",
+            "رسوم الصيانة (120)",
+            // The end of one and the start of another stay.
+            "نقلا عن) الفرع (الرئيسي",
+        ]
+    );
+}
