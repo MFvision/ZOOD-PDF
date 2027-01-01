@@ -123,7 +123,7 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, planGrammar, plannerTurn, readPlan, settle } from './agent';
 import { ANSWER_PROMPT, FEELING_PROMPT, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
@@ -137,6 +137,7 @@ import {
   factVerdict,
   fileVerdict,
   answered,
+  nothingWritten,
   onlyAnswered,
   researchVerdict,
   rowNames,
@@ -2342,7 +2343,9 @@ function Island() {
     // A setting, by its name, from anywhere: Settings opens at it.
     if (setting && (await still(mine, settingsLane(words, spoken)))) return;
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
-    if (setting && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
+    // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
+    const ofTheFile = /\b(?:files?|pdfs?|documents?)\b|(?:ملف|مستند)/.test(words.toLowerCase()) && toolCommand(words) !== null;
+    if (setting && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
       uiLog(`ask: no setting matched "${words}"`);
@@ -2426,6 +2429,23 @@ function Island() {
       windowText.current ??= readWindow().catch(() => '');
       return writtenInAnother(one.text, words, language, await still(mine, windowText.current));
     };
+    // Nothing in the draft to read: asked once more, and never pasted as if it were one.
+    if (decision.act === 'write' && nothingWritten(decision.text, words)) {
+      uiLog('ask: the draft had no words in it: asking once more');
+      const again =
+        skipping.current || timeLeft(stepClock(), Date.now()) <= RETRY_NEEDS_MS
+          ? null
+          : await decide(`${id}-blank-think`, retryLine('blank', languageOf(words))).catch((error: unknown) => {
+              if (era.current !== mine || skipping.current) throw error;
+              uiLog(`ask: the second writing failed: ${String(error)}`);
+              return null;
+            });
+      if (!again || again.act !== 'write' || nothingWritten(again.text, words)) {
+        verdict.current = answerVerdict('empty', languageOf(words));
+        return sayOnly(words, translate(languageOf(words), 'ask.answer.nothing'), spoken);
+      }
+      decision = again;
+    }
     let wrong = await wrongIn(decision);
     if (wrong && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog('ask: written in another language than it was asked for in: asking once more');
