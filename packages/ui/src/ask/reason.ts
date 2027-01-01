@@ -26,7 +26,7 @@ const WHY_AR = [String.raw`(?:^| )(?:عشان|علشان|لان|لاني|لان�
 
 /** People, times and tasks something is done for: they have no settings of their own. "For the wedding" is not among them. */
 const PEOPLE =
-  'father|dad|mother|mom|mum|parents?|wife|husband|son|daughter|kids?|child|children|family|brother|sister|grandpa|grandma|grandfather|grandmother|uncle|aunt|boss|manager|colleagues?|co-?workers?|team|staff|employees?|friends?|guests?|visitors?|clients?|customers?|everyone';
+  'father|dad|mother|mom|mum|parents?|wife|husband|son|daughter|kids?|child|children|family|brother|sister|grandpa|grandma|grandfather|grandmother|uncle|aunt|boss|manager|colleagues?|co-?workers?|team|staff|employees?|friends?|guests?|visitors?|clients?|customers?|everyone|auditors?|lawyers?|accountants?|secretary|ceo|director|engineers?|teachers?|students?|inspectors?|investors?|tenants?|partners?';
 const TASKS_EN = 'meetings?|presentations?|reports?|calls?|trip|flight|exam|class|lecture|interview|demo|deadline|work|office|night|evening|ramadan';
 const TASKS_AR = 'اجتماع|اجتماعات|تقرير|عرض|مكالمه|سفر|رحله|اختبار|محاضره|مقابله|دوام|شغل|مكتب|ليل|رمضان|عمل';
 const FOR_PEOPLE_EN = new RegExp(String.raw` for (?:(?:my|our|the|his|her) )?(?:old |young |little )?(?:${PEOPLE})\b`, 'g');
