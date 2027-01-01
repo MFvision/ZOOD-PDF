@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use warraq_core::{call_static, Document};
 
 /// Each file, and words of its first page.
-const WORDS: [(&str, &[&str]); 4] = [
+const WORDS: [(&str, &[&str]); 5] = [
     (
         "generated/chrome-notonaskh-justified-3pages.pdf",
         &["الفصل", "المشكلة", "أشكال"],
@@ -22,6 +22,11 @@ const WORDS: [(&str, &[&str]); 4] = [
     (
         "realworld/D_gdocs_wmf_rapid_funds_guide_ar_skia_m97.pdf",
         &["أثناء", "مستعينين", "رئيسية"],
+    ),
+    // Words that climb: their first letters stood over the mark.
+    (
+        "generated/chrome-nastaliq-urdu-prose.pdf",
+        &["ستمبر", "روپے", "تیار", "لکھا"],
     ),
 ];
 

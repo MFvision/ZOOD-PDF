@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { chooseTool, embedDocument, embedTiles, enterEditText, openPdf, pendingRedactions, test } from './helpers';
-import { callOn, core, readable, spellings, textOf } from './pdfBytes';
+import { callOn, core, lettersOf, readable, spellings, textOf } from './pdfBytes';
 
 const fixture = (path: string) => fileURLToPath(new URL(`../../../tests/fixtures/${path}`, import.meta.url));
 /** English in a standard font (its words literally in the content stream) and Arabic written by Warraq's core. */
@@ -20,6 +20,20 @@ const TWO_PARTS = fixture('search/two-part-letters.pdf');
 const LOCKED = fixture('redact/locked.pdf');
 /** Four layers, one named in Arabic (tests/fixtures/layers/make.py); "Always shown" is in none. */
 const LAYERS = fixture('layers/layers.pdf');
+
+const corpus = (path: string) => fileURLToPath(new URL(`../../../tests/corpus/arabic/${path}`, import.meta.url));
+
+/**
+ * Words whose mark touched a letter that is not theirs, or missed one that is,
+ * and how often each stands on the first page (2027-01-01).
+ */
+const NEIGHBOURS: [what: string, file: string, word: string, times: number][] = [
+  ['the line above, in a Google Docs file', 'realworld/D_gdocs_digital_safety_guide_ar_skia_m130.pdf', 'لمساعدك', 1],
+  ['the line above, in a Word file', 'realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf', 'مرحلة', 1],
+  ['the letter it is joined to', 'generated/chrome-windows-arial-tahoma-times.pdf', 'فاتورة', 2],
+  ['the next word, in Nastaliq', 'generated/chrome-nastaliq-urdu-prose.pdf', 'میں', 2],
+  ['its own vowel signs under the line', 'generated/coretext-albayan-tashkeel.pdf', 'اللهِ', 1],
+];
 
 const panel = (page: Page) => page.locator('.pane-end');
 
@@ -106,6 +120,34 @@ test.describe('Redact: find and redact', () => {
     expect(spellings('Keep this line').some((spelling) => raw.includes(spelling))).toBe(true);
     expect(spellings('شركة').some((spelling) => raw.includes(spelling))).toBe(true);
   });
+
+  for (const [what, file, word, times] of NEIGHBOURS) {
+    test(`«${word}» goes with its own letters and no other: ${what}`, async ({ page, stayLocal: _ }, info) => {
+      const original = corpus(file);
+      await page.goto('/');
+      await openPdf(page, original);
+      await chooseTool(page, 'Redact');
+      await find(page, word);
+      await panel(page).getByRole('button', { name: /^Mark selected/ }).click();
+      await expect.poll(() => pendingRedactions(page)).toBeGreaterThan(0);
+      await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+      await expect.poll(() => pendingRedactions(page)).toBe(0);
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+      ]);
+      const saved = info.outputPath('saved.pdf');
+      await download.saveAs(saved);
+
+      // What the page lost, letter by letter, as Chrome's reader has both files.
+      const after = await lettersOf(saved);
+      const lost = (await lettersOf(original)).filter(
+        (was) => !after.some((is) => is.char === was.char && Math.abs(is.left - was.left) < 0.6 && Math.abs(is.top - was.top) < 0.6),
+      );
+      const sorted = (letters: string[]) => letters.sort().join('');
+      expect(sorted(lost.map((letter) => letter.char))).toBe(sorted([...word.repeat(times)]));
+    });
+  }
 
   test('a word whose hamza the file stores apart is found, redacted and gone', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
