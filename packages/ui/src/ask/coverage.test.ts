@@ -153,7 +153,7 @@ describe('Ask ZOOD reach', () => {
       for (const words of [
         "don't delete page 3", "don't turn off auto save", "don't turn on dark mode", 'no undo', "don't go to page 5", "don't zoom in",
         "don't close the file", 'do not merge files', 'لا تحذف الصفحة ٣', 'لا تحفظ', 'لا تطبع', 'لا تسكر الملف', 'لا تروح للصفحة ٥', 'لا تفتح الاعدادات',
-        'لا تشغل الوضع الليلي', "don't stop checking for updates", "don't stop saving automatically", 'do not stop reading my answers aloud', 'never stop saving automatically', "don't ever hide the tools panel", 'لا توقف البحث عن التحديثات', 'save but don’t print', 'احفظ ولا تطبع',
+        'لا تشغل الوضع الليلي', "don't stop checking for updates", "don't pause running in the background", "don't quit saving automatically", "don't stop saving automatically", 'do not stop reading my answers aloud', 'never stop saving automatically', "don't ever hide the tools panel", 'لا توقف البحث عن التحديثات', 'save but don’t print', 'احفظ ولا تطبع',
       ]) {
         const got = route(words, entries(lang));
         expect(got === 'NOTHING' || got === 'MODEL', `${lang} ${words} → ${got}`).toBe(true);
