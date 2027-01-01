@@ -525,7 +525,7 @@ struct LibraryShell: View {
             if isBook {
                 arrangeBook()
             } else if wasBook {
-                columnVisibility = .all
+                Task { await showColumnsAtRest() }
             }
         }
         .onChange(of: halves) {
@@ -539,6 +539,44 @@ struct LibraryShell: View {
     private func arrangeBook() {
         guard bookWidth else { return }
         columnVisibility = columns(for: width)
+    }
+
+    /// The iPad was turned on its side, or its window made wide: all three
+    /// columns, asked for once the turn is over. Asked for while the window
+    /// was still turning, iPadOS left a document alone on the screen, and the
+    /// Library and its sidebar did not come back (run 53110368201).
+    private func showColumnsAtRest() async {
+        for _ in 1...3 {
+            var waits = 0
+            repeat {
+                try? await Task.sleep(for: .milliseconds(300))
+                waits += 1
+            } while waits < 20 && Self.frontController?.transitionCoordinator != nil
+            guard !bookWidth, sizeClass != .compact else { return }
+            let alone = Self.splitController(in: Self.frontController)?.displayMode == .secondaryOnly
+            DebugLaunch.note("wide and at rest: all asked for: \(columnVisibility == .all), the document alone: \(alone)")
+            if columnVisibility == .all {
+                guard alone else { return }
+                // Said already and not done: only another value is heard.
+                columnVisibility = .detailOnly
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            columnVisibility = .all
+        }
+    }
+
+    private static var frontController: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow?.rootViewController
+    }
+
+    private static func splitController(in controller: UIViewController?) -> UISplitViewController? {
+        guard let controller else { return nil }
+        if let split = controller as? UISplitViewController { return split }
+        for child in controller.children {
+            if let split = splitController(in: child) { return split }
+        }
+        return nil
     }
 
     private func run(_ tool: LibraryTool) {

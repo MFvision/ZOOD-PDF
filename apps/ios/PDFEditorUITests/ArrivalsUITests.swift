@@ -96,6 +96,13 @@ final class ArrivalsUITests: XCTestCase {
         XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
     }
 
+    /// The last fingers that reached the app, and its columns after a turn, as
+    /// it wrote them down itself. Short: a run's log cuts a long line.
+    private func fingers() -> String {
+        guard let holdups, let lines = try? String(contentsOf: holdups, encoding: .utf8) else { return "nothing written" }
+        return lines.split(separator: "\n").filter { $0.contains("finger") || $0.contains("at rest") }.suffix(6).joined(separator: "; ")
+    }
+
     private func shot(_ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty else { return }
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
@@ -150,7 +157,7 @@ final class ArrivalsUITests: XCTestCase {
             for _ in 1...2 {
                 app.buttons["document.close"].firstMatch.tap()
                 let again = element(app, "pickUp.Leave request form")
-                XCTAssertTrue(again.waitForExistence(timeout: 30), "the Library comes back, the document to go back to beside it: \(onScreen(app))")
+                XCTAssertTrue(again.waitForExistence(timeout: 30), "the Library comes back, the document to go back to beside it: \(fingers()) \(onScreen(app))")
                 XCTAssertTrue(element(app, "library.home").exists)
                 again.tap()
                 XCTAssertTrue(page.waitForExistence(timeout: 60), "opened again")
@@ -194,8 +201,10 @@ final class ArrivalsUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(wholeScreen(page, in: app), "upright the document has the whole screen: \(page.frame)")
         XCUIDevice.shared.orientation = .landscapeLeft
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
-        XCTAssertTrue(inSight(sidebar, in: app), "and the sidebar comes back with the room for it: \(sidebar.frame)")
+        let back = inSight(sidebar, in: app)
+        shot("columns-back-on-its-side")
+        XCTAssertTrue(back, "and the sidebar comes back with the room for it: \(fingers()) \(onScreen(app))")
+        XCTAssertTrue(page.exists, "beside the document")
         app.terminate()
         try assertSettled()
     }
