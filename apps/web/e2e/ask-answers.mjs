@@ -251,7 +251,8 @@ Object.assign(cases, {
 const DROPPED = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', ideas: [] });
 const KEPT = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nMy number is [mobile number]. I look forward to your call.', ideas: [] });
 const THEIRS = 'كيف حالك؟ متى نجتمع بخصوص الميزانية؟';
-const draftOf = (text) => JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text, ideas: [] });
+// The lighter model says its reply itself in `say`.
+const draftOf = (text) => JSON.stringify({ kind: 'reply', say: text, text, ideas: [] });
 async function taps(line, replies) {
   const page = await openIsland(browser, base, { window: { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', line, 'Regards, Sara'] } }, { locale: 'en-US' });
   await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false }));
@@ -285,6 +286,8 @@ Object.assign(cases, {
     check(told.length === 2 && told[1].includes('<message>') && told[1].includes(THEIRS), `asked ${told.length} times: ${told[1]}`);
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
     check(pasted.length === 1 && /سأراجع مواعيدي/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
+    // What the first try said of itself was the wrong reply, and stood on the card beside the right one in the email.
+    check(!/متى نجتمع/.test(await card(page)), `the card shows what is not in the email: ${await card(page)}`);
     await page.close();
   },
   'a draft that sends their own words back twice: shown, and not pasted': async () => {
