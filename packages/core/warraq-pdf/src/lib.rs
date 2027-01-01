@@ -40,6 +40,7 @@ pub mod signature;
 pub mod standards;
 pub mod text_walk;
 pub mod textless;
+mod thick;
 pub mod tiff;
 pub mod tounicode;
 pub mod word_lines;
