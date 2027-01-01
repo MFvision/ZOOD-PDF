@@ -33,8 +33,11 @@ const MIXED: f64 = 0.03;
 /// A pixel of the page for a mask, and one of a group painted as one.
 const MASK: f64 = 0.009;
 const GROUP: f64 = 0.0075;
-/// A pixel of a picture in the file, to unpack it.
+/// A point of a picture in the file, or of its mask, to unpack it. Photos of
+/// 48 to 192 million points: 0.012 each in colour, 0.004 in grey.
 const UNPACKED: f64 = 0.01;
+/// One dash that a line is cut into, on the page or off it.
+const DASH: f64 = 0.75;
 /// Room for a letter that the page draws itself, in its own units.
 const EVERYWHERE: Rect = Rect::new(-1e5, -1e5, 1e5, 1e5);
 /// The most masks, patterns and letters the page draws itself that are looked
@@ -188,6 +191,34 @@ impl WorkDevice {
     }
 }
 
+/// How many dashes a shape's lines are cut into.
+fn dashes(path: &BezPath, pattern: &[f32]) -> f64 {
+    let round: f64 = pattern.iter().map(|part| f64::from(part.abs())).sum();
+    if pattern.is_empty() || round <= 0.0 {
+        return 0.0;
+    }
+    let (mut start, mut last) = (Point::ZERO, Point::ZERO);
+    let mut long = 0.0;
+    for el in path.elements() {
+        // A curve is no longer than the lines through its handles.
+        let through: &[Point] = match el {
+            PathEl::MoveTo(p) => {
+                (start, last) = (*p, *p);
+                continue;
+            }
+            PathEl::LineTo(p) => &[*p],
+            PathEl::QuadTo(a, p) => &[*a, *p],
+            PathEl::CurveTo(a, b, p) => &[*a, *b, *p],
+            PathEl::ClosePath => &[start],
+        };
+        for p in through {
+            long += last.distance(*p);
+            last = *p;
+        }
+    }
+    long / round * (pattern.len() as f64 / 2.0).max(1.0)
+}
+
 impl<'a> Device<'a> for WorkDevice {
     fn set_soft_mask(&mut self, mask: Option<SoftMask<'a>>) {
         self.masked = mask.is_some();
@@ -230,6 +261,7 @@ impl<'a> Device<'a> for WorkDevice {
                 self.paint(transform.transform_rect_bbox(path.control_box()), each);
             }
             PathDrawMode::Stroke(stroke) => {
+                self.work.fixed += DASH * dashes(path, &stroke.dash_array);
                 let c = transform.as_coeffs();
                 let wide = f64::from(stroke.line_width) * (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
                 if wide.is_finite() {
@@ -290,7 +322,7 @@ impl<'a> Device<'a> for WorkDevice {
         self.paint((transform * glyph_transform).transform_rect_bbox(em), CLEAR);
     }
     fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
-        self.work.fixed += STEP + UNPACKED * f64::from(image.width()) * f64::from(image.height());
+        self.work.fixed += STEP + UNPACKED * image.points();
         let all = Rect::new(
             0.0,
             0.0,
