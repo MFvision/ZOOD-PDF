@@ -131,6 +131,7 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  'make Word open my last documents', 'have Excel reopen my last files', 'let Chrome start with my last tabs', 'خل وورد يفتح آخر الملفات',
   'set Chrome to open my last tabs', 'ask Siri to read my messages', 'خل كروم يفتح تبويباتي الأخيرة', 'dark mode, in Word', "turn off the lights, I don't need them", 'mute the phone, the meeting started',
   // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
   'open my last tabs when Edge starts', 'start from the last page', 'ابدأ باخر صفحة', 'اكتبها بالعربي مو الإنجليزي', 'افتح تبويباتي الأخيرة لما يشتغل ايدج', 'send the contract, not the annex', 'raise the salary of the assistant to 5000', 'راتب المساعد',
