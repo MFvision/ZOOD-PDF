@@ -11,6 +11,7 @@ use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
 use super::stacked::{is_set_apart, part_headed, stand_on};
+use super::titled;
 use super::wraps::{
     broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing, WIDEST_SPACING,
 };
@@ -35,7 +36,7 @@ pub(super) struct Row {
     pub cells: Vec<LineCell>,
     /// Its texts as the file draws them, left to right, and the text of each
     /// when they lie over one another and the line cannot tell them apart.
-    drawn: Vec<Stretch>,
+    pub drawn: Vec<Stretch>,
     /// Its narrow gaps: between two texts drawn apart, no space between them.
     narrow: Vec<(f32, f32)>,
     apart: Option<Vec<LineCell>>,
@@ -177,12 +178,27 @@ impl Row {
     }
 
     /// Its cells, cut at those of its narrow gaps that `parts` two columns.
-    fn cut(&self, parts: impl Fn((f32, f32)) -> bool) -> Vec<LineCell> {
+    pub fn cut(&self, parts: impl Fn((f32, f32)) -> bool) -> Vec<LineCell> {
         if let Some(apart) = &self.apart {
             return apart.clone();
         }
         let gaps: Vec<(f32, f32)> = self.narrow.iter().copied().filter(|g| parts(*g)).collect();
         self.cut_at(&gaps)
+    }
+
+    /// Its texts, parted at `gaps` and nowhere else.
+    pub fn parted_at(&self, gaps: &[(f32, f32)]) -> Vec<LineCell> {
+        let Some((first, last)) = self.cells.first().zip(self.cells.last()) else {
+            return Vec::new();
+        };
+        let mut from = first.x0;
+        let mut runs: Vec<(f32, f32)> = Vec::new();
+        for (a, b) in gaps {
+            runs.push((from, *a));
+            from = *b;
+        }
+        runs.push((from, last.x1));
+        cut_line(&self.line, &runs)
     }
 
     /// Its cells, cut at `gaps`, which go left to right.
@@ -612,7 +628,7 @@ fn part_touching(
 
 /// The columns: where the fuller lines write, parted by the room they leave.
 /// A few lines may write across that room (a total, a long name).
-fn bands(cells: &[Vec<LineCell>], from: f32, to: f32) -> Option<Vec<(f32, f32)>> {
+pub(super) fn bands(cells: &[Vec<LineCell>], from: f32, to: f32) -> Option<Vec<(f32, f32)>> {
     let most = cells.iter().map(Vec::len).max()?;
     let full: Vec<&Vec<LineCell>> = cells
         .iter()
@@ -907,14 +923,45 @@ fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
     }
 }
 
-/// Tells the lines no rules part which row they are of, where their spacing
-/// does, as steps of ladders numbered from `next` on.
-fn space_out(rows: &mut [Row], mut next: usize) {
+/// Makes one row of each run of lines that are the titles of columns, as
+/// steps of ladders numbered from `next` on. Gives the number after them.
+fn head(rows: &mut [Row], mut next: usize) -> usize {
     let mut from = 0;
     while from < rows.len() {
         let near = |a: &Row, b: &Row| {
             let gap = b.line.y - (a.line.y + a.line.height);
-            b.step.is_none()
+            a.step.is_none()
+                && b.step.is_none()
+                && !(a.between || b.between || b.begins)
+                && gap <= ROW_GAP * a.line.height.max(b.line.height)
+        };
+        let more = rows[from..].windows(2).take_while(|w| near(&w[0], &w[1]));
+        let to = from + 1 + more.count();
+        for titles in titled::titles(&rows[from..to]) {
+            let at = from + titles.lines.start..from + titles.lines.end;
+            for (row, cells) in rows[at.clone()].iter_mut().zip(titles.cells) {
+                row.cells = cells;
+                row.step = Some((next, 0));
+            }
+            rows[at.start].begins = at.start > from;
+            next += 1;
+        }
+        from = to;
+    }
+    next
+}
+
+/// Tells the lines no rules part which row they are of, where their spacing
+/// does, as steps of ladders numbered from the end of `titles` on, which are
+/// those of the rows of titles.
+fn space_out(rows: &mut [Row], titles: std::ops::Range<usize>) {
+    let mut next = titles.end;
+    let mut from = 0;
+    while from < rows.len() {
+        let near = |a: &Row, b: &Row| {
+            let gap = b.line.y - (a.line.y + a.line.height);
+            !a.step.is_some_and(|s| titles.contains(&s.0))
+                && b.step.is_none()
                 && !a.between
                 && !b.between
                 && !b.begins
@@ -991,8 +1038,9 @@ pub(super) fn items(
         }
     }
     let next = stand_on(&mut rows, ladders);
+    let titles = next..head(&mut rows, next);
     part_headed(&mut rows);
-    space_out(&mut rows, next);
+    space_out(&mut rows, titles.clone());
     let mut rows = std::collections::VecDeque::from(rows);
     while let Some(row) = rows.pop_front() {
         if row.between {
@@ -1040,9 +1088,10 @@ pub(super) fn items(
                 });
             let more = more.count();
             let last = more.checked_sub(1).map_or(&row, |k| &rows[k]);
-            let goes_on = rows
-                .get(more)
-                .is_some_and(|next| next.wide() && !next.between && near(&last.line, &next.line));
+            let goes_on = rows.get(more).is_some_and(|next| {
+                let titles = next.begins && next.step.is_some_and(|s| titles.contains(&s.0));
+                next.wide() && !next.between && !titles && near(&last.line, &next.line)
+            });
             if goes_on {
                 let at = run.len()..run.len() + more + 1;
                 run.push(row);
