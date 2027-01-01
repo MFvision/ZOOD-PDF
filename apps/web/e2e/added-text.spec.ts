@@ -971,10 +971,17 @@ test.describe('a text that is taken up again', () => {
   /**
    * Dragged by `by`, and pressed again at once where it was let go; the hand stays still until the page has caught up,
    * and only then goes on by `on`. Answers how far its outline is from the hand before it is let go.
+   *
+   * It is brought to the middle of the view first. Near the edge of the view the page comes along under the hand, as it
+   * should, and the text lands that much further on it: on a busy machine the click that placed it is tried again,
+   * which leaves the page half way down and the text close to the top (4 of 42 runs of a judge's, 2027-01-01).
    */
   const pressedTooSoon = (text: Locator, by: [number, number], on: [number, number]): Promise<[number, number]> =>
     text.evaluate(
       async (box: HTMLElement, { by, on }) => {
+        const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        box.scrollIntoView({ block: 'center' });
+        await drawn();
         const middle = () => {
           const at = box.getBoundingClientRect();
           return [at.left + at.width / 2, at.top + at.height / 2] as const;
@@ -984,7 +991,6 @@ test.describe('a text that is taken up again', () => {
           box.dispatchEvent(
             new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x + dx, clientY: y + dy }),
           );
-        const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
         const drag = async (from: [number, number], by: [number, number]) => {
           for (const part of [0.3, 0.6, 1]) {
             mouse('pointermove', from[0] + by[0] * part, from[1] + by[1] * part, 1);

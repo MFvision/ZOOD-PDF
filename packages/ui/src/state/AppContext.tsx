@@ -51,9 +51,9 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
-import { editFontName, loadEditFont, loadFieldFaces } from '../edit/editFont';
+import { loadEditFont, loadFieldFaces } from '../edit/editFont';
 import { hostFontProviders } from '../edit/fontHosts';
-import { faceOf, fontForNewText, resolveFont } from '../edit/fontMatch';
+import { faceFor, faceOf, fontForNewText, fontUsedFor, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
 import { resetEditPdf } from '../edit/editPdf';
 import { applyEdit, canRedo as canRedoStack, canUndo as canUndoStack, EMPTY_EDIT_STACK, endRedo, redo as redoStack, snapshotsIn, undo as undoStack, withoutLast } from '../edit/editStack';
@@ -2102,12 +2102,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // changed since is redrawn — a third party's appearances redrawn
         // after the signature would show it changed on every save.
         const opened = embedBytesRef.current;
-        const { result, blobs } = await client.callStatic<{ fields: number; comments: number }>(
+        const { result, blobs } = await client.callStatic<{ fields: number; comments: number; settled?: number }>(
           'forms.fix_appearances',
           { password: passwordRef.current ?? null },
           [lent(client, bytes), arabic, opened && opened.byteLength <= REBASE_LIMIT ? lent(client, opened) : new ArrayBuffer(0), ...more],
         );
-        if (result.fields + result.comments === 0) {
+        if (result.fields + result.comments + (result.settled ?? 0) === 0) {
           nothingToRedraw.current.add(bytes);
           return bytes;
         }
@@ -2434,8 +2434,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
         if (choice !== 'auto') {
-          const result = await replace(await loadEditFont(choice));
-          const fontUsed: FontUsed = { source: 'chosen', name: editFontName(choice), wanted: null };
+          const drawn = faceFor(choice, after);
+          const result = await replace(await loadEditFont(drawn));
+          const said = fontUsedFor(choice, drawn, after);
+          const fontUsed: FontUsed = said.source === 'instead' ? said : { ...said, source: 'chosen', wanted: null };
           return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
         }
         // Automatic (`edit/fontMatch.ts`): one found for it.
@@ -2443,7 +2445,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const result = await replace(bytes);
         // Words added here, corrected in the very face they were added in: nothing was substituted.
         const same = paragraph?.added === true && used.source === 'bundled' && used.name.toLowerCase() === used.wanted?.toLowerCase();
-        return { para: result.para, fontSubstituted: result.fontSubstituted && !same, fontUsed: used, shrunk: result.shrunk === true };
+        return { para: result.para, fontSubstituted: result.fontSubstituted && (!same || used.missing === true), fontUsed: used, shrunk: result.shrunk === true };
       } catch (error) {
         if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });
@@ -2490,7 +2492,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (doc: RemoteDocument, page: number, words: NewText, added: NewTextPlace | null): Promise<boolean> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       try {
-        const font = await loadEditFont(fontForNewText(stateRef.current.edit.font, words.text));
+        const choice = stateRef.current.edit.font;
+        const drawn = fontForNewText(choice, words.text);
+        const font = await loadEditFont(drawn);
+        const fontUsed = fontUsedFor(choice, drawn, words.text);
         const before = await doc.save();
         const { para } = (await doc.call<TextPlaced>('text.add', { page, ...words }, [font.slice().buffer as ArrayBuffer])).result;
         if (!stillOpen(doc)) return false;
@@ -2500,6 +2505,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           ...copies.keep(before),
           chosen: { before: null, after: { page, paragraphIndex: para } },
           added,
+          // Said only when it is not the face that was asked for, or has not every letter.
+          fontUsed: fontUsed.source === 'instead' || fontUsed.missing ? fontUsed : undefined,
         });
         return true;
       } catch (error) {

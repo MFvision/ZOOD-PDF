@@ -3555,7 +3555,7 @@ function Island() {
         </div>
       )}
       {phase.kind === 'typing' && (
-        <form
+        <form noValidate
           className="ask-type"
           onSubmit={(event) => {
             event.preventDefault();
@@ -3942,7 +3942,7 @@ function Island() {
         </div>
       )}
       {phase.kind === 'deck' && (
-        <form
+        <form noValidate
           className="ask-plan ask-deck"
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
           onSubmit={(event) => {

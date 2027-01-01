@@ -195,7 +195,7 @@ export function CombinePanel() {
                 </span>
               </div>
               {entry.locked && (
-                <form
+                <form noValidate
                   className="combine-unlock"
                   onSubmit={(event) => {
                     event.preventDefault();

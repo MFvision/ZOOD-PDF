@@ -37,6 +37,9 @@ export function Stepper({ value, onChange, min, max, step = 1, disabled, classNa
   return (
     <span className={className ? `stepper ${className}` : 'stepper'}>
       <input
+        // Empty, so that the browser shows no words of its own, in its own
+        // language, over a number out of range.
+        title=""
         {...input}
         className="text-input"
         type="number"

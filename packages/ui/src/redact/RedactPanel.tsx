@@ -120,7 +120,7 @@ function FindAndRedact() {
         <Icon of={FileSearch} />
         {t('redact.search.title')}
       </h4>
-      <form className="redact-form" onSubmit={(event) => void search(event)}>
+      <form noValidate className="redact-form" onSubmit={(event) => void search(event)}>
         <label className="field">
           <span>{t('redact.search.query')}</span>
           <input className="text-input" type="search" dir="auto" value={query} disabled={!ready || busy} onChange={(event) => setQuery(event.target.value)} />

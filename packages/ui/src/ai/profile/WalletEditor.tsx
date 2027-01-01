@@ -379,7 +379,7 @@ export function WalletEditor() {
           ))}
         </ul>
       )}
-      <form
+      <form noValidate
         className="wallet-custom"
         onSubmit={(event) => {
           event.preventDefault();

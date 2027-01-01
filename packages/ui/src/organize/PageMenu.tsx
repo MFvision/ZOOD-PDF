@@ -215,7 +215,7 @@ export function PageMenu({ menu, onClose, onCrop }: PageMenuProps) {
         onClose={() => setLocked(null)}
       >
         {locked && (
-          <form
+          <form noValidate
             className="tool-panel"
             onSubmit={(event) => {
               event.preventDefault();

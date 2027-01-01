@@ -435,12 +435,13 @@ const PEOPLE = new Set(
 /** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
 const SELF = 'applicant borrower passenger traveller traveler member employee staff participant guest visitor customer client student trainee patient candidate requester requestor subscriber insured policyholder cardholder holder registrant attendee volunteer user citizen resident complainant claimant';
 const SELF_AR = 'متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه';
-/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
-const ROLE = `(?:${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
+/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني», «مقدم الطلب المشارك» (a «موظف مشارك» takes part, and is the person). The first is the person. */
+const WHO_APPLIES = '(?:ال|لل)?(?:متقدمه?|(?:مقدمه?|صاحبه?) (?:ال)?طلب)';
+const ROLE = `(?:${WHO_APPLIES}|${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
 const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
 /** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
 const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
-const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
+const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|${WHO_APPLIES} (?:ال)?(?:مشارك|مشترك)ه?|contact (?:[2-9]|[bc]))(?: |$)`);
 
 /** The one to call about something: «شخص الاتصال», "Billing contact". */
 const CONTACT_PERSON = /(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)/;
@@ -502,7 +503,8 @@ function bare(word: string): string[] {
     else if (w.startsWith('ال')) w = w.slice(2);
     out.push(w);
     // «والدك», «زوجته»: theirs, whoever it is said to.
-    if (w.length > 4) out.push(w.replace(/(?:ك|ه|ها|ي|كم|هم)$/u, ''));
+    // «رئيسي» is "main", and not "my head".
+    if (w.length > 4 && w !== 'رئيسي') out.push(w.replace(/(?:ك|ه|ها|ي|كم|هم)$/u, ''));
   } else if (word.length > 3 && word.endsWith('s')) out.push(word.slice(0, -1));
   return out;
 }
@@ -761,19 +763,39 @@ const PARTIES: readonly ReadonlySet<string>[] = [
   'owner مالك مالكه', 'buyer purchaser مشتري مشتريه', 'tenant lessee renter مستاجر مستاجره', 'donor donator متبرع متبرعه', 'مستفيد مستفيده', 'مراجع مراجعه', 'jobseeker باحثعمل', 'taxpayer مكلف مكلفه', 'tourist سائح سائحه',
   'consumer مستهلك مستهلكه', 'depositor مودع مودعه', 'exhibitor عارض عارضه', 'competitor contestant متسابق متسابقه', 'contributor مساهم مساهمه shareholder stockholder', 'petitioner', 'worker labourer laborer عامل', 'pensioner retiree متقاعد متقاعده',
   'farmer مزارع مزارعه', 'fisher fisherman صياد', 'pilgrim حاج حاجه معتمر معتمره', 'investor مستثمر مستثمره', 'learner', 'debtor مدين', 'inventor مخترع مخترعه', 'author مولف مولفه', 'homeowner', 'entrepreneur',
+  'signatory', 'declarant', 'نزيل نزيله', 'مشتكي مشتكيه', 'حاضر حاضره',
 ].map((words) => new Set(list(words)));
 /** The other side of what those sign or ask for. A witness, a manager or whom to call is not: they are there beside anybody. */
 const ACROSS = new Set(
   list(`
-    seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir
+    seller vendor supplier landlord lessor sponsor kafeel agent representative delegate attorney sender payer payee remitter recipient receiver beneficiary guardian parent party employer company creditor lender heir importer exporter
     بائع بايع مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
   `),
 );
+/** Who takes part in something or pays for it, by what it is: "Event participant", «المشارك في الدورة», «المشترك في الخدمة». The thing by itself has a name of its own, which is not the person's. */
+const TAKEN_PART_IN = 'program|programme|event|workshop|course|competition|conference|seminar|service|insurance|club';
+const WHO_TAKES_PART = 'participants?|attendees?|registrants?|subscribers?|members?';
+const TAKES_PART = new RegExp(
+  `(?<= )(?:(?:${TAKEN_PART_IN}) (${WHO_TAKES_PART})|(${WHO_TAKES_PART}) (?:in|of|to) (?:the )?(?:${TAKEN_PART_IN})|((?:ال)?(?:مشارك|مشترك)ه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط|خدمه|تامين|نادي|نظام|باقه|صندوق)(?: (?:ال)?(?:طبي|صحي|تدريبي)ه?)?)(?= )`,
+  'g',
+);
+/**
+ * Words that are ordinary on a form («طلب دورة», "Hospital visit") and with
+ * nothing but these others beside them head the thing itself: under
+ * «بيانات الدورة» «الاسم» is the course's.
+ */
+const ITS_OWN = new Set(list('clinic hospital centre center building عياده مستشفي مجمع مركز مستوصف مبني دوره دورات'));
+const OF_A_THING = new Set(list('details detail information info data the date schedule required بيانات معلومات تفاصيل تاريخ جدول مطلوبه تدريبيه مهنيه اولي ثانيه ثالثه اولا ثانيا ثالثا رابعا خامسا'));
+const headsAThing = (key: string): boolean => {
+  const words = key.split(' ').filter((word) => /\p{L}/u.test(word));
+  return words.some((word) => isIn(ITS_OWN, word)) && words.every((word) => isIn(ITS_OWN, word) || isIn(OF_A_THING, word));
+};
 /** A heading as `readKey` has it, with what is said in several words made one or taken out. */
 const headKey = (text: string): string =>
   ` ${readKey(text)} `
     .replace(/ job seeker(?= )/g, ' jobseeker')
     .replace(/ (?:ال)?باحثه? عن (?:ال)?عمل(?= )/g, ' باحثعمل')
+    .replace(TAKES_PART, '$1$2$3')
     .replace(NOTHING_IN_IT, 'details');
 /** «المستفيد» is who a service is for, and on a form with a bank account whoever is paid. */
 export const isPaid = (party: number): boolean => PARTIES[party]?.has('مستفيد') === true;
@@ -799,11 +821,46 @@ export function rolesIn(text: string): (number | 'self' | 'across')[] {
     .split(' ')
     .filter((word) => word !== '')
     .flatMap((word): (number | 'self' | 'across')[] => (partyOf(word) >= 0 ? [partyOf(word)] : isIn(ACROSS, word) ? ['across'] : []));
-  return namesTheFiller(text) ? [...roles, 'self'] : roles;
+  // «المؤمن له», «صاحب الحساب»: the person, in two words.
+  return namesTheFiller(text) || (key.search(HOLDER) >= 0 && !namesAnotherPerson(text)) ? [...roles, 'self'] : roles;
+}
+
+/** Whoever signs at the end is the person, whatever they are called there: "Employee declaration", «توقيع مقدم الطلب». */
+const SIGNS = /(^| )(?:declaration|acknowledge?ment|undertaking|consent|agreement|signature|(?:و|ال|وال)?(?:اقرار|تعهد|توقيع|موافقه))( |$)/;
+/** Who applies, and who is spoken to, is the one with the form in hand. */
+const YOU = new Set(list('applicant requester requestor your my personal متقدم شخصي'));
+/** One person under two of their names. */
+const ALSO: Readonly<Record<string, string>> = { staff: 'employee', client: 'customer', traveler: 'traveller', policyholder: 'holder', cardholder: 'holder', مشترك: 'مشارك' };
+const JOINT = 'joint ';
+/** Whether two parts of a form that ask for the same may be two people, by what each calls the person (`calledIn`), and the first of them is not plainly the person. */
+export function maybeAnother(who: readonly string[], other: readonly string[]): boolean {
+  return !who.includes('you') && !other.some((one) => who.includes(one) || who.includes(one.replace(JOINT, '')));
+}
+/**
+ * What a heading or a label calls the person: "Patient", "Insured",
+ * «موظف»; `you` where it can be nobody but them. Each is theirs on a form
+ * that has one of them. A form that asks the same of two is asking about two
+ * people, or of one twice, and does not say which.
+ */
+export function calledIn(text: string): string[] {
+  if (namesAnotherPerson(text) || SIGNS.test(readKey(text))) return [];
+  const key = headKey(text)
+    .replace(/ (?:ال|لل|ب)?(?:مقدمه?|صاحبه?) الطلب(?= )/g, ' applicant')
+    .replace(HOLDER, (phrase) => (/مؤمن/.test(phrase) ? ' insured' : ' holder'));
+  const called = key.split(' ').flatMap((word) => {
+    const one = bare(word).find((form) => FILLER.has(form))?.replace(/ه$/, '');
+    return one === undefined ? [] : [YOU.has(one) ? 'you' : (ALSO[one] ?? one)];
+  });
+  // «صاحب الحساب المشترك»: with the account's first holder on the form too, he is the second. By itself it may be the person.
+  const joint = called.length > 1 && called.at(-1) === 'مشارك';
+  return joint ? called.slice(0, -1).map((one) => JOINT + one) : [...new Set(called)];
 }
 const BESIDE_A_PARTY = new Set(list('details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل اسم عنوان تواصل اتصال حالي حاليه'));
+/** The bank's own, not the person at it: "Buyer bank details" are the buyer's. */
+const OF_THE_BANK = / bank (?:owner|signatory) | (?:ال)?مالكه? (?:ال)?بنك /;
 /** The one of `PARTIES` a heading is about, and nothing else: "Owner details", not "Owner's agent", "Buyer 2", "Social worker" or «المراجع الداخلي». */
 export function headsAParty(text: string): number | null {
+  if (OF_THE_BANK.test(headKey(text))) return null;
   const words = leftOf(headKey(text));
   const parties = new Set(words.map(partyOf).filter((party) => party >= 0));
   return parties.size === 1 && words.every((word) => partyOf(word) >= 0 || isIn(BESIDE_A_PARTY, word)) ? [...parties][0]! : null;
@@ -830,6 +887,7 @@ export function headsAnUnknown(text: string): boolean {
   const details = /(^| )(details|detail|information|info|data|particulars|بيانات|معلومات)( |$)/.test(key);
   if ((!details && SENTENCE.test(key)) || /^(?:other|اخري)$/.test(key) || NO_WORDS.test(text) || /[?؟]|^\s*(?:about|عن)\s/i.test(text)) return false;
   if (NOT_THEM.test(key) || (STAFF_OF.test(key) && key.split(' ').some((word) => isIn(STAFF, word)))) return true;
+  if (headsAThing(key)) return true;
   const words = leftOf(key);
   // A longer line is something to read, but for "Name and signature of the approving authority".
   if (!details && key.split(' ').filter((word) => /\p{L}{2}/u.test(word)).length > SHORT && !/^(?:name|signature|(?:ال)?اسم|(?:ال)?توقيع) /.test(key)) return false;
