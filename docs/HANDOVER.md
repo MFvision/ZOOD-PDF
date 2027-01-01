@@ -101,13 +101,17 @@ fixed, each with a test that fails on the commit before its fix.
 - **An example of its own instructions** ("The capital of France is Paris") given as the answer to
   something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
   Each sentence is looked at by itself: two examples one under the other had passed for an answer.
-  Someone who says how they feel is then asked about that alone (`FEELING_PROMPT` in `ask/answer.ts`).
+  Someone who says how they feel is then asked about that alone (`FEELING_PROMPT` in `ask/answer.ts`),
+  also when they were told today's date for an answer.
 - **What the lighter model gets wrong, caught after it** (found with the real Qwen3.5 2B, 2027-01-01;
   `e2e/ask-answers.mjs` plays its replies back). A quick tool picked for what no tool does («احذف
   الملفات القديمة» got Compress) is not offered (`notForATool` in `ask/orders.ts`), and one that is
   offered is told in the words of its button, never the model's. A text in another language than it
   was asked for in, and a translation handed back as it came, are asked for once more
-  (`ask/tongue.ts`); still wrong, a text waits unpasted and a translation says so. A drafted reply
+  (`ask/tongue.ts`); the second try of a translation has only
+  `translatorPrompt`, since with the whole instructions the model strayed again. Still wrong, a text
+  waits unpasted and a translation says so. That it is in Arabic does not make it a good translation:
+  "Please meet on Monday" came back for «تأجل الاجتماع إلى الاثنين», and nothing marks that. A drafted reply
   that passes over a number, an address or an account it was asked for is written once more with a
   blank for it, or says which question it leaves out (`detailLeftOut` in `ask/draft.ts`). Other
   questions it passes over are not marked: nothing in "Yes, see you then" says which it answers.

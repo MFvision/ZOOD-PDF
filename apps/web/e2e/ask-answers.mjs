@@ -69,6 +69,12 @@ const cases = {
     check((await mark(page)) === 'answered', `its line is ${await mark(page)}`);
     await page.close();
   },
+  'tired, and told the date: asked again about that': async () => {
+    const { page, told } = await asks('تعبان اليوم وعندي ثلاث اجتماعات', { kind: 'answer', answers: ['- اليوم هو يوم الجمعة.\n- التاريخ هو 1 يناير عام 2027.\n- لديك ثلاثة اجتماعات.', 'خذ استراحة قصيرة بين كل اجتماع وآخر.'], locale: 'ar' });
+    const shown = await card(page);
+    check(told.length === 2 && /استراحة قصيرة/.test(shown) && !/2027/.test(shown), `asked ${told.length} times: ${shown}`);
+    await page.close();
+  },
   'the weather asked for: the same words are its answer': async () => {
     const { page, told } = await asks('كم درجة الحرارة في جدة الآن؟', { kind: 'answer', answers: ['لا أستطيع معرفة الطقس الآن من هنا.'], locale: 'ar' });
     check(told.length === 1, `the model was asked ${told.length} times`);
@@ -152,7 +158,7 @@ const TO_ARABIC = 'translate to Arabic: the meeting moved to Monday';
 Object.assign(cases, {
   'a translation that comes back untranslated: asked again, and the Arabic is shown': async () => {
     const { page, told } = await asks(TO_ARABIC, { kind: 'answer', answers: ['The meeting moved to Monday.', 'نُقل الاجتماع إلى يوم الاثنين.'] });
-    check(told.length === 2 && /in Arabic/.test(told[1]), `asked ${told.length} times`);
+    check(told.length === 2 && /into Arabic/.test(told[1]) && !/France/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
     check(/يوم الاثنين/.test(await card(page)), await card(page));
     check((await page.locator('.ask-step-note').count()) === 0, 'something is said beside a right answer');
     await page.close();

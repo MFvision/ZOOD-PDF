@@ -45,6 +45,16 @@ export function languageAsked(asked: string): Language | null {
   return null;
 }
 
+const TRANSLATES = /\btranslat|(?:^| )(?:و|ت|ا)?ترجم|\bhow (?:do|would) (?:you|i|we) say\b/;
+
+/** What is to be translated and into which language: the words given after a colon or in quotation marks, or none when it is what the window holds. */
+export function translationAsked(asked: string): { into: Language; text: string } | null {
+  const into = languageAsked(asked);
+  if (!into || !TRANSLATES.test(normalize(asked))) return null;
+  const text = asked.match(/["«“]([^"»”]+)["»”]/)?.[1] ?? asked.match(/[:\n]([\s\S]+)$/)?.[1] ?? '';
+  return { into, text: text.trim() };
+}
+
 /** How many letters of each alphabet the words hold. */
 function letters(text: string): { arabic: number; latin: number } {
   return { arabic: text.match(ARABIC_LETTER)?.length ?? 0, latin: text.match(LATIN_LETTER)?.length ?? 0 };

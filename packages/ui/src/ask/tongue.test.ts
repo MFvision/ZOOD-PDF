@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { languageAsked, writtenInAnother, wrongLanguage } from './tongue';
+import { languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 
 describe('the language asked for by name', () => {
   it('is known', () => {
@@ -48,5 +48,16 @@ describe('a text written in another language than it was asked for in', () => {
     expect(writtenInAnother('The meeting is at five.', 'اكتب the meeting is at five', 'ar', '')).toBeNull();
     expect(writtenInAnother('أعتذر عن التأخير يا John، وأرسل لك ملف SAP اليوم.', 'اكتب اعتذار', 'ar', '')).toBeNull();
     expect(writtenInAnother('Mohammed', 'اكتب اسمي', 'ar', '')).toBeNull();
+  });
+});
+
+describe('what is to be translated', () => {
+  it('is what stands after the colon or in quotation marks', () => {
+    expect(translationAsked('translate to Arabic: the meeting moved to Monday')).toEqual({ into: 'ar', text: 'the meeting moved to Monday' });
+    expect(translationAsked('ترجم للإنجليزي: تأجل الاجتماع')).toEqual({ into: 'en', text: 'تأجل الاجتماع' });
+    expect(translationAsked('how do you say "good luck" in Arabic?')).toEqual({ into: 'ar', text: 'good luck' });
+    expect(translationAsked('translate this to Arabic')).toEqual({ into: 'ar', text: '' });
+    expect(translationAsked('write an apology in Arabic')).toBeNull();
+    expect(translationAsked('translate to French: hello')).toBeNull();
   });
 });

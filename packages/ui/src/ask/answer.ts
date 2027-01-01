@@ -117,6 +117,24 @@ export function retryLine(how: 'plain' | 'shorter' | 'language' | 'off', languag
   return '';
 }
 
+/**
+ * The whole instructions of a second try at a translation. Asked again with
+ * `ANSWER_PROMPT`, the lighter model gave its examples for "translate to
+ * Arabic: the meeting moved to Monday"; with this line it translates (the
+ * real model, 2027-01-01).
+ */
+export function translatorPrompt(into: 'ar' | 'en'): string {
+  return `You are a translator. Translate the person's text into ${into === 'ar' ? 'Arabic' : 'English'}. Write only the translation, nothing before or after it.`;
+}
+
+/**
+ * Whether an answer tells the day, the date or the time, which every request carries as a note and most do not ask
+ * for: «تعبان اليوم وعندي ثلاث اجتماعات» was answered with the date and "work begins at three in the morning".
+ */
+export function tellsTheDate(answer: string): boolean {
+  return /\b20\d\d\b|\btoday(?:['’]?s date)? is\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,|اليوم هو|تاريخ اليوم|التاريخ(?: هو)?/i.test(answer);
+}
+
 /** Words about how the person feels. */
 const FEELS =
   /\b(?:nervous|anxious|worried|scared|afraid|stressed|tired|exhausted|sad|upset|overwhelmed|lonely|frustrated|burned out|burnt out|hopeless)\b|متوتر|قلقان|(?:^| )قلق|خايف|خائف|تعبان|مرهق|زعلان|حزين|متضايق|مضغوط|زهقان|طفشان|محبط|مهموم|مكتئب/;
