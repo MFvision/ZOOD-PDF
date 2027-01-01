@@ -1,0 +1,48 @@
+Third judge, 2027-01-01 02:55 UTC. Draft PR 176 (the branch of PR 173), head a0ffa70e, tests 3b854da9, fix 247bd03d.
+Linux only: engine native and in a browser (web build). Nothing on Windows, a Mac or a phone.
+Files: /mnt/project-files/judge3/l37/ and /mnt/project-files/judge3/l38/ (specs, forms, outputs in l38/out/).
+
+THE FIXER'S TESTS, before (3b854da9) and after (a0ffa70e)
+  form-undo.spec.ts and browser-words.spec.ts by clicking   6 failed, 33 passed   ->   44 passed
+     the six: two fields that share a name; a file that arrives with marks like ours; Undo of a first choice (three);
+     Arabic in a field's properties. The head has five more tests (L42's).
+  engine, drawn_states (the flag test)                      1 failed, 5 passed    ->   6 passed
+
+L38, two fields that share a name become one                                    PASS
+  judge-twins.spec.ts, NEW: four forms (two text fields sharing a name; three sharing one; a tick box and a text box
+  sharing one; two with unlike answers that a calculation names), each twin, six orders of rename, delete, Undo,
+  Redo and Save = 48 tries. Saved files read by pypdf.
+     before the fix: the fields are joined in the saved file in 40 of 48 (the 8 right ones are "deleted, Undo").
+        With unlike answers one answer is lost: A=2 and A=3 become A=2 with two boxes.
+     after: 0 of 48 joined; the screen is as opened and the file reads as the opened one in 48 of 48.
+        "deleted, Undo" gives the opened file byte for byte, 8 of 8. After a rename and Undo the pictures of the
+        twins are drawn again (675 to 978 bytes added), so those files are not byte for byte.
+  judge-odd-forms.spec.ts (the list that found L38): 104 OK, 2 notes, 0 WRONG (100 OK and 6 notes at 9388d404).
+  Leftover, made-up form only (row L49): the tick box that shares a name with a text box is written again after
+  rename and Undo, and its own cross is drawn as ZOOD's check mark in a box (out/unlike-side.png). Its state and
+  answer are unchanged. The same before the fix.
+
+MARKS THAT ARRIVE WITH A FILE (my note on PR 173)                               PASS
+  judge-arrived.spec.ts, NEW: a form whose fields carry ZOOD's own marks when it arrives (one marked as put away,
+  one as "one", one as given back), in three spellings: as the old view wrote them, as another run of the new view
+  signs them, with a dash. Five checks each: another field deleted and saved; a marked field deleted, saved, Undo,
+  saved; a marked field renamed, saved, Undo, saved.
+     before the fix: 11 of 15 wrong (the field marked as put away is not shown and is gone from the saved file).
+     after: 15 of 15 right.
+  Not tried: a file over 150 MB, where by the fixer's word an arriving mark is still taken for ours.
+
+L37, odd spellings of a box's flag                                SENT BACK 02:14 UTC for one of its two parts
+  Numbers with a point: right, 28 of 28 on a new list (judge-print3.spec.ts) and the old one.
+  A flag behind two references: by clicking (File, Print, by pages) judge-print2.spec.ts 5 of 24 against the view
+  before and 4 after, judge-print3.spec.ts 5 before and 2 after; all six left are behind two or more references or a
+  reference to itself. Cause shown with the engine alone (two-deep.mjs): the renderer read the object "18 0 R" as
+  the number 18, so a box was drawn or hidden by the number of an object; flag 4 two deep, a plain visible box,
+  was on neither screen nor paper. The fixer's own two cases pointed at objects 9 and 12, whose bits hide nothing.
+  A second repair (test 70d0eb6f, fix 43c9612f) came at 02:34 UTC; its engine test fails before (2 failed) and
+  passes after (8 passed) here. The fourth judge took it over from there (02:46 UTC) and writes its verdict.
+
+NEIGHBOURS at a0ffa70e
+  engine: warraq-pdf 344, tool_forms 9, tool_pages 20, hostile 8, robustness 5 pass; fmt, clippy 1.100.1 and the
+  wasm32 check clean
+  interface: 3,749 unit tests, types, lint clean
+  by clicking: save-integrity, lifecycle and prepare-form 53 of 53
