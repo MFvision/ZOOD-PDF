@@ -109,6 +109,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   What stands alone between such words (a space or a figure between numbers, a letter's dots) is
   left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
   spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
+- **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
+  words in it and the live words hidden over it, since the damaged files were mended. The picture
+  is now drawn from the copy without its words (`open_renderer`).
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app

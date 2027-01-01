@@ -180,16 +180,21 @@ pub(crate) fn open_renderer(
     password: Option<&str>,
 ) -> Result<Box<dyn RenderDoc>, CoreError> {
     let bytes = bytes.into();
-    if let Some(safe) = pdf.for_rasterizer()? {
-        // `bytes` can differ from `pdf` (a copy with its text taken out):
-        // tame that copy when it opens, else draw from `pdf` itself.
-        let safe = match PdfDocument::open(bytes, password) {
-            Ok(copy) => copy.for_rasterizer()?.unwrap_or(safe),
-            Err(_) => safe,
-        };
-        return Ok(warraq_render::open(safe, None)?);
-    }
-    Ok(warraq_render::open(bytes, password)?)
+    let Some(safe) = pdf.for_rasterizer()? else {
+        return Ok(warraq_render::open(bytes, password)?);
+    };
+    // `bytes` can differ from `pdf` (a copy with its text taken out), and are
+    // what is to be drawn: as they are when written whole made them safe, as
+    // it does a file with a wrong index, else tamed themselves. Only bytes
+    // that do not open are drawn from `pdf`: with its text in, a page turned
+    // into Word had its words in the picture behind the words (2027-01-01).
+    Ok(match PdfDocument::open(bytes.clone(), password) {
+        Ok(copy) => match copy.for_rasterizer()? {
+            Some(tamed) => warraq_render::open(tamed, None)?,
+            None => warraq_render::open(bytes, password)?,
+        },
+        Err(_) => warraq_render::open(safe, None)?,
+    })
 }
 
 pub struct Document {
