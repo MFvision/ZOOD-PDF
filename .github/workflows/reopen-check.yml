@@ -24,6 +24,9 @@ on:
       specs:
         description: 'For the part "clicks": only these specs'
         default: ''
+      old:
+        description: 'For the part "update": the version people have now'
+        default: '0.4.45'
 
 permissions:
   contents: read
@@ -126,6 +129,47 @@ jobs:
           name: clicks-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/clicks
           retention-days: 7
+
+  # An update as a person lives it: 0.4.45 used for a while, then the new one
+  # over it, as the app's own updater puts it there.
+  update:
+    name: update from ${{ inputs.old || '0.4.45' }} (Windows)
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'update') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      OLD: ${{ inputs.old || '0.4.45' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: the old version, from where people got it
+        shell: pwsh
+        run: |
+          $old = "$env:RUNNER_TEMP\old.exe"
+          Invoke-WebRequest "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v$env:OLD/ZOOD-PDF-Setup-$env:OLD.exe" -OutFile $old
+          "ZOOD_OLD_SETUP=$old" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: install the old one, get the new one
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach -First $env:ZOOD_OLD_SETUP
+      - name: use it, update it, look again, take it off
+        shell: bash
+        run: |
+          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" e2e/installed-update.spec.ts
 
   mac:
     name: the main things in the installed app (Mac)

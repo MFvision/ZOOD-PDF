@@ -1,10 +1,11 @@
 # Gets the installer of the build that is tested, writes down its checksum,
 # and installs it as a person's double-click would, only silently.
 #   RUN or VERSION in the environment: a CI run's number, or a pre-release.
+#   -First  another installer, installed in its place: the new one is only got
 #   -Reach  lets the tests reach the app's own page: a policy of this machine
 #           tells WebView2 to open a port. Nothing in the app is changed, and
 #           only a machine that is thrown away afterwards gets it.
-param([switch]$Reach)
+param([switch]$Reach, [string]$First)
 $ErrorActionPreference = 'Stop'
 $into = Join-Path $env:RUNNER_TEMP 'installers'
 New-Item -ItemType Directory -Force $into | Out-Null
@@ -18,7 +19,8 @@ $setup = @(Get-ChildItem $into -Recurse -Filter '*.exe' | Where-Object { $_.Name
 if ($setup.Count -ne 1) { throw "one installer was expected, there are $($setup.Count)" }
 $sum = (Get-FileHash $setup[0].FullName).Hash.ToLower()
 "installer: $($setup[0].Name), $($setup[0].Length) bytes, sha256 $sum" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
-$ran = Start-Process $setup[0].FullName '/S' -Wait -PassThru
+$installs = if ($First) { $First } else { $setup[0].FullName }
+$ran = Start-Process $installs '/S' -Wait -PassThru
 if ($ran.ExitCode -ne 0) { throw "the installer ended with $($ran.ExitCode)" }
 $exe = Join-Path $env:LOCALAPPDATA 'ZOOD PDF\warraq-desktop.exe'
 if (-not (Test-Path $exe)) { throw "the app is not at $exe" }

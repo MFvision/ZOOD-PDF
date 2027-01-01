@@ -38,18 +38,220 @@ index a20d43e0..ca7183bc 100644
    await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
  }
  
+diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
+new file mode 100644
+index 00000000..4c9f42e0
+--- /dev/null
++++ b/apps/web/e2e/installed-update.spec.ts
+@@ -0,0 +1,195 @@
++import { expect, test } from '@playwright/test';
++import type { Locator, Page } from '@playwright/test';
++import { execFileSync } from 'node:child_process';
++import { createHash } from 'node:crypto';
++import { mkdirSync, mkdtempSync, copyFileSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { INVOICE, chooseTool, corpus, documentStatus, openPdf } from './helpers';
++import { begin, end } from './installed';
++
++/**
++ * An update as a person lives it: the released version installed and used for
++ * a while, then the new one put over it the way the app's own updater does.
++ * Everything the person had must be there, and their own files untouched.
++ * `ZOOD_OLD_SETUP` and `ZOOD_SETUP` name the two installers; the old one is
++ * installed already when this starts.
++ */
++const NEW = process.env.ZOOD_SETUP;
++const DATA = join(process.env.APPDATA ?? '', 'app.warraq.desktop');
++const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
++
++test.skip(!process.env.ZOOD_OLD_SETUP, 'only where an older version was installed first');
++test.setTimeout(600_000);
++
++const pane = (page: Page) => page.locator('.pane-end');
++const embed = (page: Page) => page.locator('embedpdf-container');
++const tabs = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab');
++const sum = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
++
++function everyFile(root: string): Record<string, string> {
++  const found: Record<string, string> = {};
++  const look = (at: string) => {
++    for (const name of readdirSync(at)) {
++      const path = join(at, name);
++      if (statSync(path).isDirectory()) look(path);
++      else found[path.slice(root.length + 1)] = sum(path);
++    }
++  };
++  look(root);
++  return found;
++}
++
++async function settings(page: Page, section: string): Promise<Locator> {
++  await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
++  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
++  const sheet = page.getByRole('dialog', { name: 'Settings' });
++  await sheet.getByRole('navigation').getByRole('button', { name: section, exact: true }).click();
++  return sheet;
++}
++
++async function library(page: Page): Promise<Locator> {
++  await chooseTool(page, 'Library');
++  await expect(pane(page).locator('.library-panel')).toBeVisible();
++  await expect(pane(page).getByText('Opening the index…')).toHaveCount(0);
++  return pane(page);
++}
++
++async function found(page: Page, words: string): Promise<void> {
++  const shown = await library(page);
++  await shown.getByRole('searchbox', { name: 'Search the library' }).fill(words);
++  await expect(shown.locator('.library-hit-open').first()).toBeVisible();
++}
++
++/** What the page itself keeps: every setting, and how much is in each of its stores. */
++const stored = (page: Page) =>
++  page.evaluate(async () => {
++    const stores: Record<string, number> = {};
++    for (const { name } of await indexedDB.databases()) {
++      if (!name) continue;
++      const db = await new Promise<IDBDatabase>((done, fail) => {
++        const opening = indexedDB.open(name);
++        opening.onsuccess = () => done(opening.result);
++        opening.onerror = () => fail(opening.error);
++      });
++      for (const store of db.objectStoreNames) {
++        stores[`${name}/${store}`] = await new Promise<number>((done) => {
++          const counting = db.transaction(store).objectStore(store).count();
++          counting.onsuccess = () => done(counting.result);
++          counting.onerror = () => done(-1);
++        });
++      }
++      db.close();
++    }
++    return { settings: { ...localStorage } as Record<string, string>, stores };
++  });
++
++test('the new version over the old one keeps everything a person had', async ({}, info) => {
++  const mine = mkdtempSync(join(tmpdir(), 'my files '));
++  const contract = join(mine, 'عقد الإيجار.pdf');
++  copyFileSync(THREE, contract);
++  const own = sum(contract);
++
++  /* ---- the old version, used */
++  let { page } = await begin(info);
++  await page.evaluate(() => localStorage.setItem('warraq.fontLibrary', JSON.stringify({ allowed: false })));
++  await page.reload();
++  const before = await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string): Promise<string> } }).__TAURI_INTERNALS__.invoke('plugin:app|version'));
++  console.log(`the old version says it is ${before}`);
++
++  // My details.
++  let sheet = await settings(page, 'My details');
++  await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test Alnajdi');
++  await sheet.getByLabel('Name (Arabic)', { exact: true }).fill('سالم تجربة النجدي');
++  await sheet.getByLabel('E-mail', { exact: true }).fill('salem.test@example.sa');
++  await page.waitForTimeout(1500);
++  // A setting a person sees at once: the look.
++  await sheet.getByRole('navigation').getByRole('button', { name: 'Appearance', exact: true }).click();
++  const look = sheet.getByRole('radio').nth(2);
++  const chosen = (await look.getAttribute('aria-label')) ?? (await look.getAttribute('value')) ?? '';
++  await look.click({ force: true });
++  await page.waitForTimeout(500);
++  const dressed = await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme }));
++  console.log(`chosen in Appearance: ${chosen} ${JSON.stringify(dressed)}`);
++  await sheet.getByRole('button', { name: 'Close' }).click();
++
++  // The signature, drawn.
++  await openPdf(page, INVOICE);
++  await chooseTool(page, 'Fill & sign');
++  await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
++  const pad = await embed(page).locator('canvas[style*="touch-action"]').first().boundingBox();
++  if (!pad) throw new Error('no signature pad');
++  await page.mouse.move(pad.x + 30, pad.y + 70);
++  await page.mouse.down();
++  for (const [x, y] of [[120, 50], [210, 84], [300, 54], [370, 70]] as const) await page.mouse.move(pad.x + x, pad.y + y, { steps: 6 });
++  await page.mouse.up();
++  await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
++  await page.waitForTimeout(1500);
++
++  // The Library: the person's own file, added and read.
++  const shelf = await library(page);
++  const [choose] = await Promise.all([page.waitForEvent('filechooser'), shelf.getByText(/^Add files/i).first().click()]);
++  await choose.setFiles(contract);
++  await expect(shelf.getByText(/^Added: \d+\./)).toContainText('Added: 1.', { timeout: 120_000 });
++  await found(page, 'الثالث');
++
++  // Two tabs, the second on its third page; a folder of models and voices, as if downloaded.
++  await openPdf(page, THREE);
++  await expect(documentStatus(page)).toContainText('of 3');
++  await page.keyboard.press('ControlOrMeta+Shift+N');
++  await page.waitForTimeout(700);
++  await page.keyboard.type('3');
++  await page.keyboard.press('Enter');
++  await expect(documentStatus(page)).toContainText('Page 3 of 3');
++  await expect(tabs(page)).toHaveCount(2);
++  for (const folder of ['models', 'voices']) {
++    mkdirSync(join(DATA, folder), { recursive: true });
++    writeFileSync(join(DATA, folder, 'kept-by-the-update.bin'), Buffer.alloc(3_000_000, folder));
++  }
++  await page.waitForTimeout(3000);
++  const was = await stored(page);
++  await end();
++  const files = everyFile(DATA);
++  console.log(`kept by the old version: ${Object.keys(files).join(', ')}\n${JSON.stringify(was.stores)}\n${Object.keys(was.settings).join(', ')}`);
++
++  /* ---- the update, as the app's updater runs it: shown, not asked, and started again */
++  execFileSync(NEW!, ['/P', '/R', '/UPDATE'], { timeout: 300_000 });
++  await new Promise((done) => setTimeout(done, 15_000));
++  const now = everyFile(DATA);
++  for (const name of Object.keys(files).filter((one) => /^(models|voices|library)|signatures/.test(one))) {
++    expect(now[name], `${name} is as it was`).toBe(files[name]);
++  }
++
++  /* ---- the new version, started again by the installer */
++  ({ page } = await begin(info, false));
++  const after = await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string): Promise<string> } }).__TAURI_INTERNALS__.invoke('plugin:app|version'));
++  console.log(`the new version says it is ${after}`);
++  expect(after).not.toBe(before);
++
++  await expect(tabs(page)).toHaveCount(2, { timeout: 60_000 });
++  await expect(documentStatus(page)).toContainText('Page 3 of 3');
++  const kept = await stored(page);
++  for (const [name, count] of Object.entries(was.stores)) expect(kept.stores[name] ?? 0, `${name} holds no less`).toBeGreaterThanOrEqual(count);
++  for (const name of ['zood.settings', 'warraq.preferences', 'warraq.settings', 'warraq.recent', 'warraq.starred'].filter((one) => one in was.settings)) {
++    expect.soft(JSON.parse(kept.settings[name] ?? 'null'), name).toMatchObject(JSON.parse(was.settings[name]!) as object);
++  }
++  expect(await page.evaluate(() => ({ look: document.documentElement.dataset.look, theme: document.documentElement.dataset.theme }))).toEqual(dressed);
++
++  sheet = await settings(page, 'My details');
++  await expect(sheet.getByLabel('Name (English)', { exact: true })).toHaveValue('Salem Test Alnajdi');
++  await expect(sheet.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم تجربة النجدي');
++  await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('salem.test@example.sa');
++  await sheet.getByRole('button', { name: 'Close' }).click();
++
++  await chooseTool(page, 'Fill & sign');
++  await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
++  await expect(embed(page).getByAltText('Signature')).toHaveCount(1);
++  await page.keyboard.press('Escape');
++  await found(page, 'الثالث');
++  await end();
++
++  /* ---- taken off the computer: the person's own files stay */
++  execFileSync(join(process.env.LOCALAPPDATA ?? '', 'ZOOD PDF', 'uninstall.exe'), ['/S'], { timeout: 120_000 });
++  await new Promise((done) => setTimeout(done, 10_000));
++  expect(sum(contract), 'the person’s own file').toBe(own);
++});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..c8a89f32
+index 00000000..4def8a88
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,115 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
 +#   panel            is a file window of ZOOD's open? "ok none", or "ok <name in its box>"
 +#   fill <text>      writes the name (or several, each in quotes) and presses Save or Open
 +#   cancel           presses Cancel
++#   close            presses the close button of ZOOD's windows
 +#   windows          every window on the screen, and what a file window holds: for a failure's report
 +#   screen <file>    a picture of the whole screen
 +$ErrorActionPreference = 'Stop'
@@ -139,6 +341,10 @@ index 00000000..c8a89f32
 +        $answers.WriteLine('ok')
 +      }
 +      'cancel' { [Panels]::Press([Panels]::Find('warraq-desktop'), 2) | Out-Null; $answers.WriteLine('ok') }
++      'close' {
++        foreach ($one in @(Get-Process warraq-desktop -ErrorAction SilentlyContinue)) { $one.CloseMainWindow() | Out-Null }
++        $answers.WriteLine('ok')
++      }
 +      'windows' { $answers.WriteLine("ok $([Panels]::All())") }
 +      'screen' {
 +        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -156,10 +362,10 @@ index 00000000..c8a89f32
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..3ca4f3b6
+index 00000000..aee0aa16
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,247 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -254,6 +460,15 @@ index 00000000..3ca4f3b6
 +}
 +let app: App | null = null;
 +
++/** The window's own close button, as a person closes the app, and then whatever of it still runs. */
++export async function end(): Promise<void> {
++  await hands('close');
++  await pause(4000);
++  await app?.browser.close().catch(() => undefined);
++  stop();
++  await pause(1500);
++}
++
 +function stop(): void {
 +  try {
 +    execFileSync('taskkill', ['/F', '/T', '/IM', 'warraq-desktop.exe'], { stdio: 'ignore' });
@@ -283,11 +498,17 @@ index 00000000..3ca4f3b6
 +  spawn(INSTALLED!, files, { detached: true, stdio: 'ignore', env: { ...process.env, WARRAQ_DEBUG: '1', WARRAQ_DEBUG_LOG: log } }).unref();
 +}
 +
-+async function begin(info: TestInfo): Promise<App> {
++/**
++ * Starts the app and puts Playwright on its main window. `fresh`: with its
++ * data emptied first; otherwise as it was left (the update test).
++ */
++export async function begin(info: TestInfo, fresh = true): Promise<App> {
 +  // Only a machine that is thrown away afterwards: the app's data is emptied.
 +  if (!process.env.GITHUB_ACTIONS) throw new Error('the installed app is tried on a GitHub machine only');
-+  stop();
-+  await empty();
++  if (fresh) {
++    stop();
++    await empty();
++  }
 +  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
 +  launch([], info.outputPath('app.log'));
 +  const browser = await until('the app to answer', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60_000);
