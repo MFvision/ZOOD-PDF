@@ -128,11 +128,15 @@ unread. Not released.
 - **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
   and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
-  to `ocr/lines.ts` done.
+  to `ocr/lines.ts` done, and read pages nobody tuned it on: a repair of «V» and «IV» once made
+  a whole column of sevens into them, and only a judge's fresh page showed it.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
   cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
-  then named. `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
+  then named. A code or an unsure number alone in its cell is read three more times and the
+  readings compared (`ocr/codes.ts`); an L alone in a cell is often not read, and the page is named.
+  Lengths with an Arabic unit («4م», «40م») are read in part, and the page is named for the rest.
+  `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
   printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 

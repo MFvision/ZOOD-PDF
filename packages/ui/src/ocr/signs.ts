@@ -1,5 +1,5 @@
 import { cutLine, digits } from './lines';
-import type { GreyLine, LineWord } from './lines';
+import type { Box, GreyLine, LineWord } from './lines';
 
 /**
  * The signs between the digits of a number, checked against its picture.
@@ -11,7 +11,7 @@ import type { GreyLine, LineWord } from './lines';
  */
 
 /** A number as Tesseract may have read it. */
-const NUMBER = /^\d[\d.,:/-]*\d$/;
+const NUMBER = /^\d(?:[\d.,:/-]*\d)?$/;
 /** An amount, a range, a time, a part or a date. What comes of the signs seen has to be one: dirt between the digits makes «9,9.9». */
 const WELL_FORMED = /^(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\d+[-:]\d+|\d+(?:\.\d+){2}|\d{1,2}(?::\d{2}){2}|\d{1,4}(?:[/-]\d{1,4}){1,2})$/;
 /** A number's picture is a few thousand pixels. One far larger is not looked at. */
@@ -82,11 +82,13 @@ function skeletonOf(shapes: readonly Shape[]): Skeleton | null {
  * reading still do not agree: then a digit is missing or made up, nothing
  * says which, and the person is told to look. On 48 real pages and 20 drawn
  * ones that was said of the garbled numbers of three photos, of none read right.
+ * `cell`: where the word is alone on its line, all of the line, so that a digit
+ * left out of its box is seen (911 came back as 11).
  */
-export function withSigns(page: GreyLine, word: LineWord): { word: LineWord; unclear: boolean } {
+export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box): { word: LineWord; unclear: boolean } {
   const as = (text: string) => ({ word: text === word.text || !WELL_FORMED.test(text) ? word : { ...word, text }, unclear: false });
   if (!NUMBER.test(word.text)) return as(word.text);
-  const cut = cutLine(page, [word.box[0] - 2, word.box[1], word.box[2] + 2, word.box[3]], false);
+  const cut = cutLine(page, [cell[0] - 2, cell[1], cell[2] + 2, cell[3]], false);
   if (!cut || cut.line.data.length > MOST_PIXELS) return as(word.text);
   const shapes = shapesOf(cut.line);
   const seen = skeletonOf(shapes);

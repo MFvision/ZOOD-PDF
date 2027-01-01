@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { codeCells, settleCodes } from './codes';
+import { codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
 import type { GreyLine, LineWord } from './lines';
 
 const cell = (text: string, line: number, confidence = 95, x = 100): LineWord => ({ text, box: [x, line * 100 + 20, x + 60, line * 100 + 60], confidence, line });
@@ -26,11 +26,11 @@ it('a digit read as a letter, or a letter as a digit, is what the reading held t
   expect(unclear).toBe(1);
 });
 
-it('a code that reads as none, or as fewer characters than stand there, is told of', () => {
+it('a code that reads as none, or may be another, is told of', () => {
   const byLine = [[cell('Vo', 0, 80)], [cell('I', 1, 91)], [cell('XL', 2)], [cell('AS', 3, 88)]];
   const { byLine: out, unclear } = settleCodes(pageOf(2, 2, 2, 2), byLine, [0, 1, 2, 3], [[[cell('VO', 0, 66)], [cell('I', 1, 71)], [], [cell('AS', 3, 81)]]]);
-  expect(out.map(([word]) => word!.text)).toEqual(['Vo', 'I', 'XL', 'AS']);
-  expect(unclear).toBe(3);
+  expect(out.map(([word]) => word!.text)).toEqual(['Vo', 'II', 'XL', 'AS']);
+  expect(unclear).toBe(2);
 });
 
 it('an Arabic word made of a code is the code, and an answer among codes stays', () => {
@@ -39,4 +39,62 @@ it('an Arabic word made of a code is the code, and an answer among codes stays',
   const { byLine: out, unclear } = settleCodes(pageOf(2, 2, 2, 2, 2, 2), byLine, [0, 1, 2, 3, 4, 5], [again]);
   expect(out.map(([word]) => word!.text)).toEqual(['A4', 'A5', 'لا', 'كم', 'VI', 'M6']);
   expect(unclear).toBe(0);
+});
+
+it('what two cuts agree on stands against digits, and a 1 against an l', () => {
+  const byLine = [[cell('85', 0, 94)], [cell('5', 1, 96)], [cell('Al', 2, 96)], [cell('تم', 3, 82)], [cell('“72', 4, 63)], [cell('75', 5, 96)], [cell('8', 6, 80)]];
+  const once = [[cell('BS', 0, 89)], [cell('S', 1, 88)], [cell('A1', 2, 0)], [cell('A1', 3, 0)], [cell('V2', 4, 89)], [cell('75', 5, 96)], [cell('C8', 6, 72)]];
+  const twice = [[cell('B5', 0, 83)], [cell('S', 1, 60)], [cell('A1', 2, 0)], [cell('A1', 3, 0)], [cell('V2', 4, 87)], [cell('75', 5, 96)], [cell('C8', 6, 67)]];
+  const { byLine: out, unclear } = settleCodes(pageOf(2, 1, 2, 2, 2, 2, 2), byLine, [0, 1, 2, 3, 4, 5, 6], [once, twice, [[cell('B5', 0, 88)]]]);
+  expect(out.map(([word]) => word!.text)).toEqual(['B5', 'S', 'A1', 'A1', 'V2', '75', 'C8']);
+  // The 5 of B5 was an S once, and S may be a 5.
+  expect(unclear).toBe(2);
+});
+
+it('a number alone in its cell is what most of its readings say, and told of where none bears it out', () => {
+  const byLine = [[cell('99.8', 0, 89)], [cell('211', 1, 87)], [cell('24/7', 2, 82)], [cell('57', 3, 96)], [cell('12', 4, 80), cell('قلم', 4, 90, 300)]];
+  // The 4 of 47 was a quotation mark.
+  expect(numberCells([[cell('"7', 0, 61)]])).toEqual([0]);
+  const cells = numberCells(byLine);
+  expect(cells).toEqual([0, 1, 2]);
+  const { byLine: out, open } = settleNumbers(byLine, cells, [[[cell('99.8', 0, 89)], [], [cell('24/7', 2, 70)]], [[cell('59.9', 0, 57)], [], []], [[cell('99.9', 0, 93)], [], []]]);
+  expect(out.map(([word]) => word!.text)).toEqual(['99.9', '211', '24/7', '57', '12']);
+  expect(open).toEqual([1]);
+  // The Arabic model, asked for that one: two of its three readings agree.
+  const last = settleNumbers(out, open, [[[cell('911', 1, 85)]], [[cell('211', 1, 60)]], [[cell('911', 1, 81)]]]);
+  expect([last.byLine[1]![0]!.text, last.open]).toEqual(['911', []]);
+});
+
+it('Latin letters in a column of short Arabic words are a «نعم», or told of', () => {
+  const column = (...texts: string[]) => {
+    const { byLine, unclear } = settleAnswers(texts.map((text, k) => [cell(text, k, 85)]));
+    return [byLine.map(([word]) => word!.text).join(' '), unclear];
+  };
+  expect(column('نعم', 'لا', 'poi', 'لا')).toEqual(['نعم لا نعم لا', 0]);
+  expect(column('نعم', 'لا', 'il', 'لا')).toEqual(['نعم لا il لا', 1]);
+  expect(column('له', 'من', 'Lo', 'في')).toEqual(['له من Lo في', 1]);
+  expect(column('له', 'من', 'Lo', 'في', 'XL')).toEqual(['له من Lo في XL', 0]);
+  expect(column('نعم', 'poi', 'pcs')).toEqual(['نعم poi pcs', 0]);
+});
+
+it('a length with its Arabic unit is one, and a cell among them that is none is told of', () => {
+  // Nine of twelve were wrong, and after the rule for codes the page was no longer named.
+  const column = (...texts: string[]) => {
+    const { byLine, unclear } = settleLengths(texts.map((text, k) => [cell(text, k, 93)]));
+    return [byLine.map(([word]) => word!.text).join(' '), unclear];
+  };
+  expect(column('6م', 'p12', '3م', '0م', 'p15', '247', 'جام')).toEqual(['6م 12م 3م 0م 15م 247 جام', 2]);
+  expect(column('p3', 'p12', 'p15')).toEqual(['p3 p12 p15', 0]);
+  expect(column('4م', 'A3', 'B4', 'M6')).toEqual(['4م A3 B4 M6', 0]);
+  expect(column('4م', '12', '15', '17', '3م', '9', '8')).toEqual(['4م 12 15 17 3م 9 8', 0]);
+});
+
+it('an Arabic word made of an English name is read again, or told of', () => {
+  const byLine = [[cell('Ivan', 0)], [cell('ول', 1, 75)], [cell('Max', 2)], [cell('لإلا', 3, 74)], [cell('Sam', 4)], [cell('Mo', 5)], [cell('Bo', 6)], [cell('Ed', 7)]];
+  const cells = strayCells(byLine);
+  expect(cells).toEqual([1, 3]);
+  const { byLine: out, unclear } = settleStrays(byLine, cells, [[[cell('Jo', 1, 96)], [cell('vy', 3, 40)]], [[cell('Jo', 1, 96)], []]]);
+  expect([out[1]![0]!.text, out[3]![0]!.text, unclear]).toEqual(['Jo', 'لإلا', 1]);
+  // Names in both languages in one column are left alone.
+  expect(strayCells([[cell('Reem', 0)], [cell('خالد', 1, 95)], [cell('Khalid', 2)], [cell('نورة', 3, 80)], [cell('محمد', 4, 90)], [cell('سعد', 5, 90)], [cell('Saad', 6)]])).toEqual([]);
 });

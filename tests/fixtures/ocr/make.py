@@ -9,7 +9,7 @@ footer.pdf    an English scan with three lines of small print, some 360 letters,
 numbers.pdf   Arabic with Arabic-Indic numbers, and Latin ones, at 200 dpi
 faint.pdf     English print of grey 190 on grey 235, then a page of pencil strokes and no words
 dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then four blank sheets with dirt
-signs.pdf     two-column lists: amounts with points and strokes (Cairo), yes and no, codes in Latin letters; then ranges and amounts inside lines of Arabic
+signs.pdf     two-column lists: amounts with points and strokes (Cairo), yes and no, codes in Latin letters; ranges and amounts inside lines of Arabic; then lists again: Arabic sevens, yes and no in Cairo, whole numbers
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
 import io, os, random, zlib
@@ -61,13 +61,13 @@ def columns(name):
 ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس']
 
 
-def listed(quantities, latin, face=None):
+def listed(quantities, latin, face=None, direction=None):
     im = Image.new('L', (W, H), 255)
     d = ImageDraw.Draw(im)
     arabic = ImageFont.truetype(FONTS + 'NotoNaskhArabic-Regular-static.ttf', 42)
     for k, (item, quantity) in enumerate(zip(ITEMS, quantities)):
         d.text((W - 190, 260 + 120 * k), item, font=arabic, fill=0, direction='rtl', anchor='ra')
-        d.text((400, 260 + 120 * k), quantity, font=face or (ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic), fill=0)
+        d.text((400, 260 + 120 * k), quantity, font=face or (ImageFont.truetype(FONTS + 'Inter-Regular-static.ttf', 37) if latin else arabic), fill=0, direction=direction)
     return im
 
 
@@ -155,4 +155,9 @@ cairo = ImageFont.truetype(os.path.join(HERE, '../../fonts/Cairo-Variable.ttf'),
 write('signs.pdf', [listed(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500', '0.5', '99.9', '12.75', '1/4', '2.5'], True, cairo),
                     listed(['نعم', 'لا', 'لا', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'لا', 'نعم', 'لا', 'لا'], False),
                     listed(['V', 'A4', 'IV', 'B12', 'XL', 'V', 'C3', 'VI', 'AB', 'A5', 'IV', 'M6'], True),
-                    page(['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام'])], grey=True)
+                    page(['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']),
+                    listed(['٧', '١٧', '٧٥', '٧', '٨٧', '٧', '١٧', '٧٧', '٥٧', '٧', '٧١', '١٧'], False),
+                    listed(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم'], False, cairo),
+                    listed(['172', '57', '9959', '911', '105', '34', '12', '1100', '7', '250', '99.9', '1.5'], True),
+                    listed(['6م', '12م', '3م', '9م', '15م', '10م', '6م', '15م', '9م', '12م', '3م', '10م'], False, cairo, 'rtl'),
+                    listed(['4م', '6م', '40م', '3م', '7كغ', '9م', '15م', '6م', '12م', '9م', '4م', '10م'], False, cairo, 'rtl')], grey=True)

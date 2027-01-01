@@ -466,7 +466,7 @@ function sureOf(word: LineWord): number {
 function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
   if (word.confidence >= 85 && others.length === 1 && (lostSign(others[0]!.text, word.text) || turnedRound(others[0]!.text, word.text))) return true;
   const count = digits(word.text);
-  if (word.confidence >= 90 && SMALL.test(word.text) && others.every((w) => SMALL.test(w.text) && w.confidence < word.confidence && !lostSign(word.text, w.text))) return true;
+  if (word.confidence >= 90 && SMALL.test(word.text) && others.every((w) => (SMALL.test(w.text) || /^\d$/.test(w.text)) && w.confidence < word.confidence && !lostSign(word.text, w.text))) return true;
   if (count < 3 || !ENGLISH.test(word.text) || !NUMBER.test(word.text) || others.some(sureArabic)) return false;
   const letter = (w: LineWord) => ARABIC_LETTER.test(w.text) && !(WHOLE.test(word.text) && /\d/.test(w.text) && !ARABIC_LETTERS.test(w.text));
   return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some(letter) && others.reduce((sum, w) => sum + digits(w.text), 0) < count + (WHOLE.test(word.text) ? 1 : 0));
@@ -549,7 +549,12 @@ export function mergeEnglish(arabic: readonly LineWord[], english: readonly Line
   for (const word of english) at(word.line).english.push({ ...word, confidence: sureOf(word) });
   return [...byLine.entries()]
     .sort(([a], [b]) => a - b)
-    .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+    .flatMap(([, both]) => (isYes(both.arabic, both.english) ? both.arabic : englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+}
+
+/** A «نعم» alone in its cell, of which the English model makes «poi» and «pei», surer than the Arabic one is of it. */
+function isYes(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
+  return arabic.length === 1 && arabic[0]!.text.replace(/[\u200E\u200F]/g, '') === 'نعم' && english.length === 1 && /^[a-z]{1,4}$/.test(english[0]!.text);
 }
 
 /** Whether the other word is the figures of this one, its Latin letters lost: «CN-2026-0457» read as «01-2026-0457» or «2026-0457». */
@@ -682,6 +687,8 @@ const CLEAR_LINE = 80;
 const CLEAR_DIGIT = 90;
 /** «لا» fills a cell as often as «نعم» does, and in a small cell was read right at 67 and up. */
 const CLEAR_NO = 65;
+/** «نعم» in a cell, in Cairo, came at 31 to 79 and was right each time; the English model made «poi» of it at 85. */
+const CLEAR_YES = 30;
 
 /**
  * Of the lines Tesseract had dropped, read again, those that are print and
@@ -697,13 +704,17 @@ const CLEAR_NO = 65;
  */
 export function clearAgain(lines: readonly LineWord[][], read: readonly LineWord[], print = false): LineWord[][] {
   const signs = (line: readonly LineWord[]) => (line.map((word) => word.text).join('').match(/[\p{L}\p{N}]/gu) ?? []).length;
-  const clear = lines.map((line) => {
-    const text = line.map((word) => word.text.replace(/[\u200E\u200F]/g, '')).join(' ');
-    if (print && text === 'لا') return sureness(line) >= CLEAR_NO;
-    const digit = /^[0-9A-HKM-Z]$/.test(text);
-    return sureness(line) >= (digit ? CLEAR_DIGIT : CLEAR_LINE) && (digit || signs(line) >= 2);
-  });
-  const printed = print || saysAnything(read) || lines.some((line, k) => clear[k] && signs(line) >= 3);
+  const clearOf = (known: boolean) =>
+    lines.map((line) => {
+      const text = line.map((word) => word.text.replace(/[\u200E\u200F]/g, '')).join(' ');
+      if (known && text === 'لا') return sureness(line) >= CLEAR_NO;
+      if (known && text === 'نعم') return sureness(line) >= CLEAR_YES;
+      const digit = /^[0-9A-HKM-Z]$/.test(text);
+      return sureness(line) >= (digit ? CLEAR_DIGIT : CLEAR_LINE) && (digit || signs(line) >= 2);
+    });
+  const first = clearOf(print);
+  const printed = print || saysAnything(read) || lines.some((line, k) => first[k] && signs(line) >= 3);
+  const clear = printed && !print ? clearOf(true) : first;
   return lines.map((line, k) => (clear[k] && (printed || signs(line) >= 3) ? [...line] : []));
 }
 

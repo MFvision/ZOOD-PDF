@@ -63,6 +63,14 @@ describe('the signs between the digits', () => {
 });
 
 
+it('a digit left out of its box is seen in its cell', () => {
+  const page: GreyLine = { width: 100, height: 44, data: new Uint8Array(4400).fill(255) };
+  for (const x of [10, 26, 42]) for (let y = 10; y < 30; y += 1) page.data.fill(0, y * 100 + x, y * 100 + x + 6);
+  const word = { text: '11', box: [24, 0, 52, 44] as [number, number, number, number], confidence: 95, line: 0 };
+  expect(withSigns(page, word).unclear).toBe(false);
+  expect(withSigns(page, word, [4, 0, 60, 44]).unclear).toBe(true);
+});
+
 it('a digit missing or made up is noticed by the shapes in the print', () => {
   const page: GreyLine = { width: 100, height: 44, data: new Uint8Array(4400).fill(255) };
   const bar = (x: number, wide: number) => {

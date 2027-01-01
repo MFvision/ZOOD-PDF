@@ -32,9 +32,9 @@ import {
 } from './lines';
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
-import { CODE_LETTERS, closer, codeCells, settleCodes } from './codes';
+import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
 import { rangesInOrder, withSigns } from './signs';
-import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers } from './digits';
+import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -413,13 +413,13 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const merged = mergeEnglish(first.words, withEnglish ? read : numbersOnly(read));
     return merged;
   };
-  /** The codes in the page's tables, each read once more as nothing but capitals and digits (`codes.ts`). */
-  const readCodes = async (grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: readonly LineWord[][]; unclear: number }> => {
-    const cells = codeCells(byLine);
-    if (cells.length === 0) return { byLine, unclear: 0 };
-    const reader = others.length === 0 ? primary : await (english ??= tesseract(['eng']));
+  /**
+   * `cells` of the page read again as nothing but `letters`, three times: cut as they were, a little closer and a little wider. What one cut
+   * makes something else of, another mostly reads.
+   */
+  const readHeld = async (grey: GreyLine, boxes: readonly Box[], cells: readonly number[], letters: string, by = english): Promise<LineWord[][][]> => {
+    const reader = await (by ?? (others.length === 0 ? primary : (english ??= tesseract(['eng']))));
     const again: LineWord[][][] = [];
-    // Cut as it was, a little closer and a little wider: a code one cut makes something else of, another mostly reads.
     for (const cut of [(box: Box) => box, closer, looser]) {
       const cuts = cells.map((k) => cut(boxes[k]!));
       const read: LineWord[][] = cells.map(() => []);
@@ -427,11 +427,28 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
         const { sheet, placements } = buildSheet(grey, cuts.slice(chunk.start, chunk.start + chunk.count));
         // A closer cut may leave nothing: then no line of the sheet can be told, and none is taken.
         if (placements.length !== chunk.count) continue;
-        for (const word of sheetWords(await reader.read(toPgm(sheet), PSM.SINGLE_BLOCK, CODE_LETTERS), placements, placements.map((_, k) => chunk.start + k))) read[word.line]?.push(word);
+        for (const word of sheetWords(await reader.read(toPgm(sheet), PSM.SINGLE_BLOCK, letters), placements, placements.map((_, k) => chunk.start + k))) read[word.line]?.push(word);
       }
       again.push(read);
     }
-    return settleCodes(grey, byLine, cells, again);
+    return again;
+  };
+  /** The codes and the unsure numbers in the page's cells, each read as nothing but that (`codes.ts`). */
+  const readCells = async (grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: readonly LineWord[][]; unclear: number }> => {
+    const answered = settleAnswers(byLine);
+    const codes = codeCells(answered.byLine);
+    const coded = codes.length > 0 ? settleCodes(grey, answered.byLine, codes, await readHeld(grey, boxes, codes, CODE_LETTERS)) : { byLine: answered.byLine, unclear: 0 };
+    const strays = strayCells(coded.byLine);
+    const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
+    const measured = settleLengths(spelled.byLine);
+    const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
+    const numbers = numberCells(measured.byLine);
+    if (numbers.length === 0) return { byLine: measured.byLine, unclear };
+    let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
+    // The English model makes «aM» of a 911 in some faces, and then has nothing to say: the other one is asked.
+    if (settled.open.length > 0 && others.length > 0)
+      settled = settleNumbers(settled.byLine, settled.open, await readHeld(grey, boxes, settled.open, NUMBER_SIGNS, Promise.resolve(primary)));
+    return { byLine: settled.byLine, unclear: unclear + settled.open.length };
   };
   /** How surely a few lines of the page read, their contrast strengthened, once it is turned upright from `turn`. */
   const surenessFrom = async (grey: GreyLine, boxes: readonly Box[], turn: Turn): Promise<number> => {
@@ -490,8 +507,8 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       }
       // The Arabic model does not know Arabic-Indic digits.
       const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : { byLine, unclear: 0 };
-      const codes = await readCodes(grey, boxes, numbers.byLine);
-      const checked = codes.byLine.flatMap(rangesInOrder).map((word) => withSigns(grey, word));
+      const codes = await readCells(grey, boxes, numbers.byLine);
+      const checked = codes.byLine.map(withoutEchoes).flatMap((line, k) => rangesInOrder(line).map((word) => withSigns(grey, word, line.length === 1 ? boxes[k] : undefined)));
       words = checked.map(({ word }) => word);
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:

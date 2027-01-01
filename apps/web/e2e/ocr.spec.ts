@@ -294,7 +294,7 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(said).toContain('Some print on these pages was too unclear to read and may be missing: 3.');
   });
 
-  test('points and strokes, yes and no, and codes keep what the page says', async ({ page, stayLocal: _ }) => {
+  test('points and strokes, yes and no, sevens, codes and lengths keep what the page says', async ({ page, stayLocal: _ }) => {
     const { said, text } = await readFixture(page, 'signs');
     // 1/2 was saved as 172, 5-7 as 57, most «لا» as nothing, V as ٧ and A4 as «4م», and nothing said so (2026-12-31).
     expect(lines(text[0])).toEqual(rows(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500', '0.5', '99.9', '12.75', '1/4', '2.5']));
@@ -302,8 +302,16 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     // The 5 of A5 has the shape of an S, and is read as one: the page is named, and it alone.
     const codes = rows(['V', 'A4', 'IV', 'B12', 'XL', 'V', 'C3', 'VI', 'AB', 'A5', 'IV', 'M6']);
     expect(lines(text[2]).map((line) => line.replace(/AS$/, 'A5'))).toEqual(codes);
-    if (lines(text[2]).join() !== codes.join()) expect(said).toContain('too unclear to read and may be missing: 3.');
-    else expect(said).not.toMatch(/may be missing: [124]/);
+    if (lines(text[2]).join() !== codes.join()) expect(said).toContain('may be missing: 3, 9.');
+    else expect(said).not.toMatch(/may be missing: [124-8]/);
+    // Every seven was a V for a while, and a «نعم» in Cairo a «poi»; 911 came back as 211.
+    expect(lines(text[4])).toEqual(rows(['٧', '١٧', '٧٥', '٧', '٨٧', '٧', '١٧', '٧٧', '٥٧', '٧', '٧١', '١٧']));
+    expect(lines(text[5])).toEqual(rows(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم']));
+    expect(lines(text[6])).toEqual(rows(['172', '57', '9959', '911', '105', '34', '12', '1100', '7', '250', '99.9', '1.5']));
+    // «12م» was p12. Lengths it cannot read («4م» and «40م» in this face) name the page; the ones it can do not.
+    expect(lines(text[7])).toEqual(rows(['6م', '12م', '3م', '9م', '15م', '10م', '6م', '15م', '9م', '12م', '3م', '10م']));
+    expect(text[8]).not.toMatch(/p\d/);
+    expect(said).toMatch(/may be missing: (?:3, )?9\./);
     // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
     for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
   });

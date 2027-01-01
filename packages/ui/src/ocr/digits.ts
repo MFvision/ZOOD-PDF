@@ -13,6 +13,7 @@
  * network and `engine.ts` asks for it.
  */
 import { cutLine, drawScaled, sureArabic } from './lines';
+import { isCode } from './codes';
 import type { Box, GreyLine, LineWord } from './lines';
 
 /** The network's answers, from 1; 0 is "nothing new here" (CTC's blank). The training script has the same list. */
@@ -134,7 +135,7 @@ function settled(run: Said[]): Said[] {
  */
 export function digitRuns(scores: Float32Array, steps: number, line: GreyLine): DigitRun[] {
   const classes = DIGIT_CLASSES.length + 1;
-  const said: Said[] = [];
+  const all: Said[] = [];
   const place = (sign: string) => DIGIT_CLASSES.indexOf(sign) + 1;
   let last = 0;
   for (let t = 0; t < steps; t += 1) {
@@ -150,15 +151,18 @@ export function digitRuns(scores: Float32Array, steps: number, line: GreyLine): 
       const likelier = (of: string) => [...of].sort((a, b) => share(place(b)) - share(place(a)))[0]!;
       now.mark = { sure: [...MARKS].reduce((all, c) => all + share(place(c)), 0) / sum, thousands: likelier(THOUSANDS), fraction: likelier(FRACTION) };
     }
-    const held = said[said.length - 1];
+    const held = all[all.length - 1];
     // Two marks with nothing between them are one mark the network wavers about.
     if (best !== 0 && held && (best === last || (now.mark && held.mark && last !== 0))) {
       if (now.sure > held.sure) Object.assign(held, now);
     } else if (best !== 0) {
-      said.push(now);
+      all.push(now);
     }
     last = best;
   }
+  // At the white end of a short line it says a ١ where nothing stands, at 30 %: ٧٣ was ٧٣١, too unsure to take, and «vy» stayed (2027-01-01).
+  const near = Math.round(line.height * 0.2);
+  const said = all.filter((s) => s.sign === ' ' || inkBetween(line, s.at * DIGIT_STEP - near, (s.at + 1) * DIGIT_STEP + near));
   const runs: DigitRun[] = [];
   let from = 0;
   for (let k = 0; k <= said.length; k += 1) {
@@ -175,12 +179,15 @@ export function digitRuns(scores: Float32Array, steps: number, line: GreyLine): 
   return runs;
 }
 
+/** Whether any ink stands between two columns of `line`. */
+function inkBetween(line: GreyLine, x0: number, x1: number): boolean {
+  for (let x = Math.max(0, x0); x < Math.min(line.width, x1); x += 1) for (let y = 0; y < line.height; y += 1) if (line.data[y * line.width + x]! < 128) return true;
+  return false;
+}
+
 /** `x0` to `x1` grown to the edges of the ink it is in, within `min` and `max`: up to the first stretch of paper. */
 function inkAround(line: GreyLine, x0: number, x1: number, min: number, max: number): [number, number] {
-  const inked = (x: number) => {
-    for (let y = 0; y < line.height; y += 1) if (line.data[y * line.width + x]! < 128) return true;
-    return false;
-  };
+  const inked = (x: number) => inkBetween(line, x, x + 1);
   const gap = Math.round(line.height * 0.12);
   const grow = (start: number, step: 1 | -1, end: number) => {
     let edge = start;
@@ -264,11 +271,26 @@ function inLine(words: readonly LineWord[]): LineWord[] {
   return out;
 }
 
+/**
+ * A line without the words Tesseract gave twice: «كبير دفتر كبي» for «دفتر كبير», the «كبي» over the letters of the other (2027-01-01).
+ * Only on a short line: a long one may be two of print cut as one, and a word of the second is no echo of one above it.
+ */
+export function withoutEchoes(words: readonly LineWord[]): LineWord[] {
+  const bare = (word: LineWord) => word.text.replace(/[\u200E\u200F]/g, '');
+  if (words.length > 4) return [...words];
+  const kept = words.filter(
+    (word) => !words.some((other) => bare(other).length > bare(word).length && bare(other).startsWith(bare(word)) && shared(word.box, other.box) > 0.8 * spread(word.box)),
+  );
+  return kept.length === words.length ? kept : inLine(kept);
+}
+
 const ENGLISH_WORD = /[A-Za-z]{2}/;
 /** Of those, the ones that are no word or name in English either: «vo» is ٧٥ however sure Tesseract was of it. */
 const NO_WORD = /^(?:[Vv][vo]|aq)$/;
-/** The words Tesseract makes of ٧, ٧١, ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
-const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|[AVOaqgov0-9]{2,3})$/;
+/** The words Tesseract makes of ٧, ٧١ («ال١» too), ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
+const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|\u0627\u0644[\u0660-\u0669]|[AVOaqgov0-9]{2,3})$/;
+/** As sure as the network has to be of a number read as letters, once the column it stands in says numbers too. */
+const RIVAL_SURE = 0.98;
 
 /**
  * Whether a word is this number, taken for letters of the same shape. In a
@@ -320,9 +342,9 @@ export function withNumbers(
           (/[0-9]/.test(word.text) && (plain ? word.confidence >= 80 : run.sure < (under.length > 1 ? HALF_READ : QUITE_SURE) && word.confidence >= 60))),
       )
     ) {
-      // «AV» at 95 may be an ٨٧ all the same: what stands above and under it tells (`settleRivals`).
+      // «AV» at 95 may be an ٨٧ all the same, and «an» a ٩١١: what stands above and under it tells (`settleRivals`).
       const [word] = under;
-      if (under.length === 1 && digits >= 2 && run.sure >= 0.995 && LOOKS_LIKE.test(word!.text) && /^[A-Za-z]+$/.test(word!.text))
+      if (under.length === 1 && run.sure >= RIVAL_SURE && (digits >= 2 ? /^[^\p{L}\p{N}]?(?:[A-Za-z]{1,3}|\p{Script=Arabic}{2,6})$/u : /^[VvIo]$/).test(word!.text.replace(/[\u200E\u200F]/g, '')))
         rivals.push({ text: inReadingOrder(run.text), box, confidence: Math.round(run.sure * 100), line: line.number });
       continue;
     }
@@ -351,7 +373,10 @@ export function withNumbers(
  */
 export function settleAlone(byLine: readonly LineWord[][], unsure: readonly LineWord[]): { byLine: LineWord[][]; unclear: number } {
   const alone = (word: LineWord) => word.text.match(DIGITS)?.length === 1 && word.confidence >= 100 * DIGIT_ALONE_SURE;
-  const column = [...byLine.flat().filter((word) => DIGIT.test(word.text) && !/[\p{L}0-9]/u.test(word.text)), ...unsure.filter(alone)];
+  const column = [
+    ...byLine.flatMap((words, line) => words.filter((word) => DIGIT.test(word.text) && !/[\p{L}0-9]/u.test(word.text)).map((word) => ({ ...word, line }))),
+    ...unsure.filter(alone),
+  ];
   const out = byLine.map((words) => [...words]);
   let unclear = 0;
   for (const word of unsure) {
@@ -363,7 +388,7 @@ export function settleAlone(byLine: readonly LineWord[][], unsure: readonly Line
 }
 
 /**
- * The numbers the network was as sure of as it gets where the English model
+ * The numbers the network was all but sure of where the English model
  * was sure of letters of the same shape: each taken where more Arabic numbers
  * than codes of letters stand above and under it. An ٨٧ in a column of
  * quantities was «AV» at 95 on a Mac, and right on Linux (2026-12-31).
@@ -374,9 +399,14 @@ export function settleRivals(byLine: readonly LineWord[][], rivals: readonly Lin
     const line = out[rival.line];
     const over = (word: LineWord) => shared(word.box, rival.box) > 0.5 * Math.min(spread(word.box), spread(rival.box));
     if (!line || line.filter(over).length !== 1) continue;
-    const mates = byLine.flat().filter((word) => word.line !== rival.line && over(word));
+    // By where a line stands on the page: a word's own `line` may be the one of the sheet it was last read on.
+    // One that is in question itself says nothing here.
+    const mates = byLine.flatMap((words, k) => (rivals.some((other) => other.line === k && shared(other.box, rival.box) > 0) ? [] : words.filter(over)));
     const figures = mates.filter((word) => DIGIT.test(word.text) && !/[\p{L}0-9]/u.test(word.text)).length;
-    const letters = mates.filter((word) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(word.text)).length;
+    const letters = mates.filter((word) => isCode(word.text)).length;
+    // «ينه» for ٦٧ and «لاءلا» for ٧٠٧: a word may stand among numbers, so nothing else than numbers may be above and under it.
+    const word = /\p{L}{2}/u.test(line.find(over)!.text.replace(/[A-Za-z]/g, ''));
+    if (word && (figures < 3 || figures < mates.filter((mate) => /[\p{L}\p{N}]/u.test(mate.text)).length)) continue;
     if (figures > letters) out[rival.line] = inLine([...line.filter((word) => !over(word)), rival]);
   }
   return out;
@@ -394,7 +424,7 @@ const AS_LETTER: Record<string, string> = { '٧': 'V', '١': 'I', '٥': 'o' };
  */
 export function settleLetters(byLine: readonly LineWord[][]): { byLine: LineWord[][]; unclear: number } {
   const cells = byLine.flatMap((words) => (words.length === 1 ? words : []));
-  const codes = cells.filter((word) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(word.text) && word.confidence >= 80);
+  const codes = cells.filter((word) => isCode(word.text) && word.confidence >= 80);
   // Numbers of any length count, and on any line: a page of Arabic digits has no V in its columns.
   const numbers = byLine.flat().filter((word) => /[٢-٤٦٨٩٠]/.test(word.text) && !/[\p{L}0-9]/u.test(word.text));
   /** Latin numbers, the one asked about among them. */

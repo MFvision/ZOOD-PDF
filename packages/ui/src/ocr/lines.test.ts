@@ -363,6 +363,10 @@ describe('a small quantity alone in a cell', () => {
     expect(read([w('3-7', 77)], [w('5-7', 96)])).toEqual(['5-7']);
     expect(read([w('3-7', 92)], [w('5-7', 91)])).toEqual(['3-7']);
   });
+  it('is not the English word made of a «نعم»', () => {
+    expect(read([w('نعم', 46)], [w('poi', 85)])).toEqual(['نعم']);
+    expect(read([w('3', 78)], [w('34', 96)])).toEqual(['34']);
+  });
   it('is not given up for one without its sign on a second look', () => {
     expect(betterReading([w('12', 95)], [w('1/2', 93)])).toBe(false);
     expect(betterReading([w('7.5', 93)], [w('75', 95)])).toBe(true);
