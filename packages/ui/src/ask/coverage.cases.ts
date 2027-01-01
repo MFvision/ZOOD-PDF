@@ -133,7 +133,9 @@ export const FRESH: Array<[string, string]> = [
 export const SOMETHING_ELSE: readonly string[] = [
   // A file made a PDF: the letters of «بي دي اف» were read as three words, and only the default app's name has them (the third judge, 2027-01-01).
   'ابي احول ملف وورد الى بي دي اف', 'يمكن أحول وورد إلى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'خل الوورد بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف',
-  'سو لي بي دي اف من ملف الوورد', 'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'حول البي دي اف الى وورد', 'أرسل لي البي دي اف', 'وش معنى بي دي اف', 'البي دي اف ما يفتح', 'العقد بصيغة بي دي اف عند سارة', 'لخص البي دي اف', 'ابي أرسل الوورد والبي دي اف لأحمد',
+  'سو لي بي دي اف من ملف الوورد', 'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'حول البي دي اف الى وورد', 'أرسل لي البي دي اف', 'وش معنى بي دي اف', 'البي دي اف ما يفتح', 'ابي الصور في بي دي اف واحد', 'ابي الصور في ملف واحد', 'can I convert Word to PDF',
+  // The file's own language, and not ZOOD's.
+  'خل الملف بالعربي', 'خل البي دي اف بالعربي', 'make this pdf arabic', 'make the document English', 'حول المستند للانجليزي', 'العقد بصيغة بي دي اف عند سارة', 'لخص البي دي اف', 'ابي أرسل الوورد والبي دي اف لأحمد',
   // Said in passing, or files by when they were (the third judge, 2027-01-01: each was offered a setting).
   'good night', 'heading home now', 'I am going home', 'take your time', 'الملفات المفتوحة من أمس', "I'm off to bed", 'ok I have to go home', 'see you tomorrow everyone', 'on my way to the office',
   'leaving for the day', 'take all the time you need', 'when you have time', 'تصبح على خير', 'بروح البيت الحين', 'راجع البيت بعد شوي', 'خذ راحتك', 'على راحتك', 'متى ما فضيت', 'the files I opened yesterday', 'my documents from last week', 'ملفات الأسبوع الماضي',
