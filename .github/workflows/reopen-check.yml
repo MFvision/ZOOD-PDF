@@ -38,6 +38,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     steps:
+      # Before the checkout, or the patch meets other line ends than its own.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.base }}
@@ -47,7 +49,6 @@ jobs:
           sparse-checkout: scripts/ci/proof-l172
       - shell: bash
         run: |
-          git config core.autocrlf false
           git apply --index --whitespace=nowarn proof/scripts/ci/proof-l172/repair.patch
           git status --short | head -40
       - uses: pnpm/action-setup@v4
