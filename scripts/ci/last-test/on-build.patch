@@ -40,10 +40,10 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..505ac72b
+index 00000000..c8a89f32
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,110 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -57,7 +57,7 @@ index 00000000..505ac72b
 +$in = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), $utf8)
 +$answers = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8)
 +$answers.AutoFlush = $true
-+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
++Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 +Add-Type @'
 +using System;
 +using System.Text;
@@ -83,6 +83,28 @@ index 00000000..505ac72b
 +    }, IntPtr.Zero);
 +    return said.ToString();
 +  }
++  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr hwnd, EnumProc proc, IntPtr data);
++  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
++  [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
++  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, string text);
++  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr w, StringBuilder text);
++  [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
++  static string Class(IntPtr hwnd) { var name = new StringBuilder(64); GetClassNameW(hwnd, name, 64); return name.ToString(); }
++  // The name's box: the one text field in a list, which the folder's address and the search are not.
++  // Asked for through Windows' oldest way, its messages: accessibility gave
++  // the box and the buttons without their kind (2027-01-01).
++  public static IntPtr NameBox(IntPtr panel) {
++    IntPtr found = IntPtr.Zero;
++    EnumChildWindows(panel, (hwnd, data) => {
++      if (Class(hwnd) != "Edit" || !IsWindowVisible(hwnd) || Class(GetParent(hwnd)) != "ComboBox") return true;
++      found = hwnd; return false;
++    }, IntPtr.Zero);
++    return found;
++  }
++  public static string Read(IntPtr box) { var text = new StringBuilder(1024); SendMessageW(box, 0x000D, (IntPtr)1024, text); return text.ToString(); }
++  public static void Write(IntPtr box, string text) { SendMessageW(box, 0x000C, IntPtr.Zero, text); }
++  // 1 is Save or Open, 2 is Cancel.
++  public static bool Press(IntPtr panel, int id) { var button = GetDlgItem(panel, id); return button != IntPtr.Zero && PostMessageW(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); }
 +  // Windows' own dialogs have the class #32770, whoever asked for them.
 +  public static IntPtr Find(string process) {
 +    IntPtr found = IntPtr.Zero;
@@ -99,58 +121,25 @@ index 00000000..505ac72b
 +  }
 +}
 +'@
-+$element = [System.Windows.Automation.AutomationElement]
-+$scope = [System.Windows.Automation.TreeScope]::Descendants
-+function ById($root, $id) {
-+  $root.FindAll($scope, (New-Object System.Windows.Automation.PropertyCondition($element::AutomationIdProperty, $id)))
-+}
-+function Panel {
-+  $window = [Panels]::Find('warraq-desktop')
-+  if ($window -eq [IntPtr]::Zero) { return $null }
-+  return $element::FromHandle($window)
-+}
-+# The name's box: 1001 in a Save window, 1148 in an Open one, 1152 where a folder is asked for.
-+function NameBox($panel) {
-+  foreach ($id in '1001', '1148', '1152') {
-+    foreach ($one in (ById $panel $id)) {
-+      if ($one.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { return $one }
-+      foreach ($inner in $one.FindAll($scope, (New-Object System.Windows.Automation.PropertyCondition($element::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))) { return $inner }
-+    }
-+  }
-+  return $null
-+}
-+function Press($panel, $id) {
-+  foreach ($one in (ById $panel $id)) {
-+    if ($one.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button -and $one.Current.ControlType -ne [System.Windows.Automation.ControlType]::SplitButton) { continue }
-+    $one.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-+    return $true
-+  }
-+  return $false
-+}
 +$answers.WriteLine('ok ready')
 +while ($null -ne ($line = $in.ReadLine())) {
 +  $verb, $rest = $line -split ' ', 2
 +  try {
 +    switch ($verb) {
 +      'panel' {
-+        $panel = Panel
-+        $box = if ($panel) { NameBox $panel } else { $null }
-+        if ($box) { $answers.WriteLine("ok $($panel.Current.Name)|$($box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)") }
-+        else { $answers.WriteLine('ok none') }
++        $panel = [Panels]::Find('warraq-desktop')
++        $box = if ($panel -ne [IntPtr]::Zero) { [Panels]::NameBox($panel) } else { [IntPtr]::Zero }
++        $answers.WriteLine($(if ($box -ne [IntPtr]::Zero) { "ok |$([Panels]::Read($box))" } else { 'ok none' }))
 +      }
 +      'fill' {
-+        $panel = Panel
-+        (NameBox $panel).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($rest)
-+        if (-not (Press $panel '1')) { throw 'no button to press' }
++        $panel = [Panels]::Find('warraq-desktop')
++        [Panels]::Write([Panels]::NameBox($panel), $rest)
++        Start-Sleep -Milliseconds 200
++        if (-not [Panels]::Press($panel, 1)) { throw 'no button to press' }
 +        $answers.WriteLine('ok')
 +      }
-+      'cancel' { Press (Panel) '2' | Out-Null; $answers.WriteLine('ok') }
-+      'windows' {
-+        $said = [Panels]::All()
-+        $panel = Panel
-+        if ($panel) { foreach ($one in $panel.FindAll($scope, [System.Windows.Automation.Condition]::TrueCondition)) { $said += " | $($one.Current.ControlType.ProgrammaticName -replace 'ControlType.') $($one.Current.AutomationId) '$($one.Current.Name)'" } }
-+        $answers.WriteLine("ok $($said -replace '\s+', ' ')")
-+      }
++      'cancel' { [Panels]::Press([Panels]::Find('warraq-desktop'), 2) | Out-Null; $answers.WriteLine('ok') }
++      'windows' { $answers.WriteLine("ok $([Panels]::All())") }
 +      'screen' {
 +        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 +        $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
@@ -167,15 +156,15 @@ index 00000000..505ac72b
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..a4a7e8ad
+index 00000000..3ca4f3b6
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,232 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
 +import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 +import { tmpdir } from 'node:os';
 +import { basename, dirname, join, resolve } from 'node:path';
 +import { createInterface } from 'node:readline';
@@ -342,9 +331,10 @@ index 00000000..a4a7e8ad
 +    const name = await panel();
 +    if (name === null) return null;
 +    mkdirSync(into, { recursive: true });
-+    const to = join(into, basename(name));
-+    await hands(`fill ${to}`);
-+    return done(await until(`${to} on the disk`, () => (existsSync(to) ? to : null), 60_000));
++    // Windows hides the ending of a kind it knows, and puts it back when it saves: the file's own name is read from the disk.
++    await hands(`fill ${join(into, basename(name))}`);
++    const file = await until(`${name} on the disk`, () => readdirSync(into).find((one) => !one.startsWith('.zood-saving-')), 60_000);
++    return done(join(into, file));
 +  }, ms);
 +}
 +
