@@ -60,6 +60,15 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   opening a file and Quit wait for them (`pageCopies` in `state/AppContext.tsx`). Before, the tab
   clicked at once had no new pages and the copy was given up. On a long file the click waits until
   they are there. Linux, web build.
+- **Titles with a soft shadow (L65):** Chrome writes a shadow as a second copy of the words, and
+  they were read, searched and exported as "AAnnnnuuaall". `warraq-text/src/copies.rs` finds the
+  copies and every reading leaves them out; Find and redact takes them away with the word. Copying
+  one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
+  words drawn exactly over one another in one font count as one word. Tried on Linux only.
+- **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
+  end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
+  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
