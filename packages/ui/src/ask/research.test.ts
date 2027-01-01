@@ -30,7 +30,7 @@ describe('Ask ZOOD on the web', () => {
       // The search itself, on or off: it was looked up on the web, and so sent there (the third judge, 2027-01-01).
       'طف البحث في الإنترنت', 'وقف البحث في النت', 'طف البحث في الإنترنت للمساعد شغلي سري', 'لا تبحث في النت', 'turn off searching the internet', 'stop searching the web', 'شغل البحث في النت', 'let the assistant search the web', 'allow the assistant to search the internet', 'stop searching the web for the assistant',
       // Said in passing, and asked of nobody.
-      'الجو حر اليوم', 'الجو حلو مرة اليوم', 'the weather is lovely today', 'the news is sad today',
+      'الجو حر اليوم', 'الجو حلو مرة اليوم', 'الجو بارد اليوم', 'الجو اليوم بارد', 'وش رايك في الجو اليوم', 'what do you think of the weather today', 'طقس جميل اليوم', 'the weather is lovely today', 'the news is sad today',
     ]) {
       expect(researchAsked(asked), asked).toBe(false);
     }

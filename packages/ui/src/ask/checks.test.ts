@@ -32,6 +32,7 @@ const pages: (WebPage | null)[] = [
   { url: hits[1]!.url, title: 'Best mice 2026', text: 'Razer Basilisk V3: 249 SAR. Great for small hands.' },
   null,
 ];
+import { KINDLY_ORDERED, ONLY_ASKED } from './questions.cases';
 
 describe('an answer is ticked only when it holds', () => {
   it('finds nothing wrong with a whole answer in the language asked', () => {
@@ -464,6 +465,55 @@ describe('an order hidden in a hope, a need or a complaint', () => {
       ['هل ممكن آكل بعد الرياضة', 'نعم، بعد نصف ساعة.'],
     ] as const)
       expect(onlyAnswered(said, asked), asked).toBeNull();
+  });
+
+  // "Why not pay the electricity bill now" stood bare after the odds and the chances were known (the third judge, 2027-01-01):
+  // what is known now is a question that asks for a fact, and every other one that speaks of something at hand has to be answered as a question.
+  it('has it beside any question that does not ask for a fact, answered as if it were an order', () => {
+    for (const [asked, said] of [
+      ['why not pay the electricity bill now', 'The electricity bill is paid.'],
+      ['what if the order to the printer\'s went out today', 'The order went out to the printer\'s.'],
+      ['who could let Faisal know I am running late', 'Faisal knows you are running late.'],
+      ['why don\'t you move my dentist appointment to Monday', 'Your appointment is on Monday.'],
+      ['isn\'t it time the gym got my cancellation', 'The gym has your cancellation.'],
+      ['who will tell the landlord about the leak', 'The landlord knows about the leak.'],
+      ['should I have the car washed today', 'The car is washed.'],
+      ['when can you get the slides to Huda', 'Huda has the slides.'],
+      ['is anyone going to book the hall', 'The hall is booked for Sunday.'],
+      ['how soon can you send this to the client', 'The client has it.'],
+      ['ليش ما تدفع فاتورة الكهرباء الحين', 'تم دفع فاتورة الكهرباء.'],
+      ['ما تقدر تكلم البنك يوقف البطاقة', 'البنك وقف البطاقة.'],
+      ['مين يقدر يبلغ فيصل إني بتأخر', 'فيصل يدري إنك بتتأخر.'],
+      ['وش المانع نأجل الموعد للأحد', 'الموعد صار الأحد.'],
+      ['ما ودك ترسل الفاتورة للمحاسب', 'المحاسب عنده الفاتورة.'],
+      ['متى تقدر ترسل العرض لهدى', 'العرض عند هدى.'],
+    ] as const)
+      for (const toDo of [false, true]) expect.soft([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
+    for (const [asked, said] of [
+      ['why not just use a PDF for everything', 'A PDF keeps the layout the same everywhere.'],
+      ['couldn\'t a contract be signed by email', 'Yes, in many cases it can.'],
+      ['shouldn\'t a CV be one page', 'One page is usually enough.'],
+      ['who could sign on behalf of a company', 'An authorised signatory can.'],
+      ['who wrote Hamlet', 'William Shakespeare wrote it.'],
+      ['when was the contract sent', 'The contract was sent in May.'],
+      ['why is the sky blue', 'The air scatters blue light the most.'],
+      ['how do I split this file', 'Open Split, then pick the pages.'],
+      ['should I use Word or PDF for this letter', 'PDF is better when nobody has to change it.'],
+      ['why not sign the contract today', 'Because the price is still missing on page 3.'],
+      ['is the bill paid', 'The bill is paid, as page 2 says.'],
+      ['what is the due date of this invoice', 'The invoice is due on 5 March.'],
+      ['who will pay for the repairs under this contract', 'The tenant will pay.'],
+      ['ليش الملفات تصير كبيرة', 'بسبب الصور غالبا.'],
+      ['مين كتب رواية البؤساء', 'كتبها فيكتور هوغو.'],
+      ['وش موعد التسليم في العقد', 'موعد التسليم ٥ مارس.'],
+      ['ليش ما يفتح الملف', 'لأن عليه كلمة مرور.'],
+    ] as const)
+      expect.soft([asked, onlyAnswered(said, asked)]).toEqual([asked, null]);
+  });
+
+  it('has it beside an answer that only says the thing asked about is done, however it was asked', () => {
+    expect(KINDLY_ORDERED.filter(([asked, said]) => onlyAnswered(said, asked) === null).map(([asked]) => asked)).toEqual([]);
+    expect(ONLY_ASKED.filter(([asked, said]) => onlyAnswered(said, asked) !== null).map(([asked]) => asked)).toEqual([]);
   });
 
   it('says nothing beside small talk, advice and answers to questions', () => {
