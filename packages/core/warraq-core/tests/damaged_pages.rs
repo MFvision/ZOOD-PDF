@@ -768,6 +768,39 @@ fn a_protected_file_is_no_different() {
     }
 }
 
+/// The last byte of what is protected is any byte. One that looks like half a
+/// line end was taken for one, and its page came out blank: 1 run in 75 of the
+/// test above (L69). Of so many pieces some always have such a byte.
+#[test]
+fn what_is_protected_is_whole_whatever_byte_it_ends_in() {
+    const PIECES: usize = 2000;
+    let mut o = objects();
+    let first = o.len() + 1;
+    let pieces: String = (0..PIECES).map(|n| format!("{} 0 R ", first + n)).collect();
+    o[page_object(HURT) - 1] = page("/Type /Page", HURT, &format!("/Zood [{pieces}]")).into_bytes();
+    for n in 0..PIECES {
+        let data = format!("piece {n:04}");
+        o.push(stream(&format!("/Length {}", data.len()), data.as_bytes()));
+    }
+    let asked = r#"{"openPassword":"zood","ownerPassword":"owner"}"#;
+    let mut hurt = made("protect.set", asked, vec![file(&o)]).unwrap();
+    for at in 0..hurt.len() - 8 {
+        if hurt[at..].starts_with(b"/Length ") {
+            hurt[at..at + 8].copy_from_slice(b"/Lengtx ");
+        }
+    }
+    let doc = warraq_pdf::PdfDocument::open(hurt, Some("zood")).unwrap();
+    let whole = doc
+        .doc_ref()
+        .objects
+        .values()
+        .filter_map(|o| o.as_stream().ok())
+        .filter_map(|s| s.decompressed_content().ok())
+        .filter(|data| data.starts_with(b"piece ") && data.len() == 10)
+        .count();
+    assert_eq!(whole, PIECES);
+}
+
 #[test]
 fn hidden_information_is_removed_and_every_page_kept() {
     each(&[1, 2, 3, 4], |bytes| {
