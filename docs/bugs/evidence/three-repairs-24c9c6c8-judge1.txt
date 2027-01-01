@@ -126,3 +126,20 @@ later"), and "a text lands where it is let go" fails 1 time in 10. At 24c9c6c8: 
 The whole of added-text.spec.ts is in the 135 that pass.
 Verdict D7: PASS at 24c9c6c8.
 Not run: Windows at 200% scaling (where D7 was first seen by its owner), a Mac.
+
+----------------------------------------------------------------------------------------------------
+L10 again at 72a91c0c (first judge, 2027-01-01 00:05 UTC, Linux web build, engine of 24c9c6c8 which is
+unchanged): 72a91c0c is 24c9c6c8 plus one test change, apps/web/e2e/lifecycle.spec.ts, whose whole
+job d now expects both sentences ("... asks for a password. What was taken from it opens without one.").
+
+  npx playwright test e2e/lifecycle.spec.ts e2e/protected-copies.spec.ts e2e/judge-l10.spec.ts
+  32 passed (4.2m)
+  JUDGE-L10 new file variant-encrypted-aes256 (1).pdf: 118310 bytes, protected: false;
+            anything said about a password or protection: true
+
+The two tests that failed at 24c9c6c8 (lifecycle.spec.ts:744, whole job d in English and in Arabic) pass.
+The before side is above: at 4327ed9d the engine test fails, 2 of 12 unit tests fail, 12 of the 13
+browser cases and the judge's own try fail. The builder reports 181 of 181 tests in 24 other spec
+files at 72a91c0c (not rerun by the judge). L10's commits are 4327ed9d (tests), 84b9c7d5 (repair) and
+72a91c0c (the lifecycle test); they touch no file of D7's repair, which is held for D8.
+Not run: Windows, Mac, the desktop app.
