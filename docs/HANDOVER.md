@@ -196,7 +196,7 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
-## Words over a form's blanks (2027-01-01)
+## Words over a form's blanks, and underlined words set down on a line (2027-01-01)
 
 - **A field to write on** (row L93). A form's field is a row of underlined spaces, underscores, dots
   or dashes, and what is filled in is drawn on top. Letters and blanks of a line were put in order by
@@ -210,6 +210,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Left:** corrected in Edit, a line of underscores or dots is written again as the text says it,
   with no signs under the words, so it ends a little sooner. An English label beside an Arabic value
   on a right-to-left form ("Name: سارة") still reads in the wrong order (row L78's work).
+- **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
+  then corrected lost their own line. Lines that lie over each other are told apart now by where
+  their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the
+  words still counts as theirs. It stands on L59's repair.
 - Tried on Linux only, not on Windows, a Mac or an iPhone.
 
 ## Apply redactions goes through our own engine everywhere (2027-01-01, L68 and L76)
