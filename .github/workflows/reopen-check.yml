@@ -47,14 +47,63 @@ jobs:
         env:
           RUN: ${{ inputs.run }}
           VERSION: ${{ inputs.version }}
+          TRIAL: ${{ contains(inputs.parts, 'build') }}
         run: |
-          if [ -n "$VERSION" ]; then
+          if [ "$TRIAL" = true ]; then
+            sha="$RUN"
+          elif [ -n "$VERSION" ]; then
             sha="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop-v$VERSION" --jq .target_commitish)"
           else
             sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "testing the installers built from $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Only when asked for by name: a Windows app of a repair that waits for its
+  # judge (trial.patch over the commit given as "run"), so that its proof comes
+  # from the real app too. Kept with this run for a few days, published nowhere.
+  build:
+    needs: what
+    if: contains(inputs.parts, 'build')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - shell: bash
+        run: git apply --stat --apply last-test/scripts/ci/last-test/trial.patch && mv last-test ..
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/core
+            apps/desktop/src-tauri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:core
+      - run: pnpm --filter @warraq/desktop build
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warraq-desktop-windows-latest
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
 
   # The specs read the saved files with the engine in its browser build, which
   # is another program than the one they test. Kept for the next run.
@@ -80,8 +129,8 @@ jobs:
 
   clicks:
     name: clicks in the installed app (Windows, ${{ matrix.shard }})
-    needs: [what, engine]
-    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'clicks')) }}
+    needs: [what, engine, build]
+    if: ${{ !cancelled() && needs.what.result == 'success' && needs.build.result != 'failure' && (inputs.parts == 'all' || contains(inputs.parts, 'clicks')) }}
     runs-on: windows-latest
     timeout-minutes: 180
     strategy:
@@ -109,7 +158,7 @@ jobs:
       - name: get and install the app
         shell: pwsh
         env:
-          RUN: ${{ inputs.run }}
+          RUN: ${{ contains(inputs.parts, 'build') && github.run_id || inputs.run }}
           VERSION: ${{ inputs.version }}
         run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
       - name: click through it
