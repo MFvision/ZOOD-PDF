@@ -259,7 +259,10 @@ export function LibraryPanel() {
         const before = await quietly(() => store.current.readMeta());
         const records = { ...before.files };
         // A file no longer read: the picture of its first page goes with its words.
-        if (answer.forgotten.length > 0) await orReport('libraryKeep', () => store.current.forgetThumbs(answer.forgotten), { again: true });
+        if (answer.forgotten.length > 0) {
+          await orReport('libraryKeep', () => store.current.forgetThumbs(answer.forgotten), { again: true });
+          setHits((current) => current?.filter((hit) => !answer.forgotten.includes(hit.key)) ?? current);
+        }
         for (const file of answer.files) {
           if (!file.added) continue;
           records[file.key] = {

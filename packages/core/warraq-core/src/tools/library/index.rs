@@ -482,7 +482,7 @@ impl Index {
         };
 
         let doc = Doc {
-            key: about.key.clone(),
+            key: about.key,
             name,
             kind,
             modified: about.modified,
@@ -492,24 +492,7 @@ impl Index {
             tags: kept_tags,
             untagged: kept_untagged,
         };
-        let doc_slot = match self.free_docs.pop() {
-            Some(slot) => {
-                self.docs[slot as usize] = Some(doc);
-                slot
-            }
-            None => {
-                self.docs.push(Some(doc));
-                (self.docs.len() - 1) as u32
-            }
-        };
-        self.by_key.insert(about.key, doc_slot);
-        self.live_docs += 1;
-        if let Some(Some(content)) = self.contents.get_mut(content_slot as usize) {
-            content.docs.push(doc_slot);
-        }
-        if let Some(doc) = self.doc(doc_slot) {
-            self.text_bytes += (doc.key.len() + doc.name.len()) as u64;
-        }
+        let doc_slot = self.put_doc(doc);
         self.apply_rules_to(doc_slot);
 
         let content = self.content(content_slot);
@@ -522,6 +505,28 @@ impl Index {
             kind,
             truncated: content.map(|c| c.truncated).unwrap_or(false),
         })
+    }
+
+    /// Take a document in: its slot, its key, and its name on the text it has.
+    fn put_doc(&mut self, doc: Doc) -> u32 {
+        let (key, content) = (doc.key.clone(), doc.content);
+        self.text_bytes += (doc.key.len() + doc.name.len()) as u64;
+        let slot = match self.free_docs.pop() {
+            Some(slot) => {
+                self.docs[slot as usize] = Some(doc);
+                slot
+            }
+            None => {
+                self.docs.push(Some(doc));
+                (self.docs.len() - 1) as u32
+            }
+        };
+        self.by_key.insert(key, slot);
+        self.live_docs += 1;
+        if let Some(Some(content)) = self.contents.get_mut(content as usize) {
+            content.docs.push(slot);
+        }
+        slot
     }
 
     /// Whether this file is already in the index as it stands — the host's own
@@ -772,6 +777,62 @@ impl Index {
             self.remove(slot);
         }
         self.live_docs
+    }
+
+    /// Forget what is written in documents, and not the documents: a file that
+    /// was given a password, or cannot be read for the moment, is no longer
+    /// found by its words, and has its tags (and the ones taken off it) when it
+    /// is read again. Answers the keys that are in the index.
+    pub fn forget_words(&mut self, keys: &[String]) -> Result<Vec<String>, CoreError> {
+        let mut found = Vec::new();
+        for key in keys {
+            let Some(slot) = self.by_key.get(key).copied() else {
+                continue;
+            };
+            found.push(key.clone());
+            let Some(doc) = self.doc(slot) else {
+                continue;
+            };
+            let Some(content) = self.content(doc.content) else {
+                continue;
+            };
+            if content.lines.is_empty() && doc.modified == 0 {
+                continue;
+            }
+            // Never "unchanged": whatever is read of it next goes in.
+            let about = Added {
+                key: doc.key.clone(),
+                name: doc.name.clone(),
+                kind: Some(doc.kind),
+                modified: 0,
+                bytes: 0,
+                pages: content.pages,
+            };
+            let (kind, indexed) = (doc.kind, doc.indexed);
+            let (tags, untagged) = (doc.tags.clone(), doc.untagged.clone());
+            self.remove(slot);
+            // The number of pages is all that is left of it, so files with as many share one.
+            let hash = content_hash(&[(about.pages, String::new())]);
+            let content = match self.by_hash.get(&hash).copied() {
+                Some(slot) if self.content(slot).is_some() => slot,
+                _ => {
+                    let content = self.build_content(hash, &about, Vec::new())?;
+                    self.store_content(content)
+                }
+            };
+            self.put_doc(Doc {
+                key: about.key,
+                name: about.name,
+                kind,
+                modified: 0,
+                indexed,
+                bytes: 0,
+                content,
+                tags,
+                untagged,
+            });
+        }
+        Ok(found)
     }
 
     /// Take one document out, and its text with it when nothing else holds it.

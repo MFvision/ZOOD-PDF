@@ -29,8 +29,14 @@ After Save, Undo brought the words back, though the app says it cannot. Pen stro
 in a form's box a moment before Apply were not waited for. Read aloud stops when Redact opens, and a
 document made from a photo lets go of the photo.
 
-**Not run.** The Swift half was not compiled on Linux: `RedactLeftoversTests.swift` waits for a Mac
-run, and then for its old code to be seen failing. Redacting several files at once does not exist,
+A file the Library cannot read now (a password, half written by a sync) loses its words there and
+keeps its tags for when it is read again (`library.forget` with `words`), and the index is asked
+whether it has the file: the list of what was read let go of it first, and an app closed in between
+left the words for good.
+
+**Run.** On GitHub's iPhone simulator, run 53130828639: 68 of 69 tests passed, the one failure was
+the test's own, and the nine named ones fail on the code before. What came after it (a letter at a
+mark's edge, the tags) has its own run, named in the pull request. No real iPhone. Redacting several files at once does not exist,
 on the phone or the computer: Batch only removes hidden information.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
