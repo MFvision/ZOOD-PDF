@@ -19,10 +19,10 @@ import {
 
 describe('the answer to "Should I do it?"', () => {
   it('is a plain yes, and nothing that asks, waits or says more', () => {
-    for (const yes of ['yes', 'Yes.', 'ok', 'sure, go ahead', 'do it', 'yes please', 'yep', 'go ahead', 'نعم', 'إي', 'ايوه', 'تمام', 'يلا سوها', 'أكيد', 'okay do it', 'طيب نفذها', 'zood, yes'])
+    for (const yes of ['yes', 'Yes.', 'ok', 'sure, go ahead', 'do it', 'yes please', 'yep', 'go ahead', 'نعم', 'إي', 'ايوه', 'تمام', 'يلا سوها', 'أكيد', 'okay do it', 'طيب نفذها', 'zood, yes', 'yes, do it now', 'سوها الحين', 'نعم لو سمحت', 'بالتأكيد', 'موافق', "yes I'm sure", 'ايه متأكد', 'okay fine', 'confirm'])
       expect([yes, isClearYes(yes)]).toEqual([yes, true]);
     for (const not of [
-      'open it', 'take me there', 'take me', 'افتحه', 'افتحها', 'ودني', 'خذني', 'why not?', 'why not', 'right?', 'right', 'sure?', 'yes?', 'ok?', 'أي؟', 'correct', 'صح؟', 'let’s go', 'wait', 'ok not now', 'yes but keep 10', 'no wait yes', 'not sure', 'do it later', 'ok zood, stop', 'طيب وش بيصير؟',
+      'open it', 'take me there', 'take me', 'افتحه', 'افتحها', 'ودني', 'خذني', 'why not?', 'why not', 'right?', 'right', 'sure?', 'yes?', 'ok?', 'أي؟', 'correct', 'صح؟', 'let’s go', 'wait', 'ok not now', 'yeah right', 'yes no', 'I guess', 'of course not', 'definitely not', 'do it again', 'ايه لا', 'طيب خلاص', 'ok cancel', 'not now', 'لا الحين', 'yes but keep 10', 'no wait yes', 'not sure', 'do it later', 'ok zood, stop', 'طيب وش بيصير؟',
       'yes, take me there', 'ايه افتحه', 'ok open the contract', 'please', 'no', 'لا', '',
     ])
       expect([not, isClearYes(not)]).toEqual([not, false]);

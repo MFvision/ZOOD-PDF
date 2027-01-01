@@ -845,7 +845,7 @@ function Island() {
     const question = held.current;
     if (!question) return false;
     held.current = null;
-    if (Date.now() - question.at < FOLLOW_UP_MS && isYes(words)) {
+    if (Date.now() - question.at < FOLLOW_UP_MS && (isYes(words) || isClearYes(words))) {
       const run = plan.current;
       if (run) setPlanView(viewOf(run));
       setPhase(question.phase);

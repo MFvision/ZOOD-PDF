@@ -77,7 +77,12 @@ fixed, each with a test that fails on the commit before its fix.
   glow, it distracts me". So what is asked for is first read apart from why (`ask/reason.ts`): the
   part that names a setting by itself, with a new sentence beside it. Measured on wordings written
   after the rule: 25 of 30 settings found and 29 of 34 requests about something else left alone;
-  the misses were then mended. A new wording can still miss, and then goes to the model.
+  the misses were then mended. A new wording can still miss, and then goes to the model. What a
+  setting is not ("not the empty home", «مو الرئيسية») and whatever else is so ("even when the PDF is
+  English") are read apart too: each had changed the wrong setting.
+- **An order said sideways** ("the rent is due today, take care of it") and answered as if it were
+  done has "nothing was sent" beside it, because the answer says the request back as a fact
+  (`restates` in `ask/checks.ts`). Small talk sometimes has the line as well.
 - **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
   "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
   in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
@@ -87,7 +92,8 @@ fixed, each with a test that fails on the commit before its fix.
   left the computer. The host now asks it everywhere (`eyes` in `src/ask/mod.rs`). A double tap then
   says that the switch is off. The switch is shown for the models that only read words as well.
 - **"Should I do it?" is answered with the keys too**: "yes" or «نعم», said or typed, goes on with
-  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). The question
+  what was asked; "no", Esc or another request lets go of it (`held` in `Island.tsx`). Only a plain
+  yes counts (`isClearYes`): "why not?", "sure?", "open it", «افتحه» leave the question standing. It
   says that a step may send, delete, pay or sign only where it may.
 - **What goes wrong is said in plain words** (`ask/problems.ts`), with a button to Settings when no
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.

@@ -334,14 +334,16 @@ export function isYes(words: string): boolean {
  * 2026-12-31).
  */
 const CLEAR_YES = new Set([
-  'yes', 'yeah', 'yea', 'yep', 'yup', 'sure', 'ok', 'okay', 'ok go', 'alright', 'do it', 'do that', 'go ahead', 'go for it', 'go on', 'please do', 'of course', 'definitely', 'absolutely',
+  'yes', 'yeah', 'yea', 'yep', 'yup', 'sure', 'ok', 'okay', 'ok go', 'alright', 'do it', 'do that', 'go ahead', 'go for it', 'go on', 'please do', 'of course', 'definitely', 'absolutely', 'i am sure', 'im sure', 'i m sure', "i'm sure", 'confirm', 'confirmed', 'agreed', 'i agree', 'fine',
+  'بالتاكيد', 'موافق', 'موافقه', 'متاكد', 'متاكده', 'ابشر',
   'نعم', 'ايوه', 'ايوا', 'ايه', 'اي', 'اية', 'اكيد', 'تمام', 'طيب', 'يلا', 'يالله', 'اوكي', 'اوك', 'ماشي', 'سوها', 'سويها', 'نفذ', 'نفذها',
 ]);
 
 /** A plain yes to "Should I do it?", and nothing that asks, waits or says more. */
 export function isClearYes(words: string): boolean {
   if (/[?؟]/.test(words)) return false;
-  const said = short(words);
+  // "Yes, do it now", «سوها لو سمحت».
+  const said = short(words).replace(/(?<=\S)(?: (?:now|please|thanks|thank you|zood|الحين|الان|لو سمحت|من فضلك|زود|يا زود|شكرا))+$/, '');
   if (CLEAR_YES.has(said)) return true;
   // "Sure, go ahead", «يلا سوها»: two of them.
   const parts = said.split(' ');
