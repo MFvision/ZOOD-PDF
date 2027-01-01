@@ -51,7 +51,7 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
-import { editFontName, loadEditFont, loadFieldFaces } from '../edit/editFont';
+import { loadEditFont, loadFieldFaces } from '../edit/editFont';
 import { hostFontProviders } from '../edit/fontHosts';
 import { faceFor, faceOf, fontForNewText, fontUsedFor, resolveFont } from '../edit/fontMatch';
 import type { FontUsed } from '../edit/fontMatch';
