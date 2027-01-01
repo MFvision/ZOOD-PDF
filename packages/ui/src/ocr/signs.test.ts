@@ -99,7 +99,7 @@ it('a range is written from its beginning where the line is read from the right'
 
 it('a 1 that was read for two is put back where two stand', () => {
   /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
-  const drawn = (print: string, rule = false): GreyLine => {
+  const drawn = (print: string, rule: boolean | 'corner' = false): GreyLine => {
     const page: GreyLine = { width: 30 + 20 * print.length, height: 44, data: new Uint8Array((30 + 20 * print.length) * 44).fill(255) };
     const ink = (x0: number, y0: number, x1: number, y1: number) => {
       for (let y = y0; y < y1; y += 1) page.data.fill(0, y * page.width + x0, y * page.width + x1);
@@ -112,7 +112,11 @@ it('a 1 that was read for two is put back where two stand', () => {
       else if (c !== ' ') ink(x, 10, x + (c === '1' ? 6 : 13), 30);
       x += c === '/' ? 14 : c === '1' || c === ',' || c === '.' ? 10 : 17;
     }
-    if (rule) ink(4, 4, 6, 40);
+    if (rule === true) ink(4, 4, 6, 40);
+    if (rule === 'corner') {
+      ink(0, 0, 2, 44);
+      ink(0, 42, page.width, 44);
+    }
     return page;
   };
   const read = (page: GreyLine, text: string) => {
@@ -134,6 +138,12 @@ it('a 1 that was read for two is put back where two stand', () => {
   expect(read(drawn('110'), '10آ1')).toEqual(['110', true]);
   expect(read(drawn('11,100.00'), '11,700.00')).toEqual(['11,100.00', true]);
   expect(read(drawn('17'), '17')).toEqual(['17', false]);
+  // The point was read as a 1, and the 1 beside it as a 2.
+  expect(read(drawn('211.10'), '212110')).toEqual(['211.10', true]);
+  expect(read(drawn('211.10'), '211110')).toEqual(['211.10', false]);
+  // Two rules that meet are one piece of ink, as large as the cell: a 7 that came of 71 stood.
+  expect(read(drawn('71', 'corner'), '7')).toEqual(['71', true]);
+  expect(read(drawn('71', 'corner'), '71')).toEqual(['71', false]);
   // Two numbers in one cell were saved as one; a phone number in groups may be.
   expect(read(drawn('12 15'), '1215')).toEqual(['1215', true]);
   expect(read(drawn('050 123 4567'), '0501234567')).toEqual(['0501234567', false]);
@@ -143,7 +153,7 @@ it('a 1 that was read for two is put back where two stand', () => {
 });
 
 it('brackets are told by their bend, and a line of the table is no part of the number', () => {
-  const page = (rule: boolean): GreyLine => {
+  const page = (rule: boolean, digits: readonly (readonly [number, number])[] = [[24, 6], [34, 6], [44, 13], [61, 13]]): GreyLine => {
     const [width, height] = [150, 48];
     const out: GreyLine = { width, height, data: new Uint8Array(width * height).fill(255) };
     const ink = (x0: number, y0: number, x1: number, y1: number) => {
@@ -157,12 +167,12 @@ it('brackets are told by their bend, and a line of the table is no part of the n
     };
     if (rule) ink(3, 0, 5, height);
     else bracket(8, false);
-    for (const [x, wide] of [[24, 6], [34, 6], [44, 13], [61, 13]] as const) ink(x, 12, x + wide, 32);
+    for (const [x, wide] of digits) ink(x, 12, x + wide, 32);
     if (!rule) bracket(80, true);
     return out;
   };
-  const read = (rule: boolean, text: string) => {
-    const at = page(rule);
+  const read = (rule: boolean, text: string, digits?: readonly (readonly [number, number])[]) => {
+    const at = page(rule, digits);
     const { word, unclear } = withSigns(at, { text, box: [2, 0, at.width - 2, at.height], confidence: 90, line: 0 }, [0, 0, at.width, at.height]);
     return [word.text, unclear];
   };
@@ -171,6 +181,10 @@ it('brackets are told by their bend, and a line of the table is no part of the n
   expect(read(false, '(1100')).toEqual(['(1100)', false]);
   expect(read(false, '(100)')).toEqual(['(1100)', true]);
   expect(read(false, '1100')).toEqual(['(1100)', true]);
+  // «(01)» and «(0)» came of (11): told of.
+  expect(read(false, '(01)', [[44, 6], [61, 6]])).toEqual(['(01)', true]);
+  expect(read(false, '(0)', [[44, 6], [61, 6]])).toEqual(['(0)', true]);
+  expect(read(false, '(11)', [[44, 6], [61, 6]])).toEqual(['(11)', false]);
   // 110 was saved as 10 out of a cell with lines round it, and nothing said so.
   expect(read(true, '100')).toEqual(['1100', true]);
   expect(read(true, '1100')).toEqual(['1100', false]);

@@ -206,12 +206,21 @@ const SURE_NUMBER = 94;
 /** Three digits and more with something else among them: «111آ]آ111» at 0 was what came of 1,111.11, and nothing said so. */
 const GARBLED = /^(?=(?:\D*\d){3})(?=.*[^\d.,/:\u200E\u200F-]).*\d[\u200E\u200F]*$/;
 
+/** What came of 1110 in a column of amounts: «mo» at 91, «10م» at 31 (2027-01-01). */
+const NO_NUMBER = /^(?=.*[A-Za-z\d])(?=.*[A-Za-z\u0621-\u064A])[A-Za-z\d\u0621-\u064A]{1,5}$/;
+const PLAIN_NUMBER = /^[()]?\d[\d.,/:-]*[()]?$/;
+/** So many numbers above and under a cell make its column one of numbers. */
+const LEAST_NUMBERS = 3;
+
 /**
  * The lines that hold one number and no more, not read as surely as numbers
  * are, or `short` of a digit by its print: 100 was read at 95 where 1100 stands.
  */
-export function numberCells(byLine: readonly LineWord[][], short: (word: LineWord, line: number) => boolean = () => false): number[] {
-  return byLine.flatMap(([word, more], k) => (word && !more && (GARBLED.test(word.text) ? word.confidence < 40 : /^["“”'`|]?\d[\d.,/:-]*$/.test(word.text) && (word.confidence < SURE_NUMBER || short(word, k))) ? [k] : []));
+export function numberCells(byLine: readonly LineWord[][], short: (word: LineWord, line: number) => boolean = () => false, pieces: (word: LineWord) => number = () => 0): number[] {
+  const numbers = byLine.flatMap((words) => (words.length === 1 && PLAIN_NUMBER.test(words[0]!.text) ? words : []));
+  /** No number, in a column of them, and more pieces of ink than it has letters. */
+  const garbled = (word: LineWord) => NO_NUMBER.test(word.text) && numbers.filter((other) => beside(other, word)).length >= LEAST_NUMBERS && pieces(word) > word.text.length;
+  return byLine.flatMap(([word, more], k) => (word && !more && (GARBLED.test(word.text) ? word.confidence < 40 : garbled(word) || /^["“”'`|]?\d[\d.,/:-]*$/.test(word.text) && (word.confidence < SURE_NUMBER || short(word, k))) ? [k] : []));
 }
 
 /** Whether `less` is `more` with one of two 1s side by side left out: 100 for 1100, 1/11/2026 for 11/11/2026. */
@@ -243,7 +252,10 @@ export function settleNumbers(byLine: readonly LineWord[][], cells: readonly num
     const best = whole ?? [...others]
       .sort((a, b) => b.confidence - a.confidence)
       .find((other) => figures(other) !== figures(word) && !lostOne(other.text, word.text) && ((other.confidence >= 90 && other.confidence > word.confidence && bears(other) >= bears(word)) || (other.confidence >= 85 && bears(other) >= 2 && bears(other) > bears(word))));
-    if (best) out[line] = [{ ...word, text: best.text, confidence: best.confidence }];
+    // «10م» of 1110: two cuts that saw the same number tell more of it, though none saw all; the print says what is missing.
+    const agreed = NO_NUMBER.test(word.text) ? others.find((other) => bears(other) >= 2) : undefined;
+    const taken = best ?? agreed;
+    if (taken) out[line] = [{ ...word, text: taken.text, confidence: taken.confidence }];
     else if (bears(word) === 0 || GARBLED.test(word.text)) open.push(line);
   });
   return { byLine: out, open };

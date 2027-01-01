@@ -83,6 +83,18 @@ it('of two readings that differ by one of two 1s side by side, the one with both
   expect(settleNumbers([[cell('111آ]آ111', 0, 0)]], [0], [[[cell('111111', 0, 54)]]]).open).toEqual([0]);
 });
 
+it('what came of a number in a column of them, with fewer letters than pieces of ink, is read again as one', () => {
+  // 1110 came back as «mo» at 91 in a ruled table, and nothing said so (2027-01-01).
+  const column = ['110', '(1,100)', 'mo', '45', '10م'].map((text, k) => [cell(text, k)]);
+  const pieces = (n: number) => () => n;
+  expect(numberCells(column, () => false, pieces(4))).toEqual([2, 4]);
+  // As many letters as pieces: it is the word it says. And no column of numbers, no number.
+  expect(numberCells(column, () => false, pieces(2))).toEqual([]);
+  expect(numberCells([[cell('mo', 0)], [cell('45', 1)]], () => false, pieces(4))).toEqual([]);
+  const settled = settleNumbers(column, [2, 4], [[[cell('1110', 2, 18)], [cell('10', 4, 60)]], [[cell('110', 2, 28)], [cell('10', 4, 50)]]]);
+  expect([settled.byLine[4]![0]!.text, settled.open]).toEqual(['10', [2]]);
+});
+
 it('Latin letters in a column of short Arabic words are a «نعم», or told of', () => {
   const column = (...texts: string[]) => {
     const { byLine, unclear } = settleAnswers(texts.map((text, k) => [cell(text, k, 85)]));
