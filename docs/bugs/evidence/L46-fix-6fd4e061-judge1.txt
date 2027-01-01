@@ -1,0 +1,42 @@
+L46: Escape pressed in the first moment a viewer's window or menu shows is lost. Test f7faf479, fix 6fd4e061 (draft PR 176), on a0ffa70e.
+The first judge, 2027-01-01 02:37 to 03:05 UTC. Linux web build only (engine of a0ffa70e).
+The judge's own tries: /mnt/project-files/judge-finds/l46/judge-l46.append.ts (Escape one picture later, two pictures later, 20 ms, 45 ms, and a real key right after the click).
+
+##### BEFORE: f7faf479 (tests first)
+tree f7faf479, web build 0
+--- the builder's two new tests, 10 times each
+  20 failed
+--- the judge's tries, 10 times each
+  1) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  10) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  11 failed
+  11) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  2) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  3) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  39 passed (4.3m)
+  4) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  5) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  6) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  7) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+  8) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape two pictures after the menu and the Print window show closes each 
+  9) e2e/judge-l46.spec.ts:398:3 › JUDGE L46: Escape one picture after the menu and the Print window show closes each 
+##### AFTER: 6fd4e061
+tree 6fd4e061, web build 0
+--- the builder's two new tests, 20 times each
+  40 passed (3.0m)
+--- the judge's tries, 20 times each
+  100 passed (6.4m)
+--- the tests around it: mark-keys whole, print, one-tool-on, keyboard
+  48 passed (5.4m)
+--- unit: the viewer's patches
+ Test Files  20 passed (20)
+      Tests  203 passed (203)
+=== done 03:04
+
+the judge's tries before, which failed (of 10 each):
+     10 JUDGE L46: Escape one picture after the menu and the Print window show closes each
+      1 JUDGE L46: Escape two pictures after the menu and the Print window show closes each
+
+Read: before, the builder's two tests fail 20 of 20 and 11 of the judge's 50 tries (one picture later 10 of 10, two pictures later 1 of 10);
+20 ms, 45 ms and the real key were in time on this machine. After: the builder's 40 of 40, the judge's 100 of 100, 48 tests around it
+(mark-keys whole, print, one-tool-on, keyboard) and 203 unit tests pass. Verdict: PASS at 6fd4e061.
