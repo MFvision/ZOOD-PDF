@@ -95,5 +95,5 @@ AFTER THE VERDICT (07:00 UTC), two more lists; the verdict stands.
    old, and it belongs to leftover (a), row L80: LibreOffice writes the bold of a variable font (Cairo, Noto Naskh
    Arabic, as Google Fonts gives them) as a Type 3 font with the plain font's name ("Cairo-Regular" TrueType beside
    "Cairo-Regular" Type 3), and such a bold word turns plain when its line is corrected; colour, size and underline
-   are kept. Pages in Liberation, Carlito and DejaVu (a bold font file of their own): 38 flagged of 1,018, all of the
+   are kept. Pages in Liberation, Carlito and DejaVu (a bold font file of their own): 39 flagged of 1,067, all of the
    kinds already named. Pictures: see/see-lo385.png, see/see-lo534b.png.
