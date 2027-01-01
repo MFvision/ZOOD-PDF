@@ -109,6 +109,9 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   was not listed until the words were typed again. It asks again when the index changes. The test that a
   scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
   Written, not run yet.
+- **A test that leaves a second window on the iPad spoils every test after it:** iPadOS brings the window back
+  with the app, in front, with its own document. 33 tests of run 53067641212 failed for that. The one
+  test that opens a window is a suite of its own now, `WindowUITests`, and runs last. Written, not run yet.
 - **Known limits:** pen strokes not yet put down with Done are in the safety copy only once the app
   or the document is left; a file another app rewrites in place, without a new file, may not be
   noticed while it is open. No real iPhone was tried.

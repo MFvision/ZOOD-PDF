@@ -31,6 +31,9 @@ on:
       only:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
+      device:
+        description: 'Where "only" runs: iPhone, iPad, or both when left empty'
+        default: ''
       every_ios:
         description: 'Tests to run on an iPhone of every iOS this Mac has, from 18 on (several: with spaces)'
         default: ''
@@ -242,7 +245,7 @@ jobs:
           if [ -n "$said" ]; then echo "::error::$said"; fi
           exit $status
       - name: The app itself, every screen test
-        if: ${{ !cancelled() && matrix.part != 'usual' && matrix.part != 'iPad unit tests' && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part != 'usual' && steps.build.outcome == 'success' }}
         env:
           PART: ${{ matrix.part }}
         run: |
@@ -251,7 +254,10 @@ jobs:
             # Five suites were not reached on one Mac (2026-12-31).
             "iPhone tools") KIND=iPhone; SUITES="OpensWithoutUITests LaunchTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests OnboardingUITests LibraryAuditTests" ;;
             "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
-            *) KIND=iPad; SUITES="OpensWithoutUITests LaunchTests FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests ViewUITests LibraryUITests ThemeUITests LibraryAuditTests" ;;
+            # Its unit tests take half an hour, and the iPad's screens over two hours.
+            # WindowUITests leaves a second window, which comes back with the app: last.
+            "iPad unit tests") KIND=iPad; SUITES="ViewUITests LibraryUITests ThemeUITests OnboardingUITests LibraryAuditTests WindowUITests" ;;
+            *) KIND=iPad; SUITES="OpensWithoutUITests LaunchTests FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests" ;;
           esac
           export KIND
           status=0
@@ -286,13 +292,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.only != '' }}
         env:
           ONLY: ${{ inputs.only }}
+          DEVICES: ${{ inputs.device || 'iPhone iPad' }}
         run: |
           status=0
           unit=(); screen=()
           for test in $ONLY; do
             case "$test" in PDFEditorUITests/*) screen+=("-only-testing:$test");; *) unit+=("-only-testing:$test");; esac
           done
-          for kind in iPhone iPad; do
+          for kind in $DEVICES; do
             device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
             echo "== $kind"
             xcrun simctl bootstatus "$device" -b > /dev/null
