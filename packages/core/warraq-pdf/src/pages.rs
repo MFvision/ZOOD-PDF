@@ -9,7 +9,7 @@
 //! the prefix of the saved file.
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use lopdf::{dictionary, Dictionary, Object, ObjectId};
+use lopdf::{dictionary, Dictionary, Document, Object, ObjectId};
 
 use crate::{Error, PdfDocument, Result};
 
@@ -143,6 +143,55 @@ impl PdfDocument {
             self.mark_touched(id);
         }
         Ok(())
+    }
+
+    /// Makes ready for paper: what is marked to be printed and kept off the
+    /// screen (annotation flags Print, 4, and NoView, 32; ISO 32000-2, table
+    /// 167) is drawn like the rest from here on. The renderer draws pages as
+    /// a screen shows them, and printing by pages prints those drawings, so
+    /// a mark meant for paper alone would be nowhere (2026-12-31). For a copy
+    /// about to be printed, never for the person's file. Answers whether
+    /// there was any.
+    pub fn show_paper_only(&mut self) -> Result<bool> {
+        const PRINT: i64 = 4;
+        const NO_VIEW: i64 = 32;
+        let shown = |doc: &Document, dict: &Dictionary| {
+            let flags = crate::marked::annotation_flags(doc, dict)?;
+            (flags & NO_VIEW != 0 && flags & PRINT != 0).then_some(flags & !NO_VIEW)
+        };
+        let mut any = false;
+        for page in self.pages.clone() {
+            let mut annots = self.annots(page);
+            let mut inline = false;
+            for annot in &mut annots {
+                match annot {
+                    Object::Reference(id) => {
+                        let id = *id;
+                        let dict = self.doc.get_dictionary(id).ok();
+                        let Some(flags) = dict.and_then(|dict| shown(&self.doc, dict)) else {
+                            continue;
+                        };
+                        if let Ok(dict) = self.doc.get_dictionary_mut(id) {
+                            dict.set("F", flags);
+                            self.mark_touched(id);
+                            any = true;
+                        }
+                    }
+                    Object::Dictionary(dict) => {
+                        if let Some(flags) = shown(&self.doc, dict) {
+                            dict.set("F", flags);
+                            inline = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if inline {
+                self.set_annots(page, annots)?;
+                any = true;
+            }
+        }
+        Ok(any)
     }
 
     /// Puts the pages in a new order: `order[k]` is the current index of the

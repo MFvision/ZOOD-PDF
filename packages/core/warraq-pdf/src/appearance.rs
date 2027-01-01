@@ -659,11 +659,7 @@ impl PdfDocument {
     /// For a drop-down that holds one of its options' stored values: that
     /// value, and the words the option shows, when the two differ.
     fn mislabelled(&self, id: ObjectId, dict: &Dictionary) -> Option<(String, String)> {
-        let flags = dict
-            .get(b"F")
-            .ok()
-            .and_then(|f| f.as_i64().ok())
-            .unwrap_or(0);
+        let flags = crate::marked::annotation_flags(&self.doc, dict).unwrap_or(0);
         if flags & ANNOT_HIDDEN != 0 {
             return None;
         }
@@ -694,11 +690,7 @@ impl PdfDocument {
 
     fn job_for(&self, id: ObjectId, forced: &BTreeSet<ObjectId>, faces: &Faces) -> Option<Job> {
         let dict = self.doc.get_dictionary(id).ok()?;
-        let flags = dict
-            .get(b"F")
-            .ok()
-            .and_then(|f| f.as_i64().ok())
-            .unwrap_or(0);
+        let flags = crate::marked::annotation_flags(&self.doc, dict).unwrap_or(0);
         if flags & ANNOT_HIDDEN != 0 {
             return None;
         }

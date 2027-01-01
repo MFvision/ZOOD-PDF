@@ -572,6 +572,22 @@ def make_photo():
     print("wrote photo-arabic.jpg")
 
 
+def make_photo_kinds():
+    """One picture in each way a JPEG's pixels are commonly written, for the check that counts its blocks."""
+    picture = Image.merge("RGB", [Image.linear_gradient("L").rotate(turn).resize((213, 157)) for turn in (0, 90, 180)])
+    draw = ImageDraw.Draw(picture)
+    for y in range(9):
+        draw.text((8, 6 + 16 * y), f"Photo line {y}: {y * 4721}", fill=(255 - 20 * y, 20 * y, 90))
+    for name, image, options in (
+        ("progressive", picture, {"progressive": True}),
+        ("progressive-restarts", picture, {"progressive": True, "restart_marker_blocks": 5}),
+        ("restarts", picture, {"restart_marker_blocks": 3, "subsampling": "4:2:2"}),
+        ("cmyk", picture.convert("CMYK"), {}),
+        ("narrow", picture.convert("L").crop((0, 0, 9, 157)).resize((9, 1570)), {}),
+    ):
+        image.save(os.path.join(HERE, f"photo-{name}.jpg"), quality=85, **options)
+
+
 def make_unsaved_totals():
     """A workbook as a reporting system writes it: formulas, and no result saved with them."""
     main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -595,5 +611,6 @@ if __name__ == "__main__":
     make_text_files()
     make_pictures()
     make_compressions()
+    make_photo_kinds()
     make_scan()
     make_photo()

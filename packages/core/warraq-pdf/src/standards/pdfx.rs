@@ -241,11 +241,7 @@ impl PdfDocument {
                 if matches!(subtype, b"PrinterMark" | b"TrapNet" | b"Link" | b"Popup") {
                     continue;
                 }
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 if flags & 4 == 0 || flags & 2 != 0 {
                     continue;
                 }
@@ -604,11 +600,7 @@ impl PdfDocument {
                     gone.insert(*id);
                     continue;
                 }
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 if flags & 4 != 0 && flags & 2 == 0 {
                     if let Some((stream, m)) = self.flattened_placement(annot) {
                         forms.push((stream, m.0));

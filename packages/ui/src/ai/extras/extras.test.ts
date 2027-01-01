@@ -134,6 +134,21 @@ describe('smart form fill', () => {
     expect(fillableFields({ fields } as FormModel, () => on).map((one) => one.asked ?? false)).toEqual([false, false, true, true, false]);
   });
 
+  // The owner's page is filled in by the owner, unless the form has a tenant's page too (A35).
+  it('under a heading ZOOD does not know the boxes are asked, and so are two sides of one agreement on two pages', () => {
+    const at = (words: string, y: number) => ({ text: words, x: 20, y, width: words.length * 6, height: 14, direction: 'ltr' as const });
+    const asked = (...headings: string[]) => {
+      const fields = headings.map((_, page) => {
+        const one = field(`f${page}`, [110, 88, 300, 106]);
+        return { ...one, widgets: one.widgets.map((widget) => ({ ...widget, page })) };
+      });
+      return fillableFields({ fields } as FormModel, (page) => [at(headings[page]!, 60), at('Mobile:', 90)]).map((one) => one.asked ?? false);
+    };
+    expect(asked('Notary')).toEqual([true]);
+    expect(asked('Owner')).toEqual([false]);
+    expect(asked('Owner', 'Tenant')).toEqual([true, true]);
+  });
+
   it('a form named after a doctor or a manager is still the person\'s to fill in', () => {
     const at = (words: string, y: number) => ({ text: words, x: 20, y, width: words.length * 6, height: 14, direction: 'ltr' as const });
     for (const title of ['Doctor visit form', 'Manager training registration']) {

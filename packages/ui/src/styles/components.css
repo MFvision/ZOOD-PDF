@@ -84,10 +84,11 @@
   color: var(--accent);
 }
 
-/* A disabled push button keeps its bezel; only its label fades. */
+/* A disabled push button keeps its bezel, and only its label fades: to a grey
+   that can still be read, its glyph a step further. */
 .push-btn:disabled,
 .icon-btn-labeled:not(.toolbar *, .menubar *):disabled {
-  color: var(--tertiary-label);
+  color: var(--secondary-label);
   opacity: 1;
 }
 
@@ -109,6 +110,17 @@
 .icon-btn-primary .lucide,
 .icon-btn-primary:not(.toolbar *, .menubar *) .lucide {
   color: inherit;
+}
+
+/* Off, it is a plain button, and fills with the accent once there is something
+   to do. It kept the accent, with grey words on it that nobody could read
+   (row L4 of the bug list, 2026-12-31). */
+.icon-btn-primary:disabled,
+.icon-btn-primary:not(.toolbar *, .menubar *):disabled {
+  color: var(--secondary-label);
+  background: var(--control-background);
+  box-shadow: var(--shadow-control);
+  opacity: 1;
 }
 
 .icon-btn-primary:hover:not(:disabled, [aria-disabled="true"]) {

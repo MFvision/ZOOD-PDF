@@ -12,6 +12,10 @@ const NEAR: usize = 12;
 /// How far under a line's first baseline, in its size, a letter is still on it
 /// (the reader's own measure, `warraq-text/src/extract.rs`).
 const SAME_LINE: f32 = 0.55;
+/// How far under the letters beside it, in their size, a lowered figure can
+/// be (the reader's measure too), and the most looked for on a line.
+const MOST_LOWERED: f32 = 0.5;
+const MAX_LOWERED: usize = 200;
 /// Letters larger than this are not looked for under a smaller line's box.
 const MOST_SIZE: f32 = 100.0;
 /// The widest blank a line under words runs on over, in their size: a few
@@ -102,6 +106,32 @@ impl PageLooks {
             .filter(|g| g.y <= end || g.y - baseline <= SAME_LINE * g.size)
             .filter(|g| g.x >= line.x - g.size && g.x <= line.x + line.width + g.size)
             .collect();
+        own.sort_by(|a, b| a.x.total_cmp(&b.x));
+        // With both, a lowered 2 is further under the raised one than that
+        // ("m² H₂O"). It is the line's when the line has a letter there and
+        // none of the others is it: small print under a word has one over it.
+        let Some((base, size)) = most_of(&own) else {
+            return own;
+        };
+        let over = |g: &GlyphLook, x: f32| (g.x..=g.x + g.advance).contains(&x);
+        let bare: Vec<f32> = line
+            .text
+            .chars()
+            .zip(&line.spans)
+            .filter(|(c, _)| !c.is_whitespace())
+            .map(|(_, (x0, x1))| (x0 + x1) / 2.0)
+            .filter(|x| !own.iter().any(|g| over(g, *x)))
+            .take(MAX_LOWERED)
+            .collect();
+        if bare.is_empty() {
+            return own;
+        }
+        let from = self.glyphs.partition_point(|g| g.y <= base);
+        let lowered = self.glyphs.get(from..).unwrap_or_default().iter();
+        let lowered = lowered
+            .take_while(|g| g.y - base <= MOST_LOWERED * size)
+            .filter(|g| g.size <= 0.85 * size && bare.iter().any(|x| over(g, *x)));
+        own.extend(lowered);
         own.sort_by(|a, b| a.x.total_cmp(&b.x));
         own
     }
@@ -228,6 +258,12 @@ impl PageLooks {
                 smooth_over(bitmap, [x0, y0, x1, y1]);
             }
         }
+    }
+
+    /// Where most of a line's letters stand, down the page: its box says so
+    /// only of its topmost letter, which may be a raised 2.
+    pub fn baseline(&self, line: &TextLine) -> Option<f32> {
+        most_of(&self.own(line)).map(|(baseline, _)| baseline)
     }
 
     /// The runs of a level line; none where its letters' places are unknown.
@@ -553,6 +589,34 @@ mod tests {
         raised.height = 7.2;
         assert_eq!(looks.runs(&raised), runs);
         assert_eq!(main_run(&raised.text, &runs).map(|r| r.size), Some(10.0));
+    }
+
+    #[test]
+    fn a_lowered_figure_is_told_on_a_line_that_has_a_raised_one_too() {
+        // "m² H₂O", and small print under the m that is no part of the line.
+        let set = |x: f32, y, size| glyph(x, y, size, 0);
+        let looks = page(vec![
+            set(0.0, 100.0, 10.0),
+            set(10.0, 96.0, 6.0),
+            set(30.0, 100.0, 10.0),
+            set(40.0, 103.0, 6.0),
+            set(50.0, 100.0, 10.0),
+            set(1.0, 104.5, 6.0),
+        ]);
+        let mut both = line("m2 H2O", 10.0);
+        for at in [1, 4] {
+            both.spans[at].1 -= 4.0;
+        }
+        // The box of the raised 2, the line's first letter from the top.
+        both.y = 96.0 - 6.0;
+        both.height = 7.2;
+        assert_eq!(looks.baseline(&both), Some(100.0));
+        let runs = looks.runs(&both);
+        let said: Vec<_> = runs.iter().map(|r| (r.from, r.to, r.raised)).collect();
+        assert_eq!(
+            said,
+            [(0, 1, 0), (1, 3, 1), (3, 4, 0), (4, 5, -1), (5, 6, 0)]
+        );
     }
 
     /// The runs under and through which something is drawn, of "a bc d" on

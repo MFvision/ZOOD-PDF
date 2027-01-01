@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { desktop } from './desk';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, runsOn, showWholePage, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, pageOnScreen, runsOn, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -601,6 +601,114 @@ test.describe('links and bookmarks', () => {
     }
     await page.keyboard.press('Alt+ArrowRight');
     await expect.poll(() => embedPage(page)).toBe(4);
+  });
+
+  test('back at a short last page, the toolbar names it and not the page before, which is whole on screen too', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, READER);
+    const box = page.getByRole('toolbar').getByLabel('Current page');
+    for (const n of ['6', '2']) {
+      await box.fill(n);
+      await box.press('Enter');
+      await expect.poll(() => embedPage(page)).toBe(Number(n));
+      await settled(page);
+    }
+    const at = await overPages(page);
+    await page.mouse.click(at.x, at.y);
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(box).toHaveValue('6');
+    await page.waitForTimeout(1500);
+    await expect(box).toHaveValue('6');
+    // Moved by hand, it says the page seen best again.
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, -5000);
+    await expect(box).toHaveValue('1');
+  });
+
+  for (const how of ['the wheel', 'Page Down'] as const) {
+    test(`turned by ${how} after a page asked for in the box, the box follows though EmbedPDF takes itself to be on its way`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openSettled(page, corpus('generated/perf-text-100-pages.pdf'));
+      await page.waitForTimeout(3000);
+      const box = page.getByRole('toolbar').getByLabel('Current page');
+      await box.fill('40');
+      await box.press('Enter');
+      await expect.poll(() => pageOnScreen(page, 100)).toBe(40);
+      await page.waitForTimeout(1500);
+      // EmbedPDF misses the end of its way there now and then, on a busy computer: put in that state here.
+      await page.evaluate(async () => {
+        const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getPlugin(id: string): Any }> }).registry;
+        registry.getPlugin('scroll').startPageChange(registry.getPlugin('document-manager').provides().getActiveDocumentId(), 40);
+      });
+      const at = await overPages(page);
+      if (how === 'the wheel') {
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.wheel(0, 6000);
+      } else {
+        await page.mouse.click(at.x, at.y);
+        for (let press = 0; press < 8; press += 1) {
+          await page.keyboard.press('PageDown');
+          await page.waitForTimeout(250);
+        }
+      }
+      await page.waitForTimeout(1500);
+      const there = await pageOnScreen(page, 100);
+      expect(there).toBeGreaterThan(41);
+      const said = Number(await box.inputValue());
+      expect(Math.abs(said - there), `on screen ${there}, the box says ${said}`).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('a view made less tall, as by a message above the pages, does not take back a scroll', async ({ page, stayLocal: _ }) => {
+    // Opened at the width of the page, as a file is, unless that blows it up past 150 %.
+    await withSettings(page, { openZoom: 'fit-width' });
+    await page.setViewportSize({ width: 1150, height: 760 });
+    await page.goto('/');
+    await openSettled(page, corpus('generated/perf-text-100-pages.pdf'));
+    await page.waitForTimeout(3000);
+    // 150 ms after the change EmbedPDF put the view where it last knew it to be. A scroll of that moment was lost.
+    await page.evaluate(() => {
+      const was = Element.prototype.scrollTo as (this: Element, ...to: unknown[]) => void;
+      Element.prototype.scrollTo = function (this: Element, ...to: unknown[]) {
+        const seen = globalThis as unknown as { __back?: number };
+        if ((to[0] as ScrollToOptions | undefined)?.behavior === 'instant') seen.__back = (seen.__back ?? 0) + 1;
+        was.apply(this, to);
+      };
+    });
+    const zoom = await embedZoom(page);
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: size.width, height: size.height - 41 });
+    await page.waitForTimeout(800);
+    expect(await embedZoom(page)).toBe(zoom);
+    expect(await page.evaluate(() => (globalThis as unknown as { __back?: number }).__back ?? 0), 'times the view was put back').toBe(0);
+    // Another width, and the pages are fitted to it as before (the tools' side gives way here, so the view is wider).
+    await page.setViewportSize({ width: size.width - 200, height: size.height - 41 });
+    await expect.poll(() => embedZoom(page)).not.toBe(zoom);
+  });
+
+  test('with several pages on screen at once, the page box and Previous page name the page asked for', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openSettled(page, corpus('generated/perf-text-100-pages.pdf'));
+    const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true }).first();
+    for (let n = 0; n < 8 && (await embedZoom(page)) > 0.3; n += 1) {
+      await zoomOut.click();
+      await page.waitForTimeout(200);
+    }
+    const box = page.getByRole('toolbar').getByLabel('Current page');
+    await box.fill('100');
+    await box.press('Enter');
+    await page.waitForTimeout(3000);
+    await expect(box).toHaveValue('100');
+    for (const expected of ['99', '98']) {
+      await page.getByRole('button', { name: 'Previous page', exact: true }).click();
+      await page.waitForTimeout(1500);
+      await expect(box).toHaveValue(expected);
+    }
+    for (const expected of ['99', '100']) {
+      await page.getByRole('button', { name: 'Next page', exact: true }).click();
+      await page.waitForTimeout(1500);
+      await expect(box).toHaveValue(expected);
+    }
   });
 });
 

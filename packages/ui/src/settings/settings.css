@@ -343,7 +343,7 @@ html[data-look="mono"] .prefs-nav-icon {
 }
 
 .prefs-button:disabled {
-  opacity: 0.45;
+  opacity: 0.65;
 }
 
 .prefs-button.is-danger {

@@ -177,6 +177,21 @@ so a word added there is also somebody else's with a number or a letter after it
   guarantor or an emergency has its values asked, but for a label that names the person ("Employee name").
 - The office's part ("Application received by", "For clinic use", «لاستخدام العيادة», `headsTheOffice`)
   gets nothing, unless the title or "Personal details" stands between it and the field.
+- Only a heading ZOOD knows is ticked (A35, `headsAnUnknown`). A list of trades never ended: 24 of the
+  checker's 74 headings still ticked the person's own name ("Notary", «أمين الصندوق»). So it is the
+  ordinary words that are listed (`THINGS`), and under any other heading the values are shown and asked.
+  If an ordinary heading asks, add its word there; never one that may be somebody ("reference",
+  "approval", "family") or has a name or a telephone of its own ("hotel", "course").
+- "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
+  form could be. With a seller, an applicant or a company named on any page, they are asked
+  (`rolesIn`). A label "Owner name" is still left empty.
+- Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
+- On a scan a misread word is not an unknown person. One reading's good heading stands for another's
+  nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
+  wrong («نوذج», `isMisreadForm`), and long lines, questions and the words of tick boxes are no headings.
+  Without this, a 12-page set of made-up scans went from 19 ticked boxes to 10, and four tests of
+  `scan-fill.spec.ts` failed. With it, 25 made-up scans tick what they did before.
+- The signature line of a scan is found and not marked on purpose: Place signature is for it (D6).
 - Talking through a form asks for such a box and does not offer the person's own detail, nor remember
   the answer as theirs (`ai/talk/formQuestions.ts`).
 - Tests before fixes: `b386173e` then `25b30ad4`, `35ecf081` then `f141f1cb`, `00c6fbbf` then `860afe80`, `524a6226` then
@@ -317,8 +332,32 @@ committed before its fix, failing there and passing after.
   Nothing was run on Windows, a Mac or a phone. The iPhone app gets the digits fix with its
   next engine build; it does not pass the extra faces to `forms.fix_appearances`, so a ✓ in a
   field there is as before.
+- **Rows L3, L4, L8, J24 and J25** (same day, same branch, on version 1.0 as joined in PR 165):
+  - Marks nested 100,000 deep are read as fast as marks side by side; with text inside them
+    Accessibility had run out of memory (`standards/scan.rs`, `hayro_backend.rs`,
+    `tests/nested_marks.rs`).
+  - A switched-off button can be read in every look, light and dark, and a main one is plain until
+    there is something to do (`e2e/off-buttons.spec.ts`: 3.5 to 1 or better; it was 1.06 at worst).
+  - Fill & sign, Comment and Redact show the tool in the hand as the one that is on; Fill form
+    fields is on when nothing is, and pressing it puts the tool away (`e2e/one-tool-on.spec.ts`).
+  - A box marked not to be shown on screen is not drawn, and is still printed when it is for paper
+    (`pages.for_paper`, `tests/drawn_states.rs`, `e2e/print.spec.ts`).
+  - Escape in a field's properties puts the tool away; a new name is a step of Undo; leaving a box
+    unchanged is not (`e2e/field-properties.spec.ts`). Linking two fields that share a name is
+    asked about first and is still not a step Undo takes back.
+  - Found on the way: since ticks are drawn (row J1), a tick with a mark in its picture cost the
+    whole page its `/ActualText`; `marked.rs` now chooses a box's picture as the renderer does.
+  - Seen, not fixed here: with the machine busy, a page typed right after a search is closed is
+    sometimes not gone to (about 1 in 20). PR 158 has it cured (80 of 80 tries, its own report):
+    keep its `embed/journeys.ts` and page box when the two are joined.
+  - The help guides' pictures were not retaken: one that shows a switched-off main button shows it
+    in its old colour.
 - **For whoever runs the tests:** `save-integrity.spec.ts` must not be run with
   `--fully-parallel`: its tests write to the same file names and read each other's files.
+- **For whoever runs the tests:** `save-integrity.spec.ts` can be run with several workers now.
+  Its tests wrote to the same file names and read each other's files, which once looked like a
+  signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
+  just before Save, are kept by a test there.
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -343,6 +382,14 @@ committed before its fix, failing there and passing after.
   numbers, before and after, are at the top of `docs/testing/benchmarks.md`.
 - **A fault found on the way:** the viewer's queue could run an edit after the save that was
   asked for after it. Fixed, with `packages/ui/src/embed/engineQueue.test.ts`.
+- **A page asked for right after a file opens is gone to** (J16 on the bug list): the opening zoom,
+  and a bar or panel changing the size of the view a moment later, put it back on page 1. It waits
+  for the zoom (`home/pendingPage.ts`), and `embed/journeys.ts`, taken from pull request 160, sees
+  it there. That file changed here: take this version of it when the two are joined.
+  Most of these jumps had one root: every message that comes up above the pages makes the view less
+  tall, and the viewer then set the same zoom again and scrolled back (`embed/steadyZoom.ts`). The
+  page box holds still while a number is typed or selected in it, follows the wheel, and names the
+  page asked for when several are whole on screen (G11).
 - **Left alone:** the small desktop windows load the whole interface; at most 9 MB each to gain.
   Office conversion into the engine: after 1.0 (`docs/architecture-assessment.md`, R5).
 - **Slower than before:** opening a file again after the last one was closed, by 0.2 s on the
@@ -456,6 +503,22 @@ The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows ro
 - **Tried, and where:** Linux only. The open command was checked in what the real installer
   compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
   **Not tried** on Windows or on a Mac.
+- Row J15 of the bug list. A TIFF of many pages gave its first page only, and a file that could not
+  be used was dropped without a word: in Combine, in Pages › pictures, in the scanner, in the
+  share sheet and in the Shortcut. Every page of a TIFF is a page now, and what was left out is
+  named (or counted, where a photo has no name). One damaged or protected PDF no longer stops the
+  others from being combined. The reading is in one place, `WarraqCore/Sources/PicturePages.swift`.
+- Found on the way: a HEIC photo put among the pages was refused, because the engine does not read
+  that kind; it is turned into a JPEG first. Sort with ZOOD could put originals away although one of
+  them was missing from the merged file, or a part from the split; it now does all or nothing
+  (by reading; there is no test for that one).
+- `iOS compile` can be given a commit from before a fix and the names of tests: it runs them there
+  too, and fails when they pass, so a fix and its proof share one wait for a Mac.
+- Proven on GitHub's iPhone (run 53011194673): the 8 tests of `PicturesTests` all fail on the code
+  before the fix. With it 7 passed and one found a fault in the fix itself: a TIFF with a small copy
+  of its first page lost a real page. The first correction was wrong too (run 53024763879: page 1, the
+  copy, page 2, and page 3 lost): the iPhone leaves the copies out of its count but not out of its
+  places. Each page of such a file is now read by itself; the test gives every page its own width.
 
 ## The owner's notes of 2026-12-31: four more problems, listed and not yet worked on
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
@@ -750,6 +813,24 @@ unread. Not released.
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
   cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
+- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
+  without the limits that make no sense, or left out and counted.
+- **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
+  and others read "الرشكة" for "الشركة" and "السالم" for "السلام" in PDFs made here, so search and
+  copy were wrong everywhere but in ZOOD. They take a right-to-left word as it stands and turn it
+  round letter by letter, and a glyph that says two letters, or is pulled under its neighbour,
+  comes out in the wrong order. `/ActualText` does not help. Every such letter now has a glyph of
+  its own in the embedded font (`warraq-pdf/src/letters.rs`), with the same drawing. It covers all
+  that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
+  text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
+  Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
+  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. The
+  checker read 1,922 words of its own with six readers and passed it. Still so: a haraka on the
+  last letter of a word ("جداً") comes out beside its word in MuPDF and in Firefox's reader, which
+  hang a mark on whatever was drawn before it. The other order was tried and breaks every reader.
+  Not tried in Adobe Acrobat or Apple's Preview.
+- **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
+  in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -798,7 +879,6 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
-
 ## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
 
 A file that asks for a password was opened with it, pages were extracted in Organize, and the new

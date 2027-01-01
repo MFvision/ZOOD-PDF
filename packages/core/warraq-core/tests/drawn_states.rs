@@ -2,11 +2,23 @@
 //! drawn with the one it is in. Ticks were missing from every page our own
 //! engine draws: exported pictures, Present, Compare (2026-12-31).
 
+use std::fmt::Display;
+
 use warraq_core::Document;
 
 /// One page with one box, `widget` saying which of its two pictures it shows:
 /// `Yes` paints it black, `Off` leaves it empty.
 fn page_with(widget: &str) -> Vec<u8> {
+    page_flagged(4, widget)
+}
+
+/// The same with the box's annotation flags (ISO 32000-2, table 167).
+fn page_flagged(flags: impl Display, widget: &str) -> Vec<u8> {
+    page_saying(flags, widget, "", "0 g 0 0 20 20 re f")
+}
+
+/// The same on a page with `content` of its own, the box ticked as `tick` draws it.
+fn page_saying(flags: impl Display, widget: &str, content: &str, tick: &str) -> Vec<u8> {
     let stream = |content: &str| {
         format!(
             "<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length {} >>\nstream\n{content}\nendstream",
@@ -16,14 +28,20 @@ fn page_with(widget: &str) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] >>".to_string(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Annots [4 0 R] \
+         /Contents 8 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 \
+         /BaseFont /Helvetica >> >> >> >>"
+            .to_string(),
         format!(
-            "<< /Type /Annot /Subtype /Widget /FT /Btn /F 4 /Rect [40 40 60 60] \
+            "<< /Type /Annot /Subtype /Widget /FT /Btn /F {flags} /Rect [40 40 60 60] \
              /AP << /N << /Yes 5 0 R /Off 6 0 R >> >> {widget} >>"
         ),
-        stream("0 g 0 0 20 20 re f"),
+        stream(tick),
         stream("q Q"),
         "<< /V /Yes >>".to_string(),
+        stream(content),
+        "32".to_string(),
+        "36".to_string(),
     ];
     let mut pdf = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
@@ -47,7 +65,11 @@ fn page_with(widget: &str) -> Vec<u8> {
 }
 
 fn ink(widget: &str) -> usize {
-    let doc = Document::open(page_with(widget), None).unwrap();
+    ink_of(page_with(widget))
+}
+
+fn ink_of(pdf: Vec<u8>) -> usize {
+    let doc = Document::open(pdf, None).unwrap();
     let page = doc.render_page(0, 1.0).unwrap();
     page.rgba.chunks(4).filter(|dot| dot[0] < 100).count()
 }
@@ -66,4 +88,103 @@ fn a_box_that_names_no_state_shows_its_value_or_is_off() {
     assert_eq!(ink(""), 0, "no value");
     assert_eq!(ink("/V /Unknown"), 0, "a value with no picture");
     assert_eq!(ink("/AS 5"), 0, "nonsense");
+}
+
+/// Row J24 of the bug list (2026-12-31): a box a form keeps off the screen
+/// (NoView, 32) was drawn. Other readers, PDFium among them, draw nothing.
+#[test]
+fn a_box_kept_off_the_screen_is_not_drawn() {
+    assert!(
+        ink_of(page_flagged(4, "/AS /Yes")) > 300,
+        "printed and shown"
+    );
+    assert!(
+        ink_of(page_flagged(0, "/AS /Yes")) > 300,
+        "shown, not printed"
+    );
+    for (flags, said) in [
+        (2, "hidden"),
+        (32, "not on screen"),
+        (32 | 4, "on paper only"),
+    ] {
+        assert_eq!(ink_of(page_flagged(flags, "/AS /Yes")), 0, "{said}");
+    }
+}
+
+/// The words a page says its letters stand for are kept whatever box is on
+/// it. They are paired with what was drawn by counting marks, those in the
+/// boxes' pictures too: once a tick was drawn and its marks were not counted,
+/// the whole page fell back to the letters alone (2026-12-31).
+#[test]
+fn a_box_with_marks_in_its_picture_leaves_the_page_its_words() {
+    let content = "/Span << /ActualText (Total) >> BDC BT /F1 9 Tf 9 80 Td (xyz) Tj ET EMC";
+    let tick = "/Tx BMC 0 g 0 0 20 20 re f EMC";
+    for (flags, widget, said) in [
+        (4, "/AS /Yes", "ticked"),
+        (4, "/AS /Off", "not ticked"),
+        (4, "/V /Yes", "ticked by its value"),
+        (4, "/Parent 7 0 R", "ticked by its field's value"),
+        (4, "/AS /Gone", "a state it has no picture for"),
+        (2, "/AS /Yes", "hidden"),
+        (32, "/AS /Yes", "not on screen"),
+    ] {
+        let doc = Document::open(page_saying(flags, widget, content, tick), None).unwrap();
+        let text = doc.extract_text(0).unwrap();
+        assert_eq!(text.trim(), "Total", "{said}");
+    }
+}
+
+/// A box for paper only (NoView with Print) is drawn once the page is made
+/// ready for paper, and one that is hidden from both stays hidden.
+#[test]
+fn a_box_for_paper_only_is_drawn_for_paper() {
+    for (flags, printed) in [(32 | 4, true), (32, false), (2 | 32 | 4, false), (4, true)] {
+        let mut doc = Document::open(page_flagged(flags, "/AS /Yes"), None).unwrap();
+        doc.call("pages.for_paper", "{}", vec![]).unwrap();
+        let page = doc.render_page(0, 1.0).unwrap();
+        let ink = page.rgba.chunks(4).filter(|dot| dot[0] < 100).count();
+        assert_eq!(ink > 300, printed, "flags {flags}");
+    }
+}
+
+/// However a file writes its flags, the drawn page, its words and its paper
+/// copy read them the same: as a number of its own beside the box (`9 0 R` is
+/// 32, `10 0 R` is 36), as a real, as a negative one. What is shown is what
+/// PDFium shows for each. A paper-only box whose flags stood elsewhere was
+/// printed nowhere, and a page with a flag written oddly lost its words (row
+/// L28 of the bug list, 2026-12-31).
+#[test]
+fn flags_are_read_the_same_however_they_are_written() {
+    let content = "/Span << /ActualText (Total) >> BDC BT /F1 9 Tf 9 80 Td (xyz) Tj ET EMC";
+    let tick = "/Tx BMC 0 g 0 0 20 20 re f EMC";
+    // The flags as written, whether a screen shows the box, whether paper does.
+    for (flags, screen, paper) in [
+        ("9 0 R", false, false),
+        ("10 0 R", false, true),
+        ("32.0", false, false),
+        ("36.0", false, true),
+        ("4.0", true, true),
+        ("-1", false, false),
+        ("-31", false, false),
+        ("-3", false, true),
+        ("4294967295", false, false),
+        ("2147483680", false, false),
+        ("2147483684", false, true),
+        ("4294967328", true, true),
+        ("/NoView", true, true),
+    ] {
+        let file = page_saying(flags, "/AS /Yes", content, tick);
+        let mut doc = Document::open(file, None).unwrap();
+        let ink = |doc: &Document| {
+            let page = doc.render_page(0, 1.0).unwrap();
+            let lines = page.rgba.chunks(400).skip(40).take(20);
+            let black = |line: &[u8]| line.chunks(4).filter(|dot| dot[0] < 100).count();
+            lines.map(black).sum::<usize>()
+        };
+        assert_eq!(ink(&doc) > 300, screen, "/F {flags} on screen");
+        assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "/F {flags}");
+        doc.call("pages.for_paper", "{}", vec![]).unwrap();
+        assert_eq!(ink(&doc) > 300, paper, "/F {flags} on paper");
+        assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "/F {flags}");
+    }
 }

@@ -16,6 +16,8 @@ final class PagesModel {
     /// What went wrong, shown once: one of the app's own messages (a key
     /// of the String Catalog) or the core's.
     var error: LocalizedStringKey?
+    /// Said when the change was made without some of what was chosen for it.
+    var note: LocalizedStringKey?
     /// A file that came out (extracted or split pages), ready to share.
     var produced: [URL] = []
     weak var undoManager: UndoManager?
@@ -105,17 +107,37 @@ final class PagesModel {
     }
 
     /// Pictures as pages at `at`: the core makes a PDF of them first
-    /// (`create.images`, each upright by its EXIF orientation), then inserts it.
-    func insert(pictures: [Data], at: Int) {
-        guard !pictures.isEmpty else { return }
+    /// (`create.images`, each upright by its EXIF orientation), then inserts
+    /// it. A JPEG or a PNG goes in as it is; the kinds the core does not read
+    /// (the iPhone's own HEIC) are turned into a JPEG here. `unreadable` is
+    /// how many of those chosen could not even be fetched.
+    func insert(pictures: [Data], unreadable: Int = 0, at: Int) {
+        guard !pictures.isEmpty || unreadable > 0 else { return }
         working = true
         Task {
             do {
-                struct Args: Encodable { let paper = "own"; let orientation = "auto" }
-                let made = try await Core.callStatic(op: "create.images", args: Args(), blobs: pictures)
-                guard let pdf = made.blobs.first else { throw CoreError.badReply("create.images answered no file") }
+                var pages: [Data] = []
+                var missing = unreadable
+                var room = PicturePages.Room.app
+                for picture in pictures {
+                    guard let read = await PicturePages.reading(picture, maxPixels: 4000, room: room, keepingOriginals: true) else {
+                        missing += 1
+                        continue
+                    }
+                    pages += read.pages
+                    missing += read.missing
+                    room.pages -= read.pages.count
+                    room.bytes -= read.pages.reduce(0) { $0 + $1.count }
+                }
+                guard !pages.isEmpty, let made = try? await PicturePages.pdf(of: pages) else {
+                    self.error = "These pictures could not be read, so no page was added."
+                    working = false
+                    return
+                }
+                missing += made.leftOut
                 struct Insert: Encodable { let at: Int; let password: String? }
-                try await model.apply("pages.insert_file", args: Insert(at: at, password: nil), blobs: [pdf], undoManager: undoManager)
+                try await model.apply("pages.insert_file", args: Insert(at: at, password: nil), blobs: [made.bytes], undoManager: undoManager)
+                if missing > 0 { note = "\(missing) pictures could not be added." }
             } catch {
                 self.error = Self.describe(error)
             }

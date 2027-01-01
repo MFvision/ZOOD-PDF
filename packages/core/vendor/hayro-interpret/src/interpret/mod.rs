@@ -18,7 +18,7 @@ use crate::x_object::{
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::content::ops::TypedInstruction;
 use hayro_syntax::object::dict::keys::{ANNOTS, AP, AS, F, MCID, N, OC, PARENT, RECT, V};
-use hayro_syntax::object::{Array, Dict, Name, Object, Rect, Stream, dict_or_stream};
+use hayro_syntax::object::{Array, Dict, Name, Number, Object, Rect, Stream, dict_or_stream};
 use hayro_syntax::page::{Page, Resources};
 use kurbo::{Affine, Point, Shape};
 use smallvec::smallvec;
@@ -159,10 +159,11 @@ pub fn interpret_annotations<'a>(
     let resources = page.resources();
     if let Some(annot_arr) = page.raw().get::<Array<'_>>(ANNOTS) {
         for annot in annot_arr.iter::<Dict<'_>>() {
-            let flags = annot.get::<u32>(F).unwrap_or(0);
+            let flags = annotation_flags(&annot);
 
-            // Annotation should be hidden.
-            if flags & 2 != 0 {
+            // Annotation should be hidden: 2, or 32, which keeps it off the
+            // screen. ZOOD PDF: 32 was not looked at (2026-12-31).
+            if flags & (2 | 32) != 0 {
                 continue;
             }
 
@@ -225,6 +226,18 @@ pub fn interpret_annotations<'a>(
             }
         }
     }
+}
+
+/// ZOOD PDF: an annotation's flags as PDFium reads them: a real cut to its
+/// whole part, a negative number as the bits it stands for, and what does not
+/// fit 32 bits as no flags. Upstream drew a box whose flags are negative.
+/// `annotation_flags` in warraq-pdf's `marked.rs` reads them the same way, or
+/// the marks in a box are met by one and not the other.
+fn annotation_flags(annot: &Dict<'_>) -> u32 {
+    let number = annot.get::<Number>(F).map_or(0, |number| number.as_i64());
+    u32::try_from(number)
+        .or_else(|_| i32::try_from(number).map(|number| number as u32))
+        .unwrap_or(0)
 }
 
 /// ZOOD PDF: the picture an annotation shows now.

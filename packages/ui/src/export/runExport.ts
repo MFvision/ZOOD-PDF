@@ -312,7 +312,7 @@ async function layoutPages(
       // What the box is set in, so that what differs from it is told as different.
       const runs = textHidden ? [] : own.map((l) => ownRuns(l, { ...main, font: p.font, size }));
       return {
-        ...box,
+        ...(own.length === 1 && !vertical ? standing(own[0]!, box, size) : box),
         lines: trimmed.map((l) => l.text),
         direction: p.direction,
         alignment: p.alignment,
@@ -340,6 +340,19 @@ async function layoutPages(
     request.onProgress?.(index + 1, doc.pageCount);
   }
   return { pages, reduced };
+}
+
+/**
+ * The box of one line of several looks, by where its letters stand and not by
+ * its own box, which is its topmost letter's: with a raised 2 and a larger
+ * word the line stood on the one under it. Its first line is as far under a
+ * box's top as its largest letters are high.
+ */
+function standing<T extends { y: number; height: number }>(line: TextLineData, box: T, size: number): T & { largest?: number } {
+  const runs = line.runs ?? [];
+  if (line.baseline === undefined || runs.length < 2) return box;
+  const largest = Math.max(size, ...runs.map((run) => run.size));
+  return { ...box, y: line.baseline - largest, height: largest * 1.2, ...(largest > size ? { largest } : {}) };
 }
 
 /** What the page's two drawings say a box's letters are painted in: null for letters of the picture's own, undefined where nothing was drawn to ask. */

@@ -782,6 +782,61 @@ fn a_scan_damaged_in_its_middle_is_named() {
     }
 }
 
+/// `many` bytes from `at` on written over with one value, as a bad sector or a
+/// download that skipped leaves them.
+fn blotted(bytes: &[u8], at: usize, many: usize, value: u8) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[at..at + many].fill(value);
+    out
+}
+
+/// The third judge's fillings: every byte of them is one an encoder may write,
+/// so only counting the picture's blocks, or its rows, shows them.
+#[test]
+fn a_scan_or_photo_written_over_with_ordinary_bytes_is_named() {
+    let mut missed = Vec::new();
+    for (name, pages) in [
+        ("photo-arabic.jpg", 1),
+        ("pages-jpeg.tiff", 2),
+        ("pages-fax4.tiff", 2),
+    ] {
+        let whole = create_fixture(name);
+        for value in [0x5A, 0x00, 0xFF] {
+            for part in [10, 20, 30, 60, 70, 80] {
+                let at = whole.len() * part / 100;
+                let (v, _) = from_pictures(vec![blotted(&whole, at, 600, value)]);
+                assert_eq!(v["pages"], pages, "{name}: {v}");
+                if v["cutShort"] != json!([0]) {
+                    missed.push(format!("{name}, {value:#04X} at {part}%"));
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "not named: {missed:#?}");
+}
+
+/// Every shape a JPEG's pixels are commonly written in is read to its end.
+#[test]
+fn a_whole_photo_is_not_called_damaged_however_it_is_written() {
+    for name in [
+        "progressive",
+        "progressive-restarts",
+        "restarts",
+        "cmyk",
+        "narrow",
+    ] {
+        let photo = create_fixture(&format!("photo-{name}.jpg"));
+        let (v, _) = from_pictures(vec![photo.clone()]);
+        assert_eq!(v["cutShort"], json!([]), "{name}: {v}");
+        // Beside a sound one: the decoder may refuse it altogether, and then
+        // it is named as a picture that could not be read.
+        let damaged = blotted(&photo, photo.len() * 6 / 10, 60, 0x5A);
+        let (v, _) = from_pictures(vec![photo, damaged]);
+        let named = v["cutShort"] == json!([1]) || v["leftOut"] == json!([1]);
+        assert!(named, "{name}, damaged: {v}");
+    }
+}
+
 /// Both pages of a scan in `tests/fixtures/create`, drawn.
 fn drawn(name: &str) -> Vec<Vec<u8>> {
     let (v, pdf) = from_pictures(vec![create_fixture(name)]);

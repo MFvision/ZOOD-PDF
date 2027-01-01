@@ -78,7 +78,12 @@ async function desktopApp(page: Page, given: Given) {
             return Promise.resolve(waiting.splice(0));
           case 'session_load':
             return Promise.resolve(start.session ?? null);
+          // Nothing kept yet. Not answered, each is told as a failure over the pages the
+          // tests look at, when the desktop is seen before they are read.
           case 'session_save':
+          case 'profile_get':
+          case 'saved_signatures_get':
+          case 'recent_remember':
             return Promise.resolve(null);
           // Asked by every start and every opening, and answered here as a computer that keeps nothing yet does.
           // Refused, each came out as an error notice of its own: seen only on a busy machine, where it was there

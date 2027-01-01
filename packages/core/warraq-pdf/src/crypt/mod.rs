@@ -24,6 +24,7 @@
 //! put back in the parsed document, which now holds the file's ciphertext, and
 //! [`decrypt_document`] takes it from there.
 
+use crate::mend;
 use lopdf::{Dictionary, Document, Object, ObjectId, ObjectStream};
 
 mod cipher;
@@ -237,17 +238,28 @@ fn ensure_file_id(doc: &mut Document) -> Result<(), CryptError> {
 /// is a drop-in replacement for [`lopdf::Document::load_mem`]. See the module
 /// documentation for what the two renamed bytes are and why they are safe.
 pub fn load_preserving_ciphertext(bytes: &[u8]) -> lopdf::Result<Document> {
+    load_mended(bytes).map(|(doc, _)| doc)
+}
+
+/// [`load_preserving_ciphertext`], and whether an object that `lopdf` dropped
+/// was put back (see `crate::mend`).
+pub(crate) fn load_mended(bytes: &[u8]) -> lopdf::Result<(Document, bool)> {
+    let plain = |bytes: &[u8]| {
+        let mut doc = Document::load_mem(bytes)?;
+        let mended = mend::mend(&mut doc, bytes);
+        Ok((doc, mended))
+    };
     if find(bytes, b"/Encrypt", 0).is_none() {
-        return Document::load_mem(bytes);
+        return plain(bytes);
     }
     // The word can also turn up inside a compressed stream of a file that is
     // not encrypted at all; unless a trailer entry was really renamed, load the
     // original bytes so that `lopdf` expands the object streams as it always
     // would.
     let Some(hidden) = hide_encryption_markers(bytes) else {
-        return Document::load_mem(bytes);
+        return plain(bytes);
     };
-    let mut doc = Document::load_mem(&hidden)?;
+    let (mut doc, mended) = plain(&hidden)?;
     if let Some(entry) = doc.trailer.remove(b"encrypt") {
         doc.trailer.set("Encrypt", entry);
     }
@@ -258,7 +270,7 @@ pub fn load_preserving_ciphertext(bytes: &[u8]) -> lopdf::Result<Document> {
             }
         }
     }
-    Ok(doc)
+    Ok((doc, mended))
 }
 
 /// Decrypt every string and stream of `doc` in place with `password`, expand

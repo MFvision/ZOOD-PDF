@@ -1520,11 +1520,8 @@ fn hex(text: &str) -> String {
 /// well, would be gone: one word was added, and the rest of the page went.
 #[test]
 fn a_page_that_was_not_read_whole_is_left_as_it_is() {
-    let unread = |dict: &str, body: &str| format!("<<{dict}>>stream\n{body}\nendstream");
     let packed = hex(HELLO);
     for (what, content) in [
-        ("no length", unread("", HELLO)),
-        ("a length that is nowhere", unread("/Length 99 0 R", HELLO)),
         ("a short name", stream("/Filter/AHx", &packed)),
         ("a name by reference", stream("/Filter 8 0 R", &packed)),
         ("a list with a reference", stream("/Filter[8 0 R]", &packed)),
@@ -1557,6 +1554,56 @@ fn a_page_that_was_not_read_whole_is_left_as_it_is() {
                     "{what}, {op}: {refused:?}"
                 );
                 assert!(doc.save().unwrap() == before, "{what}, {op}");
+            }
+        }
+    }
+}
+
+/// Content with no usable length used to be among those above. It is put back
+/// when the file is opened, so the page is read whole: it may be changed, and
+/// then holds just what the same change leaves of a sound page.
+#[test]
+fn a_page_whose_content_lost_its_length_is_edited_and_keeps_every_word() {
+    let unread = |dict: &str| format!("<<{dict}>>stream\n{HELLO}\nendstream");
+    let texts = |doc: &mut Document| -> Vec<String> {
+        // What a save leaves in the file, not what is held in memory.
+        let saved = open(doc.save().unwrap());
+        let lines = saved.text_lines(1).unwrap();
+        lines.iter().map(|l| l.text.clone()).collect()
+    };
+    for (what, content) in [
+        ("no length", unread("")),
+        ("a length that is nowhere", unread("/Length 99 0 R")),
+    ] {
+        for changed_before in [false, true] {
+            for (op, args) in [
+                added_at(json!({ "page": 1 })),
+                (
+                    "text.move",
+                    json!({ "page": 1, "para": 0, "by": [9.0, 9.0] }),
+                ),
+                ("text.scale", json!({ "page": 1, "para": 0, "factor": 1.5 })),
+                (
+                    "text.replace",
+                    json!({ "page": 1, "para": 0, "text": "Hello again" }),
+                ),
+                ("text.delete", json!({ "page": 1, "para": 0 })),
+            ] {
+                let mut left = vec![];
+                for packed in [content.clone(), stream("", HELLO)] {
+                    let mut doc = open(second_page_packed(packed));
+                    if changed_before {
+                        let (op, args) = added_at(json!({}));
+                        done(&mut doc, op, args, &[CAIRO]);
+                    }
+                    assert_eq!(texts(&mut doc), ["Hello world"], "{what}");
+                    done(&mut doc, op, args.clone(), &[CAIRO]);
+                    left.push(texts(&mut doc));
+                }
+                assert_eq!(left[0], left[1], "{what}, {op}");
+                let kept = left[0].iter().any(|t| t == "Hello world");
+                let stays = !matches!(op, "text.replace" | "text.delete");
+                assert_eq!(kept, stays, "{what}, {op}: {:?}", left[0]);
             }
         }
     }

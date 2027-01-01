@@ -197,9 +197,9 @@ function boxParagraph(text: SlideText, scale: number, hidden: boolean, links?: D
   const rPr = runProperties(text, scale, hidden);
   const properties = propertiesOf(text, scale, hidden);
   const runs = text.lines.map((line, k) => lineRuns(line, text.links?.[k], properties, links, k > 0, text.runs?.[k])).join('');
-  const pitch = text.pitch !== null && text.pitch > 0 ? text.pitch : text.size * 1.2;
+  const pitch = text.pitch !== null && text.pitch > 0 ? text.pitch : (text.largest ?? text.size) * 1.2;
   return (
-    // The schema's order: bidi, spacing, jc, rPr.
+    // Word cuts letters taller than an exact line. The schema's order: bidi, spacing, jc, rPr.
     '<w:p><w:pPr>' +
     (text.direction === 'rtl' ? '<w:bidi/>' : '') +
     `<w:spacing w:before="0" w:after="0" w:line="${Math.max(20, twips(pitch * scale))}" w:lineRule="exact"/>` +
