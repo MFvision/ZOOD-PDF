@@ -132,7 +132,17 @@ fixed, each with a test that fails on the commit before its fix.
   draft; it is asked for again in a few plain lines (`letterPrompt`; with the long instructions the
   second letter wandered off), and said to have failed when it stays empty. A feeling said back, alone
   or with a sentence after it, is asked again (`FEELING_PROMPT`). Its Arabic stays clumsy. «صغر حجم الملف» offered the ring's size; a quick tool said of the file is
-  never looked for among the settings. `e2e/ask-answers.mjs` plays all three back.
+  never looked for among the settings, and a file wished smaller («ابي الملف اصغر», "the file is too
+  big to email") is Compress too (`WANTED_SMALLER` in `ask/agent.ts`). Told only how someone feels, the
+  lighter model is now asked with `FEELING_PROMPT` from the start (`onlyAFeeling`; none of the 174
+  requests of the two exams is such a feeling), and a letter in the wrong language is asked for again
+  with `letterPrompt`. An 8 GB computer counts as roomy, so what is for the lighter model asks for the
+  model itself (`isLighter` in `ask/settings.ts`). `e2e/ask-answers.mjs` plays them all back.
+- **A double tap that sends the email back to its sender** (the lighter model, in Arabic, four of five,
+  2027-01-01): a draft that is mostly their own sentences, that is in another language than the email,
+  or, in Arabic on the lighter model, that asks something back, is written once more with a few
+  lines (`replyFault`, `replyTurn` in `ask/draft.ts`). One that stays so waits and is not pasted. A
+  draft that takes the sender's part without any of these is not noticed, and its Arabic is clumsy.
 - **The weather remarked on** ("it is cold today") is not looked up on the web, "no rush" goes to the
   model, and what the AI reads is changed only when it is named, never by "open documents from
   yesterday" or "library" (`byName` in `ask/settingsBook.ts`).

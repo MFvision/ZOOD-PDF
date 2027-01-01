@@ -67,7 +67,8 @@ import {
   detailLeftOut,
   fitWindowText,
   replyFault,
-  replyPrompt,
+  replyTurn,
+  languageToReplyIn,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
 import { recall } from './memory';
@@ -1285,14 +1286,14 @@ function Island() {
       };
       let result = await write(id);
       let fault = result?.kind === 'reply' ? replyFault(result.text, text, context.style) : null;
-      if (result && fault) {
+      // In Arabic the lighter model takes the sender's part, and then it mostly asks: «هل يمكنني إرسال الفاتورة الآن؟» to
+      // the one who is to send it. Its reply that asks something is written again by the few lines, which answer.
+      const unsureSide = result?.kind === 'reply' && isLighter(brain) && /[?؟]/.test(result.text) && languageToReplyIn(text) === 'ar';
+      if (result && (fault || unsureSide)) {
         // Their own words sent back, or the wrong language: asked once more with a few lines of its own, and never pasted unseen.
-        uiLog(`ask: the draft is no reply (${fault}): writing it once more`);
+        uiLog(`ask: the draft is no reply (${fault ?? 'whose side'}): writing it once more`);
         const into = fault === 'notArabic' ? 'ar' : fault === 'notEnglish' ? 'en' : arabicShare(text) > 0.5 ? 'ar' : 'en';
-        const messages = [
-          { role: 'system' as const, content: replyPrompt(into) },
-          { role: 'user' as const, content: `The message they received:\n<message>\n${fitWindowText(text, 1600)}\n</message>\n\nWrite the person's reply in ${into === 'ar' ? 'Arabic' : 'English'}.` },
-        ];
+        const messages = replyTurn(text, into, context.style, previous);
         const again = await still(mine, think(`${id.slice(0, -'-draft'.length)}-plain-draft`, { model: brain.id, messages, grammar: null, maxTokens: 400, contextTokens: 8192 }, DECISION_MS)).catch((error: unknown) => {
           if (era.current !== mine) throw error;
           uiLog(`ask: the second draft failed: ${String(error)}`);
