@@ -300,7 +300,11 @@ final class RedactModel {
         }
         var other: UUID?
         for mark in marks {
-            let now = await text(under: mark.rects, onPage: mark.page)
+            // `view.text` takes a letter whose middle is up to 0.75 points
+            // outside a box, and a redaction does not: asked of the box that
+            // much smaller, no letter counts here that would stay in the file.
+            let inner = mark.rects.map { $0.insetBy(dx: min(0.75, $0.width / 4), dy: min(0.75, $0.height / 4)) }
+            let now = await text(under: inner, onPage: mark.page)
             guard letters(mark.label) != letters(now), let at = marks.firstIndex(where: { $0.id == mark.id }) else { continue }
             marks[at].label = now
             other = other ?? mark.id

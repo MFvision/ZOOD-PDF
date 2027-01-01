@@ -137,7 +137,10 @@ final class RedactLeftoversTests: XCTestCase {
     /// out from under its mark: "Had" stayed in the file, said to be redacted.
     func testAMarkItsWordMovedAwayFromByOneLetterIsShownFirst() async throws {
         for (old, new) in [("Labs", "Labss"), ("Labs", "Lab"), ("between", "betwen"), ("Labs", "Labs Co")] {
-            let model = try await PartB.loadedModel("contract", in: folder)
+            // A folder each: the file has one name.
+            let place = folder.appending(path: new, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            let model = try await PartB.loadedModel("contract", in: place)
             let redact = try await marked(model)
             let font = try XCTUnwrap(AppFonts.arabic)
             try await model.applyEdit { core in
@@ -153,6 +156,29 @@ final class RedactLeftoversTests: XCTestCase {
             XCTAssertEqual(redact.selected, redact.marks.first?.id)
             model.close()
         }
+    }
+
+    /// Moved by two points only: the letter at the end stayed, though the
+    /// question what is under the mark still counted it.
+    func testAMarkItsWordSlidALittleFromIsShownFirst() async throws {
+        let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
+        let redact = RedactModel(model: model)
+        redact.query = "السعر"
+        await redact.search()
+        redact.chosenMatches = [try XCTUnwrap(redact.matches.first).id]
+        redact.markChosenMatches()
+        let font = try XCTUnwrap(AppFonts.arabic)
+        try await model.applyEdit { core in
+            let paragraphs = try await core.paragraphs(page: 0)
+            let index = try XCTUnwrap(paragraphs.firstIndex { $0.text.contains("الوصف") && $0.text.contains("السعر") })
+            return try await core.replaceParagraph(page: 0, paragraph: index,
+                                                   text: paragraphs[index].text.replacingOccurrences(of: "الوصف", with: "الوصفi"), font: font)
+        }
+        let before = model.bytes
+        await redact.apply()
+        XCTAssertNotNil(redact.error)
+        XCTAssertEqual(model.bytes, before)
+        model.close()
     }
 
     /// A letter changed in another line leaves the mark as it is.
