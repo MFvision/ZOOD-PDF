@@ -131,6 +131,9 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
+  'open my last tabs when Edge starts', 'start from the last page', 'ابدأ باخر صفحة', 'اكتبها بالعربي مو الإنجليزي', 'افتح تبويباتي الأخيرة لما يشتغل ايدج', 'send the contract, not the annex', 'raise the salary of the assistant to 5000', 'راتب المساعد',
+  'open the contract even if it is locked', 'stop the apps running in the background on my phone', 'شوف تحديثات المشروع من خالد',
   // Words asked for, that share one with a setting ("start with", "list", فتح, تكلم).
   'start with the first point and explain it', 'make a list of what is done and what is not', 'تكلم عن الحرب العالمية الأولى', 'معلومات عن فتح مكة', 'حدثني عن معركة بدر', 'سو لي جدول بالفواتير',
   'send this file to Ahmed by email', 'email this to Ahmed', 'send the last file to Sara', 'forward this email to my manager',
@@ -238,6 +241,8 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['خل الأزرار أكبر أصابعي عريضة', 'iconSize'], ['استخدم المظهر الزجاجي يعجبني', 'look'],
   // The wrong one was changed at once (the third judge, 2026-12-31): «ابدأ» is "start", not «أبدًا», and the assistant's web search is not the assistant.
   ['ابدأ بملفاتي الأخيرة مو الرئيسية الفاضية', 'startWith=reopen'], ['start with my last files, not the empty home', 'startWith=reopen'], ['uh can you like switch off the web search thing for the assistant', 'askWeb=off'], ['answer me in Arabic even when the PDF is English', 'answerLanguage=ar'], ['put the tools panel away when I open a file', 'toolsPanel=off'],
+  ['طف بحث الإنترنت حق المساعد', 'askWeb=off'], ['turn off the web search for the assistant', 'askWeb=off'], ['turn off the assistant', 'askOn=off'], ['ابدأ بالرئيسية مو ملفاتي القديمة', 'startWith=home'], ['dark mode, not the light one', 'theme=dark'], ['use dark mode even when Windows is light', 'theme=dark'],
+  ['جاوبني بالعربي مو بالإنجليزي', 'answerLanguage=ar'], ['keep the bubble hidden', 'bubble=off'], ['stop running in the background, the battery dies', 'background=off'], ['call me Abu Faisal from now on', 'userName'], ['شيك على التحديثات الحين قبل رحلتي', 'checkNow'], ['طف سوّها عني', 'doForMe=off'],
   ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
   // Written after the rule, to try it: 25 of 30 at first.
   ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],
