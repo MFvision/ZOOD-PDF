@@ -873,10 +873,12 @@ impl Document {
     fn cells(&self, index: usize) -> Result<Rc<Cells>, CoreError> {
         let found = self.page_tables(index)?;
         let placed = || found.tables().filter(|(table, _)| table.placed);
-        let in_rows = placed().filter(|(_, in_rows)| *in_rows).enumerate();
+        let in_rows = || placed().filter(|(_, in_rows)| *in_rows).enumerate();
         let all = placed().flat_map(|(table, _)| table.grid.iter().flatten().flatten());
+        let drawn = in_rows().filter(|(_, (table, _))| table.ruled);
         Ok(Rc::new(Cells {
-            of_rows: Shelf::new(in_rows.flat_map(|(at, (table, _))| cells_of(at, table))),
+            drawn: drawn.map(|(at, _)| at).collect(),
+            of_rows: Shelf::new(in_rows().flat_map(|(at, (table, _))| cells_of(at, table))),
             lined_up: Shelf::new(all.filter_map(|cell| Some((cell.bounds?, ())))),
         }))
     }
