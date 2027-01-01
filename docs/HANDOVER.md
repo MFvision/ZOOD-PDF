@@ -1430,6 +1430,9 @@ unread. Not released.
   is kept with the tab, also for one brought back from the last run. Tests: `open-then-tab.spec.ts`,
   `open-from-outside.spec.ts`, `recovery.spec.ts`. Linux web build only, with the engine held back half
   a second; not tried on a slow Windows computer.
+- **The same file chosen twice in a blink could get two tabs** (L112, 2027-01-01, new with L77's repair):
+  both openings woke together and each asked whether the file had a tab before the other had made one.
+  `openBehind` asks again when the tabs changed while it looked. Test in `open-then-tab.spec.ts`.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app

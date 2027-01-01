@@ -1116,8 +1116,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           keptBehind.current = true;
           return false;
         }
-        // Chosen twice, it has its tab already.
-        if (await tabHolding(file)) return false;
+        // Chosen twice, it has its tab already. Asked again when the tabs
+        // changed while that was looked up: two of the same file wake here
+        // together, and each made a tab before it saw the other's (L112).
+        let asked: typeof tabsRef.current;
+        do {
+          asked = tabsRef.current;
+          if (await tabHolding(file)) return false;
+        } while (tabsRef.current !== asked);
         if (tabsRef.current.length >= (options?.outside ? MAX_TABS_OUTSIDE : MAX_TABS)) {
           if (options?.outside && !asking) dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideFull', name: file.name });
           else dispatch({ type: 'TOAST', key: 'tabs.full' });
