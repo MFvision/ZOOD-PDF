@@ -839,8 +839,8 @@ released.
   is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
   before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
   while the page catches up: it stood as far off as the first drag had gone.
-- **Limits.** A link box drawn with the words stays where it was when they are moved (a line
-  under them goes along since the next day: see the next section). Two spaces in a row become one
+- **Limits.** (A link box and a line drawn with the words go along with them since the next day:
+  see the next section.) Two spaces in a row become one
   in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
 - **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
@@ -876,6 +876,19 @@ a list or a table changed the lines round it. Not released.
   words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
   another font of the text made heavier, or in the font the host gives. In the sample files 47
   texts have such words, and every one of them lost some of it before.
+- **Four leftovers of that, on pages saved from a website (L80 to L83, 2027-01-01).** A browser draws
+  the letters of a web font in fonts of its own, many to one family, so a word of two of them had no
+  one look and a new word took its neighbour's colour: they count as one font now. Bold that the
+  browser made of a family without one is called plain in the file; it is told by the real font of the
+  same name beside it. A typewriter word keeps its own font in a text that is not in one, and a
+  paragraph in Cairo, Amiri or Inter is corrected in that very face, so a number no longer shrinks
+  (`fontMatch.ts`). Links go along with their words when these are corrected, moved, made larger or
+  taken off (`word_links.rs`); a link on two lines has a place on each, and a button or a card stays
+  where it is drawn. Sample: `tests/fixtures/edit/web-page.pdf`; tests: `edit_web_page.rs`, and in a
+  browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
+  words of that family too, and not in an exported Word file; a typewriter web font, or a typewriter
+  word with a letter its font lacks, comes in the given font. Not tried on Windows, a Mac or the
+  iPhone.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word

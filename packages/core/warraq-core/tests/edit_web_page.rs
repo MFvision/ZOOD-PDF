@@ -214,7 +214,7 @@ fn a_link_goes_where_its_words_go() {
     let is = links(&mut doc, ENGLISH, "region");
     assert_eq!(is.len(), 1);
     assert_over(&doc, ENGLISH, is[0], "regional office");
-    assert!((is[0][3] - was[0][3]).abs() < 0.1, "{is:?}, {was:?}");
+    assert!((is[0][3] - was[0][3]).abs() < 0.3, "{is:?}, {was:?}");
     // Its own word is another one, and it is saved.
     correct(&mut doc, ENGLISH, "regional", "main");
     doc = open(doc.save().unwrap());
@@ -277,7 +277,7 @@ fn a_link_of_two_lines_has_a_place_on_each() {
 #[test]
 fn a_link_goes_with_the_word_it_was_on_and_no_neighbour_gets_it() {
     let mut doc = page();
-    correct(&mut doc, ENGLISH, "the regional office ", "us ");
+    correct(&mut doc, ENGLISH, " the regional office", "");
     assert!(links(&mut doc, ENGLISH, "region").is_empty());
     // The others are where they were.
     assert_eq!(

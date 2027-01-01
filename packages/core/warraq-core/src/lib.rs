@@ -26,6 +26,7 @@ pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 mod word_lines;
+mod word_links;
 mod word_looks;
 
 pub use text::{ParagraphFont, ParagraphReplacement};

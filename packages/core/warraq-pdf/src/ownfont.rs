@@ -18,13 +18,14 @@
 //! them can draw, is `word_looks`'.
 //!
 //! Everything read from the file is bounded.
+use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
 
 use crate::blocks::{Area, Held};
-use crate::face::{face_of, OriginalFace};
+use crate::face::{drawn_name, face_of, OriginalFace};
 use crate::frame::Frame;
 use crate::page_text::{PageText, Run, MAX_LOOKED_AT};
 use crate::redaction::fonts::Font;
@@ -36,6 +37,10 @@ use lopdf::{Dictionary, Object, ObjectId};
 const MAX_TOUNICODE: usize = 4 << 20;
 /// Fonts of one page read at most; runs in others have no face.
 const MAX_PAGE_FONTS: usize = 512;
+/// The weight of letters a browser made bold.
+const MADE_BOLD: u16 = 700;
+/// Signs that are narrow in every face but a typewriter's.
+const NARROW: &str = " .,:;'!|-()iIjl";
 /// The gap drawn for a space when the font has no code for one, in ems.
 const SPACE_WITHOUT_CODE: f32 = 0.27;
 
@@ -117,6 +122,24 @@ impl OwnFont {
     pub fn covers(&self, text: &str) -> bool {
         text.chars()
             .all(|c| c.is_whitespace() || (needs_no_shaping(c) && self.chars.contains_key(&c)))
+    }
+
+    /// Whether it is a typewriter's: an `i` and a comma take the room of any
+    /// other letter.
+    pub(crate) fn even(&self) -> bool {
+        let of = |narrow: bool| {
+            let those = move |(c, _): &(&char, &(u32, f32))| {
+                NARROW.contains(**c) == narrow && (narrow || c.is_ascii_alphanumeric())
+            };
+            self.chars
+                .iter()
+                .filter(those)
+                .map(|(_, (_, width))| *width)
+        };
+        let Some(one) = of(false).next().filter(|_| of(true).next().is_some()) else {
+            return false;
+        };
+        of(true).chain(of(false)).all(|w| (w - one).abs() < 0.002)
     }
 
     /// How wide `text` is on one line, for a size of 1.
@@ -345,6 +368,8 @@ pub struct PageFonts<'a> {
     fonts: Option<&'a Dictionary>,
     faces: HashMap<FontKey, Option<OriginalFace>>,
     codecs: HashMap<FontKey, Option<Codec>>,
+    /// What the fonts are called that the page names and the file holds.
+    embedded: OnceCell<HashSet<&'a [u8]>>,
 }
 
 /// What each kind of `keys` weighs in all, and the first of the heaviest: a
@@ -374,6 +399,7 @@ impl<'a> PageFonts<'a> {
             fonts,
             faces: HashMap::new(),
             codecs: HashMap::new(),
+            embedded: OnceCell::new(),
         })
     }
 
@@ -477,10 +503,42 @@ impl<'a> PageFonts<'a> {
         }
         let face = self.font_object(run).and_then(|f| {
             let font = resolve(&self.pdf.doc, f).as_dict().ok()?;
-            face_of(&self.pdf.doc, font)
+            let mut face = face_of(&self.pdf.doc, font)?;
+            if drawn_name(&self.pdf.doc, font).is_some_and(|name| self.holds(name)) {
+                face.weight = face.weight.max(MADE_BOLD);
+            }
+            Some(face)
         });
         self.faces.insert(key, face.clone());
         face
+    }
+
+    /// Whether the page has a font of this very name, tag and all, whose
+    /// letters are in the file. A browser that draws letters of it itself
+    /// beside that one does so for one reason: the family has no bold, and it
+    /// made one. It says nowhere that it did (row L80).
+    fn holds(&self, name: &[u8]) -> bool {
+        let tagged = name.get(6) == Some(&b'+');
+        let names = || {
+            (self.fonts.iter().flat_map(|fonts| fonts.iter()))
+                .take(MAX_PAGE_FONTS)
+                .filter_map(|(_, f)| resolve(&self.pdf.doc, f).as_dict().ok())
+                .filter_map(|f| f.get(b"BaseFont").ok()?.as_name().ok())
+                .collect()
+        };
+        tagged && self.embedded.get_or_init(names).contains(name)
+    }
+
+    /// The name of the font whose letters the page draws itself in this run,
+    /// and how bold it says they are. One family takes many such fonts, each
+    /// with some of its letters, and a word goes from one to the other.
+    pub(crate) fn drawn_font(&self, run: &Run) -> Option<(&[u8], Option<i64>)> {
+        let font = resolve(&self.pdf.doc, self.font_object(run)?);
+        let font = font.as_dict().ok()?;
+        let name = drawn_name(&self.pdf.doc, font)?;
+        let descriptor = resolve(&self.pdf.doc, font.get(b"FontDescriptor").ok()?);
+        let weight = descriptor.as_dict().ok()?.get(b"FontWeight");
+        Some((name, weight.and_then(Object::as_i64).ok()))
     }
 
     /// The face of the page's font whose `/BaseFont` is `base` (a subset's

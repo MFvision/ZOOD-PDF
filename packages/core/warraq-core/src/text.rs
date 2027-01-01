@@ -263,6 +263,7 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
+        let links = self.own_links(index, &how)?;
         let looks = TextLooks::read(&mut fonts, &held, &seen);
         let (said, size) = if font.is_empty() {
             looks
@@ -393,6 +394,7 @@ impl Document {
             new: &under,
         };
         let at = self.changed(index, |pdf| set(pdf, under))?;
+        self.put_links(index, &links, at)?;
         Ok((
             at.unwrap_or(para_index),
             ParagraphReplacement {
@@ -473,6 +475,7 @@ impl Document {
         drop(fonts);
         let cover = self.cover_for(index, para, how);
         let lines = self.own_lines(index, how)?.drawn;
+        let links = self.own_links(index, how)?;
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -495,6 +498,7 @@ impl Document {
             )
             .map(Some)
         })?;
+        self.put_links(index, &links, at)?;
         Ok(at.unwrap_or_default())
     }
 
@@ -604,11 +608,12 @@ impl Document {
         };
         drop(fonts);
         let lines = self.own_lines(index, &how)?.drawn;
+        let links = self.own_links(index, &how)?;
         self.changed(index, |pdf| {
             pdf.delete_text(index, &how.held, &lines, cover.as_ref())
                 .map(|_| None)
         })?;
-        Ok(())
+        self.put_links(index, &links, None)
     }
 
     /// How wide a line of a paragraph may run from its start edge, and how

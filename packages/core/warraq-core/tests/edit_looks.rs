@@ -128,10 +128,11 @@ fn rewritten(words: &[Word], old: &str, new: &str) -> Vec<Word> {
 }
 
 /// The words, of the family they are in once all of them are drawn in another
-/// font.
+/// font. A typewriter's stay in their own: no other looks like it (row L82).
 fn in_amiri(words: Vec<Word>) -> Vec<Word> {
     let mut words = words;
-    for look in words.iter_mut().flat_map(|(_, looks)| looks) {
+    let looks = words.iter_mut().flat_map(|(_, looks)| looks);
+    for look in looks.filter(|look| look.family != "Liberation Mono") {
         look.family = "Amiri".into();
     }
     words
