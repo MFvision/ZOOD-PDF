@@ -1,0 +1,318 @@
+iPad screens, run 53067641212 (8991b284), job 164327437306, read from the log 2027-01-01 03:55 UTC
+== iPad UnsavedWorkUITests, 14 minutes in
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/PartBSupport.swift:160: error: -[PDFEditorUITests.UnsavedWorkUITests testAChangeSurvivesTheAppEndingInFront] : Failed to get matching snapshots: Timed out while evaluating UI query.
+Test Case '-[PDFEditorUITests.UnsavedWorkUITests testAChangeSurvivesTheAppEndingInFront]' failed (175.490 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/UnsavedWorkUITests.swift:119: error: -[PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage] : XCTAssertGreaterThan failed: ("5213") is not greater than ("5257") - a signature made in dark mode shows on the page
+Test Case '-[PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (75.816 seconds).
+Test Case '-[PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse]' passed (86.954 seconds).
+Test Case '-[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' passed (39.946 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/UnsavedWorkUITests.swift:174: error: -[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditSurviveTheAppClosing] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field opens
+Test Case '-[PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditSurviveTheAppClosing]' failed (180.110 seconds).
+== iPad IPadDocumentUITests, 57 minutes in
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:456: error: -[PDFEditorUITests.IPadDocumentUITests testAPageIsCroppedFromTheMarkupBar] : XCTAssertNil failed: "crop.handle.top is not there" - the crop's top edge
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:459: error: -[PDFEditorUITests.IPadDocumentUITests testAPageIsCroppedFromTheMarkupBar] : Failed to get matching snapshot: No matches found for first query match sequence: `Descendants matching type Any` -> `Elements matching predicate '"crop.handle.top" IN identifiers'`, given input App element pid: 35334
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testAPageIsCroppedFromTheMarkupBar]' failed (50.658 seconds).
+BREAK ipad-turn: markup, on its side: all there; Page 3 of 3
+BREAK ipad-turn: markup, upright: all there; Page 3 of 3
+BREAK ipad-turn: edit, on its side: all there; Page 3 of 3
+BREAK ipad-turn: edit, upright: all there; Page 2 of 3
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:372: error: -[PDFEditorUITests.IPadDocumentUITests testATurnOfTheIPadKeepsTheToolAndThePage] : XCTAssertTrue failed - the page is still the third: Page 2 of 3
+BREAK ipad-turn: redact, on its side: all there; Page 2 of 3
+BREAK ipad-turn: redact, upright: all there; Page 2 of 3
+BREAK ipad-turn: prepare, on its side: all there; Page 2 of 3
+BREAK ipad-turn: prepare, upright: all there; Page 2 of 3
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testATurnOfTheIPadKeepsTheToolAndThePage]' failed (171.964 seconds).
+BREAK ipad-turn-typing: words typed in Edit, then the iPad turned: kept true
+BREAK ipad-turn-typing: a password typed, the iPad turned, typed again: Protect can be pressed true
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testATurnOfTheIPadKeepsWhatIsBeingTyped]' passed (71.839 seconds).
+BREAK ipad-close-unsaved: asked true, answered Save: the file changed true, still begins with what it was true
+BREAK ipad-close-unsaved: asked true, answered Don’t Save: the file changed false, still begins with what it was true
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testCloseAsksAboutUnsavedWork]' passed (80.667 seconds).
+BREAK ipad-marking: highlight: ["Highlight", "Highlight", "Highlight", "Highlight", "Highlight"]
+BREAK ipad-marking: underline: ["Underline", "Underline", "Underline", "Underline", "Underline"]
+BREAK ipad-marking: strikeout: ["StrikeOut", "StrikeOut", "StrikeOut", "StrikeOut", "StrikeOut"]
+BREAK ipad-marking: ink: ["Ink", "Ink", "Ink"]
+BREAK ipad-marking: rectangle: ["Square", "Square", "Square"]
+BREAK ipad-marking: ellipse: ["Circle", "Circle", "Circle"]
+BREAK ipad-marking: arrow: ["Line", "Line", "Line"]
+BREAK ipad-marking: tools that left no mark: []
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testEveryMarkingToolLeavesAMark]' passed (290.361 seconds).
+BREAK ipad-screen: toolbar en: all in reach
+BREAK ipad-screen: find en: all in reach
+BREAK ipad-screen: thumbnails en: all in reach
+BREAK ipad-screen: goto en: all in reach
+BREAK ipad-screen: outline en: all in reach
+BREAK ipad-screen: info en: all in reach
+BREAK ipad-screen: marks en: all in reach
+BREAK ipad-screen: markup en: all in reach
+BREAK ipad-screen: pen en: all in reach
+BREAK ipad-screen: stamp en: all in reach
+BREAK ipad-screen: crop en: all in reach
+BREAK ipad-screen: signature en: all in reach
+BREAK ipad-screen: edit en: all in reach
+BREAK ipad-screen: edit-pictures en: all in reach
+BREAK ipad-screen: edit-links en: all in reach
+BREAK ipad-screen: page-marks en: all in reach
+BREAK ipad-screen: redact en: all in reach
+BREAK ipad-screen: redact-find en: all in reach
+BREAK ipad-screen: redact-hidden en: all in reach
+BREAK ipad-screen: prepare-form en: all in reach
+BREAK ipad-screen: fill-form en: all in reach
+BREAK ipad-screen: pages en: all in reach
+BREAK ipad-screen: export en: all in reach
+BREAK ipad-screen: protect en: all in reach
+BREAK ipad-screen: compare en: all in reach
+BREAK ipad-screen: signatures en: all in reach
+BREAK ipad-screen: sign en: all in reach
+BREAK ipad-screen: ai en: all in reach
+BREAK ipad-screen: read-aloud en: all in reach
+BREAK ipad-screen: send-to-computer en: all in reach
+BREAK ipad-screen: share en: the share sheet came true
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testEveryScreenOfADocumentOnItsSideInEnglish]' passed (718.016 seconds).
+BREAK ipad-screen: toolbar ar: all in reach
+BREAK ipad-screen: find ar: all in reach
+BREAK ipad-screen: thumbnails ar: all in reach
+BREAK ipad-screen: goto ar: all in reach
+BREAK ipad-screen: outline ar: all in reach
+BREAK ipad-screen: info ar: all in reach
+BREAK ipad-screen: marks ar: all in reach
+BREAK ipad-screen: markup ar: all in reach
+BREAK ipad-screen: pen ar: all in reach
+BREAK ipad-screen: stamp ar: all in reach
+BREAK ipad-screen: crop ar: all in reach
+BREAK ipad-screen: signature ar: all in reach
+BREAK ipad-screen: edit ar: all in reach
+BREAK ipad-screen: edit-pictures ar: all in reach
+BREAK ipad-screen: edit-links ar: all in reach
+BREAK ipad-screen: page-marks ar: all in reach
+BREAK ipad-screen: redact ar: all in reach
+BREAK ipad-screen: redact-find ar: all in reach
+BREAK ipad-screen: redact-hidden ar: all in reach
+BREAK ipad-screen: prepare-form ar: all in reach
+BREAK ipad-screen: fill-form ar: all in reach
+BREAK ipad-screen: pages ar: all in reach
+BREAK ipad-screen: export ar: all in reach
+BREAK ipad-screen: protect ar: all in reach
+BREAK ipad-screen: compare ar: all in reach
+BREAK ipad-screen: signatures ar: all in reach
+BREAK ipad-screen: sign ar: all in reach
+BREAK ipad-screen: ai ar: all in reach
+BREAK ipad-screen: read-aloud ar: all in reach
+BREAK ipad-screen: send-to-computer ar: all in reach
+BREAK ipad-screen: share ar: the share sheet came true
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testEveryScreenOfADocumentUprightInArabic]' passed (652.256 seconds).
+BREAK ipad-pages: a blank page after the first and the first turned left: 4 pages, turned [270, 0, 0, 0], the second holds ''
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testPagesAreAddedTurnedTakenOutAndSplitFromTheGrid]' passed (98.859 seconds).
+BREAK ipad-print: the system's print panel came true
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testPrintingOpensTheSystemsPanel]' passed (50.799 seconds).
+BREAK ipad-keys: find: opens search.field
+BREAK ipad-keys: go-to-page: opens goto.field
+BREAK ipad-keys: thumbnails: opens thumbnail.0
+BREAK ipad-keys: pages: opens pages.grid
+BREAK ipad-keys: export: opens export.list
+BREAK ipad-keys: protect: opens protect.password
+BREAK ipad-keys: redact: opens redact.find
+BREAK ipad-keys: prepare-form: opens form.detect
+BREAK ipad-keys: reader-mode: opens document.reader
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testTheKeyboardShortcuts]' passed (228.402 seconds).
+BREAK ipad-two-pages: gone to the second page of three: صفحة 2 من 3
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:526: error: -[PDFEditorUITests.IPadDocumentUITests testTwoPagesSideBySide] : XCTAssertNil failed: "document.page cannot be reached: (0.0, 139.0, 995.5, 893.0) in (0.0, 0.0, 1376.0, 1032.0), can be tapped false" - the pages are on screen
+Test Case '-[PDFEditorUITests.IPadDocumentUITests testTwoPagesSideBySide]' failed (93.708 seconds).
+== iPad BreakUITests, 86 minutes in
+BREAK ended-in-front (iPad): a highlight not saved for 20 seconds, then the app ended while in front: brought back true, still told of it ten seconds after the start true
+Test Case '-[PDFEditorUITests.BreakUITests testAChangeSurvivesTheAppEndingInFront]' passed (172.114 seconds).
+BREAK handed-over (iPad): the app closed: Save offered true, 1 windows, the file was changed true
+BREAK handed-over (iPad): the app open: Save offered true, 1 windows, the file was changed true
+Test Case '-[PDFEditorUITests.BreakUITests testAFileOpenedByAnotherAppCanBeChangedAndSaved]' passed (159.481 seconds).
+BREAK finger-marks (iPad): iOS 26.4.1, highlighter, quick drag: changed true, page at (821.0, 130.0, 555.0, 902.0), says -
+BREAK finger-marks (iPad): iOS 26.4.1, highlighter, held drag: changed true, page at (821.0, 130.0, 555.0, 902.0), says -
+Test Case '-[PDFEditorUITests.BreakUITests testAFingerMarksThePage]' passed (74.412 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/PartBSupport.swift:158: error: -[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage] : Failed to get matching snapshots: Timed out while evaluating UI query.
+Test Case '-[PDFEditorUITests.BreakUITests testASignatureMadeInDarkModeShowsOnThePage]' failed (204.402 seconds).
+BREAK english-in-arabic (iPad): quickTools: 0 texts in English: 
+BREAK english-in-arabic (iPad): sort: 0 texts in English: 
+BREAK english-in-arabic (iPad): askZood: 0 texts in English: 
+BREAK english-in-arabic (iPad): cloud: 0 texts in English: 
+BREAK english-in-arabic (iPad): help: 0 texts in English: 
+BREAK english-in-arabic (iPad): batch: 0 texts in English: 
+Test Case '-[PDFEditorUITests.BreakUITests testEveryToolScreenInArabicHasArabicWords]' passed (838.443 seconds).
+Test Case '-[PDFEditorUITests.BreakUITests testLargestLettersAndLandscape]' passed (103.552 seconds).
+BREAK sort-originals (iPad): after joining two files and closing Sort: Undo offered false, files listed: ["فاتورة", "فاتورة", "فاتورة"]
+Test Case '-[PDFEditorUITests.BreakUITests testSortKeepsTheOriginalsWithinReach]' passed (41.134 seconds).
+BREAK typed-words-button (iPad): the Edit button can be pressed while typing: true, Save: true
+BREAK typed-words-button (iPad): Edit pressed while typing: asked false, the words are on the page false
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/BreakUITests.swift:155: error: -[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTAssertTrue failed - the words typed are kept, or asked about
+Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditAreNotDroppedByAnotherButton]' failed (38.335 seconds).
+TYPED safety copy after leaving: kept in 5.1 s
+BREAK typed-words-closed (iPad): typed in Edit, went to the Home Screen, the system ended the app: brought back true, still told of it ten seconds after the start true
+Test Case '-[PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing]' passed (55.786 seconds).
+== iPad AnnotateUITests, 93 minutes in
+Test Case '-[PDFEditorUITests.AnnotateUITests testASignatureThatCannotBeKeptStillGoesOnThePage]' passed (43.683 seconds).
+Test Case '-[PDFEditorUITests.AnnotateUITests testDrawingWithAFingerBecomesInk]' passed (53.600 seconds).
+Test Case '-[PDFEditorUITests.AnnotateUITests testHighlightNoteStampAndSignatureSurviveSaveAndReopen]' passed (158.029 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:220: error: -[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool] : XCTAssertTrue failed - two fingers zoom: with no tool false, the highlighter false, the pen false, the bar alone false
+Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed (94.475 seconds).
+== iPad EditUITests, 98 minutes in
+Test Case '-[PDFEditorUITests.EditUITests testALineOfArabicIsAddedWhereTheFingerLands]' passed (60.848 seconds).
+Test Case '-[PDFEditorUITests.EditUITests testALinkIsDrawnGivenAnAddressAndTakenOffAgain]' passed (45.652 seconds).
+Test Case '-[PDFEditorUITests.EditUITests testAnArabicHeaderAndPageNumbersAreAddedAndListed]' passed (59.126 seconds).
+Test Case '-[PDFEditorUITests.EditUITests testAParagraphIsEditedInPlaceAndTheArabicReadsBackAfterSaving]' passed (72.688 seconds).
+Test Case '-[PDFEditorUITests.EditUITests testEditorScreenshots]' skipped (0.453 seconds).
+== iPad ArabicScreensUITests, 101 minutes in
+Test Case '-[PDFEditorUITests.ArabicScreensUITests testHelpSpeaksArabic]' passed (49.366 seconds).
+Test Case '-[PDFEditorUITests.ArabicScreensUITests testTheLargestLettersKeepWordsWhole]' passed (59.871 seconds).
+Test Case '-[PDFEditorUITests.ArabicScreensUITests testTheToolsSpeakArabic]' passed (59.587 seconds).
+Test Case '-[PDFEditorUITests.ArabicScreensUITests testTheTourSpeaksArabic]' passed (40.795 seconds).
+
+THE OLDER CODE (before step, files of 2ac57318)
+  FILES: apps/ios/PDFEditor/Batch/BatchEngine.swift apps/ios/PDFEditor/Batch/BatchRun.swift apps/ios/PDFEditor/Batch/BatchView.swift apps/ios/PDFEditor/AI/AIPanel.swift apps/ios/PDFEditor/AI/CommandBook.swift apps/ios/PDFEditor/Batch/QuickTools.swift apps/ios/PDFEditor/Export/ExportSheet.swift apps/ios/PDFEditor/Organize/PagesGridView.swift apps/ios/PDFEditor/Organize/PagesModel.swift apps/ios/PDFEditor/Document/PDFK
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/BreakTests.swift:525: error: -[PDFEditorTests.BreakTests testCombiningTwoFilesThatCannotBeReadSaysBoth] : XCTAssertNotNil failed - what is handed back as a PDF opens
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/BreakTests.swift:526: error: -[PDFEditorTests.BreakTests testCombiningTwoFilesThatCannotBeReadSaysBoth] : XCTAssertEqual failed: ("["note.jpg"]") is not equal to ("["note.jpg", "contract.pdf"]") - both are named
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقم جواز السفر” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “حول هذه الفاتورة” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقم العقد” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقم الهوية” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقم البطاقة” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقم الفاتورة” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/CommandTests.swift:37: error: -[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel] : XCTAssertNil failed: "tool(PDFEditor.LibraryTool.quickTools)" - “رقمه” was taken for a command
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:115: error: -[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword] : XCTAssertTrue failed - [PDFEditor.BatchStep.Kind.export]: (bare: false, opens: true)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:115: error: -[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword] : XCTAssertTrue failed - [PDFEditor.BatchStep.Kind.extractPages, PDFEditor.BatchStep.Kind.rotate]: (bare: false, opens: true)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:115: error: -[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword] : XCTAssertTrue failed - [PDFEditor.BatchStep.Kind.extractPages]: (bare: false, opens: true)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:115: error: -[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword] : XCTAssertTrue failed - [PDFEditor.BatchStep.Kind.rotate, PDFEditor.BatchStep.Kind.extractPages]: (bare: false, opens: true)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:136: error: -[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword] : XCTAssertTrue failed
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:141: error: -[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword] : XCTAssertTrue failed
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:173: error: -[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed] : XCTAssertEqual failed: ("[]") is not equal to ("["one.pdf", "two.pdf"]")
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:179: error: -[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed] : XCTAssertEqual failed: ("[]") is not equal to ("["three.pdf"]")
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - excel: nothing said
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - jpg: 3 pictures.
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - keepPages: nothing said
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - powerPoint: nothing said
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - split: 3 files, one for each page.
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - text: nothing said
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/OpensWithoutTests.swift:53: error: -[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword] : XCTAssertTrue failed - word: nothing said
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/PagePlaceTests.swift:59: error: -[PDFEditorTests.PagePlaceTests testTheTopStaysTheTop] : XCTAssertEqualWithAccuracy failed: ("0.0") is not equal to ("-62.0") +/- ("1.0") - at 1032 by 1200
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/PagePlaceTests.swift:59: error: -[PDFEditorTests.PagePlaceTests testTheTopStaysTheTop] : XCTAssertEqualWithAccuracy failed: ("0.0") is not equal to ("-62.0") +/- ("1.0") - at 740 by 1200
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/PagePlaceTests.swift:59: error: -[PDFEditorTests.PagePlaceTests testTheTopStaysTheTop] : XCTAssertEqualWithAccuracy failed: ("0.0") is not equal to ("-62.0") +/- ("1.0") - at 930 by 860
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/ReadAloudTests.swift:157: error: -[PDFEditorTests.ReadAloudTests testACallPausesTheReadingAndItGoesOnAfterwards] : XCTAssertEqual failed: ("playing") is not equal to ("paused") - the bar says what is so
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/OpensWithoutUITests.swift:107: error: -[PDFEditorUITests.OpensWithoutUITests testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword] : XCTAssertTrue failed - said over the pages: Attributes: Application, 0x10eca66c0, pid: 77161, label: 'ZOOD PDF'
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/OpensWithoutUITests.swift:68: error: -[PDFEditorUITests.OpensWithoutUITests testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword] : XCTAssertTrue failed - said under the file: Attributes: Application, 0x110229e00, pid: 71882, label: 'ZOOD PDF'
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/PartBSupport.swift:65: error: -[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic] : XCTAssertTrue failed - the page view appears: Attributes: Application, 0x133e39180, pid: 78344, label: 'محرر زود PDF'
+Test Case '-[PDFEditorTests.BreakTests testCombiningTwoFilesThatCannotBeReadSaysBoth]' failed (0.902 seconds).
+Test Case '-[PDFEditorTests.CommandTests testANounThatLooksLikeACommandIsForTheModel]' failed (0.281 seconds).
+Test Case '-[PDFEditorTests.CommandTests testAToolTakesAFileByItsName]' passed (0.002 seconds).
+Test Case '-[PDFEditorTests.CommandTests testCommandsStayCommands]' passed (0.047 seconds).
+Test Case '-[PDFEditorTests.CommandTests testOnlyTheFileThatWasNamedIsOpened]' passed (0.005 seconds).
+Test Case '-[PDFEditorTests.CommandTests testOrdinaryRequestsAreForTheModel]' passed (0.036 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword]' failed (7.512 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne]' passed (4.912 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword]' failed (36.631 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed]' failed (3.521 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed]' passed (1.547 seconds).
+Test Case '-[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword]' failed (1.906 seconds).
+Test Case '-[PDFEditorTests.PagePlaceTests testAnotherWidthKeepsThePage]' passed (9.971 seconds).
+Test Case '-[PDFEditorTests.PagePlaceTests testTheTopStaysTheTop]' failed (3.322 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testACallPausesTheReadingAndItGoesOnAfterwards]' failed (39.275 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testCutsLinesIntoSentencesAndKeepsTheirBoxes]' passed (0.104 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testDetectsTheLanguageForTheVoice]' passed (0.007 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testEmptyLinesMakeNoSentences]' passed (0.007 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testGoesOnToTheNextPageAndBack]' passed (1.984 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testKeepsReadingWithTheScreenLocked]' passed (4.778 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testPrefersPremiumThenEnhancedVoices]' passed (0.058 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testStepsThroughACorpusPageHighlightingEachSentenceAndStopsAtTheEnd]' passed (0.533 seconds).
+Test Case '-[PDFEditorTests.ReadAloudTests testTheSpeedIsKept]' passed (0.021 seconds).
+Test Case '-[PDFEditorUITests.OpensWithoutUITests testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword]' failed (243.244 seconds).
+Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword]' failed (62.755 seconds).
+Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' failed (110.813 seconds).
+
+RUN 53071060584 (3cfea8ce): zoom beside a plain page view, A40
+== cargo build -p warraq-core --features ffi --target aarch64-apple-ios-sim 
+== /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/Vendor/WarraqCore.xcframework
+== fetching https://github.com/ggml-org/llama.cpp/releases/download/b10400/llama-b10400-xcframework.zip
+== iPhone
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' passed (0.275 seconds).
+Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed (123.263 seconds).
+TOUCH two fingers at 0.5, on PDFKit's own view, larger true:
+TOUCH   0.5 on PDFKit's own view + down, 2 on the screen at (197 435) (204 438), scroll view 0.6666666666666666 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 0.6666666666666666
+TOUCH   0.5 on PDFKit's own view + pinch began by 0.6666666666666666 after 0 steps, scroll view 0.6666666666666666 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 0.6666666666666666
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 0.6876023086537023, scroll view 0.6876023086537023 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 0.6876023086537023
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 0.7057508704831621, scroll view 0.7057508704831621 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 0.7057508704831621
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 0.7266149934174244, scroll view 0.7266149934174244 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 0.7266149934174244
+TOUCH   0.5 on PDFKit's own view + up at (193 425) (208 448) after 31 moves, scroll view 1.144368185533529 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 1.144368185533529
+TOUCH   0.5 on PDFKit's own view + pinch ended by 1.144368185533529 after 23 steps, scroll view 1.144368185533529 of 0.0 to 5.0, free, from 0.0 to 5.0, now 1.144368185533529
+TOUCH   0.5 on PDFKit's own view + at rest, scroll view 1.144368185533529 of 0.0 to 5.0, free, from 0.0 to 5.0, now 1.144368185533529
+TOUCH and back on PDFKit's own view, smaller true:
+TOUCH   0.5 on PDFKit's own view - down, 2 on the screen at (345 815) (56 58), scroll view 1.144368185533529 of 0.0 to 5.0, free, from 0.0 to 5.0, now 1.144368185533529
+TOUCH   0.5 on PDFKit's own view - pinch began by 1.144368185533529 after 0 steps, scroll view 1.144368185533529 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 1.144368185533529
+TOUCH   0.5 on PDFKit's own view - pinch goes on by 1.1404613396825634, scroll view 1.1404613396825634 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 1.1404613396825634
+TOUCH   0.5 on PDFKit's own view - pinch goes on by 1.1323067730238712, scroll view 1.1323067730238712 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 1.1323067730238712
+TOUCH   0.5 on PDFKit's own view - pinch goes on by 1.127167533026452, scroll view 1.127167533026452 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 1.127167533026452
+TOUCH   0.5 on PDFKit's own view - up at (126 246) (275 627) after 124 moves, scroll view 0.5850732100791005 of 0.0 to 5.0 zooming, free, from 0.0 to 5.0, now 0.5850732100791005
+TOUCH   0.5 on PDFKit's own view - pinch ended by 0.5850732100791005 after 111 steps, scroll view 0.5850732100791005 of 0.0 to 5.0, free, from 0.0 to 5.0, now 0.5850732100791005
+TOUCH   0.5 on PDFKit's own view - at rest, scroll view 0.5850732100791005 of 0.0 to 5.0, free, from 0.0 to 5.0, now 0.5850732100791005
+Test Case '-[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView]' passed (33.390 seconds).
+== iPad
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' passed (0.223 seconds).
+Test Case '-[PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool]' failed (98.883 seconds).
+TOUCH two fingers at 0.5, on PDFKit's own view, larger false:
+TOUCH   0.5 on PDFKit's own view + down, 2 on the screen at (513 686) (518 690), scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + pinch began by 1.7114427860696517 after 0 steps, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 1.790910700378712, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 1.874084571278621, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + pinch goes on by 1.9537207640495038, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + up at (507 677) (525 698) after 24 moves, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + pinch ended by 3.1841752760214703 after 18 steps, scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   0.5 on PDFKit's own view + at rest, scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH two fingers at 1.5, on PDFKit's own view, larger false:
+TOUCH   1.5 on PDFKit's own view + down, 2 on the screen at (513 686) (518 690), scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + pinch began by 1.7114427860696517 after 0 steps, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + pinch goes on by 1.790910700378712, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + pinch goes on by 1.874084571278621, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + pinch goes on by 1.9537207640495038, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + up at (507 677) (525 698) after 25 moves, scroll view 1.7114427860696517 of 0.0 to 5.0 zooming, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + pinch ended by 3.1841752760214703 after 18 steps, scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+TOUCH   1.5 on PDFKit's own view + at rest, scroll view 1.7114427860696517 of 0.0 to 5.0, fitted, from 0.0 to 5.0, now 1.7114427860696517
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:188: error: -[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView] : XCTAssertTrue failed - PDFKit's own view zooms
+Test Case '-[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView]' failed (57.990 seconds).
+##[error]iPad /Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AnnotateUITests.swift:188: error: -[PDFEditorUITests.AnnotateUITests testTwoFingersZoomPDFKitsOwnView] : XCTAssertTrue failed - PDFKit's own view zooms
+== iPhone, signed
+Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' failed (94.830 seconds).
+== iPad, signed
+Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' passed (197.870 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderACourseOrAHospitalTheNameIsItsOwn]' failed (1.822 seconds).
+
+P34, THE SECOND CAUSE: main thread of process 14577 at 01:49:56 and 01:51:43 UTC
+138 PDFKitView.updateUIView(_:context:)  (in PDFEditor.debug.dylib) + 9308  [0x110f07b90]  PDFKitView.swift:155
+138 -[PDFView setDocument:waitDuration:]  (in PDFKit) + 696  [0x195840950]
+138 -[PDFScrollView setDocument:]  (in PDFKit) + 136  [0x1957f3634]
+138 -[UIView(Hierarchy) removeFromSuperview]  (in UIKitCore) + 116  [0x186a718a4]
+138 __UIViewWillBeRemovedFromSuperview  (in UIKitCore) + 188  [0x186a71a68]
+138 -[UIResponder resignFirstResponder]  (in UIKitCore) + 120  [0x1864a7bcc]
+138 -[UIResponder _finishResignFirstResponderFromBecomeFirstResponder:]  (in UIKitCore) + 380  [0x1864a7b20]
+138 -[UIView _setFirstResponder:]  (in UIKitCore) + 68  [0x186a690b4]
+138 -[UIResponder _setFirstResponder:]  (in UIKitCore) + 72  [0x1864ac020]
+138 -[UIView _setFirstResponder:]  (in UIKitCore) + 68  [0x186a690b4]
+138 -[UIResponder _setFirstResponder:]  (in UIKitCore) + 72  [0x1864ac020]
+138 -[UIView _setFirstResponder:]  (in UIKitCore) + 68  [0x186a690b4]
+138 -[UIResponder _setFirstResponder:]  (in UIKitCore) + 72  [0x1864ac020]
+138 -[UIView _setFirstResponder:]  (in UIKitCore) + 68  [0x186a690b4]
+138 -[UIResponder _setFirstResponder:]  (in UIKitCore) + 72  [0x1864ac020]
+138 -[UIView _setFirstResponder:]  (in UIKitCore) + 68  [0x186a690b4]
+138 -[UIResponder _setFirstResponder:]  (in UIKitCore) + 88  [0x1864ac030]
+138 @objc _UIHostingView._didChange(toFirstResponder:)  (in SwiftUI) + 60  [0x1d33140d4]
+138 _UIHostingView._didChange(toFirstResponder:)  (in SwiftUI) + 140  [0x1d3314060]
+138 ViewGraphRootValueUpdater.responderNode.getter  (in SwiftUICore) + 92  [0x1d425cbc8]
+138 ViewGraphRootValueUpdater._updateViewGraph<A>(body:)  (in SwiftUICore) + 200  [0x1d425e79c
+138 closure #1 in ViewGraphRootValueUpdater.responderNode.getter  (in SwiftUICore) + 76  [0x
+138 AGGraphGetWeakValue  (in AttributeGraph) + 368  [0x1c421ade4]
+138 AG::Graph::value_ref(AG::AttributeID, unsigned int, AGSwiftMetadata const*, unsigned
+138 AG::Graph::update_attribute(AG::data::ptr<AG::Node>, unsigned int)  (in AttributeG
+138 AG::Graph::UpdateStack::update()  (in AttributeGraph) + 1620  [0x1c41fbb2c]
+138 AG::Graph::UpdateStack::push_slow(AG::data::ptr<AG::Node>, AG::Node&, bool, bo
+138 AG::Graph::print_cycle(AG::data::ptr<AG::Node>) const  (in AttributeGraph) +
+138 fprintf  (in libsystem_c.dylib) + 92  [0x18014123c]
+138 vfprintf_l  (in libsystem_c.dylib) + 96  [0x180147bbc]
+137 __xvprintf  (in libsystem_c.dylib) + 292  [0x18016aa58]
+137 __sflush  (in libsystem_c.dylib) + 228  [0x1801400d8]
+137 _swrite  (in libsystem_c.dylib) + 104  [0x180146cec]
+137 __swrite  (in libsystem_c.dylib) + 20  [0x180146c04]
+137 __write_nocancel  (in libsystem_kernel.dylib) + 8  [0x10417065
