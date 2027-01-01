@@ -83,3 +83,15 @@ fn letters_drawn_under_the_name_of_their_own_face_are_as_bold_as_it_says() {
     ];
     assert_eq!(bold(&mut doc, 0), titles);
 }
+
+/// Each weight is a font of its own there, and all have one name: the light
+/// words took the bold of the others away (row L167).
+#[test]
+fn bold_is_bold_beside_another_weight_of_its_font() {
+    let mut doc = open("drawn-weights");
+    assert_eq!(bold(&mut doc, 0), ["Monday morning"]);
+    correct(&mut doc, 0, "meeting", "session");
+    assert_eq!(bold(&mut doc, 0), ["Monday morning"]);
+    correct(&mut doc, 0, "Monday", "Sunday");
+    assert_eq!(bold(&mut doc, 0), ["Sunday morning"]);
+}

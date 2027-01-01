@@ -3034,3 +3034,56 @@ fn form_of_marks(marks: &[&str]) -> Vec<u8> {
     );
     pdf
 }
+
+/// Thousands of fonts whose letters the page draws itself, all sharing the
+/// same long letters: how bold each is was measured on them anew (L167).
+#[test]
+fn many_fonts_with_long_letters_never_stop_an_export() {
+    let name = "many_fonts_with_long_letters_never_stop_an_export";
+    if !optimised_or_asked(name) {
+        return;
+    }
+    const FONTS: usize = 3000;
+    let letter: String = "500 0 d0 0 0 m "
+        .chars()
+        .chain(
+            (0..3600)
+                .flat_map(|k| format!("{} {} l ", 90 + k % 7, k / 5).into_bytes())
+                .map(char::from),
+        )
+        .chain("h f".chars())
+        .collect();
+    let mut more = vec![];
+    let names: String = (0..64).map(|k| format!("/g{k} 6 0 R ")).collect();
+    more.push(s(&format!("<< {names} >>")));
+    more.push(stream("", letter.as_bytes()));
+    let (mut fonts, mut content) = (String::new(), String::from("BT "));
+    for k in 0..FONTS {
+        fonts += &format!("/T{k} {} 0 R ", 7 + k);
+        content += &format!(
+            "/T{k} 9 Tf 1 0 0 1 {} {} Tm (a) Tj ",
+            40 + k % 50 * 10,
+            40 + k / 50 * 12
+        );
+        more.push(s(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [.001 0 0 .001 0 0] \
+             /CharProcs 5 0 R /Encoding << /Differences [97 /g1] >> /FirstChar 97 /LastChar 97 /Widths [500] \
+             /FontDescriptor << /Type /FontDescriptor /FontName /ABCDEF+Cairo-Regular >> >>",
+        ));
+    }
+    let file = page_with(
+        (content + "ET").as_bytes(),
+        &format!("<< /Font << {fonts} >> >>"),
+        &more,
+    );
+    let len = file.len();
+    let outcome = measured(name, move || {
+        let mut doc = Document::open(file, None).unwrap();
+        let said = doc.call("export.lines", r#"{"page":0}"#, vec![]).unwrap();
+        assert!(said.json.len() > FONTS, "the letters are on the page");
+    });
+    eprintln!("{FONTS} fonts of long letters: {:?}", outcome.took);
+    let mut failures = vec![];
+    check(name, len, &outcome, &mut failures);
+    assert!(failures.is_empty(), "{failures:?}");
+}
