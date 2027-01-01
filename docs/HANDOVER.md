@@ -71,6 +71,21 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+## Two Word tables in a frame each stay two (2027-01-01, L116 of `docs/bugs/BUGS.md`)
+
+PDF to Word and Excel made one table of two that stand under each other in a Word "list" style: a
+frame round each and a shaded title row. The sides of the frames stand a hair beside the sides of
+the shading, and `merge_rules` (`tables.rs`) joined lines of one place on the page by asking only
+where the next one begins, not where it ends: the first frame's side was joined to the second
+table's title row, across the room between. Both ends are asked now.
+
+Measured: 96 pages made here (0 right before, 96 now) and the finder's 64 (0 and 64, every cell
+compared). Of 1,023 other PDFs, 2,414 pages, nine changed, eight for the
+better: on four, three different tables in a row had come out as one, and are three now; the others
+have the columns, the merged cells or the last row right. The ninth differs by a hair in a width. Tests:
+`two_framed_tables_with_shaded_headings_stay_two` (`tables/drawn.rs`) and
+`rules_in_one_line_are_one_where_they_meet_and_only_there`. Run on Linux only, with files from
+LibreOffice and not from Word itself; no result was opened in Word or Excel.
 
 ## Pages asked for in the wrong file, and protected files with a page lost (2027-01-01, L63 and L69)
 

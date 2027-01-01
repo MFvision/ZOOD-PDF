@@ -340,22 +340,44 @@ struct Rule {
     to: f32,
 }
 
-/// Collinear rules that touch or overlap, made one.
+/// Collinear rules that touch or overlap, made one. Two that stand a hair
+/// aside of each other come in the order of where they stand, not of where
+/// they begin: each is asked for both its ends.
 fn merge_rules(mut rules: Vec<Rule>) -> Vec<Rule> {
     rules.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.from.total_cmp(&b.from)));
     let mut out: Vec<Rule> = Vec::with_capacity(rules.len());
     for r in rules {
-        if let Some(last) = out
-            .iter_mut()
+        let beside = out
+            .iter()
             .rev()
             .take_while(|l| (l.at - r.at).abs() <= SNAP)
-            .find(|l| r.from <= l.to + SNAP)
-        {
-            last.to = last.to.max(r.to);
-            last.from = last.from.min(r.from);
-            continue;
+            .count();
+        let meets = |l: &Rule| r.from <= l.to + SNAP && r.to >= l.from - SNAP;
+        let mut met: Option<usize> = None;
+        for k in (out.len() - beside..out.len()).rev() {
+            if !meets(&out[k]) {
+                continue;
+            }
+            // One that fills the room between two makes them one.
+            let of = match met {
+                Some(into) => {
+                    let other = out.remove(k);
+                    met = Some(into - 1);
+                    other
+                }
+                None => {
+                    met = Some(k);
+                    r
+                }
+            };
+            if let Some(into) = met.and_then(|k| out.get_mut(k)) {
+                into.from = into.from.min(of.from);
+                into.to = into.to.max(of.to);
+            }
         }
-        out.push(r);
+        if met.is_none() {
+            out.push(r);
+        }
     }
     out
 }
@@ -1252,6 +1274,27 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn rules_in_one_line_are_one_where_they_meet_and_only_there() {
+        let merged = |rules: &[(f32, f32, f32)]| -> Vec<(f32, f32)> {
+            let rules = rules.iter().map(|(at, from, to)| Rule {
+                at: *at,
+                from: *from,
+                to: *to,
+            });
+            let rules = merge_rules(rules.collect());
+            rules.iter().map(|r| (r.from, r.to)).collect()
+        };
+        // The third stands a hair aside and meets the first alone.
+        let sides = [(5.0, 0.0, 15.0), (5.0, 90.0, 105.0), (5.1, 0.5, 70.0)];
+        assert_eq!(merged(&sides), [(0.0, 70.0), (90.0, 105.0)]);
+        // Here it fills the room between them.
+        let filled = [(5.0, 0.0, 15.0), (5.0, 90.0, 105.0), (5.1, 14.0, 91.0)];
+        assert_eq!(merged(&filled), [(0.0, 105.0)]);
+        let aside = [(5.0, 0.0, 15.0), (9.0, 0.0, 15.0)];
+        assert_eq!(merged(&aside), [(0.0, 15.0), (0.0, 15.0)]);
     }
 
     #[test]
