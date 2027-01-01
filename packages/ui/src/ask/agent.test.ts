@@ -17,10 +17,28 @@ import {
   readPlan,
   settle,
   toolsNamed,
+  toolCommand,
 } from './agent';
 import type { Step } from './agent';
 
 const plan = (steps: unknown[]) => JSON.stringify({ steps });
+
+describe('a file wanted smaller', () => {
+  it('is Compress, however it is wanted', () => {
+    for (const words of [
+      'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابغى الملف أخف شوي', 'الملف كبير على الايميل', 'الملف ثقيل مرة', 'خل الملف أصغر عشان أرسله', 'المستند كبير ممكن تصغره',
+      'the file is too big to email', 'this PDF is too large', 'I need this pdf smaller', 'I want the file to be lighter',
+    ])
+      expect(toolCommand(words), words).toBe('compress');
+  });
+  it('is not what is said of something else, or asked', () => {
+    for (const words of [
+      'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',
+      'the file is too big to read in one day', 'I want the icons smaller', 'why is the file too big', 'the file is too big, split it', 'this document is too long',
+    ])
+      expect(toolCommand(words), words).not.toBe('compress');
+  });
+});
 
 describe("Ask ZOOD's planner", () => {
   it('sees when a message may hold more than one thing', () => {

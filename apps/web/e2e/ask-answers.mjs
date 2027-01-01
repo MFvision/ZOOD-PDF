@@ -124,10 +124,10 @@ const APOLOGY = 'اكتب رسالة اعتذار قصيرة عن التأخير
 const IN_ENGLISH = decided({ act: 'write', say: 'إليك نص رسالة اعتذار قصيرة عن التأخير.', text: 'Dear [Name],\n\nI am writing to apologize for the delay in [task/event].' });
 Object.assign(cases, {
   'an Arabic request written in English: asked again, and the Arabic is pasted': async () => {
-    const { page, told } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH, decided({ act: 'write', say: 'هذه رسالة الاعتذار.', text: 'أعتذر عن التأخير، وسأكمل العمل اليوم.' })], scenario: OUTLOOK, locale: 'ar' });
+    const { page, told } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH, 'أعتذر عن التأخير، وسأكمل العمل اليوم.'], scenario: OUTLOOK, locale: 'ar' });
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
     check(told.length === 2, `the model was asked ${told.length} times`);
-    check(/in Arabic/.test(told[1] ?? ''), 'it is not told the language again');
+    check(/You write a letter/.test(told[1] ?? '') && /in Arabic/.test(told[1] ?? ''), 'it is not told the language again');
     check(pasted.length === 1 && /^أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
     await page.close();
   },
@@ -192,8 +192,18 @@ Object.assign(cases, {
       await page.close();
     }
   },
+  // Said back in other words, no check of letters finds it: the lighter model is told what to do with a feeling from the start.
+  'a feeling, on a computer with the lighter model: asked once, as a feeling': async () => {
+    const light = { memoryGiB: 8, ready: ['qwen3.5-2b'] };
+    for (const [words, scenario, first] of [['متضايق من زحمة الشغل هالأسبوع', light, /tells you how they feel/], ["I'm excited, I start my new job on Sunday", light, /tells you how they feel/], ['I am tired, make a plan for my day', light, /You are Ask ZOOD, the assistant/], ['متضايق من زحمة الشغل هالأسبوع', {}, /You are Ask ZOOD, the assistant/]]) {
+      const { page, told } = await asks(words, { kind: 'answer', answers: ['كلام طيب يفيدك. A kind word.'], scenario, locale: /[a-z]/.test(words) ? 'en-US' : 'ar' });
+      check(told.length >= 1 && first.test(told[0]), `"${words}" first told: ${told[0]?.slice(0, 160)}`);
+      check((await mark(page)) === 'answered' || (await page.locator('.ask-steps > li').count()) === 0, `"${words}": ${await mark(page)}`);
+      await page.close();
+    }
+  },
   ...Object.fromEntries(
-    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف'].map((words) => [
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره'].map((words) => [
       `"${words}" is for a tool, not for the ring's size`,
       async () => {
         const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });
