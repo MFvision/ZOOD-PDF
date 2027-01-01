@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 08:35 UTC, 01-01; 392 rows; recounted row by row at 08:35)
+## Count (updated 08:36 UTC, 01-01; 393 rows; recounted row by row at 08:36)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 326 | 2 (C22, K48) | 13 | 32 | 3 (L104, L107, L112) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
+| 326 | 2 (C22, K48) | 13 | 32 | 4 (L104, L107, L112, L114) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -90,10 +90,11 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 42. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
 43. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
-## Open faults seen only in a made-up file or on a test machine (7)
+## Open faults seen only in a made-up file or on a test machine (8)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
+- L114: Test machine only: a found word on a turned page is marked up to 4 points narrower when the engine is built with a newer compiler (nobody has it yet). *nobody on it*
 - L113: A word tight between two empty brackets on a scan-read page is read with its brackets swapped. *being fixed*
 - L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *being fixed*
 - L66: After a string that is never closed, a saved change is not seen by the screen on reopening (being fixed). *fix built, waiting for a judge*
@@ -544,6 +545,7 @@ phone need his devices (section Z).
 | L111 | **People will meet it (correcting a number in a table). Small.** Edit text: a corrected number comes smaller than the ones in its column: "3,400.00" corrected to "77" is set at 10.9 in place of 12, while "12" corrected to "77" in the same table stays at 12 | thread "Keep bold and colour when correcting text", 01-01 08:08 UTC: the same sample | its finder's word, Linux, the same build; not yet seen by a judge | the app's font (Inter) has wider figures and a narrow 1, and the size is taken from the width of the old number | thread "Keep bold and colour when correcting text" (its finder; the coordinator gave it the repair; on a commit of its own, pushed only after the verdict on PR 179) | **reported with its sample by its finder, being fixed** (entered by the checker 01-01 08:08 UTC); its judge when built: the fourth judge |
 | L112 | **People could meet it, rarely (a browser; the same file chosen twice in a blink on a slow or busy computer). Small. New with L77's repair, and better than before it.** The same file chosen twice within about half a second, and then another tab clicked or another file chosen before either has opened, ends with TWO tabs for that file, both holding the same thing. Before L77's repair the same clicks left the file with no tab at all. Nothing is lost. Two seconds apart, or with nothing else done, it gets one tab; a file with a path, double-clicked twice on the desktop stand-in, always gets one | the second judge, while judging L77: `/mnt/project-files/judge-finds/l77/j-l77-desk.spec.ts` and `j-l77.spec.ts` ("the same file chosen twice") | Linux web build of `205324d0`, engine held back 250 ms (0 and 60 ms apart) and 1,000 ms (0, 60, 500 ms apart): 5 of 8 browser tries with a tab clicked, and 4 of 4 in the other file; 0 of 16 with a path; 0 of 8 with nothing else done. Not tried on Windows or a Mac | read in the code, not proven by a change: two overtaken openings of the same file wake together and each asks whether it has a tab already before the other has made one (`openBehind`, `tabHolding` in `state/AppContext.tsx`) | nobody yet | **proven** 01-01 08:14 UTC by the second judge (`evidence/L77-205324d0-judge2.txt`, point 5); no fix. It does not hold L77 back |
 | L113 | **Made-up file only, no real file seen. Small.** After L64 and L70's repair, on a page read by Scan and OCR a word tight between two brackets that hold no word, "(....)سنة(....)", is read "(....(سنة)....)"; version 1.0 read it right. Beside it, older and wrong in both: in an ordinary Word 2007 file of the corpus doubled brackets "[[x]]" are read "][x][" (version 1.0: "]]x[[") | the judge "Break-test opening, saving and converting", 01-01 08:13 UTC, while judging L64 and L70 at `f3d0f0e5`: `/mnt/project-files/judge-finds/fifth-judge/l70/round2/` | Linux, engine; the judge's own files | not written down; comes with the brackets' repair | thread "Make ZOOD reliable without a rebuild" (the builder of L96 and L97); its judge when built: the same judge | **proven by a judge** (entered by the checker 01-01 08:14 UTC); no fix yet |
+| L114 | **Test machine only today (a newer compiler than the builds use). Small.** The mark of a found word on a turned page depends on how the compiler rounds: the test `a_word_on_a_turned_page_is_marked_where_it_is_drawn` (PR 176) fails when the engine is built with Rust 1.101.0 and passes with 1.100.1, the version every workflow uses; a letter's sign stands exactly on the line between "of the word" and "beside it", and the mark is then up to 4 points narrower. No letter of a word stays either way (27 words with vowel signs, upright and turned, 81 comparisons) | the judge "Break-test editing and page tools", 01-01 08:31 UTC: `/mnt/project-files/judge-finds/editing-judge-verdicts.md` (its last part) | Linux, the engine built with both compilers | a comparison made exactly at a boundary, with no room to spare | not named yet (PR 176's thread knows the code); to be done before Rust is moved on, it does not hold version 1.0 back | **proven by a judge** (entered by the checker 01-01 08:36 UTC); no fix, no builder yet |
 
 ## P. iPhone and iPad break-test (12-31, PR 166, tests only)
 
@@ -670,6 +672,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 08:36 UTC: new small row L114 so that it is not lost (test machine only): a found word's mark on a turned page changes with the compiler's rounding; it must get a steadier rule before Rust is moved on. No builder yet.
 - 2027-01-01 08:35 UTC: read from the judges' own reports: L80 to L83 (PR 179 at `9adcad09`) are with the fourth judge since 08:02 UTC and counted as waiting for a judge; L66 and L67 are being judged by the fourth judge too (not the third, as first written).
 - 2027-01-01 08:34 UTC: the checker's own tries on version 1.0 at `6f240749`: **518 of 518 pass** (`evidence/JOIN-6f240749-own-tries-judge1.txt`); the same tries run on `17b47b00` since 08:13 UTC.
 - 2027-01-01 08:34 UTC: L91 at `23e36ab5`: the engine half (iPhone, batch) PASSES with limits (the judge "Break-test editing and page tools"); the computer half stays OPEN until the one-redaction piece has its verdict; a picture used as a mask still stays in the file. PR 176's pass at `26274657` stands (a test of it fails only with Rust 1.101.0, not with the workflows' 1.100.1: worth a steadier rule before Rust is moved on).
