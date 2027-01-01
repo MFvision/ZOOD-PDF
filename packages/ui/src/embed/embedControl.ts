@@ -1,4 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
 /**
  * Warraq's menus, shortcuts and toolbar acting on the EmbedPDF view
@@ -594,15 +595,58 @@ export function embedRoot(): ShadowRoot | null {
 
 const shown = (element: HTMLElement) => element.offsetParent !== null && !element.hidden;
 
-/** EmbedPDF's search field, when its panel is showing. */
+/**
+ * EmbedPDF's search field, when its panel is showing.
+ *
+ * Looked for in the search panel only. The first text field of the whole view
+ * was taken before, and in a form that is the form's own: Ctrl+F put the
+ * cursor there with its words chosen, and the words searched for were typed
+ * over the person's name (row G21, 2027-01-01).
+ */
 export function embedSearchField(): HTMLInputElement | null {
-  const root = embedRoot();
-  if (!root) return null;
-  return (
-    [...root.querySelectorAll<HTMLInputElement>('input[type="text"], input[type="search"]')].find(
-      (field) => shown(field) && !field.readOnly && !field.disabled,
-    ) ?? null
-  );
+  const fields = embedRoot()?.querySelectorAll<HTMLInputElement>('[data-sidebar-id="search-panel"] input') ?? [];
+  return [...fields].find((field) => /^(text|search)$/.test(field.type) && shown(field) && !field.readOnly && !field.disabled) ?? null;
+}
+
+/** How long a file that is opening may take to have a viewer with a search in it. */
+const VIEWER_MS = 10_000;
+/** How long the panel may take to be drawn once it is open. */
+const PANEL_MS = 1_000;
+
+/** Only the newest wait goes on. */
+let searchAsked = 0;
+
+/**
+ * The cursor into the search field as soon as the viewer has drawn it, and
+ * what was typed meanwhile after it (`typeAhead.ts`). `opened` asks for the
+ * panel where it is not open yet, and says whether it is; null when there is
+ * nothing to search any more.
+ */
+export function reachEmbedSearch(opened: () => boolean | null = () => true): void {
+  const asked = (searchAsked += 1);
+  let until = performance.now() + VIEWER_MS;
+  let open = false;
+  keepTyping();
+  const look = () => {
+    if (asked !== searchAsked) return;
+    const now = opened();
+    if (now && !open) {
+      open = true;
+      until = performance.now() + PANEL_MS;
+    }
+    if (now && focusEmbedSearch()) return typeInto(embedSearchField()!);
+    if (now === null || performance.now() > until) return letTypingGo();
+    window.setTimeout(look, 50);
+  };
+  look();
+}
+
+/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
+export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
+  if (!services.viewCommandOn('find')) services.viewCommand('find');
+  keepTyping();
+  // A menu gives the keyboard back to its name in the bar as it closes: after that.
+  window.setTimeout(() => reachEmbedSearch(), 50);
 }
 
 /**
@@ -610,19 +654,6 @@ export function embedSearchField(): HTMLInputElement | null {
  * used to open the panel and leave the keyboard nowhere: a keyboard-only
  * reader took 28 Tabs to reach the field.
  */
-/** Focus the search field once the viewer has drawn it (a few tries). */
-export function reachEmbedSearch(tries = 20): void {
-  if (focusEmbedSearch() || tries <= 0) return;
-  window.setTimeout(() => reachEmbedSearch(tries - 1), 50);
-}
-
-/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
-export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
-  if (!services.viewCommandOn('find')) services.viewCommand('find');
-  // A menu gives the keyboard back to its name in the bar as it closes: after that.
-  window.setTimeout(() => reachEmbedSearch(), 50);
-}
-
 export function focusEmbedSearch(): boolean {
   const field = embedSearchField();
   if (!field) return false;
