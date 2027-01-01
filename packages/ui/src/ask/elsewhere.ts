@@ -134,11 +134,17 @@ export function saidInPassing(words: string): boolean {
   return said.includes(' ') && (PASSING_EN.test(said) || PASSING_AR.test(said));
 }
 
+/** A file wanted in another language: «خل الملف بالعربي» turned the whole of ZOOD into Arabic (2027-01-01). */
+const FILE_IN_A_LANGUAGE = new RegExp(
+  String.raw`^(?:(?:please|can you|could you|i want|i need|i would like) )*(?:(?:make|turn|change|switch|put|get|have|convert|translate|to) )*(?:this|that|the|my|these|a) ?(?:word |pdf )?(?:${FILES_EN}|pdfs?|letter|contract|page|text)(?: to be)? (?:in |to |into )?(?:arabic|english)$|` +
+    String.raw`^(?:(?:لو سمحت|ممكن|ابي|ابغي|ابغا|اريد|ودي|احتاج) )*(?:[اتن]?(?:خل|خلي|حول|غير|قلب|سو|سوي|ترجم|طلع) )?(?:لي )?(?:هذا |هذه |هذي )?(?:ال|هال)?(?:ملف|مستند|بي دي اف|pdf|وورد|عقد|عرض|خطاب|رساله|صفحه|نص)(?: (?:يصير|تصير|يكون|تكون|الي|كله))* (?:لل|ل|بال|ب|ال)?(?:لغه )?(?:ال)?(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي)$`,
+);
+
 /** Whether `words` ask for something that no setting of ZOOD's does. */
 export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
-  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said) || FILES_OF_A_TIME.test(said)) return true;
+  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said) || FILES_OF_A_TIME.test(said) || FILE_IN_A_LANGUAGE.test(said)) return true;
   return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|wake me|alert me|don ?t forget|don ?t let me forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
 }
 
