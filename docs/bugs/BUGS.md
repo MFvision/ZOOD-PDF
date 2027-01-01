@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 01:37 UTC, 01-01; 287 rows; recounted row by row at 01:37)
+## Count (updated 01:43 UTC, 01-01; 287 rows; recounted row by row at 01:43)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 210 | 5 (J17, K20, L19, L31, L34) | 25 | 34 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 204 | 11 (C13, C14, C15, C16, C17, C18, J17, K20, L19, L31, L34) | 25 | 34 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -19,7 +19,7 @@ Read from the rows below; right to within two, because some cells hold several v
 3. P1 to P7 and P9: work lost on iPhone and iPad (a white signature in dark mode, unsaved changes dropped, Save over another app's changes, a long scan closing the app). Their tests pass on GitHub's simulators; with the second judge.
 4. L40: on a file that holds another file inside it, nine tools write a page with another page's content (came with L34's repair, which is sent back). Proven by the second judge; with its fixer.
 5. L33: correcting one word in Edit text takes the bold and the colour off every other word of that line. Proven by the checker; being fixed.
-6. L34 and J17: a badly damaged file is handed back empty and called done by two tools (its repair is sent back, it brought L40), and a scan file damaged in the middle becomes a PDF with one wrong page and nothing said. Both sent back to their fixers.
+6. C13 to C18: scans read wrong. The third repair passed on Linux and failed on GitHub's Mac (a date lost from the page, and the notice test), so all six are sent back. Also sent back: L34 (a damaged file handed back empty) and J17 (a scan file damaged in the middle).
 7. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 ## Rules
