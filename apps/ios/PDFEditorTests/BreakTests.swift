@@ -194,8 +194,12 @@ final class BreakTests: XCTestCase {
         await model.load()
         let reader = ReadAloudController()
         try await stepPastPageOne(reader, model)
-        _ = try await until(30) { reader.state == .idle }
-        say("read-aloud-end", "at the end of a file whose last page is blank: state \(reader.state), message \(reader.error.map { "\($0)" } ?? "none")")
+        // Without this the test passed while the blank page was still being
+        // read off its picture (iPhone, 2027-01-01).
+        let asked = Date()
+        _ = try await until(150) { reader.state == .idle }
+        say("read-aloud-end", "it took \(Int(Date().timeIntervalSince(asked))) s; at the end of a file whose last page is blank: state \(reader.state), message \(reader.error.map { "\($0)" } ?? "none")")
+        XCTAssertEqual(reader.state, .idle, "the reading ends after the blank page")
         XCTAssertNil(reader.error, "a reading that went to the end does not end by saying there is no text")
         reader.stop()
         model.close()
