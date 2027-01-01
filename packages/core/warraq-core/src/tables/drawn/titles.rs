@@ -121,8 +121,10 @@ fn titles_of_several_lines_are_one_row_where_rows_stand_as_close() {
 fn the_name_of_a_table_close_over_such_titles_is_no_part_of_them() {
     for stand in [Stand::Top, Stand::Middle, Stand::Foot] {
         for bold in [true, false] {
-            let mut page = Page::default();
-            page.font = u32::from(bold);
+            let mut page = Page {
+                font: u32::from(bold),
+                ..Page::default()
+            };
             page.text("Sales", 50.0 + PAD, 107.0);
             sheet(&mut page, &SALES, &SET, stand, bold, 110.0);
             let found = said(&page);
@@ -171,6 +173,99 @@ fn a_row_of_words_under_the_titles_stays_a_row() {
             let mut page = Page::default();
             sheet(&mut page, rows, &SET, Stand::Foot, bold, 110.0);
             assert_eq!(read(&page.table()), rows, "bold {bold}");
+        }
+    }
+}
+
+/// A table of words alone: that its titles are in bold is all that tells.
+#[test]
+fn titles_in_bold_over_rows_of_words_are_one_row() {
+    let rows: [&[&str]; 4] = [
+        &[
+            "Name of\nthe person",
+            "Job",
+            "City where\nthey work",
+            "Languages\nspoken",
+            "Notes",
+        ],
+        &["Suad", "Nurse", "Riyadh", "Arabic", "New"],
+        &["Fahad", "Driver", "Jeddah", "English", "Night shift"],
+        &["Noura", "Doctor", "Dammam", "Both", "Part time"],
+    ];
+    for stand in [Stand::Top, Stand::Middle, Stand::Foot] {
+        let mut page = Page::default();
+        sheet(&mut page, &rows, &[Align::Left; 5], stand, true, 110.0);
+        assert_eq!(read(&page.table()), whole(&rows), "{stand:?}");
+    }
+}
+
+/// The name of a table set about its middle stands over the title of the
+/// column there.
+#[test]
+fn a_name_over_the_middle_of_a_table_is_no_part_of_a_title() {
+    let rows: [&[&str]; 4] = [
+        &["Name", "Department", "Salary"],
+        &["Sara", "Finance", "12,400"],
+        &["Majed", "Cars", "9,850"],
+        &["Reem", "Sales", "11,200"],
+    ];
+    for bold in [true, false] {
+        let mut page = Page {
+            font: u32::from(bold),
+            ..Page::default()
+        };
+        let xs = edges(&WIDTHS[..3]);
+        page.cell("New people", (xs[0], xs[3]), 107.0, Align::Centre);
+        sheet(
+            &mut page,
+            &rows,
+            &[Align::Left; 3],
+            Stand::Foot,
+            bold,
+            110.0,
+        );
+        let found = said(&page);
+        assert_eq!(found[0], [["New people"]], "bold {bold}: {found:#?}");
+        assert_eq!(found[1], rows, "bold {bold}");
+    }
+}
+
+/// Between the name of a table and the title of its first part its titles
+/// stand as in the middle of one row.
+#[test]
+fn titles_between_a_name_and_the_title_of_a_part_are_neither() {
+    let titles: [&[&str]; 2] = [
+        &[
+            "Item",
+            "Total for\n2026",
+            "Total for\n2025",
+            "Change in\na year",
+            "Note",
+        ],
+        &["Item", "2026", "2025", "Change", "Note"],
+    ];
+    let body: [&[&str]; 5] = [
+        &["Current assets", "", "", "", ""],
+        &["Cash", "118,702", "97,000", "24%", "Bank"],
+        &["Stock", "973,893", "912,345", "33%", "Store"],
+        &["Fixed assets", "", "", "", ""],
+        &["Cars", "81,981", "77,120", "37%", "Leased"],
+    ];
+    for titles in titles {
+        let rows: Vec<&[&str]> = std::iter::once(titles).chain(body).collect();
+        for stand in [Stand::Top, Stand::Foot] {
+            for bold in [true, false] {
+                let mut page = Page {
+                    font: u32::from(bold),
+                    ..Page::default()
+                };
+                page.text("Balance", 50.0 + PAD, 107.0);
+                sheet(&mut page, &rows, &SET, stand, bold, 110.0);
+                let found = said(&page);
+                assert_eq!(found.len(), 2, "{stand:?}, bold {bold}: {found:#?}");
+                assert_eq!(found[0], [["Balance"]]);
+                assert_eq!(found[1], whole(&rows), "{stand:?}, bold {bold}");
+            }
         }
     }
 }

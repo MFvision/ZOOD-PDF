@@ -24,6 +24,7 @@ mod prose;
 mod ruled;
 mod stacked;
 mod stripes;
+mod titled;
 mod wraps;
 
 /// One cell of a line: its text in reading order and where it was drawn,

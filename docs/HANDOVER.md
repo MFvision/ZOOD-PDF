@@ -1022,6 +1022,16 @@ a list or a table changed the lines round it. Not released.
   on the screen when it also held a text left open: our index led back to the wrong one. It is now
   saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
   60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
+- **Column titles of several lines in a table without lines** (L108): an Excel sheet saved as PDF
+  without grid lines, or a Word table without borders. Its rows stand as close as the lines of a
+  title, so each line of the titles came out as a row of its own in Word and Excel: all 180 such
+  tables made with LibreOffice, all right now. `tables/titled.rs` tells titles from the rows under
+  them by what they hold (words over figures, or other letters) and how they stand (each line under
+  the last, all ending, beginning or centred at one height). On 480 untidy sheets made at random, of
+  the 298 with long titles and no grid lines 165 pages are right in every row (76 before), one is
+  worse. 731 real pages: none changed. Still wrong: a title whose first or last line stands alone at
+  the first column is taken for the table's name or a part's; Arabic titles that fill their columns
+  to the last point can still run together. Linux only; not one sheet saved by Microsoft's Excel.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
