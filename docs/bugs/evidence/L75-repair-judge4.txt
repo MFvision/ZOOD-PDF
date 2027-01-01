@@ -1,0 +1,50 @@
+L75's repair (a file with a wrong index converted to Word and PowerPoint as a picture with hidden words)
+Fourth judge, 2027-01-01 06:45 to 07:51 UTC. Linux only: engine native and as WebAssembly, web build in Chromium.
+
+Judged: 0a7140e8 on PR 178 (test 0a8fb27b, repair 789c2a5a in open_renderer, warraq-core/src/lib.rs; two test tidyings).
+Before: 0a8fb27b (the test on the code without the repair).
+
+VERDICT: PASS at 0a7140e8.
+
+1. Its own test (damaged_pages.rs, the_picture_behind_the_words_has_no_words_in_it)
+   0a8fb27b  FAILED, 264 page faults named        0a7140e8  passed; the whole file: 17 passed
+2. My three files and the sample that showed it (pic.mjs: dark dots in the page drawn without its text)
+                               0a8fb27b      0a7140e8     (whole page)
+   chrome-sound.pdf                 0             0          6,745
+   chrome-one-entry.pdf         6,783             0          6,745
+   chrome-all-entries.pdf       6,783             0          6,745
+   C_lo_bug119606 (17 fonts)   13,322             0         13,322
+3. Natively, all 408 pages of 252 sample PDFs drawn whole and without text (bare_ink.rs): one page differs between the
+   two builds (the 17-fonts sample, 13,322 -> 0), and 0a7140e8 gives the same two counts on every page as the code
+   before PR 174 (33d39f5b~1).
+4. 693 damaged copies of 231 real sample PDFs (mk_wrong_index.py: one index entry 3 too large; every third 5 too
+   small; every entry 7 too large), each against the sound file it was made from (prop.mjs; 681 opened, 1,107 pages):
+                                          0a8fb27b     0a7140e8
+   page without text differs                 801            9
+   of these, text left in the picture        777            0
+   whole page differs                         18           18
+   The 9 and 9 of the 18 are my own doing (two sample files share the name turned.pdf); the other 9 are one file
+   (chrome-variablefont-type3-notonaskh-justified) whose mended copy is drawn with a few lighter dots, in both builds.
+5. The other ways through the changed function (the second judge's tip; prop2.mjs, 115 sound files, 3 copies each):
+   a page turned a quarter, a word corrected, a footer previewed (marks.preview), a footer added and the file opened
+   again; each time the damaged copy against the sound file after the same step.
+                       0a8fb27b                 0a7140e8
+   turn                99 of 336 differ         3 (the turned.pdf name clash)
+   correct             87 of 90 differ          0 of 96
+   mark preview        3                        3 (name clash)
+   mark added          3                        3 (name clash) + 3 that are L99, not this repair (see below)
+6. Every sample PDF drawn and read by both builds (sweep.mjs, 1,120 lines): no line differs.
+7. Word files, flowing and layout, of 160 PDFs with both builds (the samples, my three files, 15 damaged copies):
+   222 files, 204 the same byte for byte. The 18 that differ are the files with a wrong index: their pictures of the
+   page are gone and the words are live. With 0a7140e8 the Word file of every damaged copy holds the same document as
+   the Word file of its sound file (33 of 33; 18 of 33 before).
+8. Neighbours at 0a7140e8: all engine tests 1,009 passed, 0 failed, 7 ignored (45 groups); browser export,
+   damaged-pages, organize: 28 passed.
+
+What looked like a fault of the repair and is not: in a long run a scan with a footer added came out blank with
+0a7140e8 and not with 0a8fb27b. It comes from an engine crash on another sample file earlier in the same run (rows L98
+and L99, evidence/L98-jpeg2000-turned-page-crash-judge4.txt); alone, and in a run without that file, both builds give
+the same picture.
+
+Tools: /mnt/project-files/judge4/l75/ (l75.sh, l75b.sh, l75c.sh, l75d.sh, prop.mjs, prop2.mjs, mk_wrong_index.py) and
+/mnt/project-files/judge4/pr174/ (pic.mjs, bare_ink.rs).
