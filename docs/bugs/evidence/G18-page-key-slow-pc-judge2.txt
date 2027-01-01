@@ -1,0 +1,60 @@
+Second judge, 2027-01-01 06:24 UTC. Row G18: "One page at a time" on a slow computer, a page key pressed soon after
+one the other way does nothing. Repair f9a20bcb (packages/ui/src/embed/pageStrip.ts only), its test 0a687e2b, on
+PR 163's be67b43c. Linux only, the web build in Chromium; not run on Windows or a Mac; no real slow PC (the processor
+is slowed by the browser's own throttle, 4, 6 and 8 times).
+
+VERDICT: PASS.
+
+How it was judged
+  Two builds of the same tree f9a20bcb, one engine: "with" as committed; "without" with pageStrip.ts as at be67b43c
+  (the repair changes no other code). The two were run side by side, up to four streams at once on 4 cores.
+  What the repair does (read): until the view rests on the page gone to, the page reported (and so the page box, and
+  the page the next key counts from) is the page asked for, not the page the view is passing.
+  So the page the app REPORTS cannot judge it. My tests also measure where the strip of pages stands (its scroll place,
+  which tells every page apart) and a picture of the window's middle. The file's pages repeat every three, so the
+  picture alone tells a page only from its neighbours.
+
+1. The builder's test ("a jump arriving late does not change the page a key counts from", 4 keys)
+     without the repair: 0 passed, 12 failed (3 times each)      with: 24 passed, 0 failed (6 times each)
+   It asks the page reported, which the repair itself sets. My stricter form of the same steps (j-g18.spec.ts part D:
+   where the strip stands must be where the page box puts that page), 3 times each:
+     without: 12 of 12 wrong (the strip stands on page 5 for 4, on page 3 for 2)      with: 12 of 12 right
+
+2. The fault as people would meet it: runs of page keys that turn about, 120 to 300 ms apart, processor slowed
+   (the first finder's judge4-keys4, 4 rounds; mine, j-g18.spec.ts part A, slowed 6 and 4 times)
+     without: 1 run of 272 ends a page off ("Page Down x3, Left, Page Down", 200 ms apart: Left did nothing)
+     with:    0 of 272; in Arabic 0 of 48
+   The fault is rare in such runs, so a denser one (part A with J_DENSE=1: 12 keys, a turn about at nearly every key,
+   180 to 300 ms apart), slowed 6 and 8 times, 48 runs each:
+     without: 5 of 48 and 17 of 48 end on the wrong page (one or two pages off)
+     with:    0 of 48 and 0 of 48 (slowed 8 times with the strip's place measured: every run where the slow keys end)
+
+3. Does the repair leave the page box on a page the view never reached? A second move soon after a key
+   - the fourth judge's judge4-strip6 (unrun till now; page 10, a first move, then the wheel, the same key, the key
+     back, Page Down, End or a page typed 0 to 900 ms later, slowed 4 times, against the same made 4 s later):
+     84 of 84 with, 84 of 84 without.
+   - judge4-strip5 (the same at full speed, English and Arabic, two window sizes): 140 of 140 with.
+   - mine (part B, slowed 4 times, with the strip's place and how far the page is scrolled down): the strip pushed
+     sideways by the wheel and dragged by its bar on a page zoomed in, a smaller window: right at 0, 150, 400, 900 ms.
+     Zoom in (Ctrl and =) at 0 ms after the key: the right page at the right zoom, but at its top instead of 84 px
+     down; the same without the repair (2 of 8 on both). Not a fault worth a row.
+     Another tab and back: see 5.
+
+4. Neighbours, with the repair: judge4-strip3 (window made smaller and larger) 96 of 96; judge4-strip4 (a second file,
+   5 times) 40 of 40; reader-basics, view, tabs, typed-on-page, mark-keys: 98 passed, 0 failed; unit tests of embed,
+   viewer and shell 209 of 209; types clean. Still running when this was written: judge4-keys3 and part B in Arabic
+   (added below when they end).
+
+5. Met on the way, old, NOT from this repair (row G23): another tab clicked within about 0.3 s of a page key.
+   j-g18.spec.ts part E (page 10, Page Down, the other tab's tab clicked 0 to 400 ms later, looked at every 250 ms for
+   3 s, then back), 10 tries a run:
+     without the repair, slowed 4 times: 12 of 20 wrong     with: 12 of 20 wrong     with, at full speed: 7 of 10
+     with, continuous layout: 2 of 10
+   What is wrong: back in the first file it stands on page 10 (the turn is gone), in 5 of the 44 wrong-or-right tries
+   on page 1 (its place in a 100-page file is gone); and while the other tab is in front its page box says 11, the
+   first file's page, though it is a one-page file on page 1 (18 tries, for the whole 3 s looked at).
+
+Counts are taken by script from the notes. Files: /mnt/project-files/judge-finds/g18/j-g18.spec.ts (parts A, B, D, E),
+/mnt/project-files/judge4/g18/judge4-strip6.spec.ts, /mnt/project-files/judge4/pr163/judge4-*.spec.ts.
+Run, from apps/web of a built tree:  J_NOTES=/tmp/g18.txt RATE=8 J_DENSE=1 J_TIMES=4 J_LANG=en \
+  npx playwright test --trace off e2e/j-g18.spec.ts -g "part A" --workers=1
