@@ -7,7 +7,7 @@ use crate::word_lines::WordLines;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Object, ObjectId, StringFormat};
-use warraq_text::{Alignment, Direction, ShapedGlyph, Shaper};
+use warraq_text::{Alignment, Direction, ShapedGlyph, Shaper, Signs};
 
 /// Mark the page and everything it references by id (content streams, resources,
 /// font dictionaries) as changed, so an incremental save carries them.
@@ -207,11 +207,12 @@ pub struct Words<'a> {
 pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) -> Result<u32> {
     let Words { text, size, .. } = *words;
     let (x, first_baseline) = words.at;
-    let said = Said::plain(text, Face::given(words.font)?, Outline::None);
+    let direction = warraq_text::base_direction(text);
+    let said =
+        Said::plain(text, Face::given(words.font)?, Outline::None).running(direction, Signs::Right);
     // A little more than its width, so that a rounding never wraps it.
     let own = || said.width() * size * 1.001 + 0.1;
     let width = words.width.unwrap_or_else(own);
-    let direction = warraq_text::base_direction(text);
     let edges = match direction {
         Direction::Rtl => (x - width, x),
         Direction::Ltr => (x, x + width),
@@ -491,7 +492,8 @@ pub fn replace_paragraph(
     } else {
         Outline::None
     };
-    let said = Said::plain(edit.text, Face::given(edit.font)?, outline);
+    let said = Said::plain(edit.text, Face::given(edit.font)?, outline)
+        .running(edit.direction, Signs::Right);
     let fitted = fit(&said, edit.font_size, edit.leading, area.2, area.3);
     let (_, lines_drawn) = pdf.set_text(
         page_index,

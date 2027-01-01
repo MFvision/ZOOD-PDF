@@ -13,7 +13,7 @@ use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::said::{Face, Outline, Said};
 use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
-use warraq_text::{Direction, Paragraph, TextLine};
+use warraq_text::{Direction, Paragraph, Signs, TextLine};
 
 use crate::edit_view::{turned_box, EditText, HeldText, Rect};
 use crate::in_picture::PictureWords;
@@ -263,6 +263,7 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
+        let signs = TextLine::signs(&how.lines);
         let cover = self.cover_for(index, &fonts, &para, &how);
         // Of words that only a picture shows, the picture says the colour.
         let (loose, color) = (
@@ -284,6 +285,7 @@ impl Document {
             let lines: Vec<&TextLine> = how.lines.iter().filter(said).collect();
             let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
             let was = looks.in_given(&texts.join("\n"), font)?;
+            let was = was.running(para.direction, signs);
             let size = size_matching_width(&lines, &was, looks.looks.size);
             // To a thousandth: read back from the page it is a hair off, and
             // each correction would add its own.
@@ -293,6 +295,7 @@ impl Document {
             let said = Said::plain(new_text, Face::given(font)?, Outline::None);
             (said, line_size)
         };
+        let said = said.running(para.direction, signs);
         drop(fonts);
         let leading = para.leading.max(line_size * 1.15);
 
@@ -731,9 +734,11 @@ impl Document {
             ..*words
         };
         let (x, baseline) = words.at;
-        let said = Said::plain(text, Face::given(words.font)?, Outline::None);
+        let direction = warraq_text::base_direction(text);
+        let said = Said::plain(text, Face::given(words.font)?, Outline::None)
+            .running(direction, Signs::Right);
         let across = said.width() * size;
-        let left = match warraq_text::base_direction(text) {
+        let left = match direction {
             Direction::Rtl => x - across,
             Direction::Ltr => x,
         };

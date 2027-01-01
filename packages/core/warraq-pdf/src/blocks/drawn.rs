@@ -58,7 +58,7 @@ impl Drawn<'_, '_> {
         };
         let lines = said.set(&area, &style);
         let parts: Vec<Vec<Part>> = (lines.iter())
-            .map(|line| said.parts(line.range.clone(), None))
+            .map(|line| said.parts(line.range.clone()))
             .collect();
         let shown = |face: usize| -> Vec<&Part> {
             let in_it = |part: &&Part| said.looks()[part.look].face == face;

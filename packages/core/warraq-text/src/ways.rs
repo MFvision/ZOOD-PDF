@@ -1,0 +1,984 @@
+//! Which way the lines of a page run, and what stands apart on them.
+//!
+//! A line that holds Arabic and Latin words looks the same in a text that runs
+//! from right to left and in one that runs from left to right, and is read
+//! from the one end or from the other. The letter at its right end decided it
+//! until 2027-01-01: every line of an Arabic text that begins with a Latin word
+//! came back from its other end ("Reader ومتصفح Chrome." as ".Chrome ومتصفح
+//! Reader"), and so did every English one that ends in an Arabic word. The line
+//! tells more than that: which script most of its words are in, which language
+//! its small words are of, and on which side of a word its full stop stands.
+//! The lines over and under it tell the rest, for those of one text run the
+//! same way.
+//!
+//! And a row of a table is no sentence: its cells are read one after another,
+//! each by itself.
+
+use crate::bidi::Direction;
+use crate::extract::{classify, Class, Told};
+use std::ops::Range;
+
+/// A line as it is seen, from its left end to its right.
+pub(crate) struct Seen<'a> {
+    pub visual: &'a [String],
+    /// Where each part of it is drawn, along the baseline.
+    pub drawn: &'a [(f32, f32)],
+    /// Whether the text of each part is what was typed, not what is seen: a
+    /// bracket that is drawn the other way round tells which it is.
+    pub typed: Vec<bool>,
+    /// The text of its own that each part is of.
+    pub told: Vec<Option<Told>>,
+    pub y: f32,
+    pub size: f32,
+    pub angle: f32,
+}
+
+/// A stretch of a line that is read by itself: all of it, a cell of a row, one
+/// of two columns.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Stretch {
+    pub range: Range<usize>,
+    pub direction: Direction,
+}
+
+/// How a line is read.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Way {
+    /// From left to right, without the blanks between them.
+    pub stretches: Vec<Stretch>,
+    /// Which way they follow one another.
+    pub direction: Direction,
+}
+
+/// A gap that parts two cells or columns, not two words, is this wide at
+/// least, in the size of the letters, and so many of the line's usual spaces.
+const GUTTER: f32 = 1.6;
+const SPACES: f32 = 2.5;
+
+// What tells which way a stretch runs, and how much each thing counts. A sum
+// over 0 is a text that runs from right to left. Each of these can be a third
+// larger or smaller, and every line of `tests/fixtures/mixed-lines` is still
+// read as it was typed.
+
+/// An Arabic letter counts for as many others: names and terms in Latin letters
+/// are at home in an Arabic text, and longer than its own words.
+const ARABIC: f32 = 2.0;
+/// What the letters of a stretch in one script alone come to; those of one in
+/// two come to less than 1.
+const ALONE: f32 = 1.5;
+/// The letter at its right end, where a text from the right begins.
+const LAST: f32 = 0.15;
+/// Each small word of a sentence ("of", "في") beside a word of the other script.
+const SMALL: f32 = 1.0;
+/// Each sign that stands on the one side of its word and not on the other.
+const SIGN: f32 = 1.2;
+/// Small words, and signs, that count, at most: a third says nothing new.
+const MOST: i32 = 2;
+/// What the nearest stretch over or under it says, if that has a few words.
+const BESIDE: f32 = 0.75;
+const A_FEW: f32 = 4.0;
+/// Lines that all begin at the right and end where they end, or the other way
+/// round: what that comes to where there are many.
+const FLUSH: f32 = 0.9;
+/// What a text comes to of which the file says how it runs.
+const TOLD: f32 = 2.0;
+
+// The same of the order of a row's cells.
+
+/// Words at the one end of it and a number at the other: words come first, but
+/// for the numbers that count the rows.
+const ENDS: f32 = 0.5;
+/// The row over or under it.
+const ROW: f32 = 0.6;
+
+/// Lines further under a line than this are no part of its text, in the size of
+/// the letters, and the next line of a text is no further than that.
+const FAR: f32 = 4.0;
+const NEXT: f32 = 2.2;
+/// Lines under a line that are looked at, at most.
+const MAX_BELOW: usize = 60;
+/// Lines under a line whose edges are compared with its own.
+const EDGES: usize = 12;
+/// Pairs of stretches looked at on a page, at most. The largest sheet takes a
+/// few hundred thousand; on a page that asks for more, each of the rest is read
+/// by what it says itself.
+const MAX_PAIRS: usize = 4_000_000;
+/// How often what is said is passed on, at most.
+const ROUNDS: usize = 8;
+
+/// The words that hold a sentence together: they are of its own language,
+/// whatever names and terms of another it has.
+const SMALL_LATIN: [&str; 34] = [
+    "a", "an", "and", "are", "as", "at", "by", "for", "from", "in", "is", "means", "of", "on",
+    "or", "says", "than", "that", "the", "then", "this", "to", "under", "was", "were", "with",
+    "de", "du", "des", "et", "la", "le", "les", "pour",
+];
+const SMALL_ARABIC: [&str; 24] = [
+    "و", "أو", "او", "في", "فى", "من", "إلى", "الى", "على", "علي", "عن", "مع", "ثم", "هو", "هي",
+    "أن", "ان", "إن", "كل", "أي", "ما", "لا", "بين", "عبر",
+];
+/// The longest of them, in letters.
+const LONGEST: usize = 5;
+/// Parts of a line looked at for the end of a bracket, at most.
+const MAX_LOOK: usize = 200;
+
+/// Signs that stand right after a word, and those that stand before a text.
+const CLOSING: &str = ".,:;!?،؛؟…";
+const BULLETS: &str = "•▪●◦○■□☐✓✔➢❖‣·";
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    Blank,
+    Letter(Direction),
+    Digit,
+    Closing,
+    Bullet,
+    Other,
+}
+
+fn kind_of(text: &str) -> Kind {
+    let said = text.chars().map(classify);
+    match said.into_iter().find(|class| *class != Class::Neutral) {
+        Some(Class::Rtl) => Kind::Letter(Direction::Rtl),
+        Some(Class::Ltr) => Kind::Letter(Direction::Ltr),
+        Some(_) => Kind::Digit,
+        None => match text.trim().chars().next() {
+            None => Kind::Blank,
+            Some(c) if CLOSING.contains(c) => Kind::Closing,
+            Some(c) if BULLETS.contains(c) => Kind::Bullet,
+            Some(_) => Kind::Other,
+        },
+    }
+}
+
+/// Letters of one script, side by side.
+struct Word {
+    range: Range<usize>,
+    direction: Direction,
+}
+
+/// What is seen of one stretch: the text of each part of it, what that is, and
+/// the words it makes.
+struct Look<'a> {
+    visual: &'a [String],
+    typed: &'a [bool],
+    kinds: Vec<Kind>,
+    words: Vec<Word>,
+}
+
+impl<'a> Look<'a> {
+    fn at(visual: &'a [String], typed: &'a [bool]) -> Self {
+        let kinds: Vec<Kind> = visual.iter().map(|text| kind_of(text)).collect();
+        let mut words: Vec<Word> = vec![];
+        for (k, kind) in kinds.iter().enumerate() {
+            let Kind::Letter(direction) = *kind else {
+                continue;
+            };
+            match words.last_mut() {
+                Some(word) if word.range.end == k && word.direction == direction => {
+                    word.range.end += 1;
+                }
+                _ => words.push(Word {
+                    range: k..k + 1,
+                    direction,
+                }),
+            }
+        }
+        Look {
+            visual,
+            typed,
+            kinds,
+            words,
+        }
+    }
+
+    /// The number that it is, without the sign of one that counts ("3.").
+    fn number(&self) -> Option<u32> {
+        let sign = |c: char| CLOSING.contains(c) || "()-".contains(c);
+        let text = self.visual.concat();
+        let text = text.trim_matches(sign);
+        let digits = text.chars().map(|c| match c {
+            '\u{0660}'..='\u{0669}' => Some(c as u32 - 0x0660),
+            '\u{06F0}'..='\u{06F9}' => Some(c as u32 - 0x06F0),
+            c => c.to_digit(10),
+        });
+        let one = |value: u32, digit: Option<u32>| value.checked_mul(10)?.checked_add(digit?);
+        (!text.is_empty()).then(|| digits.into_iter().try_fold(0, one))?
+    }
+
+    /// Its letters in one script.
+    fn letters(&self, direction: Direction) -> usize {
+        let of = self.words.iter().filter(|word| word.direction == direction);
+        of.map(|word| word.range.len()).sum()
+    }
+
+    /// Whether something stands right beside the part `k`, on its left and on
+    /// its right, with no blank between.
+    fn held(&self, k: &Range<usize>, but: &[Kind]) -> (bool, bool) {
+        let held = |kind: Option<&Kind>| {
+            kind.is_some_and(|kind| *kind != Kind::Blank && !but.contains(kind))
+        };
+        let before = k.start.checked_sub(1).and_then(|k| self.kinds.get(k));
+        (held(before), held(self.kinds.get(k.end)))
+    }
+
+    /// Its small words: so many of Arabic, less so many of other languages.
+    /// Only beside a word of the other script do they tell which language that
+    /// one is a guest in.
+    fn small_words(&self) -> i32 {
+        let mut count = 0;
+        for (n, word) in self.words.iter().enumerate() {
+            let beside = [
+                n.checked_sub(1).and_then(|n| self.words.get(n)),
+                self.words.get(n + 1),
+            ];
+            let guest = |other: &&Word| other.direction != word.direction;
+            // One with a sign or a number beside it is part of an address, of a
+            // file's name.
+            let around = [word.range.start.checked_sub(1), Some(word.range.end)];
+            let free = |k: Option<usize>| match k.and_then(|k| self.kinds.get(k)) {
+                None | Some(Kind::Blank) => true,
+                Some(Kind::Letter(_)) => true,
+                Some(_) => false,
+            };
+            if word.range.len() > LONGEST
+                || !beside.iter().flatten().any(guest)
+                || !around.into_iter().all(free)
+            {
+                continue;
+            }
+            let parts = &self.visual[word.range.clone()];
+            count += match word.direction {
+                Direction::Ltr => {
+                    let said = parts.concat().to_lowercase();
+                    -i32::from(SMALL_LATIN.contains(&said.as_str()))
+                }
+                Direction::Rtl => {
+                    let said = parts.iter().rev().flat_map(|part| part.chars());
+                    let marks = crate::normalize::is_mark_or_control;
+                    let said: String = said.filter(|c| !marks(*c)).collect();
+                    i32::from(SMALL_ARABIC.contains(&said.as_str()))
+                }
+            };
+        }
+        count
+    }
+
+    /// Its signs that stand as in a text that runs from right to left, less
+    /// those that stand as in one that runs the other way.
+    fn signs(&self) -> i32 {
+        self.closing() + self.brackets() + self.bullets()
+    }
+
+    /// A full stop or a comma is right after its word: on the left of it in a
+    /// text from the right. Not one within a text of one script, which runs its
+    /// own way in any other.
+    fn closing(&self) -> i32 {
+        let mut signs = 0;
+        // The words that begin before the sign.
+        let mut before = 0;
+        let mut k = 0;
+        while k < self.kinds.len() {
+            let from = k;
+            while self.kinds.get(k) == Some(&Kind::Closing) {
+                k += 1;
+            }
+            if k == from {
+                k += 1;
+                continue;
+            }
+            while self
+                .words
+                .get(before)
+                .is_some_and(|word| word.range.start < from)
+            {
+                before += 1;
+            }
+            let way = |n: Option<usize>| Some(self.words.get(n?)?.direction);
+            let (one, other) = (way(before.checked_sub(1)), way(Some(before)));
+            let within = one.is_some() && one == other;
+            let (left, right) = self.held(&(from..k), &[]);
+            if left != right && !within && k - from <= 3 && !(right && self.begins_a_name(from..k))
+            {
+                signs += if right { 1 } else { -1 };
+            }
+        }
+        signs
+    }
+
+    /// Whether the sign at `at` is the full stop of ".NET" or ".pdf".
+    fn begins_a_name(&self, at: Range<usize>) -> bool {
+        let after = self.visual[at.end..].iter().take(3);
+        let after: String = after.map(String::as_str).collect();
+        at.len() == 1
+            && self.visual[at.start] == "."
+            && (after.starts_with(|c: char| c.is_ascii_lowercase()) || after == "NET")
+    }
+
+    /// A bracket opens before a word and closes after it. Only one whose text is
+    /// what was typed tells which way that is. Not those round a word that come
+    /// after another of its script: they run as the two do, in any line
+    /// (UAX #9 N0).
+    fn brackets(&self) -> i32 {
+        const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»')];
+        let at = |k: usize| {
+            let c = self
+                .visual
+                .get(k)?
+                .chars()
+                .next()
+                .filter(|_| self.typed[k])?;
+            let pair = PAIRS.into_iter().find(|pair| pair.0 == c || pair.1 == c)?;
+            Some((pair, pair.0 == c))
+        };
+        let mut signs = 0;
+        let mut k = 0;
+        while k < self.visual.len() {
+            let from = k;
+            k += 1;
+            let Some((pair, opens)) = at(from) else {
+                continue;
+            };
+            let end = self.visual.len().min(k + MAX_LOOK);
+            let (way, sign) = if opens {
+                (Direction::Ltr, -1)
+            } else {
+                (Direction::Rtl, 1)
+            };
+            let Some(to) = (k..end).find(|k| at(*k) == Some((pair, !opens))) else {
+                // Half of a pair: the other is on another line.
+                let (left, right) = self.held(&(from..k), &[Kind::Closing]);
+                if left != right {
+                    signs += if right == opens { -1 } else { 1 };
+                }
+                continue;
+            };
+            k = to + 1;
+            let first = self.words.partition_point(|word| word.range.start < from);
+            let last = self.words.partition_point(|word| word.range.start < to);
+            let before = match way {
+                Direction::Ltr => first.checked_sub(1).and_then(|n| self.words.get(n)),
+                Direction::Rtl => self.words.get(last),
+            };
+            let mut round = self.words[first..last].iter().chain(before);
+            if before.is_none() || first == last || round.any(|word| word.direction != way) {
+                signs += 2 * sign;
+            }
+        }
+        signs
+    }
+
+    /// A bullet is where the text begins.
+    fn bullets(&self) -> i32 {
+        let is = |kind: Option<&Kind>| i32::from(kind == Some(&Kind::Bullet));
+        match self.kinds.len() {
+            0 | 1 => 0,
+            _ => is(self.kinds.last()) - is(self.kinds.first()),
+        }
+    }
+}
+
+/// A stretch and what it says of itself.
+struct Part {
+    range: Range<usize>,
+    /// From where to where it is drawn.
+    x: (f32, f32),
+    /// Whether it has letters that are written from the right, and others.
+    scripts: (bool, bool),
+    digits: bool,
+    /// Its value, where it is a number and no more.
+    number: Option<u32>,
+    /// The script of the letter at its right end.
+    last: Option<Direction>,
+    signs: i32,
+    /// What all of it comes to: over 0 for a text that runs from right to left.
+    own: f32,
+    /// How much it has to say to those beside it, 1 at most: a name or two in
+    /// Latin letters are at home in any Arabic table.
+    weight: f32,
+    /// Which way it runs, where the file says that of all of it.
+    told: Option<Direction>,
+}
+
+impl Part {
+    fn of(line: &Seen, range: Range<usize>) -> Part {
+        let look = Look::at(&line.visual[range.clone()], &line.typed[range.clone()]);
+        let (rtl, ltr) = (look.letters(Direction::Rtl), look.letters(Direction::Ltr));
+        let last = look.words.last().map(|word| word.direction);
+        let signs = look.signs();
+        let (from_right, others) = (ARABIC * rtl as f32, ltr as f32);
+        let letters = (from_right - others) / (from_right + others).max(1.0);
+        let counted = |count: i32| count.clamp(-MOST, MOST) as f32;
+        let own = if rtl == 0 || ltr == 0 {
+            ALONE * letters
+        } else {
+            let last = if last == Some(Direction::Rtl) {
+                LAST
+            } else {
+                -LAST
+            };
+            letters + last + SMALL * counted(look.small_words())
+        };
+        let spoken = |part: &&[Kind]| part.iter().any(|kind| matches!(kind, Kind::Letter(_)));
+        let blank = |kind: &Kind| *kind == Kind::Blank;
+        let words = look.kinds.split(blank).filter(spoken).count();
+        let inked = range
+            .clone()
+            .zip(&look.kinds)
+            .filter(|(_, kind)| !blank(kind));
+        let mut said = inked.map(|(k, _)| line.told[k].map(|told| told.direction));
+        let first = said.next().flatten();
+        let told = first.filter(|_| said.all(|other| other == first));
+        let own = match told {
+            Some(Direction::Rtl) => TOLD,
+            Some(Direction::Ltr) => -TOLD,
+            None => own + SIGN * counted(signs),
+        };
+        Part {
+            x: (line.drawn[range.start].0, line.drawn[range.end - 1].1),
+            range,
+            scripts: (rtl > 0, ltr > 0),
+            digits: look.kinds.contains(&Kind::Digit),
+            number: look.number(),
+            last,
+            signs,
+            own,
+            weight: (words as f32 / A_FEW).min(1.0),
+            told,
+        }
+    }
+
+    /// Whether it stands over or under the other: on half of the narrower one
+    /// at least.
+    fn over(&self, other: &Part) -> bool {
+        let (a, b) = (self.x, other.x);
+        a.1.min(b.1) - a.0.max(b.0) >= 0.5 * (a.1 - a.0).min(b.1 - b.0)
+    }
+
+    /// Which way it is read, when what it says comes to `sum` with those beside
+    /// it. One in a single script is read its own way wherever it stands, but
+    /// where one of its own signs says it is not.
+    fn direction(&self, sum: f32) -> Direction {
+        if let Some(told) = self.told {
+            return told;
+        }
+        let rtl = match self.scripts {
+            (false, false) => self.digits && self.signs > 0 && sum > 0.0,
+            (false, true) => self.signs > 0 && sum > 0.0,
+            (true, false) => self.signs >= 0 || sum >= 0.0,
+            (true, true) if sum == 0.0 => self.last == Some(Direction::Rtl),
+            (true, true) => sum > 0.0,
+        };
+        if rtl {
+            Direction::Rtl
+        } else {
+            Direction::Ltr
+        }
+    }
+}
+
+/// The stretches of a line: where a gap much wider than its spaces runs
+/// through it, it is cut. Not within a text of its own, whose every space is
+/// one between words, however wide a justified line has them.
+fn stretches(line: &Seen) -> Vec<Range<usize>> {
+    let inked = |k: &usize| !line.visual[*k].trim().is_empty();
+    let inked: Vec<usize> = (0..line.visual.len()).filter(inked).collect();
+    let (Some(&first), Some(&last)) = (inked.first(), inked.last()) else {
+        return vec![];
+    };
+    // Each gap with a space in it: after which part, before which, how wide.
+    let mut gaps: Vec<(usize, usize, f32)> = vec![];
+    let mut reached = f32::MIN;
+    for (&before, &after) in inked.iter().zip(inked.iter().skip(1)) {
+        reached = reached.max(line.drawn[before].1);
+        if after > before + 1 {
+            gaps.push((before, after, line.drawn[after].0 - reached));
+        }
+    }
+    let least = GUTTER * line.size.max(1.0);
+    let mut spaces: Vec<f32> = gaps
+        .iter()
+        .map(|gap| gap.2)
+        .filter(|gap| *gap <= least)
+        .collect();
+    spaces.sort_by(f32::total_cmp);
+    let usual = spaces.get(spaces.len() / 2).copied().unwrap_or(0.0);
+    let mut out = vec![];
+    let mut from = first;
+    for (before, after, gap) in gaps {
+        let of = |k: usize| line.told[k].map(|told| told.text);
+        let one_text = of(before).is_some() && of(before) == of(after);
+        if gap > least.max(SPACES * usual) && !one_text {
+            out.push(from..before + 1);
+            from = after;
+        }
+    }
+    out.push(from..last + 1);
+    out
+}
+
+/// Adds what the edges of the lines say: a text from the right is flush at the
+/// right and ragged at the left.
+fn lean(lines: &[Seen], parts: &mut [Vec<Part>], left: &mut usize) {
+    // How many share each one's right edge only, and how many its left.
+    let none = |of: &Vec<Part>| vec![(0u32, 0u32); of.len()];
+    let mut shared: Vec<Vec<(u32, u32)>> = parts.iter().map(none).collect();
+    for (i, line) in lines.iter().enumerate() {
+        for (j, below) in lines.iter().enumerate().skip(i + 1).take(EDGES) {
+            let pairs = parts[i].len() * parts[j].len();
+            if (below.angle - line.angle).abs() > 0.001 || pairs > *left {
+                break;
+            }
+            *left -= pairs;
+            let size = line.size.min(below.size).max(1.0);
+            for (p, a) in parts[i].iter().enumerate() {
+                for (q, b) in parts[j].iter().enumerate() {
+                    let apart = [a.x.0 - b.x.0, a.x.1 - b.x.1].map(|by| by.abs() / size);
+                    let (right, left) = match apart {
+                        [left, right] if right < 0.5 && left > 1.0 => (1, 0),
+                        [left, right] if left < 0.5 && right > 1.0 => (0, 1),
+                        _ => continue,
+                    };
+                    for (line, nth) in [(i, p), (j, q)] {
+                        shared[line][nth].0 += right;
+                        shared[line][nth].1 += left;
+                    }
+                }
+            }
+        }
+    }
+    for (part, shared) in parts.iter_mut().flatten().zip(shared.into_iter().flatten()) {
+        let (right, left) = (shared.0 as f32, shared.1 as f32);
+        part.own += FLUSH * (right - left) / (right + left + 1.0);
+    }
+}
+
+/// What says something of another, and how much of it counts there.
+type Beside = Vec<Vec<(usize, f32)>>;
+
+/// How each of a page's lines is read, given in their order down the page.
+pub(crate) fn ways(lines: &[Seen]) -> Vec<Way> {
+    let rtl = |text: &String| text.chars().any(|c| classify(c) == Class::Rtl);
+    let told = |told: &Option<Told>| told.is_some_and(|told| told.direction == Direction::Rtl);
+    let from_right = |line: &Seen| line.visual.iter().any(rtl) || line.told.iter().any(told);
+    if !lines.iter().any(from_right) {
+        // As it is seen it is read.
+        let whole = |line: &Seen| Way {
+            stretches: vec![Stretch {
+                range: 0..line.visual.len(),
+                direction: Direction::Ltr,
+            }],
+            direction: Direction::Ltr,
+        };
+        return lines.iter().map(whole).collect();
+    }
+    let parts_of = |line: &Seen| -> Vec<Part> {
+        let of = stretches(line).into_iter();
+        of.map(|range| Part::of(line, range)).collect()
+    };
+    let mut parts: Vec<Vec<Part>> = lines.iter().map(parts_of).collect();
+    let mut left = MAX_PAIRS;
+    lean(lines, &mut parts, &mut left);
+    let (beside, rows) = tie(lines, &parts, &mut left);
+    let own: Vec<f32> = parts.iter().flatten().map(|part| part.own).collect();
+    let mut sums = settle(&own, &beside).into_iter();
+    let found: Vec<Vec<Direction>> = (parts.iter())
+        .map(|of| {
+            of.iter()
+                .zip(&mut sums)
+                .map(|(part, sum)| part.direction(sum))
+                .collect()
+        })
+        .collect();
+    let counts = counting(&parts, &rows);
+    let order: Vec<f32> = (parts.iter().zip(&found).zip(counts))
+        .map(|((of, found), counts)| order_of(of, found, counts))
+        .collect();
+    let order = settle(&order, &rows);
+    (parts.into_iter().zip(found).zip(order))
+        .map(|((of, found), order)| Way {
+            direction: match found[..] {
+                [alone] => alone,
+                _ if order > 0.0 => Direction::Rtl,
+                _ => Direction::Ltr,
+            },
+            stretches: (of.into_iter().zip(found))
+                .map(|(part, direction)| Stretch {
+                    range: part.range,
+                    direction,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The rows that are counted: at their left end, and at their right. The next
+/// one under each has the next number.
+fn counting(parts: &[Vec<Part>], rows: &Beside) -> Vec<(bool, bool)> {
+    let mut out = vec![(false, false); parts.len()];
+    for (i, j) in rows
+        .iter()
+        .enumerate()
+        .flat_map(|(i, of)| of.iter().map(move |to| (i, to.0)))
+    {
+        let next = |one: Option<&Part>, other: Option<&Part>| {
+            let (one, other) = (one.and_then(|p| p.number), other.and_then(|p| p.number));
+            one.zip(other)
+                .is_some_and(|(one, other)| one.checked_add(1) == Some(other))
+        };
+        if j > i {
+            let left = next(parts[i].first(), parts[j].first());
+            let right = next(parts[i].last(), parts[j].last());
+            for row in [i, j] {
+                out[row] = (out[row].0 || left, out[row].1 || right);
+            }
+        }
+    }
+    out
+}
+
+/// What the cells of a row say of their order: over 0 for one from right to
+/// left. `counts`: whether the numbers at its left end count the rows, and those
+/// at its right end.
+fn order_of(parts: &[Part], found: &[Direction], counts: (bool, bool)) -> f32 {
+    let worded = |part: &Part| part.scripts != (false, false);
+    let way = |direction: &Direction| match direction {
+        Direction::Rtl => 1.0,
+        Direction::Ltr => -1.0,
+    };
+    let said: Vec<f32> = (parts.iter().zip(found))
+        .filter(|(part, _)| worded(part))
+        .map(|(_, direction)| way(direction))
+        .collect();
+    let (Some(first), Some(last), Some(right)) = (parts.first(), parts.last(), said.last()) else {
+        return 0.0;
+    };
+    let ends = match (worded(first), worded(last)) {
+        _ if counts.0 != counts.1 => {
+            if counts.0 {
+                -ENDS
+            } else {
+                ENDS
+            }
+        }
+        (true, false) => -ENDS,
+        (false, true) => ENDS,
+        _ => 0.0,
+    };
+    // Where as many say the one as the other, two languages side by side, the
+    // one at the right end is taken, unless anything says otherwise.
+    said.iter().sum::<f32>() / said.len() as f32 + ends + 0.05 * right
+}
+
+/// Ties the stretches to those right over and under them, and the rows of
+/// cells to one another.
+fn tie(lines: &[Seen], parts: &[Vec<Part>], left: &mut usize) -> (Beside, Beside) {
+    // The number of each line's first stretch, and how many there are.
+    let mut count = 0;
+    let mut firsts = vec![];
+    for of in parts.iter() {
+        firsts.push(count);
+        count += of.len();
+    }
+    let mut rows: Beside = vec![vec![]; lines.len()];
+    // Each with its line and its place in it, and how far the one is under the
+    // other, in the size of the letters.
+    type At = (usize, usize);
+    let mut ties: Vec<(At, At, f32)> = vec![];
+    for (i, line) in lines.iter().enumerate() {
+        let mut open = vec![true; parts[i].len()];
+        let mut row = parts[i].len() > 1;
+        for (j, below) in lines.iter().enumerate().skip(i + 1).take(MAX_BELOW) {
+            let gap = (below.y - line.y) / line.size.max(below.size).max(1.0);
+            let same_way = (below.angle - line.angle).abs() <= 0.001;
+            let pairs = parts[i].len() * parts[j].len();
+            if !same_way || gap > FAR || !(row || open.contains(&true)) || pairs > *left {
+                break;
+            }
+            if gap <= 0.2 {
+                continue;
+            }
+            *left -= pairs;
+            let alike = (line.size - below.size).abs() <= 0.3 * line.size.max(1.0);
+            let mut met = 0;
+            for (p, part) in parts[i].iter().enumerate() {
+                let under = parts[j]
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, other)| part.over(other));
+                let under: Vec<usize> = under.map(|(q, _)| q).collect();
+                met += usize::from(!under.is_empty());
+                if alike && open[p] && !under.is_empty() {
+                    ties.extend(under.iter().map(|q| ((i, p), (j, *q), gap)));
+                    open[p] = false;
+                }
+            }
+            if row && met > 1 {
+                rows[i].push((j, ROW));
+                rows[j].push((i, ROW));
+                row = false;
+            }
+        }
+    }
+    let number = |(line, nth): At| firsts[line] + nth;
+    let mut nearest = vec![f32::MAX; count];
+    for (one, other, gap) in &ties {
+        for k in [number(*one), number(*other)] {
+            nearest[k] = nearest[k].min(*gap);
+        }
+    }
+    let mut beside: Beside = vec![vec![]; count];
+    for (one, other, gap) in ties {
+        let (p, q) = (number(one), number(other));
+        // Further off than the next line of a text, they say less of each other.
+        let close = (nearest[p].min(nearest[q]) / gap) * (NEXT / gap).min(1.0);
+        let share = BESIDE * close * close;
+        beside[p].push((q, share * parts[other.0][other.1].weight));
+        beside[q].push((p, share * parts[one.0][one.1].weight));
+    }
+    (beside, rows)
+}
+
+/// What each comes to with what those beside it say, who hear the same of it.
+fn settle(own: &[f32], beside: &Beside) -> Vec<f32> {
+    let heard = |sum: f32| sum.clamp(-1.0, 1.0);
+    let mut sums: Vec<f32> = own.iter().copied().map(heard).collect();
+    for round in 0..ROUNDS {
+        let mut moved = 0f32;
+        for k in 0..own.len() {
+            // Down the page, then up again: what is said at the one end is to
+            // reach the other.
+            let k = if round % 2 == 0 { k } else { own.len() - 1 - k };
+            let said = beside[k]
+                .iter()
+                .map(|(other, share)| share * heard(sums[*other]));
+            let sum = own[k] + said.sum::<f32>();
+            moved = moved.max((sum - sums[k]).abs());
+            sums[k] = sum;
+        }
+        if moved < 0.01 {
+            break;
+        }
+    }
+    sums
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::extract::{read_in, seen_of};
+    use crate::Direction::{Ltr, Rtl};
+
+    /// A line as it is set on a page: each text between these edges, at its
+    /// beginning or in the middle of them.
+    struct Line {
+        visual: Vec<String>,
+        drawn: Vec<(f32, f32)>,
+        y: f32,
+    }
+
+    const SIZE: f32 = 10.0;
+
+    fn wide(seen: &str) -> f32 {
+        if seen.trim().is_empty() {
+            2.5
+        } else {
+            5.0
+        }
+    }
+
+    impl Line {
+        fn of(y: f32, texts: &[(&str, Direction, (f32, f32))]) -> Line {
+            let mut texts = texts.to_vec();
+            texts.sort_by(|a, b| a.2 .0.total_cmp(&b.2 .0));
+            let (mut visual, mut drawn) = (vec![], vec![]);
+            for (text, direction, (left, right)) in texts {
+                let seen = seen_of(text, direction);
+                let width: f32 = seen.iter().map(|part| wide(part)).sum();
+                let mut x = if direction == Rtl {
+                    right - width
+                } else {
+                    left
+                };
+                if let Some((_, end)) = drawn.last().copied() {
+                    visual.push(" ".to_string());
+                    drawn.push((end, x));
+                }
+                for part in seen {
+                    drawn.push((x, x + wide(&part)));
+                    x += wide(&part);
+                    visual.push(part);
+                }
+            }
+            Line { visual, drawn, y }
+        }
+    }
+
+    /// What is read of a page with these lines.
+    fn read(lines: &[Line]) -> Vec<String> {
+        read_as(lines, None)
+    }
+
+    /// The same where the file says which way the text runs that they are of.
+    fn read_as(lines: &[Line], told: Option<Direction>) -> Vec<String> {
+        let told = told.map(|direction| Told { text: 1, direction });
+        let seen: Vec<Seen> = (lines.iter())
+            .map(|line| Seen {
+                visual: &line.visual,
+                drawn: &line.drawn,
+                typed: vec![false; line.visual.len()],
+                told: vec![told; line.visual.len()],
+                y: line.y,
+                size: SIZE,
+                angle: 0.0,
+            })
+            .collect();
+        (lines.iter().zip(ways(&seen)))
+            .map(|(line, way)| read_in(&line.visual, &way))
+            .collect()
+    }
+
+    /// Lines one under another, all of them set to begin at the one side.
+    fn page(texts: &[&str], direction: Direction) -> Vec<Line> {
+        (texts.iter().enumerate())
+            .map(|(k, text)| Line::of(50.0 + 16.0 * k as f32, &[(text, direction, (40.0, 500.0))]))
+            .collect()
+    }
+
+    #[test]
+    fn a_line_of_an_arabic_text_that_begins_with_a_latin_word_is_read_from_it() {
+        let text = [
+            "يفتح الموظف الملف في برنامج Adobe",
+            "Reader ومتصفح Chrome.",
+            "Microsoft Teams وSharePoint Online وPower BI",
+            "ثم يحفظه في مجلد الإدارة على خادم الشركة.",
+        ];
+        assert_eq!(read(&page(&text, Rtl)), text);
+        assert_eq!(read(&page(&text[1..2], Rtl)), text[1..2], "and alone");
+    }
+
+    #[test]
+    fn an_english_line_that_ends_in_an_arabic_word_is_read_from_its_left() {
+        let text = [
+            "The word for a book in Arabic is كتاب",
+            "and a library is called مكتبة",
+            "كتاب means book, مكتبة means library",
+            "Our branches are in الرياض and جدة.",
+        ];
+        assert_eq!(read(&page(&text, Ltr)), text);
+        for one in text {
+            assert_eq!(read(&page(&[one], Ltr)), [one], "alone");
+        }
+    }
+
+    #[test]
+    fn lines_that_are_mostly_names_run_the_way_their_edges_say() {
+        let names = [
+            "مهارات تقنية وشهادات مهنية",
+            "AWS Certified Solutions Architect عام 2021",
+            "Python وJavaScript وGo",
+            "GitHub حساب",
+        ];
+        assert_eq!(read(&page(&names, Rtl)), names);
+        let titles = [
+            "Name / الاسم",
+            "Nationality / الجنسية",
+            "Signature التوقيع",
+            "Employee number",
+        ];
+        assert_eq!(read(&page(&titles, Ltr)), titles);
+    }
+
+    #[test]
+    fn a_text_of_which_the_file_says_its_way_is_not_guessed_about() {
+        // The two look the same.
+        let (arabic, english) = ("Microsoft Teams للموظفين", "للموظفين Microsoft Teams");
+        let line = page(&[arabic], Rtl);
+        assert_eq!(line[0].visual, page(&[english], Ltr)[0].visual);
+        assert_eq!(read_as(&line, Some(Rtl)), [arabic]);
+        assert_eq!(read_as(&line, Some(Ltr)), [english]);
+        // Nor cut where its words stand far apart, as a justified line's do.
+        let apart = [
+            ("Microsoft Teams", Rtl, (400.0, 500.0)),
+            ("للموظفين", Rtl, (40.0, 100.0)),
+        ];
+        assert_eq!(read_as(&[Line::of(50.0, &apart)], Some(Rtl)), [arabic]);
+    }
+
+    #[test]
+    fn the_cells_of_a_row_are_read_one_after_another_each_by_itself() {
+        let row = |y: f32, cells: [&str; 4], direction: Direction| {
+            let mut places = [
+                (40.0, 180.0),
+                (200.0, 320.0),
+                (340.0, 400.0),
+                (420.0, 500.0),
+            ];
+            if direction == Rtl {
+                places.reverse();
+            }
+            let arabic = |cell: &str| cell.chars().any(|c| classify(c) == Class::Rtl);
+            let way = |cell: &str| if arabic(cell) { Rtl } else { direction };
+            let cells: Vec<_> = (cells.iter().zip(places))
+                .map(|(cell, place)| (*cell, way(cell), place))
+                .collect();
+            Line::of(y, &cells)
+        };
+        // Each page's rows, and what is read of them.
+        for (direction, rows) in [
+            (
+                Ltr,
+                [
+                    ["Item", "Arabic name", "Qty", "Price"],
+                    ["Office chair", "كرسي مكتب", "14", "350.00"],
+                    ["Whiteboard", "سبورة بيضاء", "5", "210.00"],
+                ],
+            ),
+            (
+                Ltr,
+                [
+                    ["1", "Riyadh", "الرياض", "Central"],
+                    ["2", "Jeddah", "جدة", "West"],
+                    ["3", "Abha", "أبها", "South"],
+                ],
+            ),
+            (
+                Rtl,
+                [
+                    ["الصنف", "الوصف", "الكمية", "السعر"],
+                    ["HP LaserJet Pro", "طابعة ليزر", "4", "1,150.00"],
+                    ["Dell UltraSharp", "شاشة عرض", "12", "2,300.00"],
+                ],
+            ),
+        ] {
+            let lines: Vec<Line> = (rows.iter().enumerate())
+                .map(|(k, cells)| row(50.0 + 22.0 * k as f32, *cells, direction))
+                .collect();
+            assert_eq!(read(&lines), rows.map(|cells| cells.join(" ")));
+        }
+    }
+
+    #[test]
+    fn a_page_of_countless_cells_is_read_in_good_time() {
+        // Two hundred rows of a thousand cells, none of them over another's.
+        let begun = std::time::Instant::now();
+        let lines: Vec<Line> = (0..200)
+            .map(|k| {
+                let shift = (k % 7) as f32 * 9.0;
+                let cells: Vec<_> = (0..1000)
+                    .map(|n| {
+                        (
+                            "ab",
+                            Ltr,
+                            (n as f32 * 70.0 + shift, n as f32 * 70.0 + shift),
+                        )
+                    })
+                    .chain([("مع", Rtl, (70_100.0, 70_200.0))])
+                    .collect();
+                Line::of(50.0 + k as f32, &cells)
+            })
+            .collect();
+        assert!(read(&lines).iter().all(|line| line.contains("مع")));
+        assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
+    }
+}

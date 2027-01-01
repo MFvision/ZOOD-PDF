@@ -1,4 +1,5 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use serde::Serialize;
@@ -6,8 +7,8 @@ use std::sync::Arc;
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
-    SearchNormalization, TextLine,
+    find_in_lines, reconstruct_lines, with_actual_text_and_homes, Direction, PositionedGlyph,
+    SearchNormalization, TextLine, Told,
 };
 
 pub mod blanks;
@@ -156,7 +157,7 @@ pub(crate) fn open_renderer(
 pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
-    lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    lines_cache: std::cell::RefCell<HashMap<(usize, Reading), Vec<TextLine>>>,
     edit_cache: edit_view::Cache,
     /// The page last looked at for tables, and what was found on it.
     tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
@@ -396,6 +397,19 @@ impl Document {
                     .find_map(|k| block_of.get(*k as usize).copied().flatten())
             })
             .collect();
+        // Which way each of them runs: what it says is read so, not guessed.
+        let ways: HashMap<u32, Direction> = if held.iter().any(Option::is_some) {
+            let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
+            let way = |b: &warraq_pdf::blocks::BlockInfo| Some((b.id, b.layout.direction?));
+            blocks.iter().filter_map(way).collect()
+        } else {
+            HashMap::new()
+        };
+        let told = |n: usize| {
+            let text = held[n]?;
+            let direction = *ways.get(&text)?;
+            Some(Told { text, direction })
+        };
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
@@ -405,7 +419,13 @@ impl Document {
             let members: Vec<usize> = wanted.collect();
             let (glyphs, inside): (Vec<_>, Vec<_>) = members
                 .iter()
-                .map(|&n| (glyphs[n].clone(), inside[n].clone()))
+                .map(|&n| {
+                    let glyph = PositionedGlyph {
+                        told: told(n),
+                        ..glyphs[n].clone()
+                    };
+                    (glyph, inside[n].clone())
+                })
                 .unzip();
             let (glyphs, homes) = match &texts {
                 Some(texts) => with_actual_text_and_homes(glyphs, &inside, texts),
@@ -433,7 +453,7 @@ impl Document {
             .collect();
         // Each block's glyphs, the blocks in the order they are met.
         let mut members: Vec<(u32, Vec<usize>)> = vec![];
-        let mut at: std::collections::HashMap<u32, usize> = Default::default();
+        let mut at: HashMap<u32, usize> = Default::default();
         for (n, id) in held.iter().enumerate() {
             let Some(id) = id.filter(|_| !is_mark[n]) else {
                 continue;

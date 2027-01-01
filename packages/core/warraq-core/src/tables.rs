@@ -1009,6 +1009,7 @@ mod tests {
                         gid: 0,
                         font: 0,
                         typed: false,
+                        told: None,
                     })
             })
             .collect();

@@ -6,6 +6,7 @@ pub mod bidi;
 pub mod extract;
 pub mod fontfile;
 pub mod glyphshape;
+mod guests;
 /// Installed fonts are a native host's to read; a browser has none.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installed;
@@ -13,11 +14,14 @@ pub mod normalize;
 pub mod paragraph;
 pub mod search;
 pub mod shape;
+mod ways;
 
-pub use bidi::{base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, VisualRun};
+pub use bidi::{
+    base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, Levels, Signs, VisualRun,
+};
 pub use extract::{
     clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
-    with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Turned,
+    with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Told, Turned,
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
 pub use normalize::{

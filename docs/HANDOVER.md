@@ -327,8 +327,50 @@ was a bracket whose other half stands on another line. Not released.
   repair). Of 354 made-up scanned rows 214 were right before any of this, all are now.
 - **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, a scan that was read
   here, and a correction beside the marks), and six in `extract.rs`.
-- **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
-  runs the other way, as before: its words can come in the order they are seen.
+- **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
+
+## Lines that mix Arabic and English are read in the order they were typed (2027-01-01, L78, L96 and L97 of `docs/bugs/BUGS.md`)
+
+"Reader ومتصفح Chrome." in an Arabic text was read from its other end, ".Chrome ومتصفح Reader", and
+so was every English sentence that ends in an Arabic word: copied, searched, spoken, in Word and in
+Edit. A word corrected in such a line wrote the others to the page in that order. Not released.
+
+- **Why.** Such a line looks the same in a text that runs from the right and in one that runs from
+  the left, and a page does not say which it is. The reader took the letter at the right end of it.
+- **The rule now** (`warraq-text/src/ways.rs`): everything a line shows is weighed, which script most
+  of its words are in, which language its small words are of ("of", «في»), on which side of a word
+  its full stop stands, and what the lines over and under it say, whose edges tell which side a text
+  is set from. Each weight can be a third larger or smaller and the test pages are read as well. A
+  row of a table is no sentence: its cells are read one after another, each by itself.
+- **Numbers and signs beside words of the other script** (`guests.rs`): what stands between an
+  Arabic word and "25 GB", "12 March", "A4", "(VAT)" is read where it was typed.
+- **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
+  goes with each of its letters (`PositionedGlyph::told`).
+- **Writing.** The lines of a corrected text run the way the whole text does, whichever word one of
+  them begins with (`Said::running`, `Levels` in `bidi.rs`), as in the box it is typed in. A `%` or
+  `°` stays on the side of its number where the page has it (`Signs`): by the standard, and in every
+  browser, that is the left after an Arabic word; where ZOOD writes new words it is the right, as
+  before. And the comma in "Street: طريق الملك فهد, Riyadh" was written into the file as part of the
+  word it is seen beside, so that other programs copied it there too (`follow_on` in `show.rs`).
+- **The mark that closes «ZOOD PDF» (L96)** was read turned, «ZOOD PDF«: after a Latin word Chrome
+  takes it from another glyph of Amiri and Noto Naskh, and marks only the first with what was typed.
+  Signs that are marked now say how their font names the others (`name_signs`).
+- **Measured.** `tests/fixtures/mixed-lines/office-papers.pdf`, 12 pages made by Chrome of letters,
+  forms, notes, lists and tables in both languages: of 227 lines and texts 122 were read wrong, none
+  now; of the same in Edit 127, none now. Of 71 texts written again as they were read 32 moved on the
+  page or read otherwise afterwards, none now. Of 194 lines typed on a page with ZOOD 96 were read
+  otherwise, none now.
+- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed), the
+  unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
+  `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
+- **Limits.** Some lines cannot be told apart by what is seen: in an English line «عام 2021» looks
+  just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
+  line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
+  can show to be wrong. A sign of money is read on the side it is seen.
+- **Left for the next pieces,** as they were before this one: numbers in the digits of Arabic joined
+  by hyphens («٠١١-٢٢٢-٣٣٤٤») are read from their last group; and where two languages stand side by
+  side, a contract in two columns, each is read right, but Edit takes a text of the one to run the
+  way its row does.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
 
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)

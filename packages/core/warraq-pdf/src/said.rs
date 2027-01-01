@@ -10,8 +10,8 @@ use std::ops::Range;
 
 use lopdf::{Object, StringFormat};
 use warraq_text::{
-    mirror_bracket, set_lines, single_spaced, visual_runs_in, Alignment, Direction, LayoutBox,
-    LayoutStyle, SetLine, ShapedGlyph, Shaper,
+    is_rtl_char, mirror_bracket, set_lines, single_spaced, Alignment, Direction, LayoutBox,
+    LayoutStyle, Levels, SetLine, ShapedGlyph, Shaper, Signs,
 };
 
 use crate::ownfont::{needs_no_shaping, OwnFont};
@@ -101,6 +101,8 @@ pub struct Said<'a> {
     of: Vec<usize>,
     looks: Vec<Look>,
     faces: Vec<Face<'a>>,
+    /// Which way each letter of it runs.
+    levels: Levels,
 }
 
 /// Letters of one look that stand side by side in a line, as they are seen:
@@ -143,12 +145,28 @@ impl<'a> Said<'a> {
             of: Vec::with_capacity(text.len()),
             looks,
             faces,
+            levels: Levels::of("", None, Signs::Right),
         };
         for (at, c) in single_spaced(text) {
             said.text.push(c);
             said.of.resize(said.text.len(), look_at(at));
         }
+        said.levels = Levels::of(&said.text, None, Signs::Right);
         said
+    }
+
+    /// The same words in a text that runs this way, as the box does that they
+    /// are typed in: all of its lines, whichever script one of them begins with.
+    /// Not when none of their letters is of that way and some are of the other,
+    /// for a sentence that takes the place of one in another language runs its
+    /// own way. The signs of its numbers stand where `signs` says.
+    pub fn running(mut self, direction: Direction, signs: Signs) -> Said<'a> {
+        let letters = || self.text.chars().filter(|c| c.is_alphabetic());
+        let of_it = |c: char| is_rtl_char(c) == (direction == Direction::Rtl);
+        let its_own = letters().next().is_some() && !letters().any(of_it);
+        let base = (!its_own).then_some(direction);
+        self.levels = Levels::of(&self.text, base, signs);
+        self
     }
 
     pub(crate) fn looks(&self) -> &[Look] {
@@ -176,12 +194,11 @@ impl<'a> Said<'a> {
     }
 
     /// A part of it on one line, as it is seen there.
-    pub(crate) fn parts(&self, range: Range<usize>, base: Option<Direction>) -> Vec<Part> {
-        let text = &self.text[range.clone()];
+    pub(crate) fn parts(&self, range: Range<usize>) -> Vec<Part> {
         let mut out: Vec<Part> = vec![];
-        for run in visual_runs_in(text, base) {
+        for run in self.levels.runs(range.clone()) {
             let rtl = run.direction == Direction::Rtl;
-            let run = range.start + run.range.start..range.start + run.range.end;
+            let run = run.range;
             let mut alike = self.alike(run.clone());
             if rtl {
                 alike.reverse();
@@ -258,8 +275,8 @@ impl<'a> Said<'a> {
     }
 
     /// How wide a part of it is on one line, for a size of 1.
-    fn across(&self, range: Range<usize>, base: Option<Direction>) -> f32 {
-        self.parts(range, base).iter().map(|part| part.width).sum()
+    fn across(&self, range: Range<usize>) -> f32 {
+        self.parts(range).iter().map(|part| part.width).sum()
     }
 
     /// How wide each of the lines it has of its own is, for a size of 1.
@@ -268,7 +285,7 @@ impl<'a> Said<'a> {
         let lines = self.text.split('\n').map(|line| {
             let range = from..from + line.len();
             from = range.end + 1;
-            self.across(range, None)
+            self.across(range)
         });
         lines.collect()
     }
@@ -302,7 +319,7 @@ impl<'a> Said<'a> {
     /// Its lines, set in a box.
     pub(crate) fn set(&self, area: &LayoutBox, style: &LayoutStyle) -> Vec<SetLine> {
         set_lines(&self.text, area, style, |range| {
-            self.across(range, None) * style.font_size
+            self.across(range) * style.font_size
         })
     }
 }
@@ -409,7 +426,7 @@ mod tests {
         let face = Face::given(AMIRI).unwrap();
         let looks = vec![Look::plain(0), larger(1.5)];
         let cut = Said::new(text, |byte| usize::from(byte >= 4), looks, vec![face]);
-        let parts = cut.parts(0..text.len(), None);
+        let parts = cut.parts(0..text.len());
         // As they are seen: the end of the word is on the left.
         assert_eq!(parts.iter().map(|p| p.look).collect::<Vec<_>>(), [1, 0]);
         let shown: Vec<u16> = (parts.iter())
@@ -423,13 +440,43 @@ mod tests {
     }
 
     #[test]
+    fn a_text_runs_the_way_it_is_set_to_whatever_word_it_begins_with() {
+        // The looks of its parts from left to right.
+        let seen = |said: Said| -> Vec<usize> {
+            let parts = said.parts(0..said.text.len());
+            parts.iter().map(|part| part.look).collect()
+        };
+        let two = |text| said(text, vec![Look::plain(0), larger(1.2)]);
+        let text = "Reader ممتاز";
+        assert_eq!(seen(two(text)), [0, 1]);
+        assert_eq!(
+            seen(two(text).running(Direction::Rtl, Signs::Right)),
+            [1, 0]
+        );
+        // An English sentence in the place of an Arabic one runs its own way.
+        let text = "two words";
+        assert_eq!(
+            seen(two(text).running(Direction::Rtl, Signs::Right)),
+            [0, 1]
+        );
+        // The sign of a number stands on the side it is given.
+        let text = "نسبة 18%";
+        for (signs, looks) in [(Signs::Right, vec![0, 1, 0]), (Signs::Left, vec![1, 0])] {
+            let of = |byte: usize| usize::from(text[byte..].starts_with('%'));
+            let face = Face::given(AMIRI).unwrap();
+            let both = Said::new(text, of, vec![Look::plain(0), larger(1.2)], vec![face]);
+            assert_eq!(seen(both.running(Direction::Rtl, signs)), looks);
+        }
+    }
+
+    #[test]
     fn each_part_of_a_line_of_both_scripts_stands_where_it_is_read() {
         let text = "رقم INV-1 هنا";
         let of =
             |byte: usize| usize::from(text[byte..].starts_with(|c: char| c.is_ascii_graphic()));
         let face = Face::given(AMIRI).unwrap();
         let both = Said::new(text, of, vec![Look::plain(0), larger(1.2)], vec![face]);
-        let parts = both.parts(0..text.len(), None);
+        let parts = both.parts(0..text.len());
         assert_eq!(parts.iter().map(|p| p.look).collect::<Vec<_>>(), [0, 1, 0]);
         assert_eq!(parts.iter().map(|p| p.blanks).sum::<usize>(), 2);
     }
