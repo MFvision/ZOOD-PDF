@@ -1974,6 +1974,44 @@ fn slow_in_edit() -> Vec<(String, Vec<u8>)> {
             page(&letters, "/ExtGState << /M << /TR2 6 0 R >> >>", vec![long]),
         );
     }
+    // The second judge's (L85): what a page asks for was not counted whole.
+    let lines: String = (0..2000)
+        .map(|k| format!("10 {} m 585 {} l S\n", 20 + k % 800, 20 + k * 7 % 800))
+        .collect();
+    add(
+        "two thousand lines in dashes of a hundredth of a point",
+        page(
+            &format!(
+                ".5 w [.01 .01] 0 d {lines} [] 0 d BT /F1 12 Tf 72 700 Td (a few words) Tj ET"
+            ),
+            "",
+            vec![],
+        ),
+    );
+    {
+        let (mut pictures, mut painted, mut all) = (String::new(), String::new(), vec![]);
+        let grey = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /BitsPerComponent 8";
+        for k in 0..12 {
+            pictures += &format!("/X{k} {} 0 R ", 7 + 2 * k);
+            painted += &format!("q 40 0 0 40 {} 100 cm /X{k} Do Q\n", 20 + 45 * k);
+            all.push(stream(
+                &format!("{grey} /Width 10000 /Height 10000 /Filter /FlateDecode"),
+                &deflate(100_000_000),
+            ));
+            all.push(stream(
+                &format!("{grey} /Width 4 /Height 4 /SMask {} 0 R", 6 + 2 * k),
+                &[90; 16],
+            ));
+        }
+        add(
+            "twelve small pictures, each through a mask of a hundred million points",
+            page(
+                &format!("{painted} BT /F1 12 Tf 72 700 Td (a few words) Tj ET"),
+                &format!("/XObject << {pictures} >>"),
+                all,
+            ),
+        );
+    }
     v
 }
 
