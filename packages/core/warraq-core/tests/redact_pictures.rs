@@ -255,8 +255,35 @@ fn a_photo_keeps_its_colours_beside_the_mark() {
     assert_kept(pages);
 }
 
-/// Each page, one mark in the middle of its picture: the mark is black, and
-/// everything else as it was.
+/// How many colours the page has where `mark` is once the black box is taken
+/// off it, as anyone can with the saved file: one, the flat colour the picture
+/// was given there. More is what was redacted.
+fn under_the_box(file: &[u8], mark: [u32; 4]) -> usize {
+    let mut doc = Lopdf::load_mem(file).unwrap();
+    let page = *doc.get_pages().values().next().unwrap();
+    let [x, y, w, h] = mark;
+    let drawn_box = format!("{x} {} {w} {h} re f", 200 - y - h).into_bytes();
+    let mut content = doc.get_page_content(page);
+    let at = content
+        .windows(drawn_box.len())
+        .rposition(|w| w == drawn_box)
+        .expect("the black box is on the page");
+    content.drain(at..at + drawn_box.len());
+    doc.change_page_content(page, content).unwrap();
+    let mut out = vec![];
+    doc.save_to(&mut out).unwrap();
+    let bare = drawn(&out);
+    let mut colours: Vec<[i32; 3]> = (y + 4..y + h - 4)
+        .flat_map(|y| (x + 4..x + w - 4).map(move |x| (x, y)))
+        .map(|(x, y)| self::at(&bare, x, y))
+        .collect();
+    colours.sort_unstable();
+    colours.dedup();
+    colours.len()
+}
+
+/// Each page, one mark in the middle of its picture: the mark is black, nothing
+/// is left under it, and everything else is as it was.
 fn assert_kept(pages: impl IntoIterator<Item = (&'static str, Vec<u8>)>) {
     let mut wrong = vec![];
     for (name, file) in pages {
@@ -268,6 +295,10 @@ fn assert_kept(pages: impl IntoIterator<Item = (&'static str, Vec<u8>)>) {
         );
         let mark = [80, 80, 40, 40];
         let out = redacted(&file, mark);
+        let under = under_the_box(&out, mark);
+        if under != 1 {
+            wrong.push(format!("{name}: {under} colours are left under the box"));
+        }
         let after = seen(&out);
         // And a person is shown that page, edges of the picture apart.
         let (shown, otherwise) = told_apart(&after, &drawn(&out), mark, 3);
