@@ -1896,6 +1896,57 @@ mod tests {
         assert_eq!(dropped.len(), 1);
     }
 
+    /// The same word on a page turned each way, drawn from either end: it
+    /// reads whole and stands over the glyphs it was drawn with. On a turned
+    /// line the letters were added up from the first one drawn, along the
+    /// page's own x, and a word longer than a letter or two was taken for a
+    /// run on several lines and lost its text.
+    #[test]
+    fn a_turned_run_with_actual_text_stands_where_it_was_drawn() {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        for angle in [0.0, FRAC_PI_2, PI, -FRAC_PI_2, 0.1] {
+            for backwards in [false, true] {
+                let (s, c) = f32::sin_cos(angle);
+                // Seven glyphs along the line, the word the first six; the
+                // second a mark drawn off the baseline, with no advance.
+                let mut glyphs: Vec<PositionedGlyph> = (0..7)
+                    .map(|i| {
+                        let along = if i == 6 { 45.0 } else { 7.0 * i as f32 };
+                        let up = if i == 1 { -4.0 } else { 0.0 };
+                        PositionedGlyph {
+                            x: 300.0 + along * c + up * s,
+                            y: 400.0 + up * c - along * s,
+                            angle,
+                            size: 10.0,
+                            advance: if i == 1 { 0.0 } else { 7.0 },
+                            text: Some(if i == 6 { "في" } else { "؟" }.to_string()),
+                            gid: 1,
+                            font: 0,
+                        }
+                    })
+                    .collect();
+                let mut inside = vec![vec![0]; 6];
+                inside.push(vec![]);
+                if backwards {
+                    glyphs.reverse();
+                    inside.reverse();
+                }
+                let out = with_actual_text(glyphs, &inside, &[Some("الخير".to_string())]);
+                let word = out
+                    .iter()
+                    .find(|g| g.text.as_deref() == Some("الخير"))
+                    .unwrap_or_else(|| panic!("{angle} {backwards}: the word is lost: {out:?}"));
+                assert!(
+                    (word.x - 300.0).abs() < 0.01
+                        && (word.y - 400.0).abs() < 0.01
+                        && (word.advance - 42.0).abs() < 0.01,
+                    "{angle} {backwards}: {word:?}"
+                );
+                assert_eq!(reconstruct_lines(&out)[0].text, "في الخير", "{angle}");
+            }
+        }
+    }
+
     /// A line set in Nastaliq, as Chrome draws Noto Nastaliq Urdu: each word
     /// sits on the baseline only at its last letter, on the left, and every
     /// letter to the right of it is attached higher, `rise` ems a letter, up
