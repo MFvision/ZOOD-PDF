@@ -4,20 +4,26 @@
 //! edited and redacted the same way on every system.
 use crate::{Bitmap, RenderDoc, RenderError};
 use pdfium_render::prelude::*;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use warraq_text::PositionedGlyph;
 
 static PDFIUM: OnceLock<Option<Pdfium>> = OnceLock::new();
 
+/// The library, in the folder `PDFIUM_LIB_DIR` names (the app sets it to its
+/// own), and from nowhere else. It used to be looked for in the folder the app
+/// was started in, and then by its name: a PDF opened by a double click starts
+/// ZOOD in the PDF's folder, and a library lying beside it was run as ZOOD's
+/// (2027-01-01). A folder that is not named in full is one of those.
+fn library() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("PDFIUM_LIB_DIR")?);
+    let library = Pdfium::pdfium_platform_library_name_at_path(&folder);
+    (folder.is_absolute() && library.is_file()).then_some(library)
+}
+
 fn pdfium() -> Option<&'static Pdfium> {
     PDFIUM
-        .get_or_init(|| {
-            let dir = std::env::var("PDFIUM_LIB_DIR").unwrap_or_else(|_| ".".into());
-            Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(&dir))
-                .or_else(|_| Pdfium::bind_to_system_library())
-                .ok()
-                .map(Pdfium::new)
-        })
+        .get_or_init(|| Pdfium::bind_to_library(library()?).ok().map(Pdfium::new))
         .as_ref()
 }
 

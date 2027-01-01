@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Libraries are loaded from ZOOD's own folder only (2027-01-01)
+
+- **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for
+  PDFium in the folder it was started in, and then by its name; the Windows app carries no PDFium, so there
+  that was the ordinary case, and a `pdfium.dll` sent beside a PDF would have run as ZOOD. Shown on Linux with
+  a real library beside the PDF (four of six ways of starting it); that Windows does the same was read, not tried.
+- **Now.** PDFium comes from the folder the app names in full, or not at all (`library` in
+  `warraq-render/src/pdfium_backend.rs`, test `pdfium_library.rs`). The released app names its own folder and
+  takes no other from outside (`pdfium_folder` in `core_bridge.rs`). Windows' mail library comes from Windows'
+  folder (`share.rs`). And the first thing the app does on Windows is to take the folder it was started in off the
+  places libraries are looked for in, for the ones Windows and other crates load by name
+  (`forget_the_start_folder` in `lib.rs`).
+- **Looked at and left.** The scan reader and voices (ONNX Runtime) and the AI engine (llama.cpp) are built into
+  the app. llama.cpp can look for its parts in the start folder, but only when it was built without any, which ours
+  is not (read in its source). Smart-card modules were held to full paths and known folders already.
+- **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
+- Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
