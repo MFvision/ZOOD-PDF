@@ -233,6 +233,147 @@ index 00000000..046a51fd
 +    expect(result.images.length).toBeGreaterThan(0);
 +  }
 +});
+diff --git a/apps/web/e2e/installed-racing.spec.ts b/apps/web/e2e/installed-racing.spec.ts
+new file mode 100644
+index 00000000..b2fd3eef
+--- /dev/null
++++ b/apps/web/e2e/installed-racing.spec.ts
+@@ -0,0 +1,135 @@
++import { expect, test } from '@playwright/test';
++import type { Page } from '@playwright/test';
++import { copyFileSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { embedDocument, pageBox } from './helpers';
++import { INSTALLED, attach, begin, ended, launch } from './installed';
++import { sheets } from './desk';
++
++/**
++ * A file that arrives while ZOOD is starting, or right behind another one:
++ * is the document on the page the one whose tab is in front, and what does
++ * Save write? Each round starts the installed app as a person does and gives
++ * it the second file a given time later. It reports, and with `ZOOD_RACE=must`
++ * it also insists (`right-document.spec.ts` has the same in a browser).
++ */
++test.skip(!INSTALLED, 'starts the installed app');
++test.setTimeout(1_500_000);
++
++const SESSION = join(process.env.APPDATA ?? '', 'app.warraq.desktop', 'session.json');
++const LATER = (process.env.ZOOD_RACE_MS ?? '0 250 500 1000 1500 2000 3000 4000 6000').split(' ').map(Number);
++const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
++const front = (page: Page) => page.getByRole('tablist', { name: 'Open documents' }).getByRole('tab', { selected: true });
++/** Pages by file, so that the page view's own count says which file it shows. */
++const PAGES: Record<string, number> = { old: 3, new: 5, more: 7 };
++
++interface Round {
++  /** When the app's log said so, in ms after the start. */
++  at: Record<string, number>;
++  shown: string;
++  inFront: string;
++}
++
++test('which document is on the page', async ({ baseURL: _ }, info) => {
++  const mine = mkdtempSync(join(tmpdir(), 'race-'));
++  const path = (name: string) => join(mine, `${name}.pdf`);
++  const fresh = () => {
++    writeFileSync(path('old'), sheets(3, 'Older'));
++    writeFileSync(path('new'), sheets(5, 'Newer'));
++    writeFileSync(path('more'), sheets(7, 'Third'));
++  };
++  fresh();
++  // Once as a new person, so that the welcome is over; then last time's tab.
++  await begin(info);
++  await pause(3000);
++  launch([path('old')], join(mine, 'x.log'));
++  await pause(75_000);
++  await ended('the X');
++  expect(existsSync(SESSION), SESSION).toBe(true);
++  const session = readFileSync(SESSION);
++  console.log(`session: ${session.toString('utf8')}`);
++
++  const wrong: string[] = [];
++  let n = 0;
++  /** Starts the app with `first`, gives it `then` after `wait`, and looks once all is quiet. Leaves it running. */
++  const round = async (what: string, first: string[], then: string, wait: number, tab: boolean): Promise<{ page: Page; round: Round }> => {
++    writeFileSync(SESSION, tab ? session : '{"tabs":[],"groups":[],"active":null}');
++    const log = join(mine, `app-${(n += 1)}.log`);
++    const began = Date.now();
++    const at: Record<string, number> = {};
++    launch(first.map(path), log);
++    let given = false;
++    while (Date.now() - began < Math.max(9000, wait + 7000)) {
++      if (!given && Date.now() - began >= wait) {
++        given = true;
++        at.given = Date.now() - began;
++        launch([path(then)], join(mine, 'x.log'));
++      }
++      const said = existsSync(log) ? readFileSync(log, 'utf8') : '';
++      for (const [name, words] of [['tab back', 'opened #1,'], ['second file in front', 'opened #2,'], ['view ready', 'embedpdf ready'], ['drawn', 'embedpdf drew']] as const) if (at[name] === undefined && said.includes(words)) at[name] = Date.now() - began;
++      await pause(25);
++    }
++    const { page } = await attach(info);
++    const pages = (await embedDocument(page)).pages;
++    const shown = Object.keys(PAGES).find((name) => PAGES[name] === pages) ?? `${pages} pages`;
++    const inFront = ((await front(page).textContent()) ?? '').trim();
++    const right = inFront.includes(shown);
++    if (!right) wrong.push(`${what}, ${wait} ms`);
++    console.log(`RACE ${what}, second file after ${wait} ms: tab ${inFront}, page shows ${shown} ${right ? 'right' : 'WRONG'} ${JSON.stringify(at)}`);
++    return { page, round: { at, shown, inFront } };
++  };
++
++  let harm: [string, string[], string, number, boolean] | null = null;
++  for (const [what, first, then, tab] of [
++    ['last time’s tab, then a double-click', [], 'new', true],
++    ['two files chosen together, ZOOD closed', ['new'], 'more', false],
++  ] as const) {
++    for (const wait of LATER) {
++      const { round: seen } = await round(what, [...first], then, wait, tab);
++      if (!harm && !seen.inFront.includes(seen.shown)) harm = [what, [...first], then, wait, tab];
++      await ended('Task Manager');
++    }
++  }
++  console.log(`RACE wrong in ${wrong.length} of ${LATER.length * 2}: ${wrong.join('; ')}`);
++
++  // What Save does then: a line drawn over the page, Save, and the file opened again.
++  for (let attempt = 0; harm && attempt < 4; attempt += 1) {
++    fresh();
++    const { page, round: seen } = await round(...harm);
++    if (seen.inFront.includes(seen.shown)) {
++      await ended('Task Manager');
++      continue;
++    }
++    const target = harm[2];
++    const before = readFileSync(path(target));
++    await page.locator('.pane-end .tool-card', { hasText: 'Comment' }).first().click();
++    await page.locator('.pane-end').getByRole('button', { name: 'Draw', exact: true }).click();
++    await pause(1000);
++    const box = await pageBox(page);
++    await page.mouse.move(box.x + box.width * 0.2, box.y + 200);
++    await page.mouse.down();
++    await page.mouse.move(box.x + box.width * 0.7, box.y + 260, { steps: 20 });
++    await page.mouse.up();
++    await pause(2500);
++    console.log(`HARM drawn: tab ${await front(page).textContent()}`);
++    await page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true }).click();
++    await pause(6000);
++    const after = readFileSync(path(target));
++    console.log(`HARM saved: tab ${await front(page).textContent()}, ${target}.pdf ${before.length} -> ${after.length} bytes, ${after.equals(before) ? 'unchanged' : 'CHANGED'}, its own first bytes ${after.subarray(0, before.length).equals(before) ? 'kept' : 'gone'}`);
++    await page.screenshot({ path: info.outputPath('harm.png'), type: 'png' });
++    await ended('Task Manager');
++    copyFileSync(path(target), info.outputPath('saved.pdf'));
++    writeFileSync(SESSION, '{"tabs":[],"groups":[],"active":null}');
++    launch([path(target)], join(mine, 'again.log'));
++    await pause(9000);
++    const { page: again } = await attach(info);
++    const pages = (await embedDocument(again)).pages;
++    console.log(`HARM opened again: ${target}.pdf had ${PAGES[target]} pages and has ${pages} (${statSync(path(target)).size} bytes)${pages === PAGES[target] ? '' : ': THE OTHER DOCUMENT WAS WRITTEN OVER IT'}`);
++    const shot = await again.screenshot({ type: 'jpeg', quality: 50 });
++    console.log(`PICTURE-BEGIN ${shot.toString('base64')} PICTURE-END`);
++    await ended('Task Manager');
++    break;
++  }
++  if (process.env.ZOOD_RACE === 'must') expect(wrong).toEqual([]);
++});
 diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
 new file mode 100644
 index 00000000..4989cf26
@@ -608,10 +749,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..ff092c18
+index 00000000..3c06075a
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,308 @@
+@@ -0,0 +1,313 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -773,7 +914,7 @@ index 00000000..ff092c18
 +  for (const [, name] of kept.matchAll(/target=(\S*app\.warraq\.desktop\S*)/g)) execFileSync('cmdkey', [`/delete:${name}`], { stdio: 'ignore' });
 +}
 +
-+function launch(files: string[], log: string): void {
++export function launch(files: string[], log: string): void {
 +  spawn(INSTALLED!, files, { detached: true, stdio: 'ignore', env: { ...process.env, WARRAQ_DEBUG: '1', WARRAQ_DEBUG_LOG: log } }).unref();
 +}
 +
@@ -788,8 +929,13 @@ index 00000000..ff092c18
 +    stop();
 +    await empty();
 +  }
-+  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
 +  launch([], info.outputPath('app.log'));
++  return attach(info);
++}
++
++/** Puts Playwright on the main window of the app that runs. */
++export async function attach(_info: TestInfo): Promise<App> {
++  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
 +  const browser = await until('the app to answer', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60_000);
 +  const page = await until('the main window', () => browser.contexts().flatMap((one) => one.pages()).find((one) => one.url() === `${HOME}/`), 30_000);
 +  await page.setViewportSize({ width: 1400, height: 1000 });
