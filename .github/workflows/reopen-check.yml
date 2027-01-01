@@ -1,0 +1,35 @@
+# PROOF ONLY, never to be joined: row L172 on GitHub's Windows. Started by hand.
+# The file keeps this name because GitHub starts a workflow by hand only under
+# a name it has seen before. It publishes nothing and writes to no branch.
+name: proof of L172 (C++ runtime)
+run-name: proof of L172, ${{ inputs.release || 'built with the repair' }}
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Try the installer of this release. Empty: build version 1.0 with the repair'
+        default: ''
+      base:
+        description: 'The commit the repair is laid on'
+        default: ''
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUSTUP_TOOLCHAIN: '1.100.1'
+jobs:
+  released:
+    if: inputs.release != ''
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          gh release download '${{ inputs.release }}' --repo $env:GITHUB_REPOSITORY --pattern '*.exe' --dir got
+          $setup = Get-ChildItem got/*.exe | Select-Object -First 1
+          Write-Host "$($setup.Name) sha256 $((Get-FileHash $setup.FullName).Hash)"
+          ./scripts/ci/proof-l172/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out out
+      - if: always()
+        shell: pwsh
+        run: Get-ChildItem out/*-loaded.txt | ForEach-Object { "== $($_.Name)"; Get-Content $_ }
