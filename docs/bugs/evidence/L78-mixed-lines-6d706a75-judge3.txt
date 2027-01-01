@@ -1,0 +1,87 @@
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-01: the mixed Arabic and English tip 6d706a75
+(branch fix/two-languages, bundle /mnt/project-files/fix-branches-1231/mixed-lines-6d706a75.bundle).
+Rows L78, L96, L97, L103, L113. Before = 6eb9d6df (the join of the passed bd008da7 and f3d0f0e5).
+Everything below was run on Linux: the engine natively and as WebAssembly in node, the web build in Chrome.
+Nothing on Windows, a Mac or a phone. Tools, pages and outputs: /mnt/project-files/judge3/l78/ and
+/mnt/project-files/judge3/l78/round-6d7/ (status = every run's result line).
+
+Verdict, 01-01 10:56 UTC: each of the five rows' own faults is cured in 6d706a75 and nothing I measured for them
+is worse, so each row PASSES for its own fault. But the commit brought in two new faults in ordinary Arabic pages
+(point 4), so it is NOT TO BE JOINED as it is: it waits for its builder's mend (a new tip is promised for about
+11:45 UTC). Then only the two mends and a short rerun of my lines are judged.
+
+1. The repair's own tests, commit by commit (native, cargo test)
+   4fff5b12 (tests):  mixed_lines 0 passed, 4 failed
+   900ccc1f (tests):  mixed_lines 3 passed, 8 failed; warraq-text's own tests 102 passed, 9 failed
+   6d706a75 (repair): mixed_lines 11 passed; warraq-text 115 passed; the whole engine 1,075 passed, 0 failed (48 groups)
+   Browser: apps/web/e2e/mixed-lines.spec.ts laid on the build before (with its fixtures): 3 failed; on 6d706a75: 3 passed.
+   Neighbours on 6d706a75's build: 14 browser files (Edit text, added text, export, export to Office, redaction and
+   Find, the viewer's text, Arabic in the viewer): 104 passed. export.spec.ts was run as 2ee02dbf corrects it (a date
+   at the right edge of an Arabic page is exported from the right): I agree with that correction.
+
+2. Reading (what is copied, found, read aloud), measured, before -> after
+   my 1,095 lines (15 pages, Chrome; written before the repair was seen):   485 wrong -> 85; 400 cured, none worse
+   fresh list written after reading the repair, 320 lines with signs
+     beside English words (Chrome and LibreOffice):                         108 wrong -> 20; 88 cured, none worse
+   the fifth judge's quotation marks and brackets (26 pages, 3,016 lines):  2,554 right -> 3,016 (L96: all right)
+   the fifth judge's everyday mixed lines (26 pages, 884 lines):            702 right -> 832
+   prices, percentages, degrees in Arabic lines (80 lines, 4 pages):        read as typed 28 -> 48
+   a phone number alone on its line, typed plainly (240 lines, 12 pages):   180 right -> 234, none worse
+   351 PDFs of the project (954 pages): lines differ on 274 pages; where a typed truth exists, of 242 changed
+     lines 6 were right before and 213 are right now; nothing right became wrong. About 90 changed lines of real
+     files without a truth read by eye: none worse as a line; in 3 a sign ends on the wrong side of a Latin word
+     ("#if" -> "if#", "</math>" -> "<math/>", "#1Lib1Ref" -> "1Lib1Ref#").
+   doubled brackets in the Word 2007 guide of the corpus: 8 right and 5 turned -> 13 right (L113's second half)
+   What still reads another way than typed, the same before and after, and cannot be told from the page alone
+   (two typings give the same picture): Arabic-figure groups joined by hyphens or blanks when set left to right,
+   "iPhone 15", "1 USD = 3.75 SAR", "x² + y² = z²", a figure after an Arabic name in an English line.
+
+3. Edit (the texts Edit shows, and one word corrected, saved and read again), before -> after
+   32 two-language contracts and forms: English texts right 160 of 272 -> 272; Arabic 160 of 272 -> 240
+     (the other 32 are cells that hold only a number or an e-mail address)
+   30 ordinary wrapped paragraphs mixing both languages (3 fonts, start and justified):
+     one whole text of Edit, word for word: 12 -> 30
+   one word corrected in every text, the page saved and read again, text by text:
+     my lines:      right 1,210 of 1,870 -> 1,225 of 1,305; the corrected text not as typed 605 -> 0
+     my contracts:  right 512 of 808 -> 704 of 800; the corrected text not as typed 48 -> 0
+     signs list:    right 326 of 536 -> 408 of 514; the corrected text not as typed 186 -> 82 (see 5b)
+     What is left in "not right" after the repair is line ends that moved (see 5c), not words.
+   L97, measured by where the sign is DRAWN (PDFium's letter boxes) as printed and after another word of the
+     line was corrected: the sign changed sides in 32 of 64 lines before, in 12 now: "%" and "°" stay where
+     they were in every line; "$", "€" and "#" drawn at the left of their figure still jump (see 5b).
+   L103, an English label made longer in Edit (108 labels of my 32 pages): grows to the right 48 -> 100;
+     grows to the left 8 -> 4 (one heading, "Employment Agreement", in the four table contracts; not weighed).
+   L113, the scan text layer (the fifth judge's lines and 13 of mine, 66 lines, four ways): right 40, 49, 36, 44
+     -> 49, 59, 46, 54. "(....)سنة(....)", "(...)نص(...)", "(*)مطلوب(*)" are right now. See 5d.
+
+4. NEW FAULTS THAT CAME WITH THE TIP (found by the computer extra judge at 10:47 UTC; here on my own pages,
+   /mnt/project-files/judge3/l78/round-6d7/phone2/, mk.mjs and read.mjs, 27 pages, 3 fonts)
+   A. A number SET to be seen from left to right, alone on its line at the right edge of an Arabic page, is read
+      from its other end: right before and wrong now in 27 of 54 (9 of 18 numbers, in every font, with an Arabic
+      line above it or in a CV's heading): 050 555 0134 -> 0134 555 050; 9200 12345 -> 12345 9200;
+      800 124 0000 -> 0000 124 800; 1234 5678 9012 3456 -> 3456 9012 5678 1234; 0555 123 040; 2026 05 14 -> 14 05 2026;
+      966 11 222 0300; 04 333 0909. Right as before: 055 512 3456, 011 222 3344, +966 50 555 0134, 050-555-0134.
+      6 of 54 (Arabic figures) wrong before are right now. After a label ("الجوال: 050 555 0134") wrong before
+      and now (45 of 54, old).
+   B. An Arabic line that ends in a Latin word or an address and is set at the LEFT edge of an Arabic page is read
+      from its wrong end: 24 of 24 right before, 24 of 24 wrong now, and the same with a wrapped Arabic paragraph
+      above (24 of 24): "نظام التشغيل Windows 11" -> "Windows 11 نظام التشغيل"; "هاتف الشركة Tel 011-222-3344";
+      "رقم الحساب IBAN SA03 8000 0000 6080 1016 7519"; "للتواصل info@example.com". The same lines at the right edge,
+      and on a left-to-right page: right before and now (48 of 48). Edit shows these lines in the wrong order too.
+   Both lose nothing on the page, but what is copied, found and shown in Edit is in another order than what is
+   seen, in ordinary Arabic letters (a phone number in a heading, a reference line at the left).
+
+5. Old faults seen beside it, the same before and after (rows of their own)
+   b. "$", "€", "#" drawn at the left of their figure in an Arabic line jump to its right when another word of
+      the line is corrected (12 of 12, 4 pages; /round-6d7/money/, try.mjs and side.py).
+   c. Separate lines that are nearly as wide as each other, set close together, are one text in Edit, a line is
+      taken for the start of the next, and a correction moves words between them (pure Arabic and pure English
+      pages too; /round-6d7/ctl/ and joins.mjs). An ordinary letter, meeting notes and a bulleted list are
+      kept line by line (/round-6d7/letter/).
+   d. Scan text layer, made-up lines: "يوم (...) الموافق (...)/(...)/(....)هـ" and "[ ]نعم[ ]لا" were right before
+      and are wrong now in 3 of 264 tries; "( )ذكر( )أنثى" is read from its other end before and now.
+
+6. Not done
+   My own clicks through the app's Edit on these pages (the builder's three click-through tests and the 104
+   neighbouring browser tests pass); Windows, Mac, iPhone; Word's own PDFs; read aloud; the picture of the page
+   after a correction compared point by point (my tool for it was not good enough; the pictures I looked at were right).
