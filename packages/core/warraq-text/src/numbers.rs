@@ -12,6 +12,7 @@ use crate::extract::{classify, Class, PositionedGlyph, Told};
 use crate::guests::is_arabic_digit;
 use std::cmp::Ordering;
 use std::ops::{Range, RangeInclusive};
+use unicode_bidi::{bidi_class, BidiClass};
 
 /// How many digits a telephone number has.
 const TELEPHONE: RangeInclusive<usize> = 9..=15;
@@ -20,6 +21,12 @@ const LONGEST: usize = 80;
 
 fn is_digit(c: char) -> bool {
     c.is_ascii_digit() || is_arabic_digit(c)
+}
+
+/// Whether a sign makes one number of the digits on both sides of it, where no
+/// Arabic letter is before them (UAX #9, W4).
+fn joins(c: char) -> bool {
+    matches!(bidi_class(c), BidiClass::CS | BidiClass::ES)
 }
 
 /// Which way the number is set that is seen as `seen` from the left, where it
@@ -78,7 +85,10 @@ pub fn tell_those_drawn_in_one_go(glyphs: &mut [PositionedGlyph], drawn_in: &[u3
         }
         let level = (of_it.windows(2)).all(|two| two[0].x <= two[1].x && two[0].y == two[1].y);
         let seen: String = texts().collect();
-        let groups = (seen.split(|c: char| !is_digit(c))).filter(|group| !group.is_empty());
+        // What a sign joins is one number in any text, and is drawn in one go in
+        // any: "06/13/2021" says nothing.
+        let parted = seen.split(|c: char| !is_digit(c) && !joins(c));
+        let groups = parted.filter(|group| group.contains(is_digit));
         // One that tells that it begins at its right end was laid out as it is
         // seen.
         if level && groups.count() > 1 && way_of(&seen) != Some(Direction::Rtl) {
@@ -326,6 +336,12 @@ mod tests {
         assert_eq!(told(&["050", " ", "555", " ", "0134"]), [""; 5]);
         // One that tells that it begins at its right end, and no groups.
         assert_eq!(told(&["1234 555 055", "12500", "- -"]), [""; 3]);
+        // A date alone on its line is one number in a text from the right too, and so
+        // is a telephone number with hyphens: they stand as the lines about them do.
+        let joined = ["06/13/2021", "2026-05-14", "14:30", "050-555-0134"];
+        assert_eq!(told(&joined), [""; 4]);
+        let parted = ["(011) 465-0134", "3 - 5"];
+        assert_eq!(told(&parted), parted);
         // Not where a page is drawn as it is seen, its Arabic with its numbers.
         assert_eq!(told(&[card, "2026 ماع"]), ["", ""]);
         // Nor beside a Latin word, which says which way they run.

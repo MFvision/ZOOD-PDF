@@ -376,10 +376,11 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   `numbers.rs`). One that tells nothing ("1234 5678 9012 3456") is told by how it is drawn: a browser draws
   each group by itself where the text runs from the right, and the whole number in one text object where
   it was set from the left (`tell_those_drawn_in_one_go`; the renderer says which object a letter is in,
-  `begin_text_object`). And the left edge says little of a line that begins in Arabic at the right and
-  ends there in an address or in a name with a number, unless the full stops of the lines at that edge
-  say which way they run (`lean` in `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins
-  at the left.
+  `begin_text_object`). A date alone on its line, "06/13/2021", and a number with hyphens are drawn in one
+  go in any text, which says nothing: they stand as the lines about them do, in Word too. And the left
+  edge says little of a line that begins in Arabic at the right and ends there in an address or in a name
+  with a number, unless the full stops of the lines at that edge say which way they run (`lean` in
+  `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins at the left.
 - **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
   goes with each of its letters (`PositionedGlyph::told`).
 - **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
