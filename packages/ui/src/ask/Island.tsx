@@ -109,7 +109,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
+import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { arabicShare, languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
@@ -2351,7 +2351,9 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
+    // «حط اسم الشركة فوق كل صفحة» is done to the page: by a command of ZOOD's, never by a setting.
+    const ofThePage = asksOfThePage(words);
+    const setting = named && !about && !ofThePage && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
     // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
     if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
@@ -2375,7 +2377,7 @@ function Island() {
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
     // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
     const ofTheFile = /\b(?:files?|pdfs?|documents?|word|excel|powerpoint)\b|(?:ملف|مستند|بي دي [اإأ]?ف|وورد|[اإأ]كسل|بوربوينت|صور)/.test(words.toLowerCase()) && toolCommand(words) !== null;
-    if (setting && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
+    if ((setting || (ofThePage && named && !about && moment.ours)) && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours, setting)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
       uiLog(`ask: no setting matched "${words}"`);
@@ -2757,19 +2759,19 @@ function Island() {
    * Commands and settings by their words one by one (`fuzzy.ts`): "lock it
    * with a password" is Protect. Done when one is clearly meant; when a few
    * could be, they are offered, and nothing is done until one is chosen.
-   * False when none comes close, for the models.
+   * False when none comes close, for the models. `settings` false: the commands alone.
    */
-  const fuzzyLane = async (words: string, spoken: boolean, ours: boolean): Promise<boolean> => {
+  const fuzzyLane = async (words: string, spoken: boolean, ours: boolean, settings = true): Promise<boolean> => {
     if (!intentOf(words) && /[?؟]|^(?:what|why|which|who|is|are|does|ما |ماذا|وش |ايش|ليش|لماذا|هل )/i.test(words.trim())) return false;
     // A question about the world ("how many days until Ramadan", «متى العيد») is the model's.
     if (asksTheWorld(words)) return false;
     const entries = await still(era.current, bookNow(ours));
-    const sure = fuzzyPick(withoutReason(words), entries, true);
+    const sure = fuzzyPick(withoutReason(words), entries, true, settings);
     if (sure) {
       await runPicked(sure, words, spoken);
       return true;
     }
-    const offers = fuzzyOffers(withoutReason(words), entries, true);
+    const offers = fuzzyOffers(withoutReason(words), entries, true, settings);
     if (offers.length === 0) return false;
     const language = languageOf(words);
     aloud(

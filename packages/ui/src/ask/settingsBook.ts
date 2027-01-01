@@ -278,7 +278,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.openIn',
     kind: 'choice',
     choices: [
-      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نفس النافذه'] },
+      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نافذه وحده', 'نفس النافذه'] },
       { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'own window', 'separate window', 'نافذه لحاله', 'نافذه لحالها', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
     ],
     names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open documents as', 'open files as', 'open my files as', 'open everything as', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
@@ -834,7 +834,7 @@ const SPELLED_PDF = /(^| )(و?)(?:ال|لل|بال|ل|ب)?(?:بي دي ?ا?ف|ب
  * and of nothing else: "turn a Word file into a PDF", said in Arabic, opened
  * that setting (the third judge, 2027-01-01).
  */
-function onePdf(said: string): string {
+export function onePdf(said: string): string {
   return said.replace(SPELLED_PDF, '$1$2pdf');
 }
 
@@ -847,7 +847,7 @@ export function plain(text: string): string {
 }
 
 /** Whether `name` is said in `said`, as whole words. */
-function says(said: string, name: string): boolean {
+export function says(said: string, name: string): boolean {
   const words = plain(name);
   return words.length > 0 && ` ${said} `.includes(` ${words} `);
 }

@@ -247,11 +247,11 @@ const TOOL_NAMES: Record<AskTool, RegExp> = {
     /\b(?:to|into|as) (?:images?|pictures?|photos?|jpe?gs?|pngs?)\b|\bpages? (?:to|into|as) (?:images?|pictures?)\b|\b(?:images?|pictures?) of (?:the |each |every )?pages?\b|(?:ال)?صفح\S*(?: \S+){0,2} صور|(?:^| )(?:ل|الي )(?:ال)?صور(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} صور(?= |$)|(?:^| )(?:ال)?pdf (?:يصير |تصير )?(?:ل|الي )?صور(?= |$)/,
   ocr: /\bocr\b|\bscan(?:ned)?\b.{0,24}\b(?:text|read|recogni[sz]e|searchable)|\brecogni[sz]e (?:the )?text\b|\bsearchable\b|\bread (?:the |this )?scan|(?:ال)?تعرف علي (?:ال)?نص|قابل للبحث|ممسوح\S*|مصور\S*(?: \S+){0,3} (?:ال)?نص|سكانر|\b(?:text|words)\b.{0,24}\bscan(?:ned)?\b/,
   combine:
-    /\b(?:combine|merge)\w*|\bjoin (?:them|these|the files|the pdfs)\b|\b(?:into|in|as) (?:one|a single) (?:file|pdf|document)\b|\bput (?:them|these) together\b|(?:^| )و?(?:ا|ت)?دمج(?:ه|ها|هم)?(?= |$)|(?:^| )و?(?:اجمع|ضم)(?:ه|ها|هم)?(?: \S+){0,2} (?:ال)?(?:ملف|ملفات|pdf)\S*|ملف واحد/,
+    /\b(?:combine|merge)\w*|\bjoin (?:them|these|the files|the pdfs)\b|\bone (?:pdf|file) (?:out )?(?:of|from) (?:these|them|all|both|the (?:two|three|files|pdfs))\b|\bput (?:them|these|those|the|both)(?: \S+){0,3} together\b|\b(?:into|in|as) (?:one|a single) (?:file|pdf|document)\b|(?:^| )و?(?:ا|ت)?دمج(?:ه|ها|هم)?(?= |$)|(?:^| )و?(?:اجمع|ضم)(?:ه|ها|هم)?(?: \S+){0,2} (?:ال)?(?:ملف|ملفات|pdf)\S*|(?:ملف|pdf) واحد|(?:ملف|مستند|عقد)\S*(?: \S+){0,2} (?:مع بعض|ببعض|في بعض)(?= |$)/,
   protect:
-    /\bprotect\w*|\bpassword\b|\bencrypt\w*|\block (?:it|this|the (?:file|pdf|document))\b|(?:^| )و?(?:احم|احمي|حمايه|شفر|تشفير|اقفل)(?:ه|ها)?(?= |$)|كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم سري/,
+    /\bprotect\w*|\bpassword\b|\bencrypt\w*|\block (?:it|this|the (?:file|pdf|document))\b|(?:^| )و?(?:احم|احمي|حمايه|شفر|تشفير|اقفل)(?:ه|ها)?(?= |$)|كلمه (?:ال)?(?:سر|مرور)|باسورد|(?:ال)?رقم (?:ال)?سري/,
   unlock:
-    /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|احذف|الغ)\S*(?: \S+){0,2} (?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
+    /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|ازاله|احذف|حذف|الغ)\S*(?: \S+){0,2} (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم (?:ال)?سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
   rotate:
     /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
   extract:
@@ -283,6 +283,10 @@ const OUT_OF_PDF = new RegExp(
   `(?:^| )(?:ال|لل)?pdf(?: (?!من |عن )\\S+){0,4}? (?:الي |لملف |ملف |بصيغه |ك )*(?:لل|ل|ك)?${NO_PDF}(?= |$)|(?:^| )(?:ملف )?${NO_PDF} ${OF_IT}(?:ال)?pdf(?= |$)`,
   'u',
 );
+
+// «بدون كلمة سر» wants the password off; "nobody should open it without one" wants it on.
+const WITHOUT_PASSWORD = /\bwithout (?:a |the |any |its )?password\b|\bno password\b|(?:بدون|بلا|من غير) (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)/;
+const KEEPS_OUT = /\b(?:open|opens|opened|read|access|see|get in)\b|(?:^| )(?:محد|ما ?حد|احد|لا|ما) |(?:^| )(?:ي|ت|ين)(?:فتح|نفتح|قرا|شوف|دخل)\S*(?= |$)/;
 
 /** PDF in one way, however it is written: «بي دي اف», «البي دي اف», «لبي دي اف», "ال PDF". */
 function withPdf(words: string): string {
@@ -318,7 +322,10 @@ export function toolsNamed(words: string): AskTool[] {
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
+  if (named.includes('protect') && WITHOUT_PASSWORD.test(said) && !KEEPS_OUT.test(said)) named = ['unlock', ...named.filter((tool) => tool !== 'unlock')];
   if (named.includes('unlock')) drop('protect');
+  // Pictures or Word files into one PDF is To PDF, which joins them.
+  if (named.includes('combine') && turn === 'pdf') drop('combine');
   for (const tool of ADDS) if (named.includes(tool) && UNDOES[tool]!.test(said)) drop(tool);
   if (named.includes('text')) drop('extract');
   if (named.includes('topdf')) {

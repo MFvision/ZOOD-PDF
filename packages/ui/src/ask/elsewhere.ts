@@ -140,6 +140,34 @@ const FILE_IN_A_LANGUAGE = new RegExp(
     String.raw`^(?:(?:لو سمحت|ممكن|ابي|ابغي|ابغا|اريد|ودي|احتاج) )*(?:[اتن]?(?:خل|خلي|حول|غير|قلب|سو|سوي|ترجم|طلع) )?(?:لي )?(?:هذا |هذه |هذي )?(?:ال|هال)?(?:ملف|مستند|بي دي اف|pdf|وورد|عقد|عرض|خطاب|رساله|صفحه|نص)(?: (?:يصير|تصير|يكون|تكون|الي|كله))* (?:لل|ل|بال|ب|ال)?(?:لغه )?(?:ال)?(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي)$`,
 );
 
+/**
+ * Something done to what is on the page: the words, a name or a number put, changed or taken off in the document, or
+ * a form filled in. «حط اسم الشركة فوق كل صفحة» opened the name ZOOD calls the person by, «ابي أعدل الكلام في
+ * الملف» its voice, and "fill this form with my details" the details themselves (2027-01-01).
+ */
+const PAPER_EN = String.raw`(?:pages?|files?|pdfs?|documents?|contracts?|forms?|letters?|invoices?|reports?|papers?|tables?|paragraphs?|lines?)`;
+const PAPER_AR = String.raw`(?:(?:ال|هال|لل)?(?:صفحه|صفحات|ملف|ملفات|مستند|مستندات|عقد|نموذج|فورم|استماره|طلب|ورقه|اوراق|خطاب|فاتوره|تقرير|جدول|بند|فقره|سطر))`;
+const ON_THE_PAPER = new RegExp(
+  String.raw`^(?:put|write|type|add|insert|place|change|edit|fix|correct|replace|update|delete|erase|remove|hide|cover|take out|move|swap) (?:\S+ ){1,6}?(?:in|on|at|across|from|of|to|before|after) (?:\S+ ){0,4}?(?<!home )${PAPER_EN}\b|` +
+    String.raw`^[اتن]?(?:حط|ضع|ضيف|ضف|اضف|اكتب|كتب|غير|عدل|صلح|صحح|بدل|امسح|مسح|احذف|حذف|شيل|غط|اخف|خف|انقل|نقل|سود|طمس|حجب)(?:ي|وا)? (?:لي )?(?:\S+ ){1,6}?(?:في|علي|فوق|تحت|من|ب|قبل|بعد|باخر|اسفل|اعلي|اخر) (?:\S+ )?${PAPER_AR}(?= |$)`,
+);
+/** A form filled in, words blacked out, a whole folder gone through: these are never a setting, whatever else is named. */
+const PAPER_WORK = new RegExp(
+  String.raw`^(?:fill|complete)(?: (?:in|out|up))? (?:\S+ ){0,2}?(?:forms?|application|fields?|it|this)\b|^(?:redact|black out|blank out)\b|\b(?:every|each|all|all the) (?:files?|pdfs?) in (?:the|this|that|my) (?:\S+ )?folder\b|` +
+    String.raw`^[اتن]?(?:طمس|حجب|سود|غط)(?:ي|وا)? (?:لي |علي )?(?:ال)?(?:رقم|ارقام|اسم|اسماء|راتب|رواتب|بيانات|معلومات|سطر|كلمه|كلام)(?= |$)|` +
+    String.raw`^[اتن]?(?:عبي|عبيلي|عبئ|املا|ملي|كمل|اكمل|تعبئه)(?:ي|ه|ها|وا)? (?:لي )?(?:\S+ )?${PAPER_AR}(?= |$)`,
+);
+
+/** ZOOD itself, or what it keeps and makes: «غير أسماء ملفات النتائج», "the pages in the app". */
+const ITSELF = /\b(?:app|zood|program|results?|recent|my details)\b|(?:^| )(?:ب|ل)?(?:ال)?(?:برنامج|تطبيق|نتائج|زود|بياناتي)(?= |$)/;
+
+/** Whether `words` ask for something done to what is on the page: a command of ZOOD's may do it, and no setting. */
+export function asksOfThePage(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  if (!said || SETTING.test(said) || AT_START.test(said)) return false;
+  return PAPER_WORK.test(said) || (ON_THE_PAPER.test(said) && !ITSELF.test(said));
+}
+
 /** Whether `words` ask for something that no setting of ZOOD's does. */
 export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');

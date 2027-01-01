@@ -151,7 +151,7 @@ describe('told not to do what ZOOD does by itself', () => {
     ["don't show the bubble", 'bubble=off'], ["don't show the glow", 'glow=off'], ["don't start at login", 'background=off'], ['لا تظهر الفقاعة', 'bubble=off'],
     // Written after the rule: 28 of 39 at first, and 29 of the 31 below left alone.
     ["don't spy on my screen", 'askScreen=off'], ['لا تتجسس على شاشتي', 'askScreen=off'], ["don't keep listening", 'askOn=shown'], ['stop checking for new versions', 'checkUpdates=off'], ["don't nag me about updates", 'checkUpdates=off'], ['لا تزعجني بالتحديثات', 'checkUpdates=off'], ["don't remember what we talk about", 'keepChats=off'], ['لا تقول صباح الخير', 'greeting=off'], ['لا تقول لي صباح الخير', 'greeting=off'], ['لا تسألني إذا بطلع', 'quitAsks=off'], ['do not autosave', 'autosave=off'], ['لا تحفظ تلقائي', 'autosave=off'],
-    ["don't keep old versions of my files", 'versions=shown'], ['لا تحفظ النسخ القديمة', 'versions=shown'],
+    ["don't keep old versions of my files", 'versions=0'], ['لا تحفظ النسخ القديمة', 'versions=0'],
     ["don't ask me before I quit", 'quitAsks=off'], ["don't reopen my last files", 'startWith=home'],
   ])('"%s" is %s', (words, wanted) => {
     expect(habit(words)).toBe(wanted);
