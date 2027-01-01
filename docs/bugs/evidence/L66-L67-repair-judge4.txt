@@ -1,0 +1,56 @@
+L66 and L67, repair on PR 169 (branch claude/project-thread-8skbn7), judged by the fourth judge
+2027-01-01, 07:55 to 09:49 UTC. Linux only. Engine run natively and as WebAssembly in Node; the web app in Chromium.
+
+What was judged
+  head cc52c77e. Tests first: 902d3fec. L67: 3d06471a and cc52c77e. L66: 50e88746.
+  It stands on L69's repair (ccf0ec32, 832106f1). "Before" is the engine at 832106f1.
+  JOIN ONLY cc52c77e, never 3d06471a or 50e88746 alone: at those two one of L69's unit tests fails
+  (mend::tests::protected_data_keeps_a_last_byte_that_looks_like_a_line_end); at cc52c77e it passes.
+
+1. The fault's own tests, commit by commit (warraq-core, tests/damaged_pages.rs; warraq-pdf unit tests)
+  902d3fec  damaged_pages 17 pass, 2 FAIL (a_file_with_a_wrong_index_is_saved_with_a_whole_one,
+            a_stream_with_no_end_of_its_own_stops_at_the_end_of_its_object); warraq-pdf 350 pass
+  3d06471a  damaged_pages 18 pass, 1 FAIL (L66's); warraq-pdf 349 pass, 1 FAIL (L69's, see above)
+  50e88746  damaged_pages 19 pass; warraq-pdf 349 pass, 1 FAIL (the same)
+  cc52c77e  damaged_pages 19 pass; warraq-pdf 350 pass
+  L69's chance test a_protected_file_is_no_different at cc52c77e: 0 of 300 runs failed; the whole
+  damaged_pages file 40 more times: 0 failed.
+  Whole engine, cargo test --release --workspace at cc52c77e: 43 groups, 1,005 passed, 0 failed, 7 ignored.
+
+2. The finder's own files (third judge's table of 13 things: brief5.py; second judge's j.l34.test.ts)
+  hfiles (34): h10 and h33, Delete a page and Make searchable: wrong before, right now. Rest unchanged.
+  nfiles: n00, n01, n03, n04 wrong before, right now. mfiles: 12 of 12 wrong before, right now.
+  kfiles: k06 wrong before, right now; k01 to k05, k08, k09 are refused by both (honest).
+  Saved twice (delete page 2, save, open again, turn page 1, save): before, h10 and h33 come back with
+  6 pages and nothing turned, k06, m00, n00, n03 with 4 pages; now all have 5 pages and page 1 turned.
+  Older folders of damaged files: l34/files (40), l40/gfiles (30), l40/efiles (33): no line changes.
+
+3. My own files
+  a. 50 badly made files (/mnt/project-files/judge4/l66/zfiles, maker mkz.py): 6 lines better
+     (z01, z09, z24, z26, z34, z49), none worse.
+  b. What ZOOD saves from a damaged copy of a real file, read by the screen's reader (PDFium) and by
+     poppler, against what it saves from the sound file after the same step (turn a page, delete a page,
+     the same twice, make searchable, add a mark). saved.mjs, cmp.py, runset.sh.
+       set                                   files   tries   differ before   differ now
+       wrong index (t2)                        681   2,985        0              0
+       wrong index in a packed index (x2)      604   2,788        0              0
+       index with junk, half-right (m)         928   3,976        0              0   (4 honest refusals, both)
+       protected, password abc (p)             714   3,126        0              0
+       several indices one after another (u)   723   3,165        0              0
+     Signed, then changed and saved twice (sign.mjs): 227 sound files say "valid, modified, modified";
+     all 696 damaged copies say the same, before and now; read by PDFium: 0 differ.
+  c. Reading is unchanged. Every sample drawn and read: 0 of 1,120 lines differ between the two builds.
+     Damaged copies drawn and read against the sound file (prop.mjs): wrong length 447 files, 912 pages;
+     wrong index 681 files, 1,107 pages; packed index 453 files, 918 pages: the same lines before and now
+     (what differs there is L75's fault, whose repair is not on this branch, and one old file).
+  d. Browser: damaged-pages, export and organize specs at cc52c77e: 28 passed.
+
+4. What is left (made-up files only; unchanged or better than before; its own row L125)
+  A stream whose length is 9 or 10 bytes too long AND whose data holds the word endobj or endstream:
+  the engine reads page 2 otherwise than the screen in 17 of my 50 files (20 before), and Extract,
+  Flatten, Combine, Scrub and PDF/A write the whole data where the screen showed less in 20 files.
+  No ordinary program writes such a file.
+
+How to rerun: /mnt/project-files/judge4/l66/ (l66.sh the step proof; l69runs.sh; tab.sh the tables;
+runset.sh the saved-file sets; sign.mjs; makers mk_more.py, mk_wrong_xrefstream.py, mk_wrong_length.py,
+mku.mjs, mkz.py). Not done: Windows, Mac, phones; nothing clicked by hand beyond the 28 browser tests.
