@@ -128,9 +128,8 @@ fn in_edit_what_is_written_on_a_ruled_line_is_a_text_of_its_own() {
             // After the line it stands on: under it, it could not be pressed.
             let label = |t: &str| t.contains(':') && !t.contains(words);
             assert!(first[..own].iter().any(|t| label(&t.0)), "{first:?}");
-            // Longer each time, in the size it has, over the rest of the line.
+            // Longer each time, in the size it had, over the rest of the line.
             let mut said = words.to_string();
-            let mut size = None;
             // A number runs on towards its label, and has less room.
             let number = words.starts_with('0');
             let longer = if number {
@@ -142,8 +141,9 @@ fn in_edit_what_is_written_on_a_ruled_line_is_a_text_of_its_own() {
                 said += more;
                 let done = doc.replace_paragraph(page, own, &said, AMIRI).unwrap();
                 assert_eq!((done.lines_drawn, done.shrunk), (1, false), "{name} {said}");
-                let was = *size.get_or_insert(done.font_size);
-                assert!((done.font_size - was).abs() < 0.01, "{name} {said}");
+                // The form is set in twelve points.
+                let off = (done.font_size - 12.0).abs();
+                assert!(off < 0.01, "{name} {said}: {}", done.font_size);
                 doc = open(doc.save().unwrap());
                 let now = texts(&doc, page);
                 assert_eq!(now[own].0, said);
