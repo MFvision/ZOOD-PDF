@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { invokeHost, isTauriHost, onHostEvent } from '../core/host-tauri';
+import { onlyLogged } from '../core/failures';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import type { BookEntry, BookStep } from '../ask/book';
@@ -30,6 +31,8 @@ import './askSpot.css';
  */
 
 export const BOOK_EVENT = 'ask://book';
+/** How big the open document is (`ask/fileSize.ts`). */
+export const DOCUMENT_EVENT = 'ask://document';
 export const COMMAND_EVENT = 'ask://command';
 export const COMMAND_STOP_EVENT = 'ask://command-stop';
 
@@ -371,6 +374,16 @@ export function useAskBridge(menus: readonly MenuModel[], nativeMenu: boolean): 
       onHostEvent<{ request: number }>(BOOK_EVENT, ({ request }) => {
         const { menus: current, t: say } = now.current;
         reply(request, { entries: entriesOf(current, say('home.title'), homeShown()) });
+      }),
+      onHostEvent<{ request: number }>(DOCUMENT_EVENT, ({ request }) => {
+        void (async () => {
+          const name = now.current.state.document?.name;
+          if (name === undefined) return reply(request, null);
+          // As Save would write it now, with what was changed since it was opened.
+          const bytes = (await now.current.services.readFile().catch(onlyLogged('reading the open document for its size')))?.byteLength ?? null;
+          const same = now.current.state.document?.name === name;
+          reply(request, { name, bytes: same ? bytes : null });
+        })();
       }),
       onHostEvent<CommandRequest>(COMMAND_EVENT, ({ request, step, mode }) => {
         void (async () => {
