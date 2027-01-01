@@ -221,38 +221,122 @@ impl Samples {
         }
     }
 
-    /// Blanks what each mark covers, the picture drawn under `ctm`.
+    /// Blanks what the marks cover, the picture drawn under `ctm`.
+    ///
+    /// A point that lies partly under a mark goes too, except one so large
+    /// that it is seen beside the marks as well: its one colour is no secret,
+    /// and blanked it took everything else it paints with it. Browsers write
+    /// a coloured shape as one point behind a mask and a fading background as
+    /// a strip one point wide, and one mark turned the whole of it black
+    /// (2027-01-01).
     pub fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect]) {
         let Some(inverse) = ctm.invert() else {
             return;
         };
         let (w, h) = (self.width as f32, self.height as f32);
-        for m in marks {
-            let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])]
-                .map(|(x, y)| inverse.apply(x, y));
-            let (u0, u1) = (
-                corners.iter().map(|p| p.0).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.0).fold(f32::MIN, f32::max),
-            );
-            let (v0, v1) = (
-                corners.iter().map(|p| p.1).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.1).fold(f32::MIN, f32::max),
-            );
-            if u1 <= 0.0 || u0 >= 1.0 || v1 <= 0.0 || v0 >= 1.0 {
-                continue;
+        // The marks in the picture's own columns and rows. Row 0 is the top
+        // of the picture, where v is 1.
+        let marks: Vec<Rect> = marks
+            .iter()
+            .filter_map(|m| {
+                let corners =
+                    [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])].map(|(x, y)| {
+                        let (u, v) = inverse.apply(x, y);
+                        (u * w, (1.0 - v) * h)
+                    });
+                let least =
+                    |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MAX, f32::min);
+                let most =
+                    |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MIN, f32::max);
+                let (c0, c1) = (least(|p| p.0), most(|p| p.0));
+                let (r0, r1) = (least(|p| p.1), most(|p| p.1));
+                (c1 > 0.0 && c0 < w && r1 > 0.0 && r0 < h)
+                    .then(|| [c0.max(0.0), r0.max(0.0), c1.min(w), r1.min(h)])
+            })
+            .collect();
+        // How much of a column, and of a row, has to show beside a mark.
+        let Matrix([a, b, c, d, ..]) = ctm;
+        let seen = (SEEN * w / a.hypot(b), SEEN * h / c.hypot(d));
+        let mut looks = MAX_LOOKS;
+        for m in &marks {
+            let (cols, whole_cols) = reach(m[0], m[2], seen.0);
+            let (rows, whole_rows) = reach(m[1], m[3], seen.1);
+            self.blank(whole_cols, whole_rows);
+            for r in rows.0..rows.1 {
+                // What the mark takes whole is blank already.
+                let whole = if (whole_rows.0..whole_rows.1).contains(&r) {
+                    whole_cols
+                } else {
+                    (cols.1, cols.1)
+                };
+                for c in (cols.0..whole.0).chain(whole.1..cols.1) {
+                    if !shows(&marks, (c as f32, r as f32), seen, &mut looks) {
+                        self.blank((c, c + 1), (r, r + 1));
+                    }
+                }
             }
-            // Row 0 is the top of the picture, where v is 1.
-            let cols = (
-                (u0.max(0.0) * w).floor() as usize,
-                (u1.min(1.0) * w).ceil() as usize,
-            );
-            let rows = (
-                ((1.0 - v1.min(1.0)) * h).floor() as usize,
-                ((1.0 - v0.max(0.0)) * h).ceil() as usize,
-            );
-            self.blank(cols, rows);
         }
     }
+}
+
+/// Points of the page a large picture point has to reach out from under the
+/// marks to be left as it is. A scan's points are smaller, so there every
+/// point a mark touches goes.
+const SEEN: f32 = 1.0;
+
+/// Steps spent on finding out which large points show. A page has a few
+/// hundred marks; a file made to keep this busy has its points blanked.
+const MAX_LOOKS: usize = 50_000_000;
+
+/// The columns (or rows) a mark from `from` to `to` touches, and those it
+/// takes whole or leaves less than `seen` of.
+fn reach(from: f32, to: f32, seen: f32) -> ((usize, usize), (usize, usize)) {
+    let (first, last) = (from.floor(), to.ceil());
+    let whole_first = first + f32::from(from - first >= seen);
+    let whole_last = (last - f32::from(last - to >= seen)).max(whole_first);
+    (
+        (first as usize, last as usize),
+        (whole_first as usize, whole_last as usize),
+    )
+}
+
+/// Whether a piece of the picture point at `(x, y)`, at least `seen` wide and
+/// tall, lies under none of the marks.
+fn shows(marks: &[Rect], (x, y): (f32, f32), seen: (f32, f32), looks: &mut usize) -> bool {
+    let mut spend = |steps: usize| {
+        *looks = looks.saturating_sub(steps);
+        *looks > 0
+    };
+    if !spend(marks.len()) {
+        return false;
+    }
+    let mut over: Vec<&Rect> = marks
+        .iter()
+        .filter(|m| m[0] < x + 1.0 && m[2] > x && m[1] < y + 1.0 && m[3] > y)
+        .collect();
+    over.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut edges: Vec<f32> = over
+        .iter()
+        .flat_map(|m| [m[1], m[3]])
+        .map(|e| e.clamp(y, y + 1.0))
+        .chain([y, y + 1.0])
+        .collect();
+    edges.sort_by(f32::total_cmp);
+    // Between two edges the same marks lie across the point all the way.
+    edges.windows(2).any(|strip| {
+        if strip[1] - strip[0] < seen.1 || !spend(over.len()) {
+            return false;
+        }
+        let middle = (strip[0] + strip[1]) / 2.0;
+        let mut free = x;
+        for m in over.iter().filter(|m| m[1] < middle && m[3] > middle) {
+            if m[0] - free >= seen.0 {
+                return true;
+            }
+            free = free.max(m[2]);
+        }
+        x + 1.0 - free >= seen.0
+    })
 }
 
 /// A way a picture is saved of its own.
