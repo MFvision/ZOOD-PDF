@@ -49,8 +49,8 @@ export function wordsOf(text: string): string[] {
 }
 
 /**
- * Words that say what to do or to what, and not which setting: on their own
- * they point to none. "Open WhatsApp" shares "open" with five settings and
+ * Words that say what to do or to what, or how much and when, and not which
+ * setting: on their own they point to none. "Open WhatsApp" shares "open" with five settings and
  * was offered three of them.
  */
 const WEAK = new Set(
@@ -58,7 +58,11 @@ const WEAK = new Set(
     'on off open show get give find see look bring go put take make set turn switch change use keep save copy move add remove delete clear start stop close lock undo return restore attach ' +
       'file files document documents pdf folder computer mac pc device app window screen page last latest first new next back again thing things everything all one same way day yesterday today work other ' +
       'افتح افتحلي اعرض ورني وريني عطني هات جيب حط خل خلي شيل غير بدل حول شغل طف طفي وقف سكر اقفل قفل احفظ انسخ انقل اضف امسح احذف رجع ارجع استرجع اعد سوي اللي سويته ' +
-      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم',
+      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
+      // And those a choice is made of, which everyone says all day: "say it again" set the page order ("As the
+      // document says"), and "none of them" stopped the keeping of versions (the third judge, 2027-01-01).
+      'say says more most choose pick under below above beside without with only never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure ' +
+      'كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
   ),
 );
 
