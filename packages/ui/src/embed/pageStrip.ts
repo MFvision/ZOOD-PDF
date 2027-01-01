@@ -86,6 +86,7 @@ interface ScrollPlugin {
   computeLayout?(documentId: string, pages: { rotatedSize: Size }[][]): { virtualItems: StripItem[]; totalContentSize: Size; pageGap?: number };
   refreshDocumentLayout?(documentId: string): void;
   startPageChange?(documentId: string, page: number, behavior: ScrollBehavior): void;
+  commitMetrics?(documentId: string, metrics: { currentPage: number }): void;
   scrollToPage?(options: JumpOptions, documentId?: string): void;
   getStrategy?(documentId: string): Strategy;
   getDocumentState?(documentId?: string): ScrollState | null;
@@ -154,7 +155,8 @@ export function installPageStrip(registry: PluginRegistry): () => void {
   const refresh = plugin?.refreshDocumentLayout;
   const jump = plugin?.scrollToPage;
   const start = plugin?.startPageChange;
-  if (!plugin || !layOut || !refresh || !jump || !start || !plugin.getStrategy || !plugin.getDocumentState || !plugin.getCoreDocument) return () => undefined;
+  const report = plugin?.commitMetrics;
+  if (!plugin || !layOut || !refresh || !jump || !start || !report || !plugin.getStrategy || !plugin.getDocumentState || !plugin.getCoreDocument) return () => undefined;
   if (!zoom?.computeZoomForMode || !viewport || !views) return () => undefined;
 
   /** The window onto a document, or null while it has no size (not drawn yet, or a tab behind). */
@@ -257,6 +259,15 @@ export function installPageStrip(registry: PluginRegistry): () => void {
     if (asked) lookIn(REST_MS);
     start.call(plugin, documentId, page, behavior);
   };
+  /**
+   * Until the view rests on the page gone to, that page is the one the person is on, whatever the view passes.
+   * A jump arriving late said the page before, and the next key counted from there: on a slow computer Page Up
+   * and, a quarter of a second later, the right arrow came out as one key (G18, 2027-01-01).
+   */
+  const tell: typeof report = function (documentId, metrics) {
+    const page = asked?.documentId === documentId ? asked.page : metrics.currentPage;
+    report.call(plugin, documentId, page === metrics.currentPage ? metrics : { ...metrics, currentPage: page });
+  };
   /** The strip moved by hand stays where it is left. */
   const byHand = (event: Event) => {
     if (!asked) return;
@@ -327,6 +338,7 @@ export function installPageStrip(registry: PluginRegistry): () => void {
   plugin.refreshDocumentLayout = relay;
   plugin.scrollToPage = goTo;
   plugin.startPageChange = begin;
+  plugin.commitMetrics = tell;
   for (const hand of HANDS) window.addEventListener(hand, byHand, { capture: true, passive: true });
   const still = viewport.onScrollChange(({ documentId }) => {
     if (asked?.documentId !== documentId) return;
@@ -342,6 +354,7 @@ export function installPageStrip(registry: PluginRegistry): () => void {
     clearTimeout(look);
     asked = null;
     for (const hand of HANDS) window.removeEventListener(hand, byHand, true);
+    if (plugin.commitMetrics === tell) plugin.commitMetrics = report;
     if (plugin.startPageChange === begin) plugin.startPageChange = start;
     if (plugin.computeLayout === strip) plugin.computeLayout = layOut;
     if (plugin.refreshDocumentLayout === relay) plugin.refreshDocumentLayout = refresh;

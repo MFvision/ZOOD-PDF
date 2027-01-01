@@ -46,6 +46,8 @@ const MAX_HEADER: usize = 256;
 /// The most blanks between a stream's data and its `endstream`. Each of many
 /// streams can have its length end in the same long stretch of them.
 const MAX_PADDING: usize = 1024;
+/// Data protected with AES is whole blocks of this many bytes.
+const AES_BLOCK: usize = 16;
 /// Objects numbered past this are not looked for: a file may claim any number,
 /// and the index is as long as the highest one.
 const MAX_LOST_NUMBER: u32 = 8_388_607;
@@ -95,18 +97,17 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
         entry => !whole || matches!(entry, Some(XrefEntry::Compressed { .. })),
     };
     let from = match doc {
-        Some(doc) if !made => doc.trailer.clone(),
+        Some(doc) if !whole => doc.trailer.clone(),
         _ => standing
             .trailer
             .or_else(|| doc.map(|d| d.trailer.clone()))?,
     };
-    let same_root = from.get(b"Root").and_then(Object::as_reference).ok() == root;
-    let all_right = same_root && standing.objects.iter().all(right);
     let lost: Vec<Place> = standing
         .objects
         .iter()
-        // Nothing stands behind the index written here when there was none.
-        .filter(|object| made && !all_right || !right(*object))
+        // With no index, nothing stands behind the one written here; and the
+        // rasterizer, left to look for itself, can find other objects.
+        .filter(|object| made || !right(*object))
         .map(|(&number, &(generation, at))| Place {
             number,
             generation,
@@ -167,62 +168,258 @@ struct Standing {
 /// ends, or where it could not be read further, so each byte once.
 fn standing(bytes: &[u8]) -> Standing {
     let mut found = Standing::default();
-    let mut ends = Ends::new(bytes);
-    let mut reader = Reader::new(bytes);
+    let mut trailer = Dictionary::new();
+    let mut protected = false;
+    // What a later trailer says counts; what it leaves out stays.
+    let add = |trailer: &mut Dictionary, dict: Dictionary| {
+        for (key, value) in dict {
+            trailer.set(key, value);
+        }
+    };
+    let mut words = Words::new(bytes);
+    // The two numbers last read, and where: `obj` after them makes an object.
+    let mut numbers = [None; 2];
     loop {
-        reader.skip_space();
-        let at = reader.at;
-        let Some(b) = reader.peek() else { break };
-        if b.is_ascii_digit() {
-            let Some((id, body)) = object_header(bytes, at) else {
-                reader.take_while(is_regular);
-                continue;
-            };
-            if (1..=MAX_LOST_NUMBER).contains(&id.0) {
-                found.objects.insert(id.0, (id.1, at));
-            }
-            reader = Reader::new(bytes);
-            reader.at = body;
-            let Some(Object::Dictionary(dict)) = reader.object() else {
-                continue;
-            };
-            let after = reader.at;
-            let Some(start) = reader.stream_data() else {
-                reader.at = after;
-                continue;
-            };
-            // Only a length written here is believed, as PDFium does: one in an
-            // object of its own could not be found yet.
-            let length = dict.get(b"Length").and_then(Object::as_i64).ok();
-            let length = length.and_then(|n| usize::try_from(n).ok());
-            if let Some(data) = ends.data(start, length) {
-                reader.at = start + data.len();
-            }
-            if dict.has_type(b"XRef") && dict.has(b"Root") {
-                // Protected, the file could only be saved without its password.
-                found.trailer = (!dict.has(b"encrypt")).then_some(dict);
-            }
-        } else if b == b'(' {
-            // A string outside every object, and what it says.
-            reader.at += 1;
-            reader.text();
-        } else if is_regular(b) {
-            let word = reader.take_while(is_regular);
-            if word == b"trailer" {
-                if let Some(Object::Dictionary(dict)) = reader.object() {
-                    if dict.has(b"Root") {
-                        found.trailer = Some(dict);
+        let word = words.next();
+        let at = words.at - word.len();
+        match word {
+            [] => break,
+            b"(" => words.text(),
+            b"<" => words.hex(),
+            b"trailer" => {
+                let mut reader = Reader::new(bytes);
+                reader.at = words.at;
+                if let Some(Passed::Dictionary) = words.pass(0, false) {
+                    if let Some(Object::Dictionary(dict)) = reader.object() {
+                        add(&mut trailer, dict);
                     }
                 }
-            } else if word.starts_with(b"endobj") {
-                // The next object may follow with nothing between.
-                reader.at = at + b"endobj".len();
             }
-        } else {
-            reader.at += 1;
+            _ if is_number(word) => {
+                numbers = [numbers[1], Some((at, word))];
+                continue;
+            }
+            b"obj" => {
+                let (body, [Some((at, number)), Some((_, generation))]) = (words.at, numbers)
+                else {
+                    numbers = [None; 2];
+                    continue;
+                };
+                // Damaged, the generation is 0 as nearly every one is.
+                let generation = digits(generation).unwrap_or(0);
+                if let Some(number @ 1..=MAX_LOST_NUMBER) = digits(number) {
+                    found.objects.insert(number, (generation, at));
+                }
+                if let Some(Passed::Stream { index: true }) = words.pass(0, true) {
+                    let mut reader = Reader::new(bytes);
+                    reader.at = body;
+                    if let Some(Object::Dictionary(dict)) = reader.object() {
+                        // Saved without its password, if it were believed.
+                        protected |= dict.has(b"encrypt");
+                        add(&mut trailer, dict);
+                    }
+                }
+            }
+            _ => {}
+        }
+        numbers = [None; 2];
+    }
+    found.trailer = (!protected && trailer.has(b"Root")).then_some(trailer);
+    found
+}
+
+/// What was passed over, as far as it matters to what comes after it.
+enum Passed {
+    Number(i64),
+    Name(bool),
+    Dictionary,
+    Stream { index: bool },
+    Other,
+}
+
+/// PDFium's own reading of a file, word by word, which finds no more than where
+/// each object ends. `Reader` below forgives other things, and what is left
+/// over of a badly made object is read as more objects: one that ends a few
+/// bytes sooner here than on the screen gives the file another page (L47). So
+/// this follows `CPDF_SyntaxParser`, its odd turns too.
+struct Words<'a> {
+    bytes: &'a [u8],
+    at: usize,
+    ends: Ends<'a>,
+}
+
+impl<'a> Words<'a> {
+    fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            at: 0,
+            ends: Ends::new(bytes),
         }
     }
-    found
+
+    /// The next word, empty at the end of the file.
+    fn next(&mut self) -> &'a [u8] {
+        let mut reader = Reader::new(self.bytes);
+        reader.at = self.at;
+        reader.skip_space();
+        let start = reader.at;
+        match reader.take() {
+            None => {}
+            Some(b'/') => {
+                reader.take_while(is_regular);
+            }
+            Some(b @ (b'<' | b'>')) if reader.peek() == Some(b) => reader.at += 1,
+            Some(b) if is_regular(b) => {
+                reader.take_while(is_regular);
+            }
+            Some(_) => {}
+        }
+        self.at = reader.at;
+        &self.bytes[start..reader.at]
+    }
+
+    /// Past a string in round brackets, its opening one read already.
+    fn text(&mut self) {
+        let mut reader = Reader::new(self.bytes);
+        reader.at = self.at;
+        reader.text();
+        self.at = reader.at;
+    }
+
+    /// Past a string of digits: to the next `>`, whatever stands before it.
+    fn hex(&mut self) {
+        let rest = &self.bytes[self.at..];
+        let end = rest.iter().position(|b| *b == b'>');
+        self.at += end.map_or(rest.len(), |n| n + 1);
+    }
+
+    /// Past the next thing in an object, `None` when it is none. An object
+    /// itself is read strictly, and what is in it is not.
+    fn pass(&mut self, depth: usize, strict: bool) -> Option<Passed> {
+        if depth >= MAX_NESTING {
+            return None;
+        }
+        let start = self.at;
+        let word = self.next();
+        match word {
+            [] => None,
+            b"true" | b"false" | b"null" => Some(Passed::Other),
+            b"(" => {
+                self.text();
+                Some(Passed::Other)
+            }
+            b"<" => {
+                self.hex();
+                Some(Passed::Other)
+            }
+            b"[" => {
+                while self.pass(depth + 1, false).is_some() {}
+                let closed = self.bytes[..self.at].ends_with(b"]");
+                (closed || !strict).then_some(Passed::Other)
+            }
+            [b'/', name @ ..] => Some(Passed::Name(name == b"XRef")),
+            b"<<" => self.dictionary(depth, strict),
+            b">>" => {
+                self.at = start;
+                None
+            }
+            _ if is_number(word) => {
+                let after = self.at;
+                let (generation, letter) = (self.next(), self.next());
+                if is_number(generation) && letter == b"R" {
+                    return Some(Passed::Other);
+                }
+                self.at = after;
+                match number(word) {
+                    Object::Integer(n) => Some(Passed::Number(n)),
+                    Object::Real(n) => Some(Passed::Number(n as i64)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn dictionary(&mut self, depth: usize, strict: bool) -> Option<Passed> {
+        let (mut length, mut index) = (None, false);
+        loop {
+            let word = self.next();
+            match word {
+                [] => return None,
+                b">>" => break,
+                b"endobj" => {
+                    self.at -= word.len();
+                    break;
+                }
+                b"/" if !strict => {}
+                [b'/', ..] => {
+                    let key = Reader::new(&word[1..]).name();
+                    let Some(value) = self.pass(depth + 1, false) else {
+                        if !strict {
+                            continue;
+                        }
+                        self.line();
+                        return None;
+                    };
+                    match key.as_slice() {
+                        b"Length" => {
+                            length = match value {
+                                Passed::Number(n) => usize::try_from(n).ok(),
+                                _ => None,
+                            }
+                        }
+                        b"Type" => index = matches!(value, Passed::Name(true)),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+        let after = self.at;
+        if self.next() != b"stream" {
+            self.at = after;
+            return Some(Passed::Dictionary);
+        }
+        self.line();
+        // The word that ends it is the next one after its length, past remarks
+        // too; else it is looked for.
+        let ends_at = length.and_then(|n| self.at.checked_add(n)).filter(|&end| {
+            let after = self.bytes.get(end..).unwrap_or_default();
+            let word = Words::new(&after[..after.len().min(MAX_PADDING)]).next();
+            word.starts_with(b"endstream")
+        });
+        self.at = match ends_at {
+            Some(end) => end,
+            None => self.at + self.ends.data(self.at, None)?.len(),
+        };
+        // Past the word that ends it, unless that is the object's own.
+        let after = self.at;
+        if self.next() == b"endobj" {
+            self.at = after;
+        }
+        Some(Passed::Stream { index })
+    }
+
+    /// To the start of the next line.
+    fn line(&mut self) {
+        let rest = &self.bytes[self.at..];
+        let end = rest.iter().position(|b| matches!(b, b'\r' | b'\n'));
+        self.at += end.map_or(rest.len(), |n| n + line_end(&rest[n..]));
+    }
+}
+
+/// The whole number that `word` starts with.
+fn digits<N: std::str::FromStr>(word: &[u8]) -> Option<N> {
+    let end = word.iter().position(|b| !b.is_ascii_digit());
+    let digits = &word[..end.unwrap_or(word.len())];
+    std::str::from_utf8(digits).ok()?.parse().ok()
+}
+
+fn is_number(word: &[u8]) -> bool {
+    !word.is_empty()
+        && word
+            .iter()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.'))
 }
 
 /// Puts back what `lopdf` dropped of `file`, the bytes `doc` was loaded from.
@@ -232,9 +429,36 @@ fn standing(bytes: &[u8]) -> Standing {
 pub(crate) fn mend(doc: &mut Document, file: &[u8], found: bool) -> bool {
     let bytes = &file[header_at(file)..];
     let mut ends = Ends::new(bytes);
+    ends.in_blocks = in_blocks(doc);
     let objects = mend_objects(doc, &mut ends);
     mend_streams(doc, &mut ends);
     mend_members(doc, found) || objects
+}
+
+/// Whether the file is protected with AES, whose streams are whole blocks.
+/// Asked before it is decrypted, when the loader may have hidden the entry
+/// under a small letter (`crypt::load_mended`).
+fn in_blocks(doc: &Document) -> bool {
+    let entry = [b"encrypt".as_slice(), b"Encrypt"]
+        .into_iter()
+        .find_map(|key| doc.trailer.get(key).ok());
+    let inside = |of: &Object| {
+        let (_, object) = doc.dereference(of).ok()?;
+        object.as_dict().ok().cloned()
+    };
+    let filters = entry
+        .and_then(inside)
+        .and_then(|encrypt| inside(encrypt.get(b"CF").ok()?));
+    filters.is_some_and(|filters| {
+        filters.iter().any(|(_, filter)| {
+            inside(filter).is_some_and(|filter| {
+                filter
+                    .get(b"CFM")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|method| method.starts_with(b"AESV"))
+            })
+        })
+    })
 }
 
 /// Where streams can end, found once: looking from each stream to the end of
@@ -243,11 +467,17 @@ struct Ends<'a> {
     bytes: &'a [u8],
     /// Every `endstream` and `endobj`, in order, once one is needed.
     found: Option<(Vec<usize>, Vec<usize>)>,
+    /// The streams are protected with AES, in blocks of 16 bytes.
+    in_blocks: bool,
 }
 
 impl<'a> Ends<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, found: None }
+        Self {
+            bytes,
+            found: None,
+            in_blocks: false,
+        }
     }
 
     /// The data of the stream starting at `start`: `length` bytes when the
@@ -282,6 +512,14 @@ impl<'a> Ends<'a> {
             [.., b'\r', b'\n'] => 2,
             [.., b'\r' | b'\n'] => 1,
             _ => 0,
+        };
+        // Protected data ends in any byte, and one that looks like half a line
+        // end went with it: one byte short it cannot be opened, and its page
+        // came out blank, 1 time in 75 (L69). Whole blocks tell which it is.
+        let whole = |cut: &usize| (data.len() - cut).is_multiple_of(AES_BLOCK);
+        let cut = match self.in_blocks {
+            true => (0..=cut).rev().find(whole).unwrap_or(cut),
+            false => cut,
         };
         Some(&data[..data.len() - cut])
     }
@@ -676,12 +914,19 @@ pub(crate) fn mend_pages(doc: &mut Document, pages: &[ObjectId]) -> bool {
                 let kept = l.iter().filter(|o| is_content(o)).cloned().collect();
                 Object::Array(kept)
             });
+        // An object of another kind is none: the rasterizer went on to the next
+        // stream in the file, and read the next page's words on this one.
+        let none = contents
+            .and_then(|c| doc.dereference(c).ok())
+            .is_some_and(|(_, o)| {
+                !matches!(o, Object::Stream(_) | Object::Array(_) | Object::Null)
+            });
         let media = inherited(doc, page, b"MediaBox").is_some_and(|b| !is_box(doc, b));
         let crop = inherited(doc, page, b"CropBox").is_some_and(|b| !is_box(doc, b));
         let whole = inherited(doc, page, b"MediaBox")
             .filter(|_| !media)
             .cloned();
-        if kept.is_none() && !media && !crop {
+        if kept.is_none() && !none && !media && !crop {
             continue;
         }
         any = true;
@@ -693,6 +938,9 @@ pub(crate) fn mend_pages(doc: &mut Document, pages: &[ObjectId]) -> bool {
         };
         if let (Some(kept), None) = (kept, apart) {
             page.set("Contents", kept);
+        }
+        if none {
+            page.remove(b"Contents");
         }
         let usual = || Object::Array(USUAL_SIZE.map(Object::Integer).to_vec());
         if media {
@@ -1134,6 +1382,34 @@ mod tests {
 
     fn read(s: &str) -> Option<Object> {
         Reader::new(s.as_bytes()).object()
+    }
+
+    #[test]
+    fn protected_data_keeps_a_last_byte_that_looks_like_a_line_end() {
+        let of = |last: &[u8], line: &str, in_blocks: bool| {
+            let mut file = vec![b'x'; 32 - last.len()];
+            file.extend_from_slice(last);
+            file.extend_from_slice(format!("{line}endstream").as_bytes());
+            let mut ends = Ends::new(&file);
+            ends.in_blocks = in_blocks;
+            ends.data(0, None).map(<[u8]>::len)
+        };
+        for (last, line) in [
+            (&b"\r"[..], "\n"),
+            (b"\r", ""),
+            (b"\n", ""),
+            (b"\r\n", ""),
+            (b"\n", "\n"),
+            (b"\r", "\r\n"),
+            (b"x", "\n"),
+            (b"x", "\r\n"),
+            (b"x", ""),
+        ] {
+            assert_eq!(of(last, line, true), Some(32), "{last:?} {line:?}");
+        }
+        // Without a password nothing tells, and it is read as it always was.
+        assert_eq!(of(b"\r", "\n", false), Some(31));
+        assert_eq!(of(b"x", "\r\n", false), Some(32));
     }
 
     /// What `lopdf` reads, this reads the same.

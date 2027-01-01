@@ -33,11 +33,12 @@ use warraq_text::{Alignment, Direction};
 
 use crate::frame::Frame;
 use crate::ops::mark_page_objects;
-use crate::page_text::{At, Block, Edits, Ink, PageText, Run, Strength};
+use crate::page_text::{At, Block, Edits, Ink, PageText, Run, Strength, UNSEEN};
 use crate::pagework::name;
 use crate::said::Said;
 use crate::text_walk::Matrix;
 use crate::word_lines::{Drawing, NewLine, WordLines};
+use crate::word_shapes::WordShape;
 use crate::{Error, PdfDocument, Result};
 
 mod drawn;
@@ -482,6 +483,7 @@ impl<'a> Lift<'a> {
             b"gs" => Some(b"ExtGState"),
             b"cs" | b"CS" => Some(b"ColorSpace"),
             b"scn" | b"SCN" => Some(b"Pattern"),
+            b"Do" => Some(b"XObject"),
             _ => None,
         };
         let held = op.operands.len().checked_sub(1).and_then(|k| op.name(k));
@@ -514,8 +516,11 @@ impl<'a> Lift<'a> {
             Some(outside) => self.operators(outside)?,
             None => false,
         };
+        // Words that are painted as what was seen through a mask of them have
+        // none.
+        let bare = ink.mask.is_none() && (masked || ink.masked);
         for at in ink.general.iter() {
-            if masked && ink.mask.is_none() {
+            if bare {
                 self.without_mask(*at)?;
             } else {
                 self.operator(*at)?;
@@ -534,6 +539,12 @@ impl<'a> Lift<'a> {
         let (Some(state), Some(named)) = (state, named) else {
             return self.operator(at);
         };
+        if state
+            .iter()
+            .all(|(key, _)| key == b"SMask" || key == b"Type")
+        {
+            return Ok(());
+        }
         let key = (b"SMask".as_slice(), at.stream, named.to_vec());
         let known = self.names.get(&key).cloned();
         let brought = match known {
@@ -558,11 +569,28 @@ impl<'a> Lift<'a> {
         let Some(outside) = &ink.outside else {
             return Ok(());
         };
-        let outer = self.page.strength(&self.pdf.doc, outside);
+        let outer = self.page.strength(outside);
         if outer.fill == 1.0 && outer.blend.is_none() {
             return Ok(());
         }
-        let strength = self.page.strength(&self.pdf.doc, ink);
+        let strength = self.page.strength(ink);
+        self.strength(strength)
+    }
+
+    /// Full strength after the state of `ink`, where that shows nothing.
+    fn seen(&mut self, ink: &Ink) -> Result<()> {
+        let strength = self.page.strength(ink);
+        if strength.fill > UNSEEN {
+            return Ok(());
+        }
+        self.strength(Strength {
+            fill: 1.0,
+            stroke: 1.0,
+            ..strength
+        })
+    }
+
+    fn strength(&mut self, strength: Strength) -> Result<()> {
         let known = self.states.iter().find(|(s, _)| *s == strength);
         let state = match known {
             Some((_, name)) => name.clone(),
@@ -652,6 +680,31 @@ impl<'a> Lift<'a> {
         Ok(())
     }
 
+    /// What words that are unseen are seen as, drawn as it was.
+    fn shape(&mut self, shape: &WordShape) -> Result<()> {
+        let ctm = shape.ctm.then(self.from_user);
+        if !finite(ctm) {
+            return Err(Error::Edit("the text cannot be placed".into()));
+        }
+        self.text("q\n");
+        self.under(ctm, &shape.around)?;
+        if let Some(form) = shape.form() {
+            self.operator(form)?;
+        }
+        if let Some(path) = shape.path() {
+            if path.fills() {
+                self.colour(path.fill, "0 g\n")?;
+            }
+            if path.strokes() {
+                self.colour(path.stroke, "0 G\n")?;
+            }
+            self.out.extend_from_slice(self.page.shape_bytes(shape));
+            self.out.push(b'\n');
+        }
+        self.text("Q\n");
+        Ok(())
+    }
+
     /// The glyphs of a run, shown where the pen is.
     fn show(&mut self, run: &Run) {
         let Some(op) = self.page.op(run.at) else {
@@ -694,10 +747,14 @@ impl<'a> Lift<'a> {
         let placed = |n: usize| n == 0 || page.runs[runs[n]].lead != page.runs[runs[n - 1]].lead;
         let together = |a: &Run, b: &Run| {
             a.ctm == b.ctm
+                && a.shape == b.shape
                 && a.ink.general == b.ink.general
                 && a.ink.mask == b.ink.mask
                 && a.ink.outside == b.ink.outside
         };
+        // What the unseen ones are seen as goes with them, each drawn right
+        // before its words, as it was.
+        let mut shapes = page.shapes_of(runs);
         // Where each sequence starts and ends among the runs, and whether
         // one text object holds it.
         let mut object = 0;
@@ -757,6 +814,17 @@ impl<'a> Lift<'a> {
                 let ctm = run.ctm.then(self.from_user);
                 if !finite(ctm) {
                     return Err(Error::Edit("the text cannot be placed".into()));
+                }
+                if !shapes.is_empty() {
+                    let more = (n + 1..runs.len())
+                        .take_while(|&m| !placed(m))
+                        .map(|m| runs[m]);
+                    let its = std::iter::once(k).chain(more);
+                    for number in its.filter_map(|k| page.runs[k].shape) {
+                        if let Some(shape) = shapes.take(&number).and_then(|n| page.shapes.get(n)) {
+                            self.shape(shape)?;
+                        }
+                    }
                 }
                 self.text("q\n");
                 self.under(ctm, &run.ink)?;
@@ -1113,6 +1181,7 @@ impl PdfDocument {
         for &k in &runs {
             page.blank(&page.runs[k], &mut edits);
         }
+        page.without_shapes(&page.shapes_of(&runs), &mut edits);
         page.without_lines(lines, &mut edits);
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
         let (under, over) = painted_before(&page, &runs, lines, |n| *n);
@@ -1138,7 +1207,7 @@ impl PdfDocument {
         let chosen: BTreeSet<usize> = page
             .of_block(id)
             .into_iter()
-            .map(|k| &page.runs[k].ink)
+            .map(|k| page.seen_in(&page.runs[k]))
             .chain(lines.map(|rule| &rule.ink))
             .flat_map(|ink| [ink.fill[1], ink.stroke[1]])
             .flatten()
@@ -1419,6 +1488,7 @@ fn take_off(
     for &k in &runs {
         page.blank(&page.runs[k], edits);
     }
+    page.without_shapes(&page.shapes_of(&runs), edits);
     page.without_lines(lines, edits);
     Ok(runs.len())
 }
@@ -1429,7 +1499,7 @@ fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
     // How many are painted in each, and the first that is.
     let mut counts: HashMap<_, (usize, usize)> = HashMap::new();
     for (n, &k) in runs.iter().enumerate() {
-        let ink = &page.runs[k].ink;
+        let ink = page.seen_in(&page.runs[k]);
         let painted = (ink.fill, ink.general.as_slice());
         counts.entry(painted).or_insert((0, n)).0 += 1;
     }
@@ -1437,7 +1507,7 @@ fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
     let (_, first) = counts
         .into_values()
         .max_by_key(|(n, first)| (*n, Reverse(*first)))?;
-    Some(page.runs[runs[first]].ink.as_ref().clone())
+    Some(page.seen_in(&page.runs[runs[first]]).as_ref().clone())
 }
 
 /// Fill colour operators as their stroke twins (`rg` → `RG`…), so an

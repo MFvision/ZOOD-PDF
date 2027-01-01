@@ -85,7 +85,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
+| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8; before they have arrived: copy-to-tab.spec | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
 | Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host. A session that fails to save is said: failures-are-told.spec; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
@@ -102,7 +102,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Starred | Home | **click spec**: home.spec:217,249 | none found | low |
 | Tags view | Home | **click spec**: home.spec:249 | none found | low |
 | Folders view: New folder, files in folders | Home | **click spec**: home.spec:134 | none found | low |
-| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64 | none found | low |
+| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64; a hit whose file was saved again by another program | none found | low |
 | AI card: suggestion chips and typed question | Home | **click spec**: home.spec:163,206 | none found | low |
 | Cloud drives section | Home | **click spec**: cloud.spec:524 | none found | low |
 
@@ -118,8 +118,8 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
-| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
-| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
+| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111; words typed at once, and in a form: find-typing.spec | none found | low |
+| Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A); shadowed-titles.spec (words with a shadow, copied, found and redacted); « » and brackets in Arabic: engine test mirrored_signs.rs | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
 | Present (full screen, keys, black-out, AI-made slides, from the phone's messages) | toolbar, Tools menu | **click spec**: present.spec; pageQueue.test, soft_masks.rs | a real phone, a real second screen | low |
 | Appearance: System / Light / Dark | View menu, Settings | **click spec**: view.spec:118,140 | none found | low |
@@ -137,7 +137,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Save on desktop: native Save panel, write beside original, atomic replace *(desktop only)* | host: save::save_file | **click spec, faked desktop host**: desktop-files.spec:177,205; save.rs 8 tests | Real disk conditions (file open in another program, read-only folder) never run on Windows | high |
 | Save a copy to this device (cloud file) | File menu | **click spec**: cloud.spec | none found | low |
 | Unsaved-changes prompt on close / tab close / quit | dialog; host quit.rs | **click spec**: quit-unsaved.spec (6, a stand-in host: a letter, a pen stroke, a deleted page, words not applied, nothing changed); quit.rs 4 tests, updates/unsaved.test | Web close prompt driven by hand; the desktop one by hand on Linux only (2026-12-31), never on Windows or a Mac | high |
-| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (2), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
+| Autosave and recovery offer after a crash | history/ | **click spec**: recovery.spec (3), open-save.spec (A12 to A14), stored-state.spec:80 | history/ has no unit tests; a failed autosave is silent (HistoryEffects.tsx:80) | medium |
 | Versions… (earlier saves, restore) | File menu | **click spec**: versions.spec, open-save.spec (A15, A16) | English and Arabic | high |
 | Output place and name pattern for tool results *(desktop only)* | Settings > General; quick/output.ts | **unit tests only**: quick/output.test | none found | medium |
 
@@ -145,9 +145,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8); edit-looks.spec (bold, red and larger words stay so when another word is corrected) | Letter spacing of a corrected text is lost | low |
+| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8); edit-looks.spec (bold, red and larger words stay so when another word is corrected); edit-unseen.spec (words of Google Docs and titles with running colours are seen in the saved file); edit-lists.spec (an item stays beside its number and goes on under its words, English and Arabic) | Letter spacing of a corrected text is lost | low |
 | Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
-| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch); edit-underline.spec (the line under words goes with them) | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, dots and marks kept at the foot of the page, 200%, touch); edit-underline.spec (the line under words goes with them) | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -203,8 +203,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (8) | none found | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (14); engine: turned_pages.rs, redact_whole_words.rs | letters that stand inside each other go together | low |
 | Redact an area | Redact | **click spec**: tools.spec | none found | medium |
+| A photo, scan or plan under a mark: only the marked part is painted out (iPhone, batch) | Redact | engine: redact_pictures.rs, hostile.rs | the iPhone's own screen not tried | medium |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
 ### Export
@@ -222,7 +223,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec:47,63,119 | none found | low |
+| From Word, Excel, PowerPoint, HTML, Markdown, text, CSV | Create PDF | **click spec**: create.spec ("on an Arabic Excel sheet every cell stands on the side Excel gives it", and others); `create/numberFormat.test.ts` | none found | low |
 | Charts on PowerPoint slides are drawn | Create PDF | **click spec**: create.spec ("charts on slides"); `create/chart.test.ts`, `export/roundtrip.quality.test.ts` | Charts in Word and Excel are left out, and counted | high |
 | From pictures and multi-page TIFF | Create PDF | **click spec**: create.spec:82 | none found | low |
 | From a scan, then OCR | Create PDF | **click spec**: create.spec:103 | none found | low |
@@ -255,7 +256,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone); form-undo.spec (39: a field deleted, linked, moved or set otherwise, on a form someone else made, each taken back by one Undo) | Found and fixed 2026-12-31: a deleted field stayed in the saved file, Undo gave back a damaged one, two of a file's own could not be linked, a drawn field was not printed by strict readers | low |
+| Add text field | Prepare form | **click spec**: tools.spec:116; field-properties.spec (Escape, a new name undone); form-undo.spec (42: a field deleted, linked, moved or set otherwise, on a form someone else made, each taken back by one Undo) | Found and fixed 2026-12-31: a deleted field stayed in the saved file, Undo gave back a damaged one, two of a file's own could not be linked, a drawn field was not printed by strict readers | low |
 | Add check box | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled; ticks were missing from pictures the ZOOD engine draws | medium |
 | Add radio button | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: two buttons with one name both stayed chosen; missing from pictures like the tick; Undo of the first choice (whichever button it was) and of moving a button did nothing (form-undo.spec) | medium |
 | Add drop-down | Prepare form | **click spec**: form-field-kinds.spec | Found and fixed 2026-12-31: an Arabic name was saved garbled | medium |
@@ -300,7 +301,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (7), library-ingest.spec (2), browser-words.spec (its dates, in both languages) | none found | low |
+| Index files, search Arabic, open at the hit, tags, rules, delete index | Library | **click spec**: library.spec (7), library-ingest.spec (2), browser-words.spec (its dates, in both languages), library-desktop.spec (4, a result on the desktop, with a stand-in host) | none found | low |
 | Watch real folders, scan, keep the index on disk *(desktop only)* | host: library_* | **unit tests only**: library.rs 15, places.rs 4 tests | none found | medium |
 
 ### AI
@@ -419,7 +420,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
 | Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |

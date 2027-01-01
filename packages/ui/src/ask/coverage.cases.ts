@@ -131,6 +131,7 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  'set Chrome to open my last tabs', 'ask Siri to read my messages', 'خل كروم يفتح تبويباتي الأخيرة', 'dark mode, in Word', "turn off the lights, I don't need them", 'mute the phone, the meeting started',
   // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
   'open my last tabs when Edge starts', 'start from the last page', 'ابدأ باخر صفحة', 'اكتبها بالعربي مو الإنجليزي', 'افتح تبويباتي الأخيرة لما يشتغل ايدج', 'send the contract, not the annex', 'raise the salary of the assistant to 5000', 'راتب المساعد',
   'open the contract even if it is locked', 'stop the apps running in the background on my phone', 'شوف تحديثات المشروع من خالد',
@@ -243,6 +244,8 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['ابدأ بملفاتي الأخيرة مو الرئيسية الفاضية', 'startWith=reopen'], ['start with my last files, not the empty home', 'startWith=reopen'], ['uh can you like switch off the web search thing for the assistant', 'askWeb=off'], ['answer me in Arabic even when the PDF is English', 'answerLanguage=ar'], ['put the tools panel away when I open a file', 'toolsPanel=off'],
   ['طف بحث الإنترنت حق المساعد', 'askWeb=off'], ['turn off the web search for the assistant', 'askWeb=off'], ['turn off the assistant', 'askOn=off'], ['ابدأ بالرئيسية مو ملفاتي القديمة', 'startWith=home'], ['dark mode, not the light one', 'theme=dark'], ['use dark mode even when Windows is light', 'theme=dark'],
   ['جاوبني بالعربي مو بالإنجليزي', 'answerLanguage=ar'], ['keep the bubble hidden', 'bubble=off'], ['stop running in the background, the battery dies', 'background=off'], ['call me Abu Faisal from now on', 'userName'], ['شيك على التحديثات الحين قبل رحلتي', 'checkNow'], ['طف سوّها عني', 'doForMe=off'],
+  // Why, with a "never" or a thing of the room in it (the third judge's seventh list, 2027-01-01).
+  ['turn off the ring, I never use it', 'ring=off'], ['light theme please, the projector washes everything out', 'theme=light'], ['turn on dark mode, the car is dark', 'theme=dark'], ['switch the app to English for the auditor', 'lang=en'], ['let the assistant search the web', 'askWeb=on'],
   ['let me use the menu key to call you', 'tapKey'], ['خل زود هو البرنامج الأساسي للـ PDF', 'defaultApp'],
   // Written after the rule, to try it: 25 of 30 at first.
   ['the icons look tiny on my new monitor so make them large', 'iconSize'], ['please use English my secretary is Filipino', 'lang'], ['turn the glow off my wife says it is scary', 'glow'], ['change the tabs to the side there are too many', 'tabPosition'],

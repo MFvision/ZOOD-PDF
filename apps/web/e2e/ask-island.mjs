@@ -46,8 +46,9 @@ const island = (scenario, options) => openIsland(browser, base, scenario, { heig
   check(think.grammar.includes('compress') && think.screen === false && think.messages[0].content.includes('Contract.pdf'), 'the model was not asked as it should be');
   await reply(page, '-think', JSON.stringify({ say: 'سأضغط الملفين المحددين.', act: 'tool', tool: 'compress', query: '', fields: [], profile: 'Me' }));
   await expect(page.locator('.ask-do')).toBeVisible();
-  await expect(page.locator('.ask-plan')).toContainText('2');
-  await expect(page.locator('.ask-say')).toHaveText('سأضغط الملفين المحددين.');
+  // What the button does is said by ZOOD, never by the model: it once said "I am deleting the old files" over Compress.
+  await expect(page.locator('.ask-plan')).toContainText('ضغط الحجم على 2');
+  await expect(page.locator('.ask-say')).toHaveCount(0);
   await shoot(page, '2-confirm-tool');
   await page.locator('.ask-do').click();
   await calls(page, 'ask_step_tool');

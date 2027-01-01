@@ -21,7 +21,7 @@ if (!existsSync(join(built, 'index.html'))) {
   process.exit(1);
 }
 
-const scripts = ['ask-list', 'ask-island', 'ask-tap', 'ask-stop', 'ask-truth', 'ask-words', 'ask-history', 'ask-model', 'ask-theme'];
+const scripts = ['ask-list', 'ask-island', 'ask-tap', 'ask-stop', 'ask-truth', 'ask-answers', 'ask-words', 'ask-history', 'ask-model', 'ask-theme'];
 const pictures = process.argv[2] ?? null;
 const failed = [];
 for (const script of scripts) {

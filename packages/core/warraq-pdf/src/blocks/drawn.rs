@@ -40,8 +40,8 @@ struct Manner {
 
 impl Drawn<'_, '_> {
     /// Writes the words into `lift`, those that look like none of the page's
-    /// painted in `ink`; returns the row of each line, and whether the text
-    /// ends it there.
+    /// painted in `ink`; returns the rows they stand in, and whether the text
+    /// ends each there.
     pub fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<Vec<(usize, bool)>> {
         let said = self.new.said;
         let area = LayoutBox {
@@ -58,7 +58,7 @@ impl Drawn<'_, '_> {
         };
         let lines = said.set(&area, &style);
         let parts: Vec<Vec<Part>> = (lines.iter())
-            .map(|line| said.parts(line.range.clone(), None))
+            .map(|line| said.parts(line.range.clone()))
             .collect();
         let shown = |face: usize| -> Vec<&Part> {
             let in_it = |part: &&Part| said.looks()[part.look].face == face;
@@ -160,7 +160,15 @@ impl Drawn<'_, '_> {
         if open.is_some() {
             lift.text("ET\nQ\n");
         }
-        Ok(lines.iter().map(|line| (line.row, line.ends)).collect())
+        // Words with a place of their own are lines of one row.
+        let mut rows: Vec<(usize, bool)> = vec![];
+        for line in &lines {
+            match rows.last_mut().filter(|(row, _)| *row == line.row) {
+                Some((_, ends)) => *ends = line.ends,
+                None => rows.push((line.row, line.ends)),
+            }
+        }
+        Ok(rows)
     }
 
     /// How letters of a look are written, in the font `font` of the page.
@@ -173,8 +181,9 @@ impl Drawn<'_, '_> {
     ) -> Result<Manner> {
         let page = lift.page;
         let like = look.like.and_then(|run| page.runs.get(run));
-        let ink = like.map(|run| run.ink.as_ref()).or(ink);
+        let ink = like.map(|run| page.seen_in(run).as_ref()).or(ink);
         let size = self.size * look.times;
+        let known = like.filter(|run| !page.colourless(run));
         // What `write` adds to what is written, taken out of it again.
         let mut told = |write: &mut dyn FnMut(&mut Lift<'_>) -> Result<()>| -> Result<Vec<u8>> {
             let from = lift.out.len();
@@ -182,11 +191,18 @@ impl Drawn<'_, '_> {
             Ok(lift.out.split_off(from))
         };
         let around = match ink {
-            Some(ink) => told(&mut |lift| lift.under(Matrix::IDENTITY, ink))?,
+            Some(ink) => told(&mut |lift| {
+                lift.under(Matrix::IDENTITY, ink)?;
+                if look.outline == Outline::Unseen {
+                    return Ok(());
+                }
+                // What was not seen is from now on.
+                lift.seen(ink)
+            })?,
             None => vec![],
         };
         let fill = match self.new.color {
-            Some(rgb) if like.is_none() => {
+            Some(rgb) if known.is_none() => {
                 let rgb = rgb.map(|v| exact(v.clamp(0.0, 1.0)));
                 format!("{} rg\n", rgb.join(" ")).into_bytes()
             }

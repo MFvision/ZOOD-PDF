@@ -24,15 +24,23 @@ const POLITE =
 /**
  * Words that say "not this" at the start of a clause. "Don't forget to
  * save" and «لا تنسى تحفظ» are a request, not a refusal; "don't you think…"
- * is a question.
+ * is a question. "Don't stop until it is done" is one too; "don't stop
+ * checking for updates" leaves a thing on, and turned it off (the third
+ * judge, 2027-01-01).
  */
 const NOT_EN =
   /^(?:i |we )?(?:do not|dont|don t|didn t|did not|never|no need to|not|no|stop asking to|i don t want(?: you)? to|i do not want(?: you)? to|i dont want(?: you)? to)(?: |$)/;
-const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|stop|miss)\b|^not only\b|^no (?:problem|worries)\b|^never ?mind\b/;
+const NOT_EN_FINE = /^(?:i |we )?(?:do not|dont|don t) (?:forget|you|hesitate|miss|stop(?= (?:until|till|before|now|here|there)\b|$))\b|^not only\b|^no (?:problem|worries)\b|^never ?mind\b/;
 /** «لا تحذف», «ولا تطبع», «ما ابي», «ما ابغى احفظ», «بلاش», «مو لازم», «لا داعي», «بدون ما». */
 const NOT_AR =
   /^(?:و|ف)?(?:لا|ما ابي|مابي|ما ابيك|ما ابغي|ما ابغا|مابغي|ما ابغاك|ما اريد|ما اريدك|ما بدي|ما ودي|ما له داعي|بلاش|مو لازم|مب لازم|لا داعي|لات\S+|بدون ما)(?: |$)/;
 const NOT_AR_FINE = /^(?:و|ف)?لا (?:تنسي|تنسا|تنس|تنساني|تخاف|تشيل هم)(?: |$)|^(?:و|ف)?لا شي$/;
+
+/** What the person does not do: a reason beside a request, not a thing to leave undone. */
+const OF_ONESELF = /^(?:i|we) (?:never|do not|dont|don t) (?:\S+ )?(?:use|need|like|see|read|know|care|trust|understand|have|remember|notice|get)\b(?! you)/;
+
+/** "Don't pause running in the background": leaves it on, as "don't stop" does. */
+const LEFT_ON = /^(?:stop|pause|quit|halt|cease|interrupt|end|cancel|suspend|kill|remove|delete|lose|break|skip)\b|^ت?(?:وقف|توقف|قطع|عطل|الغ|لغي|شيل)(?= |$)/;
 
 /** A request cut where one thing to do ends and the next begins. */
 const CLAUSES =
@@ -66,7 +74,8 @@ export function refusal(words: string): 'all' | 'some' | null {
     .filter((clause) => `${normalize(clause)} `.replace(POLITE, '').trim() !== '');
   // "Start with my last files, not the empty home": what a setting is not, and nothing to leave undone.
   if (clauses.length === 2 && /^not (?:the|my|an?) /.test(clauseWords(clauses[1]!)) && settingFirst(clauses[0]!)) return null;
-  const negated = clauses.filter(negatedClause).length;
+  // "Turn off the ring, I never use it": said of the person, and why; "I don't want" is still a "don't".
+  const negated = clauses.filter((clause, at) => negatedClause(clause) && !(at > 0 && OF_ONESELF.test(clauseWords(clause)))).length;
   if (negated === 0) return null;
   // "No, open the settings": a bare "no" first corrects; it does not refuse what follows.
   return negated === clauses.length ? 'all' : 'some';
@@ -88,7 +97,7 @@ export function settingRefused(words: string, desktop = true): SettingAsk | null
   if (!not) return null;
   const rest = (/^(?:و|ف)?لات/.test(said) ? said.replace(/^(?:و|ف)?لا/, '') : said.slice(not[0].length)).trim();
   // «لا تشغّل»: the verb a «لا» goes with is said as «تشغل», not «شغل».
-  if (!rest || switchOf(rest) !== null || switchOf(rest.replace(/^ت/, '')) !== null || negatedClause(rest)) return null;
+  if (!rest || LEFT_ON.test(rest) || switchOf(rest) !== null || switchOf(rest.replace(/^ت/, '')) !== null || negatedClause(rest)) return null;
   const asked = settingAsked(`turn off ${rest}`, desktop);
   if (!asked || asked.value === null) return null;
   const { entry, value } = asked;
@@ -127,7 +136,7 @@ const HABITS: readonly Habit[] = [
   {
     setting: 'checkUpdates',
     value: 'off',
-    said: /^(?:check|look|search|ask|ask me|bother me|remind me|nag me|tell me) (?:for|about) (?:\S+ )?(?:updates?|new versions?)\b(?! (?:from|on|about|in|to|of)\b)|^update (?:yourself|zood|the app|automatically|by yourself|on your own)\b|^(?:download|install|get) (?:\S+ )?updates?\b|^ت?(?:تدور|دور|تبحث|بحث|تشيك|شيك|تفحص|فحص|تتحقق|تحقق|تنزل|نزل|تحمل|حمل)(?: (?:علي|عن|من))? (?:ال)?(?:تحديث|تحديثات)(?= |$)|^ت?(?:تزعجني|زعجني|تذكرني|ذكرني) (?:بال|ب|عن ال|عن )(?:تحديث|تحديثات)(?= |$)|^تحدث (?:نفسك|زود|البرنامج|التطبيق|تلقائي|لحالك)/,
+    said: /^(?:check|look|search|ask|ask me|bother me|remind me|nag me|tell me) (?:for|about) (?:\S+ )?(?:updates?|new versions?)\b(?! (?:from|on(?! your own)|about|in|to|of)\b)|^update (?:yourself|zood|the app|automatically|by yourself|on your own)\b|^(?:download|install|get) (?:\S+ )?updates?\b|^ت?(?:تدور|دور|تبحث|بحث|تشيك|شيك|تفحص|فحص|تتحقق|تحقق|تنزل|نزل|تحمل|حمل)(?: (?:علي|عن|من))? (?:ال)?(?:تحديث|تحديثات)(?= |$)|^ت?(?:تزعجني|زعجني|تذكرني|ذكرني) (?:بال|ب|عن ال|عن )(?:تحديث|تحديثات)(?= |$)|^تحدث (?:نفسك|زود|البرنامج|التطبيق|تلقائي|لحالك)/,
   },
   {
     setting: 'askHistory',
@@ -139,7 +148,12 @@ const HABITS: readonly Habit[] = [
     setting: 'keepChats',
     value: 'off',
     note: 'ask.habit.chats',
-    said: /^(?:save|keep|store|remember|log|record)(?: (?:my|our|the|any|this|these|old))* (?:chats?|conversations?|chat history)\b|^(?:remember|save|keep) what we (?:talk|say|said|discuss)\b|^ت?(?:تحفظ|حفظ|تخزن|خزن|تسجل|سجل|تحتفظ|حتفظ) ?ب?(?:ال)?(?:محادث|سوالف|دردش)\S*/,
+    said: /^(?:save|keep|store|remember|log|record)(?: (?:my|our|the|any|this|these|old))* (?:chats?|conversations?|chat history)\b|^(?:remember|save|keep) what we (?:talk|say|said|discuss)\b|^ت?(?:تحفظ|حفظ|تخزن|خزن|تسجل|سجل|تحتفظ|حتفظ) ?ب?(?:سجل )?(?:ال)?(?:محادث|سوالف|دردش)\S*/,
+  },
+  {
+    setting: 'keepRecent',
+    value: 'off',
+    said: /^(?:save|keep|store|remember|log|record|list) (?:my |the |any |a list of |the list of )*recent (?:files|documents|pdfs)\b|^ت?(?:تحفظ|حفظ|تخزن|خزن|تسجل|سجل|تحتفظ|حتفظ) ?ب?(?:قائمه )?(?:ال)?(?:ملفات|ملفاتي|مستندات|مستنداتي) (?:ال)?اخيره(?= |$)/,
   },
   {
     setting: 'greeting',

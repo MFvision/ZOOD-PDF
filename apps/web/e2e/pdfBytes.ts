@@ -171,6 +171,7 @@ interface Pdfium {
   FPDFText_GetText(text: number, start: number, count: number, into: number): number;
   FPDFText_GetUnicode(text: number, index: number): number;
   FPDFText_GetLooseCharBox(text: number, index: number, into: number): boolean;
+  FPDFText_GetCharOrigin(text: number, index: number, x: number, y: number): boolean;
   pdfium: { HEAPU8: Uint8Array; wasmExports: { malloc(size: number): number; free(at: number): void } };
 }
 
@@ -232,8 +233,8 @@ export interface Letter {
   top: number;
 }
 
-/** Every letter on the first page of a saved file, spaces and line ends aside. */
-export async function lettersOf(path: string): Promise<Letter[]> {
+/** Every letter on a page of a saved file, the first unless it is said, spaces and line ends aside. */
+export async function lettersOf(path: string, index = 0): Promise<Letter[]> {
   const lib = await pdfium();
   const { malloc, free } = lib.pdfium.wasmExports;
   const bytes = readFileSync(path);
@@ -243,8 +244,8 @@ export async function lettersOf(path: string): Promise<Letter[]> {
   // Four numbers: left, top, right, bottom.
   const box = malloc(16);
   try {
-    const page = doc && lib.FPDF_LoadPage(doc, 0);
-    if (!page) throw new Error(`PDFium cannot read page 1 of ${path}`);
+    const page = doc && lib.FPDF_LoadPage(doc, index);
+    if (!page) throw new Error(`PDFium cannot read page ${index + 1} of ${path}`);
     const text = lib.FPDFText_LoadPage(page);
     const letters: Letter[] = [];
     for (let n = 0; n < lib.FPDFText_CountChars(text); n += 1) {
@@ -260,6 +261,36 @@ export async function lettersOf(path: string): Promise<Letter[]> {
   } finally {
     if (doc) lib.FPDF_CloseDocument(doc);
     free(box);
+    free(at);
+  }
+}
+
+/** Where each letter on the first page of a saved file is drawn from, from the page's bottom left corner. */
+export async function startsOf(path: string): Promise<{ char: string; x: number; y: number }[]> {
+  const lib = await pdfium();
+  const { malloc, free } = lib.pdfium.wasmExports;
+  const bytes = readFileSync(path);
+  const at = malloc(bytes.length);
+  lib.pdfium.HEAPU8.set(bytes, at);
+  const doc = lib.FPDF_LoadMemDocument(at, bytes.length, '');
+  const place = malloc(16);
+  try {
+    const page = doc && lib.FPDF_LoadPage(doc, 0);
+    if (!page) throw new Error(`PDFium cannot read page 1 of ${path}`);
+    const text = lib.FPDFText_LoadPage(page);
+    const starts: { char: string; x: number; y: number }[] = [];
+    for (let n = 0; n < lib.FPDFText_CountChars(text); n += 1) {
+      const char = String.fromCodePoint(lib.FPDFText_GetUnicode(text, n));
+      if (!char.trim() || !lib.FPDFText_GetCharOrigin(text, n, place, place + 8)) continue;
+      const point = new DataView(lib.pdfium.HEAPU8.slice(place, place + 16).buffer);
+      starts.push({ char, x: point.getFloat64(0, true), y: point.getFloat64(8, true) });
+    }
+    lib.FPDFText_ClosePage(text);
+    lib.FPDF_ClosePage(page);
+    return starts;
+  } finally {
+    if (doc) lib.FPDF_CloseDocument(doc);
+    free(place);
     free(at);
   }
 }

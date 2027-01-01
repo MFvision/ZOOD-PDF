@@ -506,7 +506,7 @@ fn stretched(line: &TextLine, space: f32) -> f32 {
     drawn_out.max(between * size)
 }
 
-fn baseline(line: &TextLine) -> f32 {
+pub(crate) fn baseline(line: &TextLine) -> f32 {
     line.y + line.height / 1.2
 }
 

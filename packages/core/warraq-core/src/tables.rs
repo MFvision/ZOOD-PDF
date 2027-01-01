@@ -18,9 +18,11 @@ use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
 use crate::{CoreError, Document};
 
 mod columns;
+mod headed;
 mod ink;
 mod prose;
 mod ruled;
+mod stacked;
 mod stripes;
 mod wraps;
 
@@ -1008,6 +1010,7 @@ mod tests {
                         text: Some(c.to_string()),
                         gid: 0,
                         font: 0,
+                        typed: false,
                     })
             })
             .collect();

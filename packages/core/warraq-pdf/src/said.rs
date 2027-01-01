@@ -4,14 +4,16 @@
 //! words need not look alike: a label is bold, a figure red, a 2 stands above
 //! its line. Each stretch of it that looks alike is measured and drawn in its
 //! own font, size and colour, and the lines are broken by how wide all of
-//! them are together.
+//! them are together. Where its lines begin, and the words in them that have a
+//! place of their own, it can be told too (`Ruled`): an item of a list stands
+//! away from its number.
 use std::collections::HashMap;
 use std::ops::Range;
 
 use lopdf::{Object, StringFormat};
 use warraq_text::{
-    mirror_bracket, set_lines, single_spaced, visual_runs_in, Alignment, Direction, LayoutBox,
-    LayoutStyle, SetLine, ShapedGlyph, Shaper,
+    base_direction, mirror_bracket, set_lines, single_spaced, visual_runs_in, Alignment, Direction,
+    LayoutBox, LayoutStyle, Ruled, SetLine, ShapedGlyph, Shaper,
 };
 
 use crate::ownfont::{needs_no_shaping, OwnFont};
@@ -23,6 +25,8 @@ pub(crate) const HEAVIER: f32 = 0.035;
 /// How far letters lean that are drawn leaning in a font that is upright: by
 /// how much of their height, twelve degrees.
 pub(crate) const LEANING: f32 = 0.2126;
+/// Wider than any line, for a size of 1.
+const ANY_WIDTH: f32 = 1.0e6;
 
 /// A font letters are drawn in.
 pub enum Face<'a> {
@@ -101,6 +105,14 @@ pub struct Said<'a> {
     of: Vec<usize>,
     looks: Vec<Look>,
     faces: Vec<Face<'a>>,
+    /// How each of its own lines is set, for letters of the size `ruled_for`,
+    /// and where that line starts. None: from the edge, as wide as its words
+    /// are.
+    ruled: Vec<Ruled>,
+    ruled_for: f32,
+    starts: Vec<usize>,
+    /// The direction each of those lines is read in.
+    bases: Vec<Direction>,
 }
 
 /// Letters of one look that stand side by side in a line, as they are seen:
@@ -143,12 +155,56 @@ impl<'a> Said<'a> {
             of: Vec::with_capacity(text.len()),
             looks,
             faces,
+            ruled: vec![],
+            ruled_for: 1.0,
+            starts: vec![],
+            bases: vec![],
         };
         for (at, c) in single_spaced(text) {
             said.text.push(c);
             said.of.resize(said.text.len(), look_at(at));
         }
         said
+    }
+
+    /// The same words in letters of `size`, each of its own lines set as
+    /// `ruled` says, in their order. Its places stay where they are when the
+    /// letters are made smaller (`resized`).
+    pub fn ruled(mut self, ruled: Vec<Ruled>, size: f32) -> Said<'a> {
+        let ends = self.text.match_indices('\n').map(|(at, _)| at + 1);
+        self.starts = std::iter::once(0).chain(ends).collect();
+        // Once for each line: asked again for each part that is measured, a
+        // text of fourteen thousand words took ten times as long.
+        let lines = self.text.split('\n').enumerate();
+        self.bases = lines
+            .map(|(k, line)| {
+                let known = ruled.get(k).and_then(|line| line.base);
+                known.unwrap_or_else(|| base_direction(line))
+            })
+            .collect();
+        self.ruled = ruled;
+        self.resized(size)
+    }
+
+    /// The same words in letters of `size`, each line where it was.
+    pub fn resized(mut self, size: f32) -> Said<'a> {
+        if size.is_finite() && size > 0.0 {
+            self.ruled_for = size;
+        }
+        self
+    }
+
+    /// What it says, with one blank between two words.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The direction the line is read in that holds the byte `at`: that of its
+    /// own first letter, whatever a part of it begins with, where it is not
+    /// known otherwise. None for a text whose lines nothing is said of.
+    pub(crate) fn base_at(&self, at: usize) -> Option<Direction> {
+        let line = self.starts.partition_point(|start| *start <= at);
+        self.bases.get(line.checked_sub(1)?).copied()
     }
 
     pub(crate) fn looks(&self) -> &[Look] {
@@ -176,10 +232,10 @@ impl<'a> Said<'a> {
     }
 
     /// A part of it on one line, as it is seen there.
-    pub(crate) fn parts(&self, range: Range<usize>, base: Option<Direction>) -> Vec<Part> {
+    pub(crate) fn parts(&self, range: Range<usize>) -> Vec<Part> {
         let text = &self.text[range.clone()];
         let mut out: Vec<Part> = vec![];
-        for run in visual_runs_in(text, base) {
+        for run in visual_runs_in(text, self.base_at(range.start)) {
             let rtl = run.direction == Direction::Rtl;
             let run = range.start + run.range.start..range.start + run.range.end;
             let mut alike = self.alike(run.clone());
@@ -258,17 +314,18 @@ impl<'a> Said<'a> {
     }
 
     /// How wide a part of it is on one line, for a size of 1.
-    fn across(&self, range: Range<usize>, base: Option<Direction>) -> f32 {
-        self.parts(range, base).iter().map(|part| part.width).sum()
+    fn across(&self, range: Range<usize>) -> f32 {
+        self.parts(range).iter().map(|part| part.width).sum()
     }
 
-    /// How wide each of the lines it has of its own is, for a size of 1.
+    /// How wide the words of each of the lines it has of its own are, one
+    /// after the other, for a size of 1.
     pub fn widths(&self) -> Vec<f32> {
         let mut from = 0;
         let lines = self.text.split('\n').map(|line| {
             let range = from..from + line.len();
             from = range.end + 1;
-            self.across(range, None)
+            self.across(range)
         });
         lines.collect()
     }
@@ -276,13 +333,24 @@ impl<'a> Said<'a> {
     /// How wide it is on one line, for a size of 1: the widest of its lines
     /// when it has breaks of its own.
     pub fn width(&self) -> f32 {
-        self.widths().into_iter().fold(0.0, f32::max)
+        if self.ruled.is_empty() {
+            return self.widths().into_iter().fold(0.0, f32::max);
+        }
+        let lines = self.unplaced(ANY_WIDTH, self.ruled_for).into_iter();
+        lines.map(|line| line.x + line.width).fold(0.0, f32::max) / 1000.0
     }
 
-    /// How many lines it takes, wrapped at `width` for a size of 1, its blank
-    /// ones among them.
-    pub fn lines(&self, width: f32) -> usize {
-        // In thousandths: no box is taken to be narrower than 1.
+    /// How many lines it takes in letters of `size`, wrapped at `width`, its
+    /// blank ones among them.
+    pub fn lines(&self, width: f32, size: f32) -> usize {
+        let lines = self.unplaced(width / size, size);
+        lines.last().map_or(0, |line| line.row + 1)
+    }
+
+    /// Its lines in letters of `size`, wrapped at `width` for a size of 1,
+    /// from an edge at 0, in thousandths: no box is taken to be narrower than
+    /// 1.
+    fn unplaced(&self, width: f32, size: f32) -> Vec<SetLine> {
         let area = LayoutBox {
             left: 0.0,
             right: width * 1000.0,
@@ -290,19 +358,23 @@ impl<'a> Said<'a> {
         };
         let style = LayoutStyle {
             font_size: 1000.0,
-            leading: -1000.0,
+            leading: 0.0,
             direction: Direction::Ltr,
             alignment: Alignment::Start,
         };
-        self.set(&area, &style)
-            .last()
-            .map_or(0, |line| line.row + 1)
+        self.set_ruled(&area, &style, 1000.0 / size)
     }
 
     /// Its lines, set in a box.
     pub(crate) fn set(&self, area: &LayoutBox, style: &LayoutStyle) -> Vec<SetLine> {
-        set_lines(&self.text, area, style, |range| {
-            self.across(range, None) * style.font_size
+        self.set_ruled(area, style, style.font_size / self.ruled_for)
+    }
+
+    /// The same, a place of `ruled` being `times` as far in there.
+    fn set_ruled(&self, area: &LayoutBox, style: &LayoutStyle, times: f32) -> Vec<SetLine> {
+        let ruled: Vec<Ruled> = self.ruled.iter().map(|line| line.scaled(times)).collect();
+        set_lines(&self.text, area, style, &ruled, |range| {
+            self.across(range) * style.font_size
         })
     }
 }
@@ -395,11 +467,73 @@ mod tests {
     fn lines_break_by_the_widths_of_what_stands_in_them() {
         let narrow = said("aa aa aa aa", vec![Look::plain(0)]);
         let width = narrow.width() * 1.01;
-        assert_eq!(narrow.lines(width), 1);
+        assert_eq!(narrow.lines(width, 1.0), 1);
         let mixed = said("aa aa aa aa", vec![Look::plain(0), larger(2.0)]);
-        assert_eq!(mixed.lines(width), 2);
-        assert_eq!(said("a\n\nb", vec![Look::plain(0)]).lines(10.0), 3);
-        assert_eq!(said(" \n ", vec![Look::plain(0)]).lines(10.0), 0);
+        assert_eq!(mixed.lines(width, 1.0), 2);
+        assert_eq!(said("a\n\nb", vec![Look::plain(0)]).lines(10.0, 1.0), 3);
+        assert_eq!(said(" \n ", vec![Look::plain(0)]).lines(10.0, 1.0), 0);
+    }
+
+    /// The direction of a line was worked out again from all of it for each
+    /// part that was measured: fifteen times as long as without, and here more.
+    #[test]
+    fn a_long_line_that_is_ruled_is_set_as_fast_as_another() {
+        let words = vec!["a"; 8_000].join(" ");
+        let took = |said: Said<'_>| {
+            let started = std::time::Instant::now();
+            assert!(said.lines(40.0, 1.0) > 100);
+            started.elapsed()
+        };
+        let plain = took(said(&words, vec![Look::plain(0)]));
+        let ruled = said(&words, vec![Look::plain(0)]).ruled(vec![Ruled::default()], 1.0);
+        let ruled = took(ruled);
+        assert!(ruled < plain * 4, "{ruled:?}, and {plain:?} without");
+    }
+
+    #[test]
+    fn a_text_whose_lines_are_ruled_is_as_wide_as_they_reach() {
+        let item = |text: &str| said(text, vec![Look::plain(0)]);
+        let ruled = |from: f32| Ruled {
+            first: 0.0,
+            rest: from,
+            stops: vec![(3, from)],
+            rows: vec![],
+            base: None,
+        };
+        let words = item("open the windows").width();
+        let one = item("1. open the windows").ruled(vec![ruled(2.0)], 1.0);
+        assert!((one.width() - 2.0 - words).abs() < 1.0e-3);
+        // Of which the words alone say nothing.
+        let plain = item("1. open the windows").widths();
+        assert_eq!(one.widths(), plain);
+        // It wraps where its words do in a box that begins where they do.
+        let width = item("open the").width() * 1.01;
+        assert_eq!(item("open the windows").lines(width, 1.0), 2);
+        assert_eq!(one.lines(2.0 + width, 1.0), 2);
+        assert_eq!(one.lines(1.9 + width, 1.0), 3);
+    }
+
+    #[test]
+    fn a_line_is_read_in_the_direction_it_is_said_to_have() {
+        let text = "one\nWarraq محرر";
+        let (from, to) = (4, text.len());
+        let first = |ruled: Vec<Ruled>| {
+            let parts = said(text, vec![Look::plain(0)])
+                .ruled(ruled, 1.0)
+                .parts(from..to);
+            match &parts[0].letters {
+                Letters::Shaped(glyphs) => glyphs[0].text.clone(),
+                Letters::Coded(said) => said.clone(),
+            }
+        };
+        assert_eq!(first(vec![]), "W");
+        let arabic = Ruled {
+            base: Some(Direction::Rtl),
+            ..Ruled::default()
+        };
+        // As a line of an Arabic text it ends on the left with the last word.
+        assert_eq!(first(vec![Ruled::default(), arabic.clone()]), "ر");
+        assert_eq!(first(vec![arabic]), "W");
     }
 
     #[test]
@@ -409,7 +543,7 @@ mod tests {
         let face = Face::given(AMIRI).unwrap();
         let looks = vec![Look::plain(0), larger(1.5)];
         let cut = Said::new(text, |byte| usize::from(byte >= 4), looks, vec![face]);
-        let parts = cut.parts(0..text.len(), None);
+        let parts = cut.parts(0..text.len());
         // As they are seen: the end of the word is on the left.
         assert_eq!(parts.iter().map(|p| p.look).collect::<Vec<_>>(), [1, 0]);
         let shown: Vec<u16> = (parts.iter())
@@ -429,7 +563,7 @@ mod tests {
             |byte: usize| usize::from(text[byte..].starts_with(|c: char| c.is_ascii_graphic()));
         let face = Face::given(AMIRI).unwrap();
         let both = Said::new(text, of, vec![Look::plain(0), larger(1.2)], vec![face]);
-        let parts = both.parts(0..text.len(), None);
+        let parts = both.parts(0..text.len());
         assert_eq!(parts.iter().map(|p| p.look).collect::<Vec<_>>(), [0, 1, 0]);
         assert_eq!(parts.iter().map(|p| p.blanks).sum::<usize>(), 2);
     }

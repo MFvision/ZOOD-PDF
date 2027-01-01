@@ -71,7 +71,7 @@ pub fn call(
     match name {
         "list" => {
             let a: Page = args(json_args)?;
-            Reply::of(&json(doc.pdf_mut().list_images(a.page)?))
+            Reply::of(&json(doc.pdf.list_images(a.page)?))
         }
         "add" => {
             let a: Place = args(json_args)?;
@@ -88,20 +88,20 @@ pub fn call(
             doc.pdf_mut()
                 .transform_image(a.page, &a.id, matrix, a.clip)?;
             doc.refresh_after_edit()?;
-            Reply::of(&json(doc.pdf_mut().list_images(a.page)?))
+            Reply::of(&json(doc.pdf.list_images(a.page)?))
         }
         "replace" => {
             let a: Change = args(json_args)?;
             let bytes = picture(blobs, name)?;
             doc.pdf_mut().replace_image(a.page, &a.id, &bytes)?;
             doc.refresh_after_edit()?;
-            Reply::of(&json(doc.pdf_mut().list_images(a.page)?))
+            Reply::of(&json(doc.pdf.list_images(a.page)?))
         }
         "delete" => {
             let a: Change = args(json_args)?;
             doc.pdf_mut().delete_image(a.page, &a.id)?;
             doc.refresh_after_edit()?;
-            Reply::of(&json(doc.pdf_mut().list_images(a.page)?))
+            Reply::of(&json(doc.pdf.list_images(a.page)?))
         }
         _ => Err(CoreError::UnknownOp(format!("images.{name}"))),
     }

@@ -498,6 +498,36 @@ test.describe('text typed on a page can be moved, changed and taken away', () =>
     expect(await inkIn(await save(page))).toBeNull();
   });
 
+  // GitHub's full run of 2027-01-01, once in 631: the text stayed gone. The
+  // viewer took it off the page when its deletion had been written, though
+  // Undo had put it back by then; on a busy computer that takes a while.
+  for (const after of [0, 60, 200, 400]) {
+    test(`on a slow computer, Undo ${after} ms after it was deleted brings it back, and it stays, each time`, async ({ page, stayLocal: _stayLocal }) => {
+      const { sheet, before } = await typed(page);
+      await page.waitForTimeout(1000);
+      await page.evaluate(() => {
+        const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+        Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+          setTimeout(() => post.apply(this, all), 150);
+        };
+      });
+      for (const key of ['Delete', 'Backspace', 'Delete']) {
+        await page.keyboard.press(key);
+        await expect.poll(() => words(page), { intervals: [5] }).toEqual([]);
+        await page.waitForTimeout(after);
+        await undo(page);
+        await expect.poll(() => words(page), { intervals: [5], timeout: 5000 }).toEqual([NAME]);
+        // Taken away again while it is still being put back.
+        const middle = centre(boxOf(sheet, before));
+        await page.mouse.click(middle.x, middle.y);
+        await expect(tools(page)).toBeVisible();
+      }
+      await page.waitForTimeout(1500);
+      expect(await words(page)).toEqual([NAME]);
+      expect(await inkIn(await save(page))).not.toBeNull();
+    });
+  }
+
   test("with a menu or a window of the viewer open its keys are that one's: Delete takes no text away behind it, and Escape closes it", async ({
     page,
     stayLocal: _stayLocal,

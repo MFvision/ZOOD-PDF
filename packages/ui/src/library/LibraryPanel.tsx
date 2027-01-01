@@ -57,7 +57,6 @@ import {
   watchedFiles,
 } from './sources';
 import type { LibraryWatchAnswer, PassedOver } from './sources';
-import { requestPage } from '../home/pendingPage';
 import { starId, toggleStarred, useStarred } from '../state/starred';
 import { emptyMeta, libraryStore } from './store';
 import type { FileRecord, FolderRecord, LibraryMeta } from './store';
@@ -479,12 +478,11 @@ export function LibraryPanel() {
     void (async () => {
       setMissing(null);
       try {
-        if (mustChooseAgain(meta, hit.key)) {
-          // Added by itself, in a browser that has since been reloaded: asked for again.
+        if (await mustChooseAgain(meta, hit.key)) {
+          // Added by itself, in a browser since reloaded, or saved again since: asked for again.
           const chosen = await chooseAgain(hit.key, hit.name);
           if (!chosen) return;
-          await services.openFile(chosen);
-          requestPage(hit.page);
+          await services.openFile(chosen, undefined, { page: hit.page });
           return;
         }
         const file = await fileForKey(meta, hit.key);
@@ -492,8 +490,7 @@ export function LibraryPanel() {
           setMissing(hit.key);
           return;
         }
-        await services.openFile(file);
-        requestPage(hit.page);
+        await services.openFile(file, undefined, { page: hit.page });
       } catch (problem) {
         trouble(problem);
       }

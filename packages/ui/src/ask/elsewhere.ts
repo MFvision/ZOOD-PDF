@@ -1,6 +1,7 @@
 import { normalize } from '../ai/chat/commands';
 import { asksToRemember } from './agent';
-import { withoutReason, withoutWhy } from './reason';
+import { acts, withoutReason, withoutWhy } from './reason';
+import { settingFirst } from './settingsBook';
 import { strangeWords } from './vocabulary';
 
 /**
@@ -55,6 +56,8 @@ const ENGLISH = new RegExp(
     String.raw`(?:put|return|move|bring|get)(?: back)? ${ONE_EN}\b.*\b(?:back|were|was|before|to (?:the|my|a)\b|into|in (?:the|my|a) )`,
     String.raw`(?:copy|move|rename|delete|remove|trash|upload|download) ${ONE_EN}\b(?! list)`,
     String.raw`note (?:that|down)\b`,
+    // Said by how many: the command to print is "print this".
+    String.raw`print (?:\S+ ){1,3}(?:cop(?:y|ies)|times)\b`,
   ].join('|')})`,
 );
 
@@ -110,6 +113,8 @@ export function asksSomethingElse(words: string): boolean {
 const PROGRAM_EN = String.raw`(?:(?:microsoft|ms|google|apple) )?(?:outlook|gmail|e-?mail app|excel|word|power ?point|onenote|teams|slack|skype|webex|chrome|safari|firefox|edge|whatsapp|telegram|signal|snapchat|instagram|facebook|twitter|linkedin|tiktok|youtube|netflix|spotify|maps|photoshop|figma|canva|notion|notepad|calculator|task manager|control panel|the (?:browser|terminal|start menu|taskbar|app store))`;
 const OF_ANOTHER_EN = new RegExp(
   [
+    // "Set Chrome to open…", "ask Siri to…": another program is the one told.
+    String.raw`\b(?:set|tell|ask|let|force) (?:my |the )?(?:${PROGRAM_EN}|siri|alexa|cortana|copilot|chatgpt|gemini|bixby) to\b`,
     // "Start from the last page" is about the file in front, not about how ZOOD opens.
     String.raw`^(?:start|begin) (?:\S+ ){0,2}(?:first|last|second|next) page\b`,
     // "Open my last tabs when Edge starts": its own start, not ZOOD's.
@@ -130,6 +135,7 @@ const PROGRAM_AR = String.raw`(?:اوتلوك|جيميل|اكسل|وورد|بو�
 const THING_AR = String.raw`(?:كيبورد|راوتر|مودم|واي فاي|وايفاي|بلوتوث|موسيقي|اغنيه|راديو|تلفزيون|مكيف|انوار|سياره|منبه|نغمه)`;
 const OF_ANOTHER_AR = new RegExp(
   [
+    String.raw`(?:^| )(?:خل|خلي|قل ل|قول ل|قولي ل|اسال|اسالي) ?(?:ال)?(?:${PROGRAM_AR}|سيري|اليكسا|كوبايلت|شات جي بي تي) [يت][ء-ي]{2,}(?= |$)`,
     String.raw`^(?:ابدا|ابدي) (?:\S+ )?(?:ب|من )?(?:اول|اخر|ثاني) صفحه(?= |$)`,
     String.raw`(?:^| )(?:لما|اذا|وقت ما|كل ما|بعد ما|عند) \S+ (?:ال)?${PROGRAM_AR}(?= |$)`,
     String.raw`(?:^| )(?:في|ب|من|علي|حق|حقت|مال|داخل|تطبيق|برنامج|افتح|شغل|سكر|اقفل|قفل) ?(?:ال)?${PROGRAM_AR}(?= |$)`,
@@ -162,6 +168,9 @@ export function asksOfAnother(words: string): boolean {
   if (words.length > 500) return true;
   const said = normalize(withoutReason(words)).replace(BEFORE, '');
   if (!said || /\bzood\b|زود/.test(said)) return false;
+  // "Light theme please, the projector washes it out": the setting is asked for whole before the comma, and what follows is why.
+  const [head = '', why = ''] = words.split(/\s*[,،;؛.]\s+/, 2);
+  if (why && acts(why) === 0 && !/^(?:in|on|for|from|at|inside|of|when|but|and|في|ب|علي|على|من|حق|لما|بس)(?:\s|$)/i.test(why.trim()) && settingFirst(head)) return namesAnother(normalize(head).replace(BEFORE, ''));
   if (WHICH.test(said) || ASKED_AR.test(said) || strangeWords(said).length > 0) return true;
   return [said, normalize(withoutWhy(words)).replace(BEFORE, '')].some(namesAnother);
 }

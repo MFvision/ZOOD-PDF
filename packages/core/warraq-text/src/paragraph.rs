@@ -60,29 +60,15 @@ pub enum Marker {
 /// The marker a line of text begins with, words after it: a bullet, a dash,
 /// "1.", "2)", "(3)", "5.1", "4-", "a)" or "أ-".
 pub fn list_marker(text: &str) -> Option<Marker> {
-    let text = text.trim_start_matches(|c: char| {
-        c.is_whitespace() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}')
-    });
-    let is_digit = |c: char| matches!(c, '0'..='9' | '\u{660}'..='\u{669}' | '\u{6F0}'..='\u{6F9}');
-    // Some set no space after the number: "10.Who pays?"
-    let digits = text.chars().take_while(|c| is_digit(*c)).count();
-    let mut after = text.chars().skip(digits);
-    if (1..=3).contains(&digits)
-        && matches!(after.next(), Some('.' | ')' | '-'))
-        && after.next().is_some_and(char::is_alphabetic)
-    {
-        return Some(Marker::Count);
-    }
-    let (word, rest) = text.split_once(char::is_whitespace)?;
-    if rest.trim().is_empty() {
-        return None;
-    }
-    let mut letters = word.chars();
-    let (first, second) = (letters.next()?, letters.next());
-    if second.is_none() {
-        return match first {
-            '•'
-            | '◦'
+    marker_and_words(text).map(|(marker, _)| marker)
+}
+
+/// A sign a line of a list begins with. Those of a symbol font have no letter
+/// of their own in Unicode.
+pub fn is_bullet(c: char) -> bool {
+    matches!(
+        c,
+        '•' | '◦'
             | '▪'
             | '▫'
             | '■'
@@ -97,10 +83,40 @@ pub fn list_marker(text: &str) -> Option<Marker> {
             | '✓'
             | '✔'
             | '·'
-            | '\u{E000}'..='\u{F8FF}' => Some(Marker::Bullet),
-            '-' | '–' | '—' | '*' => Some(Marker::Dash),
-            _ => None,
+            | '\u{E000}'..='\u{F8FF}'
+    )
+}
+
+/// The marker a line of text begins with (`list_marker`), and where the words
+/// after it do, in bytes.
+pub fn marker_and_words(line: &str) -> Option<(Marker, usize)> {
+    let text = line.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}')
+    });
+    let before = line.len() - text.len();
+    let is_digit = |c: char| matches!(c, '0'..='9' | '\u{660}'..='\u{669}' | '\u{6F0}'..='\u{6F9}');
+    // Some set no space after the number: "10.Who pays?"
+    let digits = text.chars().take_while(|c| is_digit(*c)).count();
+    let mut after = text.char_indices().skip(digits);
+    if (1..=3).contains(&digits) && matches!(after.next(), Some((_, '.' | ')' | '-'))) {
+        if let Some((words, _)) = after.next().filter(|(_, c)| c.is_alphabetic()) {
+            return Some((Marker::Count, before + words));
+        }
+    }
+    let (word, rest) = text.split_once(char::is_whitespace)?;
+    let words = line.len() - rest.trim_start().len();
+    if words == line.len() {
+        return None;
+    }
+    let mut letters = word.chars();
+    let (first, second) = (letters.next()?, letters.next());
+    if second.is_none() {
+        let marker = match first {
+            c if is_bullet(c) => Marker::Bullet,
+            '-' | '–' | '—' | '*' => Marker::Dash,
+            _ => return None,
         };
+        return Some((marker, words));
     }
     // Either bracket on either side: one in an Arabic line is drawn the other
     // way round, and not every file says which was meant. Laws number their
@@ -113,7 +129,7 @@ pub fn list_marker(text: &str) -> Option<Marker> {
     // 2027. ends a sentence, and 3.5 is a figure in one.
     let parts = marked.split('.').count();
     if marked.split('.').all(number) && (ended || parts > 2) {
-        return Some(Marker::Count);
+        return Some((Marker::Count, words));
     }
     // One letter, or the parts of an item that has a number or a letter of
     // its own: "a)", "16b.", "ج2-".
@@ -123,7 +139,7 @@ pub fn list_marker(text: &str) -> Option<Marker> {
     let known = marked
         .chars()
         .all(|c| letter(&c) || is_digit(c) || c == 'ـ');
-    (ended && known && letters == 1 && digits <= 2).then_some(Marker::Count)
+    (ended && known && letters == 1 && digits <= 2).then_some((Marker::Count, words))
 }
 
 /// Group lines (as returned by `reconstruct_lines`, ordered top to bottom) into paragraphs.
@@ -693,6 +709,41 @@ pub struct SetLine {
     pub width: f32,
 }
 
+/// How a line its writer ended is set, beside what all of its text is: where
+/// its rows begin, and which of its words have a place of their own.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Ruled {
+    /// Where its first row begins and where those it runs on to do, from the
+    /// edge the text starts at.
+    pub first: f32,
+    pub rest: f32,
+    /// Where in the line, in bytes, words begin that stand no nearer to that
+    /// edge than this: those after a number, a bullet or a tab.
+    pub stops: Vec<(usize, f32)>,
+    /// From where to where in the line, in bytes, the words go that stood in
+    /// one row before the text was changed. They stay one where they nearly
+    /// fit, and where one more word nearly would: another program measures a
+    /// row a little otherwise.
+    pub rows: Vec<(usize, usize)>,
+    /// The direction it is read in. Without one, that of its first letter.
+    pub base: Option<Direction>,
+}
+
+impl Ruled {
+    /// The same for letters `times` as large.
+    pub fn scaled(&self, times: f32) -> Ruled {
+        Ruled {
+            first: self.first * times,
+            rest: self.rest * times,
+            stops: (self.stops.iter())
+                .map(|(at, from)| (*at, from * times))
+                .collect(),
+            rows: self.rows.clone(),
+            base: self.base,
+        }
+    }
+}
+
 /// A text with one blank between two words and its own line ends, each
 /// character with where the one it comes from starts in `text`.
 pub fn single_spaced(text: &str) -> Vec<(usize, char)> {
@@ -729,59 +780,152 @@ pub fn single_spaced(text: &str) -> Vec<(usize, char)> {
 /// runs out of room. Breaking for room happens at spaces only: Arabic and Latin
 /// both break there, and the full UAX #14 line-breaking (ICU) is a later
 /// refinement, tracked in STATUS.
+///
+/// `ruled` says how each of the text's own lines is set, in their order; one
+/// it says nothing of begins at the edge. Words that have a place of their own
+/// are a line here by themselves, in the row of those before them. What is
+/// centred, or stands at the other edge, has no such places.
 pub fn set_lines(
     text: &str,
     area: &LayoutBox,
     style: &LayoutStyle,
+    ruled: &[Ruled],
     width_of: impl Fn(std::ops::Range<usize>) -> f32,
 ) -> Vec<SetLine> {
     let (x_left, x_right, alignment) = (area.left, area.right, style.alignment);
     let max_width = (x_right - x_left).max(1.0);
+    // A row that filled the box fills it again: where its words stand was
+    // rounded on the way.
+    let slack = max_width * 0.001;
     let rtl = style.direction == Direction::Rtl;
+    let from_start = matches!(alignment, Alignment::Start | Alignment::Justify);
+    // What is set in so far that no room is left for words begins at the edge.
+    let inset = |from: f32| {
+        if from > 0.0 && from <= max_width * MOST_INSET {
+            from
+        } else {
+            0.0
+        }
+    };
     let mut out = vec![];
     let (mut row, mut from) = (0, 0);
-    for typed in text.split('\n') {
-        let mut words: Vec<std::ops::Range<usize>> = vec![];
-        let mut start = from;
-        for word in typed.split(' ') {
-            if !word.is_empty() {
-                words.push(start..start + word.len());
-            }
-            start += word.len() + 1;
-        }
+    for (number, typed) in text.split('\n').enumerate() {
+        let rule = ruled.get(number).filter(|_| from_start);
+        let (first, rest) = rule.map_or((0.0, 0.0), |r| (inset(r.first), inset(r.rest)));
+        let parts = parts_at_stops(typed, from, rule.map_or(&[], |r| &r.stops));
+        let mut rows = rule.map_or(&[][..], |r| &r.rows).iter().peekable();
+        let line_start = from;
         from += typed.len() + 1;
-        let mut rest = words.as_slice();
-        while let [first, ..] = rest {
-            let to = |n: usize| first.start..rest[n - 1].end;
-            let fit = most_that_fit(rest.len(), |n| width_of(to(n)) <= max_width);
-            let (range, ends) = (to(fit), fit == rest.len());
-            let width = width_of(range.clone());
-            let justify = alignment == Alignment::Justify && !ends && fit > 1;
-            let (stretch, width) = if justify {
-                ((max_width - width) / (fit - 1) as f32, max_width)
-            } else {
-                (0.0, width)
-            };
-            let x = match alignment {
-                Alignment::Center => x_left + (x_right - x_left - width) / 2.0,
-                Alignment::Start | Alignment::Justify if rtl => x_right - width,
-                Alignment::End if !rtl => x_right - width,
-                _ => x_left,
-            };
-            out.push(SetLine {
-                range,
-                row,
-                ends,
-                x,
-                y: area.first_baseline + row as f32 * style.leading,
-                stretch,
-                width,
-            });
-            // The text's own end of the line is counted below.
-            row += usize::from(!ends);
-            rest = &rest[fit..];
+        // Where the pen is on the row, where the last word ended before the
+        // blank after it, and whether nothing stands on the row yet.
+        let (mut pen, mut ended, mut fresh) = (first, first, true);
+        // Where the words end that stood in the row before.
+        let mut stood: Option<usize> = None;
+        for (k, (stop, words)) in parts.iter().enumerate() {
+            if let Some(stop) = stop.filter(|stop| !fresh && (ended..max_width).contains(stop)) {
+                pen = stop;
+            }
+            let next = parts.get(k + 1).map(|(_, words)| words[0].start);
+            let mut left = words.as_slice();
+            while let [word, ..] = left {
+                let to = |n: usize| word.start..left[n - 1].end;
+                let room = max_width - pen;
+                if fresh {
+                    let at = word.start - line_start;
+                    while rows.next_if(|(start, _)| *start < at).is_some() {}
+                    let same = rows.next_if(|(start, _)| *start == at);
+                    stood = same.map(|(_, end)| line_start + end);
+                }
+                let fit = most_that_fit(left.len(), |n| width_of(to(n)) <= room + slack);
+                let as_before = stood.map(|end| left.partition_point(|word| word.end <= end));
+                // Where the row after it began, which may begin there again.
+                let after = rows.peek().map(|(start, _)| line_start + start);
+                let broke = |n: usize| after.is_some() && left.get(n).map(|w| w.start) == after;
+                let nearly = NEARLY * style.font_size;
+                let fit = match as_before {
+                    Some(n) if n + 1 == fit && broke(n) && width_of(to(fit)) > room - nearly => n,
+                    Some(n) if n == fit + 1 && n > 1 && width_of(to(n)) <= room + nearly => n,
+                    _ => fit,
+                };
+                if !fresh && fit == 1 && width_of(to(1)) > room + slack {
+                    (row, pen, fresh) = (row + 1, rest, true);
+                    continue;
+                }
+                let on = fit < left.len();
+                // With the blank before the words that have their own place.
+                let range = to(fit).start..next.filter(|_| !on).unwrap_or(to(fit).end);
+                let width = width_of(range.clone());
+                let justify = alignment == Alignment::Justify && on && fit > 1;
+                let (stretch, width) = if justify {
+                    ((room - width) / (fit - 1) as f32, room)
+                } else if width > room + slack && fit > 1 {
+                    // The blanks give what it is too wide.
+                    ((room - width) / (fit - 1) as f32, room)
+                } else {
+                    (0.0, width)
+                };
+                let x = match alignment {
+                    Alignment::Center => x_left + (x_right - x_left - width) / 2.0,
+                    Alignment::Start | Alignment::Justify if rtl => x_right - pen - width,
+                    Alignment::End if !rtl => x_right - width,
+                    _ => x_left + pen,
+                };
+                out.push(SetLine {
+                    range,
+                    row,
+                    ends: !on && next.is_none(),
+                    x,
+                    y: area.first_baseline + row as f32 * style.leading,
+                    stretch,
+                    width,
+                });
+                if on {
+                    (row, pen, fresh) = (row + 1, rest, true);
+                } else {
+                    ended = pen + width_of(to(fit));
+                    (pen, fresh) = (pen + width, false);
+                }
+                left = &left[fit..];
+            }
         }
         row += 1;
+    }
+    out
+}
+
+/// What the words of a row may be off and still be the row they were, in their
+/// size.
+const NEARLY: f32 = 0.35;
+/// The most of a line's width its rows are set in by.
+const MOST_INSET: f32 = 0.5;
+
+/// The words of a line that starts at `from` in its text, parted where some
+/// have a place of their own: each part with that place, where it has one.
+/// Words with no blank before them are cut off the ones they follow.
+type Parts = Vec<(Option<f32>, Vec<std::ops::Range<usize>>)>;
+
+fn parts_at_stops(typed: &str, from: usize, stops: &[(usize, f32)]) -> Parts {
+    let mut stops = stops.iter().copied().peekable();
+    let mut out: Parts = vec![];
+    let mut start = 0;
+    for word in typed.split(' ') {
+        let end = start + word.len();
+        let mut at = start;
+        while at < end {
+            // Those before the word are of words that are gone.
+            while stops.next_if(|(stop, _)| *stop < at).is_some() {}
+            let here = stops.next_if(|(stop, _)| *stop == at);
+            let cut = stops.peek().map(|(stop, _)| *stop);
+            let to = cut.filter(|cut| *cut < end && typed.is_char_boundary(*cut));
+            let to = to.unwrap_or(end);
+            let range = from + at..from + to;
+            match out.last_mut().filter(|_| here.is_none()) {
+                Some((_, words)) => words.push(range),
+                None => out.push((here.map(|(_, place)| place), vec![range])),
+            }
+            at = to;
+        }
+        start = end + 1;
     }
     out
 }
@@ -799,7 +943,7 @@ pub fn layout_paragraph(
     let width_of = |range: std::ops::Range<usize>| {
         advance(&shaper.shape_line(&text[range])) * style.font_size / 1000.0
     };
-    set_lines(&text, area, style, width_of)
+    set_lines(&text, area, style, &[], width_of)
         .into_iter()
         .map(|line| LaidOutLine {
             glyphs: shaper.shape_line(&text[line.range.clone()]),
@@ -1236,7 +1380,7 @@ mod tests {
             text[range].chars().map(wide).sum()
         };
         let set = |direction, alignment| -> Vec<(String, usize, bool, f32, f32)> {
-            set_lines(text, &area, &style(direction, alignment), width)
+            set_lines(text, &area, &style(direction, alignment), &[], width)
                 .into_iter()
                 .map(|l| (text[l.range].to_string(), l.row, l.ends, l.x, l.stretch))
                 .collect()
@@ -1264,6 +1408,126 @@ mod tests {
         assert_eq!(end[1].3, 12.0);
     }
 
+    /// Lines of letters that are each as wide as their size, set in a box from
+    /// 100 to 120: what each says, its row, whether it ends there, and where
+    /// it starts.
+    fn ruled(
+        text: &str,
+        rules: &[Ruled],
+        direction: Direction,
+        alignment: Alignment,
+    ) -> Vec<(String, usize, bool, f32, f32)> {
+        let area = LayoutBox {
+            left: 100.0,
+            right: 120.0,
+            first_baseline: 0.0,
+        };
+        let style = LayoutStyle {
+            font_size: 1.0,
+            leading: 1.0,
+            direction,
+            alignment,
+        };
+        set_lines(text, &area, &style, rules, |range| range.len() as f32)
+            .into_iter()
+            .map(|l| (text[l.range].to_string(), l.row, l.ends, l.x, l.stretch))
+            .collect()
+    }
+
+    #[test]
+    fn an_item_goes_on_under_its_words_and_not_under_its_number() {
+        let item = Ruled {
+            first: 1.0,
+            rest: 5.0,
+            stops: vec![(3, 5.0)],
+            rows: vec![],
+            base: None,
+        };
+        let line = |said: &str, row, ends, x, stretch| (said.to_string(), row, ends, x, stretch);
+        let text = "1. open the windows\n\nplain";
+        let rules = [item];
+        assert_eq!(
+            ruled(text, &rules, Direction::Ltr, Alignment::Start),
+            [
+                line("1. ", 0, false, 101.0, 0.0),
+                line("open the", 0, false, 105.0, 0.0),
+                line("windows", 1, true, 105.0, 0.0),
+                line("plain", 3, true, 100.0, 0.0),
+            ]
+        );
+        // From the right edge, and the full row of a justified one is even.
+        assert_eq!(
+            ruled(text, &rules, Direction::Rtl, Alignment::Justify),
+            [
+                line("1. ", 0, false, 116.0, 0.0),
+                line("open the", 0, false, 100.0, 7.0),
+                line("windows", 1, true, 108.0, 0.0),
+                line("plain", 3, true, 115.0, 0.0),
+            ]
+        );
+        // A centred text has no edge to count from.
+        let middle = ruled("1. open", &rules, Direction::Ltr, Alignment::Center);
+        assert_eq!(middle, [line("1. open", 0, true, 106.5, 0.0)]);
+    }
+
+    #[test]
+    fn words_keep_their_place_until_those_before_them_reach_it() {
+        let at = |stops: Vec<(usize, f32)>| {
+            [Ruled {
+                stops,
+                ..Ruled::default()
+            }]
+        };
+        let starts = |text: &str, stops: Vec<(usize, f32)>| -> Vec<(usize, f32)> {
+            let lines = ruled(text, &at(stops), Direction::Ltr, Alignment::Start);
+            lines.iter().map(|l| (l.1, l.3 - 100.0)).collect()
+        };
+        assert_eq!(starts("To: us", vec![(4, 8.0)]), [(0, 0.0), (0, 8.0)]);
+        // A blank narrower than the font's is left as it was.
+        assert_eq!(starts("To: us", vec![(4, 3.5)]), [(0, 0.0), (0, 3.5)]);
+        // No room before it: a blank, as between any two words.
+        assert_eq!(starts("Until: us", vec![(7, 5.0)]), [(0, 0.0), (0, 7.0)]);
+        // No room after it: the next row.
+        assert_eq!(starts("To: them", vec![(4, 18.0)]), [(0, 0.0), (1, 0.0)]);
+        // A place past the box, and one inside a letter, are none.
+        assert_eq!(starts("To: us", vec![(4, 80.0)]), [(0, 0.0), (0, 4.0)]);
+        assert_eq!(starts("éé", vec![(1, 9.0)]), [(0, 0.0)]);
+        // Words set with no blank after their number are cut off it.
+        assert_eq!(starts("1.open", vec![(2, 4.0)]), [(0, 0.0), (0, 4.0)]);
+        // And what is set in too far begins at the edge.
+        let far = [Ruled {
+            first: 15.0,
+            rest: f32::NAN,
+            ..Ruled::default()
+        }];
+        let lines = ruled(
+            "one two three four five",
+            &far,
+            Direction::Ltr,
+            Alignment::Start,
+        );
+        assert!(lines.iter().all(|l| l.3 == 100.0), "{lines:?}");
+    }
+
+    #[test]
+    fn the_words_after_a_marker_are_found() {
+        for (line, words) in [
+            ("1. Open", "Open"),
+            ("10.Who pays?", "Who pays?"),
+            ("•  The lift", "The lift"),
+            ("\u{F0B7} الغداء", "الغداء"),
+            ("1.افتح نوافذ", "افتح نوافذ"),
+            ("  a) first", "first"),
+            ("ج2- بند", "بند"),
+        ] {
+            let (_, at) = marker_and_words(line).unwrap();
+            assert_eq!(&line[at..], words);
+        }
+        for line in ["2027. It", "word word", "1.", "• ", "3.5 kg"] {
+            assert_eq!(marker_and_words(line), None, "{line}");
+        }
+    }
+
     #[test]
     fn a_word_wider_than_the_box_stands_alone() {
         let area = LayoutBox {
@@ -1278,7 +1542,7 @@ mod tests {
             alignment: Alignment::Justify,
         };
         let text = "a longer a b c";
-        let lines = set_lines(text, &area, &style, |range| range.len() as f32);
+        let lines = set_lines(text, &area, &style, &[], |range| range.len() as f32);
         let said: Vec<&str> = lines.iter().map(|l| &text[l.range.clone()]).collect();
         assert_eq!(said, ["a", "longer", "a b c"]);
         assert!(lines.iter().all(|l| l.stretch == 0.0 && l.x == 0.0));

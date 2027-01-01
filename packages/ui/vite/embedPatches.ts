@@ -404,6 +404,16 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace: `"aria-label":${t('Set zoom')}`,
   },
   {
+    // It was drawn empty, and the words searched for before were put in a
+    // moment later, over what had been typed meanwhile: Ctrl+F, words, Esc,
+    // Ctrl+F and new words at once searched for the old ones, or for both in
+    // a row, as the cursor was put in the box before they were there to be
+    // chosen (row G22, 2027-01-01).
+    why: 'the search box has the words searched for before in it from the moment it is drawn',
+    find: 's=De(null),l=v(Se(""),2),c=l[0],d=l[1];Me(function(){},[])',
+    replace: 's=De(null),l=v(Se(i?.getState().query??""),2),c=l[0],d=l[1];Me(function(){},[])',
+  },
+  {
     why: 'a comment with no date, in the comments sidebar',
     find: 'return"(no date)"',
     replace: `return${t('(no date)')}`,
