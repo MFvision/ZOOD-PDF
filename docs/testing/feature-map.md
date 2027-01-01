@@ -114,7 +114,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Bookmarks pane | left pane | **click spec**: panes.spec:66,206 | none found | low |
 | Attachments pane: list, save, add, remove | left pane | **click spec**: panes.spec:114,244 | none found | low |
 | Layers pane: show, hide, keep with file | left pane | **click spec**: panes.spec:160 | none found | low |
-| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111 | none found | low |
+| Find (Ctrl+F): Arabic with/without diacritics, next/previous, options | toolbar | **click spec**: view-text.spec:75,111; words typed at once, and in a form: find-typing.spec | none found | low |
 | Select and copy text in reading order (Arabic) | page | **click spec**: view-text.spec:200,216; reader-basics.spec (drag over lines, to a line's end, from the margin, across pages; double and triple click; Shift+click; right-click Copy; Ctrl+A) | Sweep D7 and D12 fixed 2026-12-21. A drag that starts in the margin draws the rubber band, not a selection. Part of a line of mixed Arabic and Latin can select letters that are not next to each other as read. A click on empty space within half a second of a double click does not let go of the word (the viewer waits for a third click) | medium |
 | Read aloud: play, pause, resume, stop, sentence highlight | toolbar | **click spec**: read-aloud.spec (3) | Uses a stub voice; real voices are desktop | low |
 | Present (full screen, keys, black-out) | toolbar, Tools menu | **click spec**: present.spec | none found | low |
