@@ -27,9 +27,9 @@ pub use normalize::{
     SearchNormalization,
 };
 pub use paragraph::{
-    detect_paragraphs, edit_paragraphs, layout_paragraph, list_marker, set_lines, single_spaced,
-    typed_lines, whole_paragraph, Alignment, LaidOutLine, LayoutBox, LayoutStyle, Marker,
-    Paragraph, Piece, SetLine,
+    detect_paragraphs, edit_paragraphs, is_bullet, layout_paragraph, list_marker, marker_and_words,
+    set_lines, single_spaced, typed_lines, whole_paragraph, Alignment, LaidOutLine, LayoutBox,
+    LayoutStyle, Marker, Paragraph, Piece, Ruled, SetLine,
 };
 pub use search::{find_in_lines, Match};
 pub use shape::{clusters, ShapedGlyph, Shaper};

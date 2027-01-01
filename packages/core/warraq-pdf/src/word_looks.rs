@@ -30,7 +30,7 @@ use crate::page_text::{At, Ink, PageText, Run, Strength};
 use crate::said::{Face, Look, Outline, Said, LEANING};
 use crate::{Error, Result};
 use warraq_text::fontfile::family_key;
-use warraq_text::Shaper;
+use warraq_text::{is_bullet, Shaper};
 
 /// Looks told apart in one text at most, a bit each where they are carried to
 /// other words. No text a person wrote has so many; of more, the rest are
@@ -554,6 +554,12 @@ impl WordLooks {
             .flat_map(|facts| facts.families.iter().map(|name| family_key(name)))
             .collect();
         let (own, number) = self.own_faces();
+        // One font's bullet is twice another's, and the words beside it stay
+        // where they are.
+        let a_bullet = |word: &str| {
+            let mut letters = word.chars();
+            letters.next().is_some_and(is_bullet) && letters.next().is_none()
+        };
         let wear = |worn: &Worn, word: &str| {
             let its = &self.fonts[worn.font];
             let heavy = its.bold() || worn.thickened;
@@ -563,7 +569,7 @@ impl WordLooks {
                 && (bold != Some(its.bold()) || leans != Some(its.leans()));
             let kept = word.chars().all(needs_no_shaping)
                 && !word.trim().is_empty()
-                && (kin || unlike || !shaper.covers(word));
+                && (kin || unlike || !shaper.covers(word) || a_bullet(word));
             let as_it_was = self.own_look(worn);
             if kept && its.covers(word) {
                 return Some(Look {

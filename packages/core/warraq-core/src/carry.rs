@@ -61,38 +61,53 @@ fn most<'a>(letters: impl Iterator<Item = &'a (char, Has)>) -> Has {
     kinds.fold(0, |most, (k, _)| most | (1 << k))
 }
 
-/// For each new word, what its letters have and what the blank after it has.
-/// Words that stayed keep theirs; as many words in the place of others have
-/// what those had, each what its own had; and words that were put in have
-/// what was there between the two they stand between.
-pub(crate) fn carried(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
-    let mut out: Vec<Vec<Has>> = vec![vec![]; new.len()];
+/// For each new word the old one it stands for, by its number: words that
+/// stayed for themselves, and as many words in the place of others each for
+/// its own. Of words that were put in, or came for more or fewer, none.
+pub(crate) fn stands_for(old: &[Word], new: &[&[char]]) -> Vec<Option<usize>> {
     let mut from: Vec<Option<usize>> = vec![None; new.len()];
     let same = |o: usize, n: usize| old[o].letters.iter().map(|(c, _)| c).eq(new[n]);
     let stayed = longest_common(old.len(), new.len(), same);
     let (mut o, mut n) = (0, 0);
     for (next_o, next_n) in stayed.into_iter().chain([(old.len(), new.len())]) {
-        let (gone, come) = (o..next_o, n..next_n);
-        if gone.len() == come.len() {
-            for (o, n) in gone.zip(come) {
-                out[n] = changed(&old[o].letters, new[n]);
+        if next_o - o == next_n - n {
+            for (o, n) in (o..next_o).zip(n..next_n) {
                 from[n] = Some(o);
             }
-        } else {
-            let has = if gone.is_empty() {
-                between(old, o)
-            } else {
-                most(old[gone].iter().flat_map(|word| &word.letters))
-            };
-            for n in come {
-                out[n] = vec![has; new[n].len()];
-            }
         }
-        if let (Some(word), Some(out)) = (old.get(next_o), out.get_mut(next_n)) {
-            *out = each(&word.letters);
-            from[next_n] = Some(next_o);
+        if let Some(from) = from.get_mut(next_n) {
+            *from = Some(next_o);
         }
         (o, n) = (next_o + 1, next_n + 1);
+    }
+    from
+}
+
+/// For each new word, what its letters have and what the blank after it has.
+/// Words that stayed keep theirs; as many words in the place of others have
+/// what those had, each what its own had; and words that were put in have
+/// what was there between the two they stand between.
+pub(crate) fn carried(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
+    let from = stands_for(old, new);
+    let mut out: Vec<Vec<Has>> = Vec::with_capacity(new.len());
+    // The old word after the last that one of them stands for.
+    let mut o = 0;
+    while out.len() < new.len() {
+        let n = out.len();
+        if let Some(own) = from[n] {
+            out.push(changed(&old[own].letters, new[n]));
+            o = own + 1;
+            continue;
+        }
+        // Those that stand for none of their own, up to the next that does.
+        let come = from[n..].iter().take_while(|from| from.is_none()).count();
+        let next = from.get(n + come).copied().flatten().unwrap_or(old.len());
+        let has = if o == next {
+            between(old, o)
+        } else {
+            most(old[o..next].iter().flat_map(|word| &word.letters))
+        };
+        out.extend(new[n..n + come].iter().map(|word| vec![has; word.len()]));
     }
     let blanks: Vec<Has> = (0..new.len())
         .map(|n| {

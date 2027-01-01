@@ -9,6 +9,36 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
+
+One letter corrected in an item of a list moved its words against the number and its other rows to
+the edge, because Edit set a text again with one blank between two words and every row from the
+edge. In Arabic the bullet of a Word list, a letter of a symbol font, went to the wrong end of the
+line. A paragraph lost the room its first line begins with and, if it was justified, its even edge;
+"From: Jeddah Road" lost the column its answer stood in.
+
+**What does it now.** `warraq-core/src/indents.rs` reads from the old rows where each began, which
+words have a place of their own after a wide gap, and which words stood in one row; `Ruled`
+(`warraq-text/src/paragraph.rs`) carries that to the new text, and `set_lines` sets it. Places are
+in points, not in the size of the letters: they stay when the letters are made smaller to fit. A
+row stays the row it was where its words nearly fit it. A bullet is drawn in its own font, though
+the words beside it take another.
+
+**Tests.** `warraq-core/tests/edit_indents.rs` (8) over `tests/fixtures/edit/indents.pdf`, a page
+in English and one in Arabic that LibreOffice made, and a Word and a Google Docs file of the
+corpus; `apps/web/e2e/edit-lists.spec.ts` (2), where PDFium says where the letters are.
+
+**Measured on Linux.** One letter corrected in 812 texts of 193 other files, before and after: 53
+stay better in place. 13 counted as worse and were looked at: words of a text that was given
+another font, or that broke elsewhere before too. In one of them two items with a number in a
+drawn circle are read as one text, and the second number moves, as it did before.
+
+**Known.** In the middle of a row a word may stand up to 5 points elsewhere when the text takes
+another font, or from a program that measures blanks otherwise; the first two words of each row do
+not. A centred text whose rows are nearly as wide as each other may still be set from its edge, as
+before. An item made longer than the room under it has its letters made smaller, as any text.
+Not run on Windows, a Mac or the iPhone.
+
 ## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
 
 **L54.** In a CV with a side column a paragraph came apart into a text for each of its lines, so a longer correction of one
