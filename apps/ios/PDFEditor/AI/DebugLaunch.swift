@@ -34,6 +34,13 @@ enum DebugLaunch {
         #endif
     }
 
+    /// How long one call kept the screen waiting, in the same file.
+    static func timed<T>(_ what: String, _ work: () -> T) -> T {
+        let begun = Date()
+        defer { count(String(format: "TOOK %@ %.2f s", what, Date().timeIntervalSince(begun))) }
+        return work()
+    }
+
     /// `-warraqTry <name>`: one thing done differently, to see which of them
     /// lets the iPad's screen settle.
     static func trying(_ name: String) -> Bool {
