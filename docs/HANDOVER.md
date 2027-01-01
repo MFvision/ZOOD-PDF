@@ -53,6 +53,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   kept inside a damaged one (in a stream or a string) is never read as part of it: objects are read
   whole, as PDFium does. `lopdf` is now a patched copy (`packages/core/vendor/lopdf`), as hayro is:
   a 2 MB file made to waste time took up to a minute to open, and takes under a tenth of a second.
+  How badly made containers end is PDFium's own reading, its odd turns too (`Words` in `mend.rs`):
+  12,000 random ones gave the pages the screen shows. Where the screen takes page 2 from inside such
+  a container, the tools do as well, so that they work on the page that was seen.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
