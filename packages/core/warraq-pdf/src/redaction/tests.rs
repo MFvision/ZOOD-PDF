@@ -635,3 +635,109 @@ fn hostile_masks_and_patterns_end() {
     let over = [mark(0.0, 0.0, 612.0, 792.0)];
     let _ = doc.redacted(&over, None);
 }
+
+/// Two words drawn in a form of their own, as Chrome writes see-through
+/// words in a tagged file: the structure points at the form (`/Stm`), from a
+/// kid written in place, in a list, and as an object of its own. With `both`,
+/// a second page draws the same form.
+fn tagged_form(both: bool) -> Vec<u8> {
+    let page = |contents: u32| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {contents} 0 R \
+             /Resources << /Font << /F1 5 0 R >> /XObject << /Fm1 7 0 R >> >> >>"
+        )
+    };
+    let form = "/P <</MCID 0>> BDC BT /F1 12 Tf 72 500 Td (Secret ABC) Tj ET EMC \
+                /P <</MCID 1>> BDC BT /F1 12 Tf 72 300 Td (Beside) Tj ET EMC";
+    let kids = if both { "3 0 R 10 0 R" } else { "3 0 R" };
+    let mut objects = vec![
+        (1, "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 20 0 R >>".into()),
+        (2, format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", kids.len() / 5)),
+        (3, page(4)),
+        (4, stream("/Span <</ActualText (Secret ABC)>> BDC /Fm1 Do EMC")),
+        (5, widths()),
+        (
+            7,
+            stream(form).replace(
+                "<< /Length",
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /StructParents 1 \
+                 /Resources << /Font << /F1 5 0 R >> >> /Length",
+            ),
+        ),
+        (20, "<< /Type /StructTreeRoot /K [21 0 R 22 0 R 23 0 R 24 0 R] >>".into()),
+        (21, "<< /S /P /P 20 0 R /Pg 3 0 R /Alt (Secret one) /K << /Type /MCR /Stm 7 0 R /MCID 0 >> >>".into()),
+        (22, "<< /S /P /P 20 0 R /Alt (Beside it) /K [<< /Type /MCR /Pg 3 0 R /Stm 7 0 R /MCID 1 >>] >>".into()),
+        (23, "<< /S /P /P 20 0 R /Pg 3 0 R /ActualText (Secret two) /K 25 0 R >>".into()),
+        (24, "<< /S /P /P 20 0 R /Pg 3 0 R /K 26 0 R >>".into()),
+        (25, "<< /Type /MCR /Stm 7 0 R /MCID 0 >>".into()),
+        (26, "[25 0 R << /Type /OBJR /Obj 7 0 R >>]".into()),
+    ];
+    if both {
+        objects.push((10, page(11)));
+        objects.push((11, stream("/Fm1 Do")));
+        objects.push((27, "<< /S /P /P 20 0 R /Pg 10 0 R /Alt (Secret three) /K << /Type /MCR /Stm 7 0 R /MCID 0 >> >>".into()));
+        objects[6].1 = "<< /Type /StructTreeRoot /K [21 0 R 22 0 R 23 0 R 24 0 R 27 0 R] >>".into();
+    }
+    file_of(&objects)
+}
+
+#[test]
+fn a_form_the_structure_points_at_is_not_kept_with_the_words() {
+    let doc = PdfDocument::open(tagged_form(false), None).unwrap();
+    let (bytes, report) = doc
+        .redacted(&[mark(72.0, 278.0, 36.0, 16.0)], None)
+        .unwrap();
+    assert_eq!(report.glyphs, 6, "{report:?}");
+    let all = readable(&bytes);
+    assert!(!all.contains("Secret"), "{all}");
+    assert!(
+        all.contains("Beside it"),
+        "what is said of the other words stays"
+    );
+    // The structure points at the form that is drawn now.
+    let after = PdfDocument::open(bytes, None).unwrap();
+    let forms: Vec<ObjectId> = (after.doc.objects.iter())
+        .filter(|(_, o)| o.as_stream().is_ok_and(|s| subtype(&s.dict) == b"Form"))
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(forms.len(), 1);
+    let pointed = (after.doc.objects.values())
+        .map(|o| {
+            format!("{o:?}")
+                .matches(&format!("/Stm {} {} R", forms[0].0, forms[0].1))
+                .count()
+        })
+        .sum::<usize>();
+    assert_eq!(pointed, 3, "{:?}", after.doc.objects);
+}
+
+#[test]
+fn a_form_another_page_still_draws_stays_there() {
+    let doc = PdfDocument::open(tagged_form(true), None).unwrap();
+    let (bytes, _) = doc
+        .redacted(&[mark(72.0, 278.0, 36.0, 16.0)], None)
+        .unwrap();
+    let all = readable(&bytes);
+    assert!(all.contains("(Secret ABC) Tj"), "page 2 was not marked");
+    assert!(all.contains("Secret three"), "{all}");
+    assert!(
+        !all.contains("Secret one") && !all.contains("Secret two"),
+        "{all}"
+    );
+    let after = PdfDocument::open(bytes, None).unwrap();
+    let drawn = |page: usize| {
+        let held = after.page_resources(after.page_id(page).unwrap()).unwrap();
+        let drawings = held.get(b"XObject").unwrap().as_dict().unwrap();
+        let form = drawings.iter().next().unwrap().1.as_reference().unwrap();
+        after
+            .doc
+            .get_object(form)
+            .unwrap()
+            .as_stream()
+            .unwrap()
+            .decompressed_content()
+            .unwrap()
+    };
+    assert!(!String::from_utf8_lossy(&drawn(0)).contains("Secret"));
+    assert!(String::from_utf8_lossy(&drawn(1)).contains("Secret"));
+}
