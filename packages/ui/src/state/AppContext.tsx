@@ -214,6 +214,12 @@ export interface OpenOptions {
    */
   tool?: string | null;
   /**
+   * The page to open at: a search hit, a citation. It goes with the file, also
+   * through the question for its password, and only once the file is open:
+   * asked for beside it, a damaged file's page was gone to in the next one.
+   */
+  page?: number;
+  /**
    * The words on screen about another file stay while this one opens: of
    * several opened together, one could not be read, and the next one's
    * opening wiped what said so before anyone could read it.
@@ -275,6 +281,8 @@ export interface AppServices {
   startCreate: (files: readonly File[]) => void;
   /** Files `startCreate` sent to Create, taken (once) by its panel as it opens. */
   takeCreateFiles: () => File[];
+  /** The page to open what they make at, if one was asked for (a search hit in a Word file); once too. */
+  takeCreatePage: () => number | undefined;
   /** A panel claims the window's drops while it is open (`null` gives them back); Combine adds them to its list. */
   claimDrops: (target: DropTarget | null) => void;
   /** What the drop overlay says a drop will do. */
@@ -980,8 +988,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const dropTarget = useRef<DropTarget | null>(null);
   const createFiles = useRef<File[]>([]);
-  const startCreate = useCallback((files: readonly File[], now = false) => {
+  const createPage = useRef<number | undefined>(undefined);
+  const startCreate = useCallback((files: readonly File[], now = false, page?: number) => {
     if (files.length === 0) return;
+    createPage.current = page;
     // An open Create panel has claimed the window's drops: the files join its
     // list. One opened from elsewhere (Open with ZOOD, Folders) is made and
     // opened at once, as it is when the panel is closed: listed, it sat
@@ -1022,14 +1032,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The last file opened went to a window of its own: what follows an open
   // here (the tool a file from outside opens at) is that window's to do.
   const sentToWindow = useRef(false);
-  const openFile = useCallback(
+  const openHere = useCallback(
     async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
       sentToWindow.current = false;
       // By content, not by name: see `pdfFile.ts`.
       if (!(await isPdf(file))) {
         // A Word, Excel or other file Create can make a PDF of goes there,
         // wherever it was opened from (Folders, the Library, Starred, search).
-        if (namedForCreate(file)) startCreate([file], true);
+        // The PDF made of it opens at the page asked for (`takeCreatePage`).
+        if (namedForCreate(file)) startCreate([file], true, options?.page);
         else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
         return false;
       }
@@ -1086,7 +1097,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           // A tab brought back from the last run, not read yet: this file is it,
           // read just now (or work brought back after a crash, still unsaved).
           switching = open.key;
-          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(recovered ? { recovered } : {}) };
+          options = { recent: false, tab: open.key, ...(options?.unsaved ? { unsaved: true } : {}), ...(recovered ? { recovered } : {}), ...(options?.page !== undefined ? { page: options.page } : {}) };
         } else if (recovered) {
           // Never sent to a window of its own (that reads the file on disk),
           // and never refused for the number of tabs.
@@ -1279,6 +1290,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [client, forgetLayerView, leaveDocument, commitTabs, setSaveTarget, startCreate, truth, changeDocument, noteEmbedEdits, tabHistories, unsavedIn, holds, giveView],
   );
 
+  const openFile = useCallback(
+    async (file: File, password?: string, options?: OpenOptions): Promise<boolean> => {
+      const shown = await openHere(file, password, options);
+      // Not when it went to a window of its own: the file in this one stays where it is.
+      if (shown && options?.page !== undefined && !sentToWindow.current) requestPage(options.page);
+      return shown;
+    },
+    [openHere],
+  );
+
   const unlockFile = useCallback(
     (password: string) => {
       if (lockedFile.current) void openFile(lockedFile.current, password, lockedOptions.current);
@@ -1309,6 +1330,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const combineDrop = useRef<File[]>([]);
   const takeCombineDrop = useCallback(() => combineDrop.current.splice(0), []);
   const takeCreateFiles = useCallback(() => createFiles.current.splice(0), []);
+  const takeCreatePage = useCallback(() => {
+    const page = createPage.current;
+    createPage.current = undefined;
+    return page;
+  }, []);
   const dropFiles = useCallback(
     (files: ArrayLike<File>, intent?: DropIntent) => {
       const list = Array.from(files);
@@ -3940,6 +3966,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       takeCombineDrop,
       startCreate,
       takeCreateFiles,
+      takeCreatePage,
       claimDrops,
       dropLabel,
       dropClaimed: dropLabel !== 'drop.overlay',
@@ -4039,6 +4066,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       takeCombineDrop,
       startCreate,
       takeCreateFiles,
+      takeCreatePage,
       claimDrops,
       dropLabel,
       closeDocument,
