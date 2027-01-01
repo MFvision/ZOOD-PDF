@@ -1,5 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { translate } from '../i18n/messages';
+import { asksTheWorld } from './content';
 import type { Journal } from './journal';
 import { asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
@@ -236,29 +237,40 @@ export function onlyAnswered(said: string, asked: string, toDo = false): 'claim'
   if (asksForWords(asked)) return null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
-  return claims || toDo || restates(said, asked) ? 'words' : null;
+  return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
 }
 
-/** Advice, an offer or a guess: not said as a thing that is so. */
-const ADVISES = /\b(?:can|could|should|would|may|might|try|perhaps|maybe|let me|please|you (?:need|have) to|if)\b|(?:^|\s)(?:يمكن|يمكنك|تقدر|ممكن|حاول|جرب|لازم|ربما|يمكنني|اقدر|اذا|لو)(?=\s|$)/;
-/** Words too common to tell what a sentence is about. */
-const COMMON = /^(?:the|and|for|was|were|has|have|had|are|been|with|from|that|this|your|now|its|our|his|her|they|them|على|الى|الي|علي|هذا|هذه|هذي|تم|كان|كانت|الان|الحين)$/;
-/** A word as two forms of it are compared: «للوزارة» and «الوزارة», "rents" and "rent". */
-const stem = (word: string) => word.replace(/^(?:و|ف)?(?:بال|لل|ال|ب|ل)(?=[ء-ي]{3,})/, '').replace(/(?:ed|es|s|ing)$/, '');
+/** Advice, a wish or an offer: nothing it says is so, or was done. */
+const ADVISES =
+  /\b(?:you (?:can|could|should|may|might|need to|have to)|(?:can|could|shall|may) (?:i|we)|i (?:can|could) (?:help|write|try)|let me|try|maybe|perhaps|if you)\b|^(?:take|try|use|raise|breathe|drink|eat|rest|sleep|keep|make|add|ask|check|open|press|click|go|start|stop|put|write|call|tell|talk|walk|stand|sit|practi[sc]e|consider|avoid|remember|think|see|look|read|choose|pick|do|don t|please)\b|^(?:(?:\S+ )?(?:good (?:morning|evening|afternoon|night|luck|for you|job|question)|hello|hi|hey|welcome|thank|thanks|congratulations|well done|sorry|glad|happy|enjoy|sounds|anytime|wishing)\b)(?! to (?:say|tell|report))|^(?:that|this|it) (?:is|s|makes|must|sounds) (?:\S+ )?(?:normal|good|great|nice|lovely|hard|happy|kind|funny|be|tough|okay|fine)\b|^you (?:are|re) (?:very |so |most )?(?:welcome|right|kind|not alone)\b|^i (?:hope|wish)\b|^i (?:am|m) (?:well|fine|good|sorry|glad|happy|here|zood|just)\b|^(?:خذ|خذي|جرب|جربي|حاول|حاولي|اشرب|ارتاح|استخدم|اضغط|افتح|تاكد|لا ت\S+|تدرب|قم|نام|اكتب|اسال|راجع|العفو|عفوا|اهلا|هلا|مرحبا|حياك|صباح|مساء|بالتوفيق|الف|مبروك|الله|سلامتك|شكرا|اسف|يسعدني|بالعافيه|بالهنا|في خدمتك|ولا يهمك)(?=\s|$)|(?:^|\s)(?:يمكنك|تقدر|ممكن|اقدر|يمكنني|الافضل|انصحك|لو)(?=\s|$)/;
+/** What is looked up, not done: "capital of Japan", "the tallest building in Riyadh", «الفرق بين…». It says nothing of how things are. */
+const TOPIC_EN = /^\S+(?: \S+)?$|^[\d\s+*/x%.-]+$|^\d+ \S+ \d+$|^(?:the |an? )?\S+(?: \S+){0,2} (?:of|for|between) [^,]+$|^(?:the )?\S+(?:est| best| most \S+) \S+ in /;
+const FINITE_EN = /\b(?:i|we|he|she|they|it|you|nobody|someone|somebody|everyone|is|are|am|was|were|s|has|have|had|hasn|isn|aren|need|needs|want|wants|should|must|would|will|can|could|never|still|got|gets|keep|keeps|expects?|\S+ed)\b/;
+const TOPIC_AR = /^(?:عاصمه|عمله|سكان|عكس|عدد|معني|مرادف|ضد|الفرق|فرق|تعريف|سبب|اسباب|افكار|امثله|مثال|تاريخ|طريقه|فوائد|سعر|اسم|اسماء|ا[ء-ي]{3}(?= \S+ (?:في|ب)))(?= )/;
+/** "I haven't sent it", «ما أقدر أرسله»: it says itself that nothing was done. */
+const OWNS_UP = /^(?:i|we) (?:\S+ )?(?:not|never|cannot|can t|couldn t|didn t|haven t|won t|don t|am unable|m unable)\b|^(?:لم|ما|لا|لن) (?:اقدر|استطيع|استطع|يمكنني|ارسل|عندي|املك|افعل|اسوي)/;
+/** Thanks alone, and what was not understood: words are what answers them. */
+const SELF = /^(?:(?:ok|okay|great|perfect|good|nice|many|so|very|much|a lot|you|zood|thanks|thank|cheers|شكرا|مشكور|يعطيك العافيه|جزيلا|يا|زود)(?: |$))+$|^(?:i|we) (?:do not|don t|dont|didn t|can t|cannot) (?:understand|get|follow|know|remember)\b|^(?:ما|مو) (?:فهمت|افهم|فاهم|اعرف|ادري|عرفت)(?=\s|$)/;
 
 /**
- * A thing asked for in a way no rule knows for an order ("the rent is due
- * today, take care of it", «خالد للحين ما وصله المحضر»), and answered by one
- * short sentence that says of it how it now is: "The rent is paid.". What is
- * said beside it is true of small talk as well, so it is not kept narrow.
+ * Something said of how things are ("the rent is due today", "Huda never got
+ * her payslip", «السواق واقف عند الباب») that no rule knows for an order, and
+ * answered by how they now are: "It went out this morning." Lists of the ways
+ * an order is hidden never held (18 of 44 new ones were missed, the third
+ * judge, 2026-12-31), so none is looked for: whatever is not a question, a
+ * thing to look up or small talk has the truth beside it, unless the answer
+ * is only advice or a kind word. That costs a true line beside some small talk.
  */
-function restates(said: string, asked: string): boolean {
-  if (/[?؟]\s*$/.test(asked) || /[?؟]/.test(said) || said.length > 160) return false;
-  const sentences = said.split(/(?<=[.!])\s+|\n+/).map((one) => normalize(one)).filter(Boolean);
-  if (sentences.length > 2 || sentences.some((one) => NOT_DONE.test(one) || ADVISES.test(one))) return false;
-  const about = new Set(normalize(asked).split(' ').filter((word) => word.length > 2 && !COMMON.test(word)).map(stem));
-  if (about.size < 3) return false;
-  return (sentences[0] ?? '').split(' ').some((word) => word.length > 2 && !COMMON.test(word) && about.has(stem(word)));
+function saysHowItIs(said: string, asked: string): boolean {
+  const about = normalize(asked.replace(/['’]/g, ' '));
+  if (/[?؟]\s*$/.test(asked) || SELF.test(about) || asksTheWorld(asked)) return false;
+  if (TOPIC_AR.test(about) || (/^[a-z]/.test(about) && TOPIC_EN.test(about) && !FINITE_EN.test(about)) || !/\s/.test(about)) return false;
+  const first = said
+    .split(/(?<=[.!؟?])\s+|\n+/)
+    .filter((one) => one.trim() && !/[?؟]\s*$/.test(one))
+    .slice(0, 2)
+    .map((one) => normalize(one.replace(/^(?:thanks|thank you|sorry|sure|ok(?:ay)?|great|good news|congratulations|شكرا|ابشر|أبشر|طيب|مبروك|العفو)\s*[,،:]\s*(?=\S)/i, '').replace(/['’]/g, ' ')));
+  return first.some((one) => !ADVISES.test(one) && !OWNS_UP.test(one));
 }
 
 /* ------------------------------------------------------------------- search */

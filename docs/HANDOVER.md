@@ -81,8 +81,9 @@ fixed, each with a test that fails on the commit before its fix.
   setting is not ("not the empty home", «مو الرئيسية») and whatever else is so ("even when the PDF is
   English") are read apart too: each had changed the wrong setting.
 - **An order said sideways** ("the rent is due today, take care of it") and answered as if it were
-  done has "nothing was sent" beside it, because the answer says the request back as a fact
-  (`restates` in `ask/checks.ts`). Small talk sometimes has the line as well.
+  done has "nothing was sent" beside it. Lists of such orders never held, so none is looked for
+  (`saysHowItIs` in `ask/checks.ts`): all but questions, things to look up, and answers that are only
+  advice or a kind word have the line. Some small talk has it too (5 of 31 tries); it is true there as well.
 - **"Don't listen to my microphone"**, "don't check for updates", «لا تحفظ محادثاتي» were answered
   "Okay, I won't do that" and nothing changed. What ZOOD does by itself is now turned off (`HABITS`
   in `ask/negation.ts`), or shown with what is still on: no switch turns off only the microphone, so
