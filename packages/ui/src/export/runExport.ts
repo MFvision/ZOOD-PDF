@@ -1,5 +1,6 @@
 import type { RemoteDocument } from '../core/client';
 import type { ParagraphData, TextLineData } from '../core/types';
+import { asksForPassword } from '../state/openCopy';
 import { documentStem, exportFileName, pageImageName, pagesArchiveName } from '../state/saveFile';
 import type { FileKind } from '../state/saveFile';
 import { buildDocx, readsRtl } from './docx';
@@ -61,6 +62,8 @@ export interface ExportResult {
   kind: FileKind;
   /** Some page images were too large for the chosen resolution and were drawn at a lower one. */
   reduced: boolean;
+  /** Made from a file that asks for a password, by `exportCurrentFile`: this one opens without. */
+  open?: true;
 }
 
 /** The reading side of a document, as `RemoteDocument` offers it. */
@@ -71,7 +74,7 @@ export type ExportableDocument = Pick<
 
 /** What export needs from the app: the file as it stands, and a core to read it with. */
 export interface ExportSource {
-  client: { open(bytes: ArrayBuffer, password?: string): Promise<ExportableDocument & { free(): Promise<void> }> };
+  client: { open(bytes: ArrayBuffer, password?: string): Promise<ExportableDocument & Pick<RemoteDocument, 'info'> & { free(): Promise<void> }> };
   currentFileBytes: () => Promise<ArrayBuffer | null>;
   documentPassword: string | undefined;
 }
@@ -106,7 +109,7 @@ export async function exportCurrentFile(
     };
     const result = await exportDocument(doc, { ...request, onProgress });
     signal?.throwIfAborted();
-    return result;
+    return result && asksForPassword(doc, password) ? { ...result, open: true } : result;
   } finally {
     await doc.free().catch(() => undefined);
   }
@@ -309,7 +312,7 @@ async function layoutPages(
       // What the box is set in, so that what differs from it is told as different.
       const runs = textHidden ? [] : own.map((l) => ownRuns(l, { ...main, font: p.font, size }));
       return {
-        ...box,
+        ...(own.length === 1 && !vertical ? standing(own[0]!, box, size) : box),
         lines: trimmed.map((l) => l.text),
         direction: p.direction,
         alignment: p.alignment,
@@ -337,6 +340,19 @@ async function layoutPages(
     request.onProgress?.(index + 1, doc.pageCount);
   }
   return { pages, reduced };
+}
+
+/**
+ * The box of one line of several looks, by where its letters stand and not by
+ * its own box, which is its topmost letter's: with a raised 2 and a larger
+ * word the line stood on the one under it. Its first line is as far under a
+ * box's top as its largest letters are high.
+ */
+function standing<T extends { y: number; height: number }>(line: TextLineData, box: T, size: number): T & { largest?: number } {
+  const runs = line.runs ?? [];
+  if (line.baseline === undefined || runs.length < 2) return box;
+  const largest = Math.max(size, ...runs.map((run) => run.size));
+  return { ...box, y: line.baseline - largest, height: largest * 1.2, ...(largest > size ? { largest } : {}) };
 }
 
 /** What the page's two drawings say a box's letters are painted in: null for letters of the picture's own, undefined where nothing was drawn to ask. */
@@ -450,12 +466,10 @@ async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onP
     const isTable = (item: PageItem) => item.kind === 'table';
     if (looks && items.some(isTable)) await fillTables(doc, index, items);
     let tables = pageTables(items, lines);
-    if (looks && tables.length > 0) {
-      // Lines cut at the tables' columns: each cell is asked how its own are set.
-      const { result } = await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index });
-      tables = tables.map((table) => dressed(table, result.lines, blocks, () => undefined, { color: true, bare: true }));
-    }
-    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables), blocks), tables });
+    // Lines cut at the tables' columns: each cell is asked how its own are set.
+    const cut = tables.length > 0 ? (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index })).result.lines : [];
+    if (looks) tables = tables.map((table) => dressed(table, cut, blocks, () => undefined, { color: true, bare: true }));
+    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables, cut), blocks), tables });
     onProgress?.(index + 1, doc.pageCount);
   }
   return pages;

@@ -147,12 +147,35 @@ final class BreakUITests: XCTestCase {
         say("typed-words-button", "the Edit button can be pressed while typing: \(edit.exists && edit.isHittable), Save: \(ui.app.buttons["document.save"].firstMatch.exists)")
         guard edit.exists, edit.isHittable else { return }
         edit.tap()
-        pause(3)
+        // The words go into the page first: on a busy Mac three seconds were
+        // not enough (iPad, 2027-01-01).
+        _ = ui.poll(timeout: 60) { ui.app.alerts.firstMatch.exists || (ui.page.exists && (ui.page.value as? String ?? "").contains("ZQX")) }
         shot("typing-after")
         let asked = ui.app.alerts.firstMatch.exists
         let text = ui.page.value as? String ?? ""
         say("typed-words-button", "Edit pressed while typing: asked \(asked), the words are on the page \(text.contains("ZQX"))")
         XCTAssertTrue(asked || text.contains("ZQX"), "the words typed are kept, or asked about")
+    }
+
+    /// The box words are typed in keeps the size of the text it was opened
+    /// on. A heading of one line that gets one more word goes on to a second
+    /// line, the box shows only that one, and the words before it are out of
+    /// sight while the person types (seen in two pictures of run 53067641212:
+    /// "الفصل الأول: لماذا وراق؟" showed as "وراق؟ ZQX").
+    func testTheBoxGrowsWithWhatIsTypedInEdit() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.threePages, arguments: ["-warraqFresh", "1"])
+        ui.waitForPage(containing: "الفصل")
+        let field = try XCTUnwrap(openField(ui), "the field opens")
+        let before = field.frame
+        // On a phone the field opens on a paragraph of five lines, whose last
+        // one has room for a sentence (run 53087769517): five of them do not fit.
+        let words = String(repeating: " and these are more words than the line this text stood on can hold", count: 5)
+        field.typeText(words)
+        XCTAssertTrue(ui.poll(timeout: 30) { (field.value as? String)?.contains(words) == true }, "typed")
+        let grew = ui.poll(timeout: 5) { field.frame.height > before.height * 1.4 || field.frame.width > before.width * 1.4 }
+        shot("edit-box-longer")
+        say("edit-box", "the box before \(before), after \(field.frame), the text '\(field.value as? String ?? "-")'")
+        XCTAssertTrue(grew, "the box grows with the words, so all of them can be read")
     }
 
     /// The app started again after it was ended with work unsaved. First as a

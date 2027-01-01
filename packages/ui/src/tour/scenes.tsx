@@ -848,7 +848,7 @@ function AiChatPart() {
       <div>
         <Steps steps={steps} phase={phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : 3)} />
         {!playing && <Replay onClick={replay} />}
-        <form
+        <form noValidate
           className="tour-try"
           onSubmit={(event) => {
             event.preventDefault();

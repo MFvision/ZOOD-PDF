@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import standardStamps from '../../public/stamps/en/manifest.json';
 import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
-import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
+import { HOLD_MS, LOAD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
@@ -17,10 +17,18 @@ import { installReadingOrder } from './embedText';
 import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
+import { installPageStrip } from './pageStrip';
+import { onePageAtATime } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
+import { installSteadyZoom } from './steadyZoom';
+import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
+import { Link2 } from 'lucide-react';
+import { useConfirm } from '../components/ConfirmDialog';
+import { installFieldNames } from '../forms/fieldNames';
 import { installRadioGroups } from '../forms/radioGroups';
+import { useT } from '../i18n/useT';
 import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar } from './embedTheme';
 
 /**
@@ -34,9 +42,6 @@ import { EMBED_COLORS, installThemeStyles, removeDuplicatedChrome, showMarkupBar
  * the strict CSP would block those requests anyway — silently, as a viewer
  * that never renders.
  */
-
-/** How long a page asked for waits, at the most, for a file coming on screen to have its opening zoom. */
-const HOLD_MS = 4250;
 
 /** Windows charset of Arabic in PDFium's fallback table (`FontCharset.ARABIC`). */
 const ARABIC_CHARSET = 178;
@@ -193,6 +198,12 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   const settings = useSettings();
   const night = useNight(theme, settings.nightReading);
   const langRef = useRef(lang);
+  const t = useT();
+  const { ask, dialog } = useConfirm();
+  const wordsRef = useRef({ t, ask });
+  useEffect(() => {
+    wordsRef.current = { t, ask };
+  }, [t, ask]);
   const markupRef = useRef(markupBar);
   // Its loading screens draw before its i18n plugin exists: their strings
   // come from Warraq's table from the first frame (vite/embedPatches.ts).
@@ -267,10 +278,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
-    // would undo it. Let go of below once the view has settled, or at most
-    // a few seconds on.
+    // would undo it. Let go of below once the view has settled, at most a few
+    // seconds after the file is loaded: until then EmbedPDF names page 1 of it,
+    // and a page gone to is lost (L25).
     const arriving = !same;
-    if (arriving) holdPages(HOLD_MS);
+    if (arriving) holdPages(LOAD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -296,7 +308,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         (error: unknown) => {
           if (openedRef.current !== documentId) return false;
           uiLog(`embedpdf could not load ${currentName}: ${String(error)}`);
-          if (arriving) releasePages();
+          releasePages();
           onError?.(!same);
           return false;
         },
@@ -307,7 +319,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       onOpened?.(current);
     } catch (error) {
       uiLog(`embedpdf could not open ${currentName}: ${JSON.stringify(error)}`);
-      if (arriving) releasePages();
+      releasePages();
       onError?.(!same);
       return;
     }
@@ -322,8 +334,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       seenRef.current.add(currentName);
       setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
     }
-    // A slow load outlasts the hold above: a page asked for waits from the
-    // load's end as well, until the opening zoom is set.
+    // Loaded: a page asked for waits only until the opening zoom is set.
     void loaded.then((ok) => {
       if (ok && openedRef.current === documentId && owedRef.current?.name === currentName) holdPages(HOLD_MS);
     });
@@ -342,9 +353,6 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       try {
         if (owed) {
           owedRef.current = null;
-          // Once the zoom below is set (and the start, 60 ms on): a page asked
-          // for can be gone to.
-          setTimeout(() => shownRef.current === currentName && releasePages(), 120);
           if (owed.again) {
             // Its thumbnails first: the zoom fits the room they leave.
             comeBackPanel(registry, panelsRef.current.get(currentName));
@@ -355,6 +363,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
             holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
+          // Its zoom is set, but for the second look at a small page 120 ms on
+          // (`applyOpenSettings`): after that a page asked for can be gone to.
+          setTimeout(() => shownRef.current === currentName && releasePages(), 140);
           // Once its zoom and start are set: in Arabic a page wider than the view
           // from its right edge, and the keyboard on the pages, so Page Down and
           // End read on without a Tab into them first.
@@ -445,72 +456,99 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   }, [lang]);
 
   return (
-    <PDFViewer
-      className="embed-viewer"
-      config={config}
-      onInit={(container) => {
-        containerRef.current = container;
-        installRtlStyles(container.shadowRoot);
-        installThemeStyles(container.shadowRoot);
-        shadowRef.current = container.shadowRoot;
-        setNightReading(container.shadowRoot, night);
-      }}
-      onReady={(registry) => {
-        uiLog('embedpdf ready');
-        registryRef.current = registry;
-        // Before the document opens, so its toolbar is never drawn in the
-        // wrong language first: EmbedPDF shows it only once one is open.
-        setEmbedLanguage(registry, langRef.current);
-        removeDuplicatedChrome(registry);
-        watchEmbedLinks(registry);
-        // The person's own signatures, offered again: EmbedPDF forgets them
-        // with the window that drew them.
-        signaturesRef.current?.();
-        const forget = rememberSignatures(registry);
-        // And one placed on a page that is stored turned stands upright.
-        const lie = installUpright(registry);
-        // A page asked for is reached though the view is resized on the way (journeys.ts).
-        const journeys = installJourneys(registry);
-        // Radio buttons drawn one after another are one question (radioGroups.ts).
-        const radios = installRadioGroups(registry);
-        // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
-        const jumps = linkJumpsIn(registry);
-        // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
-        const reach = installExtendSelection(registry);
-        // …a double click takes the whole word, and a triple click the whole line.
-        const word = installWordSelection(registry);
-        const line = installLineSelection(registry);
-        const ends = installLineEnds(registry);
-        // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
-        let order = () => undefined as void;
-        try {
-          order = installReadingOrder(registry);
-        } catch {
-          // No engine yet in this viewer: PDFium's own count stands.
-        }
-        signaturesRef.current = () => {
-          forget();
-          lie();
-          radios();
-          journeys();
-          jumps.stop();
-          reach();
-          word();
-          line();
-          ends();
-          order();
-        };
-        // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
-        turnsRef.current?.();
-        turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
-        watchZoom(registry, (zoom, documentId) => {
-          if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
-        });
-        edgeRef.current?.stop();
-        edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
-        onRegistry?.(registry);
-        openInTurn(registry, bytes, name, password);
-      }}
-    />
+    <>
+      {dialog}
+      <PDFViewer
+        className="embed-viewer"
+        config={config}
+        onInit={(container) => {
+          containerRef.current = container;
+          installRtlStyles(container.shadowRoot);
+          installThemeStyles(container.shadowRoot);
+          shadowRef.current = container.shadowRoot;
+          setNightReading(container.shadowRoot, night);
+        }}
+        onReady={(registry) => {
+          uiLog('embedpdf ready');
+          registryRef.current = registry;
+          // Before the document opens, so its toolbar is never drawn in the
+          // wrong language first: EmbedPDF shows it only once one is open.
+          setEmbedLanguage(registry, langRef.current);
+          removeDuplicatedChrome(registry);
+          watchEmbedLinks(registry);
+          // The person's own signatures, offered again: EmbedPDF forgets them
+          // with the window that drew them.
+          signaturesRef.current?.();
+          const forget = rememberSignatures(registry);
+          // And one placed on a page that is stored turned stands upright.
+          const lie = installUpright(registry);
+          // A page asked for is reached though the view is resized on the way (journeys.ts).
+          const journeys = installJourneys(registry);
+          // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
+          const steady = installSteadyZoom(registry);
+          // Radio buttons drawn one after another are one question (radioGroups.ts).
+          const radios = installRadioGroups(registry);
+          // A field's new name, and the link to a field that has it, are steps Undo takes back (fieldNames.ts).
+          const names = installFieldNames(registry, {
+            ask: (name) =>
+              wordsRef.current.ask({
+                title: wordsRef.current.t('forms.link.title'),
+                body: wordsRef.current.t('forms.link.body', { name }),
+                action: wordsRef.current.t('forms.link.go'),
+                icon: Link2,
+                undoable: true,
+              }),
+            say: (problem) => wordsRef.current.t(`forms.link.${problem}`),
+          });
+          // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
+          const words = installTextTool(registry);
+          // One page at a time shows one page, however wide the window (pageStrip.ts).
+          const strip = installPageStrip(registry);
+          // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
+          const jumps = linkJumpsIn(registry);
+          // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
+          const reach = installExtendSelection(registry);
+          // …a double click takes the whole word, and a triple click the whole line.
+          const word = installWordSelection(registry);
+          const line = installLineSelection(registry);
+          const ends = installLineEnds(registry);
+          // Before any page is measured: Arabic lines are counted as they are read (readingOrder.ts).
+          let order = () => undefined as void;
+          try {
+            order = installReadingOrder(registry);
+          } catch {
+            // No engine yet in this viewer: PDFium's own count stands.
+          }
+          signaturesRef.current = () => {
+            forget();
+            lie();
+            radios();
+            names();
+            journeys();
+            steady();
+            words();
+            jumps.stop();
+            strip();
+            reach();
+            word();
+            line();
+            ends();
+            order();
+          };
+          // One page at a time: the wheel and Page Down turn the page, read from the setting at each turn.
+          turnsRef.current?.();
+          turnsRef.current = installSinglePageTurns(registry, () => getSettings().pageLayout === 'single');
+          watchZoom(registry, (zoom, documentId) => {
+            if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
+          });
+          edgeRef.current?.stop();
+          // Not in the strip of "One page at a time": the right edge there is the last page's, and an Arabic
+          // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
+          edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
+          onRegistry?.(registry);
+          openInTurn(registry, bytes, name, password);
+        }}
+      />
+    </>
   );
 }

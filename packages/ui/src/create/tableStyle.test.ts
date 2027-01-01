@@ -20,8 +20,8 @@ const part = (name: string, text: string, ground: string) => `<a:${name}>${text}
 const words = (color: string, bold = false) => `<a:tcTxStyle${bold ? ' b="on"' : ''}><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef>${scheme(color)}</a:tcTxStyle>`;
 const styles = (id: string, parts: string) => `<a:tblStyleLst xmlns:a="${A}" def="${id}"><a:tblStyle styleId="{OTHER}" styleName="Other">${part('wholeTbl', words('lt1'), fill(scheme('dk1')))}</a:tblStyle><a:tblStyle styleId="${id}" styleName="Used">${parts}</a:tblStyle></a:tblStyleLst>`;
 
-function table(id: string, flags: string, list?: string, rows = 4, cell = '', cellProps = ''): TableBlock {
-  const row = `<a:tr h="370840">${'<a:tc><a:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US"/><a:t>x</a:t></a:r></a:p></a:txBody><a:tcPr PROPS>CELL</a:tcPr></a:tc>'.replace('CELL', cell).replace('PROPS', cellProps).repeat(3)}</a:tr>`;
+function table(id: string, flags: string, list?: string, rows = 4, cell = '', cellProps = '', runs = '<a:r><a:rPr lang="en-US"/><a:t>x</a:t></a:r>'): TableBlock {
+  const row = `<a:tr h="370840">${'<a:tc><a:txBody><a:bodyPr/><a:p>RUNS</a:p></a:txBody><a:tcPr PROPS>CELL</a:tcPr></a:tc>'.replace('RUNS', runs).replace('CELL', cell).replace('PROPS', cellProps).repeat(3)}</a:tr>`;
   const frame = `<p:graphicFrame><p:xfrm><a:off x="0" y="0"/><a:ext cx="6096000" cy="1483360"/></p:xfrm><a:graphic><a:graphicData><a:tbl><a:tblPr ${flags}><a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid>${'<a:gridCol w="2032000"/>'.repeat(3)}</a:tblGrid>${row.repeat(rows)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
   const rel = (n: number, type: string, target: string) => `<Relationship Id="rId${n}" Type="${R}/${type}" Target="${target}"/>`;
   const rels = (inside: string) => strToU8(`<Relationships xmlns="${RELS}">${inside}</Relationships>`);
@@ -80,6 +80,25 @@ describe('a table in one of PowerPoint’s styles', () => {
     expect(t.rows[4]![1]).toMatchObject({ bold: true, color: '#000000' });
     // The parts the table has turned off are not drawn.
     expect(column(table('{MINE}', '', list), 0)).toEqual(['#e7e6e6', '#e7e6e6', '#e7e6e6', '#e7e6e6']);
+  });
+
+  it('slants the words a part of the style slants, the first column’s say', () => {
+    const slanted = `<a:tcTxStyle b="on" i="on">${scheme('dk1')}</a:tcTxStyle>`;
+    const list = styles('{MINE}', part('wholeTbl', words('dk1'), '') + part('firstCol', slanted, ''));
+    const t = table('{MINE}', 'firstCol="1"', list, 1);
+    expect(t.rows[0]![0]!.blocks).toMatchObject([{ type: 'text', text: 'x', runs: [{ text: 'x', bold: true, italic: true, color: '#000000' }] }]);
+    expect(t.rows[0]![1]!.blocks).toBeUndefined();
+    // A word that says it stands upright does.
+    const upright = '<a:r><a:rPr i="0"/><a:t>x</a:t></a:r>';
+    expect(table('{MINE}', 'firstCol="1"', list, 1, '', '', upright).rows[0]![0]!.blocks).toBeUndefined();
+  });
+
+  it('keeps each word’s own look in a cell: one bold, one slanted, one lined, one red', () => {
+    const run = (props: string, text: string, inside = '') => `<a:r><a:rPr ${props}>${inside}</a:rPr><a:t>${text}</a:t></a:r>`;
+    const runs = run('sz="1400"', 'Paid ') + run('sz="1400" b="1"', 'late', '<a:solidFill><a:srgbClr val="C00000"/></a:solidFill>') + run('sz="1400" u="sng"', ' twice');
+    const t = table(ORANGE, '', undefined, 1, '', '', runs);
+    expect(t.rows[0]![0]!.text).toBe('Paid late twice');
+    expect(t.rows[0]![0]!.blocks).toMatchObject([{ text: 'Paid late twice', size: 14, spaceAfter: 0, runs: [{ text: 'Paid ' }, { text: 'late', bold: true, color: '#c00000' }, { text: ' twice', underline: true }] }]);
   });
 
   it('shades columns in turn when the table asks for that', () => {

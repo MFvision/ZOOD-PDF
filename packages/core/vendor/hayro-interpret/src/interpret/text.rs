@@ -8,6 +8,11 @@ use hayro_syntax::object;
 use hayro_syntax::page::Resources;
 use kurbo::Affine;
 
+/// Tells the device that an operator showing text begins, and where.
+pub(crate) fn begin_show<'a>(ctx: &Context<'a>, device: &mut impl Device<'a>) {
+    device.begin_show_text(ctx.get().ctm * ctx.get().text_state.text_matrix);
+}
+
 pub(crate) fn show_text_string<'a>(
     ctx: &mut Context<'a>,
     device: &mut impl Device<'a>,

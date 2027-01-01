@@ -222,6 +222,35 @@ impl<'a> Type3Glyph<'a> {
     pub fn as_unicode(&self) -> Option<BfString> {
         self.font.char_code_to_unicode(self.char_code)
     }
+
+    /// How far the pen moves past this glyph, in thousandths of the text's
+    /// size, as the font's `/Widths` and `/FontMatrix` have it. Nothing where
+    /// they give it no width.
+    pub fn advance_width(&self) -> Option<f32> {
+        let width = self.font.glyph_width(u8::try_from(self.char_code).ok()?);
+        Some(width.abs()).filter(|w| w.is_finite() && *w > 0.0)
+    }
+
+    /// What its font is called, without a subset's tag, where the file says.
+    pub fn postscript_name(&self) -> Option<&str> {
+        self.font.postscript_name()
+    }
+
+    /// The `/FontWeight` of its font, where the file says. The name of a
+    /// variable font is that of its regular weight in all of them.
+    pub fn font_weight(&self) -> Option<f32> {
+        self.font.weight()
+    }
+
+    /// Which of its font's glyphs it is.
+    pub fn glyph_id(&self) -> GlyphId {
+        self.glyph_id
+    }
+
+    /// A key of its font, as `OutlineGlyph::font_cache_key` is.
+    pub fn font_cache_key(&self) -> u128 {
+        self.font.cache_key()
+    }
 }
 
 impl CacheKey for Type3Glyph<'_> {

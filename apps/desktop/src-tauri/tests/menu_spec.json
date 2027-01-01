@@ -44,7 +44,8 @@
         { "id": "redo", "label": "Redo", "accelerator": "CmdOrCtrl+Shift+Z", "enabled": false, "separatorBefore": false },
         { "id": "edit-mode", "label": "Edit text", "enabled": false, "checked": false, "separatorBefore": true },
         { "id": "find", "label": "Find…", "accelerator": "CmdOrCtrl+F", "enabled": false, "separatorBefore": true },
-        { "id": "goto", "label": "Go to page…", "accelerator": "CmdOrCtrl+Shift+N", "enabled": false, "separatorBefore": false }
+        { "id": "goto", "label": "Go to page…", "accelerator": "CmdOrCtrl+Shift+N", "enabled": false, "separatorBefore": false },
+        { "id": "flatten", "label": "Flatten form", "enabled": false, "separatorBefore": true }
       ]
     },
     {

@@ -325,6 +325,31 @@ export function isYes(words: string): boolean {
   );
 }
 
+/**
+ * What lets something be done that was asked about first ("Should I do
+ * it?"): only a plain yes. `isYes` also takes words that agree to an offer,
+ * and those are not an answer to this: "open it" and «افتحه» may be a new
+ * request, "why not?", "right?", "sure?" and «أي؟» (which?) ask something
+ * back, and 24 of 75 such answers let versions be deleted (the third judge,
+ * 2026-12-31).
+ */
+const CLEAR_YES = new Set([
+  'yes', 'yeah', 'yea', 'yep', 'yup', 'sure', 'ok', 'okay', 'ok go', 'alright', 'do it', 'do that', 'go ahead', 'go for it', 'go on', 'please do', 'of course', 'definitely', 'absolutely', 'i am sure', 'im sure', 'i m sure', "i'm sure", 'confirm', 'confirmed', 'agreed', 'i agree', 'fine',
+  'بالتاكيد', 'موافق', 'موافقه', 'متاكد', 'متاكده', 'ابشر',
+  'نعم', 'ايوه', 'ايوا', 'ايه', 'اي', 'اية', 'اكيد', 'تمام', 'طيب', 'يلا', 'يالله', 'اوكي', 'اوك', 'ماشي', 'سوها', 'سويها', 'نفذ', 'نفذها',
+]);
+
+/** A plain yes to "Should I do it?", and nothing that asks, waits or says more. */
+export function isClearYes(words: string): boolean {
+  if (/[?؟]/.test(words)) return false;
+  // "Yes, do it now", «سوها لو سمحت».
+  const said = short(words).replace(/(?<=\S)(?: (?:now|please|thanks|thank you|zood|الحين|الان|لو سمحت|من فضلك|زود|يا زود|شكرا))+$/, '');
+  if (CLEAR_YES.has(said)) return true;
+  // "Sure, go ahead", «يلا سوها»: two of them.
+  const parts = said.split(' ');
+  return parts.length <= 5 && parts.some((_, at) => at > 0 && CLEAR_YES.has(parts.slice(0, at).join(' ')) && CLEAR_YES.has(parts.slice(at).join(' ')));
+}
+
 /** "No", «لا شكرًا»: what was offered is not wanted. */
 export function isNo(words: string): boolean {
   const said = short(words);
@@ -340,6 +365,52 @@ export function stillFresh(turn: LastTurn | null, now: number): turn is LastTurn
 /** Whether an answer ends with a question to the person: they are expected to answer it. */
 export function asksBack(say: string): boolean {
   return /[?؟]\s*$/.test(say.trim());
+}
+
+/** A recording no longer than this can be a lone yes or no: longer ones give the hearing model enough to tell the language by. */
+export const SHORT_ANSWER_S = 3;
+
+/**
+ * The languages a short spoken answer is heard as, or nothing: the hearing
+ * model then chooses, as for any request.
+ *
+ * A lone «نعم» or «لا» gives it too little to tell the language by, and was
+ * written as Hindi or Chinese. An Arabic question is answered in Arabic:
+ * held to it, 37 of 38 recordings were right, and 12 with English allowed
+ * beside it (measured 2026-12-31, `ask/talk.rs`). English "yes" and "no"
+ * were all right with both allowed, so an English question keeps both.
+ */
+export function answerLanguages(turn: LastTurn | null, seconds: number, now: number): string[] | null {
+  if (!stillFresh(turn, now) || !(seconds <= SHORT_ANSWER_S)) return null;
+  if (turn.url === null && !asksBack(turn.say)) return null;
+  const letters = (kind: RegExp) => turn.say.match(kind)?.length ?? 0;
+  return letters(/\p{Script=Arabic}/gu) > letters(/\p{Script=Latin}/gu) ? ['ar'] : ['ar', 'en'];
+}
+
+/**
+ * The language a short answer is read in once more, or nothing. People here
+ * answer an English question in Arabic too, and with English allowed beside
+ * it «لا» was written "La." or "Love.", and «نعم» "Nam.", "Now." or "No.".
+ * Of 57 recordings of Arabic speakers 20 were right; with the second reading
+ * 49 are, 8 are asked again, and none is taken for the opposite (the larger
+ * hearing model, 2026-12-31). Of 80 in English, 2 are asked again.
+ */
+export function readAgainAs(langs: readonly string[] | null, heard: string): string[] | null {
+  if (!langs || langs.length < 2 || /[ء-ي]/.test(heard)) return null;
+  return heard.trim().split(/\s+/).length <= 2 ? ['ar'] : null;
+}
+
+/**
+ * What was said, from both readings. Only a yes or a no is taken from the
+ * second. Where the two are opposite, nothing was heard and the person is
+ * asked again: «نعم» was heard "No.", and once «لا» was "Yeah.", which would
+ * have let something be done. The host itself gives nothing for a «نعم»
+ * that English hears as "no".
+ */
+export function settledAnswer(first: string, second: string): string {
+  if (isYes(first)) return isNo(second) ? '' : first;
+  if (isNo(first)) return second.trim() === '' || isYes(second) ? '' : first;
+  return isYes(second) || isNo(second) ? second : first;
 }
 
 /**

@@ -452,7 +452,7 @@ export async function ask(documentId: number, request: Ask, env: Env): Promise<v
       onText: (text, thinking) => patch({ text, thinking }),
       onProgress: (progress) => {
         update(documentId, (current) => ({ ...current, progress }));
-        if (progress) patch({ analyzed: true });
+        if (progress && !(progress.stage === 'reading' && progress.straight)) patch({ analyzed: true });
       },
     });
     if (discarded.delete(documentId)) {

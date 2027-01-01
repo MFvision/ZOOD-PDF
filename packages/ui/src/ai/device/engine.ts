@@ -55,6 +55,10 @@ export interface DeviceEngine {
   status(): Promise<ModelState>;
   /** Fetches the model — only ever called from the download button — verifying it before it is kept. */
   download(onProgress: (received: number, total: number) => void, signal: AbortSignal): Promise<void>;
+  /** Stops a download that something else began (another window), where the engine can. */
+  stopDownload?(): Promise<void>;
+  /** Tells how much has come of this model, whoever asked for it; answers what ends the listening. */
+  onDownload?(listener: (received: number, total: number) => void): () => void;
   remove(): Promise<void>;
   generate(messages: readonly ChatMessage[], options: GenerateOptions): Promise<Generated>;
   /**

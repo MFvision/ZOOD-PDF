@@ -4,14 +4,14 @@ import { SHEET_QUERY } from './sheetDrag';
 import { comboOf, normalizeKeys, shortcutLetter } from './shortcutEcho';
 import { isApplePlatform, useMenuModel } from './menuModel';
 import type { MenuItemModel } from './menuModel';
-import { isEditable } from './typing';
+import { isCovered, isEditable } from './typing';
 import { openSupportAt } from '../support/open';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { selectAllIn } from '../embed/selectAll';
 import { linkJumpsIn } from '../embed/linkJumps';
-import { deleteSelectedMarks, embedLayerOpen, putToolAway } from '../embed/markKeys';
+import { deleteSelectedMarks, embedLayerOpen, formToolInHand, putToolAway } from '../embed/markKeys';
 import { remoteView } from '../remote/store';
-import { commandActive, EMBED_COMMANDS, embedSearchField, focusEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
+import { commandActive, EMBED_COMMANDS, embedSearchField, reachEmbedSearch, runCommand, searchState, searchStep } from '../embed/embedControl';
 
 const isZoomInKey = (event: KeyboardEvent) =>
   event.key === '=' || event.key === '+' || event.code === 'Equal' || event.code === 'NumpadAdd';
@@ -34,6 +34,7 @@ export function useKeyboardShortcuts(): void {
   const dispatch = useAppDispatch();
   const services = useServices();
   const stateRef = useRef(state);
+  const servicesRef = useRef(services);
   // The commands whose keys the person changed (Settings › Keyboard), read at the key press.
   const menus = useMenuModel();
   const reboundRef = useRef<MenuItemModel[]>([]);
@@ -43,7 +44,8 @@ export function useKeyboardShortcuts(): void {
 
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    servicesRef.current = services;
+  }, [state, services]);
 
   useEffect(() => {
     reboundRef.current = menus.flatMap((menu) => menu.items).filter((item) => item.defaultKeys !== undefined && item.keys !== item.defaultKeys);
@@ -89,12 +91,14 @@ export function useKeyboardShortcuts(): void {
       }
       // Delete and Backspace remove the mark selected on the page, as its bin
       // button does (embed/markKeys.ts). While words are typed they are the
-      // typing's, and nothing goes from behind a dialog or the slides.
+      // typing's, and nothing goes from behind a dialog, the slides or one of
+      // EmbedPDF's own windows: Delete with its Print window open took away
+      // the mark that was selected behind it (2026-12-31).
       if ((event.key === 'Delete' || event.key === 'Backspace') && !mod && !event.altKey && !event.shiftKey) {
         const target = event.composedPath()[0] as Element | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || !services.embedShowing || warraqOwnsDocument(current)) return;
-        if (isEditable(target) || target?.closest?.('select') || document.querySelector('dialog[open]') || remoteView().presenting) return;
+        if (isEditable(target) || target?.closest?.('select') || isCovered() || embedLayerOpen(registry)) return;
         if (deleteSelectedMarks(registry)) event.preventDefault();
         return;
       }
@@ -105,8 +109,15 @@ export function useKeyboardShortcuts(): void {
         const target = event.composedPath()[0] as HTMLElement | undefined;
         const registry = services.embedRegistry;
         if (!hasDocument || !registry || event.defaultPrevented || layerOpenRef.current || !services.embedShowing || warraqOwnsDocument(current)) return;
-        const onPage = target?.isContentEditable === true && target.getRootNode() instanceof ShadowRoot;
-        if (isEditable(target) && !onPage) return;
+        const inView = target?.getRootNode() instanceof ShadowRoot;
+        const onPage = target?.isContentEditable === true && inView;
+        if (isEditable(target) && !onPage) {
+          // The boxes of a field's properties, open beside the page while the
+          // tool that made it is still in the hand: left first, which keeps
+          // what was typed (row J25, 2026-12-31). Any other box is its own.
+          if (!inView || !formToolInHand(registry)) return;
+          target?.blur();
+        }
         if (!putToolAway(registry)) return;
         event.preventDefault();
         if (onPage) target.blur();
@@ -220,20 +231,26 @@ export function useKeyboardShortcuts(): void {
         }
         return;
       }
-      if (!hasDocument || !registry) return;
-      const searching = commandActive(registry, EMBED_COMMANDS.find);
-      // Ctrl+F: the search field, ready to type in; pressed again, it stays open.
-      if (mod && !event.altKey && !event.shiftKey && shortcutLetter(event) === 'f' && !warraqOwnsDocument(current)) {
+      // Ctrl+F: the search field, ready to type in; pressed again, it stays
+      // open. Just after a file opens there is no viewer to ask yet: the
+      // search is opened once there is, and what is typed waits for it.
+      if (hasDocument && mod && !event.altKey && !event.shiftKey && shortcutLetter(event) === 'f' && !warraqOwnsDocument(current)) {
         take();
-        if (!searching) runCommand(registry, EMBED_COMMANDS.find);
-        let tries = 0;
-        const reach = () => {
-          if (focusEmbedSearch() || (tries += 1) > 20) return;
-          setTimeout(reach, 50);
-        };
-        reach();
+        const searched = current.document?.id;
+        reachEmbedSearch(() => {
+          const now = stateRef.current;
+          if (now.view !== 'viewer' || now.document?.id !== searched || warraqOwnsDocument(now)) return null;
+          // A window over the pages has the keyboard: nothing typed into it is kept from it.
+          if (document.querySelector('dialog[open], [aria-modal="true"]')) return null;
+          const viewer = servicesRef.current.embedRegistry;
+          if (!viewer) return false;
+          if (!commandActive(viewer, EMBED_COMMANDS.find)) runCommand(viewer, EMBED_COMMANDS.find);
+          return commandActive(viewer, EMBED_COMMANDS.find);
+        });
         return;
       }
+      if (!hasDocument || !registry) return;
+      const searching = commandActive(registry, EMBED_COMMANDS.find);
       // Esc in the search field closes the search, as in every reader, and
       // the pages have the keyboard again. EmbedPDF's panel has no key for
       // it: "Esc: close bar or dialog" in the list of shortcuts did nothing
@@ -254,7 +271,7 @@ export function useKeyboardShortcuts(): void {
           else if (event.key === 'F3') {
             take();
             if (!searching) runCommand(registry, EMBED_COMMANDS.find);
-            setTimeout(() => focusEmbedSearch(), 50);
+            reachEmbedSearch();
           }
         }
         return;

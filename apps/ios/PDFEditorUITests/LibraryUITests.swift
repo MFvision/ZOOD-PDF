@@ -32,8 +32,21 @@ final class LibraryUITests: XCTestCase {
         if importCorpus {
             app.launchArguments += ["-warraqImport", try corpus]
         }
+        // The app writes down the fingers that reach it: whether a switch that
+        // did not turn was never pressed or did not answer.
+        let notes = FileManager.default.temporaryDirectory.appending(path: "holdups-\(UUID().uuidString).txt")
+        holdups = notes
+        app.launchArguments += ["-warraqHoldups", notes.path]
         app.launch()
         return app
+    }
+
+    private var holdups: URL?
+
+    /// The last fingers that reached the app.
+    private func fingers() -> String {
+        guard let holdups, let lines = try? String(contentsOf: holdups, encoding: .utf8) else { return "nothing written" }
+        return lines.split(separator: "\n").filter { $0.contains("finger") }.suffix(6).joined(separator: "; ")
     }
 
     /// Waits until the index holds `count` documents (the status line's
@@ -130,7 +143,7 @@ final class LibraryUITests: XCTestCase {
         let control = scansOnly.switches.firstMatch
         if control.exists { control.tap() } else { scansOnly.tap() }
         let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: scansOnly)
-        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed, "Scans only is on: \(scansOnly.value ?? "nothing")")
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed, "Scans only is on: \(scansOnly.value ?? "nothing"), the row at \(scansOnly.frame), its switch at \(control.exists ? control.frame : .zero), \(fingers())")
         app.buttons["sheet.done"].tap()
     }
 

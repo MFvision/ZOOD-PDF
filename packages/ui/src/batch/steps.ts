@@ -21,7 +21,7 @@ import { EXPORT_FORMATS, RESOLUTIONS, DEFAULT_RESOLUTION } from '../export/forma
 import type { ExportFormat } from '../export/formats';
 import { exportDocument } from '../export/runExport';
 import type { Lang, TKey, TParams } from '../i18n/messages';
-import { DEFAULT_FORM, hasContent, specOf } from '../marks/markSpec';
+import { DEFAULT_FORM, hasContent, markFont, specOf } from '../marks/markSpec';
 import type { MarkForm, MarkPosition, NumberFormat } from '../marks/markSpec';
 import { NO_CLEANUP, anyCleanup, sanitizeCleanup } from '../ocr/cleanup';
 import type { CleanupOptions } from '../ocr/cleanup';
@@ -175,7 +175,7 @@ const ocr: StepDefinition<OcrStep> = {
   },
   problem: (o) => (o.languages.length === 0 ? 'batch.problem.languages' : null),
   async run(doc, o, context) {
-    const { bytes } = await recognizeFile(
+    const { bytes, unread, unclear } = await recognizeFile(
       context.client,
       doc.bytes,
       doc.password,
@@ -187,6 +187,10 @@ const ocr: StepDefinition<OcrStep> = {
       // One Tesseract for the whole batch, not one a file.
       await context.recognizer(o.languages),
     );
+    // Said as Scan & OCR's own panel says it.
+    const named = (pages: number[]) => ({ pages: `\u2066${listOf(pages)}\u2069` });
+    if (unread.length > 0) context.onLeftOut({ key: 'ocr.unread', params: named(unread) });
+    if (unclear.length > 0) context.onLeftOut({ key: 'ocr.unclear', params: named(unclear) });
     return { ...doc, bytes };
   },
 };
@@ -396,7 +400,7 @@ const pageMarks: StepDefinition<MarksStep> = {
     const count = await withDocument(context, doc, async (open) => open.pageCount);
     const pages = choosePages(o.pages, count) ?? [];
     if (pages.length === 0) return doc;
-    const font = await loadEditFont(o.form.font);
+    const font = await loadEditFont(markFont(o.form, { fileName: context.name, now: context.now }));
     const { blobs } = await context.client.callStatic<{ id: number }>(
       'marks.add',
       {
@@ -556,7 +560,8 @@ const exportStep: StepDefinition<ExportStep> = {
       });
       if (!result) throw new StepError('batch.error.noText');
       const extension = result.fileName.slice(result.fileName.lastIndexOf('.') + 1) || o.format;
-      return { bytes: buffer(result.bytes), extension };
+      // Nothing it makes has a password: not of a file that asks for one, nor of pages taken from it.
+      return { bytes: buffer(result.bytes), extension, ...(doc.password || doc.bare ? { bare: true as const } : {}) };
     }),
 };
 

@@ -12,10 +12,12 @@
 //!   middle under a mark, or two fifths of its area, is cut out of the
 //!   string, and an adjustment the width of what was cut is put in its
 //!   place, so every glyph after it on the line stays exactly where it was.
-//!   A glyph with no advance of its own (a haraka, a mark set over its
-//!   letter) goes with the glyph before it. A font whose advances are
-//!   guesses (`fonts::Font::unsure`) loses the whole run when any of it is
-//!   under a mark. Marked content round a cut glyph loses its properties
+//!   A glyph with no advance of its own (a haraka, the dots some programs
+//!   draw apart from their letter) goes with the letter it is drawn for
+//!   (`goes`), and the glyphs ZOOD draws one
+//!   letter with go together ("لا" is one drawing and two characters). A
+//!   font whose advances are guesses (`fonts::Font::unsure`) loses the whole
+//!   run when any of it is under a mark. Marked content round a cut glyph loses its properties
 //!   bar its `/MCID` — an `/ActualText`, `/Alt` or `/E` there would still
 //!   say what was cut.
 //! * **Pictures.** An image drawn over a mark is drawn from a copy whose
@@ -150,6 +152,142 @@ impl Marks<'_> {
             .fold(0.0, f32::max);
         whole > 0.0 && under >= 0.25 * whole
     }
+}
+
+/// A glyph of a show operator, where it is drawn.
+struct Placed {
+    /// The string it is in, among the operator's items, and its bytes there.
+    item: usize,
+    bytes: Range<usize>,
+    /// How far it moves the pen, in text space.
+    adv: f32,
+    /// Where the pen stood before and after it, on the page.
+    at: (f32, f32),
+    end: (f32, f32),
+    /// An em along its line, on the page.
+    em: (f32, f32),
+    /// It has no advance: a dot or a haraka, drawn for the letter beside it.
+    loose: bool,
+    cut: bool,
+}
+
+/// A show operator read but not settled: see [`Walker::settle`].
+struct Shown {
+    range: Range<usize>,
+    prefix: String,
+    items: Vec<Object>,
+    size: f32,
+    glyphs: Vec<Placed>,
+    /// Glyphs that are cut together or not at all.
+    whole: Vec<Range<usize>>,
+    /// Its boxes are guesses and one of them touches a mark.
+    unsure: bool,
+    /// The marked-content sequences it is drawn in, outermost first.
+    inside: Vec<usize>,
+}
+
+impl Shown {
+    fn last_letter(&self) -> Option<Letter> {
+        let last = self.glyphs.iter().rev().find(|g| !g.loose)?;
+        Some(Letter::of(last, self.inside.last().copied()))
+    }
+}
+
+/// What a show operator came to.
+enum Placing {
+    Nothing,
+    /// Taken out whole, as it could not be read.
+    Gone,
+    Shown(Box<Shown>),
+}
+
+/// A glyph that moves the pen, as the dots beside it see it.
+#[derive(Clone, Copy)]
+struct Letter {
+    at: (f32, f32),
+    end: (f32, f32),
+    /// The innermost marked-content sequence it is drawn in.
+    inside: Option<usize>,
+    cut: bool,
+}
+
+impl Letter {
+    fn of(g: &Placed, inside: Option<usize>) -> Letter {
+        Letter {
+            at: g.at,
+            end: g.end,
+            inside,
+            cut: g.cut,
+        }
+    }
+}
+
+/// For each of `letters`, the nearest one there is before it and after it.
+fn neighbours(letters: &[Option<Letter>]) -> Vec<(Option<usize>, Option<usize>)> {
+    let mut out = vec![(None, None); letters.len()];
+    let mut last = None;
+    for (i, l) in letters.iter().enumerate() {
+        out[i].0 = last;
+        if l.is_some() {
+            last = Some(i);
+        }
+    }
+    let mut next = None;
+    for (i, l) in letters.iter().enumerate().rev() {
+        out[i].1 = next;
+        if l.is_some() {
+            next = Some(i);
+        }
+    }
+    out
+}
+
+/// Whether a glyph with no advance is taken out: it goes with the letter it
+/// is drawn for, whichever side of it that was drawn on, and stays with it.
+///
+/// Programs that draw a letter and its dots apart (Chrome in Noto Naskh,
+/// Google Docs) draw the dots first as often as last, from a point that may
+/// lie well under the line. Judged by that point alone, the dots of a
+/// redacted word stayed on the page, and the word above it lost its own
+/// (2027-01-01).
+fn goes(g: &Placed, inside: Option<usize>, beside: [Option<&Letter>; 2]) -> bool {
+    let em = (g.em.0 * g.em.0 + g.em.1 * g.em.1).sqrt();
+    if em.is_nan() || em <= 1e-6 {
+        return g.cut;
+    }
+    let (ux, uy) = (g.em.0 / em, g.em.1 / em);
+    // How far, in ems, the dot stands outside the letter along the line;
+    // nothing for a letter on another line.
+    let away = |l: &Letter| -> Option<f32> {
+        let along = |p: (f32, f32)| ((p.0 - g.at.0) * ux + (p.1 - g.at.1) * uy) / em;
+        let across = ((l.at.1 - g.at.1) * ux - (l.at.0 - g.at.0) * uy) / em;
+        let (a, b) = (along(l.at), along(l.end));
+        let (lo, hi) = (a.min(b), a.max(b));
+        (across.abs() <= 1.5).then(|| lo.max(-hi).max(0.0))
+    };
+    let near: Vec<(&Letter, f32)> = beside
+        .into_iter()
+        .flatten()
+        .filter_map(|l| away(l).map(|d| (l, d)))
+        .filter(|(_, d)| *d <= 1.0)
+        .collect();
+    // Drawn in one sequence with one of them: that is its letter.
+    let same: Vec<&(&Letter, f32)> = near
+        .iter()
+        .filter(|(l, _)| inside.is_some() && l.inside == inside)
+        .collect();
+    if let [(only, _)] = same[..] {
+        if near.len() > 1 {
+            return only.cut;
+        }
+    }
+    // Else the one it stands over; over both, where they meet, it goes when
+    // either does.
+    let Some(least) = near.iter().map(|(_, d)| *d).reduce(f32::min) else {
+        return g.cut;
+    };
+    let taken = near.iter().any(|(l, d)| *d <= least + 0.05 && l.cut);
+    taken || (least > 0.05 && g.cut)
 }
 
 /// The graphics state a `q` saves: the transform and the text state.
@@ -303,7 +441,14 @@ impl<'a> Walker<'a> {
         };
         let mut saved: Vec<Gs> = Vec::new();
         let (mut tm, mut tlm) = (Matrix::IDENTITY, Matrix::IDENTITY);
+        // Every marked-content sequence met, and those open now, outermost
+        // first: one may close before it is known whether it held cut text.
         let mut mc: Vec<Mc> = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        // Show operators whose dots wait for the letter after them, and the
+        // last letter drawn before them.
+        let mut waiting: Vec<Shown> = Vec::new();
+        let mut before: Option<Letter> = None;
         // The path being built: its operators' ranges, its box, and whether
         // a clip was asked for before it is painted.
         let mut path: Vec<Range<usize>> = Vec::new();
@@ -368,24 +513,46 @@ impl<'a> Walker<'a> {
                     tm = tlm;
                 }
                 b"Tj" | b"TJ" | b"'" | b"\"" => {
-                    let cut = self.show(&op, content, &mut gs, &mut tm, &mut tlm, &mut edits)?;
-                    if cut {
-                        for open in mc.iter_mut() {
-                            open.cut = true;
+                    match self.show(&op, content, &mut gs, &mut tm, &mut tlm, &mut edits)? {
+                        Placing::Nothing => {}
+                        Placing::Gone => open.iter().for_each(|k| mc[*k].cut = true),
+                        Placing::Shown(mut shown) => {
+                            shown.inside = open.clone();
+                            let own = open.last().copied();
+                            let first = shown.glyphs.iter().find(|g| !g.loose);
+                            if let Some(first) = first.map(|g| Letter::of(g, own)) {
+                                for mut w in waiting.drain(..) {
+                                    let last = w.last_letter().or(before);
+                                    if self.settle(
+                                        &mut w,
+                                        before.as_ref(),
+                                        Some(&first),
+                                        &mut edits,
+                                    ) {
+                                        w.inside.iter().for_each(|k| mc[*k].cut = true);
+                                    }
+                                    before = last;
+                                }
+                            }
+                            waiting.push(*shown);
                         }
                     }
                 }
-                b"BMC" => mc.push(Mc {
-                    open: None,
-                    mcid: None,
-                    cut: false,
-                }),
+                b"BMC" => {
+                    open.push(mc.len());
+                    mc.push(Mc {
+                        open: None,
+                        mcid: None,
+                        cut: false,
+                    });
+                }
                 b"BDC" => {
                     let tag = op
                         .name(0)
                         .map(<[u8]>::to_vec)
                         .unwrap_or_else(|| b"Span".to_vec());
                     let mcid = self.mcid(&op, content, resources);
+                    open.push(mc.len());
                     mc.push(Mc {
                         open: Some((op.range.clone(), tag)),
                         mcid,
@@ -393,9 +560,7 @@ impl<'a> Walker<'a> {
                     });
                 }
                 b"EMC" => {
-                    if let Some(closed) = mc.pop() {
-                        close(closed, &mut edits, &mut mcids);
-                    }
+                    open.pop();
                 }
                 b"m" | b"l" | b"c" | b"v" | b"y" | b"re" | b"h" => {
                     let numbers: Vec<f32> = op
@@ -487,10 +652,17 @@ impl<'a> Walker<'a> {
                 _ => {}
             }
         }
-        // A sequence left open at the end of the stream is closed by no
-        // EMC here, but its properties are as telling.
-        while let Some(open) = mc.pop() {
-            close(open, &mut edits, &mut mcids);
+        for mut w in waiting {
+            let last = w.last_letter().or(before);
+            if self.settle(&mut w, before.as_ref(), None, &mut edits) {
+                w.inside.iter().for_each(|k| mc[*k].cut = true);
+            }
+            before = last;
+        }
+        // One left open at the end of the stream is closed by no EMC here,
+        // but its properties are as telling.
+        for met in mc {
+            close(met, &mut edits, &mut mcids);
         }
         let depth_left = saved.len();
         if edits.is_empty() {
@@ -546,8 +718,10 @@ impl<'a> Walker<'a> {
         props.as_dict().ok()?.get(b"MCID").ok()?.as_i64().ok()
     }
 
-    /// A show operator: its glyphs placed, the ones under a mark cut, the
-    /// pen moved as the reader moves it. True when anything was cut.
+    /// A show operator: its glyphs placed, and the pen moved as the reader
+    /// moves it. What is cut of them is for [`Walker::settle`] to say: a dot
+    /// drawn before its letter goes with a letter not met yet. `None` when it
+    /// draws nothing that can be cut; `cut` when it was taken out whole.
     fn show(
         &mut self,
         op: &Op,
@@ -556,26 +730,27 @@ impl<'a> Walker<'a> {
         tm: &mut Matrix,
         tlm: &mut Matrix,
         edits: &mut Vec<(Range<usize>, Vec<u8>)>,
-    ) -> Result<bool> {
+    ) -> Result<Placing> {
         let name = op.operator.as_slice();
-        let Ok(parsed) = Content::decode(&content[op.range.clone()]) else {
-            return self.unreadable(op, gs, tm, edits);
-        };
-        let Some(operation) = parsed.operations.into_iter().next() else {
-            return self.unreadable(op, gs, tm, edits);
+        let parsed = Content::decode(&content[op.range.clone()]).ok();
+        let Some(operation) = parsed.and_then(|p| p.operations.into_iter().next()) else {
+            return Ok(match self.unreadable(op, gs, tm, edits)? {
+                true => Placing::Gone,
+                false => Placing::Nothing,
+            });
         };
         let mut prefix = String::new();
         let items: Vec<Object> = match name {
             b"TJ" => match operation.operands.first() {
                 Some(Object::Array(a)) => a.clone(),
-                _ => return Ok(false),
+                _ => return Ok(Placing::Nothing),
             },
             b"\"" => {
                 let (Some(aw), Some(ac)) = (
                     operation.operands.first().and_then(num),
                     operation.operands.get(1).and_then(num),
                 ) else {
-                    return Ok(false);
+                    return Ok(Placing::Nothing);
                 };
                 gs.word_spacing = aw;
                 gs.char_spacing = ac;
@@ -600,13 +775,13 @@ impl<'a> Walker<'a> {
                 translate(adv * gs.scale, 0.0)
             }
         };
-        // Every glyph: (item, its bytes, advance along the line, cut).
-        let mut glyphs: Vec<(usize, Range<usize>, f32, bool)> = Vec::new();
+        let mut glyphs: Vec<Placed> = Vec::new();
         let mut touched = false;
+        let mut whole = Vec::new();
         for (k, item) in items.iter().enumerate() {
             match item {
                 Object::String(bytes, _) => {
-                    let mut before_cut = false;
+                    let first = glyphs.len();
                     for code in font.codes(bytes) {
                         let spacing =
                             gs.char_spacing + if code.space { gs.word_spacing } else { 0.0 };
@@ -634,14 +809,30 @@ impl<'a> Walker<'a> {
                         if self.marks.touch(&bounds(&quad)) {
                             touched = true;
                         }
-                        let cut = if code.advance.abs() < 0.01 {
-                            before_cut || self.marks.cover_glyph(&quad)
-                        } else {
-                            self.marks.cover_glyph(&quad)
-                        };
-                        before_cut = cut;
-                        glyphs.push((k, code.bytes.clone(), adv, cut));
+                        let frame = Matrix([size * gs.scale, 0.0, 0.0, size, 0.0, gs.rise])
+                            .then(*tm)
+                            .then(gs.ctm);
+                        glyphs.push(Placed {
+                            item: k,
+                            bytes: code.bytes.clone(),
+                            adv,
+                            at: frame.apply(0.0, 0.0),
+                            end: if font.vertical {
+                                frame.apply(0.0, 0.0)
+                            } else {
+                                frame.apply(code.advance, 0.0)
+                            },
+                            em: {
+                                let (o, e) = (frame.apply(0.0, 0.0), frame.apply(1.0, 0.0));
+                                (e.0 - o.0, e.1 - o.1)
+                            },
+                            loose: !font.vertical && code.advance.abs() < 0.01,
+                            cut: self.marks.cover_glyph(&quad),
+                        });
                         *tm = along(adv).then(*tm);
+                    }
+                    if font.whole_strings {
+                        whole.push(first..glyphs.len());
                     }
                 }
                 other => {
@@ -652,20 +843,67 @@ impl<'a> Walker<'a> {
                 }
             }
         }
-        if font.unsure && touched {
-            // Its boxes are guesses: none of the run is trusted to be clear.
-            for g in glyphs.iter_mut() {
-                g.3 = true;
+        if glyphs.is_empty() {
+            return Ok(Placing::Nothing);
+        }
+        Ok(Placing::Shown(Box::new(Shown {
+            range: op.range.clone(),
+            prefix,
+            items,
+            size,
+            glyphs,
+            whole,
+            unsure: font.unsure && touched,
+            inside: Vec::new(),
+        })))
+    }
+
+    /// What is cut of a show operator, now that the letters on both sides of
+    /// it are known: `before` and `after` are the last one drawn ahead of it
+    /// that moves the pen, and the first one behind it, each with the
+    /// sequence it was drawn in. True when anything was cut.
+    fn settle(
+        &mut self,
+        shown: &mut Shown,
+        before: Option<&Letter>,
+        after: Option<&Letter>,
+        edits: &mut Vec<(Range<usize>, Vec<u8>)>,
+    ) -> bool {
+        let own = shown.inside.last().copied();
+        let letters: Vec<Option<Letter>> = shown
+            .glyphs
+            .iter()
+            .map(|g| (!g.loose).then(|| Letter::of(g, own)))
+            .collect();
+        for (i, at) in neighbours(&letters).into_iter().enumerate() {
+            let g = &shown.glyphs[i];
+            if !g.loose {
+                continue;
             }
+            let of = |k: Option<usize>| k.and_then(|k| letters[k].as_ref());
+            let owner = [of(at.0).or(before), of(at.1).or(after)];
+            shown.glyphs[i].cut = goes(g, own, owner);
+        }
+        for range in &shown.whole {
+            if shown.glyphs[range.clone()].iter().any(|g| g.cut) {
+                shown.glyphs[range.clone()]
+                    .iter_mut()
+                    .for_each(|g| g.cut = true);
+            }
+        }
+        if shown.unsure {
+            // Its boxes are guesses: none of the run is trusted to be clear.
+            shown.glyphs.iter_mut().for_each(|g| g.cut = true);
             self.counts.runs += 1;
         }
-        let cut = glyphs.iter().filter(|g| g.3).count();
+        let cut = shown.glyphs.iter().filter(|g| g.cut).count();
         if cut == 0 {
-            return Ok(false);
+            return false;
         }
         self.counts.glyphs += cut;
         // The run again, with each cut glyph's bytes replaced by the
         // adjustment that moves the pen as far as the glyph did.
+        let size = shown.size;
         let mut out: Vec<String> = Vec::new();
         let mut pending = 0.0f32;
         let flush = |out: &mut Vec<String>, pending: &mut f32| {
@@ -674,23 +912,23 @@ impl<'a> Walker<'a> {
             }
             *pending = 0.0;
         };
-        let mut g = glyphs.iter().peekable();
-        for (k, item) in items.iter().enumerate() {
+        let mut g = shown.glyphs.iter().peekable();
+        for (k, item) in shown.items.iter().enumerate() {
             match item {
                 Object::String(bytes, _) => {
                     let mut kept: Vec<u8> = Vec::new();
-                    while let Some((_, range, adv, cut)) = g.next_if(|x| x.0 == k) {
-                        if *cut {
+                    while let Some(glyph) = g.next_if(|x| x.item == k) {
+                        if glyph.cut {
                             if !kept.is_empty() {
                                 flush(&mut out, &mut pending);
                                 out.push(hex(&kept));
                                 kept.clear();
                             }
                             if size.abs() > 1e-6 {
-                                pending += -adv / size * 1000.0;
+                                pending += -glyph.adv / size * 1000.0;
                             }
                         } else {
-                            kept.extend_from_slice(&bytes[range.clone()]);
+                            kept.extend_from_slice(&bytes[glyph.bytes.clone()]);
                         }
                     }
                     if !kept.is_empty() {
@@ -706,9 +944,9 @@ impl<'a> Walker<'a> {
             }
         }
         flush(&mut out, &mut pending);
-        let text = format!("{prefix}[{}] TJ", out.join(" "));
-        edits.push((op.range.clone(), text.into_bytes()));
-        Ok(true)
+        let text = format!("{}[{}] TJ", shown.prefix, out.join(" "));
+        edits.push((shown.range.clone(), text.into_bytes()));
+        true
     }
 
     /// A show operator whose operands cannot be read: taken out whole if it

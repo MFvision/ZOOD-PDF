@@ -43,6 +43,7 @@ export function AuthorityPicker({ value, onChange }: { value: string; onChange: 
             className="text-input"
             dir="ltr"
             type="url"
+            title=""
             spellCheck={false}
             placeholder="https://tsa.example/tsr"
             value={custom}

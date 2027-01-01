@@ -745,6 +745,176 @@ fn a_whole_tiff_is_not_said_to_be_cut_short() {
     }
 }
 
+fn create_fixture(name: &str) -> Vec<u8> {
+    let folder = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tests/fixtures/create/"
+    );
+    std::fs::read(format!("{folder}{name}")).unwrap()
+}
+
+/// `bytes` with `many` of them written over from `at` on, the way a bad disk
+/// or a broken copy leaves a file: its length is right and its middle is not.
+fn scrambled(bytes: &[u8], at: usize, many: usize) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let mut state = 0x9E37_79B9_7F4A_7C15u64 ^ at as u64;
+    for b in &mut out[at..at + many] {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *b = state as u8;
+    }
+    out
+}
+
+#[test]
+fn a_scan_damaged_in_its_middle_is_named() {
+    for name in ["fax3", "fax4", "lzw", "packbits", "deflate", "jpeg"] {
+        let whole = create_fixture(&format!("pages-{name}.tiff"));
+        let (v, _) = from_pictures(vec![whole.clone()]);
+        assert_eq!(v["pages"], 2, "{name}: {v}");
+        assert_eq!(v["cutShort"], json!([]), "{name}, whole: {v}");
+        // Within the first page's strip, which Pillow writes first.
+        let middle = whole.len() / 5;
+        let (v, _) = from_pictures(vec![scrambled(&whole, middle, 300)]);
+        assert_eq!(v["pages"], 2, "{name}: {v}");
+        assert_eq!(v["cutShort"], json!([0]), "{name}, damaged: {v}");
+    }
+}
+
+/// `many` bytes from `at` on written over with one value, as a bad sector or a
+/// download that skipped leaves them.
+fn blotted(bytes: &[u8], at: usize, many: usize, value: u8) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[at..at + many].fill(value);
+    out
+}
+
+/// The third judge's fillings: every byte of them is one an encoder may write,
+/// so only counting the picture's blocks, or its rows, shows them.
+#[test]
+fn a_scan_or_photo_written_over_with_ordinary_bytes_is_named() {
+    let mut missed = Vec::new();
+    for (name, pages) in [
+        ("photo-arabic.jpg", 1),
+        ("pages-jpeg.tiff", 2),
+        ("pages-fax4.tiff", 2),
+    ] {
+        let whole = create_fixture(name);
+        for value in [0x5A, 0x00, 0xFF] {
+            for part in [10, 20, 30, 60, 70, 80] {
+                let at = whole.len() * part / 100;
+                let (v, _) = from_pictures(vec![blotted(&whole, at, 600, value)]);
+                assert_eq!(v["pages"], pages, "{name}: {v}");
+                if v["cutShort"] != json!([0]) {
+                    missed.push(format!("{name}, {value:#04X} at {part}%"));
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "not named: {missed:#?}");
+}
+
+/// Every shape a JPEG's pixels are commonly written in is read to its end.
+#[test]
+fn a_whole_photo_is_not_called_damaged_however_it_is_written() {
+    for name in [
+        "progressive",
+        "progressive-restarts",
+        "restarts",
+        "cmyk",
+        "narrow",
+    ] {
+        let photo = create_fixture(&format!("photo-{name}.jpg"));
+        let (v, _) = from_pictures(vec![photo.clone()]);
+        assert_eq!(v["cutShort"], json!([]), "{name}: {v}");
+        // Beside a sound one: the decoder may refuse it altogether, and then
+        // it is named as a picture that could not be read.
+        let damaged = blotted(&photo, photo.len() * 6 / 10, 60, 0x5A);
+        let (v, _) = from_pictures(vec![photo, damaged]);
+        let named = v["cutShort"] == json!([1]) || v["leftOut"] == json!([1]);
+        assert!(named, "{name}, damaged: {v}");
+    }
+}
+
+/// Both pages of a scan in `tests/fixtures/create`, drawn.
+fn drawn(name: &str) -> Vec<Vec<u8>> {
+    let (v, pdf) = from_pictures(vec![create_fixture(name)]);
+    assert_eq!(v["pages"], 2, "{name}: {v}");
+    assert_eq!(v["cutShort"], json!([]), "{name}: {v}");
+    let doc = Document::open(pdf, None).unwrap();
+    (0..2)
+        .map(|k| doc.render_page(k, 1.0).unwrap().rgba)
+        .collect()
+}
+
+#[test]
+fn a_scan_reads_the_same_however_its_bytes_are_laid_out() {
+    // Fax software fills each line's end mark to a whole byte, and some
+    // scanners store every byte backwards. Those pages came out as noise.
+    for (plain, others) in [
+        (
+            "fax3",
+            &["fax3-filled", "fax3-filled-2d", "fax3-backwards"][..],
+        ),
+        ("lzw", &["lzw-backwards"]),
+        ("packbits", &["packbits-backwards"]),
+        ("deflate", &["deflate-backwards"]),
+    ] {
+        let right = drawn(&format!("pages-{plain}.tiff"));
+        assert!(right[0] != right[1]);
+        for other in others {
+            assert!(
+                drawn(&format!("pages-{other}.tiff")) == right,
+                "{other} is drawn as {plain} is"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_photo_that_came_half_way_is_named_and_a_whole_one_is_not() {
+    // The missing part is drawn grey, and nothing said so.
+    let photo = create_fixture("photo-arabic.jpg");
+    for part in [30, 60, 99] {
+        let half = photo[..photo.len() * part / 100].to_vec();
+        let (v, _) = from_pictures(vec![photo.clone(), half]);
+        assert_eq!(v["pages"], 2, "{part}%: {v}");
+        assert_eq!(v["cutShort"], json!([1]), "{part}%: {v}");
+    }
+    // A phone's own data after the picture's end is no damage, nor is a small
+    // copy of it, with an end of its own, before the pixels.
+    let mut longer = photo.clone();
+    longer.extend([0u8; 5_000]);
+    longer.extend(b"MotionPhoto_Data");
+    let small = png(4, 4, [20, 200, 20]);
+    let small = jpeg_of(&small);
+    let mut with_small = vec![0xFF, 0xD8, 0xFF, 0xE2];
+    with_small.extend((small.len() as u16 + 2).to_be_bytes());
+    with_small.extend(&small);
+    with_small.extend(&photo[2..]);
+    let (v, _) = from_pictures(vec![photo.clone(), longer, with_small.clone()]);
+    assert_eq!(v["pages"], 3, "{v}");
+    assert_eq!(v["cutShort"], json!([]), "{v}");
+    // The small copy's end is not the photo's.
+    with_small.truncate(with_small.len() / 2);
+    let (v, _) = from_pictures(vec![with_small]);
+    assert_eq!(v["cutShort"], json!([0]), "{v}");
+}
+
+fn jpeg_of(picture: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::load_from_memory(picture)
+        .unwrap()
+        .to_rgb8()
+        .write_to(
+            &mut std::io::Cursor::new(&mut out),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    out
+}
+
 #[test]
 fn each_page_of_a_tiff_and_gif_bmp_and_webp_pictures_become_pages() {
     let red = [220u8, 20, 20].repeat(40 * 20);
@@ -933,6 +1103,82 @@ fn export_lines_say_the_face_and_the_size_each_line_is_set_in() {
         "{body}"
     );
     assert_eq!(body["font"]["italic"], false);
+}
+
+/// A browser draws the letters of a variable font itself (a Type 3 font), and
+/// a page of it had no size, weight or colour for any of its words.
+#[test]
+fn letters_a_page_draws_itself_have_a_size_a_weight_and_a_colour() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/headings-over-tables.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    for (page, heading, cell, size, weights) in [
+        (0, "المخزون", "أقلام", 14.0, (700, 400)),
+        (2, "المخزون", "أقلام", 12.0, (700, 400)),
+        (4, "Stock", "Pens", 14.0, (700, 400)),
+    ] {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.lines", &args, vec![]).unwrap());
+        let lines = v["lines"].as_array().unwrap();
+        let line = |words: &str| {
+            let has = |l: &&Value| l["text"].as_str().unwrap().contains(words);
+            lines
+                .iter()
+                .find(has)
+                .unwrap_or_else(|| panic!("no {words} in {v}"))
+        };
+        let (heading, cell) = (line(heading), line(cell));
+        let near = |l: &Value, size: f64| (l["size"].as_f64().unwrap() - size).abs() < 0.1;
+        assert!(near(heading, size) && near(cell, 12.0), "{heading} {cell}");
+        assert_eq!(heading["font"]["weight"], weights.0, "{heading}");
+        assert_eq!(cell["font"]["weight"], weights.1, "{cell}");
+        assert_eq!(heading["font"]["family"], "Cairo", "{heading}");
+    }
+    let v = value(&doc.call("export.lines", r#"{"page":1}"#, vec![]).unwrap());
+    assert!(v.to_string().contains("1F3A5F"), "the heading's blue: {v}");
+}
+
+/// Close over a table without rules its heading is no part of a cell, also
+/// where nothing but the room over it says that it is one.
+#[test]
+fn a_heading_close_over_a_table_is_in_none_of_its_cells() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/headings-over-tables.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    for page in 0..doc.page_count() {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.tables", &args, vec![]).unwrap());
+        let items = v["items"].as_array().unwrap().iter();
+        let rows = items.flat_map(|i| i["rows"].as_array().into_iter().flatten());
+        let cells = rows.flat_map(|row| row.as_array().into_iter().flatten());
+        let texts: Vec<&str> = cells.filter_map(|cell| cell["text"].as_str()).collect();
+        for first in ["الفرع", "الصنف", "الاسم", "Branch", "Item", "Name"] {
+            let holds = texts.iter().filter(|text| text.contains(first));
+            let wrong: Vec<_> = holds.filter(|text| **text != first).collect();
+            assert!(wrong.is_empty(), "page {}: {wrong:?}", page + 1);
+        }
+    }
+}
+
+/// The first line of a column's title of two lines also has more room over it
+/// than the rows have, and is no heading. Under a real one it stays whole too.
+#[test]
+fn a_column_title_of_two_lines_is_not_taken_apart() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/two-line-heads.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    assert_eq!(doc.page_count(), 4);
+    for page in 0..4 {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.tables", &args, vec![]).unwrap());
+        let items = v["items"].as_array().unwrap().iter();
+        let rows = items.flat_map(|i| i["rows"].as_array().into_iter().flatten());
+        let cells = rows.flat_map(|row| row.as_array().into_iter().flatten());
+        let texts: Vec<String> = (cells.filter_map(|cell| cell["text"].as_str()))
+            .map(|text| text.replace('\n', " "))
+            .collect();
+        for title in ["اسم الفرع", "رقم الموظف", "رمز الصنف"] {
+            let found = texts.iter().filter(|text| *text == title).count();
+            assert_eq!(found, 1, "page {}, {title}: {texts:?}", page + 1);
+        }
+    }
 }
 
 #[test]
@@ -1457,4 +1703,38 @@ fn a_tables_rows_are_as_tall_as_it_says_and_words_stand_where_it_says() {
     ] {
         assert!(text(&table(bad))[0].contains("last"));
     }
+}
+
+/// A JPEG that says it is `width` by `height`, grey, with nothing drawn.
+fn plain_jpeg(width: u32, height: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let grey = image::GrayImage::from_pixel(width, height, image::Luma([200]));
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 50)
+        .encode_image(&grey)
+        .unwrap();
+    out
+}
+
+/// An A3 page scanned at 600 dpi is 70 million pixels and a phone's largest
+/// photo 50: both were refused past 40. One past the limit is still left out,
+/// and is said to be too large, not unreadable (row J26).
+#[test]
+fn a_large_scan_is_taken_and_one_too_large_is_called_that() {
+    let make = |blobs: Vec<Vec<u8>>| call_static("create.images", r#"{"paper":"own"}"#, blobs);
+    let small = plain_jpeg(60, 40);
+    let scan = plain_jpeg(7016, 9921);
+    let reply = make(vec![small.clone(), scan]).unwrap();
+    let v: Value = serde_json::from_str(&reply.json).unwrap();
+    assert_eq!((&v["pages"], &v["leftOut"]), (&json!(2), &json!([])), "{v}");
+    assert_eq!(v["tooLarge"], json!([]), "{v}");
+
+    let poster = plain_jpeg(9000, 9000);
+    let reply = make(vec![small, poster.clone(), b"\xFF\xD8torn".to_vec()]).unwrap();
+    let v: Value = serde_json::from_str(&reply.json).unwrap();
+    assert_eq!(v["pages"], 1, "{v}");
+    assert_eq!(v["tooLarge"], json!([1]), "{v}");
+    assert_eq!(v["leftOut"], json!([2]), "{v}");
+
+    let refused = make(vec![poster]).unwrap_err().to_string();
+    assert!(refused.contains("E_IMAGE_LARGE"), "{refused}");
 }

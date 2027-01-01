@@ -182,10 +182,10 @@ describe('the window and the model, by the machine', () => {
     expect(cpu.turnBudget / cpu.budget).toBeCloseTo(2000 / 6768, 2);
   });
 
-  it('both on-device models are offered where the machine can run the larger, the larger first; the small one alone elsewhere', () => {
+  it('the on-device models this machine can run are offered, the best first; the small one alone in a browser', () => {
     expect(runnableModels(8, false).map((model) => model.id)).toEqual(['qwen3.5-2b', 'qwen2.5-1.5b', 'qwen2.5-0.5b']);
-    expect(runnableModels(4, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
-    expect(runnableModels(null, false).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
+    expect(runnableModels(4, false).map((model) => model.id)).toEqual(['qwen3.5-0.8b', 'qwen2.5-0.5b']);
+    expect(runnableModels(null, false).map((model) => model.id)).toEqual(['qwen3.5-2b', 'qwen2.5-1.5b', 'qwen2.5-0.5b']);
     expect(runnableModels(16, true).map((model) => model.id)).toEqual(['qwen2.5-0.5b']);
     expect(shortModelName('Qwen2.5 1.5B Instruct (Q4_K_M)')).toBe('Qwen2.5 1.5B');
     // The newer names have no "Instruct": their build details go all the same.

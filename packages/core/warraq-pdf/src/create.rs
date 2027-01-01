@@ -27,11 +27,12 @@ use std::sync::Arc;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 use warraq_text::normalize::mirror_bracket;
-use warraq_text::{base_direction, clusters, visual_runs_in, Direction, ShapedGlyph, Shaper};
+use warraq_text::{base_direction, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
 use crate::attachments::text_string;
 use crate::drawing::{drawing_ops, DrawingBlock};
 use crate::fonts::{embed_subset_font, FontSubset};
+use crate::letters::letters_of;
 use crate::picture::{add_picture, add_picture_pages, picture_info, upright_matrix, PictureInfo};
 use crate::show::{show_line, ShownLine};
 use crate::{Error, Result};
@@ -494,6 +495,9 @@ fn usable_setup(page: &PageSetup) -> Result<PageSetup> {
     })
 }
 
+/// A letter as it is drawn: each glyph with its moves and advance, as bits.
+type Drawn = Vec<(u16, [u32; 3], String)>;
+
 /// A face and everything drawn with it, for its subset.
 struct Face<'a> {
     bytes: &'a [u8],
@@ -503,9 +507,10 @@ struct Face<'a> {
     ascent: f32,
     descent: f32,
     used: Vec<ShapedGlyph>,
-    /// The clusters in `used`: each is kept once, or a document of thousands
-    /// of pages held every letter it draws twice.
-    noted: HashSet<(Vec<u16>, String)>,
+    /// The letters in `used`: each is kept once, or a document of thousands
+    /// of pages held every letter it draws twice. A letter whose glyphs
+    /// stand elsewhere (a haraka moved for its letter) is another one.
+    noted: HashSet<Drawn>,
     widths: HashMap<String, f32>,
 }
 
@@ -531,10 +536,15 @@ impl<'a> Face<'a> {
 
     /// Keeps `glyphs` for the subset.
     fn note(&mut self, glyphs: &[ShapedGlyph]) {
-        for cluster in clusters(glyphs) {
-            let all = &glyphs[cluster];
-            let Some(first) = all.first() else { continue };
-            let key = (all.iter().map(|g| g.gid).collect(), first.text.clone());
+        for letter in letters_of(glyphs) {
+            let all = &glyphs[letter];
+            let key = all
+                .iter()
+                .map(|g| {
+                    let place = [g.x_offset, g.y_offset, g.x_advance].map(f32::to_bits);
+                    (g.gid, place, g.text.clone())
+                })
+                .collect();
             if self.noted.insert(key) {
                 self.used.extend(all.iter().cloned());
             }
@@ -2991,6 +3001,8 @@ pub struct PictureReport {
     pub pages: usize,
     /// The pictures (by index) that could not be read, left out.
     pub left_out: Vec<usize>,
+    /// The pictures (by index) with more pixels than are taken, left out.
+    pub too_large: Vec<usize>,
     /// The pictures (by index) of which some pages, or parts of them, could
     /// not be read: a scan's damaged pages, or a file cut off half way.
     pub cut_short: Vec<usize>,
@@ -3009,9 +3021,16 @@ pub fn create_from_pictures(
     let mut pages = Vec::new();
     let mut report = PictureReport::default();
     for (k, bytes) in pictures.iter().enumerate() {
-        let Ok(placed) = add_picture_pages(&mut doc, bytes) else {
-            report.left_out.push(k);
-            continue;
+        let placed = match add_picture_pages(&mut doc, bytes) {
+            Ok(placed) => placed,
+            Err(Error::Edit(why)) if why == crate::picture::TOO_LARGE => {
+                report.too_large.push(k);
+                continue;
+            }
+            Err(_) => {
+                report.left_out.push(k);
+                continue;
+            }
         };
         if !placed.whole {
             report.cut_short.push(k);
@@ -3077,6 +3096,9 @@ pub fn create_from_pictures(
                 annots: Vec::new(),
             });
         }
+    }
+    if pages.is_empty() && report.left_out.is_empty() && !report.too_large.is_empty() {
+        return Err(Error::Edit(crate::picture::TOO_LARGE.into()));
     }
     if pages.is_empty() {
         return Err(Error::Edit(

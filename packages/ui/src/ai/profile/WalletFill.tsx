@@ -22,6 +22,8 @@ import './wallet.css';
 /** One line of a review: a field, the detail it was read as, and its value. */
 interface Line extends Proposal {
   label: string;
+  /** It may be somebody else's: shown, and not ticked. */
+  asked?: boolean;
   /** The detail the field was first read as: a line moved to another one teaches the label. */
   guessed: Target;
   chosen: boolean;
@@ -83,7 +85,7 @@ export function WalletFill() {
       }
       const labelOf = (name: string) => fields.find((field) => field.name === name)?.label || name;
       const boxOf = (name: string) => (kind === 'fill' ? fields.find((field) => field.name === name) : undefined);
-      setReview({ kind, lines: found.map((one) => ({ ...one, label: labelOf(one.field), guessed: one.target, chosen: true, box: boxOf(one.field) })) });
+      setReview({ kind, lines: found.map((one) => ({ ...one, label: labelOf(one.field), guessed: one.target, chosen: !one.asked, box: boxOf(one.field) })) });
     } catch {
       setNote({ key: 'wallet.fill.failed' });
     } finally {
@@ -196,6 +198,7 @@ export function WalletFill() {
                   value={line.value}
                   onChange={(event) => change(index, { value: event.target.value })}
                 />
+                {line.asked && !line.chosen && <p className="wallet-fill-long">{t('blanks.check')}</p>}
                 {tooLong(line.value, line.box) && <p className="wallet-fill-long">{t('wallet.fill.tooLong', { count: line.box?.maxLength ?? 0 })}</p>}
               </li>
             ))}

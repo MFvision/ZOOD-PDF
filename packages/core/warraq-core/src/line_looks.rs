@@ -12,6 +12,12 @@ const NEAR: usize = 12;
 /// How far under a line's first baseline, in its size, a letter is still on it
 /// (the reader's own measure, `warraq-text/src/extract.rs`).
 const SAME_LINE: f32 = 0.55;
+/// How far under the letters beside it, in their size, a lowered figure can
+/// be (the reader's measure too), and the most looked for on a line.
+const MOST_LOWERED: f32 = 0.5;
+const MAX_LOWERED: usize = 200;
+/// The most figures after a letter that are over or under another.
+const MAX_FIGURES: usize = 4;
 /// Letters larger than this are not looked for under a smaller line's box.
 const MOST_SIZE: f32 = 100.0;
 /// The widest blank a line under words runs on over, in their size: a few
@@ -44,6 +50,9 @@ struct WordLine {
 /// A page's glyphs in order down it, and its fonts' faces.
 pub struct PageLooks {
     glyphs: Vec<GlyphLook>,
+    /// How far under a line's box a letter of it may stand at most: that of
+    /// the page's largest.
+    below: f32,
     faces: Vec<Option<OriginalFace>>,
     /// The page's level lines from the top down, without the sides of its
     /// boxes: those that end at an upright line.
@@ -62,11 +71,20 @@ impl PageLooks {
                 None => warraq_pdf::face::face_of_name(name),
             })
             .collect();
+        let largest = glyphs.iter().map(|g| g.size).fold(0.0, f32::max);
         Self {
+            below: SAME_LINE * largest.min(MOST_SIZE),
             glyphs,
             faces,
             lines: free(joined(looks.lines), looks.uprights),
         }
+    }
+
+    /// How many glyphs are looked at for those of a line.
+    pub fn level_with(&self, line: &TextLine) -> usize {
+        let foot = line.y + line.height + self.below;
+        let to = self.glyphs.partition_point(|g| g.y <= foot);
+        to - self.glyphs.partition_point(|g| g.y < line.y).min(to)
     }
 
     /// The glyphs of a level line, from left to right; none where its
@@ -86,10 +104,43 @@ impl PageLooks {
             .get(first..)
             .unwrap_or_default()
             .iter()
-            .take_while(|g| g.y <= end + SAME_LINE * MOST_SIZE)
+            .take_while(|g| g.y <= end + self.below)
             .filter(|g| g.y <= end || g.y - baseline <= SAME_LINE * g.size)
             .filter(|g| g.x >= line.x - g.size && g.x <= line.x + line.width + g.size)
             .collect();
+        own.sort_by(|a, b| a.x.total_cmp(&b.x));
+        // With both, a lowered 2 is further under the raised one than that
+        // ("m² H₂O"). It is the line's when the line has a letter there and
+        // none of the others is it: small print under a word has one over it.
+        let Some((base, size)) = most_of(&own) else {
+            return own;
+        };
+        let over = |g: &GlyphLook, x: f32| (g.x..=g.x + g.advance).contains(&x);
+        let bare: Vec<f32> = line
+            .text
+            .chars()
+            .zip(&line.spans)
+            .enumerate()
+            .filter(|(_, (c, _))| !c.is_whitespace())
+            .map(|(k, (_, (x0, x1)))| (k, (x0 + x1) / 2.0))
+            // A figure over another (SO₄²⁻) needs a glyph for each.
+            .filter(|(k, x)| {
+                let (before, after) = at_one_place(line, *k, *x);
+                let needs = 1 + usize::from(before || after);
+                own.iter().filter(|g| over(g, *x)).take(needs).count() < needs
+            })
+            .map(|(_, x)| x)
+            .take(MAX_LOWERED)
+            .collect();
+        if bare.is_empty() {
+            return own;
+        }
+        let from = self.glyphs.partition_point(|g| g.y <= base);
+        let lowered = self.glyphs.get(from..).unwrap_or_default().iter();
+        let lowered = lowered
+            .take_while(|g| g.y - base <= MOST_LOWERED * size)
+            .filter(|g| g.size <= 0.85 * size && bare.iter().any(|x| over(g, *x)));
+        own.extend(lowered);
         own.sort_by(|a, b| a.x.total_cmp(&b.x));
         own
     }
@@ -149,8 +200,7 @@ impl PageLooks {
     /// Arabic word it is said of none of it or all.
     fn is_said(&self, word: &WordLine, line: &TextLine, runs: &[LineRun]) -> bool {
         let WordLine { line: l, through } = word;
-        let size = line.height / 1.2;
-        let (mut at, mut reach) = (0, l.from);
+        let mut at = 0;
         let mut under: Vec<(f32, f32)> = vec![];
         let mut arabic: Option<bool> = None;
         for (c, &(x0, x1)) in line.text.chars().zip(&line.spans) {
@@ -175,13 +225,25 @@ impl PageLooks {
             }
             under.push((x0, x1));
         }
-        under.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let near = under.iter().all(|(x0, x1)| {
-            let near = x0 - reach <= MOST_BLANK * size;
-            reach = reach.max(*x1);
-            near
-        });
-        !under.is_empty() && near && l.to - reach <= MOST_BLANK * size
+        unbroken(l, under, line)
+    }
+
+    /// The lines under a line's words and through them that are the words'
+    /// own, for whoever moves the words or changes them, each with whether it
+    /// goes through. One to write on is not, nor one that reaches further
+    /// than they do; one under half an Arabic word is.
+    pub fn own_lines(&self, line: &TextLine) -> Vec<(LookLine, bool)> {
+        let own = |word: &WordLine| {
+            let letters = line.text.chars().zip(&line.spans);
+            let over = letters
+                .filter(|(c, _)| !c.is_whitespace())
+                .map(|(_, span)| *span)
+                .filter(|(x0, x1)| (word.line.from..=word.line.to).contains(&((x0 + x1) / 2.0)));
+            unbroken(&word.line, over.collect(), line)
+        };
+        let mut words = self.word_lines(&self.own(line), line);
+        words.retain(own);
+        words.into_iter().map(|w| (w.line, w.through)).collect()
     }
 
     /// Takes the lines under and through the words of `lines` out of a
@@ -207,6 +269,12 @@ impl PageLooks {
         }
     }
 
+    /// Where most of a line's letters stand, down the page: its box says so
+    /// only of its topmost letter, which may be a raised 2.
+    pub fn baseline(&self, line: &TextLine) -> Option<f32> {
+        most_of(&self.own(line)).map(|(baseline, _)| baseline)
+    }
+
     /// The runs of a level line; none where its letters' places are unknown.
     pub fn runs(&self, line: &TextLine) -> Vec<LineRun> {
         let chars: Vec<char> = line.text.chars().collect();
@@ -219,9 +287,20 @@ impl PageLooks {
             let (x0, x1) = *line.spans.get(k)?;
             let cx = (x0 + x1) / 2.0;
             let after = own.partition_point(|g| g.x <= cx);
-            own.get(after.saturating_sub(NEAR)..after)?
-                .iter()
-                .filter(|g| cx <= g.x + g.advance + 0.05 * g.size)
+            let near = own.get(after.saturating_sub(NEAR)..after)?;
+            let here = |g: &&&GlyphLook| cx <= g.x + g.advance + 0.05 * g.size;
+            // Of two figures over each other the lowered one is said first.
+            let (said, to_say) = at_one_place(line, k, cx);
+            if said || to_say {
+                let mut small = near.iter().filter(here).filter(|g| g.size < 0.85 * base.1);
+                let low = small.clone().find(|g| g.y > base.0);
+                let high = small.find(|g| g.y <= base.0);
+                if let (Some(low), Some(high)) = (low, high) {
+                    return Some(if to_say { low } else { high });
+                }
+            }
+            near.iter()
+                .filter(here)
                 // The letter it is, not a wider one under it.
                 .min_by(|a, b| {
                     let off = |g: &GlyphLook| (g.x + g.advance / 2.0 - cx).abs();
@@ -289,8 +368,11 @@ impl PageLooks {
                 .any(|w| w.through == through && (w.line.from..=w.line.to).contains(&middle))
         };
         let mut face = self.faces.get(g.font as usize).cloned().flatten();
-        if let (Some(face), true) = (face.as_mut(), g.thickened) {
-            face.weight = face.weight.max(700);
+        if let Some(face) = face.as_mut() {
+            if g.thickened {
+                face.weight = face.weight.max(700);
+            }
+            face.italic |= g.leaning;
         }
         let (baseline, size) = base;
         // Page space runs down: a raised glyph's baseline is less.
@@ -311,6 +393,36 @@ impl PageLooks {
             through: has(true),
         }
     }
+}
+
+/// Whether a letter said before the `k`th of a line stands over or under it,
+/// at `x`, and whether one said after it does.
+pub(crate) fn at_one_place(line: &TextLine, k: usize, x: f32) -> (bool, bool) {
+    let on = |spans: Option<&[(f32, f32)]>| {
+        let mut spans = spans.unwrap_or_default().iter();
+        spans.any(|(x0, x1)| *x0 < x && x < *x1)
+    };
+    let after = (k + 1).min(line.spans.len());
+    (
+        on(line.spans.get(k.saturating_sub(MAX_FIGURES)..k)),
+        on(line
+            .spans
+            .get(after..(after + MAX_FIGURES).min(line.spans.len()))),
+    )
+}
+
+/// Whether a drawn line has a letter of `line` over it all along: those
+/// `over` it with no more than a few spaces between them, up to both its ends.
+fn unbroken(l: &LookLine, mut over: Vec<(f32, f32)>, line: &TextLine) -> bool {
+    let blank = MOST_BLANK * line.height / 1.2;
+    let mut reach = l.from;
+    over.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let near = over.iter().all(|(x0, x1)| {
+        let near = x0 - reach <= blank;
+        reach = reach.max(*x1);
+        near
+    });
+    !over.is_empty() && near && l.to - reach <= blank
 }
 
 /// A letter or a mark of an Arabic word, which the interface sets in one look.
@@ -454,6 +566,7 @@ mod tests {
             size,
             font,
             thickened: false,
+            leaning: false,
             color: Some([0, 0, 0]),
         }
     }
@@ -518,6 +631,34 @@ mod tests {
         assert_eq!(main_run(&raised.text, &runs).map(|r| r.size), Some(10.0));
     }
 
+    #[test]
+    fn a_lowered_figure_is_told_on_a_line_that_has_a_raised_one_too() {
+        // "m² H₂O", and small print under the m that is no part of the line.
+        let set = |x: f32, y, size| glyph(x, y, size, 0);
+        let looks = page(vec![
+            set(0.0, 100.0, 10.0),
+            set(10.0, 96.0, 6.0),
+            set(30.0, 100.0, 10.0),
+            set(40.0, 103.0, 6.0),
+            set(50.0, 100.0, 10.0),
+            set(1.0, 104.5, 6.0),
+        ]);
+        let mut both = line("m2 H2O", 10.0);
+        for at in [1, 4] {
+            both.spans[at].1 -= 4.0;
+        }
+        // The box of the raised 2, the line's first letter from the top.
+        both.y = 96.0 - 6.0;
+        both.height = 7.2;
+        assert_eq!(looks.baseline(&both), Some(100.0));
+        let runs = looks.runs(&both);
+        let said: Vec<_> = runs.iter().map(|r| (r.from, r.to, r.raised)).collect();
+        assert_eq!(
+            said,
+            [(0, 1, 0), (1, 3, 1), (3, 4, 0), (4, 5, -1), (5, 6, 0)]
+        );
+    }
+
     /// The runs under and through which something is drawn, of "a bc d" on
     /// a baseline at 100 with these lines beside it: from, to, y, thickness.
     fn lined(level: &[[f32; 4]], uprights: &[[f32; 3]]) -> Vec<(usize, usize, bool, bool)> {
@@ -536,12 +677,40 @@ mod tests {
                 })
                 .collect(),
             uprights: uprights.to_vec(),
+            ..Looks::default()
         };
         let runs = PageLooks::new(looks, None).runs(&line("a bc d", 10.0));
         runs.iter()
             .filter(|r| r.under || r.through)
             .map(|r| (r.from, r.to, r.under, r.through))
             .collect()
+    }
+
+    #[test]
+    fn a_figure_over_another_keeps_its_own_side() {
+        // SO₄²⁻, as the reader says it: the 4 and the 2 at one place.
+        let set = |x: f32, y, size| glyph(x, y, size, 0);
+        let mut l = line("SO42-", 12.0);
+        l.spans = vec![
+            (0.0, 12.0),
+            (12.0, 24.0),
+            (24.0, 31.0),
+            (24.0, 31.0),
+            (31.0, 38.0),
+        ];
+        let (four, two) = (set(24.0, 103.0, 7.0), set(24.0, 95.0, 7.0));
+        for figures in [[&four, &two], [&two, &four]] {
+            let mut glyphs = vec![set(0.0, 100.0, 12.0), set(12.0, 100.0, 12.0)];
+            glyphs.extend(figures.map(Clone::clone));
+            glyphs.push(set(31.0, 95.0, 7.0));
+            // The box of the 2, the line's first letter from the top, and the word's own.
+            for (y, height) in [(88.0, 8.4), (88.0, 14.4)] {
+                (l.y, l.height) = (y, height);
+                let runs = page(glyphs.clone()).runs(&l);
+                let said: Vec<_> = runs.iter().map(|r| (r.from, r.to, r.raised)).collect();
+                assert_eq!(said, [(0, 2, 0), (2, 3, -1), (3, 5, 1)], "{y} {height}");
+            }
+        }
     }
 
     #[test]
@@ -591,6 +760,7 @@ mod tests {
                 color: Some([0, 0, 0]),
             }],
             uprights: vec![],
+            ..Looks::default()
         };
         let mut own = line(text, 10.0);
         own.y = 10.0;

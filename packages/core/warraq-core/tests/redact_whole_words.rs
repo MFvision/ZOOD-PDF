@@ -1,0 +1,83 @@
+//! A redacted word is gone with its dots, and only that word. Programs that
+//! draw a letter and its dots apart (Chrome in Noto Naskh, Google Docs) draw
+//! the dots before their letter as often as after it, from a point that may
+//! lie well under the line, and Chrome writes variable fonts such as Cairo as
+//! drawings of their own (Type 3). Redacting a word left its dots, or its
+//! first letter, on the page, and took dots out of the line above
+//! (2027-01-01).
+use serde_json::{json, Value};
+use warraq_core::{call_static, Document};
+
+/// Each file, and words of its first page.
+const WORDS: [(&str, &[&str]); 4] = [
+    (
+        "generated/chrome-notonaskh-justified-3pages.pdf",
+        &["الفصل", "المشكلة", "أشكال"],
+    ),
+    (
+        "generated/chrome-variablefont-type3-notonaskh-justified.pdf",
+        &["الفصل", "المشكلة", "أشكال", "ويكتب"],
+    ),
+    ("generated/chrome-cairo-mixed-invoice.pdf", &["السعر"]),
+    (
+        "realworld/D_gdocs_wmf_rapid_funds_guide_ar_skia_m97.pdf",
+        &["أثناء", "مستعينين", "رئيسية"],
+    ),
+];
+
+fn corpus(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../../tests/corpus/arabic/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// The first page's text with its white space left out: what a line keeps of
+/// it beside a hole is not at stake.
+fn letters(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+#[test]
+fn a_redacted_word_leaves_nothing_and_its_neighbours_lose_nothing() {
+    let mut wrong = vec![];
+    for (name, words) in WORDS {
+        let file = corpus(name);
+        let mut doc = Document::open(file.clone(), None).unwrap();
+        let before = doc.extract_text(0).unwrap();
+        for word in words {
+            let reply = doc
+                .call(
+                    "redact.find",
+                    &json!({ "query": word, "pages": [0] }).to_string(),
+                    vec![],
+                )
+                .unwrap();
+            let found: Value = serde_json::from_str(&reply.json).unwrap();
+            let matches = found["matches"].as_array().unwrap();
+            assert!(!matches.is_empty(), "{name}: «{word}» is not found");
+            let marks: Vec<Value> = matches
+                .iter()
+                .map(|m| json!({ "page": 0, "rects": m["rects"] }))
+                .collect();
+            let out = call_static(
+                "redact.apply",
+                &json!({ "marks": marks }).to_string(),
+                vec![file.clone()],
+            )
+            .unwrap();
+            let after = Document::open(out.blobs[0].clone(), None)
+                .unwrap()
+                .extract_text(0)
+                .unwrap();
+            let want = letters(&before.replace(word, ""));
+            if letters(&after) != want {
+                let kept: Vec<&str> = before.lines().collect();
+                let odd: Vec<&str> = after.lines().filter(|l| !kept.contains(l)).collect();
+                wrong.push(format!("{name}, «{word}»: {odd:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

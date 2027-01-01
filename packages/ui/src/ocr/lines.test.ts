@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
   asksEnglish,
+  betterReading,
   betterTurned,
   SHEET_GAP,
   SHEET_LINE,
   SHEET_MARGIN,
   SHEET_MAX_PIXELS,
   buildSheet,
+  clearAgain,
   detectSize,
   detectorInput,
   doubtful,
   flattenLine,
+  maybeEleven,
   mergeEnglish,
+  numbersOnly,
   readingOrder,
   regionsOf,
+  saysAnything,
   scaleBoxes,
   sheetChunks,
   sheetLine,
@@ -22,6 +27,7 @@ import {
   toPage,
   toPgm,
   turnedBack,
+  unreadLines,
 } from './lines';
 import type { Box, GreyLine, LineWord } from './lines';
 
@@ -175,6 +181,13 @@ describe('English where Arabic failed', () => {
     expect(texts(mergeEnglish(arabic, english))).toEqual(['This', 'certifies', 'that', 'Mohammed', 'Alotaibi']);
   });
 
+  it('keeps an Arabic label before an English name, though the English model is sure of a word in it', () => {
+    // tests/fixtures/ocr/english.pdf cut a pixel aside; the same on an Apple-silicon Mac (2026-12-31).
+    const arabic = [w('المورد', 260, 320, 91), w('1010081177', 180, 250, 50), w('1180118', 120, 170, 59), w('تزعلل18', 60, 110, 19), w('51661', 0, 50, 78)];
+    const english = [w('Green', 0, 50, 96), w('Valley', 60, 110, 95), w('Trading', 120, 170, 95), w('Company', 180, 250, 95), w('a', 262, 270, 12), w('gall', 275, 320, 90)];
+    expect(texts(mergeEnglish(arabic, english))).toEqual(['المورد', 'Green', 'Valley', 'Trading', 'Company']);
+  });
+
   it('takes a number the English model read over the stray figures the Arabic one made of it', () => {
     // Cells of a scanned table, both readings as they came (2026-12-31, nums.pdf and names.pdf).
     const cell = (arabic: [string, number][], text: string, sure: number) =>
@@ -193,6 +206,36 @@ describe('English where Arabic failed', () => {
     expect(cell([['ريم', 92]], '1559', 96)).toEqual(['ريم']);
     expect(cell([['(أ', 73], ['!', 86], ['آ', 29]], '(1711)', 50)).toEqual(['(أ', '!', 'آ']);
     expect(cell([['واب', 22]], '5,05)', 53)).toEqual(['واب']);
+    // A letter among the figures of a whole amount is no letter; a word of letters is one.
+    expect(cell([['9م221', 55]], '22,144.29', 61)).toEqual(['22,144.29']);
+    expect(cell([['9م221', 55]], '22144', 61)).toEqual(['9م221']);
+    expect(cell([['مبلغ221', 55]], '22,144.29', 61)).toEqual(['مبلغ221']);
+  });
+
+  it('does not give a whole amount up for one that has lost a digit', () => {
+    const one = (text: string, sure: number) => [w(text, 0, 100, sure)];
+    expect(betterReading(one('22,144.29', 63), one('2244.29', 73))).toBe(true);
+    expect(betterReading(one('2244.29', 73), one('22,144.29', 63))).toBe(false);
+    // Surer otherwise, as before; and a longer number is not cut down to an amount.
+    expect(betterReading(one('22,144.29', 79), one('22,144.28', 60))).toBe(true);
+    expect(betterReading(one('22,144.29', 63), one('0522144290', 80))).toBe(false);
+    expect(betterReading(one('خالد', 60), one('22,144.29', 63))).toBe(false);
+    expect(betterReading([w('48', 0, 40, 70), w('1', 60, 100, 70)], one('49,810.11', 60))).toBe(false);
+    expect(betterReading(one('49,810.11', 60), [w('48', 0, 40, 70), w('1', 60, 100, 70)])).toBe(true);
+    // Two strokes taken for one, in a date.
+    expect(maybeEleven(one('1/11/2026', 94))).toBe(true);
+    expect(maybeEleven(one('11/12/2026', 94))).toBe(false);
+    expect(betterReading(one('11/11/2026', 85), one('1/11/2026', 94))).toBe(true);
+    expect(betterReading(one('1/11/2026', 94), one('11/11/2026', 85))).toBe(false);
+    expect(betterReading(one('12/11/2026', 85), one('1/11/2026', 94))).toBe(false);
+    // As many stray digits, less sure.
+    expect(texts(mergeEnglish(one('2220013', 71), one('23,631.13', 75)))).toEqual(['23,631.13']);
+  });
+
+  it('takes the numbers alone from the English model where English was not asked for', () => {
+    const arabic = [w('08980', 0, 60, 79), w('خالد', 80, 120, 93), w('1081', 130, 170, 48)];
+    const english = [w('0523846710', 0, 60, 96), w('aJls', 80, 120, 30), w('that', 130, 170, 96)];
+    expect(texts(mergeEnglish(arabic, numbersOnly(english)))).toEqual(['0523846710', 'خالد', '1081']);
   });
 
   it('has an amount that lost its point looked at again, however sure the model was', () => {
@@ -298,5 +341,90 @@ describe('strengthenLine', () => {
     const bare = { width: 4, height: 1, data: new Uint8Array([240, 250, 245, 251]) };
     strengthenLine(bare);
     expect([...bare.data]).toEqual([240, 250, 245, 251]);
+  });
+});
+
+describe('a small quantity alone in a cell', () => {
+  const w = (text: string, confidence: number): LineWord => ({ text, box: [0, 0, 60, 40], confidence, line: 0 });
+  const read = (arabic: LineWord[], english: LineWord[]) => mergeEnglish(arabic, english).map((x) => x.text);
+  it('keeps the sign the Arabic model dropped, and does not take one it made up', () => {
+    expect(read([w('75', 87)], [w('7.5', 96)])).toEqual(['7.5']);
+    expect(read([w('12', 73)], [w('1/2', 93)])).toEqual(['1/2']);
+    expect(read([w('7/75', 89)], [w('75', 97)])).toEqual(['75']);
+    expect(read([w('1/2', 86)], [w('12', 93)])).toEqual(['1/2']);
+    expect(read([], [w('75', 97)])).toEqual(['75']);
+    expect(read([], [w('7', 97)])).toEqual([]);
+  });
+  it('is a code where the Arabic model made a number and a letter of it, or nothing', () => {
+    expect(read([w('4م', 91)], [w('A4', 84)])).toEqual(['A4']);
+    expect(read([], [w('M', 90)])).toEqual(['M']);
+    expect(read([w('4م', 91)], [w('p4', 84)])).toEqual(['4م']);
+    expect(read([w('من', 91)], [w('OK', 95)])).toEqual(['من']);
+  });
+  it('is the surer of two that differ in a digit, a range too', () => {
+    expect(read([w('3-7', 77)], [w('5-7', 96)])).toEqual(['5-7']);
+    expect(read([w('3-7', 92)], [w('5-7', 91)])).toEqual(['3-7']);
+  });
+  it('is not the English word made of a «نعم»', () => {
+    expect(read([w('نعم', 46)], [w('poi', 85)])).toEqual(['نعم']);
+    expect(read([w('3', 78)], [w('34', 96)])).toEqual(['34']);
+  });
+  it('is not given up for one without its sign on a second look', () => {
+    expect(betterReading([w('12', 95)], [w('1/2', 93)])).toBe(false);
+    expect(betterReading([w('7.5', 93)], [w('75', 95)])).toBe(true);
+  });
+});
+
+it('a line of print nothing came of is noticed, a speck, a rule or a heading is not', () => {
+  const boxes: Box[] = [[0, 0, 300, 40], [0, 60, 300, 102], [0, 120, 90, 160], [0, 180, 12, 190], [0, 200, 900, 206], [0, 220, 500, 340], [0, 350, 20, 390]];
+  const words: LineWord[] = [{ text: 'المبلغ', box: [0, 0, 300, 40], confidence: 93, line: 0 }];
+  expect(unreadLines(boxes, [words, words, [], [], [], [], []])).toBe(1);
+  expect(unreadLines(boxes, [words, words, words, [], [], [], []])).toBe(0);
+  // A cell as narrow as three read above and under it is a «لا» nobody read; beside no column it is a speck.
+  const cells: Box[] = [0, 1, 2, 3].map((k) => [100, 100 * k, 130, 100 * k + 40]);
+  expect(unreadLines(cells, [words, words, [], words])).toBe(1);
+  expect(unreadLines([...cells.slice(0, 3), [300, 0, 330, 40]], [words, words, words, []])).toBe(0);
+  expect(unreadLines(boxes, boxes.map(() => []))).toBe(0);
+});
+
+describe('lines read again after Tesseract dropped them', () => {
+  const line = (text: string, confidence: number): LineWord[] => [{ text, box: [0, 0, 60, 40], confidence, line: 0 }];
+  const kept = (lines: LineWord[][], read: LineWord[] = []) => clearAgain(lines, read).map((l) => l.map((w) => w.text).join(' '));
+  it('are kept where they are clear, the short ones only beside print', () => {
+    expect(kept([line('غراء', 92), line('7', 96), line('لا', 84)])).toEqual(['غراء', '7', 'لا']);
+    expect(kept([line('7', 96), line('لا', 84)], line('الكمية', 90))).toEqual(['7', 'لا']);
+  });
+  it('are kept on a page known to have print, though each is short', () => {
+    const alone = (lines: LineWord[][], print: boolean) => clearAgain(lines, [], print).map((l) => l.map((w) => w.text).join(' '));
+    expect(alone([line('لا', 94), line('لا', 67), line('M', 92), line('I', 95), line('با', 75)], true)).toEqual(['لا', 'لا', 'M', '', '']);
+    expect(alone([line('لا', 94), line('لا', 67), line('M', 92)], false)).toEqual(['', '', '']);
+  });
+  it('are left out where they are dirt', () => {
+    expect(kept([line('با', 91), line('7', 96), line('.', 95), line('ىما', 66), line('10062', 62)])).toEqual(['', '', '', '', '']);
+    expect(kept([line('ب', 87), line('1', 82)], line('الكمية', 90))).toEqual(['', '']);
+  });
+});
+
+describe('a page with nothing on it but dirt', () => {
+  const page = (...words: [string, number][]) => saysAnything(words.map(([text, confidence]) => ({ text, confidence })));
+
+  it('says nothing, whatever its specks were read as', () => {
+    expect(page()).toBe(false);
+    expect(page(['.', 87], ['-', 92], ['٠', 94], ['LJ', 76], ['PS', 80], ['في', 78], ['[]', 77])).toBe(false);
+    expect(page(['لما', 64])).toBe(false);
+    expect(page(['الل', 57], ['249004', 52], ['#ا\'', 44])).toBe(false);
+    expect(page(['٥٥١', 98], ['٦٥', 94], ['٥١', 99], ['٠٥٠', 87], ['٠١', 93])).toBe(false);
+  });
+
+  it('says nothing when two words among hundreds of specks were read by chance', () => {
+    const specks = Array.from({ length: 200 }, (): [string, number] => ['-', 88]);
+    expect(page(...specks, ['زوب', 65], ['Teo', 61])).toBe(false);
+  });
+
+  it('is not a page with one word or number on it', () => {
+    expect(page(['.', 87], ['مرفق', 71])).toBe(true);
+    expect(page(['12', 95])).toBe(true);
+    expect(page(['٢٠٢٦', 88])).toBe(true);
+    expect(page(['١٥٠', 100])).toBe(true);
   });
 });

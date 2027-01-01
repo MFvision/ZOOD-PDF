@@ -61,6 +61,9 @@ pub trait Device<'a> {
     fn begin_marked_content(&mut self, _tag: &[u8], _mcid: Option<i32>) {}
     /// Called at the end of a marked content sequence (EMC).
     fn end_marked_content(&mut self) {}
+    /// Called at the start of every operator that shows text, before its
+    /// glyphs. `pen` takes text space to device space where the pen stands.
+    fn begin_show_text(&mut self, _pen: Affine) {}
 }
 
 /// A device that discards all drawing operations.

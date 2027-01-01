@@ -299,7 +299,8 @@ describe('running a batch', () => {
       },
     });
     expect(summary).toEqual({ done: 1, failed: 1, cancelled: 0 });
-    expect(states.get(1)).toMatchObject({ state: 'failed', key: 'batch.error.write', message: 'E_IO: disk full' });
+    // In our words alone: the engine's go to the log.
+    expect(states.get(1)).toEqual({ state: 'failed', step: null, key: 'batch.error.write' });
   });
 
   it('says that a file is gone, or held by another program, and not that its result could not be saved', async () => {

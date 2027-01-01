@@ -501,6 +501,40 @@ def make_pictures():
     print("wrote scan-2pages.tiff grey-lzw.tiff photo-rotated.jpg picture.webp picture.gif picture.bmp")
 
 
+def make_compressions():
+    """The same two pages in each compression a scanner uses, for the tests that damage them."""
+    pages = []
+    for k in (1, 2):
+        page = Image.new("RGB", (320, 220), "white")
+        draw = ImageDraw.Draw(page)
+        for y in range(12):
+            draw.text((12, 8 + 17 * y), f"Page {k} line {y}: invoice {k * 917 + y * 131}, total {y * 37.5:.2f}", fill=(10 * y, 20, 60 * k))
+        pages.append(page)
+    for name, mode, compression in (
+        ("fax3", "1", "group3"),
+        ("fax4", "1", "group4"),
+        ("lzw", "L", "tiff_lzw"),
+        ("packbits", "L", "packbits"),
+        ("deflate", "L", "tiff_adobe_deflate"),
+        ("jpeg", "RGB", "jpeg"),
+    ):
+        first, second = (page.convert(mode) for page in pages)
+        first.save(os.path.join(HERE, f"pages-{name}.tiff"), compression=compression, save_all=True, append_images=[second])
+    # What fax software writes: each line's end mark filled out to a whole byte,
+    # its codes in one direction or in two; and bytes stored backwards.
+    for name, mode, compression, tags in (
+        ("fax3-filled", "1", "group3", {292: 4}),
+        ("fax3-filled-2d", "1", "group3", {292: 5}),
+        ("fax3-backwards", "1", "group3", {266: 2}),
+        ("lzw-backwards", "L", "tiff_lzw", {266: 2}),
+        ("packbits-backwards", "L", "packbits", {266: 2}),
+        ("deflate-backwards", "L", "tiff_adobe_deflate", {266: 2}),
+    ):
+        first, second = (page.convert(mode) for page in pages)
+        first.save(os.path.join(HERE, f"pages-{name}.tiff"), compression=compression, save_all=True, append_images=[second], tiffinfo=tags)
+    print("wrote pages-*.tiff")
+
+
 def make_scan():
     """The corpus's 200 dpi invoice scan as a fax TIFF, for reading after creating (its truth is in the corpus)."""
     import fitz  # PyMuPDF, only to take the picture out of the corpus file
@@ -538,6 +572,22 @@ def make_photo():
     print("wrote photo-arabic.jpg")
 
 
+def make_photo_kinds():
+    """One picture in each way a JPEG's pixels are commonly written, for the check that counts its blocks."""
+    picture = Image.merge("RGB", [Image.linear_gradient("L").rotate(turn).resize((213, 157)) for turn in (0, 90, 180)])
+    draw = ImageDraw.Draw(picture)
+    for y in range(9):
+        draw.text((8, 6 + 16 * y), f"Photo line {y}: {y * 4721}", fill=(255 - 20 * y, 20 * y, 90))
+    for name, image, options in (
+        ("progressive", picture, {"progressive": True}),
+        ("progressive-restarts", picture, {"progressive": True, "restart_marker_blocks": 5}),
+        ("restarts", picture, {"restart_marker_blocks": 3, "subsampling": "4:2:2"}),
+        ("cmyk", picture.convert("CMYK"), {}),
+        ("narrow", picture.convert("L").crop((0, 0, 9, 157)).resize((9, 1570)), {}),
+    ):
+        image.save(os.path.join(HERE, f"photo-{name}.jpg"), quality=85, **options)
+
+
 def make_unsaved_totals():
     """A workbook as a reporting system writes it: formulas, and no result saved with them."""
     main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -560,5 +610,7 @@ if __name__ == "__main__":
     make_pptx()
     make_text_files()
     make_pictures()
+    make_compressions()
+    make_photo_kinds()
     make_scan()
     make_photo()

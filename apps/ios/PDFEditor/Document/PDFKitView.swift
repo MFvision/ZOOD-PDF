@@ -1,8 +1,6 @@
 import PDFKit
 import PencilKit
 import SwiftUI
-import os
-let gateTrace = Logger(subsystem: "app.warraq.gate", category: "view") // GATE-TRACE
 
 /// The PDFView on screen, reachable from SwiftUI views that need its
 /// geometry (placing a signature) or its navigation (Go to page).
@@ -109,7 +107,6 @@ struct PDFKitView: UIViewRepresentable {
         context.coordinator.lastReported = currentPage
         // Opened at a page (a search hit from the Library): go there once
         // the view has laid out its pages.
-        gateTrace.log("GATE make cur=\(currentPage) count=\(document.pageCount)") // GATE-TRACE
         if currentPage > 0, let page = document.page(at: min(currentPage, max(document.pageCount - 1, 0))) {
             DispatchQueue.main.async { view.go(to: page) }
         }
@@ -150,7 +147,6 @@ struct PDFKitView: UIViewRepresentable {
             let scroller = view.documentView?.superview as? UIScrollView
             let offset = scroller?.contentOffset
             let scale = view.scaleFactor
-            gateTrace.log("GATE swap old=\(view.document?.pageCount ?? -1) new=\(document.pageCount) cur=\(currentPage) last=\(coordinator.lastReported) moved=\(moved) offset=\(String(describing: offset)) auto=\(view.autoScales)") // GATE-TRACE
             coordinator.overlays.removeAll()
             view.document = document
             view.displaysRTL = displaysRTL
@@ -161,8 +157,6 @@ struct PDFKitView: UIViewRepresentable {
                 let inset = scroller.adjustedContentInset
                 let lowest = max(-inset.top, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
                 scroller.contentOffset = CGPoint(x: offset.x, y: min(max(offset.y, -inset.top), lowest))
-                gateTrace.log("GATE kept offset=\(String(describing: scroller.contentOffset))") // GATE-TRACE
-                DispatchQueue.main.async { gateTrace.log("GATE after offset=\(String(describing: scroller.contentOffset))") } // GATE-TRACE
             } else if let page = document.page(at: min(max(currentPage, 0), max(document.pageCount - 1, 0))) {
                 view.go(to: page)
             }
@@ -256,7 +250,6 @@ struct PDFKitView: UIViewRepresentable {
         if let document = view.document, let page = view.currentPage, document.index(for: page) != currentPage,
            currentPage >= 0, currentPage < document.pageCount, coordinator.lastReported != currentPage,
            let target = document.page(at: currentPage) {
-            gateTrace.log("GATE outside go \(currentPage) from \(document.index(for: page))") // GATE-TRACE
             view.go(to: target)
         }
     }
@@ -376,7 +369,6 @@ struct PDFKitView: UIViewRepresentable {
                   let page = view.currentPage,
                   let document = view.document else { return }
             let index = document.index(for: page)
-            gateTrace.log("GATE pageChanged \(index) parent=\(self.parent.currentPage)") // GATE-TRACE
             lastReported = index
             if parent.currentPage != index {
                 parent.currentPage = index
@@ -449,15 +441,21 @@ final class DocumentPDFView: PDFView {
     }
 
     private var place: Place?
+    /// Lets go of the place once the view has settled.
+    private var letGo: Task<Void, Never>?
+    /// PDFKit's own work on a new size, which may turn to a page by itself.
+    private var fitting = false
 
     private var scroller: UIScrollView? { documentView?.superview as? UIScrollView }
 
     override var frame: CGRect {
-        willSet { remember(before: newValue.width) }
+        willSet { remember(before: newValue.width); fitting = true }
+        didSet { fitting = false }
     }
 
     override var bounds: CGRect {
-        willSet { remember(before: newValue.width) }
+        willSet { remember(before: newValue.width); fitting = true }
+        didSet { fitting = false }
     }
 
     /// PDFKit fits the pages to the new width and leaves the pages where they
@@ -465,24 +463,51 @@ final class DocumentPDFView: PDFView {
     /// iPad turned on its side went from page 3 to page 2, and its list of
     /// paragraphs with it (2026-12-31). A new height alone (the keyboard)
     /// changes no scale, and stays PDFKit's.
+    ///
+    /// A turn is several new widths, as the lists beside the page come and go,
+    /// and PDFKit sets its scale again after some of them. The place of before
+    /// the first one is held until a second after the last: taken anew for each,
+    /// it slid with the page (upright again in Edit PDF, 2027-01-01).
     private func remember(before width: CGFloat) {
-        guard place == nil, bounds.width > 0, width > 0, abs(bounds.width - width) > 0.5,
+        guard bounds.width > 0, width > 0, abs(bounds.width - width) > 0.5,
               !isUsingPageViewController, let scroller else { return }
-        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
-        guard let page = page(for: middle, nearest: true) else { return }
-        place = Place(page: page, point: convert(middle, to: page),
-                      atTop: scroller.contentOffset.y <= -scroller.adjustedContentInset.top + 1)
-        // PDFKit sets its scale again after the first layout.
+        if place == nil {
+            let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+            guard let page = page(for: middle, nearest: true) else { return }
+            place = Place(page: page, point: convert(middle, to: page),
+                          atTop: scroller.contentOffset.y <= -scroller.adjustedContentInset.top + 1)
+            NotificationCenter.default.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
+        }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, place != nil else { return }
             layoutIfNeeded()
             putBack()
-            place = nil
+        }
+        letGo?.cancel()
+        letGo = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            putBack()
+            forgetPlace()
         }
     }
 
+    private func forgetPlace() {
+        guard place != nil else { return }
+        place = nil
+        letGo?.cancel()
+        letGo = nil
+        NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: self)
+    }
+
+    @objc private func scaled() {
+        putBack()
+    }
+
     override func layoutSubviews() {
+        fitting = true
         super.layoutSubviews()
+        fitting = false
         putBack()
     }
 
@@ -493,6 +518,34 @@ final class DocumentPDFView: PDFView {
         let away = convert(place.point, from: page).y - bounds.midY
         let y = place.atTop ? top : min(max(scroller.contentOffset.y + away, top), lowest)
         if abs(y - scroller.contentOffset.y) > 0.5 { scroller.contentOffset.y = y }
+    }
+
+    // A finger on the page, or a page asked for, is where the person wants to
+    // be now.
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches { forgetPlace() }
+        return super.hitTest(point, with: event)
+    }
+
+    override func go(to page: PDFPage) {
+        if !fitting { forgetPlace() }
+        super.go(to: page)
+    }
+
+    override func go(to destination: PDFDestination) {
+        if !fitting { forgetPlace() }
+        super.go(to: destination)
+    }
+
+    override func go(to selection: PDFSelection) {
+        if !fitting { forgetPlace() }
+        super.go(to: selection)
+    }
+
+    override func go(to rect: CGRect, on page: PDFPage) {
+        if !fitting { forgetPlace() }
+        super.go(to: rect, on: page)
     }
 
     private var toolLayerRefs: [WeakView] = []

@@ -7,14 +7,19 @@ import {
   PAGE_MAX_LINES,
   UPRIGHT,
   asksEnglish,
+  betterReading,
   betterTurned,
   buildSheet,
+  clearAgain,
   cutOf,
   detectSize,
   looser,
+  maybeEleven,
   mergeEnglish,
+  numbersOnly,
   readingOrder,
   sampleLines,
+  saysAnything,
   scaleBoxes,
   sheetChunks,
   sheetLine,
@@ -23,9 +28,13 @@ import {
   toPage,
   toPgm,
   turnedBack,
+  unreadLines,
 } from './lines';
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
-import type { DetectAnswer, DetectJob } from './detect.worker';
+import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
+import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
+import { rangesInOrder, withSigns } from './signs';
+import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -68,9 +77,10 @@ export interface Recognizer {
   /**
    * `read` that also looks which way up the page lies. A page upside down or
    * on its side comes back with how far it is `turn`ed and no words: turn it
-   * upright and `read` it.
+   * upright and read it again, `upright`. `unclear`: how many numbers
+   * and lines were seen and not read, or not surely enough to be among the words.
    */
-  readAnyWay?(image: HTMLCanvasElement): Promise<{ words: ReadWord[]; turn: Turn }>;
+  readAnyWay?(image: HTMLCanvasElement, upright?: boolean): Promise<{ words: ReadWord[]; turn: Turn; unclear?: number }>;
   stop(): Promise<void>;
 }
 
@@ -136,6 +146,68 @@ function lineFinder(): typeof finder {
 /** How long a page's line finding may take before the page is read the old way. */
 const FIND_TIMEOUT_MS = 60_000;
 
+/** One job for the line finder's worker, and its answer: a failure when it takes too long. */
+function ask<Job extends Omit<DetectJob, 'id'> | Omit<DigitJob, 'id'>>(lines: NonNullable<typeof finder>, job: Job, move: Transferable[]): Promise<DetectAnswer> {
+  const id = lines.next++;
+  return new Promise<DetectAnswer>((resolve) => {
+    const timer = setTimeout(() => {
+      lines.waiting.delete(id);
+      // A finder that hung once would cost every later page the same wait: it is off until the app restarts.
+      finderBroken = true;
+      finder = null;
+      lines.worker.terminate();
+      for (const done of lines.waiting.values()) done({ id: -1, ok: false, message: 'E_OCR_LINES: the line finder stopped' });
+      lines.waiting.clear();
+      resolve({ id, ok: false, message: 'E_OCR_LINES: timed out' });
+    }, FIND_TIMEOUT_MS);
+    lines.waiting.set(id, (done) => {
+      clearTimeout(timer);
+      resolve(done);
+    });
+    lines.worker.postMessage({ ...job, id }, move);
+  });
+}
+
+/** How many lines are looked at for numbers in one job: a page's lines never add up to a job that times out. */
+const NUMBER_LINES = 50;
+
+/**
+ * The page's words with its Arabic-Indic numbers read by the network made for
+ * them (`digits.ts`): each line looked at as it is and with its contrast
+ * stretched, and the surer of the two taken. When the network cannot run,
+ * the words as they were.
+ */
+async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: LineWord[][]; unclear: number }> {
+  const said = [...byLine];
+  const unsure: LineWord[] = [];
+  const rivals: LineWord[] = [];
+  const lines = lineFinder();
+  if (!lines) return { byLine: said, unclear: 0 };
+  const started = Date.now();
+  for (let from = 0; from < boxes.length; from += NUMBER_LINES) {
+    const cuts = boxes.slice(from, from + NUMBER_LINES).flatMap((box, k) => {
+      const [plain, strong] = [digitLine(grey, box, false), digitLine(grey, box, true)];
+      return plain && strong ? [{ plain, strong, number: from + k }] : [];
+    });
+    if (cuts.length === 0) continue;
+    const sent = cuts.flatMap(({ plain, strong }) => [plain, strong]).map(({ line }) => ({ width: line.width, data: line.data }));
+    const answer = await ask<Omit<DigitJob, 'id'>>(lines, { model: absolute('ocr/digits.onnx'), lines: sent }, []);
+    if (!answer.ok || !('runs' in answer)) {
+      uiLog(`ocr: numbers not read (${answer.ok ? 'no answer' : answer.message}); the first reading stands`);
+      return settleAlone(said, unsure);
+    }
+    cuts.forEach(({ plain: { box, scale }, number }, k) => {
+      const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
+      said[number] = withNumbers(said[number]!, runs, { number, box, scale }, unsure, rivals);
+    });
+  }
+  const alone = settleAlone(said, unsure);
+  const letters = settleLetters(settleRivals(alone.byLine, rivals));
+  const settled = { byLine: letters.byLine, unclear: alone.unclear + letters.unclear };
+  uiLog(`ocr: numbers looked for on ${boxes.length} lines in ${Date.now() - started} ms; ${settled.unclear} unclear`);
+  return settled;
+}
+
 /** The boxes of the lines on `image`, in its pixels, in reading order; `null` when they could not be found. */
 async function findLines(image: HTMLCanvasElement, rightToLeft: boolean): Promise<Box[] | null> {
   const lines = lineFinder();
@@ -152,27 +224,9 @@ async function findLines(image: HTMLCanvasElement, rightToLeft: boolean): Promis
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, size.width, size.height);
     const rgba = context.getImageData(0, 0, size.width, size.height).data;
-    const id = lines.next++;
-    const job: DetectJob = { id, model: absolute('ocr/lines.onnx'), width: size.width, height: size.height, rgba };
-    const answer = await new Promise<DetectAnswer>((resolve) => {
-      const timer = setTimeout(() => {
-        lines.waiting.delete(id);
-        // A finder that hung once would cost every later page the same wait: it is off until the app restarts.
-        finderBroken = true;
-        finder = null;
-        lines.worker.terminate();
-        for (const done of lines.waiting.values()) done({ id: -1, ok: false, message: 'E_OCR_LINES: the line finder stopped' });
-        lines.waiting.clear();
-        resolve({ id, ok: false, message: 'E_OCR_LINES: timed out' });
-      }, FIND_TIMEOUT_MS);
-      lines.waiting.set(id, (done) => {
-        clearTimeout(timer);
-        resolve(done);
-      });
-      lines.worker.postMessage(job, [rgba.buffer]);
-    });
-    if (!answer.ok) {
-      uiLog(`ocr: lines not found (${answer.message}); Tesseract finds them`);
+    const answer = await ask<Omit<DetectJob, 'id'>>(lines, { model: absolute('ocr/lines.onnx'), width: size.width, height: size.height, rgba }, [rgba.buffer]);
+    if (!answer.ok || !('boxes' in answer)) {
+      uiLog(`ocr: lines not found (${answer.ok ? 'no boxes' : answer.message}); Tesseract finds them`);
       return null;
     }
     return readingOrder(scaleBoxes(answer.boxes, image.width / size.width, image.height / size.height), rightToLeft);
@@ -216,11 +270,14 @@ async function tesseract(languages: readonly OcrLanguage[]) {
     });
     uiLog(`ocr: Tesseract ready in ${Date.now() - started} ms`);
     let mode: PSM | null = null;
+    let held = '';
     return {
-      async read(image: HTMLCanvasElement | Uint8Array, next: PSM): Promise<TessPage> {
-        if (mode !== next) {
-          await worker.setParameters({ tessedit_pageseg_mode: next });
+      /** `letters`: the only characters it may read; all of them when left out. */
+      async read(image: HTMLCanvasElement | Uint8Array, next: PSM, letters = ''): Promise<TessPage> {
+        if (mode !== next || held !== letters) {
+          await worker.setParameters({ tessedit_pageseg_mode: next, tessedit_char_whitelist: letters });
           mode = next;
+          held = letters;
         }
         const { data } = await worker.recognize(image as unknown as Blob, {}, { blocks: true });
         return data as TessPage;
@@ -265,32 +322,6 @@ const DOUBTFUL_PAGE = 60;
  */
 const UNSURE_LINE = 75;
 
-/**
- * TEMPORARY (2026-12-31), until a run on an Apple-silicon Mac confirms that
- * its doubled invoice number came of two readings laid on each other (seen
- * here for 267 of 2304 cuts of the line, a few pixels apart): where a
- * number stands in an English word, both readings of its line and what was
- * kept go to the debug log — as shapes ("L" a Latin letter, "ع" an Arabic
- * one, "9" a digit), never the document's words. With `warraq.ocr.trace` set
- * in the browser's storage the console says them too.
- */
-function traceNumbers(arabic: readonly LineWord[], english: readonly LineWord[], kept: readonly LineWord[]): void {
-  const shape = (words: readonly LineWord[], line: number) =>
-    words
-      .filter((word) => word.line === line)
-      .map((word) => `${word.text.replace(/\p{Script=Arabic}/gu, (c) => (/\p{N}/u.test(c) ? '9' : 'ع')).replace(/[A-Za-z]/g, 'L').replace(/\p{N}/gu, '9')}·${Math.round(word.confidence)}@${Math.round(word.box[0])}-${Math.round(word.box[2])}`)
-      .join(' ');
-  for (const line of new Set([...kept, ...english].filter((word) => /[A-Za-z]/.test(word.text) && /\d{4}/.test(word.text)).map((word) => word.line))) {
-    const said = `ocr: number in English, line ${line}: arabic [${shape(arabic, line)}] english [${shape(english, line)}] kept [${shape(kept, line)}]`;
-    uiLog(said);
-    try {
-      if (globalThis.localStorage?.getItem('warraq.ocr.trace')) console.info(said);
-    } catch {
-      // No storage here: the debug log has it.
-    }
-  }
-}
-
 /** What a reading is worth: its words, each counted by how sure Tesseract was of it. */
 function weight(words: readonly { confidence: number }[]): number {
   return words.reduce((sum, word) => sum + Math.max(0, word.confidence), 0);
@@ -321,7 +352,8 @@ function spaced(words: readonly LineWord[]): ReadWord[] {
  * on Arabic words. The page is read with the other languages first, then
  * every line that is not plainly Arabic is read again in English
  * (`asksEnglish`), and each line goes to the reading it bears out
- * (`mergeEnglish`).
+ * (`mergeEnglish`). With English not ticked only its numbers are taken
+ * (`numbersOnly`).
  */
 export async function startRecognizer(languages: readonly OcrLanguage[]): Promise<Recognizer> {
   const others = languages.filter((code) => code !== 'eng');
@@ -337,9 +369,10 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
   };
   /**
    * `boxes` read off sheets of at most `SHEET_MAX_PIXELS` each: the words,
-   * their `line` the index into the returned placements.
+   * their `line` the index into the returned placements. `print`: the page is
+   * known to have print on it.
    */
-  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[], strengthen: boolean) => {
+  const readSheets = async (reader: Awaited<ReturnType<typeof tesseract>>, grey: GreyLine, boxes: readonly Box[], strengthen: boolean, print: boolean) => {
     const placed: Placement[] = [];
     const words: LineWord[] = [];
     for (const chunk of sheetChunks(boxes)) {
@@ -348,32 +381,81 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       const ids = placements.map((_, k) => placed.length + k);
       // One column of lines, each its own: Tesseract's own page layout is not asked for.
       words.push(...sheetWords(await reader.read(toPgm(sheet), PSM.SINGLE_COLUMN), placements, ids));
+      // It lays the sheet out all the same, and drops lines it takes for no
+      // text: of a table of short names and quantities it read 0 of 24 lines,
+      // each clear (2026-12-31). Those are read again as one block of text,
+      // where it drops none; dirt comes out as words there, so only a clear
+      // line is kept.
+      const seen = new Set(words.map((word) => word.line));
+      const lost = placements.flatMap((placement, k) => (seen.has(ids[k]!) ? [] : [{ box: placement.box, id: ids[k]! }]));
+      if (lost.length > 0) {
+        const again = buildSheet(grey, lost.map(({ box }) => box), strengthen);
+        const block = sheetWords(await reader.read(toPgm(again.sheet), PSM.SINGLE_BLOCK), again.placements, again.placements.map((_, k) => k));
+        const clear = clearAgain(lost.map((_, k) => block.filter((word) => word.line === k)), words, print);
+        lost.forEach(({ id }, k) => words.push(...clear[k]!.map((word) => ({ ...word, line: id }))));
+      }
       placed.push(...placements);
     }
     return { words, placed };
   };
   /** The lines read, in English too where the first reading does not bear out Arabic; `null` when no line could be cut. */
-  const readByLines = async (grey: GreyLine, boxes: readonly Box[], strengthen = false): Promise<LineWord[] | null> => {
-    const first = await readSheets(primary, grey, boxes, strengthen);
+  const readByLines = async (grey: GreyLine, boxes: readonly Box[], strengthen = false, print = false): Promise<LineWord[] | null> => {
+    const first = await readSheets(primary, grey, boxes, strengthen, print);
     if (first.placed.length === 0) return null;
-    if (!withEnglish) return first.words;
+    if (others.length === 0) return first.words;
     const byLine: LineWord[][] = first.placed.map(() => []);
     for (const word of first.words) byLine[word.line]?.push(word);
     const asked = byLine.flatMap((line, k) => (asksEnglish(line) ? [k] : []));
     if (asked.length === 0) return first.words;
     const reader = await (english ??= tesseract(['eng']));
-    const again = await readSheets(reader, grey, asked.map((k) => first.placed[k]!.box), strengthen);
+    const again = await readSheets(reader, grey, asked.map((k) => first.placed[k]!.box), strengthen, print || saysAnything(first.words));
     const read = again.words.flatMap((word) => (asked[word.line] === undefined ? [] : [{ ...word, line: asked[word.line]! }]));
-    const merged = mergeEnglish(first.words, read);
-    traceNumbers(first.words, read, merged);
+    const merged = mergeEnglish(first.words, withEnglish ? read : numbersOnly(read));
     return merged;
+  };
+  /**
+   * `cells` of the page read again as nothing but `letters`, three times: cut as they were, a little closer and a little wider. What one cut
+   * makes something else of, another mostly reads.
+   */
+  const readHeld = async (grey: GreyLine, boxes: readonly Box[], cells: readonly number[], letters: string, by = english): Promise<LineWord[][][]> => {
+    const reader = await (by ?? (others.length === 0 ? primary : (english ??= tesseract(['eng']))));
+    const again: LineWord[][][] = [];
+    for (const cut of [(box: Box) => box, closer, looser]) {
+      const cuts = cells.map((k) => cut(boxes[k]!));
+      const read: LineWord[][] = cells.map(() => []);
+      for (const chunk of sheetChunks(cuts)) {
+        const { sheet, placements } = buildSheet(grey, cuts.slice(chunk.start, chunk.start + chunk.count));
+        // A closer cut may leave nothing: then no line of the sheet can be told, and none is taken.
+        if (placements.length !== chunk.count) continue;
+        for (const word of sheetWords(await reader.read(toPgm(sheet), PSM.SINGLE_BLOCK, letters), placements, placements.map((_, k) => chunk.start + k))) read[word.line]?.push(word);
+      }
+      again.push(read);
+    }
+    return again;
+  };
+  /** The codes and the unsure numbers in the page's cells, each read as nothing but that (`codes.ts`). */
+  const readCells = async (grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: readonly LineWord[][]; unclear: number }> => {
+    const answered = settleAnswers(byLine);
+    const codes = codeCells(answered.byLine);
+    const coded = codes.length > 0 ? settleCodes(grey, answered.byLine, codes, await readHeld(grey, boxes, codes, CODE_LETTERS)) : { byLine: answered.byLine, unclear: 0 };
+    const strays = strayCells(coded.byLine);
+    const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
+    const measured = settleLengths(spelled.byLine);
+    const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
+    const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear);
+    if (numbers.length === 0) return { byLine: measured.byLine, unclear };
+    let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
+    // The English model makes «aM» of a 911 in some faces, and then has nothing to say: the other one is asked.
+    if (settled.open.length > 0 && others.length > 0)
+      settled = settleNumbers(settled.byLine, settled.open, await readHeld(grey, boxes, settled.open, NUMBER_SIGNS, Promise.resolve(primary)));
+    return { byLine: settled.byLine, unclear: unclear + settled.open.length };
   };
   /** How surely a few lines of the page read, their contrast strengthened, once it is turned upright from `turn`. */
   const surenessFrom = async (grey: GreyLine, boxes: readonly Box[], turn: Turn): Promise<number> => {
     const turned = turnedBack(grey, boxes, turn);
     return sureness((await readByLines(turned.page, sampleLines(turned.boxes), true)) ?? []);
   };
-  const readPage = async (image: HTMLCanvasElement, anyWay: boolean): Promise<{ words: ReadWord[]; turn: Turn }> => {
+  const readPage = async (image: HTMLCanvasElement, anyWay: boolean): Promise<{ words: ReadWord[]; turn: Turn; unclear?: number }> => {
     const upright = async (words: Promise<ReadWord[]> | ReadWord[]) => ({ words: await words, turn: 0 as Turn });
     const found = await findLines(image, rightToLeft).catch(() => null);
     if (!found || found.length === 0) return upright(readWhole(image));
@@ -404,23 +486,30 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       // Print too faint for Tesseract, a photo's, or a line it lost its way
       // in (a cut a pixel too tight is enough): read again with its contrast
       // strengthened, then cut wider too, and the surest reading of each kept.
+      // Alone, or cut another way, a line is read that was not among the rest.
       const byLine: LineWord[][] = boxes.map(() => []);
       for (const word of words) byLine[word.line]?.push(word);
-      for (const wide of [false, true]) {
-        const unsure = byLine.flatMap((line, k) => (sureness(line) < UNSURE_LINE ? [k] : []));
-        if (unsure.length === 0) break;
-        const again = (await readByLines(grey, unsure.map((k) => (wide ? looser(boxes[k]!) : boxes[k]!)), true)) ?? [];
+      const print = saysAnything(words);
+      for (const cut of [(box: Box) => box, looser, closer]) {
+        // Cut closer only where nothing was read at all: a «لا» alone in its cell, mostly.
+        const unsure = byLine.flatMap((line, k) => ((cut === closer ? line.length === 0 : sureness(line) < UNSURE_LINE || maybeEleven(line)) ? [k] : []));
+        if (unsure.length === 0) continue;
+        const again = (await readByLines(grey, unsure.map((k) => cut(boxes[k]!)), true, print)) ?? [];
         let better = 0;
         for (const [n, k] of unsure.entries()) {
           const strong = again.filter((word) => word.line === n);
-          if (sureness(strong) <= sureness(byLine[k]!)) continue;
+          if (!betterReading(strong, byLine[k]!)) continue;
           const [, top, , bottom] = cutOf(grey, boxes[k]!)!;
           byLine[k] = strong.map((word) => ({ ...word, line: k, box: [word.box[0], top, word.box[2], bottom] }));
           better += 1;
         }
-        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${wide ? ', cut wider' : ''}; ${better} of them better`);
+        uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${cut === looser ? ', cut wider' : cut === closer ? ', cut closer' : ''}; ${better} of them better`);
       }
-      words = byLine.flat();
+      // The Arabic model does not know Arabic-Indic digits.
+      const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : { byLine, unclear: 0 };
+      const codes = await readCells(grey, boxes, numbers.byLine);
+      const checked = codes.byLine.map(withoutEchoes).flatMap((line, k) => rangesInOrder(line).map((word) => withSigns(grey, word, line.length === 1 ? boxes[k] : undefined)));
+      words = checked.map(({ word }) => word);
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:
       // it is read the old way too, and the better reading kept.
@@ -432,7 +521,8 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
           return upright(whole);
         }
       }
-      return upright(spaced(words));
+      const unclear = Math.max(numbers.unclear, unreadLines(boxes, numbers.byLine)) + codes.unclear + checked.filter(({ unclear: off }) => off).length;
+      return { ...(await upright(spaced(words))), unclear };
     } catch (error) {
       // Whatever went wrong line by line, the page is still read the old way.
       uiLog(`ocr: reading line by line failed (${error instanceof Error ? error.message : String(error)}); read whole`);
@@ -441,7 +531,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
   };
   return {
     read: async (image) => (await readPage(image, false)).words,
-    readAnyWay: (image) => readPage(image, true),
+    readAnyWay: (image, upright = false) => readPage(image, !upright),
     async stop() {
       await primary.stop();
       if (english) await (await english).stop();

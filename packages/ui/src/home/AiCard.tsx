@@ -86,7 +86,7 @@ export const AiCard = forwardRef<HTMLTextAreaElement, { className?: string }>(fu
           </li>
         ))}
       </ul>
-      <form
+      <form noValidate
         className="home-ai-ask"
         onSubmit={(event) => {
           event.preventDefault();

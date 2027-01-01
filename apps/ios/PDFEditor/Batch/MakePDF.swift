@@ -97,15 +97,59 @@ enum MakePDF {
     /// A face this device lacks (Sakkal Majalla, Calibri) is followed by one it
     /// has with Arabic letters. Left to itself the system takes its own face,
     /// which draws a letter and its dots apart, and "مرحبا" reads back "مرح*ٮا".
+    ///
+    /// Cells of a table whose words nearly touch are set a little apart: an old
+    /// Word file's headings read back as one word, "السعرالكميةالصنف".
+    ///
+    /// A page break is taken out, and a bullet written as a sign of the face
+    /// Symbol or Wingdings becomes the bullet it stands for: the system drew an
+    /// empty box for each. (What is left of those the engine takes off the page.)
     private static func prepare(_ web: WKWebView) async throws -> Page {
-        let script = """
+        let script = #"""
         (() => {
           const elements = [...document.querySelectorAll('body, body *')].slice(0, 50000);
           const faces = elements.map((one) => getComputedStyle(one).fontFamily);
           elements.forEach((one, k) => one.style && one.style.setProperty('font-family', faces[k] + ', "Times New Roman", Arial', 'important'));
+          const bullets = { 0x2D: '\u2013', 0xB7: '\u2022', 0xA7: '\u25AA', 0xD8: '\u2022', 0xFC: '\u2713', 0x6E: '\u25A0', 0x6F: '\u25CB', 0x71: '\u25A1', 0xA8: '\u25AB' };
+          const texts = document.createTreeWalker(document.body ?? document, NodeFilter.SHOW_TEXT);
+          for (let k = 0; k < 200000 && texts.nextNode(); k++) {
+            const node = texts.currentNode;
+            let said = node.data.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\uFFFC]/g, '');
+            // Alone, it is a bullet; beside letters it may be a sign of Symbol, which is there.
+            const sign = said.trim();
+            if (/^[\uF020-\uF0FF]$/.test(sign) && !/^["']?Symbol/i.test(getComputedStyle(node.parentElement).fontFamily)) {
+              said = said.replace(sign, bullets[sign.charCodeAt(0) - 0xF000] ?? '\u2022');
+            }
+            if (said !== node.data) node.data = said;
+          }
+          // The words of each row's cells, from left to right, and the room a reader takes for a space between two.
+          const near = [];
+          for (const row of [...document.querySelectorAll('tr')].slice(0, 20000)) {
+            const cells = [...row.cells].slice(0, 200).map((cell) => {
+              const words = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+              let left = Infinity, right = -Infinity, size = 0;
+              while (words.nextNode()) {
+                if (!words.currentNode.data.trim()) continue;
+                const range = document.createRange();
+                range.selectNode(words.currentNode);
+                const box = range.getBoundingClientRect();
+                left = Math.min(left, box.left);
+                right = Math.max(right, box.right);
+                size = Math.max(size, parseFloat(getComputedStyle(words.currentNode.parentElement).fontSize) || 0);
+              }
+              return { cell, left, right, size };
+            }).filter((one) => one.size > 0).sort((a, b) => a.left - b.left);
+            cells.slice(1).forEach((after, k) => {
+              const before = cells[k];
+              const short = 0.8 * Math.max(before.size, after.size) - (after.left - before.right);
+              if (short > 0) near.push([before.cell, 'paddingRight', short], [after.cell, 'paddingLeft', short]);
+            });
+          }
+          const more = near.slice(0, 50000).map(([cell, side, short]) => [cell, side, (parseFloat(getComputedStyle(cell)[side]) || 0) + Math.min(short, 40) / 2]);
+          more.forEach(([cell, side, room]) => cell.style.setProperty(side === 'paddingLeft' ? 'padding-left' : 'padding-right', room + 'px', 'important'));
           return JSON.stringify({ text: document.body ? document.body.innerText : '', sheets: document.querySelectorAll('.TabView').length });
         })()
-        """
+        """#
         guard let said = try await web.evaluateJavaScript(script) as? String else { throw Failure.unreadable }
         return try JSONDecoder().decode(Page.self, from: Data(said.utf8))
     }

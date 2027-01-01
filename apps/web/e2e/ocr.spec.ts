@@ -48,13 +48,6 @@ async function saveAs(page: Page, path: string): Promise<Buffer> {
 test.describe('Scan & OCR gives scanned pages a text layer, on this device', () => {
   test.setTimeout(300_000);
 
-  // WARRAQ_OCR_TRACE=1 prints how lines with a number in an English word were read (`ocr/engine.ts`, traceNumbers).
-  test.beforeEach(async ({ page }) => {
-    if (!process.env.WARRAQ_OCR_TRACE) return;
-    page.on('console', (message) => message.text().startsWith('ocr:') && console.log(message.text()));
-    await page.addInitScript(() => localStorage.setItem('warraq.ocr.trace', '1'));
-  });
-
   test('a 300 dpi Arabic scan reads almost word for word, and the layer is saved', async ({
     page,
     stayLocal: _,
@@ -167,12 +160,13 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
   });
 
   /** A small scan of `tests/fixtures/ocr` (made by its `make.py`) read with what the panel opens with: Arabic and English. */
-  async function readFixture(page: Page, name: string): Promise<{ said: string; bytes: Buffer; text: string[] }> {
+  async function readFixture(page: Page, name: string, english = true): Promise<{ said: string; bytes: Buffer; text: string[] }> {
     await page.goto('/');
     await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/ocr/${name}.pdf`, import.meta.url)));
     await chooseTool(page, 'Scan & OCR');
     await expect(panel(page).getByRole('checkbox', { name: 'Arabic' })).toBeChecked();
     await expect(panel(page).getByRole('checkbox', { name: 'English' })).toBeChecked();
+    if (!english) await panel(page).getByRole('checkbox', { name: 'English' }).uncheck();
     await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
     await expect(panel(page).getByRole('button', { name: 'Recognize text', exact: true })).toBeVisible({ timeout: 180_000 });
     const said = (await outcome(page).textContent()) ?? '';
@@ -201,6 +195,13 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     for (const k of [0, 1]) expect([...amounts, ...phones, ...dates].filter((number) => !text[k]?.includes(number))).toEqual([]);
     for (const name of ['خالد', 'نورة', 'محمد']) expect(text[0]).toContain(name);
     for (const name of ['Reem', 'Khalid', 'Noura', 'Mohammed', 'Abdullah', 'Saad']) expect(text[1]).toContain(name);
+  });
+
+  test('numbers are read with English not ticked, and English words are left alone', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'columns', false);
+    for (const k of [0, 1]) for (const number of ['31,939.38', '22,144.29', '0512345670', '24/07/2026']) expect(text[k]).toContain(number);
+    for (const name of ['خالد', 'نورة', 'محمد']) expect(text[0]).toContain(name);
+    expect(text[1]).not.toContain('Khalid');
   });
 
   test('pages upside down and on their sides are read upright, the words over the print, the pages as they lay', async ({ page, stayLocal: _ }) => {
@@ -242,11 +243,90 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     await expect(outcome(page)).toContainText('No page needed recognizing', { timeout: 60_000 });
   });
 
+  test('Arabic-Indic numbers are read as printed, kept in reading order and found by search; Latin ones stay', async ({ page, stayLocal: _ }) => {
+    const { text } = await readFixture(page, 'numbers');
+    // Order on the line, words apart: each number stands after its label.
+    for (const said of [
+      'رقم الطلب ٤٥١٨ بتاريخ ١٥/٠٣/٢٠٢٦',
+      'المبلغ المستحق ١٢٬٧٥٠٫٦٥ ريال',
+      'رقم الجوال ٠٥٠١٢٣٤٥٦٧',
+      'رقم الهوية ١٠٨٩٦٤٣٢٥٧',
+      'رقم الفاتورة 4518 بتاريخ 12/03/2026',
+    ])
+      expect(text[0]).toContain(said);
+    await page.keyboard.press('ControlOrMeta+f');
+    const field = page.locator('embedpdf-container [data-sidebar-id="search-panel"]').getByPlaceholder('Search');
+    for (const number of ['٠٥٠١٢٣٤٥٦٧', '١٥/٠٣/٢٠٢٦', '١٢٬٧٥٠٫٦٥']) {
+      await field.fill('');
+      await field.fill(number);
+      await expect(page.locator('embedpdf-container').getByText('Matches: 1', { exact: true }), number).toBeVisible();
+    }
+  });
+
   test('faint print is read, and a page nothing could be read on is named', async ({ page, stayLocal: _ }) => {
     const { said, text } = await readFixture(page, 'faint');
     for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));
     expect(said).toContain('Text layer added: 1 pages');
     expect(said).toContain('No text could be read on these pages: 2.');
+  });
+
+  test('dirt is not read as words or numbers, on a table or on blank pages', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'dirty');
+    // The page is of Latin numbers: every Arabic-Indic one was a speck («٠٠١», «٠٥٠ ٠١ ٥٠٠١١١»).
+    expect(text[0]).toContain('0512203197');
+    expect(text.map((t) => t.match(/[٠-٩]{2,}/g) ?? [])).toEqual([[], [], [], [], []]);
+    expect(text.slice(1).map((t) => t.trim())).toEqual(['', '', '', '']);
+    expect(said).toContain('Text layer added: 1 pages');
+    expect(said).toContain('No text could be read on these pages: 2–5.');
+  });
+
+  // The items of the lists in list.pdf and signs.pdf, each with its quantity.
+  const ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس'];
+  const rows = (quantities: string[]) => ITEMS.map((item, k) => tight(item + quantities[k]!));
+  const lines = (t: string | undefined) => (t ?? '').split('\n').map(tight).filter(Boolean);
+
+  test('a list of short names and small quantities is read line by line, and smudged amounts are told of', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'list');
+    // Not one of these lines used to be read, on either page, and nothing said so (2026-12-31).
+    expect(lines(text[0])).toEqual(rows(['٣', '٢', '١', '٤', '٥', '٧', '٨٧', '٦', '٩٩', '١٥٠', '٩', '٧٥']));
+    expect(lines(text[1])).toEqual(rows(['3', '7.5', '1', '1/2', '75', '7', '1,200', '20', '100', '8', '400', '12']));
+    // Two smudged amounts are not guessed at, and the page is named.
+    expect(said).toContain('Some print on these pages was too unclear to read and may be missing: 3.');
+  });
+
+  test('points and strokes, yes and no, sevens, codes and lengths keep what the page says', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'signs');
+    // 1/2 was saved as 172, 5-7 as 57, most «لا» as nothing, V as ٧ and A4 as «4م», and nothing said so (2026-12-31).
+    expect(lines(text[0])).toEqual(rows(['7.5', '1/2', '3.14', '21.5', '5-7', '10.25', '1,500', '0.5', '99.9', '12.75', '1/4', '2.5']));
+    expect(lines(text[1])).toEqual(rows(['نعم', 'لا', 'لا', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'لا', 'نعم', 'لا', 'لا']));
+    // The 5 of A5 has the shape of an S, and is read as one: the page is named, and it alone.
+    const codes = rows(['V', 'A4', 'IV', 'B12', 'XL', 'V', 'C3', 'VI', 'AB', 'A5', 'IV', 'M6']);
+    expect(lines(text[2]).map((line) => line.replace(/AS$/, 'A5'))).toEqual(codes);
+    const named = (/may be missing: ([\d, –]+)/.exec(said)?.[1] ?? '').split(', ').flatMap((part) => {
+      const [from, to] = part.split('–').map(Number);
+      return Array.from({ length: (to ?? from!) - from! + 1 }, (_, k) => from! + k);
+    });
+    if (lines(text[2]).join() !== codes.join()) expect(named).toContain(3);
+    // Beside the lengths of page 8 an item's name is not always read whole, and a 1 put back on page 10 was read by nobody: both may be named.
+    expect(named.filter((n) => ![3, 8, 9, 10].includes(n))).toEqual([]);
+    // Every seven was a V for a while, and a «نعم» in Cairo a «poi»; 911 came back as 211.
+    expect(lines(text[4])).toEqual(rows(['٧', '١٧', '٧٥', '٧', '٨٧', '٧', '١٧', '٧٧', '٥٧', '٧', '٧١', '١٧']));
+    expect(lines(text[5])).toEqual(rows(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم']));
+    expect(lines(text[6])).toEqual(rows(['172', '57', '9959', '911', '105', '34', '12', '1100', '7', '250', '99.9', '1.5']));
+    // «12م» was p12. Lengths it cannot read («4م» and «40م» in this face) name the page.
+const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
+    expect(lengths.length).toBeGreaterThanOrEqual(10);
+    if (lengths.join() !== '6م,12م,3م,9م,15م,10م,6م,15م,9م,12م,3م,10م') expect(named).toContain(8);
+    expect(lengths.join()).not.toContain('p');
+    expect(`${text[7]}${text[8]}`).not.toMatch(/p\d/);
+    expect(named).toContain(9);
+    // 11/11/2026 was saved as 1/11/2026 on a Mac, and here with the page moved by a pixel: two 1s read as one.
+    const ones = ['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'];
+    for (const row of rows(ones).slice(0, 8)) expect(lines(text[9])).toContain(row);
+    // 11,111 was saved as «nm» and nothing said so: what is not read right names the page.
+    if (lines(text[9]).join() !== rows(ones).join()) expect(named).toContain(10);
+    // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
+    for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
   });
 
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
@@ -276,4 +356,27 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(text).toHaveLength(2);
     for (const line of ENGLISH) for (const k of [0, 1]) expect(tight(text[k])).toContain(tight(line));
   });
+
+  for (const deleting of [false, true])
+    test(`the reading goes on while Organize pages is used${deleting ? ', and a page deleted there stays deleted' : ''}`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/ocr/turned.pdf', import.meta.url)));
+      await chooseTool(page, 'Scan & OCR');
+      await panel(page).getByRole('button', { name: 'Recognize text', exact: true }).click();
+      await expect(panel(page).getByRole('status').first()).toContainText('of 3', { timeout: 30_000 });
+      await chooseTool(page, 'Organize pages');
+      const pages = page.getByRole('listbox', { name: 'Pages' }).getByRole('option');
+      await expect(pages).toHaveCount(3);
+      if (deleting) {
+        await pages.first().click();
+        await page.locator('.pane-end').getByRole('button', { name: 'Delete', exact: true }).click();
+        await expect(pages).toHaveCount(2);
+      }
+      // Back while it still reads, or when it has: the panel says how far it is, then what came of it.
+      await chooseTool(page, 'Scan & OCR');
+      await expect(outcome(page)).toContainText(`Text layer added: ${deleting ? 2 : 3} pages`, { timeout: 180_000 });
+      const text = (await readSaved(await saveAs(page, `test-results/ocr-organized-${deleting}.pdf`))).text;
+      expect(text).toHaveLength(deleting ? 2 : 3);
+      for (const line of ENGLISH) for (const k of deleting ? [0, 1] : [1, 2]) expect(tight(text[k])).toContain(tight(line));
+    });
 });

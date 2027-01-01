@@ -6,6 +6,8 @@
 //! differently are the changes, and the ones it added are new: `rebase`
 //! appends just those to the file's own bytes, an incremental update, the
 //! way Warraq saves its own edits.
+use std::collections::HashMap;
+
 use lopdf::{Dictionary, Object};
 
 use crate::{PdfDocument, Result};
@@ -113,6 +115,21 @@ fn name_for_every_reader(ours: Option<&Object>, theirs: &Object) -> Option<Objec
         object.as_dict().ok()?.get(b"T").ok()?.as_str().ok()
     }
     let written = name(theirs)?;
+    // A name set aside and given back (`forms/settle.rs`) is written the
+    // other engine's way: said the file's way again, it is no change.
+    let held = ours.and_then(|o| o.as_dict().ok()?.get(b"T").ok());
+    if let Some(held) =
+        held.filter(|h| Some(*h) != theirs.as_dict().ok().and_then(|d| d.get(b"T").ok()))
+    {
+        let same = held.as_str().is_ok_and(|h| {
+            crate::document::decode_text_string(h) == crate::document::decode_text_string(written)
+        });
+        if same {
+            let mut field = theirs.as_dict().ok()?.clone();
+            field.set("T", held.clone());
+            return Some(Object::Dictionary(field));
+        }
+    }
     if !written.starts_with(&[0xEF, 0xBB, 0xBF]) || ours.and_then(name) == Some(written) {
         return None;
     }
@@ -123,6 +140,56 @@ fn name_for_every_reader(ours: Option<&Object>, theirs: &Object) -> Option<Objec
         .and_then(|o| o.as_dict().ok()?.get(b"T").ok())
         .filter(|held| held.as_str().ok() == readable.as_str().ok());
     field.set("T", same.cloned().unwrap_or(readable));
+    Some(Object::Dictionary(field))
+}
+
+/// The options of a drop-down or a list with what each stands for, as the
+/// file had them (`[(S) (Small)]`). The other engine writes options that were
+/// changed by their words alone, and the answer with them: the form then
+/// answered "Small" where whoever reads it waits for "S" (2026-12-31). An
+/// option whose words are not the file's stands for itself.
+fn stored_values_back(ours: Option<&Object>, theirs: &Object) -> Option<Object> {
+    let said = |object: &Object| {
+        object
+            .as_str()
+            .ok()
+            .map(crate::document::decode_text_string)
+    };
+    let had = ours?.as_dict().ok()?.get(b"Opt").ok()?.as_array().ok()?;
+    let field = theirs.as_dict().ok()?;
+    let written = field.get(b"Opt").ok()?.as_array().ok()?;
+    let mut stored: HashMap<String, &Vec<Object>> = HashMap::new();
+    for pair in had.iter().filter_map(|o| o.as_array().ok()) {
+        if let Some(words) = pair.get(1).and_then(said) {
+            stored.entry(words).or_insert(pair);
+        }
+    }
+    let known = |object: &Object| said(object).and_then(|words| stored.get(&words).copied());
+    if !written.iter().any(|option| known(option).is_some()) {
+        return None;
+    }
+    let options: Vec<Object> = written
+        .iter()
+        .map(|option| {
+            known(option).map_or_else(|| option.clone(), |pair| Object::Array(pair.clone()))
+        })
+        .collect();
+    let answer = |object: &Object| known(object).and_then(|pair| pair.first().cloned());
+    let mut field = field.clone();
+    field.set("Opt", options);
+    let value = match field.get(b"V") {
+        Ok(Object::Array(several)) => Some(Object::Array(
+            several
+                .iter()
+                .map(|v| answer(v).unwrap_or_else(|| v.clone()))
+                .collect(),
+        )),
+        Ok(one) => answer(one),
+        Err(_) => None,
+    };
+    if let Some(value) = value {
+        field.set("V", value);
+    }
     Some(Object::Dictionary(field))
 }
 
@@ -183,18 +250,24 @@ impl PdfDocument {
         rewritten: Vec<u8>,
         password: Option<&str>,
     ) -> Result<Option<Vec<u8>>> {
-        let Ok(theirs) = PdfDocument::open(rewritten, password) else {
+        let Ok(mut theirs) = PdfDocument::open(rewritten, password) else {
             return Ok(None);
         };
         if !self.same_protection(&theirs) {
             return Ok(None);
         }
+        // An object made here takes a number neither of the two has used.
+        theirs.doc.max_id = theirs.doc.max_id.max(self.doc.max_id);
+        theirs.settle_fields(Some(self));
         for (id, object) in &theirs.doc.objects {
             if storage_only(object) {
                 continue;
             }
-            let renamed = name_for_every_reader(self.doc.objects.get(id), object);
+            let ours = self.doc.objects.get(id);
+            let renamed = name_for_every_reader(ours, object);
             let object = renamed.as_ref().unwrap_or(object);
+            let restored = stored_values_back(ours, object);
+            let object = restored.as_ref().unwrap_or(object);
             if self
                 .doc
                 .objects
@@ -258,6 +331,94 @@ mod tests {
         let rewritten = read(&format!("{REWRITES}/three-unchanged.pdf"));
         assert_ne!(rewritten, original, "PDFium wrote it differently");
         assert_eq!(doc.rebase(rewritten, None).unwrap(), Some(original));
+    }
+
+    /// The form with fields of its own, changed as `change` does and written
+    /// whole, as the page view writes it.
+    fn own_fields_after(change: impl FnOnce(&mut lopdf::Document)) -> (Vec<u8>, Vec<u8>) {
+        let original = read("tests/fixtures/forms/own-fields.pdf");
+        let mut doc = lopdf::Document::load_mem(&original).unwrap();
+        change(&mut doc);
+        let mut rewritten = Vec::new();
+        doc.save_to(&mut rewritten).unwrap();
+        let saved = PdfDocument::open(original.clone(), None)
+            .unwrap()
+            .rebase(rewritten, None)
+            .unwrap()
+            .expect("rebased");
+        (original, saved)
+    }
+    fn field_named<'a>(doc: &'a mut lopdf::Document, name: &str) -> &'a mut Dictionary {
+        let has = |o: &Object| {
+            o.as_dict().is_ok_and(|d| {
+                d.get(b"T")
+                    .and_then(Object::as_str)
+                    .is_ok_and(|t| crate::document::decode_text_string(t) == name)
+            })
+        };
+        let object = doc.objects.values_mut().find(|o| has(o)).unwrap();
+        object.as_dict_mut().unwrap()
+    }
+
+    #[test]
+    fn options_written_by_their_words_get_back_what_they_stand_for() {
+        let (original, saved) = own_fields_after(|doc| {
+            let size = field_named(doc, "Size");
+            let words = ["Small", "Large", "Huge"].map(Object::string_literal);
+            size.set("Opt", words.to_vec());
+            size.set("V", Object::string_literal("Large"));
+        });
+        assert!(saved.starts_with(&original) && saved.len() > original.len());
+        let mut back = lopdf::Document::load_mem(&saved).unwrap();
+        let size = field_named(&mut back, "Size");
+        assert_eq!(size.get(b"V").unwrap().as_str().unwrap(), b"L");
+        let options = size.get(b"Opt").unwrap().as_array().unwrap();
+        let first = |o: &Object| {
+            o.as_array()
+                .ok()
+                .and_then(|p| p.first()?.as_str().ok().map(<[u8]>::to_vec))
+        };
+        let stored: Vec<_> = options.iter().map(first).collect();
+        assert_eq!(stored, [Some(b"S".to_vec()), Some(b"L".to_vec()), None]);
+    }
+
+    #[test]
+    fn a_field_set_aside_and_given_back_is_no_change() {
+        let (original, saved) = own_fields_after(|doc| {
+            // Its name written the other engine's way, and the mark it leaves.
+            let field = field_named(doc, "القسم");
+            let mut name = field.get(b"T").unwrap().clone();
+            if let Object::String(_, format) = &mut name {
+                *format = match format {
+                    lopdf::StringFormat::Literal => lopdf::StringFormat::Hexadecimal,
+                    lopdf::StringFormat::Hexadecimal => lopdf::StringFormat::Literal,
+                };
+            }
+            field.set("T", name);
+            field.set("ZoodField", Object::string_literal("back"));
+        });
+        assert_eq!(saved, original);
+    }
+
+    #[test]
+    fn a_field_made_by_linking_takes_a_number_of_its_own() {
+        let (original, saved) = own_fields_after(|doc| {
+            let city = field_named(doc, "City");
+            city.set("T", Object::string_literal("Town"));
+            city.set("ZoodField", Object::string_literal("one"));
+        });
+        let before = PdfDocument::open(original, None).unwrap();
+        let after = PdfDocument::open(saved, None).unwrap();
+        let new: Vec<_> = after
+            .doc
+            .objects
+            .keys()
+            .filter(|id| !before.doc.objects.contains_key(id))
+            .collect();
+        assert!(
+            !new.is_empty() && new.iter().all(|id| id.0 > before.doc.max_id),
+            "{new:?}"
+        );
     }
 
     #[test]

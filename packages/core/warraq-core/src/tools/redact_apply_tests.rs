@@ -246,6 +246,36 @@ fn arabic_the_core_wrote_loses_its_actual_text_and_the_rest_reads_back() {
     in_place(&b, &a, "اسم الموظف سلامة");
 }
 
+/// "لا" is one drawing that stands for two letters, each with half its width
+/// so that other readers take them in the right order. A mark over either
+/// half takes both: the drawing left under a mark, or a letter left behind
+/// without one, would still say what was cut.
+#[test]
+fn half_a_ligature_under_a_mark_goes_whole() {
+    let cairo = fixture("tests/fonts/Cairo-Variable.ttf");
+    let mut doc = Document::open(fixture("tests/fixtures/redact/contract.pdf"), None).unwrap();
+    doc.add_text(0, 300.0, 600.0, 40.0, "لا", &cairo).unwrap();
+    let before = doc.save().unwrap();
+    let line = doc.text_lines(0).unwrap();
+    let line = line.iter().find(|l| l.text == "لا").unwrap();
+    for from in [0.0, 0.55] {
+        let mark = serde_json::json!([{ "page": 0, "rects": [{
+            "x": line.x + line.width * from, "y": line.y,
+            "width": line.width * 0.45, "height": line.height,
+        }] }]);
+        let (report, after) = apply(&before, mark);
+        assert_eq!(report["glyphs"], 2, "from {from}: {report}");
+        let texts = |pdf: &[u8]| -> Vec<String> {
+            lines(pdf, 0).into_iter().map(|(_, l)| l.text).collect()
+        };
+        assert_eq!(
+            texts(&after),
+            texts(&fixture("tests/fixtures/redact/contract.pdf")),
+            "nothing of it is left"
+        );
+    }
+}
+
 #[test]
 fn text_on_turned_and_slanting_pages_and_in_a_footer_is_cut_where_it_is_drawn() {
     let before = fixture("tests/fixtures/redact/turned.pdf");

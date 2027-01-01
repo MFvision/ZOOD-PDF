@@ -50,6 +50,36 @@ final class PagePlaceTests: XCTestCase {
         }
     }
 
+    /// A turn is several widths close together: the lists beside the page
+    /// come and go while it lasts.
+    func testATurnInSeveralStepsKeepsThePage() async throws {
+        let view = try await shown(width: 1032, height: 1200)
+        view.go(to: try XCTUnwrap(view.document?.page(at: 2)))
+        try await Task.sleep(for: .milliseconds(700))
+        let start = page(view)
+        for steps in [[(1376, 860), (1000, 860), (700, 860)], [(520, 1200), (1032, 1200), (740, 1200)]] {
+            for (width, height) in steps {
+                view.frame = CGRect(x: 0, y: 0, width: width, height: height)
+                try await Task.sleep(for: .milliseconds(120))
+            }
+            try await Task.sleep(for: .milliseconds(1500))
+            XCTAssertEqual(page(view), start, "from page \(start + 1), after \(steps)")
+        }
+    }
+
+    /// The place is held for a moment after a new width, and a page asked for
+    /// in that moment is gone to all the same.
+    func testAPageAskedForRightAfterATurnIsShown() async throws {
+        let view = try await shown(width: 1032, height: 1200)
+        view.go(to: try XCTUnwrap(view.document?.page(at: 2)))
+        try await Task.sleep(for: .milliseconds(700))
+        view.frame = CGRect(x: 0, y: 0, width: 740, height: 1200)
+        try await Task.sleep(for: .milliseconds(200))
+        view.go(to: try XCTUnwrap(view.document?.page(at: 0)))
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(page(view), 0)
+    }
+
     func testTheTopStaysTheTop() async throws {
         let view = try await shown(width: 1032, height: 1200)
         let scroller = try XCTUnwrap(view.documentView?.superview as? UIScrollView)

@@ -120,7 +120,7 @@ function PasswordForm({ wrong, onOpen, onCancel }: { wrong: boolean; onOpen: (pa
   };
 
   return (
-    <form onSubmit={submit}>
+    <form noValidate onSubmit={submit}>
       {wrong && (
         <p className="field-error" role="alert">
           {t('password.wrong')}

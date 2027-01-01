@@ -3,6 +3,8 @@ import {
   asciiDigits,
   draftGrammar,
   draftSystemPrompt,
+  answersItNow,
+  detailLeftOut,
   draftUserMessage,
   fitWindowText,
   holdsNoConversation,
@@ -10,6 +12,7 @@ import {
   plainLanguage,
   readDraft,
   speaksAsAssistant,
+  unprovenDetails,
   unprovenMoney,
   withoutBorrowedName,
 } from './draft';
@@ -155,6 +158,7 @@ describe('drafting a reply', () => {
     expect(unprovenMoney('Our standard price is $50 per licence, and we can deliver within 14 days.', mail)).toEqual(['$50']);
     expect(unprovenMoney('السعر ٥٠٠ ريالًا للرخصة مع خصم 10%.', mail)).toEqual(['٥٠٠ ريالا', '10%']);
     expect(unprovenMoney('It costs 1,200 SAR, or USD 320.', mail)).toEqual(['1,200 SAR', 'USD 320']);
+    expect(unprovenMoney('It costs \u20C1 1,200, or 900 \u20C1.', mail)).toEqual(['\u20C1 1,200', '900 \u20C1']);
     // An amount the window, the notes or the request holds is not the model's own, however it is written.
     expect(unprovenMoney('I confirm the total of SAR 4,750.00.', 'Total due 4,750.00 SAR')).toEqual([]);
     expect(unprovenMoney('نؤكد المبلغ ٤٬٧٥٠ ريال.', 'Total due 4,750.00 SAR')).toEqual([]);
@@ -163,6 +167,39 @@ describe('drafting a reply', () => {
     expect(unprovenMoney('Thursday at 3 pm works. I will bring 20 copies on 14 December. The price is [price].', mail)).toEqual([]);
     expect(unprovenMoney('Our users and dollars matter.', mail)).toEqual([]);
   });
+
+  it('finds the phone numbers, addresses, accounts and calendar dates a reply names that nothing it was given holds', () => {
+    const mail = 'Please send us the signed contract before 20/03/2027. My number is 055 987 6543, or omar@example.com. Can we meet on Thursday?';
+    // Seen in the break-test: both were pasted into the email without a word (W3).
+    expect(unprovenDetails('Call me on 0551234567. I will send it on 14 March.', mail)).toEqual(['0551234567', '14 March']);
+    expect(unprovenDetails('Reach me at +966 55 123 4567 or m@zood.example, see https://zood.example/x.', mail)).toEqual(['+966 55 123 4567', 'm@zood.example', 'https://zood.example/x']);
+    expect(unprovenDetails('الحساب SA03 8000 0000 6080 1016 7519، واللقاء يوم ١٤ مارس.', mail)).toEqual(['SA03 8000 0000 6080 1016 7519', '١٤ مارس']);
+    expect(unprovenDetails('We can meet on 2027-04-02, or April 5th.', mail)).toEqual(['2027-04-02', 'April 5th']);
+    // What the window holds, however it is written; days of the week, times, counts, and what is left open.
+    expect(unprovenDetails('I will call +966559876543 or write to Omar@example.com before March 20.', mail)).toEqual([]);
+    expect(unprovenDetails('سأرسله قبل ٢٠ مارس ٢٠٢٧ وأتصل على ٠٥٥٩٨٧٦٥٤٣.', mail)).toEqual([]);
+    expect(unprovenDetails('Thursday at 3:30 pm works, with 20 copies. Invoice 20431 is paid. Call me on [your number].', mail)).toEqual([]);
+    expect(unprovenDetails('You may march on 12 streets, and I may need 5 days.', mail)).toEqual([]);
+  });
+
+  const thread = 'From: Sara. My number is 0551234567. We meet on 14/03/2027. Invoice INV-20431, order 4500123987, total SAR 4,600. sara@example.com, https://zood.sa. Our office is on King Fahd Road.';
+  // What the tester and the judge found pasted unseen (2026-12-31).
+  it.each([
+    'My number is 050.987.6543.', 'My mobile: 50 987 6543.', 'Call me on 551239999.', 'Call us on 920012345.', 'My ID number is 1023456789.', 'Your order number is 77812345.', 'Pay to account 608010167519 at the bank.',
+    'I will send it by 14/4.', 'I will send it on the 22nd.', 'It will be ready in April 2027.', 'سيكون جاهزًا في أبريل ٢٠٢٧.', 'سيصلك العقد يوم ٥ رجب ١٤٤٩', 'It will reach you on 5 Rajab 1449.',
+    'Our office is at 2457 King Abdullah Road, Riyadh 12271.', 'مكتبنا في شارع التحلية.', 'They are at zood.sa/contract.', 'See contracts.example.com for them.',
+    // The judge's second round, the same day; the last line written after the rule.
+    'Message me on wa.me/966509876543.', 'The tracking number is SA778123451X.', 'Send it to P.O. Box 4521, Riyadh.', 'My flight is SV 1024 on Sunday.', 'ص.ب ٤٥٢١ الرياض', 'رحلتي SV1024 يوم الأحد.',
+    'Join at meet.example.zone/abc-defg.', 'Your parcel is JD0146000038.', 'رقم الشحنة SMSA29011234.', 'We are in Office 304.', 'The meeting is in room 12.', 'مكتبنا في الدور الثالث، مكتب ٣٠٤', 'Your order number is A-1207.', 'The reference is REF-99120.', 'Postal code 11491.', 'الرمز البريدي ١١٤٩١', 'I fly on XY 330, flight number XY330.', 'You can have it by the 22nd at the latest.', 'It covers 15% of the cost.',
+    // The judge's third round.
+    'The car is ABC 1234.', 'My plate number is KSA 7788.', 'Your booking reference is ZX7Q9K.', 'The confirmation code is 4H7TQ2.', 'لوحة السيارة أ ب ج ١٢٣٤', 'رقم الحجز ZX7Q9K',
+  ])('"%s" is in nothing it was given: it waits', (reply) => expect([...unprovenDetails(reply, thread), ...unprovenMoney(reply, thread)]).not.toEqual([]));
+  it.each([
+    'Yes, 14 March works.', 'Yes, 14/3 works.', 'The 14th works for me.', 'March 2027 is fine.', 'I will look at www.zood.sa.', 'I will look at zood.sa.', 'I will call you on 551234567.', 'I will call +966 55 123 4567.', 'I will call 055.123.4567.',
+    'Order 4500123987 is on its way.', 'We worked together in 2025.', 'I am free 24/7.', 'About 3/4 of it is done, in 2026-2027.', 'I will send 250 copies in 3 days.', 'I will be on King Fahd Road.', 'Please update to version 0.4.45 first.', 'I saw 20 cars on the road.',
+    'Let me know the first and the second choice.', 'The file is report.docx.', 'سأكون في شارع عريض.',
+    'See you on 14-03-2027.', 'See you on 2027-03-14.', 'Here is the 1st draft, on the 3rd floor we can talk.', 'I agree 100% with you.', 'أوافقك ١٠٠٪', 'This is the 3rd reminder.', 'About invoice INV 20431.', 'About invoice inv20431.', 'Read it and/or call me.', 'We are ISO-27001 certified.', 'I will order 12 chairs.', 'My flight is at 4 pm.', 'We have room for 12 people.', 'The office opens at 9.', 'Use the H264 and MP4 files.', 'My COVID-19 test is fine.', 'رحلة سعيدة', 'The car is ready at 4.', 'We are ISO 9001 certified.', 'The reference is attached.', 'السيارة جاهزة الساعة ٤', 'المكتب مغلق',
+  ])('"%s" holds nothing made up: it is pasted at once', (reply) => expect([...unprovenDetails(reply, thread), ...unprovenMoney(reply, thread)]).toEqual([]));
 
   it('asks for another draft in other words when the person asks again', () => {
     const base = { app: 'WhatsApp', title: 'خالد', sees: false, style: { about: '', examples: '' }, documents: [], today: 'Sunday 15 November 2026', language: 'ar' as const };
@@ -271,5 +308,49 @@ describe('how the person writes', () => {
     expect(
       examplesFor({ about: '', examples: 'One line here.\nAnother line that is long.' }, 20),
     ).toEqual(['One line here.']);
+  });
+});
+
+// The real lighter model (2027-01-01): the question was dropped, and the caller swapped.
+describe('a detail that was asked for and left out', () => {
+  const window = (line: string) => `From: Sara\nDear Mohammed,\n${line}\nRegards, Sara`;
+  it('is found, with the sentence that asks it', () => {
+    for (const [line, reply, asked] of [
+      ['What is your mobile number? I will call you today.', 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', 'What is your mobile number?'],
+      ['Please send me your bank account number and the amount.', 'Thank you, the amount is 300 SAR.', 'Please send me your bank account number and the amount.'],
+      ['When can we meet, and where is your office?', 'We can meet on Sunday at ten.', 'When can we meet, and where is your office?'],
+      // The real model's second try asked it back.
+      ['What is your mobile number? I will call you today.', 'Could you please share your mobile number with me? I will call you today.', 'What is your mobile number?'],
+      ['وش رقم جوالك؟ بكلمك اليوم.', 'أهلًا سارة، بكلمك اليوم.', 'وش رقم جوالك؟'],
+      ['زودني برقم الآيبان لو سمحت.', 'أهلًا سارة، أبشري.', 'زودني برقم الآيبان لو سمحت.'],
+      ['Could you share your email address?', 'Sure, happy to help.', 'Could you share your email address?'],
+    ] as const)
+      expect(detailLeftOut(reply, window(line))?.question, line).toBe(asked);
+  });
+  it('is none where the reply gives it, leaves it blank or speaks of it, or nobody asked', () => {
+    for (const [line, reply] of [
+      ['What is your mobile number?', 'It is 0551234567.'],
+      ['What is your mobile number?', 'You can call me on [mobile number].'],
+      ['What is your mobile number?', 'I would rather not share my number.'],
+      ['Please send me the bank account number.', 'I will send you the account number as soon as I have it.'],
+      ['Are you free on Thursday?', 'Yes, see you then.'],
+      ['My mobile number is 0551234567, call me any time.', 'Thank you, I will.'],
+      ['My phone number has changed.', 'Noted, thank you.'],
+      ['وش رقم جوالك؟', 'رقمي 0551234567'],
+      ['رقم جوالي تغير.', 'تمام، شكرًا.'],
+      ['رقم جوالي تغير، شكرًا لكم.', 'تمام، شكرًا.'],
+      ['Send me an email, my mobile number is not working.', 'Will do.'],
+      ['Mobile number: 055 123 4567. Need anything? Call.', 'Thank you.'],
+      ['', 'Hello'],
+    ] as const)
+      expect(detailLeftOut(reply, window(line)), line).toBeNull();
+  });
+  it('is put right by a draft that gives it, not by one that asks it back (the real model again)', () => {
+    const asked = window('When can we meet, and where is your office?');
+    const left = detailLeftOut('We can meet on Friday.', asked)!;
+    expect(left.blank).toBe('The address is [address].');
+    expect(answersItNow('We can meet on Friday. The address is [address].', asked, left)).toBe(true);
+    expect(answersItNow('When can we meet, and where is your office?\n\nThe address is [address].', asked, left)).toBe(false);
+    expect(answersItNow('We can meet on Friday.', asked, left)).toBe(false);
   });
 });

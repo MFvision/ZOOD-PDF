@@ -15,6 +15,9 @@ import type { Reply } from './helpers';
  */
 
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+const OTHER = corpus('realworld/A_arwikibooks_mediawiki_guide_word2007.pdf');
+/** Three pages; its password is warraq. */
+const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
 const KEY = 'sk-ant-api03-e2e-not-a-real-key-0000';
 const ANTHROPIC = 'https://api.anthropic.com/';
@@ -59,6 +62,25 @@ async function indexFiles(page: Page, files: string[]): Promise<Locator> {
   await expect(library.getByText(/^Added: \d+\./)).toContainText(`Added: ${files.length}.`, { timeout: 180_000 });
   return library;
 }
+
+/** How far down the document the view is, in pixels. */
+const pagesTop = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    const all = document.querySelector('embedpdf-container')?.shadowRoot?.querySelectorAll('div') ?? [];
+    return Math.max(0, ...[...all].map((one) => one.scrollTop));
+  });
+
+/** From `slowLoad` on, the viewer's engine takes a file up late, as it does a very long one. */
+const slowLoads = (page: Page): Promise<unknown> =>
+  page.addInitScript(() => {
+    const slow = globalThis as unknown as { slowLoad?: boolean };
+    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const late = slow.slowLoad === true && (args[0] as { method?: string } | null)?.method === 'openDocumentBuffer';
+      if (late) setTimeout(() => post.apply(this, args), 26_000);
+      else post.apply(this, args);
+    };
+  });
 
 test.describe('the home screen', () => {
   test('⌘K searches recent files by name; the Library’s text too once there is an index, and a hit opens at its page', async ({
@@ -129,6 +151,179 @@ test.describe('the home screen', () => {
     await chooser.setFiles(THREE);
     await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
     await expect(documentStatus(page)).toContainText('Page 3 of 3', { timeout: 60_000 });
+  });
+
+  test('a hit opens at its page however long the file takes to come on screen', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    await home(page);
+    await indexFiles(page, [INVOICE, THREE]);
+    await page.getByRole('button', { name: 'Back to all tools' }).click();
+    // A long file on a slow computer: the page was asked for 20 seconds long, then forgotten (L25).
+    await page.route(/pdfium[^/]*\.wasm/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 24_000));
+      await route.continue();
+    });
+    await page.reload();
+    await searchBox(page).fill('الثالث');
+    const hit = results(page).getByRole('button', { name: 'Open chrome-notonaskh-justified-3pages.pdf at page 3' });
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    const chosen = Date.now();
+    await chooser.setFiles(THREE);
+    await expect.poll(() => embedTiles(page), { timeout: 60_000 }).toBeGreaterThan(0);
+    // The wait was really longer than the 20 seconds.
+    expect(Date.now() - chosen).toBeGreaterThan(21_000);
+    await expect(documentStatus(page)).toContainText('Page 3 of 3');
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test('a hit opens at its page when the file loads slowly beside one already open', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    await slowLoads(page);
+    await home(page);
+    const library = await indexFiles(page, [INVOICE, THREE]);
+    await page.reload();
+    await openPdf(page, INVOICE);
+    await chooseTool(page, 'Library');
+    await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+    const hit = library.locator('.library-hit-open').first();
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = true));
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    await chooser.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText('Page 3 of 3', { timeout: 60_000 });
+    // And it is the page on screen, not only the one named.
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test('a page asked for in a file still loading is not gone to in another one opened meanwhile', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    await slowLoads(page);
+    await home(page);
+    const library = await indexFiles(page, [INVOICE, THREE]);
+    await page.reload();
+    await openPdf(page, INVOICE);
+    await chooseTool(page, 'Library');
+    await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+    const hit = library.locator('.library-hit-open').first();
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = true));
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    await chooser.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText('of 3');
+    await page.waitForTimeout(6000);
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = false));
+    const [another] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await another.setFiles(OTHER);
+    await expect(documentStatus(page)).not.toContainText('of 3');
+    // Long enough for the view to have been sent somewhere.
+    await page.waitForTimeout(30_000);
+    expect(await pagesTop(page)).toBeLessThan(400);
+    await expect(documentStatus(page)).toContainText('Page 1 of');
+    // It was kept with its own file: back in that tab, its page comes up.
+    await page.getByRole('tab', { name: /chrome-notonaskh-justified-3pages/ }).click();
+    await expect(documentStatus(page)).toContainText('Page 3 of 3');
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test.describe('the file picked for a hit', () => {
+    /** The Library open beside a file, and the picker a hit at page 3 asks with. */
+    const pickFor = async (page: Page) => {
+      await home(page);
+      const library = await indexFiles(page, [INVOICE, THREE]);
+      await page.reload();
+      await openPdf(page, INVOICE);
+      await chooseTool(page, 'Library');
+      await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+      const hit = library.locator('.library-hit-open').first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+      return chooser;
+    };
+    /** Another file, opened the usual way, is at its start and stays there. */
+    const opensAtItsStart = async (page: Page) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+      await chooser.setFiles(OTHER);
+      await expect(page.getByRole('tab', { name: /mediawiki/ })).toBeVisible();
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      // Long enough for the view to have been sent somewhere.
+      await page.waitForTimeout(6000);
+      expect(await pagesTop(page)).toBeLessThan(400);
+      await expect(documentStatus(page)).toContainText('Page 1 of');
+    };
+
+    test('is damaged: the next file opened does not go to the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
+      await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
+      await opensAtItsStart(page);
+    });
+
+    test('is damaged: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
+      await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), page.locator('.library-hit-open').first().click()]);
+      await again.setFiles(THREE);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is a damaged Word file: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await home(page);
+      await indexFiles(page, [INVOICE, WORD]);
+      await page.reload();
+      await searchBox(page).fill('المبيعات');
+      const hit = results(page).getByRole('button', { name: /report-ar/ }).first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+      await chooser.setFiles({ name: 'report-ar.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
+      await again.setFiles(WORD);
+      await expect(page.getByRole('toolbar')).toContainText('report-ar', { timeout: 60_000 });
+    });
+
+    test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
+      await (await pickFor(page)).setFiles({ name: 'long.txt', mimeType: 'text/plain', buffer: Buffer.from(lines) });
+      await expect(page.getByRole('tab', { name: /long/ })).toBeVisible();
+      await expect(documentStatus(page)).toContainText('Page 3 of');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is one no PDF can be made of: the next file opened is at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles({ name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      await opensAtItsStart(page);
+    });
+
+    test('asks for a password: without it the next file opens at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(LOCKED);
+      const ask = page.getByRole('dialog').filter({ has: page.locator('input[type="password"]') });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await opensAtItsStart(page);
+    });
+
+    test('asks for a password: with it the file opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(LOCKED);
+      const box = page.getByRole('dialog').locator('input[type="password"]');
+      await box.fill('not-it');
+      await box.press('Enter');
+      await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+      await box.fill('warraq');
+      await box.press('Enter');
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
   });
 
   test('files added with New folder open from their folder with one click; a Word file becomes a PDF', async ({ page, stayLocal: _ }) => {

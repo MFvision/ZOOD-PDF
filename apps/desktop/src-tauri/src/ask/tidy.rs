@@ -16,6 +16,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, State};
 
+use super::still::Act;
 use super::AskState;
 
 /// The most files one tidy moves.
@@ -478,7 +479,9 @@ pub async fn ask_tidy_plan<R: Runtime>(
 pub async fn ask_tidy_apply<R: Runtime>(
     app: AppHandle<R>,
     tidy: State<'_, TidyState>,
+    act: Act,
 ) -> Result<usize, String> {
+    act.wanted()?;
     let (folder, moves) = tidy
         .planned
         .lock()
@@ -487,12 +490,19 @@ pub async fn ask_tidy_apply<R: Runtime>(
         .ok_or_else(|| "E_TIDY: there is no tidy to do".to_string())?;
     may_tidy(&app, &folder)?;
     let journal = journal_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || apply(&folder, &moves, &journal))
+    tauri::async_runtime::spawn_blocking(move || apply(&folder, &moves, &journal, || act.goes_on()))
         .await
         .map_err(|e| format!("E_IO: {e}"))?
 }
 
-pub fn apply(folder: &Path, moves: &[Move], journal_file: &Path) -> Result<usize, String> {
+/// `goes_on` is asked before each file: stopped, the rest stay where they
+/// are, and what was moved is in the journal to be put back.
+pub fn apply(
+    folder: &Path,
+    moves: &[Move],
+    journal_file: &Path,
+    goes_on: impl Fn() -> bool,
+) -> Result<usize, String> {
     let mut journal = Journal {
         folder: folder.to_path_buf(),
         ..Journal::default()
@@ -502,6 +512,9 @@ pub fn apply(folder: &Path, moves: &[Move], journal_file: &Path) -> Result<usize
         crate::save::write_whole(journal_file, text.as_bytes()).map_err(|e| format!("E_IO: {e}"))
     };
     for step in moves {
+        if !goes_on() {
+            break;
+        }
         // The plan is checked again: inside the folder, one level down at most, nothing overwritten.
         let inside = |p: &Path| {
             p.parent() == Some(folder) || p.parent().and_then(Path::parent) == Some(folder)
@@ -556,7 +569,8 @@ pub fn ask_tidy_last<R: Runtime>(app: AppHandle<R>) -> Result<Option<TidyDone>, 
 
 /// Puts back every file of the last tidy; returns how many went back.
 #[tauri::command]
-pub async fn ask_tidy_undo<R: Runtime>(app: AppHandle<R>) -> Result<usize, String> {
+pub async fn ask_tidy_undo<R: Runtime>(app: AppHandle<R>, act: Act) -> Result<usize, String> {
+    act.wanted()?;
     let file = journal_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || undo(&file))
         .await
@@ -614,6 +628,28 @@ mod tests {
             day: day.into(),
             invoice,
         }
+    }
+
+    #[test]
+    fn stopped_halfway_the_rest_stay_and_what_moved_can_be_put_back() {
+        let folder = scratch("stopped");
+        for name in ["a.pdf", "b.pdf", "c.pdf"] {
+            std::fs::write(folder.join(name), b"x").unwrap();
+        }
+        let entries =
+            ["a.pdf", "b.pdf", "c.pdf"].map(|name| entry(&folder, name, "2026-10-21", false));
+        let moves = plan_moves(&folder, &entries, How::Type, &names());
+        let journal = folder.join("j.json");
+        let asked = std::cell::Cell::new(0);
+        let moved = apply(&folder, &moves, &journal, || {
+            asked.set(asked.get() + 1);
+            asked.get() <= 1
+        });
+        assert_eq!(moved.unwrap(), 1);
+        assert!(folder.join("b.pdf").is_file() && folder.join("c.pdf").is_file());
+        assert_eq!(undo(&journal).unwrap(), 1);
+        assert!(folder.join("a.pdf").is_file());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]
@@ -729,7 +765,7 @@ mod tests {
             from: folder.join("keep.weird"),
             to: std::env::temp_dir().join("zood-escape.weird"),
         });
-        assert_eq!(apply(&folder, &tampered, &journal).unwrap(), 3);
+        assert_eq!(apply(&folder, &tampered, &journal, || true).unwrap(), 3);
         assert!(folder.join("PDFs").join("a.pdf").exists());
         assert!(folder.join("keep.weird").exists());
         assert!(!std::env::temp_dir().join("zood-escape.weird").exists());
@@ -753,7 +789,7 @@ mod tests {
         let (found, _) = entries(&folder, None, How::Type).unwrap();
         let moves = plan_moves(&folder, &found, How::Type, &names());
         assert_eq!(moves[0].to, folder.join("PDFs").join("a (2).pdf"));
-        apply(&folder, &moves, &folder.join("j.json")).unwrap();
+        apply(&folder, &moves, &folder.join("j.json"), || true).unwrap();
         assert_eq!(
             std::fs::read_to_string(folder.join("PDFs").join("a.pdf")).unwrap(),
             "old"

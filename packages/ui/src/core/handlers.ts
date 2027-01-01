@@ -124,6 +124,10 @@ function paragraphs(doc: CoreDocument, index: number): ResultMap['paragraphs'] {
       fontItalic: para.font_italic ?? false,
       fontClass: fontClass(para.font_class),
       ownFont: para.own_font ?? false,
+      movable: para.movable ?? true,
+      added: para.added ?? false,
+      run: para.run ?? null,
+      reach: Array.from(para.reach ?? []),
     };
     para.free();
     return data;

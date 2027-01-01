@@ -274,6 +274,21 @@ export function cutOf(page: GreyLine, box: Box): Box | null {
   return x1 - x0 < 2 || y1 - y0 < 2 ? null : [x0, y0, x1, y1];
 }
 
+/** The line at `box` cut out of `page`, its light evened out and, if asked, its ink made black. */
+export function cutLine(page: GreyLine, box: Box, strengthen: boolean): { box: Box; line: GreyLine } | null {
+  const cut = cutOf(page, box);
+  if (!cut) return null;
+  const [x0, y0, x1, y1] = cut;
+  const w = x1 - x0;
+  const h = y1 - y0;
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
+  const line = { width: w, height: h, data };
+  flattenLine(line);
+  if (strengthen) strengthenLine(line);
+  return { box: cut, line };
+}
+
 /**
  * The lines of `page` (grey, in page pixels) cut out, each evened out
  * (`flattenLine`), scaled to one height and stacked right-aligned with white
@@ -283,18 +298,11 @@ export function cutOf(page: GreyLine, box: Box): Box | null {
 export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = false): { sheet: GreyLine; placements: Placement[] } {
   const cuts: { box: Box; line: GreyLine; scale: number; width: number }[] = [];
   for (const raw of boxes) {
-    const cut = cutOf(page, raw);
+    const cut = cutLine(page, raw, strengthen);
     if (!cut) continue;
-    const [x0, y0, x1, y1] = cut;
-    const w = x1 - x0;
-    const h = y1 - y0;
-    const data = new Uint8Array(w * h);
-    for (let y = 0; y < h; y += 1) data.set(page.data.subarray((y0 + y) * page.width + x0, (y0 + y) * page.width + x1), y * w);
-    const line = { width: w, height: h, data };
-    flattenLine(line);
-    if (strengthen) strengthenLine(line);
+    const { width: w, height: h } = cut.line;
     const scale = Math.min(SHEET_LINE / h, SHEET_MAX_WIDTH / w);
-    cuts.push({ box: [x0, y0, x1, y1], line, scale, width: Math.max(1, Math.round(w * scale)) });
+    cuts.push({ ...cut, scale, width: Math.max(1, Math.round(w * scale)) });
   }
   const width = Math.max(1, ...cuts.map((c) => c.width)) + 2 * SHEET_MARGIN;
   const height = SHEET_MARGIN * 2 + cuts.length * (SHEET_LINE + SHEET_GAP);
@@ -311,7 +319,7 @@ export function buildSheet(page: GreyLine, boxes: readonly Box[], strengthen = f
 }
 
 /** `line` drawn into `into` (row width `stride`) at `x, y`, `w` by `h`, bilinear. */
-function drawScaled(line: GreyLine, into: Uint8Array, stride: number, x: number, y: number, w: number, h: number): void {
+export function drawScaled(line: GreyLine, into: Uint8Array, stride: number, x: number, y: number, w: number, h: number): void {
   const sx = line.width / w;
   const sy = line.height / h;
   for (let j = 0; j < h; j += 1) {
@@ -384,7 +392,7 @@ const ENGLISH = /^[\p{ASCII}\u2018\u2019\u201C\u201D\u2013\u2014\u2022\u2026\u00
 const hasArabicWord = (word: LineWord) => ARABIC_LETTERS.test(word.text.replace(MARKS, '')) && !/\d/.test(word.text);
 
 /** An Arabic word the Arabic model was sure of. */
-function sureArabic(word: LineWord): boolean {
+export function sureArabic(word: LineWord): boolean {
   return word.confidence >= 60 && hasArabicWord(word);
 }
 
@@ -403,7 +411,30 @@ export function asksEnglish(line: readonly LineWord[]): boolean {
   return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || !/[\p{L}\p{N}]/u.test(word.text)));
 }
 
-const digits = (text: string) => (text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g) ?? []).length;
+/** A code of capitals and digits, short enough to be all there is in a cell. */
+export const CODE = /^[A-Z]{1,3}\d{0,4}$/;
+
+/** Whether two readings are one range from either end: the Arabic model, reading from the right, gives «5-7» as «7-5». */
+function turnedRound(one: string, other: string): boolean {
+  const range = /^(\d+)-(\d+)$/.exec(one);
+  return range !== null && other === `${range[2]}-${range[1]}`;
+}
+
+/**
+ * A small quantity, as a cell of a table holds. The English model was sure of
+ * those it read («75» at 97) where the Arabic one made «7/75» or nothing.
+ */
+const SMALL = /^\d(?:[.,/-]?\d){1,3}$/;
+
+/**
+ * Whether `bare` is `whole` with the sign between its digits dropped: «7.5»
+ * came back as «75» and «1/2» as «12» (2026-12-31), each a different amount.
+ */
+function lostSign(bare: string, whole: string): boolean {
+  return /^\d+$/.test(bare) && /^\d+(?:[.,/:]\d+)+$/.test(whole) && whole.replace(/\D/g, '') === bare;
+}
+
+export const digits = (text: string) => (text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g) ?? []).length;
 
 /** An amount whose commas and point stand where they can: «45,93718» has lost its point. */
 const AMOUNT = /^[^\d]*\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?[^\d.,]*[.,]?$/;
@@ -428,12 +459,60 @@ function sureOf(word: LineWord): number {
  * makes a few stray figures («0523846710» came back as «08980» at 79,
  * «31,939.38» as «38» at 88), and a scanned column of numbers lost every one.
  * So it stands when it is sure, or half sure and with more digits to show
- * where the other saw no letter at all («(أ ! آ)» is half surely «(1711)»).
+ * where the other saw no letter at all («(أ ! آ)» is half surely «(1711)»);
+ * a letter in the figures of a whole amount is no letter («22,144.29» came
+ * back as «9م221»), and as many stray digits are not worth more than one.
  */
 function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
+  if (word.confidence >= 85 && others.length === 1 && (lostSign(others[0]!.text, word.text) || turnedRound(others[0]!.text, word.text))) return true;
   const count = digits(word.text);
+  if (word.confidence >= 90 && SMALL.test(word.text) && others.every((w) => (SMALL.test(w.text) || /^\d$/.test(w.text)) && w.confidence < word.confidence && !lostSign(word.text, w.text))) return true;
   if (count < 3 || !ENGLISH.test(word.text) || !NUMBER.test(word.text) || others.some(sureArabic)) return false;
-  return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some((w) => ARABIC_LETTER.test(w.text)) && others.reduce((sum, w) => sum + digits(w.text), 0) < count);
+  const letter = (w: LineWord) => ARABIC_LETTER.test(w.text) && !(WHOLE.test(word.text) && /\d/.test(w.text) && !ARABIC_LETTERS.test(w.text));
+  return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some(letter) && others.reduce((sum, w) => sum + digits(w.text), 0) < count + (WHOLE.test(word.text) ? 1 : 0));
+}
+
+/**
+ * Whether a line is a date alone with a day or month of 1: it may have been
+ * 11, its two strokes taken for one («11/11/2026» came back as «1/11/2026» at
+ * 94, in a narrow typeface). It is worth a second look however sure it is.
+ */
+export function maybeEleven(line: readonly LineWord[]): boolean {
+  return line.length === 1 && WHOLE.test(line[0]!.text) && /(?:^|\/)1\//.test(line[0]!.text);
+}
+
+/**
+ * Whether a line read `again`, its contrast strengthened, is the better
+ * reading of it: the surer one. But a number standing alone that came out a
+ * whole amount or date once is not given up for one with fewer digits, sure
+ * or not: a thin 1 and its comma get lost («22,144.29» at 63, «2244.29» at
+ * 73), and do not come from nothing. So does one 1 of two in a date.
+ */
+export function betterReading(again: readonly LineWord[], before: readonly LineWord[]): boolean {
+  const [a, b] = [again, before].map((line) => (line.length === 1 && NUMBER.test(line[0]!.text) ? line[0]! : null));
+  if (a && b && WHOLE.test(a.text) !== WHOLE.test(b.text)) {
+    const [whole, other] = WHOLE.test(a.text) ? [a, b] : [b, a];
+    if (digits(whole.text) > digits(other.text)) return whole === a;
+  }
+  // Nor for pieces of it: «48 1» at 70 for «49,810.11» at 60.
+  const pieces = (line: readonly LineWord[], whole: LineWord | null | undefined) =>
+    !!whole && WHOLE.test(whole.text) && line.length > 1 && line.every((w) => NUMBER.test(w.text)) && line.reduce((sum, w) => sum + digits(w.text), 0) < digits(whole.text);
+  if (pieces(again, b)) return false;
+  if (pieces(before, a)) return true;
+  if (a && b && b.confidence >= 85 && lostSign(a.text, b.text)) return false;
+  if (a && b && a.confidence >= 85 && lostSign(b.text, a.text)) return true;
+  const ones = (text: string) => text.replace(/11/g, '1');
+  if (a && b && a.text !== b.text && WHOLE.test(a.text) && WHOLE.test(b.text) && ones(a.text) === ones(b.text)) return a.text.length > b.text.length;
+  return sureness(again) > sureness(before);
+}
+
+/**
+ * The numbers in what the English model read: all that is wanted of it where
+ * English was not asked for. The Arabic model cannot read 0 to 9, whatever
+ * language the page is in, and a scanned column of numbers lost every one.
+ */
+export function numbersOnly(english: readonly LineWord[]): LineWord[] {
+  return english.filter((word) => ENGLISH.test(word.text) && NUMBER.test(word.text));
 }
 
 const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + word.box[2] - word.box[0], 0);
@@ -447,8 +526,9 @@ const wide = (words: readonly LineWord[]) => words.reduce((sum, word) => sum + w
 function englishLine(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
   const sure = wide(english.filter((word) => word.confidence >= 80 && ENGLISH.test(word.text) && /[A-Za-z]{2}/.test(word.text)));
   const said = english.filter((word) => !NUMBER.test(word.text));
-  // A label in Arabic before an English name («المورد Al Rajhi Trading Company») keeps its place.
-  const label = arabic.some((word) => sureArabic(word) && word.text.length >= 3 && !english.some((w) => w.confidence >= 80 && overlap(w.box, word.box) > 0));
+  // A label in Arabic before an English name («المورد Al Rajhi Trading Company») keeps its place,
+  // though the English model makes a word of it it is sure of («gall» at 82 to 90, the label at 91).
+  const label = arabic.some((word) => sureArabic(word) && word.text.length >= 3 && !english.some((w) => w.confidence >= Math.max(80, word.confidence) && overlap(w.box, word.box) > 0));
   return !label && sure > 0 && sure >= 0.6 * wide(said) && sure >= 3 * wide(arabic.filter(sureArabic));
 }
 
@@ -474,7 +554,12 @@ export function mergeEnglish(arabic: readonly LineWord[], english: readonly Line
   for (const word of english) at(word.line).english.push({ ...word, confidence: sureOf(word) });
   return [...byLine.entries()]
     .sort(([a], [b]) => a - b)
-    .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+    .flatMap(([, both]) => (isYes(both.arabic, both.english) ? both.arabic : englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+}
+
+/** A «نعم» alone in its cell, of which the English model makes «poi» and «pei», surer than the Arabic one is of it. */
+function isYes(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
+  return arabic.length === 1 && arabic[0]!.text.replace(/[\u200E\u200F]/g, '') === 'نعم' && english.length === 1 && /^[a-z]{1,4}$/.test(english[0]!.text);
 }
 
 /** Whether the other word is the figures of this one, its Latin letters lost: «CN-2026-0457» read as «01-2026-0457» or «2026-0457». */
@@ -484,6 +569,13 @@ function sameNumber(english: LineWord, other: LineWord): boolean {
 }
 
 function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
+  // A code alone in a table's cell («A4», «M»), where the Arabic model made nothing of it, or «4م».
+  if (english.length === 1 && CODE.test(english[0]!.text) && english[0]!.confidence >= 80) {
+    const [code] = english;
+    // «4م» is what the Arabic model makes of A4, surer than the English one is of the code.
+    const swapped = arabic.length === 1 && /^\d[\u0621-\u064A]$/.test(arabic[0]!.text) && code!.text.endsWith(arabic[0]!.text[0]!) && /^[A-Z]\d$/.test(code!.text);
+    if (swapped || (code!.confidence >= 85 && !arabic.some(hasArabicWord) && arabic.every((w) => w.confidence < code!.confidence))) return [...english];
+  }
   // Nothing at all came of the line in Arabic: numbers alone in a table's cell do that.
   if (arabic.length === 0) return english.filter((word) => betterNumber(word, []));
   /** The English words that take the place of others, by the first of those they cover. */
@@ -595,10 +687,87 @@ export function sampleLines(boxes: readonly Box[], count = 6): Box[] {
   return [...boxes].sort((a, b) => b[2] - b[0] - (a[2] - a[0])).slice(0, count);
 }
 
+/** How sure the second reading of a line must be, and of a single digit, which any stroke can pass for. */
+const CLEAR_LINE = 80;
+const CLEAR_DIGIT = 90;
+/** «لا» fills a cell as often as «نعم» does, and in a small cell was read right at 67 and up. */
+const CLEAR_NO = 65;
+/** «نعم» in a cell, in Cairo, came at 31 to 79 and was right each time; the English model made «poi» of it at 85. */
+const CLEAR_YES = 30;
+
+/**
+ * Of the lines Tesseract had dropped, read again, those that are print and
+ * not dirt; the rest come back empty. On blank pages of specks and copier
+ * lines a second reading made a word of nearly every speck, most under 80,
+ * the rest one letter, or two («با» at 91); the short names of a table came
+ * back at 80 and over (2026-12-31). So a line of one sign or two, a «7» or a
+ * «لا» in a cell, is taken only on a page with print on it: where a longer
+ * line is clear too, or was `read` the first time, or the page is known to
+ * have `print` (of seven «لا» in a column four were read at 91 to 94 when only
+ * the lines still in doubt were looked at, and thrown away as dirt). There a
+ * capital by itself, M or X, is print too; I, J and L any stroke can pass for.
+ */
+export function clearAgain(lines: readonly LineWord[][], read: readonly LineWord[], print = false): LineWord[][] {
+  const signs = (line: readonly LineWord[]) => (line.map((word) => word.text).join('').match(/[\p{L}\p{N}]/gu) ?? []).length;
+  const clearOf = (known: boolean) =>
+    lines.map((line) => {
+      const text = line.map((word) => word.text.replace(/[\u200E\u200F]/g, '')).join(' ');
+      if (known && text === 'لا') return sureness(line) >= CLEAR_NO;
+      if (known && text === 'نعم') return sureness(line) >= CLEAR_YES;
+      const digit = /^[0-9A-HKM-Z]$/.test(text);
+      return sureness(line) >= (digit ? CLEAR_DIGIT : CLEAR_LINE) && (digit || signs(line) >= 2);
+    });
+  const first = clearOf(print);
+  const printed = print || saysAnything(read) || lines.some((line, k) => first[k] && signs(line) >= 3);
+  const clear = printed && !print ? clearOf(true) : first;
+  return lines.map((line, k) => (clear[k] && (printed || signs(line) >= 3) ? [...line] : []));
+}
+
+/**
+ * How many lines of print nothing at all came of: as tall as the lines that
+ * were read, and no narrower than tall. A smudged amount is one, a speck, a
+ * rule or a logo is not. None on 40 real pages, dirty ones among them. A
+ * narrower one is print where three cells about as narrow were read above and
+ * under it: a «لا» in a column of them.
+ */
+export function unreadLines(boxes: readonly Box[], byLine: readonly (readonly LineWord[])[]): number {
+  const tall = (box: Box) => box[3] - box[1];
+  const read = boxes.filter((_, k) => (byLine[k]?.length ?? 0) > 0).map(tall).sort((a, b) => a - b);
+  const usual = read[read.length >> 1];
+  if (usual === undefined) return 0;
+  const across = (box: Box) => box[2] - box[0];
+  const inColumn = (box: Box) =>
+    across(box) >= 0.4 * tall(box) &&
+    boxes.filter((other, k) => (byLine[k]?.length ?? 0) > 0 && across(other) <= 2.5 * across(box) && Math.min(box[2], other[2]) - Math.max(box[0], other[0]) >= 0.7 * across(box)).length >= 3;
+  return boxes.filter((box, k) => !byLine[k]?.length && tall(box) >= 0.6 * usual && tall(box) <= 1.6 * usual && (across(box) >= tall(box) || inColumn(box))).length;
+}
+
 /** How sure a reading is, each word counted by its width: 0 when nothing was read. */
 export function sureness(words: readonly LineWord[]): number {
   const width = wide(words);
   return width > 0 ? words.reduce((sum, word) => sum + word.confidence * (word.box[2] - word.box[0]), 0) / width : 0;
+}
+
+/**
+ * Whether a page was read, or only its dirt: the back of a sheet with specks
+ * on it came out as «.», «LJ» and «٠٥٠», a page read as far as the person was
+ * told, and hidden nonsense in its text (2026-12-31). Counted are words of
+ * three letters or digits read fairly surely, and shorter ones read surely; a
+ * number of the digits dirt looks like has to be as sure as print is. One is
+ * enough on a page of little; among hundreds of specks two were read by
+ * chance, so they have to be a tenth of all that was read. A single word has
+ * to be a little surer: on a Mac a blank page's specks came out as «لما» at
+ * 64, on the other machines as nothing. Measured: a third
+ * or more on 45 real pages the right way up, 2 of 509 and none on 84 blank
+ * ones with dirt.
+ */
+export function saysAnything(words: readonly Pick<LineWord, 'text' | 'confidence'>[]): boolean {
+  const read = words.filter(({ text, confidence }) => {
+    const signs = text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+    if (!/[\p{L}0-9٢-٤٧٨۲-۴۷۸]/u.test(text)) return signs >= 3 && confidence >= 99;
+    return (signs >= 3 && confidence >= 60) || (signs >= 2 && confidence >= 90);
+  });
+  return (read.length > 1 || (read[0]?.confidence ?? 0) >= 70) && read.length >= words.length / 10;
 }
 
 /**

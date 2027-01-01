@@ -297,7 +297,7 @@ struct MyDocumentsView: View {
         // outside would be the button's name too.
         .accessibilityIdentifier("document.\(file.name)")
         .contextMenu { if !selecting { menu(file) } }
-        .draggableToNewWindow(DocumentReference(url: file.url), enabled: supportsMultipleWindows && !selecting)
+        .draggableToNewWindow(file.url, enabled: supportsMultipleWindows && !selecting)
         .overlay(alignment: .topLeading) {
             if library.isNew(file) {
                 NewMark().background(Surface.paper, in: Capsule()).padding(Space.x3)
@@ -393,9 +393,9 @@ struct MyDocumentsView: View {
         if let indexed = library.indexer?.catalog[file.key] {
             Button("Tags…", systemImage: "tag") { tagging = indexed }
         }
-        if supportsMultipleWindows, let reference = DocumentReference(url: file.url) {
+        if supportsMultipleWindows {
             Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                openWindow(id: "document", value: reference)
+                openWindow(id: "document", value: DocumentReference(url: file.url))
             }
         }
         Divider()

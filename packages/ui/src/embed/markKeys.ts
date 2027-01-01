@@ -82,6 +82,45 @@ export function embedLayerOpen(registry: PluginRegistry): boolean {
 }
 
 /**
+ * The tool that waits for a click or a drag on the page, by EmbedPDF's own
+ * name for it, or null. A signature or stamp is in the hand once one is
+ * picked in its list, not while the list is only open.
+ */
+export function toolInHand(registry: PluginRegistry): string | null {
+  const id = documentId(registry);
+  if (!id) return null;
+  return ask(() => {
+    const drawing = capability<{ forDocument(id: string): AnnotationScope }>(registry, 'annotation')?.forDocument(id).getActiveTool?.();
+    if (drawing) return drawing.id;
+    const interaction = capability<Interaction>(registry, 'interaction-manager');
+    const mode = interaction?.forDocument(id).getActiveMode();
+    return !interaction || mode === undefined || mode === HAND || mode === interaction.getDefaultMode() ? null : mode;
+  }, null);
+}
+
+/** Whether the tool in the hand makes form fields: EmbedPDF names each of those "form…". */
+export function formToolInHand(registry: PluginRegistry): boolean {
+  return toolInHand(registry)?.startsWith('form') === true;
+}
+
+/** Calls back with that now and each time it changes; returns the unsubscribe. */
+export function watchToolInHand(registry: PluginRegistry, onChange: (tool: string | null) => void): () => void {
+  let last = toolInHand(registry);
+  const read = () => {
+    const now = toolInHand(registry);
+    if (now === last) return;
+    last = now;
+    onChange(now);
+  };
+  const annotation = capability<Changes>(registry, 'annotation');
+  const interaction = capability<{ onModeChange?(listener: (event: unknown) => void): () => void }>(registry, 'interaction-manager');
+  const documents = capability<{ onActiveDocumentChanged?(listener: (event: unknown) => void): () => void }>(registry, 'document-manager');
+  const subscriptions = [annotation?.onActiveToolChange?.(read), interaction?.onModeChange?.(read), documents?.onActiveDocumentChanged?.(read)];
+  onChange(last);
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
+}
+
+/**
  * Puts the drawing tool away, and any other tool that waits for a click on
  * the page (a signature or stamp in the hand, marking for redaction, a new
  * form field); false when there is none.

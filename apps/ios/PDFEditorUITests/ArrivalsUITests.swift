@@ -7,6 +7,9 @@ import XCTest
 /// share extension does. With WARRAQ_STORE_DIR set, each step is photographed.
 @MainActor
 final class ArrivalsUITests: XCTestCase {
+    /// Where the app started last writes each time its screen did not answer.
+    private var holdups: URL?
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
@@ -18,6 +21,8 @@ final class ArrivalsUITests: XCTestCase {
             let source = try XCTUnwrap(Bundle(for: ArrivalsUITests.self).url(forResource: file.fixture, withExtension: "pdf"))
             try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(file.name).pdf"))
         }
+        let holdups = folder.appending(path: "holdups.txt")
+        self.holdups = holdups
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))",
@@ -28,7 +33,13 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqFresh", "1",
             "-arrivalNoticeOffered", language == "ar" ? "NO" : "YES",
             "-warraqShare", folder.path,
+            "-warraqHoldups", holdups.path,
         ]
+        // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
+        addTeardownBlock {
+            let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
+            print("HOLDUPS \(language), \(files.count) shared: \(held.replacingOccurrences(of: "\n", with: "; "))")
+        }
         app.launch()
         return app
     }
@@ -44,6 +55,52 @@ final class ArrivalsUITests: XCTestCase {
         let said = app.staticTexts.allElementsBoundByIndex.map(\.label)
         let shown = said.count > 50 ? Array(said.prefix(25) + said.suffix(25)) : said
         return shown.joined(separator: " | ")
+    }
+
+    /// In the window and drawn there. Not `isHittable`: a sidebar row answers
+    /// to its name with its picture, which never takes a tap itself.
+    /// Waited for: a turn of a slow Mac's iPad takes longer than four seconds,
+    /// and an element that leaves between two questions fails the test.
+    private func inSight(_ element: XCUIElement, in app: XCUIApplication, timeout: TimeInterval = 40) -> Bool {
+        wait(timeout) {
+            guard let frame = try? element.snapshot().frame, frame.width > 0,
+                  let window = try? app.windows.firstMatch.snapshot().frame else { return false }
+            return window.contains(CGPoint(x: frame.midX, y: frame.midY))
+        }
+    }
+
+    private func wait(_ timeout: TimeInterval = 40, _ condition: () -> Bool) -> Bool {
+        let deadline = Date(timeIntervalSinceNow: timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        } while Date() < deadline
+        return false
+    }
+
+    /// The document has the window's whole width.
+    private func wholeScreen(_ page: XCUIElement, in app: XCUIApplication) -> Bool {
+        wait {
+            guard let frame = try? page.snapshot().frame, let window = try? app.windows.firstMatch.snapshot().frame else { return false }
+            return frame.width > window.width * 0.9
+        }
+    }
+
+    /// The window was never laid out again and again without an end. It asks
+    /// fewer than 100 times while a file opens and asked thousands of times
+    /// when its columns did not settle. Counted, not timed: a slow Mac is not
+    /// a fault.
+    private func assertSettled() throws {
+        let held = try String(contentsOf: XCTUnwrap(holdups), encoding: .utf8).replacingOccurrences(of: "\n", with: "; ")
+        let asked = held.matches(of: /laid out ([0-9]+) times/).compactMap { Int($0.1) }
+        XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
+    }
+
+    /// The last fingers that reached the app, and its columns after a turn, as
+    /// it wrote them down itself. Short: a run's log cuts a long line.
+    private func fingers() -> String {
+        guard let holdups, let lines = try? String(contentsOf: holdups, encoding: .utf8) else { return "nothing written" }
+        return lines.split(separator: "\n").filter { $0.contains("finger") || $0.contains("at rest") }.suffix(6).joined(separator: "; ")
     }
 
     private func shot(_ name: String) {
@@ -68,7 +125,9 @@ final class ArrivalsUITests: XCTestCase {
             shot("shared-one-\(language)")
 
             app.buttons["quick.summarize"].tap()
-            XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "the summary starts by itself: \(onScreen(app))")
+            let summarized = element(app, "ai.answer").waitForExistence(timeout: 60)
+            if !summarized { shot("shared-no-summary-\(language)") }
+            XCTAssertTrue(summarized, "the summary starts by itself: \(onScreen(app))")
             shot("shared-summary-\(language)")
             app.buttons["sheet.done"].firstMatch.tap()
 
@@ -79,7 +138,106 @@ final class ArrivalsUITests: XCTestCase {
             XCTAssertTrue(app.navigationBars.element(boundBy: 0).waitForExistence(timeout: 10))
             shot("shared-sign-\(language)")
             app.terminate()
+            try assertSettled()
         }
+    }
+
+    /// Held upright, an iPad gives a document the whole screen: the shared
+    /// one from the start, and one opened again from the Library. The columns
+    /// used to be put right while they were being laid out, which left the
+    /// document beside the Library (2026-12-31).
+    func testADocumentTakesTheWholeScreenOnAnIPad() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .portrait
+        for language in ["ar", "en", "ar", "en"] {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language)
+            let page = element(app, "document.page")
+            XCTAssertTrue(page.waitForExistence(timeout: 120), "the shared file is on screen")
+            XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "the shared file has the whole screen")
+            for _ in 1...2 {
+                app.buttons["document.close"].firstMatch.tap()
+                let again = element(app, "pickUp.Leave request form")
+                XCTAssertTrue(again.waitForExistence(timeout: 30), "the Library comes back, the document to go back to beside it: \(fingers()) \(onScreen(app))")
+                XCTAssertTrue(element(app, "library.home").exists)
+                again.tap()
+                XCTAssertTrue(page.waitForExistence(timeout: 60), "opened again")
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+                XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "and it has the whole screen again")
+            }
+            app.terminate()
+            try assertSettled()
+        }
+    }
+
+    /// The iPad answers as a shared file opens: its window is laid out a few
+    /// dozen times, and not thousands. Left alone at each start, because what
+    /// a test asks runs on the app's own thread. Without `Main` in
+    /// PDFEditorApp.swift four starts in seven went on without end.
+    func testTheWindowSettlesAtEveryStartOnAnIPad() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .portrait
+        continueAfterFailure = true
+        for _ in 1...8 {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
+            app.terminate()
+            try assertSettled()
+        }
+    }
+
+    /// Started on its side, with the Library beside the document; turned
+    /// upright the document has the whole screen, turned back all is there.
+    func testTurningAnIPadStartedOnItsSide() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+        let page = element(app, "document.page")
+        XCTAssertTrue(page.waitForExistence(timeout: 120))
+        let sidebar = element(app, "sidebar.home")
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
+        shot("columns-started-on-its-side")
+        XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar is in sight: \(sidebar.frame)")
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wholeScreen(page, in: app), "upright the document has the whole screen: \(page.frame)")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let back = inSight(sidebar, in: app)
+        shot("columns-back-on-its-side")
+        XCTAssertTrue(back, "and the sidebar comes back with the room for it: \(fingers()) \(onScreen(app))")
+        XCTAssertTrue(page.exists, "beside the document")
+        app.terminate()
+        try assertSettled()
+    }
+
+    /// The Library's columns after the document is put away, the sidebar
+    /// opened, and the iPad turned and turned back.
+    func testTheLibraryComesBackAfterADocumentOnAnIPad() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .portrait
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+        XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 120))
+        app.buttons["document.close"].firstMatch.tap()
+        let home = element(app, "library.home")
+        XCTAssertTrue(home.waitForExistence(timeout: 20))
+        XCTAssertTrue(home.isHittable, "Home is in sight")
+        shot("columns-library")
+        app.navigationBars.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'sidebar' OR label CONTAINS[c] 'sidebar'")).firstMatch.tap()
+        // Home's own list has rows for the other sections, with their names.
+        let sidebar = element(app, "sidebar.home")
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 20), "the sidebar opens")
+        shot("columns-sidebar")
+        XCTAssertTrue(inSight(sidebar, in: app), "over the Library: \(sidebar.frame)")
+        sidebar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCUIDevice.shared.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        shot("columns-landscape")
+        XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar stays in sight: \(sidebar.frame)")
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        shot("columns-upright-again")
+        app.terminate()
+        try assertSettled()
     }
 
     func testSeveralSharedFilesAreAtTheTopOfHome() throws {
@@ -100,6 +258,7 @@ final class ArrivalsUITests: XCTestCase {
             summarize.tap()
             XCTAssertTrue(element(app, "ai.answer").waitForExistence(timeout: 60), "opened, and summarized: \(onScreen(app))")
             app.terminate()
+            try assertSettled()
         }
     }
 }

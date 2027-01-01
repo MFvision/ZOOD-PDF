@@ -1,17 +1,14 @@
 import UIKit
 import XCTest
 
-/// Settings through the interface: the switches and pickers keep what is
-/// chosen across a relaunch; "Delete everything" empties the Library; the
-/// app lock asks for Face ID and unlocks on a match (the match is posted by
-/// the build script through `simctl`, which enrols a face first).
+/// What the tests of Settings and of the app lock share.
 @MainActor
-final class SettingsUITests: XCTestCase {
+class SettingsTestCase: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    private func launch(language: String = "en", extra: [String] = [], importCorpus: Bool = false) throws -> XCUIApplication {
+    func launch(language: String = "en", extra: [String] = [], importCorpus: Bool = false) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))",
@@ -27,11 +24,57 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
-    private func openSettings(in app: XCUIApplication) {
-        app.homeSettingsCard().tap()
-        XCTAssertTrue(app.otherElements["settings.form"].waitForExistence(timeout: 10) || app.collectionViews.firstMatch.waitForExistence(timeout: 5))
+    func openSettings(in app: XCUIApplication) {
+        let card = app.homeSettingsCard()
+        // Home's cards move down as files that have just come are listed above
+        // them: pressed once the card stands still (iPad, run 53095007260).
+        var place = CGRect.null
+        for _ in 0..<20 where card.frame != place {
+            place = card.frame
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
+        card.tap()
+        let open = app.otherElements["settings.form"].waitForExistence(timeout: 20) || app.collectionViews.firstMatch.waitForExistence(timeout: 10)
+        XCTAssertTrue(open, "Settings opens; its card was pressed at \(place), now \(card.exists ? "\(card.frame), in reach \(card.isHittable)" : "gone")")
     }
 
+    /// The lock turned on in Settings, which is left open.
+    func turnTheLockOn(in app: XCUIApplication) {
+        openSettings(in: app)
+        let lock = app.switches["settings.appLock"]
+        scrollTo(lock, in: app)
+        XCTAssertTrue(lock.waitForExistence(timeout: 10))
+        if lock.switches.firstMatch.exists { lock.switches.firstMatch.tap() } else { lock.tap() }
+        let on = NSPredicate(format: "value == '1'")
+        expectation(for: on, evaluatedWith: lock)
+        waitForExpectations(timeout: 10)
+    }
+
+    /// Out to the Home Screen and back in.
+    func leaveAndComeBack(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.wait(for: .runningBackgroundSuspended, timeout: 10), "the app was left")
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    }
+
+    /// Scrolls the Settings form until `element` is there (its lower
+    /// sections are not built until they come into view). The form is a
+    /// collection view inside the sheet: it is what scrolls, not the app.
+    func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let form = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
+        for _ in 0..<8 where !element.exists {
+            form.swipeUp()
+        }
+    }
+}
+
+/// Settings through the interface: the switches and pickers keep what is
+/// chosen across a relaunch; "Delete everything" empties the Library; the
+/// app lock asks for Face ID and unlocks on a match (the match is posted by
+/// the build script through `simctl`, which enrols a face first).
+@MainActor
+final class SettingsUITests: SettingsTestCase {
     func testTheScanModeAndOCRLanguagesAreKeptAcrossALaunch() throws {
         var app = try launch(extra: ["-scanMode", "color", "-ocrLanguages", "(ar, en)"])
         openSettings(in: app)
@@ -122,26 +165,6 @@ final class SettingsUITests: XCTestCase {
         }
     }
 
-    /// The lock turned on in Settings, which is left open.
-    private func turnTheLockOn(in app: XCUIApplication) {
-        openSettings(in: app)
-        let lock = app.switches["settings.appLock"]
-        scrollTo(lock, in: app)
-        XCTAssertTrue(lock.waitForExistence(timeout: 10))
-        if lock.switches.firstMatch.exists { lock.switches.firstMatch.tap() } else { lock.tap() }
-        let on = NSPredicate(format: "value == '1'")
-        expectation(for: on, evaluatedWith: lock)
-        waitForExpectations(timeout: 10)
-    }
-
-    /// Out to the Home Screen and back in.
-    private func leaveAndComeBack(_ app: XCUIApplication) {
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 20) || app.wait(for: .runningBackgroundSuspended, timeout: 10), "the app was left")
-        app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
-    }
-
     /// The lock was laid over the Library alone: a sheet or a full screen
     /// left open stayed in front of it, to be read and used (2026-12-31).
     func testTheLockCoversASheetLeftOpen() throws {
@@ -157,40 +180,6 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(unlock.waitForExistence(timeout: 10) && unlock.isHittable, "the way in is in front")
         XCTAssertFalse(done.exists && done.isHittable, "the open sheet is behind the lock")
         XCTAssertFalse(app.switches["settings.appLock"].exists && app.switches["settings.appLock"].isHittable, "and the lock can't be turned off there")
-    }
-
-    /// A document in a window of its own on the iPad had no lock at all.
-    func testTheLockCoversASecondWindow() throws {
-        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "one window on a phone")
-        let app = try launch(extra: ["-warraqLockHolds", "1"], importCorpus: true)
-        turnTheLockOn(in: app)
-        app.buttons["sheet.done"].firstMatch.tap()
-
-        // One that is in sight: the list goes on under the screen's foot.
-        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' OR identifier BEGINSWITH 'recent.'"))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "a document is listed")
-        let row = try XCTUnwrap(rows.allElementsBoundByIndex.first { $0.isHittable }, "one of the documents is in sight")
-        row.press(forDuration: 1.2)
-        let open = app.buttons["Open in New Window"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: 10), "it can be opened in a window of its own")
-        open.tap()
-        let page = app.descendants(matching: .any)["document.page"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 40), "the document is open in it")
-
-        leaveAndComeBack(app)
-
-        XCTAssertTrue(app.descendants(matching: .any)["lock.screen"].firstMatch.waitForExistence(timeout: 20), "the window is locked")
-        XCTAssertFalse(page.exists && page.isHittable, "the document is behind the lock")
-    }
-
-    /// Scrolls the Settings form until `element` is there (its lower
-    /// sections are not built until they come into view). The form is a
-    /// collection view inside the sheet: it is what scrolls, not the app.
-    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        let form = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app
-        for _ in 0..<8 where !element.exists {
-            form.swipeUp()
-        }
     }
 
     func testTheLockSwitchInSettings() throws {
@@ -216,5 +205,36 @@ final class SettingsUITests: XCTestCase {
             let device = ProcessInfo.processInfo.environment["WARRAQ_DEVICE_SLUG"] ?? "iPhone"
             try Screenshots.save(app, as: "settings-full-en-light-\(device)", in: directory)
         }
+    }
+}
+
+/// A second window on the iPad. A suite of its own, and the last one a run
+/// starts (`ios-compile.yml`; by its name too): iPadOS brings the window back
+/// with the app, in front, and every test after this one then looked at its
+/// document instead of its own (33 failures on GitHub's iPad, 2027-01-01).
+@MainActor
+final class WindowUITests: SettingsTestCase {
+    /// A document in a window of its own on the iPad had no lock at all.
+    func testTheLockCoversASecondWindow() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "one window on a phone")
+        let app = try launch(extra: ["-warraqLockHolds", "1"], importCorpus: true)
+        turnTheLockOn(in: app)
+        app.buttons["sheet.done"].firstMatch.tap()
+
+        // One that is in sight: the list goes on under the screen's foot.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' OR identifier BEGINSWITH 'recent.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "a document is listed")
+        let row = try XCTUnwrap(rows.allElementsBoundByIndex.first { $0.isHittable }, "one of the documents is in sight")
+        row.press(forDuration: 1.2)
+        let open = app.buttons["Open in New Window"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "it can be opened in a window of its own")
+        open.tap()
+        let page = app.descendants(matching: .any)["document.page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 40), "the document is open in it")
+
+        leaveAndComeBack(app)
+
+        XCTAssertTrue(app.descendants(matching: .any)["lock.screen"].firstMatch.waitForExistence(timeout: 20), "the window is locked")
+        XCTAssertFalse(page.exists && page.isHittable, "the document is behind the lock")
     }
 }

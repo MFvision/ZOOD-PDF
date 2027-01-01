@@ -453,7 +453,14 @@ final class IPadDocumentUITests: XCTestCase {
         ui.waitForPage(containing: "فاتورة")
         press(ui, "document.markup")
         ui.tapMarkup("markup.crop")
-        XCTAssertNil(trouble(ui, "crop.handle.top"), "the crop's top edge")
+        let missing = trouble(ui, "crop.handle.top")
+        if missing != nil {
+            // Once it did not come, and the log could not say what was on
+            // screen instead (2027-01-01).
+            shot("crop-missing")
+            for line in ui.app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(200))") }
+        }
+        XCTAssertNil(missing, "the crop's top edge")
         let top = element(ui, "crop.handle.top")
         let from = top.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)), withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -523,7 +530,10 @@ final class IPadDocumentUITests: XCTestCase {
         let status = ui.status.exists ? ui.status.label : "-"
         say("two-pages", "gone to the second page of three: \(status)")
         XCTAssertTrue(["2", "٢"].contains { status.contains("صفحة \($0)") }, "the second page is the one shown: \(status)")
-        XCTAssertNil(trouble(ui, "document.page"), "the pages are on screen")
+        // Not "can be tapped": its middle is the gap between the two pages.
+        let whole = ui.app.windows.firstMatch.frame
+        let pages = ui.page.frame.intersection(whole)
+        XCTAssertTrue(ui.page.exists && pages.width > 600 && pages.height > 600, "the pages are on screen: \(pages) in \(whole)")
     }
 
     // MARK: - The keyboard's shortcuts

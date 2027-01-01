@@ -47,6 +47,14 @@ export interface ParagraphInfo {
   readonly font_class?: string;
   /** Its own font can draw the text it has now. */
   readonly own_font?: boolean;
+  /** False for the unseen words over a scan's picture: moving them would move nothing a reader sees. */
+  readonly movable?: boolean;
+  /** Added, changed or moved with ZOOD: a block of its own, kept as one through a save. */
+  readonly added?: boolean;
+  /** How far its lines run from where they start before they go on to the next; none when they run on into the free room beside them. */
+  readonly run?: number | null;
+  /** How far its letters and marks start outside its box: past the left, top, right and bottom edge. */
+  readonly reach?: ArrayLike<number>;
   free(): void;
 }
 
@@ -146,6 +154,8 @@ export interface TextLineData {
   size?: number;
   /** Export only (`export.lines`): the stretches of the line that are set alike. */
   runs?: TextRunData[];
+  /** With `runs`: where most of its letters stand, down the page. */
+  baseline?: number;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the line) and what they are set in. */
@@ -197,6 +207,30 @@ export interface ParagraphData {
    * keeps to its letters is drawn in that very font (never for Arabic).
    */
   ownFont?: boolean;
+  /**
+   * False when what the reader sees is a scan's picture and these are the
+   * unseen words over it: moving them would leave the page as it was. Absent
+   * (a core that does not say) means they can be moved.
+   */
+  movable?: boolean;
+  /**
+   * Added, changed or moved with ZOOD: a block of its own, kept as one through
+   * a save. Its text has a line break where the person typed one; the lines
+   * of the page's own paragraphs are joined with spaces.
+   */
+  added?: boolean;
+  /**
+   * How far its lines run from where they start before they go on to the
+   * next, in points; `null` when they run on into the free room beside them
+   * (`text.room`). Absent from a core that does not say.
+   */
+  run?: number | null;
+  /**
+   * How far outside its box the points its letters and marks are drawn from
+   * lie, in points: past its left, top, right and bottom edge. Absent from a
+   * core that does not say.
+   */
+  reach?: readonly number[];
 }
 
 /** Parsed result of `replace_paragraph`. */
