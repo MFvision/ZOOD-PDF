@@ -33,3 +33,75 @@ jobs:
       - if: always()
         shell: pwsh
         run: Get-ChildItem out/*-loaded.txt | ForEach-Object { "== $($_.Name)"; Get-Content $_ }
+  built:
+    if: inputs.release == ''
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+      - uses: actions/checkout@v4
+        with:
+          path: proof
+          sparse-checkout: scripts/ci/proof-l172
+      - shell: bash
+        run: |
+          git config core.autocrlf false
+          git apply --index --whitespace=nowarn proof/scripts/ci/proof-l172/repair.patch
+          git status --short | head -40
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ort.pyke.io
+          key: ort-binaries-${{ runner.os }}-2.0.0-rc.12
+      - run: pnpm install --frozen-lockfile
+      - name: build the installer
+        shell: bash
+        run: pnpm --dir apps/desktop exec tauri build
+        env:
+          CI: 'true'
+      - name: what was brought
+        shell: bash
+        run: ls -l apps/desktop/src-tauri/resources/windows/runtime apps/desktop/src-tauri/target/release/*.dll apps/desktop/src-tauri/target/release/bundle/nsis
+      - name: without the C++ runtime
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Write-Host "$($setup.Length) bytes sha256 $((Get-FileHash $setup.FullName).Hash)"
+          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out out
+      - if: ${{ !cancelled() }}
+        shell: pwsh
+        run: Get-ChildItem out/*-loaded.txt | ForEach-Object { "== $($_.Name)"; Get-Content $_ }
+      - name: PDFs opened from outside, as usual
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+      - name: the Store package carries them too
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          cargo build --release --locked --examples --lib --manifest-path apps/desktop/src-tauri/shell-ext/Cargo.toml
+          ./scripts/windows/make-store-package.ps1 -Version 0.0.1 -Out out/store.msix -TestSign
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::OpenRead((Resolve-Path out/store.msix)).Entries | ForEach-Object { "$($_.Length) $($_.FullName)" }
+          ./scripts/windows/check-store-package.ps1 -Package out/store.msix -Probe apps/desktop/src-tauri/shell-ext/target/release/examples/probe.exe -Sample tests/fixtures/layers/layers.pdf -Out store-check
+      - name: the host's own checks
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo clippy --all-targets --manifest-path apps/desktop/src-tauri/Cargo.toml -- -D warnings
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test desktop_contract --test one_way

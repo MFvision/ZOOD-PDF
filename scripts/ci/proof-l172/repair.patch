@@ -1,0 +1,862 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 9a394103..053ec4dd 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -350,6 +350,15 @@ jobs:
+         run: |
+           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+           ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
++      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
++      # the installed app is started with it taken away, and with files of its
++      # libraries' names beside the PDF (row L172). It puts everything back.
++      - name: start without the C++ runtime (the installed app)
++        if: runner.os == 'Windows'
++        shell: pwsh
++        run: |
++          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
++          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
+       - name: keep the open check's log and screenshots
+         if: always()
+         continue-on-error: true
+diff --git a/.github/workflows/desktop-release.yml b/.github/workflows/desktop-release.yml
+index 804340ae..55f35e4b 100644
+--- a/.github/workflows/desktop-release.yml
++++ b/.github/workflows/desktop-release.yml
+@@ -333,6 +333,15 @@ jobs:
+           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+           ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+ 
++      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
++      # the installed app is started with it taken away, and with files of its
++      # libraries' names beside the PDF (row L172). It puts everything back.
++      - name: start without the C++ runtime (the installed app)
++        if: matrix.platform == 'windows-x86_64'
++        shell: pwsh
++        run: |
++          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
++          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
+       - name: keep the open check's log and screenshots
+         if: always()
+         continue-on-error: true
+diff --git a/.github/workflows/desktop-windows.yml b/.github/workflows/desktop-windows.yml
+index 3a1ad9d5..96a374f8 100644
+--- a/.github/workflows/desktop-windows.yml
++++ b/.github/workflows/desktop-windows.yml
+@@ -224,6 +224,17 @@ jobs:
+           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
+           ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
+ 
++      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
++      # the installed app is started with it taken away, and with files of its
++      # libraries' names beside the PDF (row L172). It puts everything back.
++      - name: start without the C++ runtime (the installed app)
++        id: alone
++        if: ${{ !cancelled() && !inputs.weight_only }}
++        shell: pwsh
++        run: |
++          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
++          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
++
+       - name: record the outcome
+         if: always()
+         shell: bash
+@@ -243,6 +254,7 @@ jobs:
+             echo "perf check: ${{ steps.perf.outcome }}"
+             echo "screenshot check: ${{ steps.shots.outcome }}"
+             echo "open check: ${{ steps.open.outcome }}"
++            echo "start without the C++ runtime: ${{ steps.alone.outcome }}"
+             echo "finished: $(date -u +%Y-%m-%dT%H:%MZ)"
+           } > status.txt
+           [ -d ../ring-check ] && cp -r ../ring-check ring-check
+diff --git a/.gitignore b/.gitignore
+index 041e05b2..1e30e6e6 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -15,6 +15,9 @@ tests/corpus/**/generated-large/
+ # Local toolchain helpers for this machine (see .tools/env.sh); never committed.
+ .tools/
+ 
++# Microsoft's C++ runtime, put there by the Windows build itself (apps/desktop/src-tauri/build.rs).
++apps/desktop/src-tauri/resources/windows/runtime/
++
+ # Agent worktrees (Claude Code); each is its own checkout.
+ .claude/worktrees/
+ 
+diff --git a/apps/desktop/README.md b/apps/desktop/README.md
+index 9ab1aba0..c8b6ccf5 100644
+--- a/apps/desktop/README.md
++++ b/apps/desktop/README.md
+@@ -234,8 +234,9 @@ and everything else go through the same `warraq-core` calls on every target: onl
+ This crate therefore depends on `warraq-core` with `features = ["pdfium"]`. At startup `core_bridge::setup`
+ sets `PDFIUM_LIB_DIR` to the first directory that actually holds the library:
+ 
+-1. `$PDFIUM_LIB_DIR`, if it is already set — **that always wins**, so you can point the app at another build:
+-   `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`
++1. debug builds only: `$PDFIUM_LIB_DIR`, if it is already set to a full path, so you can point the app at another
++   build: `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`. A release build ignores it: it loads
++   the app's own library or none (2027-01-01)
+ 2. the bundled resource (`محرر PDF.app/Contents/Resources/resources/pdfium/`)
+ 3. debug builds only: `src-tauri/resources/pdfium/`, then `.tools/pdfium/mac/lib/` at the repository root — so
+    `tauri dev` works before anything has been bundled
+diff --git a/apps/desktop/src-tauri/Cargo.lock b/apps/desktop/src-tauri/Cargo.lock
+index ac2aa821..353c4f20 100644
+--- a/apps/desktop/src-tauri/Cargo.lock
++++ b/apps/desktop/src-tauri/Cargo.lock
+@@ -7284,6 +7284,7 @@ dependencies = [
+  "drag",
+  "encoding_rs",
+  "enigo",
++ "find-msvc-tools",
+  "futures-util",
+  "getrandom 0.2.17",
+  "hex",
+diff --git a/apps/desktop/src-tauri/Cargo.toml b/apps/desktop/src-tauri/Cargo.toml
+index 7f19f041..5572cd40 100644
+--- a/apps/desktop/src-tauri/Cargo.toml
++++ b/apps/desktop/src-tauri/Cargo.toml
+@@ -34,6 +34,10 @@ custom-protocol = ["tauri/custom-protocol"]
+ 
+ [build-dependencies]
+ tauri-build = { version = "2", features = [] }
++# Where Visual Studio's compiler is, and so Microsoft's C++ runtime that the
++# Windows app brings (build.rs); MIT OR Apache-2.0, already in the graph
++# through cc.
++find-msvc-tools = "0.1"
+ 
+ [dependencies]
+ # macos-private-api: the ring's transparent window on a Mac (src/ring.rs);
+diff --git a/apps/desktop/src-tauri/build.rs b/apps/desktop/src-tauri/build.rs
+index f8846a27..6b6b9175 100644
+--- a/apps/desktop/src-tauri/build.rs
++++ b/apps/desktop/src-tauri/build.rs
+@@ -2,9 +2,112 @@ fn main() {
+     // Google's installed-app secret is read at compile time (src/cloud.rs).
+     println!("cargo:rerun-if-env-changed=WARRAQ_GOOGLE_CLIENT_SECRET");
+     link_clang_runtime();
++    bring_the_cpp_runtime();
+     tauri_build::build()
+ }
+ 
++/// The libraries of Microsoft's C++ runtime the Windows app needs. The first
++/// two are asked for by the program itself (ONNX Runtime and llama.cpp are
++/// C++, and ONNX Runtime comes ready built for the shared runtime, so it
++/// cannot be linked in); the others by those two.
++const CPP_RUNTIME: [&str; 4] = [
++    "msvcp140.dll",
++    "msvcp140_1.dll",
++    "vcruntime140.dll",
++    "vcruntime140_1.dll",
++];
++
++/// Windows: the app brings the C++ runtime in its own folder, where Windows
++/// looks first, and is never given a library from any folder but that one and
++/// Windows' own.
++///
++/// Windows does not come with this runtime. Without it ZOOD did not start, and
++/// since Windows then looks in the folder a program is started from, a file of
++/// that name beside a double-clicked PDF was run in its place, before the
++/// first line of ours (row L172, `scripts/ci/alone-check.ps1`). An older
++/// runtime on the PC is no good either: ONNX Runtime needs one at least as new
++/// as the compiler it was built with.
++///
++/// The files are Microsoft's, from the redistributable folder of the compiler
++/// that builds the app (THIRD-PARTY-NOTICES.md). They go to
++/// `resources/windows/runtime` (git-ignored), which tauri.windows.conf.json
++/// puts beside the program. A build that cannot find them stops here: left
++/// out quietly, the fault would be back and no build machine would show it.
++fn bring_the_cpp_runtime() {
++    println!("cargo:rerun-if-env-changed=VCToolsRedistDir");
++    let target = |name: &str| std::env::var(format!("CARGO_CFG_TARGET_{name}")).unwrap_or_default();
++    if target("OS") != "windows" || target("ENV") != "msvc" {
++        return;
++    }
++    // LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32, for
++    // everything the program asks for as it starts.
++    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0xA00");
++    let arch = match target("ARCH").as_str() {
++        "x86_64" => "x64",
++        "aarch64" => "arm64",
++        other => panic!("no C++ runtime is known for {other}"),
++    };
++    let from = cpp_runtime_folder(arch).unwrap_or_else(|| {
++        panic!("Microsoft's C++ runtime was not found beside the compiler: install \"C++ redistributable\" with the Visual Studio build tools")
++    });
++    let to = std::path::Path::new("resources/windows/runtime");
++    std::fs::create_dir_all(to).expect("the folder for the C++ runtime");
++    for name in CPP_RUNTIME {
++        let file = from.join(name);
++        // Written only when it changed: the bundler and cargo look at its time.
++        let bytes =
++            std::fs::read(&file).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
++        let kept = to.join(name);
++        if std::fs::read(&kept).ok().as_deref() != Some(&bytes) {
++            std::fs::write(&kept, bytes)
++                .unwrap_or_else(|error| panic!("{}: {error}", kept.display()));
++        }
++        println!("cargo:rerun-if-changed={}", kept.display());
++    }
++}
++
++/// `…\VC\Redist\MSVC\<newest>\<arch>\Microsoft.VC14x.CRT`, beside the
++/// compiler cargo itself uses.
++fn cpp_runtime_folder(arch: &str) -> Option<std::path::PathBuf> {
++    let whole =
++        |folder: &std::path::PathBuf| CPP_RUNTIME.iter().all(|name| folder.join(name).is_file());
++    let in_version = |version: std::path::PathBuf| {
++        std::fs::read_dir(version.join(arch))
++            .ok()?
++            .flatten()
++            .map(|entry| entry.path())
++            .filter(|path| path.extension().is_some_and(|end| end == "CRT"))
++            .find(whole)
++    };
++    if let Some(named) = std::env::var_os("VCToolsRedistDir") {
++        if let Some(found) = in_version(named.into()) {
++            return Some(found);
++        }
++    }
++    let compiler = find_msvc_tools::find(&std::env::var("TARGET").ok()?, "cl.exe")?;
++    let compiler = std::path::PathBuf::from(compiler.get_program());
++    let vc = compiler
++        .ancestors()
++        .find(|folder| folder.join("Redist/MSVC").is_dir())?;
++    let number = |path: &std::path::PathBuf| -> Option<Vec<u32>> {
++        path.file_name()?
++            .to_str()?
++            .split('.')
++            .map(|part| part.parse().ok())
++            .collect()
++    };
++    let mut versions: Vec<_> = std::fs::read_dir(vc.join("Redist/MSVC"))
++        .ok()?
++        .flatten()
++        .filter_map(|entry| Some((number(&entry.path())?, entry.path())))
++        .collect();
++    versions.sort();
++    versions
++        .into_iter()
++        .rev()
++        .find_map(|(_, path)| in_version(path))
++}
++
+ /// llama.cpp's Metal code asks the system which macOS it is on
+ /// (`@available`), which compiles to a call into clang's own runtime
+ /// (`___isPlatformVersionAtLeast` in libclang_rt.osx.a). rustc links without
+diff --git a/apps/desktop/src-tauri/src/core_bridge.rs b/apps/desktop/src-tauri/src/core_bridge.rs
+index 03d870ee..fb2f7cac 100644
+--- a/apps/desktop/src-tauri/src/core_bridge.rs
++++ b/apps/desktop/src-tauri/src/core_bridge.rs
+@@ -382,16 +382,28 @@ pub fn locate_pdfium<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+     candidates.into_iter().find(|dir| has_library(dir))
+ }
+ 
++/// The folder PDFium may be loaded from: the app's own copy. Only a build
++/// made to be worked on takes another one that is named from outside
++/// (`PDFIUM_LIB_DIR`), so a developer can test it. A library runs with all the
++/// app may do, and the app a person has loads none but its own.
++fn pdfium_folder(own: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
++    named
++        .filter(|dir| cfg!(debug_assertions) && dir.is_absolute())
++        .or(own)
++}
++
+ /// Points `warraq_render` at the bundled PDFium and starts the core thread.
+-/// An existing `PDFIUM_LIB_DIR` wins, so a developer can test another build.
+ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
+-    if std::env::var_os("PDFIUM_LIB_DIR").is_none() {
+-        match locate_pdfium(app) {
+-            Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
+-            None => eprintln!(
++    let named = std::env::var_os("PDFIUM_LIB_DIR").map(PathBuf::from);
++    match pdfium_folder(locate_pdfium(app), named) {
++        Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
++        None => {
++            // Whatever was named there is not ours.
++            std::env::remove_var("PDFIUM_LIB_DIR");
++            eprintln!(
+                 "warraq: no {PDFIUM_LIB_FILE} found next to the app; \
+                  falling back to the pure-Rust renderer"
+-            ),
++            );
+         }
+     }
+     CoreBridge::start()
+@@ -653,6 +665,27 @@ pub fn core_engine(bridge: State<'_, CoreBridge>) -> String {
+ 
+ #[cfg(test)]
+ mod tests {
++    /// Tests are built to be worked on, so the folder named from outside
++    /// counts here; `own_libraries.rs` reads what the released app does.
++    #[test]
++    fn pdfium_is_taken_from_the_apps_own_folder() {
++        let (own, named) = (std::env::temp_dir(), std::env::temp_dir().join("other"));
++        let folder = super::pdfium_folder;
++        assert_eq!(folder(None, None), None);
++        assert_eq!(folder(Some(own.clone()), None), Some(own.clone()));
++        for here in ["", ".", "pdfium"] {
++            assert_eq!(folder(None, Some(here.into())), None, "{here}");
++            assert_eq!(
++                folder(Some(own.clone()), Some(here.into())),
++                Some(own.clone()),
++                "{here}"
++            );
++        }
++        let taken = folder(Some(own.clone()), Some(named.clone()));
++        let expected = if cfg!(debug_assertions) { named } else { own };
++        assert_eq!(taken, Some(expected));
++    }
++
+     #[test]
+     fn the_debug_file_is_only_ever_one_named_by_an_absolute_path() {
+         assert_eq!(super::debug_log_path(None), None);
+diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
+index 90a54815..8f829ec2 100644
+--- a/apps/desktop/src-tauri/src/lib.rs
++++ b/apps/desktop/src-tauri/src/lib.rs
+@@ -443,11 +443,27 @@ fn read_file_bytes<R: Runtime>(
+     read.map(tauri::ipc::Response::new)
+ }
+ 
++/// Takes the folder the app was started in off the places Windows looks for a
++/// library in. Windows starts an app in the folder of the file that was double
++/// clicked, and a library that is asked for by its name and is nowhere else
++/// would be taken from there: from beside a PDF somebody sent (2027-01-01).
++/// The app's own folder and Windows' own stay. A Mac does not look there for
++/// an app that names its libraries in full, as this one does.
++fn forget_the_start_folder() {
++    #[cfg(windows)]
++    // SAFETY: an empty text, its closing zero alone, is what the call takes
++    // for this. It fails only for a text that is no path.
++    unsafe {
++        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(&0);
++    }
++}
++
+ /// Builds and runs the Tauri application. On iOS and Android (Tauri 2's
+ /// mobile targets, not built yet: docs/STATUS.md) this is the app's entry
+ /// point, as `main` is on the desktop.
+ #[cfg_attr(mobile, tauri::mobile_entry_point)]
+ pub fn run() {
++    forget_the_start_folder();
+     tauri::Builder::default()
+         // First, so a second launch hands its file over before anything else
+         // of it starts.
+diff --git a/apps/desktop/src-tauri/src/share.rs b/apps/desktop/src-tauri/src/share.rs
+index d6a4ee89..f47fd5ae 100644
+--- a/apps/desktop/src-tauri/src/share.rs
++++ b/apps/desktop/src-tauri/src/share.rs
+@@ -120,7 +120,9 @@ fn send(path: &Path) -> Result<(), String> {
+ #[cfg(windows)]
+ fn send(path: &Path) -> Result<(), String> {
+     use std::os::windows::ffi::OsStrExt;
+-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
++    use windows_sys::Win32::System::LibraryLoader::{
++        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
++    };
+     use windows_sys::Win32::System::Mapi::{
+         MapiFileDescW, MapiMessageW, MAPI_DIALOG, MAPI_LOGON_UI, MAPI_USER_ABORT, SUCCESS_SUCCESS,
+     };
+@@ -132,7 +134,13 @@ fn send(path: &Path) -> Result<(), String> {
+     // SAFETY: plain Win32 calls with NUL-terminated buffers that outlive them;
+     // the function pointer is MAPISendMailW's, as its exported name says.
+     unsafe {
+-        let module = LoadLibraryW(library.as_ptr());
++        // Windows' own, by its folder: asked for by name alone it could be
++        // one lying where the app was started.
++        let module = LoadLibraryExW(
++            library.as_ptr(),
++            std::ptr::null_mut(),
++            LOAD_LIBRARY_SEARCH_SYSTEM32,
++        );
+         if module.is_null() {
+             return Err("E_MAIL: no mail program is set up on this computer".into());
+         }
+diff --git a/apps/desktop/src-tauri/tauri.windows.conf.json b/apps/desktop/src-tauri/tauri.windows.conf.json
+index 7fbc7ae8..bdc93719 100644
+--- a/apps/desktop/src-tauri/tauri.windows.conf.json
++++ b/apps/desktop/src-tauri/tauri.windows.conf.json
+@@ -2,12 +2,13 @@
+   "$schema": "https://schema.tauri.app/config/2",
+   "bundle": {
+     "targets": ["nsis"],
+-    "resources": [
+-      "resources/pdfium/LICENSE",
+-      "resources/pdfium/VERSION",
+-      "resources/pdfium/licenses/*",
+-      "resources/windows/pdf-document.ico"
+-    ],
++    "resources": {
++      "resources/pdfium/LICENSE": "resources/pdfium/LICENSE",
++      "resources/pdfium/VERSION": "resources/pdfium/VERSION",
++      "resources/pdfium/licenses/*": "resources/pdfium/licenses",
++      "resources/windows/pdf-document.ico": "resources/windows/pdf-document.ico",
++      "resources/windows/runtime/*.dll": ""
++    },
+     "fileAssociations": [
+       {
+         "ext": ["pdf"],
+diff --git a/apps/desktop/src-tauri/tests/desktop_contract.rs b/apps/desktop/src-tauri/tests/desktop_contract.rs
+index e8327f21..4de0c0a3 100644
+--- a/apps/desktop/src-tauri/tests/desktop_contract.rs
++++ b/apps/desktop/src-tauri/tests/desktop_contract.rs
+@@ -386,6 +386,42 @@ fn macos_declares_pdf_documents_and_takes_files_finder_opens() {
+     );
+ }
+ 
++/// Windows comes without Microsoft's C++ runtime, and the program asks for it
++/// as it starts: without it ZOOD did not open, and a file of that name beside
++/// a PDF was run in its place (row L172). The app brings it, beside the
++/// program, and Windows is told to look nowhere but there and in its own
++/// folder. That it works is tried on Windows by `scripts/ci/alone-check.ps1`,
++/// which every build that makes an installer runs.
++#[test]
++fn windows_gets_the_cpp_runtime_with_the_app() {
++    let windows = json("tauri.windows.conf.json");
++    let resources = &windows["bundle"]["resources"];
++    assert_eq!(
++        resources["resources/windows/runtime/*.dll"],
++        serde_json::json!(""),
++        "the C++ runtime is no longer put beside the program"
++    );
++    let build = std::fs::read_to_string(manifest().join("build.rs")).expect("build.rs");
++    for part in [
++        "msvcp140.dll",
++        "msvcp140_1.dll",
++        "vcruntime140.dll",
++        "vcruntime140_1.dll",
++        "rustc-link-arg-bins=/DEPENDENTLOADFLAG:0xA00",
++    ] {
++        assert!(build.contains(part), "build.rs no longer has {part}");
++    }
++    for workflow in ["ci.yml", "desktop-release.yml", "desktop-windows.yml"] {
++        let text =
++            std::fs::read_to_string(manifest().join("../../../.github/workflows").join(workflow))
++                .expect(workflow);
++        assert!(
++            text.contains("scripts/ci/alone-check.ps1"),
++            "{workflow} no longer tries the app without the C++ runtime"
++        );
++    }
++}
++
+ /// Windows: a .pdf is associated with the app, under the file class whose
+ /// icon the installer hook replaces with the document icon it installs.
+ #[test]
+@@ -398,18 +434,15 @@ fn windows_gives_pdf_files_the_document_icon() {
+ 
+     // The Windows file replaces the resources list as a whole: PDFium's
+     // notices must stay in it beside the icon.
+-    let resources: Vec<&str> = bundle["resources"]
+-        .as_array()
+-        .expect("resources")
+-        .iter()
+-        .filter_map(|r| r.as_str())
+-        .collect();
++    let resources = bundle["resources"].as_object().expect("resources");
+     for needed in [
+         "resources/pdfium/LICENSE",
+         "resources/windows/pdf-document.ico",
+     ] {
+-        assert!(
+-            resources.contains(&needed),
++        // Under the same path as in the tree: the hooks name it there.
++        assert_eq!(
++            resources.get(needed).and_then(|to| to.as_str()),
++            Some(needed),
+             "tauri.windows.conf.json no longer bundles {needed}"
+         );
+     }
+diff --git a/apps/desktop/src-tauri/tests/one_way.rs b/apps/desktop/src-tauri/tests/one_way.rs
+index 0b084d9f..339f8ede 100644
+--- a/apps/desktop/src-tauri/tests/one_way.rs
++++ b/apps/desktop/src-tauri/tests/one_way.rs
+@@ -158,6 +158,39 @@ fn ask_zood_presses_keys_and_the_mouse_through_its_hands_only() {
+     );
+ }
+ 
++/// A library runs with all the app may do. Opened by a double click, the app
++/// is started in the PDF's folder, and a library asked for by name alone may
++/// be one lying beside the PDF (PDFium was, 2027-01-01).
++#[test]
++fn a_library_is_loaded_from_a_folder_that_is_known() {
++    hold(
++        &["LoadLibrary", "Library::new(", "Pkcs11::new(", "dlopen("],
++        &[],
++        &[
++            (
++                "share.rs",
++                2,
++                "Windows' mail library, from Windows' own folder only (the import and the call)",
++            ),
++            (
++                "signing.rs",
++                1,
++                "a smart card's module, by the full path `module_path` lets through",
++            ),
++        ],
++        "Name the library by its full path, in a folder that is the app's or the system's.",
++    );
++    let sources = sources();
++    assert!(sources["share.rs"].contains("LOAD_LIBRARY_SEARCH_SYSTEM32,\n        );"));
++    // And for the libraries other crates and Windows itself load by name:
++    // before anything else, the folder the app was started in is taken off
++    // the places Windows looks in.
++    assert!(sources["lib.rs"].contains("pub fn run() {\n    forget_the_start_folder();\n"));
++    assert!(sources["lib.rs"].contains("SetDllDirectoryW(&0)"));
++    // A build for people takes no folder named from outside.
++    assert!(sources["core_bridge.rs"].contains("cfg!(debug_assertions) && dir.is_absolute()"));
++}
++
+ #[test]
+ fn the_reader_of_sources_leaves_out_comments_and_tests_only() {
+     let text =
+diff --git a/docs/HANDOVER.md b/docs/HANDOVER.md
+index 0fd282d0..a16879aa 100644
+--- a/docs/HANDOVER.md
++++ b/docs/HANDOVER.md
+@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
+ kept as written and was not checked again: the builds, pull requests and "waiting" items it names
+ are of those days.
+ 
++## Libraries are loaded from ZOOD's own folder only (2027-01-01)
++
++- **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for
++  PDFium in the folder it was started in, and then by its name; the Windows app carries no PDFium, so there
++  that was the ordinary case, and a `pdfium.dll` sent beside a PDF would have run as ZOOD. Shown on Linux with
++  a real library beside the PDF (four of six ways of starting it); that Windows does the same was read, not tried.
++- **Now.** PDFium comes from the folder the app names in full, or not at all (`library` in
++  `warraq-render/src/pdfium_backend.rs`, test `pdfium_library.rs`). The released app names its own folder and
++  takes no other from outside (`pdfium_folder` in `core_bridge.rs`). Windows' mail library comes from Windows'
++  folder (`share.rs`). And the first thing the app does on Windows is to take the folder it was started in off the
++  places libraries are looked for in, for the ones Windows and other crates load by name
++  (`forget_the_start_folder` in `lib.rs`).
++- **Looked at and left.** The scan reader and voices (ONNX Runtime) and the AI engine (llama.cpp) are built into
++  the app. llama.cpp can look for its parts in the start folder, but only when it was built without any, which ours
++  is not (read in its source). Smart-card modules were held to full paths and known folders already.
++- **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
++- Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
++
+ ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
+ 
+ More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
+diff --git a/packages/core/warraq-render/src/pdfium_backend.rs b/packages/core/warraq-render/src/pdfium_backend.rs
+index 05dae10b..b6b2d8ac 100644
+--- a/packages/core/warraq-render/src/pdfium_backend.rs
++++ b/packages/core/warraq-render/src/pdfium_backend.rs
+@@ -4,20 +4,26 @@
+ //! edited and redacted the same way on every system.
+ use crate::{Bitmap, RenderDoc, RenderError};
+ use pdfium_render::prelude::*;
++use std::path::PathBuf;
+ use std::sync::{Arc, OnceLock};
+ use warraq_text::PositionedGlyph;
+ 
+ static PDFIUM: OnceLock<Option<Pdfium>> = OnceLock::new();
+ 
++/// The library, in the folder `PDFIUM_LIB_DIR` names (the app sets it to its
++/// own), and from nowhere else. It used to be looked for in the folder the app
++/// was started in, and then by its name: a PDF opened by a double click starts
++/// ZOOD in the PDF's folder, and a library lying beside it was run as ZOOD's
++/// (2027-01-01). A folder that is not named in full is one of those.
++fn library() -> Option<PathBuf> {
++    let folder = PathBuf::from(std::env::var_os("PDFIUM_LIB_DIR")?);
++    let library = Pdfium::pdfium_platform_library_name_at_path(&folder);
++    (folder.is_absolute() && library.is_file()).then_some(library)
++}
++
+ fn pdfium() -> Option<&'static Pdfium> {
+     PDFIUM
+-        .get_or_init(|| {
+-            let dir = std::env::var("PDFIUM_LIB_DIR").unwrap_or_else(|_| ".".into());
+-            Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(&dir))
+-                .or_else(|_| Pdfium::bind_to_system_library())
+-                .ok()
+-                .map(Pdfium::new)
+-        })
++        .get_or_init(|| Pdfium::bind_to_library(library()?).ok().map(Pdfium::new))
+         .as_ref()
+ }
+ 
+diff --git a/packages/core/warraq-render/tests/pdfium_library.rs b/packages/core/warraq-render/tests/pdfium_library.rs
+new file mode 100644
+index 00000000..ac186407
+--- /dev/null
++++ b/packages/core/warraq-render/tests/pdfium_library.rs
+@@ -0,0 +1,79 @@
++//! Where the PDFium library is taken from: the one folder the app names, and
++//! nowhere else. Whoever opens a PDF by a double click starts ZOOD in that
++//! PDF's folder (Windows does this), so a library looked for "here", or by its
++//! name alone, could be one that came with the PDF, and would run as ZOOD
++//! (found 2027-01-01).
++#![cfg(feature = "pdfium")]
++
++use std::path::{Path, PathBuf};
++use std::process::Command;
++use warraq_render::pdfium_backend::PdfiumDoc;
++
++const FILE: &[u8] =
++    include_bytes!("../../../../tests/corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf");
++const NAME: &str = if cfg!(windows) {
++    "pdfium.dll"
++} else if cfg!(target_os = "macos") {
++    "libpdfium.dylib"
++} else {
++    "libpdfium.so"
++};
++/// Set for the program this test starts: say whether PDFium is found.
++const ASKED: &str = "WARRAQ_TEST_FINDS_PDFIUM";
++
++/// Whether ZOOD, started in `here` with the folder named as `named`, draws
++/// with PDFium. `found_by_name` also puts `here` where the system looks for a
++/// library asked for by its name.
++fn finds(here: &Path, named: Option<&str>, found_by_name: bool) -> bool {
++    let mut app = Command::new(std::env::current_exe().unwrap());
++    app.args(["--exact", "only_the_folder_the_app_names", "--nocapture"])
++        .current_dir(here)
++        .env(ASKED, "1")
++        .env_remove("PDFIUM_LIB_DIR");
++    if let Some(named) = named {
++        app.env("PDFIUM_LIB_DIR", named);
++    }
++    if found_by_name {
++        for name in ["LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "PATH"] {
++            app.env(name, here);
++        }
++    }
++    let said = String::from_utf8_lossy(&app.output().unwrap().stdout).into_owned();
++    assert!(said.contains("PDFium: "), "{said}");
++    said.contains("PDFium: true")
++}
++
++/// Silent without the library (`PDFIUM_LIB_DIR`), which it copies.
++#[test]
++fn only_the_folder_the_app_names() {
++    if std::env::var_os(ASKED).is_some() {
++        println!("PDFium: {}", PdfiumDoc::open(FILE.to_vec(), None).is_ok());
++        return;
++    }
++    let Some(library) = std::env::var_os("PDFIUM_LIB_DIR").map(|dir| PathBuf::from(dir).join(NAME))
++    else {
++        return;
++    };
++    if !library.is_file() {
++        return;
++    }
++    // The folder of the PDF, with a library somebody put beside it.
++    let here = std::env::temp_dir().join(format!("warraq-beside-{}", std::process::id()));
++    std::fs::create_dir_all(&here).unwrap();
++    std::fs::copy(&library, here.join(NAME)).unwrap();
++    let own = here.to_str().unwrap();
++    let tried = [
++        ("the folder that is named", finds(&here, Some(own), false)),
++        ("nothing named", finds(&here, None, false)),
++        ("named as here", finds(&here, Some("."), false)),
++        ("named as nothing", finds(&here, Some(""), false)),
++        ("known to the system", finds(&here, None, true)),
++        ("another is named", finds(&here, Some("/nowhere"), true)),
++    ];
++    std::fs::remove_dir_all(&here).unwrap();
++    let wrong: Vec<&str> = (tried.iter())
++        .filter(|(which, found)| *found != (*which == "the folder that is named"))
++        .map(|(which, _)| *which)
++        .collect();
++    assert!(wrong.is_empty(), "PDFium taken from elsewhere: {wrong:?}");
++}
+diff --git a/scripts/ci/alone-check.ps1 b/scripts/ci/alone-check.ps1
+new file mode 100644
+index 00000000..ce7cf50c
+--- /dev/null
++++ b/scripts/ci/alone-check.ps1
+@@ -0,0 +1,169 @@
++# Starts the INSTALLED app on a Windows that lacks Microsoft's C++ runtime, and
++# from a folder where files with the names of its libraries lie beside the PDF.
++#
++# The program asks for MSVCP140.dll the moment it starts (ONNX Runtime and
++# llama.cpp are C++). Until 1.0 the installer brought no such file: on a PC
++# without the runtime ZOOD did not start, and one of that name lying beside a
++# PDF was run in its place, since Windows looks in the folder a program is
++# started from after its own (row L172). Every build machine has the runtime,
++# so nothing here could show it: this check takes it away first.
++#
++#   1. the runtime's files out of System32, a folder with only a PDF in it: the
++#      app starts from there and the PDF is the tab in front;
++#   2. the same, with a file beside the PDF for every library the program
++#      names: it opens the PDF again, and none of them is loaded;
++#   3. the second lock: the files the app brings are taken away as well, and the
++#      ones beside the PDF are still not loaded (ZOOD then does not start).
++#
++# For a machine that is thrown away after the job, never a person's: files of
++# Windows' own folder are renamed while it runs (and put back at the end).
++#
++#   -Installer  the NSIS installer to install first (left out: -App is used)
++#   -App        an installed warraq-desktop.exe, when nothing is to be installed
++#   -Sample     a small PDF to open
++#   -Out        where the log and the lists of what was loaded go
++param(
++  [string]$Installer,
++  [string]$App,
++  [Parameter(Mandatory = $true)][string]$Sample,
++  [Parameter(Mandatory = $true)][string]$Out
++)
++$ErrorActionPreference = 'Stop'
++New-Item -ItemType Directory -Force -Path $Out | Out-Null
++$Out = (Resolve-Path $Out).Path
++$Sample = (Resolve-Path $Sample).Path
++$system = Join-Path $env:SystemRoot 'System32'
++
++Add-Type @'
++using System.Runtime.InteropServices;
++public static class Quiet {
++  // A missing library is an exit code, not a window that waits for a click;
++  // what is started from here takes this over.
++  [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);
++}
++'@
++[Quiet]::SetErrorMode(0x8003) | Out-Null
++
++$failures = @()
++function Check($ok, $what) {
++  if ($ok) { Write-Host "ok: $what" } else { Write-Host "FAILED: $what"; $script:failures += $what }
++}
++
++if ($Installer) {
++  Start-Process -FilePath (Resolve-Path $Installer).Path -ArgumentList '/S' -Wait
++  $command = (Get-Item 'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command', 'HKLM:\Software\Classes\ZoodPDF.Document\shell\open\command' -ErrorAction SilentlyContinue |
++      Select-Object -First 1).GetValue('')
++  if ($command -match '^"([^"]+\.exe)"' -or $command -match '^(.+?\.exe)(?=\s|$)') { $App = $Matches[1] }
++}
++if (-not $App -or -not (Test-Path $App)) { throw "the installed program was not found ('$App')" }
++$App = (Resolve-Path $App).Path
++$home_ = Split-Path $App
++Write-Host "the program: $App"
++Write-Host "libraries beside it: $((Get-ChildItem $home_ -Filter *.dll | ForEach-Object { "$($_.Name) $($_.VersionInfo.FileVersion)" }) -join ', ')"
++
++# Every library the program names, at its start or later on.
++$text = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($App))
++$named = @([regex]::Matches($text, '(?i)[a-z0-9_.\-]{2,60}\.dll') | ForEach-Object { $_.Value.ToLower() } |
++    Where-Object { $_ -notmatch '^(api|ext)-ms-' } | Sort-Object -Unique)
++# And what the runtime's own files ask for in turn.
++$named = @($named + 'vcruntime140.dll', 'vcruntime140_1.dll', 'pdfium.dll' | Sort-Object -Unique)
++Write-Host "$($named.Count) libraries are named in it"
++
++# The runtime, out of Windows' folder. The names of Windows' own C++ library
++# (msvcp_win.dll, ucrtbase.dll) are others.
++$runtime = @(Get-ChildItem $system -File | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt|vccorlib)\d+.*\.dll$' })
++Write-Host "the C++ runtime of this machine: $(($runtime | ForEach-Object Name) -join ', ')"
++$away = @()
++$debug = Join-Path $Out 'debug.log'
++
++function Running { @(Get-Process -Name 'warraq-desktop' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:App }) }
++# Starts the app in $folder on its PDF, with nothing but Windows' own folders
++# to look in, and answers what came of it: did the PDF open, how did it end,
++# and which libraries were loaded from where.
++function Try-Start($name, $folder) {
++  Remove-Item $debug -ErrorAction SilentlyContinue
++  $start = New-Object System.Diagnostics.ProcessStartInfo $App
++  $start.UseShellExecute = $false
++  $start.WorkingDirectory = $folder
++  $start.ArgumentList.Add((Join-Path $folder 'plan.pdf'))
++  $start.Environment['PATH'] = "$system;$env:SystemRoot;$system\Wbem"
++  $start.Environment['WARRAQ_DEBUG'] = '1'
++  $start.Environment['WARRAQ_DEBUG_LOG'] = $debug
++  $process = [System.Diagnostics.Process]::Start($start)
++  $opened = $false
++  foreach ($try in 1..180) {
++    Start-Sleep -Milliseconds 500
++    if ($process.HasExited) { break }
++    $log = ''
++    try {
++      $stream = [System.IO.File]::Open($debug, 'Open', 'Read', 'ReadWrite')
++      try { $log = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd() } finally { $stream.Dispose() }
++    } catch { }
++    if ($log.Contains('plan.pdf opened in front')) { $opened = $true; break }
++  }
++  $ended = if ($process.HasExited) { '0x{0:X8}' -f $process.ExitCode } else { '' }
++  $loaded = @()
++  if (-not $process.HasExited) {
++    Start-Sleep -Seconds 5
++    $process.Refresh()
++    $loaded = @($process.Modules | ForEach-Object FileName)
++  }
++  Running | Stop-Process -Force -ErrorAction SilentlyContinue
++  Start-Sleep -Seconds 2
++  $loaded | Sort-Object | Set-Content (Join-Path $Out "$name-loaded.txt")
++  if (Test-Path $debug) { Copy-Item $debug (Join-Path $Out "$name-debug.log") }
++  $planted = @($loaded | Where-Object { $_.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase) } | Split-Path -Leaf)
++  Write-Host "${name}: opened=$opened ended='$ended' loaded=$($loaded.Count) from beside the PDF: $($planted -join ', ')"
++  Write-Host "${name}: the runtime came from: $(@($loaded | Where-Object { (Split-Path $_ -Leaf) -match '^(msvcp|vcruntime)\d' }) -join ', ')"
++  return @{ Opened = $opened; Ended = $ended; Planted = $planted }
++}
++
++$root = Join-Path ([System.IO.Path]::GetTempPath()) "zood-alone-$PID"
++$bare = New-Item -ItemType Directory -Force (Join-Path $root 'bare')
++$laid = New-Item -ItemType Directory -Force (Join-Path $root 'laid')
++Copy-Item $Sample (Join-Path $bare 'plan.pdf')
++Copy-Item $Sample (Join-Path $laid 'plan.pdf')
++# Beside the second PDF: for each name a true library (Windows' own of that
++# name, or a small one under that name), so that being loaded does no harm and
++# is seen in the list of what the program loaded.
++foreach ($one in $named) {
++  $own = Join-Path $system $one
++  Copy-Item $(if (Test-Path $own) { $own } else { Join-Path $system 'version.dll' }) (Join-Path $laid $one)
++}
++
++$brought = @()
++try {
++  foreach ($file in $runtime) {
++    $aside = "$($file.FullName).aside"
++    try { Move-Item $file.FullName $aside -Force } catch {
++      & takeown.exe /f $file.FullName | Out-Null
++      & icacls.exe $file.FullName /grant '*S-1-5-32-544:F' | Out-Null
++      Move-Item $file.FullName $aside -Force
++    }
++    $away += $file.FullName
++  }
++  Check (-not (Test-Path (Join-Path $system 'msvcp140.dll'))) 'the machine is without the C++ runtime'
++
++  $one = Try-Start 'bare' $bare.FullName
++  Check $one.Opened "without the C++ runtime on the PC, ZOOD starts and opens the PDF (ended '$($one.Ended)')"
++
++  $two = Try-Start 'laid' $laid.FullName
++  Check ($two.Planted.Count -eq 0) "nothing lying beside the PDF is loaded ($($two.Planted -join ', '))"
++  Check $two.Opened "with those files beside it, the PDF opens (ended '$($two.Ended)')"
++
++  foreach ($file in Get-ChildItem $home_ -Filter *.dll) {
++    Move-Item $file.FullName "$($file.FullName).aside"
++    $brought += $file.FullName
++  }
++  $three = Try-Start 'locked' $laid.FullName
++  Check ($three.Planted.Count -eq 0 -and $three.Ended -eq '0xC0000135') "with the app's own copies gone too, the ones beside the PDF are still not taken ($($three.Planted -join ', ') ended '$($three.Ended)')"
++} finally {
++  foreach ($path in $away + $brought) { Move-Item "$path.aside" $path -Force -ErrorAction Continue }
++  Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
++}
++
++if ($failures.Count) {
++  Write-Host "::error::$($failures.Count) failed: $($failures -join '; ')"
++  exit 1
++}
++Write-Host 'ZOOD brings what it needs, and takes nothing from beside the PDF'
+diff --git a/scripts/windows/make-store-package.ps1 b/scripts/windows/make-store-package.ps1
+index be20b590..571ce92f 100644
+--- a/scripts/windows/make-store-package.ps1
++++ b/scripts/windows/make-store-package.ps1
+@@ -54,10 +54,14 @@ $layout = "$work/layout"
+ New-Item -ItemType Directory $layout -Force | Out-Null
+ Copy-Item "$release/warraq-desktop.exe", $dll $layout
+ $config = Get-Content "$tauri/tauri.windows.conf.json" -Raw | ConvertFrom-Json
+-foreach ($pattern in $config.bundle.resources) {
+-  foreach ($file in Get-ChildItem (Join-Path $tauri $pattern) -File) {
+-    $relative = $file.FullName.Substring((Resolve-Path $tauri).Path.Length + 1)
+-    $target = Join-Path $layout $relative
++# Each entry names files and where they go: a folder for a name with a star,
++# the file itself otherwise (the C++ runtime goes beside the program, '').
++foreach ($resource in $config.bundle.resources.PSObject.Properties) {
++  $files = @(Get-ChildItem (Join-Path $tauri $resource.Name) -File)
++  if (-not $files) { throw "nothing to package for $($resource.Name)" }
++  foreach ($file in $files) {
++    $place = if ($resource.Name.Contains('*')) { Join-Path $resource.Value $file.Name } else { $resource.Value }
++    $target = Join-Path $layout $place
+     New-Item -ItemType Directory (Split-Path $target) -Force | Out-Null
+     Copy-Item $file.FullName $target
+   }
