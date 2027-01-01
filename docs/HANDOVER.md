@@ -126,8 +126,15 @@ unread. Not released.
   Lengths, areas and weights keep their number («120م» was saved as «0م», «12كم» as «2م», "12m" as 1200,
   in tables and in sentences, and not every page was named): the unit is found by its print, which is the
   same all down a column, and the number beside it is read by itself (`ocr/units.ts`, 2027-01-01). «120م²»
-  and «2.5م» too. What still cannot be told names the page: two numbers in one cell, lengths in Arabic
-  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test).
+  and «2.5م» too. On a Mac every «كم» of a table came back as «م»: the stroke of its «ك» tells them apart.
+  «سم», «لتر», «طن» and «كغ» are told from their number by how they hang under it and read alone; a cell's frame
+  is no longer part of its print, and numbers in frames are read better for it. 250g was 2509 and 15L «15ا».
+  Percent signs, minus signs and first points keep their place (`ocr/edges.ts`, 2027-01-01): 15% was saved
+  as 1596 in a table and as 9015 in an Arabic sentence, -7 as 7, .5 as 5. In an Arabic line the sign stands
+  on the left of the number in print and is written after it. A dash alone in a column of numbers is kept.
+  What still cannot be told names the page: two numbers in one cell, lengths in Arabic
+  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test),
+  11% and 2.5% on some pages.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.

@@ -357,6 +357,45 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     const sentences = ['المساحة 120م شرقا', 'مساحة الأرض 450م وعرضها 15م', 'الطول 25م والعرض 18م', 'المسافة 12كم من المدينة', 'الوزن 50كغ لكل كيس', 'على عمق 2.5م تقريبا'];
     const lengths = (from: string) => from.match(/\d[\d.,]*(?:كم|كغ|م)/g) ?? [];
     if (lengths(text[5]!).join() !== lengths(sentences.join(' ')).join()) expect(named).toContain(6);
+    // In a frame of its own «120كم» was saved as «0كم», and «12طن» as «2طن».
+    const more = [
+      ['15كم', '120كم', '8كم', '3.5كم', '250كغ', '12كغ', '1.5كغ', '75كغ', '40كم', '9كغ', '110كم', '500كغ'],
+      ['30سم', '120سم', '5طن', '20لتر', '12طن', '45سم', '200لتر', '3طن', '60سم', '8لتر', '75سم', '40طن'],
+    ];
+    more.forEach((values, k) => {
+      const read = (text[6 + k]!.match(/\d[\d.,]*\s?(?:كم|كغ|سم|طن|لتر|[\u0621-\u064A]+)/g) ?? []).map((one) => one.replace(/\s/g, ''));
+      if (read.join() !== values.join()) expect(named, `page ${k + 7}: ${read.join(' ')}`).toContain(k + 7);
+      expect(values.filter((one) => read.includes(one)).length, `page ${k + 7}: ${read.join(' ')}`).toBeGreaterThanOrEqual(9);
+    });
+  });
+
+  test('percents, minus signs, first points and dashes alone are kept, in a table and in a sentence', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'percents');
+    const named = pagesNamed(said);
+    // 15% was saved as 1596, -7 as 7 and .5 as 5 (2027-01-01).
+    const tables = [
+      ['-7', '-1,250.00', '350', '-45.5', '1,100.00', '-110', '-3', '62', '-999', '-0.5', '15', '-12'],
+      ['15%', '7%', '100%', '2.5%', '50%', '20%', '4%', '75%', '12.5%', '5%', '33%', '0.5%'],
+      ['.5', '.75', '1.5', '.25', '7', '.1', '.05', '12', '.9', '3.25', '.33', '.6'],
+      ['(15%)', '(-7)', '40', '(2.5%)', '12', '(-350)', '(8%)', '95', '(60%)', '(-45)', '7', '(100%)'],
+    ];
+    tables.forEach((values, k) => {
+      // In a line of Arabic the sign on the left of a number comes after it: -7 is read back as «7-», and shown as it was printed.
+      const read = (text[k]!.match(/[-(.%]*\d[\d.,]*[%)-]*/g) ?? []).map((one) => one.replace(/^(\(?)(\d[\d.,]*?)([-.])(\)?)$/, '$1$3$2$4'));
+      // What is not read right names its page.
+      if (read.join() !== values.join()) expect(named, `page ${k + 1}: ${read.join(' ')}`).toContain(k + 1);
+      expect(values.filter((one) => read.includes(one)).length, `page ${k + 1}: ${read.join(' ')}`).toBeGreaterThanOrEqual(10);
+    });
+    // Arabic print sets the sign on the left, and it was read as 90 or 96: «9015 من المبلغ».
+    const percents = ['15%', '75%', '2.5%', '100%', '30%', '70%', '49%'];
+    for (const k of [4, 5]) {
+      const read: string[] = text[k]!.match(/[%\d][\d.,%]*/g) ?? [];
+      if (read.join() !== percents.join()) expect(named, `page ${k + 1}: ${read.join(' ')}`).toContain(k + 1);
+      expect(percents.filter((one) => read.includes(one)).length, `page ${k + 1}: ${read.join(' ')}`).toBeGreaterThanOrEqual(6);
+    }
+    // Each dash stands for none: it was left out, and must not become the minus of the number under it.
+    const listed = text[6]!.match(/(?<!\S)[-\d.,]+(?!\S)/g) ?? [];
+    expect([...listed].sort()).toEqual(['-', '12', '7', '-', '350', '40', '-', '95', '1,200', '15', '-', '62'].sort());
   });
 
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
