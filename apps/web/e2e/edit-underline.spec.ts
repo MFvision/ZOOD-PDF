@@ -2,7 +2,8 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { enterEditText, openPdf, test } from './helpers';
-import { wordsSeen } from './pdfBytes';
+import { lettersOf, wordsSeen } from './pdfBytes';
+import type { Letter } from './pdfBytes';
 
 /**
  * Lines under words and through them go with their words.
@@ -12,6 +13,9 @@ import { wordsSeen } from './pdfBytes';
  * beside its text, as it draws a table's rules: it stayed where it was when its words were moved, corrected or deleted.
  */
 const LINED = fileURLToPath(new URL('../../../tests/fixtures/convert-quality/lined-words.pdf', import.meta.url));
+
+/** A form whose lines are underscores, filled in on top of them (`make_filled_blanks.cjs` beside it). */
+const FILLED = fileURLToPath(new URL('../../../tests/fixtures/search/filled-lines.pdf', import.meta.url));
 
 const APPLY = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
@@ -155,4 +159,42 @@ test.describe('a line under words, or through them, goes with them', () => {
     await expect(first.locator('.text-layer')).not.toContainText('Ahmed');
     expect(await lineSeen(page, below), 'the line to write on').toBe(1);
   });
+});
+
+// A name corrected on a form's line of underscores took the line with it: the
+// label, the line and the field below were set again in the font of the
+// correction, with no line under the name (L93, 2027-01-01).
+test.describe('what is filled in on a form’s line of underscores', () => {
+  for (const [name, was, now] of [
+    ['English', 'Sara Al Ali', 'Mona Al Harbi'],
+    ['Arabic', 'سارة محمد العلي', 'نورة محمد الحربي'],
+    ['a number', '0551234567', '0559876543'],
+  ] as const) {
+    test(`is corrected alone, and the line stays whole: ${name}`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, FILLED);
+      const first = await enterEditText(page);
+      // Pressed where it is seen, with the box of the form's line under it.
+      const box = await boxOf(block(first, was));
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const area = first.locator('.paragraph-editor-area');
+      await expect(area).toHaveValue(was);
+      await area.fill(now);
+      await area.press(APPLY);
+      await expect(block(first, now)).toHaveCount(1);
+      await expect(block(first, 'Name: ____')).toHaveCount(1);
+
+      // Every letter and sign but the name's stands where it stood, and no
+      // more came than were typed.
+      const [before, after] = [await lettersOf(FILLED), await lettersOf(await save(page))];
+      const without = (these: Letter[], those: Letter[]) =>
+        these.filter((one) => !those.some((other) => other.char === one.char && Math.abs(other.left - one.left) < 0.1 && Math.abs(other.top - one.top) < 0.1));
+      const gone = without(before, after);
+      expect(before.filter(({ char }) => char === '_').length).toBe(165);
+      expect(gone.filter(({ char }) => char === '_' || char === ':')).toEqual([]);
+      expect(gone.length).toBeLessThanOrEqual(was.replaceAll(' ', '').length);
+      expect(without(after, before).length).toBeLessThanOrEqual(now.replaceAll(' ', '').length);
+      expect(after.filter(({ char }) => char === '_')).toHaveLength(165);
+    });
+  }
 });
