@@ -40,6 +40,14 @@ final class AppLock {
     @ObservationIgnored private var covers: [String: Cover] = [:]
 
     private init() {
+        #if DEBUG
+        // A test that turned the lock on left the app locked for every test
+        // after it (2027-01-01). `-appLock 1` on the command line still holds.
+        if UserDefaults.standard.bool(forKey: "warraqFresh") || UserDefaults.standard.bool(forKey: "warraqReset")
+            || UserDefaults.standard.string(forKey: "warraqOpen") != nil {
+            UserDefaults.standard.removeObject(forKey: SettingsKey.appLock)
+        }
+        #endif
         let on = UserDefaults.standard.bool(forKey: SettingsKey.appLock)
         state = on ? .locked : .unlocked
         asks = on
@@ -83,7 +91,7 @@ final class AppLock {
     /// (the passcode is the system's own fallback on a device), else the
     /// passcode; nil where there is neither.
     static var policy: LAPolicy? {
-        if holds { return .deviceOwnerAuthentication }
+        if holds || opens { return .deviceOwnerAuthentication }
         let context = LAContext()
         var error: NSError?
         if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
@@ -104,6 +112,16 @@ final class AppLock {
     private static var holds: Bool {
         #if DEBUG
         return UserDefaults.standard.bool(forKey: "warraqLockHolds")
+        #else
+        return false
+        #endif
+    }
+
+    /// A Debug run started with `-warraqLockOpens 1`: the system's yes comes
+    /// by itself after a moment, where no test can give a face or a passcode.
+    private static var opens: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "warraqLockOpens")
         #else
         return false
         #endif
@@ -130,6 +148,11 @@ final class AppLock {
         defer { checking = false }
         if Self.holds {
             state = .failed("Not unlocked.")
+            return
+        }
+        if Self.opens {
+            try? await Task.sleep(for: .seconds(4))
+            letIn()
             return
         }
         // The system's own prompt takes Strings; these two are localized as such.

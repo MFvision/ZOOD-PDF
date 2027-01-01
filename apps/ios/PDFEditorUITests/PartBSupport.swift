@@ -169,6 +169,26 @@ struct PartBApp {
         XCTAssertTrue(found, "the document says edited: \(status.exists ? status.label : "no status") alerts: \(said) \(found ? "" : tree)")
     }
 
+    /// Waits for the app's safety copy, after it was left: iOS gives an app
+    /// about thirty seconds to finish then, and a busy Mac used more than the
+    /// four a test gave it (2027-01-01). The app's folder lies beside the
+    /// tests' own on a simulator. Answers how long it took, nil for never.
+    func waitForSafetyCopy(timeout: TimeInterval = 25) -> TimeInterval? {
+        let left = Date()
+        let homes = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        func there() -> Bool {
+            let apps = (try? FileManager.default.contentsOfDirectory(at: homes, includingPropertiesForKeys: nil)) ?? []
+            return apps.contains { home in
+                let walker = FileManager.default.enumerator(at: home.appending(path: "Library/Application Support/Unsaved"), includingPropertiesForKeys: nil)
+                return (walker?.allObjects as? [URL] ?? []).contains { $0.pathExtension == "pdf" }
+            }
+        }
+        let found = poll(timeout: timeout, there)
+        let took = Date().timeIntervalSince(left)
+        print("TYPED safety copy after leaving: \(found ? "kept in \(String(format: "%.1f", took)) s" : "none in \(Int(timeout)) s")")
+        return found ? took : nil
+    }
+
     /// Runs `condition` every few hundred milliseconds until it holds.
     @discardableResult
     func poll(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {

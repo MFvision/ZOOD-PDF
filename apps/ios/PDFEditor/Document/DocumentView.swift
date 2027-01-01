@@ -818,6 +818,9 @@ struct DocumentView: View {
 
     /// The menu bar's and the keyboard's way in.
     private func perform(_ action: DocumentAction) {
+        // Still opening, or asking for its password: nothing to act on yet,
+        // as the toolbar has it.
+        guard model.isReady else { return }
         switch action {
         case .find: if !readerMode { showingSearch = true }
         case .goToPage: showingGoTo = true
@@ -827,6 +830,9 @@ struct DocumentView: View {
         case .toggleNight: night.toggle()
         case .toggleReader: readerMode.toggle()
         case .showPages: showingPages = true
+        case .redact: startRedact()
+        case .prepareForm: startPrepare()
+        case .signatures: showingSignatures = true
         case .export: showingExport = true
         case .protect: showingProtect = true
         case .save: save()

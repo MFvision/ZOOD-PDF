@@ -193,7 +193,7 @@ final class BreakUITests: XCTestCase {
         let field = try XCTUnwrap(openField(ui), "the field opens")
         field.typeText(" ZQX")
         XCUIDevice.shared.press(.home)
-        pause(4)
+        XCTAssertNotNil(ui.waitForSafetyCopy(), "the words are kept in the time iOS gives an app that was left")
         ui.app.terminate()
         let found = startAgain(picture: "after-closing-while-typing")
         say("typed-words-closed", "typed in Edit, went to the Home Screen, the system ended the app: brought back \(found.kept), still told of it ten seconds after the start \(found.told)")

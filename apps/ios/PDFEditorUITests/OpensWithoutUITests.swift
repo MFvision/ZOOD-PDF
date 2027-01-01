@@ -17,7 +17,19 @@ final class OpensWithoutUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 40), "it asks for its password: \(ui.tree)")
         field.tap()
         field.typeText("warraq")
+        // A slow Mac lost letters of it, and the page never came.
+        let typed = (field.value as? String)?.count ?? 0
+        print("TYPED password: \(typed) of 6 letters")
+        if typed != 6 {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "warraq")
+        }
         ui.app.buttons["document.password.open"].tap()
+        if !ui.page.waitForExistence(timeout: 30) {
+            // What stands there instead, in one line: a log keeps no more.
+            let said = ui.app.staticTexts.allElementsBoundByIndex.prefix(12).map(\.label)
+            let buttons = ui.app.buttons.allElementsBoundByIndex.prefix(20).map { "\($0.identifier)/\($0.label)" }
+            print("TYPED password, no page: \(said) | \(buttons) | alerts \(ui.app.alerts.count), sheets \(ui.app.sheets.count)")
+        }
         ui.waitForPage(containing: "الفصل الأول")
         return ui
     }
@@ -71,7 +83,9 @@ final class OpensWithoutUITests: XCTestCase {
         takeOutTheFirstPage(ui, extract: "استخراج الصفحات المحددة")
         let taken = words("produced.opensWithout", in: ui)
         XCTAssertTrue(taken.waitForExistence(timeout: 5), "said beside the new file: \(ui.tree)")
-        XCTAssertEqual(taken.label, "يطلب «\(Self.locked)» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها.")
+        // The marks around a name that keep it in its own direction, unseen.
+        let label = taken.label.filter { !"\u{2066}\u{2067}\u{2068}\u{2069}".contains($0) }
+        XCTAssertEqual(label, "يطلب «\(Self.locked)» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها.")
     }
 
     func testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword() throws {

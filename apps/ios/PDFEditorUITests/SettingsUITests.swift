@@ -103,6 +103,25 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(card.isHittable, "unlocked on the simulator's Face ID match")
     }
 
+    /// Locked from the start, then let in: the app is there to be used. The
+    /// test above needs someone to show a face, so on GitHub nothing had ever
+    /// looked at what comes after the lock.
+    func testTheAppCanBeUsedOnceItIsLetIn() throws {
+        let app = try launch(extra: ["-appLock", "1", "-warraqLockOpens", "1"])
+        let lock = app.descendants(matching: .any)["lock.screen"].firstMatch
+        XCTAssertTrue(lock.waitForExistence(timeout: 30), "the app starts locked")
+        XCTAssertTrue(lock.waitForNonExistence(timeout: 60), "and the lock goes when the system says yes")
+        openSettings(in: app)
+        app.buttons["sheet.done"].firstMatch.tap()
+        // The keyboard too: the lock had it while it was up.
+        let field = app.searchFields.firstMatch
+        if field.waitForExistence(timeout: 10) {
+            field.tap()
+            field.typeText("lease")
+            XCTAssertEqual(field.value as? String, "lease", "what is typed arrives")
+        }
+    }
+
     /// The lock turned on in Settings, which is left open.
     private func turnTheLockOn(in app: XCUIApplication) {
         openSettings(in: app)

@@ -174,7 +174,7 @@ final class UnsavedWorkUITests: XCTestCase {
         let field = try XCTUnwrap(openField(ui), "the field opens")
         field.typeText(" ZQX")
         XCUIDevice.shared.press(.home)
-        pause(4)
+        XCTAssertNotNil(ui.waitForSafetyCopy(), "the words are kept in the time iOS gives an app that was left")
         ui.app.terminate()
         let again = startAgain()
         XCTAssertTrue(recovered(in: again), "the words typed come back in a recovered copy")
