@@ -100,3 +100,23 @@ Verdict: H28 PASS, H30 PASS, H31 PASS. Two small leftovers, both only "written t
 
 How to run it again: h28/chart/count.py, h28/side/read.py <folder>, h28/h28rows.py <folder>, h28/side/conv2.sh; all in
 /mnt/project-files/judge4/pr169/.
+
+========================================================================================================================
+H33's REPAIR, 2027-01-01 02:43 UTC: 35e84284 (structure.ts only) on 8587dc7d; PR 169's head 34cdff62. Verdict: PASS.
+
+10. H33
+   - Its three new tests on the code before (8587dc7d): 27 pass, 3 fail. On 35e84284: 30 of 30.
+   - The wiki guide: rows written twice 1 -> 0 (h28rows.py). '\quad' stands once in the PDF, was twice in BOTH Word files
+     and is once now; '),' 268 in the PDF, 269 before, 268 now. The flowing Word has exactly the letters of the layout
+     Word.
+   - The four pages with text 9 points lower than the rows: the last row is written once. 50 new pages of mine
+     (/mnt/project-files/judge4/pr169/h33/: the side pages at offsets of 12, 15, 20, -9 and -14 points, text going on
+     below the table's last row and saying what rows say, a cell whose words run out of its box beside a label that says
+     the same): before, 5 doubled a row (offset 12); after, all 50 have the same letters in flowing and layout Word, and
+     the 30 English ones count 0 words lost and 0 doubled against the PDF.
+   - Nothing else moved. Word files compared BYTE FOR BYTE (word/document.xml) with those of 20d56d7f: all 143 PDFs, 263
+     files, 261 the same, the two others are the wiki guide's; my 33 earlier pages, 66 files, 62 the same, the four
+     others are the offset-9 pages; my 50 new pages, 100 files, 95 the same, the five others are the offset-12 pages.
+   - Chart labels as before: -60 2/2/2, 80 5/5/5, 0 9/9/9, 50 3/3/3, -30 1/1/1, -3 18/18/18 (PDF / layout / flowing).
+   - Export tests 399 of 399, all unit tests 3,775 of 3,775 (they include the check that converter.js is the built
+     export code), types of the app and of the browser tests clean.
