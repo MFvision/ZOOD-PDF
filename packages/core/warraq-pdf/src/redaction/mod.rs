@@ -12,8 +12,14 @@
 //! would keep every byte that was cut in the revision under it. Nothing
 //! unreferenced and no earlier revision is written.
 //!
-//! A protected file is refused: writing it whole would lose its password,
-//! and an update would keep what was cut.
+//! A protected file is refused, except where a waiting redaction is applied
+//! for the page view: that file keeps its own protection.
+//!
+//! On a computer the page view redacts (PDFium): it takes out what the page
+//! draws and no more. What it leaves is taken out by
+//! [`PdfDocument::redaction_finished`]: words in soft masks and patterns,
+//! comments and fields over a mark, the page's private data. That one keeps
+//! a protected file's own protection.
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use lopdf::{Dictionary, Object, ObjectId, Stream};
@@ -82,6 +88,57 @@ fn num(o: &Object) -> Option<f32> {
     .filter(|v| v.is_finite())
 }
 
+/// A redaction that waits in the file to be applied.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WaitingRedaction {
+    pub page: usize,
+    /// Its own name (`/NM`), by which the page view knows it.
+    pub name: Option<String>,
+    /// What it covers, as [`RedactMark`]'s `rect`.
+    pub boxes: Vec<[f32; 4]>,
+    /// An area drawn by hand, not words that were chosen.
+    pub area: bool,
+    /// Its place among the page's annotations.
+    at: usize,
+}
+
+/// What is to be done on one page, in its user space.
+#[derive(Default)]
+struct Work {
+    marks: Vec<Rect>,
+    /// Points in letters that go though no mark holds enough of them.
+    letters: Vec<(f32, f32)>,
+    /// Painted over every mark.
+    fill: Option<[f32; 3]>,
+    /// The waiting redactions applied, by their place among the annotations.
+    applied: BTreeSet<usize>,
+}
+
+/// How an applied redaction is drawn over what it took out.
+enum Look {
+    Overlay(ObjectId, Matrix),
+    /// A colour, as an operator sets it, over boxes.
+    Filled(String, Vec<Rect>),
+}
+
+fn subtype(d: &Dictionary) -> &[u8] {
+    d.get(b"Subtype").and_then(Object::as_name).unwrap_or(b"")
+}
+
+/// The box around the corners `x y x y …`.
+fn around(corners: &[f32]) -> Rect {
+    let mut r = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for p in corners.as_chunks::<2>().0 {
+        r = [
+            r[0].min(p[0]),
+            r[1].min(p[1]),
+            r[2].max(p[0]),
+            r[3].max(p[1]),
+        ];
+    }
+    r
+}
+
 impl PdfDocument {
     /// The file written whole with what lies under `marks` taken out, and a
     /// box of `fill` (RGB, 0–1) painted over each mark (none with `None`).
@@ -96,7 +153,138 @@ impl PdfDocument {
                     .into(),
             ));
         }
-        let mut by_page: BTreeMap<usize, Vec<[f32; 4]>> = BTreeMap::new();
+        let pages = self.marks_by_page(marks)?.into_iter().map(|(page, marks)| {
+            let work = Work {
+                marks,
+                fill,
+                ..Work::default()
+            };
+            (page, work)
+        });
+        self.redact_pages(pages.collect())
+    }
+
+    fn redact_pages(&self, pages: BTreeMap<usize, Work>) -> Result<(Vec<u8>, RedactReport)> {
+        let mut copy = self.detached_copy();
+        let mut report = RedactReport::default();
+        let mut gone: HashSet<ObjectId> = HashSet::new();
+        let mut applied = 0;
+        for (page, work) in pages {
+            let page_id = copy.page_id(page)?;
+            report.pages += 1;
+            applied += work.applied.len();
+            copy.redact_page(page_id, &work, &mut report, &mut gone)?;
+        }
+        // A mark that was applied is not one of the page's own annotations.
+        report.annotations = gone.len().saturating_sub(applied);
+        copy.forget_fields_of(&mut gone);
+        copy.unreach(&gone);
+        for key in [b"Prev".as_slice(), b"XRefStm"] {
+            copy.doc.trailer.remove(key);
+        }
+        copy.prune_unreachable();
+        if let Some(sealer) = &self.sealer {
+            sealer
+                .seal_whole(&mut copy.doc)
+                .map_err(|e| Error::Edit(e.to_string()))?;
+        }
+        Ok((copy.save_to_vec()?, report))
+    }
+
+    /// The redactions that wait in the file: its `/Redact` annotations, which
+    /// the page view keeps its marks in, and other programs theirs.
+    pub fn waiting_redactions(&self) -> Result<Vec<WaitingRedaction>> {
+        let mut out = vec![];
+        for page in 0..self.pages.len() {
+            let annots = self.annots_of(self.pages[page]);
+            if !annots.iter().any(|a| self.is_redact(a)) {
+                continue;
+            }
+            let [cx0, _, _, cy1] = self.display_frame(page)?.crop;
+            for (at, a) in annots.iter().enumerate() {
+                let Some(d) = self.dict_of(a).filter(|_| self.is_redact(a)) else {
+                    continue;
+                };
+                let quads: Vec<f32> = self
+                    .numbers(d.get(b"QuadPoints").ok())
+                    .filter(|q| q.len() >= 8)
+                    .unwrap_or_default();
+                let area = quads.is_empty();
+                let user: Vec<Rect> = if area {
+                    self.annot_rect(d).into_iter().collect()
+                } else {
+                    quads
+                        .as_chunks::<8>()
+                        .0
+                        .iter()
+                        .map(|quad| around(quad))
+                        .collect()
+                };
+                out.push(WaitingRedaction {
+                    page,
+                    name: match d.get(b"NM") {
+                        Ok(Object::String(s, _)) => Some(crate::document::decode_text_string(s)),
+                        _ => None,
+                    },
+                    boxes: user
+                        .iter()
+                        .filter(|[x0, y0, x1, y1]| x1 > x0 && y1 > y0)
+                        .map(|[x0, y0, x1, y1]| [x0 - cx0, cy1 - y1, x1 - x0, y1 - y0])
+                        .collect(),
+                    area,
+                    at,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The file written whole with the `chosen` of its waiting redactions
+    /// applied: what lies under them taken out, each drawn over as it says
+    /// itself (its own colour and words), and gone as an annotation. Those
+    /// not chosen still wait. `letters` are points on a page, from its
+    /// top-left: a letter that holds one is taken out too, for a mark drawn
+    /// by hand, which takes every letter it touches.
+    ///
+    /// A protected file keeps its own protection.
+    pub fn waiting_applied(
+        &self,
+        chosen: &[WaitingRedaction],
+        letters: &[(usize, (f32, f32))],
+    ) -> Result<(Vec<u8>, RedactReport)> {
+        if self.was_encrypted && self.sealer.is_none() {
+            return Err(Error::Edit(
+                "E_PROTECTED: this protected file cannot be written whole".into(),
+            ));
+        }
+        let mut pages: BTreeMap<usize, Work> = BTreeMap::new();
+        for w in chosen {
+            pages.entry(w.page).or_default().applied.insert(w.at);
+        }
+        let marks: Vec<RedactMark> = chosen
+            .iter()
+            .flat_map(|w| {
+                w.boxes.iter().map(|b| RedactMark {
+                    page: w.page,
+                    rect: *b,
+                })
+            })
+            .collect();
+        for (page, user) in self.marks_by_page(&marks)? {
+            pages.entry(page).or_default().marks = user;
+        }
+        for (page, (x, y)) in letters {
+            if let Some(work) = pages.get_mut(page) {
+                let [cx0, _, _, cy1] = self.display_frame(*page)?.crop;
+                work.letters.push((cx0 + x, cy1 - y));
+            }
+        }
+        self.redact_pages(pages)
+    }
+
+    /// The boxes of `marks`, page by page, in each page's user space.
+    fn marks_by_page(&self, marks: &[RedactMark]) -> Result<BTreeMap<usize, Vec<Rect>>> {
+        let mut by_page: BTreeMap<usize, Vec<Rect>> = BTreeMap::new();
         for m in marks {
             if m.page >= self.pages.len() {
                 return Err(Error::Page(m.page));
@@ -110,40 +298,19 @@ impl PdfDocument {
             }
             by_page.entry(m.page).or_default().push(m.rect);
         }
-        let mut copy = self.detached_copy();
-        let mut report = RedactReport::default();
-        let mut gone: HashSet<ObjectId> = HashSet::new();
-        for (page, rects) in by_page {
-            let frame = copy.display_frame(page)?;
-            let [cx0, _, _, cy1] = frame.crop;
-            let user: Vec<Rect> = rects
-                .iter()
-                .map(|[x, y, w, h]| [cx0 + x, cy1 - (y + h), cx0 + x + w, cy1 - y])
-                .collect();
-            let page_id = copy.page_id(page)?;
-            report.pages += 1;
-            copy.redact_page(page_id, &user, fill, &mut report, &mut gone)?;
+        for (page, rects) in by_page.iter_mut() {
+            let [cx0, _, _, cy1] = self.display_frame(*page)?.crop;
+            for r in rects.iter_mut() {
+                let [x, y, w, h] = *r;
+                *r = [cx0 + x, cy1 - (y + h), cx0 + x + w, cy1 - y];
+            }
         }
-        report.annotations = gone.len();
-        copy.forget_fields_of(&mut gone);
-        copy.unreach(&gone);
-        for key in [b"Prev".as_slice(), b"XRefStm"] {
-            copy.doc.trailer.remove(key);
-        }
-        copy.prune_unreachable();
-        Ok((copy.save_to_vec()?, report))
+        Ok(by_page)
     }
 
-    fn redact_page(
-        &mut self,
-        page_id: ObjectId,
-        user: &[Rect],
-        fill: Option<[f32; 3]>,
-        report: &mut RedactReport,
-        gone: &mut HashSet<ObjectId>,
-    ) -> Result<()> {
-        // The page's streams as one: an operation may run from one into the
-        // next, and the state certainly does.
+    /// The page's streams as one: an operation may run from one into the
+    /// next, and the state certainly does.
+    fn content_as_one(&self, page_id: ObjectId) -> Result<Vec<u8>> {
         let mut content = Vec::new();
         for id in self.content_ids(page_id) {
             let bytes = self.stream_bytes(id)?;
@@ -155,38 +322,58 @@ impl PdfDocument {
             content.extend_from_slice(&bytes);
             content.push(b'\n');
         }
+        Ok(content)
+    }
+
+    /// Gives the page what a walk of its `content` redrew, and takes off it
+    /// what nothing there uses any more. In the page's own resources, so
+    /// another page sharing them keeps drawing the originals.
+    fn adopt(
+        &mut self,
+        page_id: ObjectId,
+        content: &[u8],
+        dropped: &BTreeSet<(walk::Group, Vec<u8>)>,
+        names: Vec<(walk::Group, Vec<u8>, ObjectId)>,
+    ) -> Result<()> {
+        if names.is_empty() && dropped.is_empty() {
+            return Ok(());
+        }
+        let still = walk::used_names(content);
+        self.own_resources(page_id)?;
+        for used in dropped.iter().filter(|used| !still.contains(used)) {
+            self.own_group(page_id, used.0.key())?.remove(&used.1);
+        }
+        for (group, name, id) in names {
+            self.own_group(page_id, group.key())?
+                .set(name, Object::Reference(id));
+        }
+        Ok(())
+    }
+
+    fn redact_page(
+        &mut self,
+        page_id: ObjectId,
+        work: &Work,
+        report: &mut RedactReport,
+        gone: &mut HashSet<ObjectId>,
+    ) -> Result<()> {
+        let mut looks = self.looks_of(page_id, &work.applied);
+        let content = self.content_as_one(page_id)?;
         let resources = self.page_resources(page_id).cloned().unwrap_or_default();
-        let mut walker = Walker::new(self, user);
+        let mut walker = Walker::new(self, &work.marks, &work.letters);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
         let mut content = outcome.content.unwrap_or(content);
-        if !outcome.names.is_empty() || !outcome.dropped.is_empty() {
-            // The page's own resources, so another page sharing them keeps
-            // drawing the originals; the originals no longer drawn here leave
-            // them, or they would stay in the file.
-            let still = walk::drawn_names(&content);
-            self.own_resources(page_id)?;
-            let group = self.own_xobjects(page_id)?;
-            for name in &outcome.dropped {
-                if !still.contains(name) {
-                    group.remove(name);
-                }
-            }
-            for (name, id) in outcome.names {
-                group.set(name, Object::Reference(id));
-            }
+        self.adopt(page_id, &content, &outcome.dropped, outcome.names)?;
+        if let Some([r, g, b]) = work.fill {
+            looks.push(Look::Filled(format!("{r} {g} {b} rg"), work.marks.clone()));
         }
-        if let Some([r, g, b]) = fill {
+        if !looks.is_empty() {
             // Back to the page's own space, then a box over each mark. Chrome
             // scales a page at its start and never takes that back: painted
             // in it, the boxes were small and over other words.
             content = crate::blocks::settled(content);
-            let mut boxes = format!("\nq {r} {g} {b} rg");
-            for [x0, y0, x1, y1] in user {
-                boxes.push_str(&format!(" {x0} {y0} {} {} re", x1 - x0, y1 - y0));
-            }
-            boxes.push_str(" f Q\n");
-            content.extend_from_slice(boxes.as_bytes());
+            content.extend(self.looks_drawn(page_id, looks)?);
         }
         let mut stream = Stream::new(Dictionary::new(), content);
         let _ = stream.compress();
@@ -196,102 +383,205 @@ impl PdfDocument {
             page.remove(b"Thumb");
             page.remove(b"PieceInfo");
         }
-        self.drop_annotations_over(page_id, user, gone);
+        self.drop_annotations_over(page_id, work, gone);
         if !outcome.mcids.is_empty() {
-            self.forget_structure_text(page_id, &outcome.mcids);
+            let said: [&[u8]; 4] = [b"ActualText", b"Alt", b"E", b"T"];
+            self.forget_structure(page_id, &outcome.mcids, &said);
         }
         Ok(())
     }
 
-    /// Takes off the page every annotation whose box meets a mark, and the
-    /// popups of those that go.
-    fn drop_annotations_over(
-        &mut self,
-        page_id: ObjectId,
-        user: &[Rect],
-        gone: &mut HashSet<ObjectId>,
-    ) {
-        let Some(annots) = self
-            .doc
+    /// The page's annotations as its dictionary lists them.
+    fn annots_of(&self, page_id: ObjectId) -> Vec<Object> {
+        self.doc
             .get_dictionary(page_id)
             .ok()
             .and_then(|p| p.get(b"Annots").ok())
-            .map(|a| match a {
-                Object::Reference(id) => self.doc.get_object(*id).cloned().unwrap_or(Object::Null),
-                o => o.clone(),
+            .and_then(|a| match a {
+                Object::Reference(id) => self.doc.get_object(*id).ok(),
+                o => Some(o),
             })
             .and_then(|a| a.as_array().ok().cloned())
-        else {
-            return;
-        };
-        let rect_of = |d: &Dictionary| -> Option<Rect> {
-            let r = match d.get(b"Rect").ok()? {
-                Object::Reference(id) => self.doc.get_object(*id).ok()?.clone(),
-                o => o.clone(),
-            };
-            let v: Vec<f32> = r.as_array().ok()?.iter().filter_map(num).collect();
-            (v.len() == 4).then(|| {
-                [
-                    v[0].min(v[2]),
-                    v[1].min(v[3]),
-                    v[0].max(v[2]),
-                    v[1].max(v[3]),
-                ]
-            })
-        };
-        let meets = |r: &Rect| {
-            user.iter()
-                .any(|m| m[0] < r[2] && r[0] < m[2] && m[1] < r[3] && r[1] < m[3])
-        };
-        let dict_of = |a: &Object| match a {
-            Object::Reference(id) => self.doc.get_dictionary(*id).ok().cloned(),
-            Object::Dictionary(d) => Some(d.clone()),
+            .unwrap_or_default()
+    }
+
+    fn dict_of<'a>(&'a self, a: &'a Object) -> Option<&'a Dictionary> {
+        match a {
+            Object::Reference(id) => self.doc.get_dictionary(*id).ok(),
+            Object::Dictionary(d) => Some(d),
             _ => None,
+        }
+    }
+
+    fn is_redact(&self, a: &Object) -> bool {
+        self.dict_of(a).is_some_and(|d| subtype(d) == b"Redact")
+    }
+
+    /// An array of numbers, wherever it is kept.
+    fn numbers(&self, o: Option<&Object>) -> Option<Vec<f32>> {
+        let array = match o? {
+            Object::Reference(id) => self.doc.get_object(*id).ok()?,
+            o => o,
         };
-        let mut dropped: HashSet<ObjectId> = HashSet::new();
-        let mut kept = Vec::new();
-        let mut inline_dropped = false;
-        for a in &annots {
-            let over = dict_of(a)
-                .and_then(|d| rect_of(&d))
-                .is_some_and(|r| meets(&r));
-            if over {
-                match a.as_reference() {
-                    Ok(id) => {
-                        dropped.insert(id);
-                    }
-                    Err(_) => inline_dropped = true,
+        Some(array.as_array().ok()?.iter().filter_map(num).collect())
+    }
+
+    fn annot_rect(&self, d: &Dictionary) -> Option<Rect> {
+        match self.numbers(d.get(b"Rect").ok())?[..] {
+            [a, b, c, d] => Some([a.min(c), b.min(d), a.max(c), b.max(d)]),
+            _ => None,
+        }
+    }
+
+    /// How each of the page's redactions `applied` says it is drawn once it
+    /// is: its overlay (`/RO`, where its colour and its words are), or else
+    /// its colour (`/IC`) over its boxes.
+    fn looks_of(&self, page_id: ObjectId, applied: &BTreeSet<usize>) -> Vec<Look> {
+        let annots = self.annots_of(page_id);
+        let of = |at: &usize| {
+            let d = self.dict_of(annots.get(*at)?)?;
+            if let Ok(Object::Reference(overlay)) = d.get(b"RO") {
+                // Placed on its box as an appearance is on its own.
+                let mut as_drawn = d.clone();
+                let mut ap = Dictionary::new();
+                ap.set("N", Object::Reference(*overlay));
+                as_drawn.set("AP", Object::Dictionary(ap));
+                if let Some((form, place)) = self.flattened_placement(&as_drawn) {
+                    return Some(Look::Overlay(form, place));
                 }
-            } else {
-                kept.push(a.clone());
+            }
+            let colour = match self.numbers(d.get(b"IC").ok())?[..] {
+                [g] => format!("{g} g"),
+                [r, g, b] => format!("{r} {g} {b} rg"),
+                [c, m, y, k] => format!("{c} {m} {y} {k} k"),
+                _ => return None,
+            };
+            let quads = self.numbers(d.get(b"QuadPoints").ok()).unwrap_or_default();
+            let mut boxes: Vec<Rect> = quads
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .map(|quad| around(quad))
+                .collect();
+            if boxes.is_empty() {
+                boxes.extend(self.annot_rect(d));
+            }
+            Some(Look::Filled(colour, boxes))
+        };
+        applied.iter().filter_map(of).collect()
+    }
+
+    /// The drawing of `looks`, in the page's own space, their overlays given
+    /// a name in the page's resources.
+    fn looks_drawn(&mut self, page_id: ObjectId, looks: Vec<Look>) -> Result<Vec<u8>> {
+        let mut out = String::new();
+        let mut next = 1usize;
+        for look in looks {
+            match look {
+                Look::Filled(colour, boxes) => {
+                    out.push_str(&format!("\nq {colour}"));
+                    for [x0, y0, x1, y1] in boxes {
+                        out.push_str(&format!(" {x0} {y0} {} {} re", x1 - x0, y1 - y0));
+                    }
+                    out.push_str(" f Q");
+                }
+                Look::Overlay(form, Matrix([a, b, c, d, e, f])) => {
+                    self.own_resources(page_id)?;
+                    let drawings = self.own_group(page_id, walk::Group::XObject.key())?;
+                    let name = loop {
+                        let name = format!("WqRedacted{next}");
+                        next += 1;
+                        if !drawings.has(name.as_bytes()) {
+                            break name;
+                        }
+                    };
+                    drawings.set(name.as_bytes().to_vec(), Object::Reference(form));
+                    out.push_str(&format!("\nq {a} {b} {c} {d} {e} {f} cm /{name} Do Q"));
+                }
             }
         }
-        // A popup goes with the annotation it belongs to.
-        let kept: Vec<Object> = kept
-            .into_iter()
-            .filter(|a| {
-                let parent = dict_of(a)
-                    .and_then(|d| d.get(b"Parent").ok().and_then(|p| p.as_reference().ok()));
-                let orphan = parent.is_some_and(|p| dropped.contains(&p))
-                    && dict_of(a)
-                        .and_then(|d| {
-                            d.get(b"Subtype")
-                                .ok()
-                                .and_then(|s| s.as_name().ok().map(<[u8]>::to_vec))
-                        })
-                        .as_deref()
-                        == Some(b"Popup".as_slice());
-                if orphan {
-                    if let Ok(id) = a.as_reference() {
-                        dropped.insert(id);
-                    }
-                }
-                !orphan
+        out.push('\n');
+        Ok(out.into_bytes())
+    }
+
+    /// Takes off the page every annotation whose box meets a mark, the
+    /// redactions that were applied, and the popups of and replies to those
+    /// that go.
+    ///
+    /// A link draws nothing, and its box is as tall as its line, which the
+    /// line above may reach into: it goes when a quarter of it, or of the
+    /// mark, is over the other. A redaction that still waits stays.
+    fn drop_annotations_over(
+        &mut self,
+        page_id: ObjectId,
+        work: &Work,
+        gone: &mut HashSet<ObjectId>,
+    ) {
+        let annots = self.annots_of(page_id);
+        let area = |r: &Rect| (r[2] - r[0]).max(0.0) * (r[3] - r[1]).max(0.0);
+        let meets = |r: &Rect| {
+            work.marks
+                .iter()
+                .any(|m| m[0] < r[2] && r[0] < m[2] && m[1] < r[3] && r[1] < m[3])
+        };
+        let much = |r: &Rect| {
+            work.marks.iter().any(|m| {
+                let both = [
+                    m[0].max(r[0]),
+                    m[1].max(r[1]),
+                    m[2].min(r[2]),
+                    m[3].min(r[3]),
+                ];
+                area(&both) >= 0.25 * area(m).min(area(r))
             })
+        };
+        let over = |d: &Dictionary| {
+            self.annot_rect(d).is_some_and(|r| match subtype(d) {
+                b"Redact" => false,
+                b"Link" => meets(&r) && much(&r),
+                _ => meets(&r),
+            })
+        };
+        let mut going: Vec<bool> = annots
+            .iter()
+            .enumerate()
+            .map(|(at, a)| work.applied.contains(&at) || self.dict_of(a).is_some_and(over))
             .collect();
-        if dropped.is_empty() && !inline_dropped {
+        let mut dropped: HashSet<ObjectId> = HashSet::new();
+        let referred = |going: &[bool]| -> HashSet<ObjectId> {
+            (annots.iter().zip(going))
+                .filter(|(_, going)| **going)
+                .filter_map(|(a, _)| a.as_reference().ok())
+                .collect()
+        };
+        // A popup goes with the annotation it belongs to, and a reply with
+        // what it answers, as far as the answers go.
+        loop {
+            let now = referred(&going);
+            if now.len() == dropped.len() {
+                break;
+            }
+            dropped = now;
+            for (a, going) in annots.iter().zip(going.iter_mut()) {
+                let with = |d: &Dictionary| {
+                    let key: &[u8] = if subtype(d) == b"Popup" {
+                        b"Parent"
+                    } else {
+                        b"IRT"
+                    };
+                    let to = d.get(key).and_then(Object::as_reference);
+                    to.is_ok_and(|to| dropped.contains(&to)) && subtype(d) != b"Redact"
+                };
+                *going = *going || self.dict_of(a).is_some_and(with);
+            }
+        }
+        if !going.contains(&true) {
             return;
         }
+        let kept: Vec<Object> = (annots.iter().zip(&going))
+            .filter(|(_, going)| !**going)
+            .map(|(a, _)| a.clone())
+            .collect();
         if let Ok(page) = self.doc.get_dictionary_mut(page_id) {
             if kept.is_empty() {
                 page.remove(b"Annots");
@@ -349,10 +639,11 @@ impl PdfDocument {
         }
     }
 
-    /// Takes `/ActualText`, `/Alt` and `/E` off every structure element that
-    /// holds one of `mcids` on the page, and off the elements above it: a
-    /// replacement text there would still say what was cut.
-    fn forget_structure_text(&mut self, page_id: ObjectId, mcids: &BTreeSet<i64>) {
+    /// Takes `keys` off every structure element that holds one of `mcids` on
+    /// the page, and off the elements above it: a replacement text or a title
+    /// there would still say what was cut.
+    fn forget_structure(&mut self, page_id: ObjectId, mcids: &BTreeSet<i64>, keys: &[&[u8]]) {
+        let held = |n: &i64| mcids.contains(n);
         let Some(root) = self
             .doc
             .catalog()
@@ -392,7 +683,7 @@ impl PdfDocument {
             path.push(id);
             for kid in kids {
                 let holds = match &kid {
-                    Object::Integer(n) => page == Some(page_id) && mcids.contains(n),
+                    Object::Integer(n) => page == Some(page_id) && held(n),
                     Object::Dictionary(d) => {
                         let on = d
                             .get(b"Pg")
@@ -403,7 +694,7 @@ impl PdfDocument {
                             && d.get(b"MCID")
                                 .ok()
                                 .and_then(|m| m.as_i64().ok())
-                                .is_some_and(|m| mcids.contains(&m))
+                                .is_some_and(|m| held(&m))
                     }
                     Object::Reference(r) => {
                         stack.push((*r, page, path.clone()));
@@ -418,7 +709,7 @@ impl PdfDocument {
         }
         for id in hit {
             if let Ok(d) = self.doc.get_dictionary_mut(id) {
-                for key in [b"ActualText".as_slice(), b"Alt", b"E"] {
+                for key in keys {
                     d.remove(key);
                 }
             }

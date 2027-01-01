@@ -37,8 +37,7 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
   words drawn exactly over one another in one font count as one word. Tried on Linux only.
 - **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
-  end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
-  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  end, as Chrome's do, the engine painted the box beside the words it took out. The page is settled before the box is painted, and a `Q` too
   many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
@@ -56,6 +55,24 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
+## Apply redactions goes through our own engine everywhere (2027-01-01, L68 and L76)
+
+Until now there were two redactions: the engine's own (iPhone, iPad, several files at once) and
+PDFium's in the page view (computer, web). PDFium writes a redacted page again from what it
+understood of it. Measured: one letter redacted on a page from InDesign turned the blue page black,
+titles with running colours went flat, and words in soft masks, comments, form fields and the file's
+private notes stayed in the file where another program reads them.
+
+- **Apply now asks the engine** (`redact.applyWaiting`), from the panel's button and from the one
+  beside a mark. The marks wait in the file as `/Redact` annotations, so the engine applies the
+  file's own; Acrobat's too. What comes back replaces the document in both holders, and the view
+  returns to where it was (`embed/samePlace.ts`).
+- **A mark drawn by hand takes every letter it touches,** as before; one put over found words takes
+  only those words.
+- **The engine now also clears** soft masks, patterns and graphics states (`redaction/walk.rs`).
+- **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
+- **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
+
 ## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
 
 Row L56 and what was found around it. All of it was measured on the Arabic files in `tests/corpus`,
@@ -72,8 +89,8 @@ with the engine built for the web, on Linux.
 - **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
   Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
   goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
-- **Letters of other words went along, in the computer app.** There the page view does the redacting,
-  and it takes every letter its box touches: in lines set close together (Google Docs, Word) the ي or
+- **Letters of other words went along, in the computer app.** There the page view did the redacting until
+  L76, and it took every letter its box touches: in lines set close together (Google Docs, Word) the ي or
   ن of the line above, and the ل of «الفاتورة» with «فاتورة». A mark is now fitted to what the letters
   paint (`Inks::fit` in `tools/redact.rs`): it holds all of its word, vowel signs under the line and
   the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by

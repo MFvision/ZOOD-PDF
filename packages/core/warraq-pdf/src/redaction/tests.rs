@@ -354,3 +354,284 @@ fn a_dot_goes_with_its_letter_and_stays_with_it() {
         assert!(!text.contains("secret"), "{what}: {text}");
     }
 }
+
+/// What a page draws through, or with, and never draws itself: a soft mask
+/// set under a transform on the page, one inside a form (as Chrome writes a
+/// title with running colours) with its letters a form deeper, and a tiling
+/// pattern. Each holds a word over one of two lines, and a word beside it.
+fn behind() -> Vec<u8> {
+    let page = "q .5 0 0 .5 60 690 cm /GM gs 0 0 1 rg 0 0 400 60 re f Q\n\
+        q 1 0 0 1 60 600 cm /Fm1 Do Q\n\
+        q /Pattern cs /PT scn 60 500 400 30 re f Q";
+    let fonts = "/Resources << /Font << /F1 5 0 R >> >>";
+    let form = |rest: &str, body: &str| {
+        stream(body).replace(
+            "<< /Length",
+            &format!("<< /Type /XObject /Subtype /Form {rest} /Length"),
+        )
+    };
+    file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /PieceInfo << /Zz << /Private (Private) >> >> \
+             /Resources << /Font << /F1 5 0 R >> /ExtGState << /GM 6 0 R >> \
+             /XObject << /Fm1 8 0 R >> /Pattern << /PT 12 0 R >> >> >>"
+                .into(),
+        ),
+        (4, stream(page)),
+        (5, widths()),
+        (
+            6,
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Alpha /G 7 0 R >> >>".into(),
+        ),
+        // Twice as large, drawn at half: each letter is 10 points wide.
+        (
+            7,
+            form(
+                &format!("/BBox [0 0 400 60] {fonts}"),
+                "BT /F1 40 Tf 0 10 Td (Mist Beside) Tj ET",
+            ),
+        ),
+        (
+            8,
+            form(
+                "/BBox [0 0 300 30] /Resources << /ExtGState << /GM 9 0 R >> >>",
+                "/GM gs 1 0 0 rg 0 0 300 30 re f",
+            ),
+        ),
+        (
+            9,
+            "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G 10 0 R >> >>".into(),
+        ),
+        (
+            10,
+            form(
+                "/BBox [0 0 300 30] /Resources << /XObject << /Fx 11 0 R >> >>",
+                "/Fx Do",
+            ),
+        ),
+        (
+            11,
+            form(
+                &format!("/BBox [0 0 300 30] {fonts}"),
+                "1 g BT /F1 20 Tf 0 8 Td (Deep Beside) Tj ET",
+            ),
+        ),
+        (
+            12,
+            stream("BT /F1 20 Tf 0 8 Td (Tile Beside) Tj ET").replace(
+                "<< /Length",
+                &format!(
+                    "<< /Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 \
+                     /BBox [0 0 200 30] /XStep 200 /YStep 30 /Matrix [1 0 0 1 60 500] {fonts} /Length"
+                ),
+            ),
+        ),
+    ])
+}
+
+/// The marks over the first word of each line of `behind`.
+fn first_words() -> Vec<RedactMark> {
+    [690.0, 600.0, 500.0]
+        .iter()
+        .map(|y| mark(58.0, 792.0 - (y + 28.0), 44.0, 28.0))
+        .collect()
+}
+
+/// A title with running colours is a box of colour painted through a soft
+/// mask that holds the letters. They stayed in the file after Redact (L68).
+#[test]
+fn words_drawn_through_or_painted_with_are_cut_and_those_beside_them_stay() {
+    let doc = PdfDocument::open(behind(), None).unwrap();
+    let (bytes, report) = doc.redacted(&first_words(), None).unwrap();
+    assert_eq!(report.glyphs, 12, "{report:?}");
+    assert_eq!(
+        report.paths, 0,
+        "the colours go on past the word: {report:?}"
+    );
+    let readable = readable(&bytes);
+    for word in ["Mist", "Deep", "Tile", "Private"] {
+        assert!(!readable.contains(word), "{word}: {readable}");
+    }
+    // " Beside", written back as hex, in each of the three.
+    assert_eq!(
+        readable.matches("<20426573696465>").count(),
+        3,
+        "{readable}"
+    );
+    assert!(readable.contains("0 0 400 60 re"), "{readable}");
+    assert!(readable.contains("/Matrix[1 0 0 1 60 500]"), "{readable}");
+}
+
+fn content_text(doc: &PdfDocument) -> String {
+    String::from_utf8_lossy(&page_content(doc)).into_owned()
+}
+
+/// Three lines, and a redaction waiting over the first word of each: one of
+/// chosen words with an overlay of its own, one drawn by hand that only
+/// reaches the feet of its letters, and one that is left to wait. The page
+/// begins with a transform it never undoes, and its box not at nothing.
+fn waiting() -> Vec<u8> {
+    let page = ".5 0 0 .5 0 0 cm BT /F1 20 Tf 120 1400 Td (Alpha Keep) Tj \
+                0 -100 Td (Bravo Keep) Tj 0 -100 Td (Gamma Keep) Tj ET";
+    let overlay = stream("1 0 0 rg 0 0 50 10 re f BT (Overlaid) Tj ET").replace(
+        "<< /Length",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 50 10] /Length",
+    );
+    file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [20 30 612 792] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> \
+             /Annots [6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] >>"
+                .into(),
+        ),
+        (4, stream(page)),
+        (5, widths()),
+        (
+            6,
+            "<< /Subtype /Redact /NM (one) /Rect [58 698 87 710] /IC [0 0 0] /RO 11 0 R \
+             /QuadPoints [60 710 85 710 60 700 85 700] /Contents (Why Alpha) >>"
+                .into(),
+        ),
+        (
+            7,
+            "<< /Subtype /Redact /NM <FEFF00740077006F> /Rect [60 644 85 649] /IC [0 0 1] >>"
+                .into(),
+        ),
+        (
+            8,
+            "<< /Subtype /Redact /NM (three) /Rect [60 598 85 612] /IC [0 1 0] >>".into(),
+        ),
+        // An answer to the first, away from it, and its window.
+        (
+            9,
+            "<< /Subtype /Text /Rect [400 100 420 120] /IRT 6 0 R /Contents (Yes Alpha) >>".into(),
+        ),
+        (
+            10,
+            "<< /Subtype /Popup /Rect [400 200 420 220] /Parent 9 0 R >>".into(),
+        ),
+        (11, overlay),
+    ])
+}
+
+/// A mark the page view keeps in the file is applied from there: what it
+/// covers goes, it is drawn as it says itself, and the others still wait.
+#[test]
+fn redactions_that_wait_in_the_file_are_applied_and_the_rest_left_waiting() {
+    let doc = PdfDocument::open(waiting(), None).unwrap();
+    let all = doc.waiting_redactions().unwrap();
+    let said: Vec<(&str, bool)> = all
+        .iter()
+        .map(|w| (w.name.as_deref().unwrap_or(""), w.area))
+        .collect();
+    assert_eq!(said, [("one", false), ("two", true), ("three", true)]);
+    assert_eq!(all[0].boxes, [[40.0, 82.0, 25.0, 10.0]]);
+
+    // The feet of "Bravo" alone are under its mark: without a point in each
+    // letter they stay.
+    let (bytes, report) = doc.waiting_applied(&all[..2], &[]).unwrap();
+    assert_eq!((report.glyphs, report.annotations), (5, 2), "{report:?}");
+    assert!(readable(&bytes).contains("Bravo Keep"));
+
+    let letters: Vec<(usize, (f32, f32))> = (0..5)
+        .map(|i| (0, (42.5 + 5.0 * i as f32, 792.0 - 654.0)))
+        .collect();
+    let (bytes, report) = doc.waiting_applied(&all[..2], &letters).unwrap();
+    assert_eq!(report.glyphs, 10, "{report:?}");
+    let text = readable(&bytes);
+    for word in ["Alpha", "Bravo", "/NM(one)", "Popup"] {
+        assert!(!text.contains(word), "{word}: {text}");
+    }
+    assert!(
+        text.contains("Gamma Keep") && text.contains("(three)"),
+        "{text}"
+    );
+    // Drawn on the page's own space, the overlay on its annotation's box.
+    let page = content_text(&PdfDocument::open(bytes, None).unwrap());
+    let drawn = page.rsplit("Q\nq").take(2).collect::<Vec<_>>();
+    assert!(
+        drawn[1].contains("0.58 0 0 1.2 58 698 cm /WqRedacted1 Do"),
+        "{page}"
+    );
+    assert!(drawn[0].contains("0 0 1 rg 60 644 25 5 re f Q"), "{page}");
+    assert!(page.starts_with("q\n"), "{page}");
+}
+
+/// Written whole with its own protection: the same password opens it.
+#[test]
+fn a_protected_file_keeps_its_protection_when_a_redaction_is_applied() {
+    for name in ["aes256", "aes128", "rc4-128"] {
+        let Ok(locked) = std::fs::read(format!(
+            "{}/../../../tests/corpus/arabic/generated/variant-encrypted-{name}.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        )) else {
+            continue;
+        };
+        let mut doc = PdfDocument::open(locked, Some("warraq")).unwrap();
+        let before = content_text(&doc);
+        let page = doc.page_id(0).unwrap();
+        let mut mark = Dictionary::new();
+        mark.set("Subtype", Object::Name(b"Redact".to_vec()));
+        mark.set("Rect", vec![1.into(), 1.into(), 5.into(), 5.into()]);
+        mark.set("IC", vec![Object::Integer(0)]);
+        let held = doc.doc.get_dictionary_mut(page).unwrap();
+        held.set("Annots", vec![Object::Dictionary(mark)]);
+        let all = doc.waiting_redactions().unwrap();
+        assert_eq!(all.len(), 1, "{name}");
+        let (bytes, _) = doc.waiting_applied(&all, &[]).unwrap();
+        assert!(PdfDocument::open(bytes.clone(), Some("another")).is_err());
+        let again = PdfDocument::open(bytes, Some("warraq")).unwrap();
+        assert!(again.was_encrypted());
+        assert!(content_text(&again).contains(before.trim()), "{name}");
+        assert!(again.waiting_redactions().unwrap().is_empty(), "{name}");
+    }
+}
+
+/// A mask that masks itself, a pattern of a million tiles, steps of nothing
+/// and numbers that are none: refused or redacted, in no time.
+#[test]
+fn hostile_masks_and_patterns_end() {
+    let page = "/GM gs /Pattern cs /PT scn 0 0 612 792 re f /PN SCN 0 0 9 9 re S /GX gs /scn scn";
+    let fonts = "/Resources << /ExtGState << /GM 5 0 R >> /Pattern << /PT 7 0 R >> >>";
+    let tile = |rest: &str| {
+        stream("/GM gs /Pattern cs /PT scn 0 0 9 9 re f").replace(
+            "<< /Length",
+            &format!("<< /PatternType 1 {rest} {fonts} /Length"),
+        )
+    };
+    let bytes = file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+             /Resources << /ExtGState << /GM 5 0 R /GX << /Font [9 9] /SMask /None >> >> \
+             /Pattern << /PT 7 0 R /PN 8 0 R >> >> >>"
+                .into(),
+        ),
+        (4, stream(page)),
+        (5, "<< /SMask << /S /Alpha /G 6 0 R >> >>".into()),
+        (
+            6,
+            stream("/GM gs 0 0 9 9 re f").replace(
+                "<< /Length",
+                &format!("<< /Subtype /Form /BBox [0 0 612 792] {fonts} /Length"),
+            ),
+        ),
+        (7, tile("/BBox [0 0 1 1] /XStep 0.002 /YStep 0")),
+        (
+            8,
+            tile("/BBox [0 0 1e38 -1e38] /XStep -1e-30 /YStep (x) /Matrix [0 0 0 0 0 0]"),
+        ),
+    ]);
+    let doc = PdfDocument::open(bytes, None).unwrap();
+    let over = [mark(0.0, 0.0, 612.0, 792.0)];
+    let _ = doc.redacted(&over, None);
+}

@@ -202,9 +202,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
+| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (9), tools.spec:89; engine: `redaction/tests.rs`, `redact_pictures.rs` | looks on real Windows and Mac screens | low |
 | Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (13); engine: turned_pages.rs, redact_whole_words.rs | letters that stand inside each other go together | low |
-| Redact an area | Redact | **click spec**: tools.spec | none found | medium |
+| Redact an area | Redact | **click spec**: tools.spec, redact-apply.spec | none found | low |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
 ### Export

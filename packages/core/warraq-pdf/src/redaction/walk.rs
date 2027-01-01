@@ -29,11 +29,17 @@
 //! * **Forms.** A form XObject drawn over a mark is walked the same way and,
 //!   when anything in it changed, drawn from a copy made for this one use:
 //!   the original goes on drawing wherever else it is drawn.
+//! * **Soft masks and patterns.** A title with running colours is, as Chrome
+//!   writes it, a box of colour painted through a soft mask that holds the
+//!   letters: cut from the page and nowhere else, the words stayed in the
+//!   file for anyone to read (bug list, L68). The form a graphics state names
+//!   as its mask is walked as one that is drawn, where it stood when the
+//!   state was set, and so is the cell of a tiling pattern painted with.
 //!
 //! Everything is bounded: the operations of a stream, the forms walked, the
 //! depth they nest to. What cannot be walked within bounds is refused, never
 //! left as it was under a mark.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -57,6 +63,9 @@ const MAX_DEPTH: usize = 12;
 const MAX_FORMS: usize = 2_000;
 /// A form's content is not decoded past this.
 const MAX_FORM_BYTES: usize = 64 * 1024 * 1024;
+/// Tiles of a pattern looked at under one mark at most; of more than these,
+/// one lies wholly under it.
+const MAX_TILES: f32 = 1_024.0;
 
 /// What was taken out, counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -68,17 +77,35 @@ pub(super) struct Counts {
     pub paths: usize,
 }
 
+/// The resource groups whose members are redrawn from copies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Group {
+    XObject,
+    State,
+    Pattern,
+}
+
+impl Group {
+    pub fn key(self) -> &'static [u8] {
+        match self {
+            Group::XObject => b"XObject",
+            Group::State => b"ExtGState",
+            Group::Pattern => b"Pattern",
+        }
+    }
+}
+
 /// The walk of one content stream.
 pub(super) struct Outcome {
     /// The stream rewritten, or `None` when nothing in it changed.
     pub content: Option<Vec<u8>>,
-    /// XObjects the rewritten stream draws under new names: to be added to
-    /// its resources.
-    pub names: Vec<(Vec<u8>, ObjectId)>,
-    /// Names whose drawing was redirected or taken out somewhere in the
-    /// stream: the resources drop them when nothing draws them any more,
-    /// or the original would stay in the file.
-    pub dropped: BTreeSet<Vec<u8>>,
+    /// What the rewritten stream uses under new names: to be added to its
+    /// resources.
+    pub names: Vec<(Group, Vec<u8>, ObjectId)>,
+    /// Names whose use was redirected or taken out somewhere in the stream:
+    /// the resources drop them when nothing uses them any more, or the
+    /// original would stay in the file.
+    pub dropped: BTreeSet<(Group, Vec<u8>)>,
     /// Marked-content ids round text that was cut.
     pub mcids: BTreeSet<i64>,
 }
@@ -105,17 +132,38 @@ pub(super) fn bounds(points: &[(f32, f32)]) -> Rect {
     r
 }
 
-/// The marks of one page, in its user space.
-pub(super) struct Marks<'a>(pub &'a [Rect]);
+/// Whether the four-sided `quad` holds `p`, however it is turned.
+fn holds(quad: &[(f32, f32); 4], p: (f32, f32)) -> bool {
+    let side = |i: usize| {
+        let ((ax, ay), (bx, by)) = (quad[i], quad[(i + 1) % 4]);
+        (bx - ax) * (p.1 - ay) - (by - ay) * (p.0 - ax)
+    };
+    let sides = [0, 1, 2, 3].map(side);
+    sides.iter().all(|s| *s > 0.0) || sides.iter().all(|s| *s < 0.0)
+}
 
-impl Marks<'_> {
+/// The marks of one page, in its user space.
+pub(super) struct Marks {
+    pub boxes: Vec<Rect>,
+    /// Points in letters that go though no box holds enough of them.
+    letters: Vec<(f32, f32)>,
+}
+
+impl Marks {
+    fn over(boxes: Vec<Rect>) -> Marks {
+        Marks {
+            boxes,
+            letters: Vec::new(),
+        }
+    }
+
     /// Some of `r` is under a mark.
     pub fn touch(&self, r: &Rect) -> bool {
-        self.0.iter().any(|m| smallest(m, r).is_some())
+        self.boxes.iter().any(|m| smallest(m, r).is_some())
     }
 
     /// A glyph whose corners are `quad`: its middle under a mark, or two
-    /// fifths of its box.
+    /// fifths of its box; or one of `letters` in it.
     fn cover_glyph(&self, quad: &[(f32, f32); 4]) -> bool {
         let (cx, cy) = (
             quad.iter().map(|p| p.0).sum::<f32>() / 4.0,
@@ -123,10 +171,50 @@ impl Marks<'_> {
         );
         let b = bounds(quad);
         let whole = area(&b);
-        self.0.iter().any(|m| {
+        self.boxes.iter().any(|m| {
             (m[0]..=m[2]).contains(&cx) && (m[1]..=m[3]).contains(&cy)
                 || (whole > 0.0 && smallest(m, &b).is_some_and(|o| area(&o) >= 0.4 * whole))
+        }) || self.letters.iter().any(|p| holds(quad, *p))
+    }
+
+    /// All of `b`, but for half a point, is under one mark.
+    fn hold(&self, b: &Rect) -> bool {
+        self.boxes.iter().any(|m| {
+            m[0] <= b[0] + 0.5 && m[1] <= b[1] + 0.5 && m[2] >= b[2] - 0.5 && m[3] >= b[3] - 0.5
         })
+    }
+
+    /// The same marks where a tiling pattern's cell is drawn from: each tile
+    /// under one is the one cell, so what any of them has under a mark is cut
+    /// from it. `pattern` takes the cell's space to the page's.
+    fn on_cell(&self, pattern: Matrix, cell: &Rect, step: (f32, f32)) -> Marks {
+        let Some(back) = pattern.invert() else {
+            return Marks::over(vec![*cell]);
+        };
+        let mut out = Vec::new();
+        for m in &self.boxes {
+            let quad = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])]
+                .map(|(x, y)| back.apply(x, y));
+            let m = bounds(&quad);
+            let tiles = |lo: usize, hi: usize, step: f32| {
+                let first = ((m[lo] - cell[hi]) / step).ceil();
+                let last = ((m[hi] - cell[lo]) / step).floor();
+                (first, (last - first + 1.0).max(0.0))
+            };
+            let ((x0, nx), (y0, ny)) = (tiles(0, 2, step.0), tiles(1, 3, step.1));
+            let count = nx * ny;
+            if count.is_nan() || count > MAX_TILES {
+                // So many that one of them is under it whole.
+                return Marks::over(vec![*cell]);
+            }
+            for i in 0..nx as usize {
+                for k in 0..ny as usize {
+                    let (dx, dy) = ((x0 + i as f32) * step.0, (y0 + k as f32) * step.1);
+                    out.push([m[0] - dx, m[1] - dy, m[2] - dx, m[3] - dy]);
+                }
+            }
+        }
+        Marks::over(out)
     }
 
     /// A path whose box is `b`: a quarter of it under one mark, or all of it
@@ -143,7 +231,7 @@ impl Marks<'_> {
         }
         let whole = area(&b);
         let under: f32 = self
-            .0
+            .boxes
             .iter()
             .filter_map(|m| smallest(m, &b))
             .map(|o| area(&o))
@@ -299,6 +387,11 @@ struct Gs {
     scale: f32,
     leading: f32,
     rise: f32,
+    /// What is painted shows only through a soft mask.
+    masked: bool,
+    /// The patterns painted with, for filling and for strokes: where the
+    /// operator that chose each stands, and its name.
+    patterns: [Option<(Range<usize>, Vec<u8>)>; 2],
 }
 
 /// An open marked-content sequence.
@@ -356,9 +449,16 @@ fn name_text(n: &[u8]) -> String {
     s
 }
 
+/// A soft mask's group and the transform it was set under, bit for bit.
+type MaskAt = (ObjectId, [u32; 6]);
+
 pub(super) struct Walker<'a> {
     pub pdf: &'a mut PdfDocument,
-    marks: Marks<'a>,
+    marks: Marks,
+    /// What is walked is drawn through a soft mask.
+    masked: bool,
+    /// Masks walked already: a program sets the same one again and again.
+    masks: HashMap<MaskAt, Option<ObjectId>>,
     fonts: HashMap<ObjectId, Rc<Font>>,
     pub counts: Counts,
     forms_left: usize,
@@ -366,10 +466,15 @@ pub(super) struct Walker<'a> {
 }
 
 impl<'a> Walker<'a> {
-    pub fn new(pdf: &'a mut PdfDocument, marks: &'a [Rect]) -> Self {
+    pub fn new(pdf: &'a mut PdfDocument, marks: &[Rect], letters: &[(f32, f32)]) -> Self {
         Self {
             pdf,
-            marks: Marks(marks),
+            marks: Marks {
+                boxes: marks.to_vec(),
+                letters: letters.to_vec(),
+            },
+            masked: false,
+            masks: HashMap::new(),
             fonts: HashMap::new(),
             counts: Counts::default(),
             forms_left: MAX_FORMS,
@@ -424,8 +529,8 @@ impl<'a> Walker<'a> {
         depth: usize,
     ) -> Result<Outcome> {
         let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
-        let mut names: Vec<(Vec<u8>, ObjectId)> = Vec::new();
-        let mut dropped: BTreeSet<Vec<u8>> = BTreeSet::new();
+        let mut names: Vec<(Group, Vec<u8>, ObjectId)> = Vec::new();
+        let mut dropped: BTreeSet<(Group, Vec<u8>)> = BTreeSet::new();
         let mut mcids = BTreeSet::new();
         let mut gs = Gs {
             ctm,
@@ -436,6 +541,8 @@ impl<'a> Walker<'a> {
             scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            masked: self.masked,
+            patterns: [None, None],
         };
         let mut saved: Vec<Gs> = Vec::new();
         let (mut tm, mut tlm) = (Matrix::IDENTITY, Matrix::IDENTITY);
@@ -451,10 +558,25 @@ impl<'a> Walker<'a> {
         // a clip was asked for before it is painted.
         let mut path: Vec<Range<usize>> = Vec::new();
         let mut path_box: Option<Rect> = None;
+        let mut only_boxes = true;
         let mut clip = false;
         let mut count = 0usize;
-        let xobjects = self.group(resources, b"XObject");
-        let mut taken: BTreeSet<Vec<u8>> = xobjects.iter().map(|(k, _)| k.clone()).collect();
+        let xobjects = self.group(resources, Group::XObject.key());
+        let states = self.group(resources, Group::State.key());
+        let patterns = self.group(resources, Group::Pattern.key());
+        let mut taken: BTreeSet<Vec<u8>> = [&xobjects, &states, &patterns]
+            .into_iter()
+            .flat_map(|group| group.iter().map(|(k, _)| k.clone()))
+            .collect();
+        // Where a pattern was chosen that paints something near a mark.
+        let mut painted: BTreeMap<usize, (Range<usize>, Vec<u8>)> = BTreeMap::new();
+        let mut paint = |gs: &Gs| {
+            for (range, name) in gs.patterns.iter().flatten() {
+                painted
+                    .entry(range.start)
+                    .or_insert_with(|| (range.clone(), name.clone()));
+            }
+        };
 
         for op in ops(content) {
             count += 1;
@@ -475,6 +597,47 @@ impl<'a> Walker<'a> {
                     if let Some(m) = op.matrix() {
                         gs.ctm = Matrix(m).then(gs.ctm);
                     }
+                }
+                b"gs" => {
+                    let state = op.name(0).and_then(|n| Some((n, states.get(n).ok()?)));
+                    let Some((n, state)) =
+                        state.and_then(|(n, s)| Some((n, self.resolve(s).as_dict().ok()?.clone())))
+                    else {
+                        continue;
+                    };
+                    if let Some([font, size]) = state
+                        .get(b"Font")
+                        .ok()
+                        .map(|f| self.resolve(f))
+                        .and_then(|f| <[Object; 2]>::try_from(f.as_array().ok()?.clone()).ok())
+                    {
+                        gs.font = Some(Rc::new(Font::read(&self.pdf.doc, &font)));
+                        gs.size = num(&self.resolve(&size)).unwrap_or(gs.size);
+                    }
+                    let Ok(mask) = state.get(b"SMask").map(|m| self.resolve(m)) else {
+                        continue;
+                    };
+                    gs.masked = mask.as_dict().is_ok();
+                    if let Some(id) = self.mask(&state, &mask, resources, gs.ctm, depth)? {
+                        let fresh = fresh_name(&mut taken);
+                        edits.push((
+                            op.range.clone(),
+                            format!("{} gs", name_text(&fresh)).into_bytes(),
+                        ));
+                        dropped.insert((Group::State, n.to_vec()));
+                        names.push((Group::State, fresh, id));
+                    }
+                }
+                b"cs" | b"CS" | b"g" | b"G" | b"rg" | b"RG" | b"k" | b"K" => {
+                    gs.patterns[usize::from(name[0].is_ascii_uppercase())] = None;
+                }
+                b"scn" | b"SCN" => {
+                    gs.patterns[usize::from(name == b"SCN")] = op
+                        .operands
+                        .len()
+                        .checked_sub(1)
+                        .and_then(|last| op.name(last))
+                        .map(|n| (op.range.clone(), n.to_vec()));
                 }
                 b"BT" => {
                     tm = Matrix::IDENTITY;
@@ -511,6 +674,7 @@ impl<'a> Walker<'a> {
                     tm = tlm;
                 }
                 b"Tj" | b"TJ" | b"'" | b"\"" => {
+                    paint(&gs);
                     match self.show(&op, content, &mut gs, &mut tm, &mut tlm, &mut edits)? {
                         Placing::Nothing => {}
                         Placing::Gone => open.iter().for_each(|k| mc[*k].cut = true),
@@ -595,12 +759,21 @@ impl<'a> Walker<'a> {
                             None => b,
                         });
                     }
+                    only_boxes &= matches!(name, b"re" | b"h");
                     path.push(op.range.clone());
                 }
                 b"W" | b"W*" => clip = true,
                 b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
-                    if name != b"n" && !clip && path_box.is_some_and(|b| self.marks.cover_path(&b))
-                    {
+                    if path_box.is_some_and(|b| self.marks.touch(&b)) {
+                        paint(&gs);
+                    }
+                    // A box painted through a mask is the colour of the words
+                    // in it, all along the line: taken out for one of them,
+                    // the others would no longer show.
+                    let colour = gs.masked && only_boxes;
+                    let goes =
+                        |b: Rect| self.marks.cover_path(&b) && !(colour && !self.marks.hold(&b));
+                    if name != b"n" && !clip && path_box.is_some_and(goes) {
                         for range in path.drain(..) {
                             edits.push((range, Vec::new()));
                         }
@@ -609,12 +782,17 @@ impl<'a> Walker<'a> {
                     }
                     path.clear();
                     path_box = None;
+                    only_boxes = true;
                     clip = false;
                 }
                 b"Do" => {
                     if let Some(x) = op.name(0) {
-                        if let Some(drawn) = self.draw(x, &xobjects, resources, gs.ctm, depth)? {
-                            dropped.insert(x.to_vec());
+                        paint(&gs);
+                        let outer = std::mem::replace(&mut self.masked, gs.masked);
+                        let drawn = self.draw(x, &xobjects, resources, gs.ctm, depth);
+                        self.masked = outer;
+                        if let Some(drawn) = drawn? {
+                            dropped.insert((Group::XObject, x.to_vec()));
                             match drawn {
                                 Drawn::Gone => edits.push((op.range.clone(), Vec::new())),
                                 Drawn::Copy(id) => {
@@ -623,7 +801,7 @@ impl<'a> Walker<'a> {
                                         op.range.clone(),
                                         format!("{} Do", name_text(&fresh)).into_bytes(),
                                     ));
-                                    names.push((fresh, id));
+                                    names.push((Group::XObject, fresh, id));
                                 }
                             }
                         }
@@ -641,7 +819,7 @@ impl<'a> Walker<'a> {
                             &op,
                             op.range.start,
                             gs.ctm,
-                            self.marks.0,
+                            &self.marks.boxes,
                         ) {
                             Some(painted) => {
                                 self.counts.images += 1;
@@ -668,6 +846,28 @@ impl<'a> Walker<'a> {
         // but its properties are as telling.
         for met in mc {
             close(met, &mut edits, &mut mcids);
+        }
+        for (range, name) in painted.into_values() {
+            let Ok(held) = patterns.get(&name) else {
+                continue;
+            };
+            let Some(id) = self.pattern(held, resources, ctm, depth)? else {
+                continue;
+            };
+            let fresh = fresh_name(&mut taken);
+            // The name is the operator's last operand: what is before it, the
+            // colour of a pattern that has none, stays.
+            let text = &content[range.clone()];
+            let Some(at) = text.iter().rposition(|b| *b == b'/') else {
+                continue;
+            };
+            let stroke = text.ends_with(b"SCN");
+            let mut with = text[..at].to_vec();
+            with.extend_from_slice(name_text(&fresh).as_bytes());
+            with.extend_from_slice(if stroke { b" SCN" } else { b" scn" });
+            edits.push((range, with));
+            dropped.insert((Group::Pattern, name));
+            names.push((Group::Pattern, fresh, id));
         }
         if edits.is_empty() {
             return Ok(Outcome {
@@ -1005,7 +1205,7 @@ impl<'a> Walker<'a> {
                 if !self.marks.touch(&bounds(&quad)) {
                     return Ok(None);
                 }
-                match pixels::paint_image(&self.pdf.doc, &stream, ctm, self.marks.0) {
+                match pixels::paint_image(&self.pdf.doc, &stream, ctm, &self.marks.boxes) {
                     Some(painted) => {
                         let mut image = painted.image;
                         if let Some(mask) = painted.soft_mask {
@@ -1111,30 +1311,175 @@ impl<'a> Walker<'a> {
         let content = outcome.content.unwrap_or(bytes);
         if !outcome.names.is_empty() || !outcome.dropped.is_empty() {
             let mut res = form_resources;
-            let mut group = self.group(&res, b"XObject");
-            let still = drawn_names(&content);
-            for n in &outcome.dropped {
-                if !still.contains(n) {
-                    group.remove(n);
+            let still = used_names(&content);
+            for kind in [Group::XObject, Group::State, Group::Pattern] {
+                let mut group = self.group(&res, kind.key());
+                let held = group.len();
+                outcome
+                    .dropped
+                    .iter()
+                    .filter(|used| used.0 == kind && !still.contains(used))
+                    .for_each(|(_, n)| {
+                        group.remove(n);
+                    });
+                let mut changed = group.len() != held;
+                for (_, n, id) in outcome.names.iter().filter(|(k, _, _)| *k == kind) {
+                    group.set(n.clone(), Object::Reference(*id));
+                    changed = true;
+                }
+                if changed {
+                    res.set(kind.key(), Object::Dictionary(group));
                 }
             }
-            for (n, id) in outcome.names {
-                group.set(n, Object::Reference(id));
-            }
-            res.set("XObject", Object::Dictionary(group));
             dict.set("Resources", Object::Dictionary(res));
         }
         let mut copy = Stream::new(dict, content);
         let _ = copy.compress();
         Ok(Some(Drawn::Copy(self.pdf.doc.add_object(copy))))
     }
+
+    /// The graphics state `state`, its soft `mask` set under `ctm`: a copy
+    /// whose mask has nothing under a mark, or `None` when it has nothing
+    /// there as it is.
+    fn mask(
+        &mut self,
+        state: &Dictionary,
+        mask: &Object,
+        resources: &Dictionary,
+        ctm: Matrix,
+        depth: usize,
+    ) -> Result<Option<ObjectId>> {
+        let Ok(held) = mask.as_dict().and_then(|m| m.get(b"G")) else {
+            return Ok(None);
+        };
+        let id = held.as_reference().ok();
+        let at = id.map(|id| (id, ctm.0.map(f32::to_bits)));
+        let known = at.and_then(|at| self.masks.get(&at)).copied();
+        let group = match known {
+            Some(group) => group,
+            None => {
+                let Object::Stream(stream) = self.resolve(held) else {
+                    return Ok(None);
+                };
+                let group = self.behind(id, stream, resources, ctm, depth)?;
+                if let Some(at) = at {
+                    self.masks.insert(at, group);
+                }
+                group
+            }
+        };
+        let (Some(group), Ok(mask)) = (group, mask.as_dict()) else {
+            return Ok(None);
+        };
+        let (mut mask, mut state) = (mask.clone(), state.clone());
+        mask.set("G", Object::Reference(group));
+        state.set("SMask", Object::Dictionary(mask));
+        Ok(Some(self.pdf.doc.add_object(state)))
+    }
+
+    /// The tiling pattern `held`, used in content that began under `ctm`: a
+    /// copy whose cell has nothing under a mark in any tile, or `None`.
+    fn pattern(
+        &mut self,
+        held: &Object,
+        resources: &Dictionary,
+        ctm: Matrix,
+        depth: usize,
+    ) -> Result<Option<ObjectId>> {
+        // One of shadings has no content.
+        let Object::Stream(mut stream) = self.resolve(held) else {
+            return Ok(None);
+        };
+        let numbers = |key: &[u8]| -> Vec<f32> {
+            match stream.dict.get(key).map(|o| self.resolve(o)) {
+                Ok(Object::Array(a)) => a.iter().filter_map(|o| num(&self.resolve(o))).collect(),
+                Ok(o) => num(&o).into_iter().collect(),
+                Err(_) => Vec::new(),
+            }
+        };
+        let matrix = <[f32; 6]>::try_from(numbers(b"Matrix")).map_or(Matrix::IDENTITY, Matrix);
+        let Ok(cell) = <[f32; 4]>::try_from(numbers(b"BBox")) else {
+            return Ok(None);
+        };
+        let cell = bounds(&[(cell[0], cell[1]), (cell[2], cell[3])]);
+        let step = |key: &[u8], size: f32| {
+            let step = numbers(key).first().map_or(size, |s| s.abs());
+            if step > 1e-3 {
+                step
+            } else {
+                size.max(1e-3)
+            }
+        };
+        let step = (
+            step(b"XStep", cell[2] - cell[0]),
+            step(b"YStep", cell[3] - cell[1]),
+        );
+        let marks = self.marks.on_cell(matrix.then(ctm), &cell, step);
+        // Walked in the cell's own space: its matrix places the tiles.
+        let own = stream.dict.remove(b"Matrix");
+        let outer = std::mem::replace(&mut self.marks, marks);
+        let walked = self.behind(
+            held.as_reference().ok(),
+            stream,
+            resources,
+            Matrix::IDENTITY,
+            depth,
+        );
+        self.marks = outer;
+        let copy = walked?;
+        if let (Some(id), Some(own)) = (copy, own) {
+            if let Ok(copy) = self
+                .pdf
+                .doc
+                .get_object_mut(id)
+                .and_then(Object::as_stream_mut)
+            {
+                copy.dict.set("Matrix", own);
+            }
+        }
+        Ok(copy)
+    }
+
+    /// A form that is not drawn but drawn through, or with: a copy with
+    /// nothing under a mark. One that cannot be walked is copied empty, so
+    /// what it was to show does not show: without a mask, all of it would.
+    fn behind(
+        &mut self,
+        id: Option<ObjectId>,
+        stream: Stream,
+        resources: &Dictionary,
+        ctm: Matrix,
+        depth: usize,
+    ) -> Result<Option<ObjectId>> {
+        let mut empty = stream.dict.clone();
+        let masked = std::mem::replace(&mut self.masked, true);
+        let drawn = self.form(id, stream, resources, ctm, depth);
+        self.masked = masked;
+        Ok(match drawn? {
+            None => None,
+            Some(Drawn::Copy(id)) => Some(id),
+            Some(Drawn::Gone) => {
+                for key in [b"Filter".as_slice(), b"DecodeParms", b"Resources"] {
+                    empty.remove(key);
+                }
+                Some(self.pdf.doc.add_object(Stream::new(empty, Vec::new())))
+            }
+        })
+    }
 }
 
-/// The names a content stream draws with `Do`.
-pub(super) fn drawn_names(content: &[u8]) -> BTreeSet<Vec<u8>> {
+/// What a content stream draws, sets and paints with by name.
+pub(super) fn used_names(content: &[u8]) -> BTreeSet<(Group, Vec<u8>)> {
     ops(content)
-        .filter(|op| op.is("Do"))
-        .filter_map(|op| op.name(0).map(<[u8]>::to_vec))
+        .filter_map(|op| {
+            let (group, at) = match op.operator.as_slice() {
+                b"Do" => (Group::XObject, 0),
+                b"gs" => (Group::State, 0),
+                b"scn" | b"SCN" => (Group::Pattern, op.operands.len().checked_sub(1)?),
+                _ => return None,
+            };
+            Some((group, op.name(at)?.to_vec()))
+        })
         .collect()
 }
 
@@ -1146,7 +1491,7 @@ enum Drawn {
     Copy(ObjectId),
 }
 
-/// A name for a new XObject that the resources do not use yet.
+/// A name that the resources do not use yet.
 fn fresh_name(taken: &mut BTreeSet<Vec<u8>>) -> Vec<u8> {
     let mut n = 1;
     loop {
