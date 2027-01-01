@@ -120,6 +120,16 @@ struct PageGlyphs {
     /// the pen stood as each operator began.
     drawn_by: Vec<u32>,
     shows: Vec<(f32, f32)>,
+    /// Each glyph of the page's content, as `drawn_by` lists them.
+    starts: Vec<Start>,
+}
+
+/// Where a glyph is drawn from.
+struct Start {
+    /// The block it is in.
+    block: Option<u32>,
+    /// Where the pen stood; none for a space.
+    at: Option<(f32, f32)>,
 }
 
 /// The document drawn without its text (`export.picture`), made once when
@@ -446,6 +456,24 @@ impl Document {
             .into_iter()
             .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
             .collect();
+        // Where the pen stood, not where a glyph is read: the dots of a letter
+        // can be a glyph of their own, with no text but the `/ActualText`
+        // round it and its letter. A space says nothing (the one after the
+        // last word of a line may hang over the edge), nor does a glyph with
+        // no text at all.
+        let says = |n: usize| {
+            let round = texts.iter().flat_map(|texts| {
+                (inside[n].iter()).find_map(|k| texts.get(*k as usize)?.as_ref())
+            });
+            (round.chain(&glyphs[n].text).next()).is_some_and(|text| !text.trim().is_empty())
+        };
+        let starts = (marked.pens.iter().zip(&held).take(page_glyphs))
+            .enumerate()
+            .map(|(n, (pen, block))| Start {
+                block: *block,
+                at: says(n).then_some(*pen),
+            })
+            .collect();
         let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
         drawn_by.truncate(page_glyphs);
         shows.truncate(marked.page_shows);
@@ -455,6 +483,7 @@ impl Document {
             blocks,
             drawn_by,
             shows,
+            starts,
         })
     }
 

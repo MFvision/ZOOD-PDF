@@ -65,6 +65,9 @@ pub struct ParagraphInfo {
     /// other words are set in it; undefined when they run on into the free
     /// room beside them (`text.room`).
     pub run: Option<f32>,
+    /// How far outside the box its letters and marks start: past the left,
+    /// top, right and bottom edge.
+    pub reach: Vec<f32>,
 }
 
 #[wasm_bindgen]
@@ -163,14 +166,15 @@ impl Document {
     pub fn paragraphs(&self, index: usize) -> Result<Vec<ParagraphInfo>, JsError> {
         use warraq_text::Alignment;
         let fonts = self.0.paragraph_fonts(index).map_err(js_err)?;
+        let reach = self.0.paragraph_reach(index).map_err(js_err)?;
         Ok(self
             .0
             .paragraphs(index)
             .map_err(js_err)?
             .into_iter()
-            .zip(fonts)
+            .zip(fonts.into_iter().zip(reach))
             .enumerate()
-            .map(|(i, (p, font))| ParagraphInfo {
+            .map(|(i, (p, (font, reach)))| ParagraphInfo {
                 index: i,
                 text: p.text,
                 x: p.bbox.0,
@@ -207,6 +211,7 @@ impl Document {
                 movable: font.movable,
                 added: font.added,
                 run: font.run,
+                reach: reach.to_vec(),
             })
             .collect())
     }

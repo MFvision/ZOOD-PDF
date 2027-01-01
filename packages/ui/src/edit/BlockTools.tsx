@@ -48,7 +48,7 @@ export function BlockTools(props: BlockToolsProps) {
   const now = lift ? placeNow(lift) : block;
   const smaller = movable && nextSize(size, -1) !== null;
   const next = movable ? nextSize(size, 1) : null;
-  const larger = next !== null && growsOnPage(now, block.direction, next / block.fontSize, sheet);
+  const larger = next !== null && growsOnPage(now, block.direction, next / block.fontSize, sheet, block.reach);
   const toolbarKeys = useToolbarKeyboard(dir);
   const { note, id, setByKeyboard } = useMoveNote({ fixed: movable ? null : 'said', held: hold });
   const [noRoom, setNoRoom] = useState(false);

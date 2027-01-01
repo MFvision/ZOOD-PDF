@@ -139,6 +139,26 @@ pub(crate) struct PageText {
     /// What tells where its texts end, once that is asked; none where the
     /// page could not be.
     sheet: OnceCell<Option<Sheet>>,
+    /// The box round where the letters and marks of each run start, by its
+    /// lead, and of each block, by its number.
+    starts: HashMap<Drawn, Starts>,
+}
+
+/// What draws some of a page's letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Drawn {
+    Run(usize),
+    Block(u32),
+}
+
+/// The box round the points some letters are drawn from: left, top, right
+/// and bottom, on the page as shown.
+type Starts = (f32, f32, f32, f32);
+
+fn with_start(of: Option<Starts>, (x, y): (f32, f32)) -> Starts {
+    of.map_or((x, y, x, y), |(l, t, r, b)| {
+        (l.min(x), t.min(y), r.max(x), b.max(y))
+    })
 }
 
 /// The lines of a page as the editor takes them, their paragraphs (whose
@@ -691,7 +711,22 @@ impl Document {
         // the page can be drawn.
         let few = lines.len() > 1 && set.glyphs.len() <= MAX_LETTERS;
         let cells = few.then(|| self.cells(index).ok()).flatten();
+        let mut starts: HashMap<Drawn, Starts> = HashMap::new();
+        for (glyph, start) in page.starts.iter().enumerate() {
+            let Some(at) = start.at.filter(|(x, y)| x.is_finite() && y.is_finite()) else {
+                continue;
+            };
+            let by = match start.block {
+                Some(id) => Some(Drawn::Block(id)),
+                None => lead_of(glyph).map(Drawn::Run),
+            };
+            if let Some(by) = by {
+                let now = with_start(starts.get(&by).copied(), at);
+                starts.insert(by, now);
+            }
+        }
         let text = Rc::new(PageText {
+            starts,
             lines,
             letters,
             unread,
@@ -751,6 +786,46 @@ impl Document {
     /// The lines of a page as the editor takes them, and their paragraphs.
     pub(crate) fn edit_view(&self, index: usize, reading: Reading) -> Result<EditView, CoreError> {
         Ok(self.page_text(index, reading)?.view())
+    }
+
+    /// How far outside its box the letters and marks of each paragraph start:
+    /// past its left, top, right and bottom edge, in the order of
+    /// [`Document::paragraphs`].
+    ///
+    /// A vowel mark, or the dots of an Urdu letter, can be drawn from a point
+    /// beside or under the letters, with its ink over them. Some readers
+    /// (poppler) leave out whatever starts off the page, so a text set down
+    /// against the page's edge has to keep these points on it too (row D9).
+    pub fn paragraph_reach(&self, index: usize) -> Result<Vec<[f32; 4]>, CoreError> {
+        let page = self.page_text(index, Reading::Own)?;
+        let text = self.edit_text(index)?;
+        let reach = |para: &Paragraph, how: &HeldText| {
+            let by: Vec<Drawn> = match &how.held {
+                Held::Runs(runs) => runs.iter().map(|k| Drawn::Run(*k)).collect(),
+                Held::Block(id) => vec![Drawn::Block(*id)],
+                Held::Box(_) => vec![],
+            };
+            let starts = (by.iter().filter_map(|k| page.starts.get(k))).fold(None, |all, one| {
+                Some(with_start(
+                    Some(with_start(all, (one.0, one.1))),
+                    (one.2, one.3),
+                ))
+            });
+            let Some((l, t, r, b)) = starts else {
+                return [0.0; 4];
+            };
+            let (x, y, width, height) = para.bbox;
+            // No mark stands further from its letter than the letter is
+            // large: what does was not drawn for these words.
+            let most = para.font_size.abs();
+            [x - l, y - t, r - (x + width), b - (y + height)].map(|by| by.max(0.0).min(most))
+        };
+        Ok(text
+            .paragraphs
+            .iter()
+            .zip(&text.held)
+            .map(|(para, how)| reach(para, how))
+            .collect())
     }
 
     /// The page's paragraphs and how each is held.

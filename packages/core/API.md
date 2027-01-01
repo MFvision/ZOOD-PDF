@@ -27,6 +27,7 @@ export class ParagraphInfo {
   readonly movable: boolean;                   // false for a scan's words, unseen over its picture or hidden under it: the printed ones would stay behind
   readonly added: boolean;                     // a block of its own: words that were added, changed or moved (read from the file, not remembered)
   readonly run?: number;                       // how wide its lines run from their start edge before they wrap; none: on into the free room (`text.room`)
+  readonly reach: Float32Array;                // [left, top, right, bottom]: how far outside the box its letters and marks are drawn from (0 when within it)
   free(): void;
 }
 

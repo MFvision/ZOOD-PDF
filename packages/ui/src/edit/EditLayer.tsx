@@ -217,7 +217,7 @@ export function EditLayer({ document, index, scale, canvas, drawn }: EditLayerPr
       carry(by) {
         const one = now();
         if (id === null || !one) return NO_SHIFT;
-        const kept = keepOnPage(by, shifted(one.block, one.from), sheet);
+        const kept = keepOnPage(by, shifted(one.block, one.from), sheet, one.block.reach);
         lifts.change(id, (was) => carry(was, kept));
         return kept;
       },

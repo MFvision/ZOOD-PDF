@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, caretToEnd, enterEditText, openPdf, test } from './helpers';
-import { lettersOf, turnedCopy } from './pdfBytes';
+import { INVOICE, caretToEnd, corpus, enterEditText, openPdf, test } from './helpers';
+import { lettersOf, startsOf, turnedCopy } from './pdfBytes';
 import { scannedPage } from './scannedPage';
 
 /**
@@ -535,6 +535,31 @@ test.describe('the tools of a chosen text', () => {
       expect(way < 0 ? there.y : sheet.height - there.y - there.height).toBeLessThan(1);
     }
   });
+
+  // Row D9: in a file made by Chrome the dots of a letter are drawn from a point under its line, with their ink over
+  // it. At the foot of the page that point was off the page, and a reader that leaves out what starts there (poppler)
+  // read the words without most of their dotted letters. The same for a shadda in a file made on a Mac.
+  for (const [file, words] of [
+    ['chrome-notonaskh-justified-3pages.pdf', 'المزامنة السحابية'],
+    ['coretext-geezapro-paragraphs.pdf', 'الفصل الثاني'],
+  ] as const) {
+    test(`an Arabic text taken to the foot of the page keeps the dots and marks of its letters for every reader: ${file}`, async ({ page, stayLocal: _stayLocal }) => {
+      await page.goto('/');
+      await openPdf(page, corpus(`generated/${file}`));
+      const first = await enterEditText(page);
+      const line = first.locator(`.edit-box[aria-label*="${words}"]`);
+      await line.focus();
+      await tools(first).getByRole('button', { name: 'Move' }).focus();
+      for (let press = 0; press < 80; press += 1) await page.keyboard.press('Shift+ArrowDown');
+      await page.keyboard.press('Enter');
+      const [there, sheet] = [await onPage(first, line), await boxOf(first.locator('canvas.page-canvas'))];
+      // It went as far as it can: what is left is less than its letters are large.
+      expect(sheet.height - there.y - there.height).toBeLessThan(16);
+      const starts = await startsOf(await save(page));
+      expect(starts.length).toBeGreaterThan(100);
+      expect(starts.filter(({ y }) => y < 0)).toEqual([]);
+    });
+  }
 
   // The same rounding: at the edge there was often a hundred-thousandth of a point left to go, so that each push
   // against it was a change to the file that nobody can see, and one more Undo that seemed to do nothing.
