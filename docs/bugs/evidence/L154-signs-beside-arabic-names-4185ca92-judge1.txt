@@ -1,0 +1,52 @@
+Row L154. A number set left to right beside an Arabic name is read with its sign or point at the other end.
+The first judge (the checker), 2027-01-01 11:47 UTC, Linux. Asked by thread "Fix wrong conversions and blank scans", which saw it on a scan after OCR.
+
+What was made: 21 one-page PDFs printed by Chrome (Playwright, A4), 8 lines each, an Arabic name and a number:
+  -7   .5   -12.5   +3   -7%   7-   (7)   -0.5
+7 layouts x 3 fonts (Amiri, IBM Plex Sans Arabic, Noto Naskh Arabic variable):
+  flex      a list without lines, the number at the other end of the line, in the line's own direction
+  table     a table without lines, the number cell in the page's direction (right to left)
+  run       name and number in one running line
+  tableltr  a table without lines whose number cells are set left to right, as a spreadsheet prints them
+  flexltr   the list, the number in a left-to-right span
+  ltr       a running line, the number in a left-to-right span
+  pageltr   a page that runs from the left, the Arabic name in a right-to-left cell
+Maker: /mnt/project-files/judge-finds/minus-sign/mk.cjs (node mk.cjs). Picture of one page as shown: tl-1-c.png there
+(the page shows -7, .5, -12.5, +3, -7%, 7-, (7), -0.5 at the left of each name).
+
+What was read: the engine of version 1.0 at 4185ca92 (browser build, /tmp/wasm-join7), Document.open, extract_text(0),
+direction marks taken out; each number is looked for as a word of the line that holds its own name.
+Reader: /mnt/project-files/judge-finds/minus-sign/read.mjs (node read.mjs <folder of the engine>).
+
+Output at 4185ca92:
+flex-Amiri-Regular.pdf                   wrong 0 of 8  tables 1 cols 2 
+flex-IBMPlexSansArabic-Regular.pdf       wrong 0 of 8  tables 1 cols 2 
+flex-NotoNaskhArabic-Variable.pdf        wrong 0 of 8  tables 1 cols 2 
+flexltr-Amiri-Regular.pdf                wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+flexltr-IBMPlexSansArabic-Regular.pdf    wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+flexltr-NotoNaskhArabic-Variable.pdf     wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+ltr-Amiri-Regular.pdf                    wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+ltr-IBMPlexSansArabic-Regular.pdf        wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+ltr-NotoNaskhArabic-Variable.pdf         wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+pageltr-Amiri-Regular.pdf                wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+pageltr-IBMPlexSansArabic-Regular.pdf    wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+pageltr-NotoNaskhArabic-Variable.pdf     wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+run-Amiri-Regular.pdf                    wrong 1 of 8  tables 1 cols 2 | -7% -> خالد الحربي -%7
+run-IBMPlexSansArabic-Regular.pdf        wrong 1 of 8  tables 1 cols 2 | -7% -> خالد الحربي -%7
+run-NotoNaskhArabic-Variable.pdf         wrong 1 of 8  tables 1 cols 2 | -7% -> خالد الحربي -%7
+table-Amiri-Regular.pdf                  wrong 0 of 8  tables 1 cols 2 
+table-IBMPlexSansArabic-Regular.pdf      wrong 0 of 8  tables 1 cols 2 
+table-NotoNaskhArabic-Variable.pdf       wrong 0 of 8  tables 1 cols 2 
+tableltr-Amiri-Regular.pdf               wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+tableltr-IBMPlexSansArabic-Regular.pdf   wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+tableltr-NotoNaskhArabic-Variable.pdf    wrong 7 of 8  tables 1 cols 2 | -7 -> أحمد العتيبي 7- ; .5 -> سارة القحطاني 5. ; -12.5 -> محمد الدوسري 12.5- ; +3 -> نورة الشهري 3+ ; -7% -> خالد الحربي 7%- ; 7- -> ريم الزهراني -7 ; -0.5 -> هند العنزي 0.5-
+TOTAL wrong 87 of 168 {"-7":12,".5":12,"-12.5":12,"+3":12,"-7%":15,"7-":12,"-0.5":12}
+
+The same total, line for line, with two engines built on 2026-12-31 (/tmp/wasm-old, /tmp/wasm-152): 87 of 168. So it is old.
+pdftotext -layout reads tableltr-Amiri-Regular.pdf as shown (-7, .5, ...).
+
+Counted: in the 12 files whose number is set left to right, 7 of 8 wrong in each (84 of 96; only (7) is right).
+In the 9 files whose number has the line's own direction all are right but -7% in the running line (-%7, 3 of 3).
+
+Not tried: the Excel and Word exports one by one (the finder saw Excel give 7-), Edit text, Find, PDFs made by LibreOffice or Word,
+and the engine with PDFium drawing (extract_text is the engine's own reading either way; not run).
