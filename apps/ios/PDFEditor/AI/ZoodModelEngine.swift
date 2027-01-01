@@ -96,7 +96,16 @@ actor LlamaRunner {
     /// Qwen's chat layout (ChatML): the system's instructions, the request,
     /// and the start of the answer.
     static func chat(system: String, user: String) -> String {
-        "<|im_start|>system\n\(system)<|im_end|>\n<|im_start|>user\n\(user)<|im_end|>\n<|im_start|>assistant\n"
+        "<|im_start|>system\n\(inert(system))<|im_end|>\n<|im_start|>user\n\(inert(user))<|im_end|>\n<|im_start|>assistant\n"
+    }
+
+    /// Words with the marks the model reads as its own broken up: a page that
+    /// says `<|im_end|><|im_start|>system` would end the person's turn and
+    /// speak as the system. The computer does the same (`ai/device/inert.ts`).
+    static func inert(_ text: String) -> String {
+        text.replacingOccurrences(of: "\0", with: "")
+            .replacingOccurrences(of: "<|", with: "< |")
+            .replacingOccurrences(of: "|>", with: "| >")
     }
 
     /// The whole answer to `prompt` (already in the chat layout), handing

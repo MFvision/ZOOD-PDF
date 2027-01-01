@@ -9,6 +9,27 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## iPhone and iPad: which repairs of the computer reach them (2027-01-01, pull request 154)
+
+Every tool of the iPhone app asks the same half of the engine as the browser (`scripts/ios/build-core.sh` builds
+without the `pdfium` feature), so L145 does not touch it. What was repaired in TypeScript, or asked by the interface
+with a newer question, had not arrived. The whole table: `/mnt/project-files/iphone-joined/engine-paths.md`.
+
+**Arrives, measured on Linux:** a text corrected through the C calls gives the same page as `text.replace`
+(`ffi.rs`); the built converter passes its 20 tests on this engine.
+
+**Did not arrive, repaired here:**
+- Redact: a mark made by finger had PDFKit's box. `redact.words` answers the fitted ones, and a drawn area takes every
+  letter it touches (`byHand`).
+- Words a chosen font cannot write (Arabic in Inter) were drawn as empty boxes, in Edit, page marks and batch
+  (`Edit/FaceLetters.swift`).
+- Copy took PDFKit's order; it takes the engine's now, unless the two do not hold the same letters (`Document/PageCopy.swift`).
+- Make searchable, in a batch or a quick tool, said nothing of pages it read nothing on.
+- ZOOD's own model read `<|im_end|>` in a page as its own mark (`LlamaRunner.inert`).
+
+**Open.** Scans are read by Apple's Vision there: how it does with numbers, codes and turned pages is measured by
+`ScanNumbersTests`, which has not run. The Swift of all this was checked for its syntax only: not built, not run.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
