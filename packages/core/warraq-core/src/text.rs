@@ -468,8 +468,12 @@ impl Document {
                 .filter(|(c, _)| c.is_numeric())
                 .take(MAX_FIGURES_MEASURED)
             {
-                let here = own.iter().find(|((x, _), _)| (*x0..=*x1).contains(x));
-                if let (Some((_, was)), Some(is)) = (here, said.tall(c)) {
+                // The tallest there: on a form's line of underscores one of
+                // those lies under each figure, and a number came smaller by
+                // a quarter each time it was corrected (2027-01-01).
+                let here = own.iter().filter(|((x, _), _)| (*x0..=*x1).contains(x));
+                let here = here.map(|(_, tall)| *tall).reduce(f32::max);
+                if let (Some(was), Some(is)) = (here, said.tall(c)) {
                     ratios.push(was / (is * size));
                 }
             }
