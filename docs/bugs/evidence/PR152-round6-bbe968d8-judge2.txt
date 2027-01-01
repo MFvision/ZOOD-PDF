@@ -1,0 +1,76 @@
+PR 152, scan reading, sixth round (row C22). Second judge, 2027-01-01, written 09:31 UTC.
+Judged: bbe968d8 ("a dot of a letter is no amount of its own, and numbers beside a table's corner are checked"), one
+commit on 17eff9af (the fifth round, sent back for the Mac only), which stands on 1f284e25 (the fourth round, passed and
+joined as 780e0578). The change is in packages/ui/src/ocr only (codes.ts, engine.ts, lines.ts, signs.ts and their tests)
+and a line of the hand-over. What lies above it in the branch is only the temporary Mac workflow (never joined).
+Linux for everything I ran; GitHub's Mac from its log. Not run on Windows. No real company scans: every page is drawn.
+Pages, truth files, scorers: /mnt/project-files/judge-finds/pr152-attack9/ (make_attack9.py, perpage9.py, pages9.py)
+and -attack2 to -attack8. A value counts as right when PDFium (the screen's reader) or MuPDF has it as a whole word.
+
+VERDICT: PASS for the fifth and sixth rounds together (17eff9af with bbe968d8), on Linux and on GitHub's Mac.
+Join bbe968d8 (it holds 17eff9af). What is still saved wrong with no warning is old, rare, and written in point 6:
+the measures are row C23 (with its builder), the rest is the new small row C24.
+
+1. GitHub's Mac (macos-26, arm64), run 53113863965, job 164473586684, read from its log: 780e0578 checked out,
+   bbe968d8 merged onto it there ("Merge made by the 'ort' strategy"), the app built,
+   "playwright test e2e/zz-moved.spec.ts e2e/ocr.spec.ts --repeat-each=2": 38 passed, 0 failed.
+   e2e/ocr.spec.ts:297 "points and strokes..." (the test that failed twice in the fifth round) passes both times.
+   zz-moved (the fixture's pages moved, read on the Mac, both times the same): "may be missing: 3, 5, 7, 9-11"; every
+   page "12 lines; not found:" nothing, but one: 1110 not found (saved as "mo") on a page that is named.
+
+2. Its own tests on Linux.
+   Unit tests of src/ocr at bbe968d8: 117 passed, 2 skipped. The new codes, lines and signs tests on the fifth round's
+   code (17eff9af): 4 fail, 59 pass ("a dot of a line is no line of its own"; 211.10 read as 212.10; "(01)" not
+   named; a number in a column with fewer letters than pieces of ink).
+   ocr.spec.ts, each test twice: 36 passed, 0 failed. Neighbours library-ingest, reading-pages, batch: 7 passed.
+
+3. Every set I have, each page read once in the app by three rounds (507 pages, 5,962 values; perpage9.py):
+                                             fourth round   fifth round   sixth round
+   attack2 (first judge's)       328            286            286           286
+   attack3                       336            318            318           318
+   attack4                       192            159            160           160
+   attack5                       648            429            431           431
+   attack6                       384            352            354           354
+   attack7                       384            361            379           379
+   the fourth round's page x10  1140           1048           1049          1050
+   attack8 (fresh last round)    624            477            507           507
+   attack8c                      252            159            163           163
+   the fifth round's page x9    1134           1016           1049          1052
+   attack9 (fresh this round)    540            (434)          434           436
+   ALL                          5962           5039           5130          5136
+   Against the fifth round: pages worse 0, better 6, the same 501.
+   Pages with a wrong value and no warning: 28 / 16 / 15; all 15 are without a warning in the fifth round too.
+   Pages warned of though every value is right: 64 / 80 / 82 (three pages that read right now are still named; one
+   page, attack8s2 page 4, lost a warning it did not need). No page that reads wrong lost its warning.
+   The six better pages: 1110 on the fifth round's page 11 moved (two copies) and on two fresh pages, Arabic ٨٧ on a
+   moved copy, a length on a moved copy.
+
+4. The round's own page 11 (ruled table, amounts in brackets) moved nine ways by 0 to 2 pixels: all 12 values right in
+   9 of 9 copies (fifth round: 7 of 9, 1110 saved as "mo" in two); named in 8 of 9, and the ninth is right.
+
+5. Fresh pages the fixer had not seen (attack9: 9 pages x 5 files; grey, black and white, moved by a pixel or two).
+   Values right summed over the five files, fifth round / sixth round; in how many files the page is named:
+     1 dotted Arabic names («ورق أبيض», «ثلاث شقق»...), in a grid       60 / 60 of 60; named in 4 / 4
+     2 dotted Arabic names, no lines, Cairo                             55 / 55 of 60; named in 5 / 5
+     3 dotted Arabic names, close cells, Noto Sans                      54 / 54 of 60; named in 5 / 5
+     4 small values alone in a grid (0, 1, -, 7, 0.1, .5, 00...)        42 / 42 of 60; named in 5 / 5
+     5 small values alone, no lines, English names, Cairo               50 / 50 of 60; named in 4 / 4; silent in 1
+     6 numbers beside corners, in a grid, Arabic names, Inter           56 / 58 of 60; named in 5 / 5
+     7 numbers beside corners, in a grid, English names, Cairo          60 / 60 of 60; named in 1 / 1
+     8 numbers beside corners, close cells, Noto Sans                   31 / 31 of 60; named in 5 / 5
+     9 numbers beside corners, lines 5 px from the digits               26 / 26 of 60; named in 5 / 5
+   No page worse, two better. What the round set out to mend holds on pages it had not seen: no amount beside a
+   dotted name changed, no small value that stands alone was dropped as "a dot" (0, 1 and - in a ruled cell were not
+   read before either, on named pages). A stray 7 or 0 still stands beside a dotted name on two of fifteen such
+   pages, as in the fifth round, on named pages.
+   Not mended, and named in every file: numbers of 1s and 7s in cells whose lines stand close to the digits (pages 8
+   and 9: about half are saved wrong, "(10)" as "10)", 17 as 7, 211.10 as 21110).
+
+6. What is still saved wrong with no warning after this round (all of it the same in the fifth round):
+   measures, row C23: «12م» saved as «p12» and as «12» (two moved copies of the fixture's page 8), «9م» as «3م» (one
+     moved copy), «112م» as «2م» (attack8cs1 page 1);
+   the rest, new small row C24: "15%" saved as 15 (attack8b page 13, black and white); ".5" saved as 5 and a lone "-"
+     not read (attack9s1 page 5); the code A5 saved as AS (one moved copy of the fixture's page 3).
+   Not faults of the reading: PDFium shows A4 as 4A in a right-to-left line and runs V and 17 together (MuPDF reads
+   both right from the same file); "Ian" read as "lan" in Cairo (the two letters look the same).
+   6 pages of 507.
