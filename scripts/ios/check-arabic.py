@@ -75,6 +75,7 @@ NOT_SHOWN = [
     (r"AI/ZoodModelEngine", r"^ZOOD AI \(", "the model's file name and version"),
     (r"AI/AIEngine", r"^\0 \+ Apple Intelligence$|^Fake \(test\)$", "an engine's own name"),
     (r"AI/AskZood", r"^Person: ", "what the model is told"),
+    (r"Document/TouchLog", r", now \0\n?$|^(down|up|taken away|pinch|scroll view)\b", "what a test build writes down for a test"),
     (r"Edit/PageMarksSheet", r"^I, II, III$", "an example of the numbering itself"),
     (r"Library/LibraryFiles", r"^\.Recently Deleted$", "a folder's name on disk"),
     (r"Settings/HelpCenterView", r"^ZOOD PDF \(\0\): |^\s*ZOOD PDF \0, core", "the subject and facts of the e-mail to ZOOD"),
