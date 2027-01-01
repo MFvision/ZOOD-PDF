@@ -292,6 +292,25 @@ for (const [words, what, locale] of [
     await page.close();
   };
 
+// A file turned into another kind, said in Arabic: «بي دي اف» was read as words of the "default app" setting, which
+// opened instead (the third judge, 2027-01-01), and «وورد من البي دي اف» made a PDF. The tool named
+// runs, without asking the model which; asked how, it is answered.
+for (const [words, file, tool] of [
+  ['ابي احول ملف وورد الى بي دي اف', '/docs/عقد.docx', 'topdf'], ['عندي ملف وورد أبيه بي دي اف', '/docs/عقد.docx', 'topdf'],
+  ['سو لي وورد من هذا البي دي اف', '/docs/عقد.pdf', 'word'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
+])
+  cases[`«${words}»: ${tool ? `${tool} runs` : 'is answered'}, and no setting opens`] = async () => {
+    const page = await openIsland(browser, base, { files: [file], answers: { ask_command: { ran: true } } }, { locale: 'ar' });
+    await type(page, words);
+    await reply(page, '-plan', plan([{ words, kind: 'do' }]));
+    if (!tool) await reply(page, '-answer', 'اختر الملف ثم تحويل إلى PDF.');
+    await page.waitForTimeout(1000);
+    const ran = (await called(page, 'ask_step_tool')).map((one) => one.tool).join();
+    check(ran === (tool ?? ''), `ran: ${ran || 'nothing'}`);
+    check((await called(page, 'ask_command')).length === 0, 'a setting was opened');
+    await page.close();
+  };
+
 // Told not to do what it does by itself: the setting is turned off, or what is still on is said. "Okay, I won't do
 // that" was the answer to each, with nothing changed (the tester, 2026-12-31).
 for (const [words, setting, value, truth, end, locale] of [
