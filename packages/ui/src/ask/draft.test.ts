@@ -368,10 +368,12 @@ describe('a draft that is no reply', () => {
 
   it('sends their own words back (the real model, 2027-01-01)', () => {
     expect(replyFault('مرحباً، كيف حالك؟ متى نجتمع بخصوص الميزانية؟', meeting, style)).toBe('echo');
+    expect(replyFault('أهلاً بك يا محمد، هل توافق على تغيير موعد التسليم إلى الأحد؟', ['Dear Mohammed,', 'Ja توافق على تغيير موعد التسليم إلى الأحد؟', 'Regards, Sara'].join('\n'), style)).toBe('echo');
     expect(replyFault('Hi Sara,\n\nWhen can we meet about the budget?\n\nMohammed', email('Hi Mohammed, when can we meet about the budget?', 'Sara'), style)).toBe('echo');
   });
   it('is not in the language they wrote in', () => {
     expect(replyFault('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.', email('نعتذر عن التأخير، نرسل لك الفاتورة بكرة'), style)).toBe('notArabic');
+    expect(replyFault('I am sorry to hear that. Get well soon, we will tell you what was said.', email('Lif مريض اليوم وما aly أقدر أحضر الاجتماع'), style)).toBe('notArabic');
     expect(replyFault('شكرًا لك، سأرسل العقد اليوم إن شاء الله.', email('Can you send the signed contract today?'), style)).toBe('notEnglish');
   });
   it('is none of this when it answers', () => {
@@ -379,6 +381,7 @@ describe('a draft that is no reply', () => {
       ['وعليكم السلام سارة، أنا بخير. يناسبني أن نجتمع يوم الأحد بخصوص الميزانية.', meeting],
       ['Dear Sara,\n\nYou asked when we can meet about the budget. Sunday at ten works for me, in my office.\n\nMohammed', email('Hi Mohammed, when can we meet about the budget?')],
       ['Dear Sara,\n\nI hope you are doing well. I will send the contract today.\n\nBest regards,\nMohammed', email('I hope you are doing well. Can you send the contract today?')],
+      ['نعم أوافق على تغيير موعد التسليم إلى الأحد.', email('هل توافق على تغيير موعد التسليم إلى الأحد؟')],
       // Both languages are in the window: nobody can say which.
       ['Thank you, I will look at it today.', email('نعتذر عن التأخير في إرسال الفاتورة', 'Please see the attached invoice and confirm the amount')],
     ] as const)

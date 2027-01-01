@@ -485,13 +485,21 @@ const bareWords = (text: string) => normalize(text).split(/[^\p{L}\p{N}]+/u).fil
  * Whether a reply is mostly the sentences it answers, sent back as they came:
  * «كيف حالك؟ متى نجتمع بخصوص الميزانية؟» was answered with itself by the
  * lighter model and pasted (2027-01-01). Sentences of three words or more are
- * held beside the window; a greeting that is in both is no echo.
+ * held beside the window; a greeting that is in both is no echo. The window
+ * was read from a picture, so a word of it may be misread («هل» was "Ja"): a
+ * question put back needs most of its words in their order, a statement all,
+ * since "I agree to move the delivery to Sunday" uses their words and answers.
  */
 export function sendsItBack(reply: string, window: string): boolean {
   const theirs = ` ${bareWords(window).join(' ')} `;
-  const sentences = reply.split(/[.!?؟\n،؛,;:]+/).map(bareWords).filter((words) => words.length >= 3);
-  const count = (all: string[][]) => all.reduce((sum, words) => sum + words.length, 0);
-  const back = sentences.filter((words) => theirs.includes(` ${words.join(' ')} `));
+  const sentences = (reply.match(/[^.!?؟\n،؛,;:]+[.!?؟]?/g) ?? [])
+    .map((said) => ({ words: bareWords(said), question: /[?؟]$/.test(said) }))
+    .filter(({ words }) => words.length >= 3);
+  const back = sentences.filter(({ words, question }) => {
+    const pairs = words.slice(1).filter((word, i) => theirs.includes(` ${words[i]} ${word} `)).length;
+    return pairs >= (question ? 0.6 : 1) * (words.length - 1);
+  });
+  const count = (all: typeof sentences) => all.reduce((sum, { words }) => sum + words.length, 0);
   return count(back) >= 4 && count(back) > 0.6 * count(sentences);
 }
 
@@ -503,7 +511,8 @@ export function sendsItBack(reply: string, window: string): boolean {
 export function languageToReplyIn(window: string): 'ar' | 'en' | null {
   const lines = window.split('\n').filter((line) => bareWords(line).length >= 4);
   const share = lines.length === 0 ? 0.5 : arabicShare(lines.join('\n'));
-  return share > 0.85 ? 'ar' : share < 0.1 && /[a-z]{2}/i.test(lines.join('')) ? 'en' : null;
+  // Read from a picture, an Arabic line has a word or two in Latin letters («أنا مريض… وما راح» was "Lif" and "aly").
+  return share > 0.7 ? 'ar' : share < 0.1 && /[a-z]{2}/i.test(lines.join('')) ? 'en' : null;
 }
 
 /** What is wrong with a reply that is not one: sent back as it came, or not in the language it was written to them in. */
@@ -521,8 +530,19 @@ export function replyFault(reply: string, window: string, style: WritingStyle): 
  * with these few lines it kept to the person's in eight of ten, in clumsy
  * Arabic (the real model, 2027-01-01). It does not promise what nobody knows.
  */
-export function replyPrompt(language: 'ar' | 'en'): string {
-  return `The person received the message below: someone else wrote it to them. Write what the person answers, in ${language === 'ar' ? 'Arabic' : 'English'}, as "I", to the one who wrote it. Agree to what is asked, or say that you will check and come back to them when only the person can know it. Never put their question back to them. What they say they will do, they do: thank them for it. A greeting and one or two short sentences. Write only the reply.`;
+export function replyTurn(window: string, language: 'ar' | 'en', style: WritingStyle, previous = ''): { role: 'system' | 'user'; content: string }[] {
+  const into = language === 'ar' ? 'Arabic' : 'English';
+  const about = style.about.trim() ? `\n\nAbout the person who answers, and how they write:\n${style.about.trim().slice(0, 400)}` : '';
+  return [
+    {
+      role: 'system',
+      content: `The person received the message below: someone else wrote it to them. Write what the person answers, in ${into}, as "I", to the one who wrote it. Agree to what is asked, or say that you will check and come back to them when only the person can know it. Never put their question back to them. What they say they will do, they do: thank them for it. A greeting and one or two short sentences. Write only the reply.${about}`,
+    },
+    {
+      role: 'user',
+      content: `The message they received:\n<message>\n${fitWindowText(window, 1600)}\n</message>\n\nWrite the person's reply in ${into}.${previous ? `\n\n${anotherDraft(previous)}` : ''}`,
+    },
+  ];
 }
 
 /** What an email asks for and a reply leaves out: the sentence that asks, and one for the reply with a blank for the person to fill. */
