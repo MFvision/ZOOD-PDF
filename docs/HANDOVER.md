@@ -895,8 +895,15 @@ unread. Not released.
   here, because no bundled face had it, and words put on a page, edited text and headers drew an
   empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
   Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
-  same files. A sign or an emoji none of them has is still an empty box in added text. The sign
-  read from a scan was not tried.
+  same files. A sign or an emoji none of them has is still an empty box in added text, and the app
+  now says so. The sign read from a scan was not tried.
+- **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
+  in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
+  Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
+  says which ("Inter does not have all the letters of this text, so it is written in Cairo").
+  `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
+  compares it with the files). The iPhone's half is not joined yet. Still so: one text is written in one font, so Arabic and Russian in the same line leave
+  boxes for one of them, and the app says so.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 

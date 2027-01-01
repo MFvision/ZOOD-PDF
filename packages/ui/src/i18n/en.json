@@ -368,6 +368,8 @@
   "edit.fontUsed.bundled": "This paragraph is set in {wanted}, which the file carries only in part, and the new text needs letters it does not have. The closest face the app carries, {name}, was embedded instead; the replaced text may look different from the rest of the page.",
   "edit.fontUsed.bundledUnknown": "The paragraph's own font could not draw the new text, so the closest face the app carries, {name}, was embedded instead. The replaced text may look different from the rest of the page.",
   "edit.fontUsed.chosen": "The face chosen in the Edit panel, {name}, was embedded in place of the paragraph's own font. The replaced text may look different from the rest of the page.",
+  "edit.fontUsed.instead": "{wanted} does not have all the letters of this text, so it is written in {name}.",
+  "edit.lettersMissing": "Some of its letters or signs are in none of the app's fonts, so they show as empty boxes.",
   "edit.goToPage": "Go to page…",
   "edit.hintAdd": "Add text writes where you click, and Arabic runs to the left from there. Enter puts it on the page; Shift+Enter starts another line.",
   "edit.hintClick": "Click a text to change it, or reach it with Tab and press Enter.",
