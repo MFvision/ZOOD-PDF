@@ -191,13 +191,7 @@ final class LibraryIndexer {
     /// Everything the index knows, gone: the index file, Spotlight's items,
     /// the thumbnails.
     func deleteEverything() async {
-        // A run still reading is waited for, not only told to stop: it ends by
-        // writing the index, with the words of the file it was at, and that
-        // came after everything was deleted.
-        runAgain = nil
-        tagsToCarry = [:]
         stop()
-        await task?.value
         let keys = Array(catalog.keys)
         try? await index.forget(keys: keys)
         await SpotlightIndex.deleteAll()
