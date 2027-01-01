@@ -9,7 +9,8 @@
 //! English and in Arabic, and `line-ends.txt` what was typed on each page;
 //! `browser-lists.pdf` lists whose bullets are shapes and no letters, as a
 //! browser prints them; `beside-a-text.pdf` shapes beside a text that are none;
-//! `headings-over-tables.pdf` headings close over tables without rules.
+//! `headings-over-tables.pdf` headings close over tables without rules;
+//! `cv.pdf` paragraphs beside the side column of a CV.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -122,6 +123,7 @@ fn edit_knows_every_line_its_writer_ended() {
         "browser-lists",
         "beside-a-text",
         "headings-over-tables",
+        "cv",
     ] {
         let doc = open(&fixture(&format!("edit/{name}.pdf")));
         for (page, typed) in typed(name).into_iter().enumerate() {
@@ -136,6 +138,15 @@ fn shared(name: &str) -> Vec<Vec<String>> {
     let doc = open(&fixture(&format!("edit/{name}.pdf")));
     let pages = (0..doc.page_count()).flat_map(|page| texts(&doc, page));
     pages.filter(|text| text.len() > 1).collect()
+}
+
+/// Two columns are no table, and a table without rules whose cells say a
+/// sentence each is one.
+#[test]
+fn the_cells_of_a_table_of_sentences_stay_apart() {
+    let doc = open(&fixture("edit/cv.pdf"));
+    let found = texts(&doc, 6);
+    assert_eq!(found.len(), 10, "{found:?}");
 }
 
 /// A browser draws the bullet of an item as a shape beside its first line.
@@ -306,6 +317,50 @@ fn correcting_a_cell_under_a_heading_leaves_the_heading() {
     for page in [0, 3, 5] {
         each_line_corrected("headings-over-tables", page);
     }
+}
+
+/// A paragraph beside the side column of a CV was cut into a text for each of
+/// its lines where the other column had nothing beside one of them, and where
+/// the two looked like the columns of a table: a longer correction of one line
+/// ran on into the margin, and the others did not make room for it.
+#[test]
+fn a_paragraph_beside_another_column_runs_on_over_its_lines() {
+    let bytes = fixture("edit/cv.pdf");
+    let mut tried = 0;
+    for (page, typed) in typed("cv").into_iter().enumerate() {
+        let doc = open(&bytes);
+        let was = texts(&doc, page);
+        // The last page is a table.
+        let long = typed.iter().filter(|text| text.chars().count() > 60);
+        let long = long.filter(|_| page < 6);
+        for text in long {
+            let at = was.iter().position(|own| own[..] == [text.clone()]);
+            let at = at.unwrap_or_else(|| panic!("page {}: {text:?} is cut", page + 1));
+            let (first, rest) = text.split_once(' ').unwrap();
+            let new = format!("{first} {first} {first} {first} {rest}");
+            let mut doc = open(&bytes);
+            correct(&mut doc, page, at, 0, &new);
+            assert!(
+                texts(&doc, page).contains(&vec![new.clone()]),
+                "page {}: {new:?} is no longer one text: {:?}",
+                page + 1,
+                texts(&doc, page)
+            );
+            // Within its own column, and the other texts as they were.
+            let is: Vec<String> = texts(&doc, page).into_iter().flatten().collect();
+            let others = typed.iter().filter(|own| *own != text);
+            let lost: Vec<_> = others.filter(|own| !is.contains(own)).collect();
+            assert!(lost.is_empty(), "page {}, {new:?}: {lost:?}", page + 1);
+            let wide = |doc: &Document, at: usize| doc.paragraphs(page).unwrap()[at].bbox.2;
+            assert!(
+                wide(&doc, at) <= wide(&open(&bytes), at) + 15.0,
+                "page {}: {new:?} leaves its column",
+                page + 1
+            );
+            tried += 1;
+        }
+    }
+    assert_eq!(tried, 27);
 }
 
 /// The lines of a paragraph still make room for each other.
