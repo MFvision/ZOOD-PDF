@@ -16,6 +16,8 @@ import {
   withBestPick,
   withoutExamples,
   nothingWritten,
+  opensWithTheRequest,
+  withoutStrayDash,
   claimsAnAct,
   onlyAnswered,
   tallyWords,
@@ -404,8 +406,21 @@ describe('nothing said', () => {
   });
   it('is the request said back, and not a greeting returned', () => {
     expect(answerFault('- خايف من المقابلة بكرة.', 'خايف من المقابلة بكرة', 'ar')).toBe('example');
+    expect(answerFault('مبسط اليوم خلّصت التقرير.', 'مبسوط اليوم خلصت التقرير', 'ar')).toBe('example');
     expect(answerFault('صباح الخير', 'صباح الخير', 'ar')).toBeNull();
+    expect(answerFault('Is the office open on Sunday? Yes.', 'is the office open on Sunday', 'en')).toBeNull();
+    expect(opensWithTheRequest('- خايف من المقابلة بكرة.\n- هذا يعني أنه يجب التجهيز النفسي.', 'خايف من المقابلة بكرة')).toBe(true);
+    expect(opensWithTheRequest('It is normal to be scared. Sleep early.', 'I am scared of the exam tomorrow')).toBe(false);
     expect(answerFault('طبيعي تخاف. راجع نقطتين ونم بدري.', 'خايف من المقابلة بكرة', 'ar')).toBeNull();
+  });
+});
+
+describe('a dash before a letter', () => {
+  it('is taken off, and a list keeps its own', () => {
+    expect(withoutStrayDash('- Dear Sara,\n\nSorry for today.', 'write an apology')).toBe('Dear Sara,\n\nSorry for today.');
+    expect(withoutStrayDash('- milk\n- bread', 'write a shopping list')).toBe('- milk\n- bread');
+    expect(withoutStrayDash('- Sara', 'write a dash and Sara')).toBe('- Sara');
+    expect(withoutStrayDash('-5 degrees', 'write the temperature')).toBe('-5 degrees');
   });
 });
 
