@@ -55,6 +55,11 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    such forms, one inside the other, takes 0.13 s in place of 2.0 at two pixels
    to a point, which is how Edit looks at a page (2026-12-31). Drawing is
    unchanged: 222 pictures of the 49 corpus files are the same, pixel for pixel.
+10. **How wide a Type 3 letter is.** `Type3Glyph::advance_width`
+   (`src/font/mod.rs`) says what the font's `/Widths` and matrix say. It was
+   guessed from the drawing, and a redacted word left its thin first letter on
+   the page (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
-`drawn_states.rs` beside them for 6 and 7.
+`drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and
+`turned_pages.rs` for 10.

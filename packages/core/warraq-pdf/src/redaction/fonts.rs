@@ -545,10 +545,21 @@ fn type3_extent(doc: &Document, d: &Dictionary, scale: f32) -> (f32, f32) {
         .and_then(|b| b.as_array().ok())
         .map(|b| b.iter().filter_map(|v| number(doc, v)).collect())
         .unwrap_or_default();
-    // The matrix's vertical scale is taken as its horizontal one: the
-    // fonts that differ are not worth a box of their own.
+    // Chrome draws its Type 3 fonts head down and turns them over with the
+    // matrix. Taken as they stood, their boxes hung below the line, and the
+    // dots of a redacted word stayed on the page (2027-01-01).
+    let up = d
+        .get(b"FontMatrix")
+        .ok()
+        .map(|m| resolve(doc, m))
+        .and_then(|m| m.as_array().ok())
+        .and_then(|m| m.get(3))
+        .and_then(|a| number(doc, a))
+        .filter(|a| a.abs() > 1e-6 && a.abs() < 10.0)
+        .unwrap_or(scale);
     if bbox.len() == 4 {
-        let (lo, hi) = (bbox[1].min(bbox[3]) * scale, bbox[1].max(bbox[3]) * scale);
+        let (a, b) = (bbox[1] * up, bbox[3] * up);
+        let (lo, hi) = (a.min(b), a.max(b));
         if hi > lo && (hi - lo) < 5.0 {
             return (hi.max(0.75), lo.min(-0.2));
         }

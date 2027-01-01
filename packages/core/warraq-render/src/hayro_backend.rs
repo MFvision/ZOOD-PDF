@@ -791,11 +791,20 @@ impl<'a> Device<'a> for GlyphDevice {
                                 )
                         })
                         .unwrap_or(false);
-                    // Type3 fonts carry no metrics here: estimate the advance from the drawn width
+                    // The font's `/Widths` say how far the pen moves. Only where
+                    // they say nothing is it guessed from the drawing, which
+                    // leaves out the white on either side: the box of a thin
+                    // letter ended inside its ink, so a redaction marked by
+                    // the word left its ا on the page (2027-01-01).
                     let adv = if is_dot {
                         0.0
                     } else {
-                        (b.max.0 - b.min.0) as f32 * 1.12
+                        let said = g.advance_width() / 1000.0 * size;
+                        if said.is_finite() && said > 0.0 && said < 10.0 * size {
+                            said
+                        } else {
+                            (b.max.0 - b.min.0) as f32 * 1.12
+                        }
                     };
                     (u32::MAX, 0, adv)
                 } else {
