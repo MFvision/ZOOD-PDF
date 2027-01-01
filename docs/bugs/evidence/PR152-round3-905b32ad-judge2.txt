@@ -15,7 +15,7 @@ the head that is joined in 1.0; no engine file differs. Read files: /mnt/project
    with the ocr folder of 9338e190 it fails at the page of sevens; on the head it passes. Its page of sevens has the
    same twelve numbers as the first judge's attack3 page 11, so fresh pages were needed (3).
 
-2. The 84 earlier pages (values right; before = 97042f1e's code, then 9338e190, then 905b32ad)
+2. The 72 earlier pages and the 16 nearly empty ones (values right; before = 97042f1e's code, then 9338e190, then 905b32ad)
                          before     9338e190    905b32ad
    attack2  grey         121        139         141  of 164
    attack2  b/w          125        134         135
@@ -24,10 +24,11 @@ the head that is joined in 1.0; no engine file differs. Read files: /mnt/project
    attack4  grey          67         75          85  of 96
    attack4  b/w           61         72          85
    sparse                 39         39          39  of 43
+   the 72 pages together  646        723         779  of 856; with the 18 fresh pages of section 3: 765 before, 927 now, of 1,072
    C17: attack3 page 11 (٧ ١٧ ٧٥ ٨٧ …, grey): 11 of 12 before, 0 at 9338e190, 12 of 12 now; b/w 12 of 12.
    C18: attack4 page 4 (lengths «4م», «15م»): named again on both copies ("4-5, 8"); 6 and 7 of 12 right (3 before).
         «4م», «40م», «2كم», «7كغ», «6م/ث» are still wrong, on a page that is named.
-   No page of the 84 has fewer values right than before the work.
+   No page of the 72 has fewer values right than before the work.
    Wrong values on pages the notice does not name, each older than the work and better now than before:
    attack4 b/w page 7, the English name Ivy saved as IV (9 of 12 before, 11 now).
 
