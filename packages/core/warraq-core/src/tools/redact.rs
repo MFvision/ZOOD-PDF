@@ -632,12 +632,17 @@ struct ApplyWaiting {
 }
 
 /// A letter of `inks` that `area` touches goes whole, as where a person drew
-/// the mark it was meant to go; one point in each says which.
-fn touched(area: &[f32; 4], inks: &[Vec<[f32; 4]>]) -> Vec<(f32, f32)> {
+/// the mark it was meant to go; one point in each says which. Where the line
+/// has it, if it can: its ink may lie under another letter.
+fn touched(area: &[f32; 4], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
     inks.iter()
         .flatten()
-        .filter(|ink| meet(area, ink))
-        .map(|i| ((i[0] + i[2]) / 2.0, (i[1] + i[3]) / 2.0))
+        .filter(|letter| meet(area, &letter.ink))
+        .map(|letter| {
+            let i = letter.ink;
+            let middle = ((i[0] + i[2]) / 2.0, (i[1] + i[3]) / 2.0);
+            letter.place.unwrap_or(middle)
+        })
         .collect()
 }
 
@@ -1206,6 +1211,67 @@ mod tests {
             assert!(!text.contains("Haddad"), "page {page}: {text}");
             assert!(!text.contains("dd"), "page {page}: {text}");
             assert!(text.contains("keeps the rest"), "page {page}: {text}");
+        }
+    }
+
+    /// In Amiri the ink of a letter may lie under the one before it: a mark
+    /// drawn by hand over the ink takes that letter, not the one it lies under.
+    #[test]
+    fn a_mark_drawn_by_hand_takes_the_letter_whose_ink_it_covers() {
+        let file = std::fs::read(format!(
+            "{}/../../../tests/fixtures/redact/names-after-al-amiri.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let doc = Document::open(file.clone(), None).unwrap();
+        let top = doc.page_size(0).unwrap().1;
+        let letters: Vec<LetterInk> = doc.line_inks(0).unwrap().concat();
+        // The letters whose ink has its middle nearer another's place.
+        let off = |l: &LetterInk, middle: f32| l.place.map(|(x, _)| (x - middle).abs());
+        let apart: Vec<&LetterInk> = (letters.iter())
+            .filter(|l| {
+                let middle = (l.ink[0] + l.ink[2]) / 2.0;
+                let line = l.place.map_or(0.0, |(_, y)| y);
+                let own = off(l, middle).unwrap_or(0.0);
+                (letters.iter())
+                    .filter(|m| m.place.is_some_and(|(_, y)| (y - line).abs() < 1.0))
+                    .any(|m| off(m, middle).is_some_and(|d| d + 0.5 < own))
+            })
+            .collect();
+        assert!(!apart.is_empty(), "the file draws no letter under another");
+        let count = |bytes: Vec<u8>| -> usize {
+            let doc = Document::open(bytes, None).unwrap();
+            doc.line_inks(0).unwrap().iter().map(Vec::len).sum()
+        };
+        for letter in apart {
+            let [x0, y0, x1, y1] = letter.ink;
+            let middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let mut marked = lopdf::Document::load_mem(&file).unwrap();
+            let id = marked.get_pages()[&1];
+            let mut mark = lopdf::Dictionary::new();
+            mark.set("Subtype", lopdf::Object::Name(b"Redact".to_vec()));
+            let corners = [
+                middle.0 - 0.2,
+                top - middle.1 - 0.2,
+                middle.0 + 0.2,
+                top - middle.1 + 0.2,
+            ];
+            mark.set("Rect", corners.map(lopdf::Object::Real).to_vec());
+            let held = marked.get_dictionary_mut(id).unwrap();
+            held.set("Annots", vec![lopdf::Object::Dictionary(mark)]);
+            let mut bytes = vec![];
+            marked.save_to(&mut bytes).unwrap();
+            let reply = call_static("applyWaiting", "{}", vec![bytes]).unwrap();
+            let after = reply.blobs[0].clone();
+            let stays = Document::open(after.clone(), None).unwrap();
+            let stays = stays.line_inks(0).unwrap().concat();
+            let same = |a: &LetterInk| (0..4).all(|k| (a.ink[k] - letter.ink[k]).abs() < 0.05);
+            assert!(
+                !stays.iter().any(same),
+                "the letter at {:?} stays",
+                letter.ink
+            );
+            assert!(count(after) + 4 > letters.len(), "others went with it");
         }
     }
 
