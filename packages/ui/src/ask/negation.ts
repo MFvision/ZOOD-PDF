@@ -39,6 +39,9 @@ const NOT_AR_FINE = /^(?:و|ف)?لا (?:تنسي|تنسا|تنس|تنساني|ت
 /** What the person does not do: a reason beside a request, not a thing to leave undone. */
 const OF_ONESELF = /^(?:i|we) (?:never|do not|dont|don t) (?:\S+ )?(?:use|need|like|see|read|know|care|trust|understand|have|remember|notice|get)\b(?! you)/;
 
+/** "Don't pause running in the background": leaves it on, as "don't stop" does. */
+const LEFT_ON = /^(?:stop|pause|quit|halt|cease|interrupt|end|cancel|suspend|kill|remove|delete|lose|break|skip)\b|^ت?(?:وقف|توقف|قطع|عطل|الغ|لغي|شيل)(?= |$)/;
+
 /** A request cut where one thing to do ends and the next begins. */
 const CLAUSES =
   /\s*(?:[,،;؛.!\n]|\band then\b|\bthen\b|\bbut\b|\band\b|\bafter that\b|\binstead\b|(?<=^|\s)(?:ثم|لكن|بس|وبعدين|بعدين|بعدها)(?=\s|$))\s*|\s(?=و(?:لا|ما) )/;
@@ -94,7 +97,7 @@ export function settingRefused(words: string, desktop = true): SettingAsk | null
   if (!not) return null;
   const rest = (/^(?:و|ف)?لات/.test(said) ? said.replace(/^(?:و|ف)?لا/, '') : said.slice(not[0].length)).trim();
   // «لا تشغّل»: the verb a «لا» goes with is said as «تشغل», not «شغل».
-  if (!rest || switchOf(rest) !== null || switchOf(rest.replace(/^ت/, '')) !== null || negatedClause(rest)) return null;
+  if (!rest || LEFT_ON.test(rest) || switchOf(rest) !== null || switchOf(rest.replace(/^ت/, '')) !== null || negatedClause(rest)) return null;
   const asked = settingAsked(`turn off ${rest}`, desktop);
   if (!asked || asked.value === null) return null;
   const { entry, value } = asked;

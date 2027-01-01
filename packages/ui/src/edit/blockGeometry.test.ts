@@ -66,6 +66,27 @@ describe('a dragged block stays on its page', () => {
     }
   });
 
+  it('keeps the points its marks and dots are drawn from on the page too, on every side', () => {
+    // Row D9: a vowel mark under the line, drawn from outside the box, was left out by another reader.
+    const reach = [1.5, 9.4, 2, 3.7];
+    for (const page of pages) {
+      for (const [n, [by, left]] of ways.entries()) {
+        const landed = shifted(name, keepOnPage(by, name, page, reach));
+        const outside = reach[n] ?? 0;
+        expect(left(landed, page)).toBeGreaterThan(outside);
+        expect(left(landed, page)).toBeLessThan(outside + 0.05);
+        // Pushed again from there it has nowhere to go: no change nobody can see.
+        expect(keepOnPage(by, landed, page, reach)).toEqual([0, 0]);
+      }
+    }
+  });
+
+  it('a text whose marks are off the page already stays where it is, and comes back in', () => {
+    const low = { ...name, y: 822 };
+    expect(keepOnPage([0, 10], low, A4, [0, 0, 0, 6])).toEqual([0, 0]);
+    expect(keepOnPage([0, -40], low, A4, [0, 0, 0, 6])).toEqual([0, -40]);
+  });
+
   it('one direction stopped does not stop the other', () => {
     const [dx, dy] = keepOnPage([-900, 12], name, A4);
     expect(dx).toBeCloseTo(-name.x, 1);
@@ -177,6 +198,21 @@ describe('Smaller and Larger', () => {
     expect(growsOnPage(digit, 'ltr', 1.1, A4)).toBe(false);
     expect(growsOnPage({ ...digit, x: 0.2 }, 'rtl', 1.1, A4)).toBe(false);
     expect(growsOnPage({ ...digit, x: 100, y: 829 }, 'ltr', 1.1, A4)).toBe(false);
+  });
+
+  it('knows when what the words reach past their box would run off the page', () => {
+    const line: ParagraphBox = { x: 100, y: 800, width: 100, height: 20 };
+    expect(growsOnPage(line, 'rtl', 1.5, A4)).toBe(true);
+    expect(growsOnPage(line, 'rtl', 1.5, A4, [0, 0, 0, 9])).toBe(false);
+    expect(growsOnPage(line, 'rtl', 1.5, A4, [0, 0, 0, 7])).toBe(true);
+    // Its top stays where it is, and the marks over it go up as they grow.
+    const high = { ...line, y: 10 };
+    expect(growsOnPage(high, 'ltr', 1.5, A4, [0, 9, 0, 0])).toBe(false);
+    expect(growsOnPage(high, 'ltr', 1.5, A4, [0, 6, 0, 0])).toBe(true);
+    // Off the page before it grows: it is not what stops it.
+    expect(growsOnPage(high, 'ltr', 1.5, A4, [0, 11, 0, 0])).toBe(true);
+    expect(growsOnPage({ ...line, x: 5 }, 'ltr', 2, { ...A4, height: 900 }, [3, 0, 0, 0])).toBe(false);
+    expect(growsOnPage({ ...line, x: 490 }, 'rtl', 2, { ...A4, height: 900 }, [0, 0, 4, 0])).toBe(false);
   });
 });
 

@@ -85,7 +85,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8 | none found | low |
+| Several files as tabs; drag pages onto a tab | tab bar | **click spec**: tabs.spec:8; before they have arrived: copy-to-tab.spec | none found | low |
 | Tab groups: name, fold, move | tab bar | **click spec**: tabs.spec:45 | none found | low |
 | Tab comes back on the page it was left on | tab bar | **click spec**: tabs.spec:111 | none found | low |
 | Reopen last session's tabs at start (lazy tabs, missing file notice) *(desktop only)* | host: session_save/load | **click spec**: open-save.spec (B2, B3), against a stand-in host. A session that fails to save is said: failures-are-told.spec; session.rs and drives.rs unit tests | Desktop only; a real network drive is untested | high |
@@ -145,9 +145,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8) | none found | low |
+| Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8); edit-looks.spec (bold, red and larger words stay so when another word is corrected) | Letter spacing of a corrected text is lost | low |
 | Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
-| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, 200%, touch); edit-underline.spec (the line under words goes with them) | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, dots and marks kept at the foot of the page, 200%, touch); edit-underline.spec (the line under words goes with them) | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -203,7 +203,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (8) | none found | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (8); engine: turned_pages.rs, redact_whole_words.rs | letters of a line set close above; Nastaliq | medium |
 | Redact an area | Redact | **click spec**: tools.spec | none found | medium |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
@@ -419,7 +419,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
 | Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |

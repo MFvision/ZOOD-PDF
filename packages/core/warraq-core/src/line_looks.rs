@@ -368,8 +368,11 @@ impl PageLooks {
                 .any(|w| w.through == through && (w.line.from..=w.line.to).contains(&middle))
         };
         let mut face = self.faces.get(g.font as usize).cloned().flatten();
-        if let (Some(face), true) = (face.as_mut(), g.thickened) {
-            face.weight = face.weight.max(700);
+        if let Some(face) = face.as_mut() {
+            if g.thickened {
+                face.weight = face.weight.max(700);
+            }
+            face.italic |= g.leaning;
         }
         let (baseline, size) = base;
         // Page space runs down: a raised glyph's baseline is less.
@@ -394,7 +397,7 @@ impl PageLooks {
 
 /// Whether a letter said before the `k`th of a line stands over or under it,
 /// at `x`, and whether one said after it does.
-fn at_one_place(line: &TextLine, k: usize, x: f32) -> (bool, bool) {
+pub(crate) fn at_one_place(line: &TextLine, k: usize, x: f32) -> (bool, bool) {
     let on = |spans: Option<&[(f32, f32)]>| {
         let mut spans = spans.unwrap_or_default().iter();
         spans.any(|(x0, x1)| *x0 < x && x < *x1)
@@ -563,6 +566,7 @@ mod tests {
             size,
             font,
             thickened: false,
+            leaning: false,
             color: Some([0, 0, 0]),
         }
     }

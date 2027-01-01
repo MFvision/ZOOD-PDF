@@ -14,6 +14,7 @@ import {
   tieRows,
   toolVerdict,
   withBestPick,
+  withoutExamples,
   claimsAnAct,
   onlyAnswered,
   tallyWords,
@@ -72,6 +73,36 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault('Paris hosted the games in 2024. The capital of France is Paris, and it has two million people in it, and many museums as well.', 'where were the games', 'en')).toBeNull();
     expect(answerVerdict('example', 'en')).toMatchObject({ end: 'failed' });
     expect(answerVerdict('example', 'ar').note).toMatch(/[؀-ۿ]/);
+  });
+
+  // The real lighter model (2027-01-01): a colleague's worry answered with two examples, one under the other. Each
+  // was known alone, and together they were taken for an answer.
+  it('knows its examples one after another, and beside an answer', () => {
+    const two = '- عاصمة فرنسا هي باريس.\n- لا أستطيع معرفة الطقس الآن من هنا.';
+    const worried = 'عندي اجتماع مع المدير بكرة وأنا متوتر';
+    expect(answerFault(two, worried, 'ar')).toBe('example');
+    expect(withoutExamples(two, worried)).toBe('');
+    expect(withoutExamples('لا أستطيع معرفة الطقس الآن من هنا.', worried)).toBe('');
+    // With a tail of its own, as the real model wrote it another time.
+    expect(withoutExamples('- عاصمة فرنسا هي باريس.\n- لا أستطيع معرفة الطقس الآن من هنا، لكنك تستطيع التحقق عبر موقع الأرصاد الجوية.', worried)).toBe('');
+    expect(withoutExamples('The capital of France is Paris. I cannot know the weather from here now.', 'I am nervous about my interview')).toBe('');
+    const mixed = '1. عاصمة فرنسا هي باريس.\n2. جهّز ثلاث نقاط للاجتماع. خذ نفسًا عميقًا قبله.';
+    expect(answerFault(mixed, worried, 'ar')).toBe('example');
+    expect(withoutExamples(mixed, worried)).toBe('2. جهّز ثلاث نقاط للاجتماع. خذ نفسًا عميقًا قبله.');
+    expect(withoutExamples('Take a deep breath. The capital of France is Paris. You know your work.', 'I am nervous')).toBe('Take a deep breath. You know your work.');
+  });
+
+  it('leaves the same words alone where they answer', () => {
+    for (const [said, asked] of [
+      ['لا أستطيع معرفة الطقس الآن من هنا.', 'كم درجة الحرارة في جدة الآن؟'],
+      ['لا أستطيع معرفة الطقس الآن من هنا. في الشتاء تكون جدة معتدلة.', 'هل أحتاج مظلة اليوم؟'],
+      ['I cannot know the weather from here now.', 'should I take a jacket to the beach today?'],
+      ['The capital of France is Paris.\nThe capital of Japan is Tokyo.', 'capitals of France and Japan'],
+      ['1. Breathe.\n\n2. Write three points.', 'I am nervous'],
+    ] as const) {
+      expect(answerFault(said, asked, 'en'), said).toBeNull();
+      expect(withoutExamples(said, asked)).toBe(said);
+    }
   });
 
   it('turns a fault into a cross with its reason, and no fault into an answer: words are no deed, so no tick', () => {
@@ -410,6 +441,29 @@ describe('an order hidden in a hope, a need or a complaint', () => {
       ['السباك ما جا للحين', 'في الطريق.'], ['فيصل كل شوي يسألني عن المخططات', 'استلمها.'], ['المجلس يبي المحضر الليلة', 'المحضر عندهم.'], ['جهازي امتلأ', 'فيه ٣٠ قيقا فاضية.'], ['الجواز ينتهي في مارس', 'التجديد مقدم.'], ['باقي علي لطارق ٢٠٠ ريال', 'ما عليك شي له.'], ['فيه غلط إملائي في الموقع', 'تصلح.'], ['هذا الرقم يزعجني كل يوم', 'انحظر.'], ['الزحمة قوية وبتأخر على هند', 'هند تدري.'], ['المكتب حار مرة', 'صار ٢٢.'], ['الضيوف بيوصلون المطار بدري', 'السواق ينتظرهم.'], ['إيجار الشهر', 'مدفوع.'],
     ] as const)
       for (const toDo of [false, true]) expect([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
+  });
+
+  it('has it where a thing was asked about as if it may be, and is told as if it were', () => {
+    for (const [asked, said] of [
+      ['what are the odds of moving the meeting to Sunday', 'The meeting is on Sunday.'],
+      ['do you think the supplier could be paid this week', 'The supplier has the money.'],
+      ['any hope of the invoice reaching accounting today', 'Accounting has the invoice.'],
+      ['is it possible to get the door locked', 'Yes, the door is locked.'],
+      ['see that the driver waits at the gate', 'The driver waits at the gate.'],
+      ['هل ممكن ينلغي الموعد اليوم', 'تم إلغاء الموعد.'],
+      ['فيه أمل يوصل الملف لسارة', 'الملف عند سارة.'],
+    ] as const)
+      expect(onlyAnswered(said, asked), asked).not.toBeNull();
+    for (const [asked, said] of [
+      ['what are the odds of rolling a six', 'One in six.'],
+      ['what are the chances of snow in Riyadh', 'Very unlikely.'],
+      ['can a PDF hold sound', 'Yes, it can.'],
+      ['is it possible to learn to swim at fifty', 'Yes, many people do.'],
+      ['any way to open a zip file without a program', 'Windows can open it by itself.'],
+      ['هل ممكن أسافر بدون تأشيرة', 'حسب جنسيتك والبلد.'],
+      ['هل ممكن آكل بعد الرياضة', 'نعم، بعد نصف ساعة.'],
+    ] as const)
+      expect(onlyAnswered(said, asked), asked).toBeNull();
   });
 
   it('says nothing beside small talk, advice and answers to questions', () => {

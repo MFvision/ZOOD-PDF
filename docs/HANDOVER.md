@@ -56,6 +56,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   How badly made containers end is PDFium's own reading, its odd turns too (`Words` in `mend.rs`):
   12,000 random ones gave the pages the screen shows. Where the screen takes page 2 from inside such
   a container, the tools do as well, so that they work on the page that was seen.
+- **Pages dragged onto another tab (L53)** arrive whatever is done next: showing or closing a tab,
+  opening a file and Quit wait for them (`pageCopies` in `state/AppContext.tsx`). Before, the tab
+  clicked at once had no new pages and the copy was given up. On a long file the click waits until
+  they are there. Linux, web build.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
@@ -71,6 +75,28 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   typed too: a joined spec once did not compile), then the unit tests.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
+
+## Find and redact: the word that was asked for, whole, and nothing else (2027-01-01, pull request 176)
+
+Row L56 and what was found around it. All of it was measured on the Arabic files in `tests/corpus`,
+with the engine built for the web, on Linux.
+
+- **A page turned by 90 or 270 degrees.** Its words were measured along the page's own x instead of
+  along their line, wherever a letter stands for an `/ActualText` (Chrome's Arabic) or is a drawing
+  (Type 3). Search and Redact put their boxes up to 14 points beside the word, and some words were
+  cut in two and not found. A page now answers the same whichever way it is turned
+  (`warraq-core/tests/turned_pages.rs`).
+- **The first letter stayed.** Chrome writes variable fonts such as Cairo as drawings, and the box
+  round such a letter was as wide as its ink, so a redaction could leave a thin ا behind. The font's
+  own widths are used now.
+- **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
+  Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
+  goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
+- **Not solved by this:** in the computer app the page view does the redacting, and it takes every
+  letter its box touches: in lines set close together (a Google Docs file) the ل and ن of the line
+  above go too. Urdu in Nastaliq stands higher than the box, and its first letters stay.
+- **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
+  (row L57, in the reader we carry, `vendor/hayro-syntax`).
 
 ## iPhone and iPad: work that is not saved yet is never lost or written over (2026-12-31)
 
@@ -334,6 +360,31 @@ fixed, each with a test that fails on the commit before its fix.
   model is there. The engine's own English was shown before. `e2e/ask-words.mjs`.
 - **An example of its own instructions** ("The capital of France is Paris") given as the answer to
   something else is asked for again, and a second time is a cross (`EXAMPLES` in `ask/checks.ts`).
+  Each sentence is looked at by itself: two examples one under the other had passed for an answer.
+  Someone who says how they feel is then asked about that alone (`FEELING_PROMPT` in `ask/answer.ts`),
+  also when they were told today's date for an answer.
+- **What the lighter model gets wrong, caught after it** (found with the real Qwen3.5 2B, 2027-01-01;
+  `e2e/ask-answers.mjs` plays its replies back). A quick tool picked for what no tool does («احذف
+  الملفات القديمة» got Compress) is not offered (`notForATool` in `ask/orders.ts`), and one that is
+  offered is told in the words of its button, never the model's. A text in another language than it
+  was asked for in, and a translation handed back as it came, are asked for once more
+  (`ask/tongue.ts`); the second try of a translation has only
+  `translatorPrompt`, since with the whole instructions the model strayed again. Still wrong, a text
+  waits unpasted and a translation says so. That it is in Arabic does not make it a good translation:
+  "Please meet on Monday" came back for «تأجل الاجتماع إلى الاثنين», and nothing marks that. A drafted reply
+  that passes over a number, an address or an account it was asked for is written once more with a
+  blank for it, or says which question it leaves out (`detailLeftOut` in `ask/draft.ts`). Other
+  questions it passes over are not marked: nothing in "Yes, see you then" says which it answers.
+- **Words everyone says all day** ("say it again", "never", "none of them", «دايما») picked a
+  setting's choice by themselves and changed it with a tick (`WEAK` in `ask/fuzzy.ts`).
+- **A choice's own word, said of something else** ("my flight was long", "my car is red",
+  "orange juice", «القوائم المالية جاهزة») changed the sidebar, the accent colour or the theme, with a
+  tick. A setting known only by a word of one of its choices now has to be asked for ("make it
+  green", «ابي الزجاج»), or be all that was said ("purple"): `choiceAskedFor` in `ask/fuzzy.ts`.
+- **An order worded as whether it may be** ("what are the odds of cancelling my membership today",
+  «هل ممكن يتحول المبلغ») and answered as if it were done has the truth beside it: the answer has
+  to say how likely, how, or yes or no (`saysIfItMay` in `ask/checks.ts`). The weather remarked on
+  ("it is hot today") is not looked up on the web.
 - **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
@@ -355,9 +406,10 @@ fixed, each with a test that fails on the commit before its fix.
   English ones right and 2 asked again, none taken for the opposite. Not tried with a microphone.
 
 Tried on Linux, with a stand-in for the desktop host and for the models' replies. The host's own
-tests also ran on GitHub's Windows machine (at `48509059`). Not tried: a real Windows PC or Mac,
-the real models, a microphone. Known and left: a chat answer with a wrong amount that names no
-page is not marked.
+tests also ran on GitHub's Windows machine (at `48509059`). The real lighter model was tried behind
+the panel on Linux, by the tester and for the faults it made; the larger ones were not. Not tried: a
+real Windows PC or Mac, a microphone. Known and left: a chat answer with a wrong amount that names no
+page is not marked; the lighter model still gets facts of history wrong, and nothing marks that.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -931,6 +983,9 @@ What the checker met while testing the second round (G12 to G14, and two tests):
   A page gone to is looked at again when the view lies still and brought to the middle: keys in one
   breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
   strip stays where it is left.
+- **A key counts from the page gone to (G18)**, until the view rests there. On a slow computer a jump
+  arriving late said the page before, and Page Up with the right arrow a quarter of a second later
+  came out as one key (about 1 run of eight keys in 44 at a quarter of the speed; 0 of 132 after).
 - **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
   `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
   leaves the strip alone.
@@ -1067,7 +1122,7 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
-## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L43 and D8)
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43 and D8)
 
 Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
 a list or a table changed the lines round it. Not released.
@@ -1088,6 +1143,13 @@ a list or a table changed the lines round it. Not released.
   the line the page draws for them is found in the page's own content (`word_lines.rs`, in
   `warraq-pdf` and in `warraq-core`), and new words get it where the old ones had it. A table's
   rules, and the line of a form that an answer is written on, stay.
+- **Bold, red, larger and raised words stay so (L33).** One letter corrected in "Date: 1 May" took
+  the bold off "Date:", because a text was written again in what most of it is set in. Each word is
+  now drawn as the one it stands for was: its font, colour, size, lean, outline, and how high it
+  stands (`word_looks.rs` and `said.rs` in `warraq-pdf`; `carry.rs` in `warraq-core` compares the
+  words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
+  another font of the text made heavier, or in the font the host gives. In the sample files 47
+  texts have such words, and every one of them lost some of it before.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word
@@ -1098,14 +1160,18 @@ a list or a table changed the lines round it. Not released.
   again before the page has caught up with its last move sets out from where it is now (D8).
 - **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
   `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
-  Tests: `edit_lines.rs`, `edit_ground.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
-  `edit-underline.spec.ts` and `added-text.spec.ts`.
+  Tests: `edit_lines.rs`, `edit_ground.rs`, `edit_looks.rs`, `undrawn_spaces.rs`, `text_blocks.rs`,
+  and in a browser `edit-underline.spec.ts`, `edit-looks.spec.ts` and `added-text.spec.ts`.
 - **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
   beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
   it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
   can still be cut or joined wrongly (16 of the 554 above). Columns closer than 1.6 times the size
   of their letters are read as one. On a band that changes colour a longer word wraps. A heading
   set very wide and alone in its line is read letter by letter.
+  Of the looks (L33): letters set wider apart or stretched are drawn as the font has them; where the
+  only font given is a bold one, plain Arabic words beside bold ones come bold; two figures over
+  each other (SO₄²⁻) come beside each other, each on its own side; and of a text with more than 64
+  looks the rest are drawn as most of it.
 - **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
   in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 

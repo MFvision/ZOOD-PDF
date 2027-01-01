@@ -70,4 +70,5 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    (2027-01-01). Drawing is unchanged.
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
-`drawn_states.rs` beside them for 6 and 7.
+`drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and
+`turned_pages.rs` for 11.

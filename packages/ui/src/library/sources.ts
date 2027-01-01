@@ -98,6 +98,15 @@ export const isDevicePath = (key: string): boolean => /^(?:[a-zA-Z]:[\\/]|\\\\|\
  */
 export const heldFiles = new Map<string, File>();
 
+/**
+ * Forgets a file in hand that does not open. The one chosen again for a hit
+ * was damaged, and it was kept: the next press said "damaged" once more, and
+ * never asked for the good one (the checker, 2027-01-01).
+ */
+export function letGoOf(file: File): void {
+  for (const [key, held] of heldFiles) if (held === file) heldFiles.delete(key);
+}
+
 function fromFile(key: string, file: File): IngestFile {
   return {
     key,

@@ -11,6 +11,7 @@ use warraq_text::{
 };
 
 pub mod blanks;
+mod carry;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
@@ -25,6 +26,7 @@ pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 mod word_lines;
+mod word_looks;
 
 pub use text::{ParagraphFont, ParagraphReplacement};
 pub use tools::{call_static, Reply};
@@ -115,11 +117,21 @@ struct PageGlyphs {
     /// Whether any is in one of Warraq's marks.
     marked: bool,
     /// Each block of text of its own, by its number, in the page's order.
-    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+    blocks: Vec<(u32, GlyphSet)>,
     /// The operator that drew each glyph of the page's content, and where
     /// the pen stood as each operator began.
     drawn_by: Vec<u32>,
     shows: Vec<(f32, f32)>,
+    /// Each glyph of the page's content, as `drawn_by` lists them.
+    starts: Vec<Start>,
+}
+
+/// Where a glyph is drawn from.
+struct Start {
+    /// The block it is in.
+    block: Option<u32>,
+    /// Where the pen stood; none for a space.
+    at: Option<(f32, f32)>,
 }
 
 /// The document drawn without its text (`export.picture`), made once when
@@ -444,7 +456,25 @@ impl Document {
         }
         let blocks = members
             .into_iter()
-            .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
+            .map(|(id, members)| (id, take(&mut members.into_iter())))
+            .collect();
+        // Where the pen stood, not where a glyph is read: the dots of a letter
+        // can be a glyph of their own, with no text but the `/ActualText`
+        // round it and its letter. A space says nothing (the one after the
+        // last word of a line may hang over the edge), nor does a glyph with
+        // no text at all.
+        let says = |n: usize| {
+            let round = texts.iter().flat_map(|texts| {
+                (inside[n].iter()).find_map(|k| texts.get(*k as usize)?.as_ref())
+            });
+            (round.chain(&glyphs[n].text).next()).is_some_and(|text| !text.trim().is_empty())
+        };
+        let starts = (marked.pens.iter().zip(&held).take(page_glyphs))
+            .enumerate()
+            .map(|(n, (pen, block))| Start {
+                block: *block,
+                at: says(n).then_some(*pen),
+            })
             .collect();
         let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
         drawn_by.truncate(page_glyphs);
@@ -455,6 +485,7 @@ impl Document {
             blocks,
             drawn_by,
             shows,
+            starts,
         })
     }
 
@@ -625,6 +656,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::text::size_matching_width;
+    use warraq_pdf::said::{Face, Outline, Said};
 
     fn cairo() -> Vec<u8> {
         std::fs::read(format!(
@@ -659,35 +691,17 @@ mod tests {
             .sum::<f32>()
             / 1000.0
             * 10.0;
+        let said = Said::plain(text, Face::given(&font).unwrap(), Outline::None);
+        let matched = |width: f32| size_matching_width(&[&line(text, width)], &said, 10.0);
         // The original face set the words in 85% of Cairo's width: Cairo comes down to match.
-        let narrower = line(text, natural * 0.85);
-        let size = size_matching_width(&font, &[&narrower], 10.0, warraq_text::Direction::Rtl);
+        let size = matched(natural * 0.85);
         assert!((size - 8.5).abs() < 0.05, "{size}");
         // Never larger than the original size, never below three quarters of it.
-        let wider = line(text, natural * 1.3);
-        assert_eq!(
-            size_matching_width(&font, &[&wider], 10.0, warraq_text::Direction::Rtl),
-            10.0
-        );
-        let tiny = line(text, natural * 0.3);
-        assert_eq!(
-            size_matching_width(&font, &[&tiny], 10.0, warraq_text::Direction::Rtl),
-            7.5
-        );
+        assert_eq!(matched(natural * 1.3), 10.0);
+        assert_eq!(matched(natural * 0.3), 7.5);
         // Nothing to measure: the size as it was.
-        assert_eq!(
-            size_matching_width(&font, &[], 10.0, warraq_text::Direction::Rtl),
-            10.0
-        );
-        assert_eq!(
-            size_matching_width(
-                b"not a font",
-                &[&narrower],
-                10.0,
-                warraq_text::Direction::Rtl
-            ),
-            10.0
-        );
+        assert_eq!(size_matching_width(&[], &said, 10.0), 10.0);
+        assert!(Face::given(b"not a font").is_err());
     }
 
     fn corpus(name: &str) -> Vec<u8> {

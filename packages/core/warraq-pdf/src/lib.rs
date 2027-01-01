@@ -35,6 +35,7 @@ pub mod picture;
 pub mod rasterizer;
 mod rebase;
 pub mod redaction;
+pub mod said;
 mod show;
 pub mod signature;
 pub mod standards;
@@ -44,6 +45,7 @@ pub mod tiff;
 pub mod tounicode;
 mod unnamed;
 pub mod word_lines;
+pub mod word_looks;
 
 pub use annotate::MarkAt;
 pub use appearance::{needs_shaping, AppearanceReport};

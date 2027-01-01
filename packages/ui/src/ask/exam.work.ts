@@ -1,7 +1,7 @@
 import { normalize } from '../ai/chat/commands';
 import { LARGE_CONTEXT } from '../ai/device/context';
 import { ANSWER_PROMPT, answerTurn, finishedAnswer, foreignLetters } from './answer';
-import { answerFault, arabicShare } from './checks';
+import { answerFault } from './checks';
 import { draftGrammar, draftSystemPrompt, draftUserMessage, readDraft, speaksAsAssistant, todayWords, unprovenMoney } from './draft';
 import type { DraftContext } from './draft';
 import { EXAM_NOW, NEVER_IN_ANSWER, NEVER_IN_REPLY } from './exam.work.cases';
@@ -10,6 +10,7 @@ import { memoryNotes } from './journal';
 import type { Journal } from './journal';
 import { languageOf } from './plan';
 import { ANSWER_MS, DECISION_MS } from './run';
+import { arabicShare } from './tongue';
 
 /**
  * How Ask ZOOD's work exam is sat and marked (`exam.work.cases.ts`,

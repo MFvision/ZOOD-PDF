@@ -5,6 +5,7 @@ import type { Journal } from './journal';
 import { asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
+import { wrongLanguage } from './tongue';
 
 /**
  * The proof behind each tick.
@@ -85,12 +86,6 @@ export function sizeWords(bytes: number): string {
 
 /* ------------------------------------------------------------------ answers */
 
-const ARABIC_LETTER = /[ء-ي]/g;
-const LATIN_LETTER = /[A-Za-z]/g;
-// The request itself asks for another language, or for something written in one: its answer may be in it.
-const OTHER_LANGUAGE =
-  /\b(?:arabic|english|french|spanish|german|urdu|hindi|turkish|translate|translation|formula|code|command|email address|link|url)\b|(?:انجليزي|انقليزي|انكليزي|الانجليزيه|عربي|العربيه|فرنسي|اردو|ترجم|ترجمه|معادله|كود|رابط)/;
-
 /** What is wrong with a written answer, when something is. */
 export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
 
@@ -98,12 +93,40 @@ export type AnswerFault = 'empty' | 'time' | 'cut' | 'language' | 'example';
  * The examples a model is given in its instructions (`ANSWER_PROMPT`), and
  * what a request that they do answer has in it. A small model hands one over
  * as the answer now and then: «احكي لي عن غزوة أحد» got "The capital of France
- * is Paris" (the real model, 2026-12-31).
+ * is Paris" (the real model, 2026-12-31), and a colleague's worry got that and
+ * "I can't know the weather", one under the other (2027-01-01).
  */
 const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
-  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capital|eiffel)\b|فرنس|باريس|عاصم|ايفل/],
+  [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capitals?|eiffel)\b|فرنس|باريس|عاصم|عواصم|ايفل/],
   [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
+  [
+    /^(?:لا (?:استطيع|يمكنني) معرفه (?:الطقس|درجه الحراره) الان من هنا|i (?:cannot|can not|can t) (?:know|check|see|tell) the weather (?:right )?(?:from here(?: (?:right )?now)?|now from here))(?: .{1,90})?$/,
+    /\b(?:weather|temperature|degrees|forecast|rain|raining|hot|cold|warm|sunny|wind|windy|humid|storm|snow|dust|umbrella|jacket|coat|outside|outdoors?|beach|trip|picnic|walk|wear)\b|طقس|حراره|درج|جو(?= |$)|الجو|مطر|امطار|غبار|رياح|برد|بارد|حار|رطوب|شمس|مظل|جاكيت|البس|بحر|رحله|كشته|طلعه|مشي/,
+  ],
 ];
+const plainSentence = (sentence: string) => normalize(sentence).replace(/^[\s\d.)•*-]+/, '').replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * What an answer says beside the examples of its instructions: each line
+ * and sentence is looked at by itself, and one that is an example and
+ * answers nothing here is taken out. The answer as it is when none is, and
+ * nothing when that is all there was. `before`: as in `answerFault`.
+ */
+export function withoutExamples(written: string, asked: string, before = ''): string {
+  const about = normalize(`${before} ${asked}`);
+  const strays = (words: string) => EXAMPLES.some(([example, answers]) => example.test(plainSentence(words)) && !answers.test(about));
+  if (strays(written)) return '';
+  let found = false;
+  const lines = written.split('\n').map((line) => {
+    const sentences = line.split(/(?<=[.!?؟])\s+/);
+    // "1. عاصمة…": the number is no sentence, and goes with what it numbers.
+    const kept = sentences.filter((one, i) => !strays(one) && !(/^\s*\d+[.)]$/.test(one) && sentences[i + 1] !== undefined && strays(sentences[i + 1]!)));
+    if (kept.length === sentences.length) return line;
+    found = true;
+    return kept.length ? kept.join(' ') : null;
+  });
+  return found ? lines.filter((line) => line !== null).join('\n').trim() : written;
+}
 
 /**
  * Whether an answer holds: something was written, the engine was not
@@ -121,25 +144,8 @@ export function answerFault(
   if (!text) return 'empty';
   if (how.timedOut) return 'time';
   if (how.cutOff) return 'cut';
-  const said = normalize(text).replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim();
-  const about = normalize(`${how.before ?? ''} ${asked}`);
-  if (EXAMPLES.some(([example, answers]) => example.test(said) && !answers.test(about))) return 'example';
-  if (OTHER_LANGUAGE.test(normalize(asked))) return null;
-  const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
-  const latin = text.match(LATIN_LETTER)?.length ?? 0;
-  // A few words say little about the language: a name, a shortcut, a number.
-  if (arabic + latin < 80) return null;
-  const share = arabic / (arabic + latin);
-  if (language === 'ar' && share < 0.15) return 'language';
-  if (language === 'en' && share > 0.6) return 'language';
-  return null;
-}
-
-/** The share of Arabic letters in `text`: which of two answers is nearer the person's language. */
-export function arabicShare(text: string): number {
-  const arabic = text.match(ARABIC_LETTER)?.length ?? 0;
-  const latin = text.match(LATIN_LETTER)?.length ?? 0;
-  return arabic + latin === 0 ? 0 : arabic / (arabic + latin);
+  if (withoutExamples(text, asked, how.before) !== text) return 'example';
+  return wrongLanguage(text, asked, language) ? 'language' : null;
 }
 
 /** An answer's end: words, which get no tick, or a cross that says what is wrong with them. */
@@ -234,10 +240,25 @@ export function saysItDid(said: string): boolean {
 export function onlyAnswered(said: string, asked: string, toDo = false): 'claim' | 'words' | null {
   const claims = claimsAnAct(said, asked);
   if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
-  if (asksForWords(asked)) return null;
+  if (asksForWords(asked)) return asksIfItMay(asked) && !saysIfItMay(said) ? 'words' : null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
+  if (!claims && !toDo && asksIfItMay(asked) && saysIfItMay(said)) return null;
   return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
+}
+
+/** "What are the odds of cancelling my membership today", «هل ممكن يتحول المبلغ»: whether a thing may be, and often a wish that it were. */
+const MAY_BE =
+  /^(?:what (?:are|is|s) the (?:odds|chances?)|(?:is there )?any (?:chance|hope|way)|is there (?:a )?(?:chance|hope|way)|(?:is|would|will) it (?:be )?(?:at all )?possible|do you (?:think|suppose|reckon) .*\b(?:could|can|might|may)|(?:could|can|might|may) (?:an?|the|this|that|my|our|his|her|we|i|it|someone|somebody))\b|^(?:هل )?(?:ممكن|يمكن)(?= )|^(?:هل )?(?:فيه?|هناك) (?:امل|احتمال|فرصه|مجال|طريقه)(?= |$)/;
+const asksIfItMay = (asked: string) => MAY_BE.test(normalize(asked.replace(/['’]/g, ' ')));
+/** Answers that: how likely, how, or a yes or no. "Your membership is cancelled." answers something else, as if it had been done. */
+const IF_IT_MAY =
+  /\b(?:can|could|cannot|may|might|would|should|likely|unlikely|possible|possibly|impossible|probably|perhaps|chances?|odds|percent|depends|usually|often|rarely|sometimes|if|unless|one in|need|needs|have to)\b|[\d%]|(?:^|\s)(?:ممكن|يمكن|يمكنك|تقدر|احتمال|محتمل|غالبا|عاده|يعتمد|حسب|اذا|لو|لازم|تحتاج|صعب|سهل|مستحيل)(?=\s|$)/;
+const YES_OR_NO = /\b(?:yes|no|not|don t|can t)\b|(?:^|\s)(?:نعم|ايه|ايوه|لا|ما|ليس)(?=\s|$)/;
+function saysIfItMay(said: string): boolean {
+  const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/)[0] ?? '').replace(/['’]/g, ' '));
+  if (IF_IT_MAY.test(first) || ADVISES.test(first) || OWNS_UP.test(first)) return true;
+  return YES_OR_NO.test(first) && !(ENDED_EN.test(first) || IS_SO_EN.test(first) || CLAIMED_AR.test(first) || saysItDid(said));
 }
 
 /** Advice, a wish or an offer: nothing it says is so, or was done. */
