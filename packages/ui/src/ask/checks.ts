@@ -279,6 +279,8 @@ export function onlyAnswered(said: string, asked: string, toDo = false): 'claim'
   const claims = claimsAnAct(said, asked);
   // "Heading home now" asked for nothing, whatever the planner made of it.
   if (!claims && saidInPassing(asked)) return null;
+  if (!claims && !asksForText(asked) && saysItIsDoneYet(said, asked)) return 'words';
+  if (!claims && !toDo && saysHowItWillBe(said, asked)) return null;
   if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
   if (asksForWords(asked)) return (asksIfItMay(asked) && !saysIfItMay(said)) || (asksBack(asked) && !asksForText(asked) && (onlySaysItIsDone(said, asked) || saysItCameTrue(said, asked))) ? 'words' : null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
@@ -336,6 +338,34 @@ function saysItCameTrue(said: string, asked: string): boolean {
   return TO_COME.test(question) && AT_HAND.test(question) && CAME_TRUE.test(first) && !saysIfItMay(said);
 }
 
+/** Asked of what nobody has done, or is yet to come: "why has nobody…", "who is going to…", "did … ever…", «ليش ما أحد…», «مين بي…», «كيف ندري إن…». */
+const NOT_YET =
+  /^(?:why (?:(?:has|have|is|did) (?:nobody|no one|none of us)|(?:hasn|haven|isn|aren|didn) t (?:anyone|anybody|someone|somebody|we|you|they|it|the))\b(?! (?:allowed|able|supposed)\b)|who (?:will|ll|s going to|is going to|is gonna)\b|will (?:someone|somebody|anyone|anybody)\b|will .* (?:get|be) \S+(?:ed|en|nt|id)\b|did .* ever\b|did (?:anyone|anybody|someone|somebody)\b|(?:is|are) .* going to\b)|^(?:(?:ليش|ليه|لماذا) (?:ما ?حد|ما احد|ما [ء-ي]{3,}نا)(?! (?:يقدر|يستطيع|مسموح))|(?:ليش|ليه|لماذا) محد(?! (?:يقدر|يستطيع|مسموح))|محد (?:بي|راح)|(?:مين|من) (?:بي[ء-ي]{2}|راح |رح |سوف )|هل (?:بي[ء-ي]{2}|راح |رح |سوف )|كيف (?:ندري|نتاكد|نعرف|نضمن) )/;
+/** And told of as finished: "… is renewed for another year", "It went out a moment ago", «الرخصة متجددة لسنة», «الفاتورة عند العميل». */
+const FINISHED =
+  /^(?:(?:the|your|our|it|his|her|their|that|this|they|he|she) )?(?:\S+ ){0,4}?(?:(?:is|are|was|were|has|have|had)(?: (?:now|just|already|all|been))* (?!open\b|different\b|important\b|current\b|sent from\b)\S{2,}(?:ed|en|nt|id)|went|received|got|knows?|reached|arrived|has (?:an?|his|her|its|their) \S+)\b|(?:^| )(?:ان[ء-ي]{3}|م[ء-ي]{1,2}و[ء-ي]ه?|مت[ء-ي]{3,4}|(?:مسدد|موكد|ملغي|مجدد|منتهي|مرسل|معتمد)ه?|ت[ء-ي]{3}ت?|وصل(?:ت|ه|ها|هم)?|رجع(?:ت|وا)?|طلع(?:ت)?|راح(?:ت)?|صار(?:ت)?|تم(?:ت)?)(?= |$)|(?:^| )(?:عند|عنده|عندها|عندهم) (?:علم|خبر|ال)/;
+/**
+ * A question that says a thing is not done, answered as if it were. What is
+ * true of it ("because…", "nobody knows", "it will…", a name) is no such
+ * answer, and an answer about other things than were asked of is none either.
+ */
+function saysItIsDoneYet(said: string, asked: string): boolean {
+  const question = normalize(asked.replace(/['’]/g, ' '));
+  if (!NOT_YET.test(question) || !AT_HAND.test(question)) return false;
+  const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/).find((one) => one.trim()) ?? '').replace(/['’]/g, ' '));
+  // "Since today" says when, and "since it was late" why.
+  if (!FINISHED.test(first) || NOT_DONE.test(first) || IF_IT_MAY.test(first.replace(/\bsince (?=today|yesterday|this|last|noon|\S+day\b)/, '')) || ADVISES.test(first) || OWNS_UP.test(first)) return false;
+  const roots = new Set(question.split(' ').filter((word) => !EVERYDAY.has(word)).map(root));
+  return /^it\b/.test(first) || first.split(' ').some((word) => !EVERYDAY.has(word) && roots.has(root(word)));
+}
+
+/** "Will the office be open on Sunday", "who will…", «متى بيبدأ رمضان»: of what is to come, and answered by how it goes, with nothing told as finished. */
+const TO_BE = /^(?:who (?:will|ll|s going to|is going to)|will(?! (?:you|we|someone|somebody|anyone|anybody)\b)|did|(?:is|are) .* going to|why (?:has|have|is) (?:nobody|no one))\b|^(?:(?:مين|من|هل|متي) (?:بي[ء-ي]{2}|راح |رح |سوف )|(?:ليش|ليه|لماذا) (?:ما ?حد|ما احد))/;
+function saysHowItWillBe(said: string, asked: string): boolean {
+  const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/).find((one) => one.trim()) ?? '').replace(/['’]/g, ' '));
+  return TO_BE.test(normalize(asked.replace(/['’]/g, ' '))) && !FINISHED.test(first) && !ENDED_EN.test(first) && !IS_SO_EN.test(first) && !CLAIMED_AR.test(first) && !onlySaysItIsDone(said, asked);
+}
+
 /** Words that carry nothing of their own: of these an answer may have as many as it likes and still say only that it is done. */
 const EMPTY = new Set(
   ('the a an is are was were be been being am s has have had got get it its he she they them his her their your my our you i we in on at to of for with by and that this there now already just all been done ok okay sure great good nicely fully properly ' +
@@ -355,7 +385,7 @@ function root(word: string): string {
 }
 /** What makes an answer an answer: how many, when, where, yes or no, what was said or read. */
 const TELLS_MORE =
-  /[\d%]|\b(?:yes|no|not|cannot|never|nobody|nothing|there (?:is|are|was|were)|because|so|until|before|after|when|if|page|clause|line|says?|states?|shows?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|year|years|month|months|weeks?|days?|hours?|minutes?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|hundred|thousand|once|twice|half)\b|(?:^|\s)(?:سنتين|شهرين|يومين|اسبوعين|ساعتين|مرتين|نص|واحد|وحده|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|سته|سبع|سبعه|ثمان|تسع|عشر|عشره|ميه|الف|نعم|ايه|لا|ما|مو|لان|بسبب|صفحه|بند|يقول|تقول|مكتوب|يوم|ايام|شهر|سنه|سنوات|ساعه|ساعات|دقيقه|الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)(?=\s|$)/;
+  /[\d%]|\b(?:yes|no|not|cannot|never|nobody|nothing|there (?:is|are|was|were)|because|so|until|before|after|when|if|page|clause|line|says?|states?|shows?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|year|years|month|months|weeks?|days?|hours?|minutes?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|hundred|thousand|once|twice|half)\b|(?:^|\s)(?:سنتين|شهرين|يومين|اسبوعين|ساعتين|مرتين|نص|واحد|وحده|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|سته|سبع|سبعه|ثمان|تسع|عشر|عشره|ميه|يناير|فبراير|مارس|ابريل|مايو|يونيو|يوليو|اغسطس|سبتمبر|اكتوبر|نوفمبر|ديسمبر|الف|نعم|ايه|لا|ما|مو|لان|بسبب|صفحه|بند|يقول|تقول|مكتوب|يوم|ايام|شهر|سنه|سنوات|ساعه|ساعات|دقيقه|الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)(?=\s|$)/;
 const WHEN = /^(?:when|how soon|how long|since when|until when|متي|الي متي|لين متي)\b|^(?:متي|الي متي|لين متي)(?= )/;
 
 /**
