@@ -28,10 +28,16 @@ final class StoreScreenshotTests: XCTestCase {
 
     /// Papers made for these pictures (`scripts/ios/store-samples.mjs`), never
     /// the test corpus: its pages name the project's old code name, and the
-    /// pictures of 0.2.0 showed it in the store.
+    /// pictures of 0.2.0 showed it in the store. The English pictures show
+    /// English papers, all but the guide and the poem: those two are there to
+    /// show Arabic.
     private static let guide = "store-guide"
     private static let invoice = "store-invoice"
     private static let report = "store-report"
+
+    private static func paper(_ name: String, _ language: String) -> String {
+        language == PartBApp.arabic || name == guide || name == "store-poem" ? name : "\(name)-en"
+    }
 
     /// A library that looks like a person's: those papers under the names a
     /// person would give them, in the run's language.
@@ -49,7 +55,8 @@ final class StoreScreenshotTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appending(path: "store-\(language)-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for entry in names {
-            let source = try XCTUnwrap(bundle.url(forResource: entry.fixture, withExtension: "pdf"), "\(entry.fixture).pdf is in the UI test bundle")
+            let paper = Self.paper(entry.fixture, language)
+            let source = try XCTUnwrap(bundle.url(forResource: paper, withExtension: "pdf"), "\(paper).pdf is in the UI test bundle")
             let name = language == PartBApp.arabic ? entry.ar : entry.en
             try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(name).pdf"))
         }
@@ -58,7 +65,7 @@ final class StoreScreenshotTests: XCTestCase {
 
     /// One named document, copied where the app may write it.
     private func named(_ fixture: String, ar: String, en: String, language: String) throws -> URL {
-        let source = try PartBApp.copyFixture(fixture)
+        let source = try PartBApp.copyFixture(Self.paper(fixture, language))
         let target = source.deletingLastPathComponent().appending(path: "\(language == PartBApp.arabic ? ar : en).pdf")
         try FileManager.default.moveItem(at: source, to: target)
         return target
@@ -85,7 +92,7 @@ final class StoreScreenshotTests: XCTestCase {
 
     private func openDocument(_ fixture: String, ar: String, en: String, language: String, appearance: String = "light", extra: [String] = []) throws -> PartBApp {
         let file = try named(fixture, ar: ar, en: en, language: language)
-        return try PartBApp.launch(language: language, appearance: appearance, file: file, arguments: ["-theme", "zood", "-warraqFresh", "1"] + extra)
+        return try PartBApp.launch(language: language, appearance: appearance, file: file, arguments: ["-theme", "zood", "-warraqFresh", "1", "-warraqStoreShots", "1"] + extra)
     }
 
     /// What a person's own document looks like: no "not in your library"
@@ -190,15 +197,19 @@ final class StoreScreenshotTests: XCTestCase {
     func test05Markup() throws {
         for language in Self.languages {
             let ui = try openDocument(Self.report, ar: "تقرير الربع الثالث", en: "Q3 report", language: language)
-            ui.waitForPage(containing: "ال")
+            ui.waitForPage(containing: language == PartBApp.arabic ? "ال" : "quarter")
             tidy(ui)
             ui.app.buttons["document.markup"].tap()
             ui.tapMarkup("markup.highlight")
-            // A stroke of the highlighter over the first lines.
+            // A stroke of the highlighter along the summary's second line. The
+            // paper is as wide as the page view, so its height is known.
             let page = ui.page
             if page.waitForExistence(timeout: 10) {
-                let a = page.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.18))
-                let b = page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.18))
+                let width = page.frame.width
+                let line = width * 297 / 210 * 0.437
+                let corner = page.coordinate(withNormalizedOffset: .zero)
+                let a = corner.withOffset(CGVector(dx: width * 0.85, dy: line))
+                let b = corner.withOffset(CGVector(dx: width * 0.2, dy: line))
                 a.press(forDuration: 0.1, thenDragTo: b, withVelocity: .slow, thenHoldForDuration: 0.1)
             }
             ui.tapMarkup("markup.ink")
@@ -211,27 +222,18 @@ final class StoreScreenshotTests: XCTestCase {
     func test06Sign() throws {
         for language in Self.languages {
             let ui = try openDocument(Self.invoice, ar: "فاتورة أكتوبر", en: "October invoice", language: language)
-            ui.waitForPage(containing: "فاتورة")
+            ui.waitForPage(containing: language == PartBApp.arabic ? "فاتورة" : "Invoice")
             tidy(ui)
             ui.app.buttons["document.markup"].tap()
             let canvas = ui.openSignatureCanvas()
-            if canvas.waitForExistence(timeout: 10) {
-                // A handwritten-looking signature: a looping line drawn in
-                // short joined strokes, then an underline.
-                var points: [CGVector] = []
-                for k in 0...28 {
-                    let t = CGFloat(k) / 28
-                    let x = 0.12 + 0.72 * t + 0.05 * sin(t * .pi * 8)
-                    let y = 0.5 - 0.22 * sin(t * .pi * 4) * (1 - 0.5 * t) - 0.06 * cos(t * .pi * 8)
-                    points.append(CGVector(dx: x, dy: y))
-                }
-                for (a, b) in zip(points, points.dropFirst()) {
-                    canvas.coordinate(withNormalizedOffset: a)
-                        .press(forDuration: 0.01, thenDragTo: canvas.coordinate(withNormalizedOffset: b), withVelocity: .fast, thenHoldForDuration: 0)
-                }
-                canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.8))
-                    .press(forDuration: 0.02, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.76)), withVelocity: .fast, thenHoldForDuration: 0)
-            }
+            XCTAssertTrue(canvas.waitForExistence(timeout: 10), "the signature canvas")
+            // A test's finger only draws straight lines, which in the 0.2.0
+            // pictures looked like nobody's signature: the app draws this one
+            // (`signedForTheStore`, Debug builds).
+            let clear = ui.app.buttons["signature.clear"]
+            let deadline = Date(timeIntervalSinceNow: 10)
+            while !clear.isEnabled, Date() < deadline { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.3)) }
+            XCTAssertTrue(clear.isEnabled, "a signature is drawn")
             shot("06-sign", language)
             ui.app.terminate()
         }
@@ -240,7 +242,7 @@ final class StoreScreenshotTests: XCTestCase {
     func test07Pages() throws {
         for language in Self.languages {
             let ui = try openDocument(Self.report, ar: "تقرير الربع الثالث", en: "Q3 report", language: language)
-            ui.waitForPage(containing: "ال")
+            ui.waitForPage(containing: language == PartBApp.arabic ? "ال" : "quarter")
             tidy(ui)
             ui.viewControl("document.thumbnails.toggle", menuLabel: language == PartBApp.arabic ? "المصغّرات" : "Thumbnails")
             _ = ui.app.buttons["thumbnail.0"].waitForExistence(timeout: 10)
@@ -254,7 +256,7 @@ final class StoreScreenshotTests: XCTestCase {
         guard isPad else { throw XCTSkip("two pages side by side is for the wide screens") }
         for language in Self.languages {
             let ui = try openDocument(Self.report, ar: "تقرير الربع الثالث", en: "Q3 report", language: language, extra: ["-view.layout", "book"])
-            ui.waitForPage(containing: "ال")
+            ui.waitForPage(containing: language == PartBApp.arabic ? "ال" : "quarter")
             tidy(ui)
             shot("08-two-pages", language)
             ui.app.terminate()
@@ -299,7 +301,7 @@ final class StoreScreenshotTests: XCTestCase {
     func test11Share() throws {
         for language in Self.languages {
             let ui = try openDocument(Self.invoice, ar: "فاتورة أكتوبر", en: "October invoice", language: language)
-            ui.waitForPage(containing: "فاتورة")
+            ui.waitForPage(containing: language == PartBApp.arabic ? "فاتورة" : "Invoice")
             tidy(ui)
             let share = ui.app.buttons["document.share"].firstMatch
             if !share.waitForExistence(timeout: 3) || !share.isHittable {
