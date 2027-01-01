@@ -260,3 +260,23 @@ fn only_what_is_written_over_the_signs_is_told_from_the_line() {
     let whole = [(60.0, line), (20.0, "Name:     Sara")];
     assert_eq!(all(&whole).len(), 1, "{:?}", all(&whole));
 }
+
+/// A name longer than its line goes on past the end of it, in words that are
+/// over no sign: its last one stayed with the form. What is printed after the
+/// line is the form's all the same. And a "…" is wider than most letters, so
+/// none of them hid one as they hide a dot (L121, 2027-01-01).
+#[test]
+fn a_name_longer_than_its_line_is_one_text() {
+    let doc = form("filled-past");
+    let texts: Vec<String> = texts(&doc, 0).into_iter().map(|t| t.0).collect();
+    for words in [
+        "Mohammed Abdulrahman Alotaibi",
+        "Mohammed Abdulrahma",
+        "first",
+        "سارة محمد العلي",
+        "عبدالرحمن محمد عبدالعزيز العتيبي",
+    ] {
+        assert!(texts.iter().any(|t| t == words), "{words}: {texts:#?}");
+    }
+    assert!(texts.iter().any(|t| t.contains("_ (in full)")), "{texts:#?}");
+}
