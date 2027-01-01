@@ -114,7 +114,7 @@ index 00000000..dbf310f1
 +});
 diff --git a/apps/web/e2e/installed-update.spec.ts b/apps/web/e2e/installed-update.spec.ts
 new file mode 100644
-index 00000000..844816e6
+index 00000000..4989cf26
 --- /dev/null
 +++ b/apps/web/e2e/installed-update.spec.ts
 @@ -0,0 +1,197 @@
@@ -267,8 +267,8 @@ index 00000000..844816e6
 +    mkdirSync(join(DATA, folder), { recursive: true });
 +    writeFileSync(join(DATA, folder, 'kept-by-the-update.bin'), Buffer.alloc(3_000_000, folder));
 +  }
-+  // The page's own small storage reaches the disk some seconds after a change.
-+  await page.waitForTimeout(20_000);
++  // The page's own small storage reaches the disk up to a minute after a change.
++  await page.waitForTimeout(90_000);
 +  const was = await stored(page);
 +  await end();
 +  const files = everyFile(DATA);
@@ -317,10 +317,10 @@ index 00000000..844816e6
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..fce0aeb5
+index 00000000..56bd035f
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,142 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -349,6 +349,13 @@ index 00000000..fce0aeb5
 +  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder name, int max);
++  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
++  public static string Front() {
++    var hwnd = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(hwnd, out pid);
++    var title = new StringBuilder(128); GetWindowTextW(hwnd, title, 128);
++    string process = "?"; try { process = Process.GetProcessById((int)pid).ProcessName; } catch { }
++    return process + " [" + Class(hwnd) + "] '" + title + "'";
++  }
 +  public static string All() {
 +    var said = new StringBuilder();
 +    EnumWindows((hwnd, data) => {
@@ -431,10 +438,10 @@ index 00000000..fce0aeb5
 +        $answers.WriteLine('ok')
 +      }
 +      'keys' {
-+        $shell = New-Object -ComObject WScript.Shell
-+        foreach ($one in @(Get-Process warraq-desktop -ErrorAction SilentlyContinue)) { if ($shell.AppActivate($one.Id)) { break } }
++        # Nothing is brought to the front here: that closes the list that was opened.
++        $front = [Panels]::Front()
 +        foreach ($key in [regex]::Matches($rest, '\{\w+\}|.')) { Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait($key.Value) }
-+        $answers.WriteLine('ok')
++        $answers.WriteLine("ok $front")
 +      }
 +      'cancel' { [Panels]::Press([Panels]::Find('warraq-desktop'), 2) | Out-Null; $answers.WriteLine('ok') }
 +      'close' {
@@ -458,10 +465,10 @@ index 00000000..fce0aeb5
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..f31808d5
+index 00000000..4d6dd2e8
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,271 @@
+@@ -0,0 +1,274 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -528,7 +535,9 @@ index 00000000..f31808d5
 +}
 +
 +/** Keys pressed on the keyboard itself: an opened list is a window of Windows', which the page's own keys do not reach. */
-+export const pressKeys = (keys: string) => hands(`keys ${keys}`);
++export async function pressKeys(keys: string): Promise<void> {
++  console.log(`keys ${keys} to ${await hands(`keys ${keys}`)}`);
++}
 +
 +/** What is in the name's box of the file window that is open, or null. */
 +async function panel(): Promise<string | null> {
@@ -563,6 +572,7 @@ index 00000000..f31808d5
 +export async function end(): Promise<void> {
 +  await hands('close');
 +  await pause(4000);
++  if (execFileSync('tasklist', ['/FI', 'IMAGENAME eq warraq-desktop.exe'], { encoding: 'utf8' }).includes('warraq-desktop')) console.log('4 s after its window was closed the app still runs; it is ended');
 +  await app?.browser.close().catch(() => undefined);
 +  stop();
 +  await pause(1500);
