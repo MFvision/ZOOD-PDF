@@ -8,7 +8,7 @@
 //! the line alone does not tell which it was. What stands between the two and
 //! beside them does, and where it does not, the Latin words are read first.
 
-use crate::extract::{Class, Unit};
+use crate::extract::{units_from_clusters, Class, Unit};
 use std::ops::Range;
 
 /// Parts of a line looked at beside a number or for the end of a bracket, at
@@ -20,10 +20,12 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// What sizes are given in, and hours: always after their number.
-const MEASURES: [&str; 40] = [
+const MEASURES: [&str; 58] = [
     "KB", "MB", "GB", "TB", "PB", "kb", "mb", "gb", "tb", "Kb", "Mb", "Gb", "Tb", "kB", "Kbps",
     "Mbps", "Gbps", "bit", "bits", "byte", "bytes", "Hz", "kHz", "MHz", "GHz", "kg", "KG", "Kg",
-    "mg", "km", "KM", "Km", "cm", "CM", "mm", "MM", "ml", "kW", "kWh", "mAh",
+    "mg", "km", "KM", "Km", "cm", "CM", "mm", "MM", "ml", "kW", "kWh", "mAh", "MP", "px", "dpi",
+    "fps", "rpm", "pcs", "inch", "inches", "seconds", "mins", "minutes", "hrs", "hours", "days",
+    "weeks", "months", "years", "users",
 ];
 const HALVES_OF_DAY: [&str; 4] = ["AM", "PM", "am", "pm"];
 
@@ -142,6 +144,42 @@ fn is_a_size(units: &[Unit], gap: &Range<usize>) -> bool {
     let measures = MEASURES.contains(&first.as_str());
     (measures || hour && HALVES_OF_DAY.contains(&first.as_str()))
         && before.is_none_or(|unit| unit.class != Class::Num)
+}
+
+/// Whether a few Latin words with a number at their right end are seen from
+/// their other end, as in the cell of an Arabic table: nobody writes "GB 16",
+/// "AM 9:30" or "March 2026 12". How many signs of that it is: a road has its
+/// "KM 12".
+pub(crate) fn ends_in_its_first_number(visual: &[String]) -> i32 {
+    let units = units_from_clusters(&visual[visual.len().saturating_sub(MAX_LOOK)..]);
+    let number = |k: usize| units.get(k).is_some_and(|unit| unit.class == Class::Num);
+    let blanks = units.iter().rev().take_while(|unit| blank(unit)).count();
+    let end = units.len() - blanks;
+    // "9:30" and "1,200.50" are one.
+    let mut from = end;
+    while from > 0 {
+        let joins = from < end && sign(&units[from - 1]).is_some_and(|c| ".,:".contains(c));
+        if number(from - 1) || joins && from > 1 && number(from - 2) {
+            from -= 1;
+        } else {
+            break;
+        }
+    }
+    let gap = units[..from]
+        .iter()
+        .rev()
+        .take_while(|unit| blank(unit))
+        .count();
+    let gap = from - gap..from;
+    if from == end || gap.is_empty() || gap.start == 0 {
+        return 0;
+    }
+    let road = word_before(&units, gap.start, Class::Ltr).1;
+    match is_a_day(&units, &gap) || is_a_size(&units, &gap) {
+        true if matches!(road.as_str(), "KM" | "Km") => 1,
+        true => 2,
+        false => 0,
+    }
 }
 
 /// "25°C" is seen as "C°25".
@@ -457,6 +495,39 @@ mod tests {
             ],
             Rtl,
         );
+    }
+
+    /// "GB 16" alone, as in a table's cell, is «16 GB» in an Arabic text. What
+    /// stands before its number in English too is not.
+    #[test]
+    fn a_size_that_is_seen_from_its_other_end_is_known_for_one() {
+        let ends =
+            |text: &str, direction| super::ends_in_its_first_number(&seen_of(text, direction));
+        for size in [
+            "16 GB",
+            "1.4 kg",
+            "9:30 AM",
+            "12 March 2026",
+            "27 inch ",
+            "1,500 users",
+        ] {
+            assert_eq!(ends(size, Rtl), 2, "{size}");
+            assert_eq!(ends(size, Ltr), 0, "{size}");
+        }
+        assert_eq!(ends("KM 12", Ltr), 1, "on a road");
+        for name in [
+            "ISO 27001",
+            "Windows 11",
+            "PM 2.5",
+            "Galaxy S24",
+            "March 2026",
+            "16",
+            "GB",
+            "",
+        ] {
+            assert_eq!(ends(name, Rtl), 0, "{name}");
+            assert_eq!(ends(name, Ltr), 0, "{name}");
+        }
     }
 
     #[test]

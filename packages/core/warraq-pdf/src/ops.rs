@@ -1,7 +1,7 @@
 //! Text operations on existing pages: append a shaped line, replace a word.
 use crate::blocks::{Area, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
-use crate::said::{Face, Outline, Said};
+use crate::said::{way_of, Face, Outline, Said};
 use crate::text_walk::Matrix;
 use crate::word_lines::WordLines;
 use crate::{Error, PdfDocument, Result};
@@ -493,7 +493,7 @@ pub fn replace_paragraph(
         Outline::None
     };
     let said = Said::plain(edit.text, Face::given(edit.font)?, outline)
-        .running(edit.direction, Signs::Right);
+        .running(way_of(edit.text, edit.direction), Signs::Right);
     let fitted = fit(&said, edit.font_size, edit.leading, area.2, area.3);
     let (_, lines_drawn) = pdf.set_text(
         page_index,

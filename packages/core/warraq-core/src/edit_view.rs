@@ -15,7 +15,7 @@ use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
 use warraq_pdf::word_looks::Seen;
 use warraq_pdf::Matrix;
 use warraq_text::{
-    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_and_glyphs, whole_paragraph, Paragraph,
+    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_beside, whole_paragraph, Paragraph,
     Piece, PositionedGlyph, TextLine,
 };
 
@@ -118,13 +118,15 @@ fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f3
     (2 * about(*kind) > all).then_some(*set_in)
 }
 
-/// The lines glyphs are read as, each as most of its letters are set, with
-/// those letters and where each is among the glyphs.
+/// The lines glyphs are read as, beside the words of the page that are `apart`
+/// from them, each as most of its letters are set, with those letters and where
+/// each is among the glyphs.
 fn lines_as_set(
     glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
     runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
 ) -> Vec<(TextLine, Vec<Letter>)> {
-    lines_and_glyphs(glyphs)
+    lines_beside(glyphs, apart)
         .into_iter()
         .map(|(line, members)| {
             let letters: Vec<Letter> = members
@@ -813,8 +815,12 @@ impl Document {
             from
         };
         let from = drawn(&set);
+        // What was written here is no part of these lines, but tells how a
+        // number beside it is read.
+        let apart = page.blocks.iter().filter(|_| reading == Reading::Own);
+        let apart = (apart.flat_map(|(_, set)| &set.glyphs).cloned()).collect::<Vec<_>>();
         let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) =
-            (lines_as_set(&set.glyphs, |g| from[g].clone()).into_iter()).unzip();
+            (lines_as_set(&set.glyphs, &apart, |g| from[g].clone()).into_iter()).unzip();
         let read: BTreeSet<usize> = (letters.iter().flatten())
             .filter_map(Letter::lead)
             .collect();
@@ -837,7 +843,7 @@ impl Document {
                     turn_and_scale(info.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
                 let (glyphs, from) = (in_frame(&set.glyphs, upright), drawn(set));
                 let mut lines: Vec<(TextLine, Vec<Letter>)> =
-                    (lines_as_set(&glyphs, |g| from[g].clone()).into_iter())
+                    (lines_as_set(&glyphs, &[], |g| from[g].clone()).into_iter())
                         .map(|(line, letters)| (snug(line), letters))
                         .collect();
                 if lines.is_empty() {

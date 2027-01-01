@@ -101,8 +101,25 @@ pub struct Said<'a> {
     of: Vec<usize>,
     looks: Vec<Look>,
     faces: Vec<Face<'a>>,
-    /// Which way each letter of it runs.
+    /// Which way each letter of it runs, and all of its lines.
     levels: Levels,
+    way: Option<Direction>,
+}
+
+/// Which way the words of a text run whose lines start at the edge that such a
+/// text starts at: that way, whatever script they begin with. Not when none of
+/// their letters is of it and some are of the other: a sentence that takes the
+/// place of one in another language runs its own way.
+pub fn way_of(text: &str, set: Direction) -> Direction {
+    let of = |rtl: bool| {
+        text.chars()
+            .any(|c| c.is_alphabetic() && is_rtl_char(c) == rtl)
+    };
+    match (of(true), of(false)) {
+        (true, false) => Direction::Rtl,
+        (false, true) => Direction::Ltr,
+        _ => set,
+    }
 }
 
 /// Letters of one look that stand side by side in a line, as they are seen:
@@ -146,6 +163,7 @@ impl<'a> Said<'a> {
             looks,
             faces,
             levels: Levels::of("", None, Signs::Right),
+            way: None,
         };
         for (at, c) in single_spaced(text) {
             said.text.push(c);
@@ -155,18 +173,18 @@ impl<'a> Said<'a> {
         said
     }
 
-    /// The same words in a text that runs this way, as the box does that they
-    /// are typed in: all of its lines, whichever script one of them begins with.
-    /// Not when none of their letters is of that way and some are of the other,
-    /// for a sentence that takes the place of one in another language runs its
-    /// own way. The signs of its numbers stand where `signs` says.
-    pub fn running(mut self, direction: Direction, signs: Signs) -> Said<'a> {
-        let letters = || self.text.chars().filter(|c| c.is_alphabetic());
-        let of_it = |c: char| is_rtl_char(c) == (direction == Direction::Rtl);
-        let its_own = letters().next().is_some() && !letters().any(of_it);
-        let base = (!its_own).then_some(direction);
-        self.levels = Levels::of(&self.text, base, signs);
+    /// The same words, all of their lines running this way, as the box does that
+    /// they are typed in, whichever script one of them begins with. The signs of
+    /// their numbers stand where `signs` says.
+    pub fn running(mut self, way: Direction, signs: Signs) -> Said<'a> {
+        self.way = Some(way);
+        self.levels = Levels::of(&self.text, self.way, signs);
         self
+    }
+
+    /// Which way all of its lines run, where that is settled.
+    pub(crate) fn way(&self) -> Option<Direction> {
+        self.way
     }
 
     pub(crate) fn looks(&self) -> &[Look] {
@@ -230,6 +248,13 @@ impl<'a> Said<'a> {
                             let glyphs = shaper.shape_run(&self.text[part], direction);
                             let placed = glyphs.into_iter().map(|g| ShapedGlyph {
                                 offset: g.offset + from,
+                                // A sign is named as it is seen, as Word does
+                                // it: Chrome turns each round that it puts in
+                                // the order it is read.
+                                text: match shaper.turned(&g) {
+                                    Some(seen) => seen.to_string(),
+                                    None => g.text,
+                                },
                                 ..g
                             });
                             placed.collect()
@@ -453,12 +478,15 @@ mod tests {
             seen(two(text).running(Direction::Rtl, Signs::Right)),
             [1, 0]
         );
-        // An English sentence in the place of an Arabic one runs its own way.
-        let text = "two words";
-        assert_eq!(
-            seen(two(text).running(Direction::Rtl, Signs::Right)),
-            [0, 1]
-        );
+        // An English sentence in the place of an Arabic one runs its own way, and
+        // an Arabic one in that of an English one.
+        for set in [Direction::Rtl, Direction::Ltr] {
+            assert_eq!(way_of("two words", set), Direction::Ltr);
+            assert_eq!(way_of("كلمتان 2", set), Direction::Rtl);
+            for text in [text, "12-15", ""] {
+                assert_eq!(way_of(text, set), set);
+            }
+        }
         // The sign of a number stands on the side it is given.
         let text = "نسبة 18%";
         for (signs, looks) in [(Signs::Right, vec![0, 1, 0]), (Signs::Left, vec![1, 0])] {

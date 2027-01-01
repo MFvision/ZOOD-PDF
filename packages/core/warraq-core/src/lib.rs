@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use serde::Serialize;
 use std::sync::Arc;
+use warraq_pdf::blocks::{BlockInfo, Layout};
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
@@ -397,10 +398,11 @@ impl Document {
                     .find_map(|k| block_of.get(*k as usize).copied().flatten())
             })
             .collect();
-        // Which way each of them runs: what it says is read so, not guessed.
+        // Which way the words of each run: what it says is read so, not guessed.
         let ways: HashMap<u32, Direction> = if held.iter().any(Option::is_some) {
             let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
-            let way = |b: &warraq_pdf::blocks::BlockInfo| Some((b.id, b.layout.direction?));
+            let way = |b: &Layout| b.words.or(b.direction);
+            let way = |b: &BlockInfo| Some((b.id, way(&b.layout)?));
             blocks.iter().filter_map(way).collect()
         } else {
             HashMap::new()

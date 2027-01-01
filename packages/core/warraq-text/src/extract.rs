@@ -2,10 +2,11 @@
 //!
 //! Input: glyphs in any order with page positions (y grows downwards), font size
 //! and the Unicode text each glyph maps to. Output: lines of LOGICAL text.
-use crate::bidi::{Direction, Signs};
+use crate::bidi::{visual_runs_in, Direction, Signs};
 use crate::guests;
 use crate::normalize::{fold_presentation_forms, mirror_bracket};
-use crate::ways::{ways, Seen, Way};
+use crate::ways::{ways, Apart, Seen, Way};
+use std::cmp::Ordering;
 use unicode_bidi::{bidi_class, BidiClass};
 use unicode_normalization::UnicodeNormalization;
 
@@ -172,6 +173,38 @@ impl TextLine {
         }
     }
 
+    /// Which way a line runs by where its letters stand, when they would be
+    /// seen in another order in one that runs the other way.
+    pub fn way_seen(&self) -> Option<Direction> {
+        let at: Vec<(usize, char)> = self.text.char_indices().collect();
+        if at.len() != self.spans.len() {
+            return None;
+        }
+        // How often the next letter to the right is further left on the page.
+        let back = |direction: Direction| {
+            let (mut count, mut last) = (0, f32::MIN);
+            for run in visual_runs_in(&self.text, Some(direction)) {
+                let from = at.partition_point(|(byte, _)| *byte < run.range.start);
+                let to = at.partition_point(|(byte, _)| *byte < run.range.end);
+                let drawn = (from..to).filter(|k| !at[*k].1.is_whitespace());
+                let mut drawn: Vec<f32> = drawn.map(|k| self.spans[k].0).collect();
+                if run.direction == Direction::Rtl {
+                    drawn.reverse();
+                }
+                for x in drawn {
+                    count += usize::from(x < last - 0.01);
+                    last = x;
+                }
+            }
+            count
+        };
+        match back(Direction::Rtl).cmp(&back(Direction::Ltr)) {
+            Ordering::Less => Some(Direction::Rtl),
+            Ordering::Equal => None,
+            Ordering::Greater => Some(Direction::Ltr),
+        }
+    }
+
     /// The line with its letters taken to be of this size and to stand on
     /// this baseline: its box from their top to a little below it, as
     /// `reconstruct_lines` gives one. For a level line.
@@ -325,7 +358,7 @@ fn units(visual: &[char]) -> Vec<Unit> {
 /// Build reordering units from visual clusters. A cluster (one glyph's text,
 /// logical inside itself, e.g. a folded ligature "لا") is never split; marks
 /// join the preceding unit.
-fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
+pub(crate) fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
     let mut out: Vec<Unit> = vec![];
     for (k, text) in clusters.iter().enumerate() {
         let chars: Vec<char> = text.chars().collect();
@@ -629,28 +662,58 @@ fn unswap_brackets(line: &mut [Said], settled: impl Fn(&Said) -> bool) {
 /// `)1,100(`, whichever way the other signs of its font are: words that were
 /// recognised in a scan one by one are not all turned alike. The end of one
 /// pair and the start of another, «نعم» قال «لا», have their words on the other
-/// side. A sign that is `sure` stays.
+/// side, or are halves of those pairs: "(....)سنة(....)". Of brackets in
+/// brackets, `]]x[[`, the inner ones are turned first and then those round
+/// them. A sign that is `sure` stays.
 fn turn_about_words(line: &mut [Said], sure: impl Fn(&Said) -> bool) {
     use BidiClass::{AL, AN, EN, ET, L, NSM, R};
     let word = |said: &Said| matches!(bidi_class(said.c), L | R | AL | EN | AN | ET | NSM);
+    // How many letters and digits there are before each place.
+    let mut words = vec![0usize; line.len() + 1];
+    for (k, said) in line.iter().enumerate() {
+        words[k + 1] = words[k] + usize::from(word(said));
+    }
     for (open, close) in PAIRS {
         let brackets = matches!(open, '(' | '[' | '{');
         let sign = |said: &Said| said.c == open || said.c == close;
         let at: Vec<usize> = (0..line.len()).filter(|&k| sign(&line[k])).collect();
-        let mut from = 0;
-        while let Some(&[first, last]) = at.get(from..from + 2) {
-            from += 1;
-            let (before, held, after) = (&line[..first], &line[first + 1..last], &line[last + 1..]);
-            let about = held.first().is_some_and(|said| said.c != ' ')
-                && held.last().is_some_and(|said| said.c != ' ')
-                && held.iter().any(word)
-                && !before.last().is_some_and(word)
-                && !after.first().is_some_and(word);
-            let may = |k: usize| (brackets || line[k].turned) && !sure(&line[k]);
-            if line[first].c == close && line[last].c == open && about && may(first) && may(last) {
-                (line[first].c, line[last].c) = (open, close);
-                from += 1;
+        // Those that are no half of a pair so far.
+        let mut single: Vec<usize> = vec![];
+        for (n, &last) in at.iter().enumerate() {
+            let Some(&first) = single.last() else {
+                single.push(last);
+                continue;
+            };
+            let inked = |k: usize| line.get(k).is_some_and(|said| said.c != ' ');
+            let says = |from: usize, to: usize| words[to] > words[from];
+            let (begins, ends) = (inked(first + 1), inked(last - 1));
+            let holds = says(first + 1, last);
+            let paired = match (line[first].c == open, line[last].c == open) {
+                // One that is as it was typed, and not the start of one and
+                // that of a turned one: "(يناير )1,100(".
+                (true, false) => ends || !begins || !holds,
+                (false, true) => {
+                    let outside = (first.checked_sub(1).into_iter()).chain([last + 1]);
+                    let mut outside = outside.filter_map(|k| line.get(k));
+                    let about = begins && ends && holds && !outside.any(word);
+                    // The start of "(....)", after a word.
+                    let starts = at.get(n + 1).is_some_and(|&to| {
+                        line[to].c == close
+                            && inked(last + 1)
+                            && to > last + 1
+                            && !says(last + 1, to)
+                    });
+                    let may = |k: usize| (brackets || line[k].turned) && !sure(&line[k]);
+                    about && !starts && may(first) && may(last)
+                }
+                _ => false,
+            };
+            if !paired {
+                single.push(last);
+                continue;
             }
+            (line[first].c, line[last].c) = (open, close);
+            single.pop();
         }
     }
 }
@@ -743,12 +806,12 @@ fn in_order(visual: &[String], way: &Way) -> Vec<Vec<Said>> {
     let mut from = 0;
     for stretch in &way.stretches {
         let (range, direction) = (stretch.range.clone(), stretch.direction);
-        // The blanks before it, whichever way.
-        out.push(reorder_units(units_of(from..range.start), None).0);
+        // The blanks before it, the way the row is read.
+        out.push(reorder_units(units_of(from..range.start), Some(way.direction)).0);
         out.push(reorder_units(units_of(range.clone()), Some(direction)).0);
         from = range.end;
     }
-    out.push(reorder_units(units_of(from..visual.len()), None).0);
+    out.push(reorder_units(units_of(from..visual.len()), Some(way.direction)).0);
     if way.direction == Direction::Rtl {
         out.reverse();
     }
@@ -1533,6 +1596,15 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
 /// [`reconstruct_lines`], with the glyphs each line is read from: their
 /// indices in `glyphs`, spaces and marks among them.
 pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>)> {
+    lines_beside(glyphs, &[])
+}
+
+/// The same where the page has more words, those of `apart`, which are read by
+/// themselves: a number with no words on its line runs as those beside it do.
+pub fn lines_beside(
+    glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
+) -> Vec<(TextLine, Vec<usize>)> {
     // The slice is in CONTENT order, which carries information geometry does not:
     // a shaper emits a mark immediately next to the base it belongs to (before it
     // for right-to-left runs, after it for left-to-right ones) and positions it at
@@ -1973,7 +2045,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
 
     // 4. each line in the order it is read, which its neighbours have a say in
     let seen: Vec<Seen> = rows.iter().map(Row::seen).collect();
-    let found = ways(&seen);
+    let found = ways(&seen, &Apart::of(apart));
     let mut out = vec![];
     let (mut signed, mut marked) = (vec![], vec![]);
     for (row, way) in rows.into_iter().zip(found) {

@@ -77,7 +77,11 @@ pub struct Layout {
     /// From one baseline to the next.
     pub leading: Option<f32>,
     pub alignment: Option<Alignment>,
+    /// At which edge its lines start: at the right one in a text from there.
     pub direction: Option<Direction>,
+    /// Which way its words run where it is not that: an English sentence in the
+    /// place of an Arabic one.
+    pub words: Option<Direction>,
     /// How many breaks the text has of its own after each line but the last:
     /// none where a line only ran out of room, two where a blank one follows.
     /// Empty when that is not known, or there is none.
@@ -106,7 +110,7 @@ impl Layout {
             Ok(b"Justify") => Some(Alignment::Justify),
             _ => None,
         };
-        let direction = match properties.get(b"Dir").and_then(Object::as_name) {
+        let way = |key: &[u8]| match properties.get(key).and_then(Object::as_name) {
             Ok(b"RTL") => Some(Direction::Rtl),
             Ok(b"LTR") => Some(Direction::Ltr),
             _ => None,
@@ -127,7 +131,8 @@ impl Layout {
             edges,
             leading,
             alignment,
-            direction,
+            direction: way(b"Dir"),
+            words: way(b"Words"),
             breaks,
         }
     }
@@ -148,10 +153,14 @@ impl Layout {
                 Alignment::Justify => "/A/Justify",
             });
         }
-        if let Some(d) = self.direction {
-            out.push_str(match d {
-                Direction::Rtl => "/Dir/RTL",
-                Direction::Ltr => "/Dir/LTR",
+        for (key, way) in [("/Dir", self.direction), ("/Words", self.words)] {
+            out.push_str(match way {
+                Some(_) => key,
+                None => continue,
+            });
+            out.push_str(match way {
+                Some(Direction::Rtl) => "/RTL",
+                _ => "/LTR",
             });
         }
         if self.breaks.iter().any(|n| *n > 0) {
@@ -1346,6 +1355,7 @@ impl PdfDocument {
             leading: Some(leading),
             alignment: Some(new.alignment),
             direction: Some(new.direction),
+            words: new.said.way().filter(|way| *way != new.direction),
             breaks: breaks_between(written_lines.into_iter()),
         };
         let stretch = written(id, &layout, matrix, &inside);
@@ -1595,6 +1605,7 @@ mod tests {
             leading: Some(14.4),
             alignment: Some(Alignment::Justify),
             direction: Some(Direction::Rtl),
+            words: Some(Direction::Ltr),
             breaks: vec![0, 2, 1],
         };
         let read = |s: &str| {
@@ -1608,7 +1619,7 @@ mod tests {
         assert_eq!(read("/L 14.4").leading, Some(14.4));
         assert_eq!(read(""), Layout::default());
         assert_eq!(
-            read("/Box[340 100]/L -3/A/Sideways/Dir 7"),
+            read("/Box[340 100]/L -3/A/Sideways/Dir 7/Words/Up"),
             Layout::default()
         );
         assert_eq!(

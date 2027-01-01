@@ -11,6 +11,7 @@ mod guests;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installed;
 pub mod normalize;
+mod numbers;
 pub mod paragraph;
 pub mod search;
 pub mod shape;
@@ -20,8 +21,9 @@ pub use bidi::{
     base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, Levels, Signs, VisualRun,
 };
 pub use extract::{
-    clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
-    with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Told, Turned,
+    clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, lines_beside,
+    reconstruct_lines, with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine,
+    Told, Turned,
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
 pub use guests::begins_on_the_left;

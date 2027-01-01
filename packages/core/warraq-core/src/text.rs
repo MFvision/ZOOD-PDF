@@ -10,7 +10,7 @@ use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
-use warraq_pdf::said::{Face, Outline, Said};
+use warraq_pdf::said::{way_of, Face, Outline, Said};
 use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, Signs, TextLine};
@@ -93,6 +93,17 @@ pub(crate) fn size_matching_width(lines: &[&TextLine], said: &Said<'_>, size: f3
         return size;
     }
     size * (was / now).clamp(0.75, 1.0)
+}
+
+/// Which way words run that take the place of this text: as its box does, or
+/// their own way (`way_of`). Where its own words were all of the script that runs
+/// the other way, and were seen to run its way all the same, as "GB 16" is in the
+/// cell of an Arabic table, they do so too.
+fn way_there(text: &Paragraph, lines: &[TextLine]) -> impl Fn(&str) -> Direction {
+    let set = text.direction;
+    let seen = |line: &TextLine| line.way_seen() == Some(set);
+    let so = way_of(&text.text, set) != set && lines.iter().any(seen);
+    move |words| if so { set } else { way_of(words, set) }
 }
 
 /// Refuses letters of a size that nobody could read or see whole.
@@ -263,7 +274,7 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
-        let signs = TextLine::signs(&how.lines);
+        let (way, signs) = (way_there(&para, &how.lines), TextLine::signs(&how.lines));
         let cover = self.cover_for(index, &fonts, &para, &how);
         // Of words that only a picture shows, the picture says the colour.
         let (loose, color) = (
@@ -284,8 +295,8 @@ impl Document {
             };
             let lines: Vec<&TextLine> = how.lines.iter().filter(said).collect();
             let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
-            let was = looks.in_given(&texts.join("\n"), font)?;
-            let was = was.running(para.direction, signs);
+            let texts = texts.join("\n");
+            let was = looks.in_given(&texts, font)?.running(way(&texts), signs);
             let size = size_matching_width(&lines, &was, looks.looks.size);
             // To a thousandth: read back from the page it is a hair off, and
             // each correction would add its own.
@@ -295,7 +306,7 @@ impl Document {
             let said = Said::plain(new_text, Face::given(font)?, Outline::None);
             (said, line_size)
         };
-        let said = said.running(para.direction, signs);
+        let said = said.running(way(new_text), signs);
         drop(fonts);
         let leading = para.leading.max(line_size * 1.15);
 
@@ -483,6 +494,7 @@ impl Document {
         let cover = self.cover_for(index, &fonts, para, how);
         drop(fonts);
         let lines = self.own_lines(index, how)?.drawn;
+        let words = way_there(para, &how.lines)(&para.text);
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -490,6 +502,7 @@ impl Document {
             leading: Some(para.leading),
             alignment: Some(para.alignment),
             direction: Some(para.direction),
+            words: Some(words).filter(|way| *way != para.direction),
             breaks: how.breaks.clone(),
         };
         let upright = how.upright;

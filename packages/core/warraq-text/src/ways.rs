@@ -15,8 +15,10 @@
 //! each by itself.
 
 use crate::bidi::Direction;
-use crate::extract::{classify, Class, Told};
-use crate::guests::is_arabic_digit;
+use crate::extract::{classify, Class, PositionedGlyph, Told};
+use crate::guests::{self, is_arabic_digit};
+use crate::normalize::mirror_bracket;
+use crate::numbers;
 use std::ops::Range;
 
 /// A line as it is seen, from its left end to its right.
@@ -32,6 +34,43 @@ pub(crate) struct Seen<'a> {
     pub y: f32,
     pub size: f32,
     pub angle: f32,
+}
+
+impl Seen<'_> {
+    /// Whether a sign that faces another says what was typed. Where there is no
+    /// Arabic letter that is one that is drawn the other way round, so an English
+    /// line that runs from the right.
+    fn has_turned_signs(&self) -> bool {
+        let faces = |text: &String| text.chars().any(|c| mirror_bracket(c) != c);
+        (self.visual.iter().zip(&self.typed)).any(|(text, typed)| *typed && faces(text))
+    }
+}
+
+/// A letter that stands on the page with the lines and is of none of them: Edit
+/// takes each text that was written with ZOOD by itself. Where it stands, and
+/// which way its text runs.
+pub(crate) struct Apart {
+    x: f32,
+    y: f32,
+    direction: Direction,
+}
+
+impl Apart {
+    /// Those of a level text that says which way it runs, in their order down
+    /// the page.
+    pub(crate) fn of(glyphs: &[PositionedGlyph]) -> Vec<Apart> {
+        let apart = |glyph: &PositionedGlyph| {
+            let told = glyph.told.filter(|_| glyph.angle.abs() <= 0.001)?;
+            Some(Apart {
+                x: glyph.x,
+                y: glyph.y,
+                direction: told.direction,
+            })
+        };
+        let mut apart: Vec<Apart> = glyphs.iter().filter_map(apart).collect();
+        apart.sort_by(|a, b| a.y.total_cmp(&b.y));
+        apart
+    }
 }
 
 /// A stretch of a line that is read by itself: all of it, a cell of a row, one
@@ -55,6 +94,12 @@ pub(crate) struct Way {
 /// least, in the size of the letters, and so many of the line's usual spaces.
 const GUTTER: f32 = 1.6;
 const SPACES: f32 = 2.5;
+/// And so wide where the line over or under it is parted at the same place: one
+/// of its edges is as near as this to that of the gap there, in the size of the
+/// letters, or both are nearer.
+const LINED_UP: f32 = 1.0;
+const EDGE: f32 = 0.5;
+const STRAIGHT: f32 = 0.15;
 
 // What tells which way a stretch runs, and how much each thing counts. A sum
 // over 0 is a text that runs from right to left. Each of these can be a third
@@ -73,6 +118,10 @@ const LAST: f32 = 0.15;
 const SMALL: f32 = 1.0;
 /// Each sign that stands on the one side of its word and not on the other.
 const SIGN: f32 = 1.2;
+/// Each quotation mark that stands as in a text from the left, which says less:
+/// German has them the other way round, some type them so in Arabic, and
+/// "التالي »" has an arrow.
+const TURNED: f32 = 0.3;
 /// Small words, and signs, that count, at most: a third says nothing new.
 const MOST: i32 = 2;
 /// What the nearest stretch over or under it says, if that has a few words.
@@ -120,9 +169,17 @@ const SMALL_ARABIC: [&str; 24] = [
 ];
 /// The longest of them, in letters.
 const LONGEST: usize = 5;
+/// Letters are on the row of a line that stand no higher over it than this, and
+/// no lower under it, in the size of its own.
+const LEVEL: f32 = 0.3;
 /// Parts of a line looked at for the end of a bracket, at most.
 const MAX_LOOK: usize = 200;
+/// And for the letter nearest to a gap.
+const NEAR: usize = 20;
 
+/// Signs that stand about a word, the one that opens first.
+const BRACKETS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
+const MARKS: [(char, char); 1] = [('«', '»')];
 /// Signs that stand right after a word, and those that stand before a text.
 const CLOSING: &str = ".,:;!?،؛؟…";
 const BULLETS: &str = "•▪●◦○■□☐✓✔➢❖‣·";
@@ -265,10 +322,11 @@ impl<'a> Look<'a> {
         count
     }
 
-    /// Its signs that stand as in a text that runs from right to left, less
-    /// those that stand as in one that runs the other way.
-    fn signs(&self) -> i32 {
-        self.closing() + self.brackets() + self.bullets() + self.percents()
+    /// Its signs that stand as in a text that runs from right to left, less those
+    /// that stand as in one that runs the other way: those that say the same of a
+    /// number. A full stop does not ([`Look::closing`]).
+    fn sure(&self) -> i32 {
+        self.pairs(&BRACKETS) + self.pairs(&MARKS) + self.bullets() + self.percents()
     }
 
     /// "٥٠٪" alone in a cell has its sign on the left where the text runs from
@@ -329,12 +387,12 @@ impl<'a> Look<'a> {
             && (after.starts_with(|c: char| c.is_ascii_lowercase()) || after == "NET")
     }
 
-    /// A bracket opens before a word and closes after it. Only one whose text is
-    /// what was typed tells which way that is. Not those round a word that come
-    /// after another of its script: they run as the two do, in any line
-    /// (UAX #9 N0).
-    fn brackets(&self) -> i32 {
-        const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('«', '»')];
+    /// A bracket opens before a word and closes after it, and so does a quotation
+    /// mark. Only one whose text is what was typed tells which way that is. Not
+    /// those that run as the words about them do in any line: brackets round a
+    /// word that come after another of its script (UAX #9 N0), and marks between
+    /// two others.
+    fn pairs(&self, of: &[(char, char)]) -> i32 {
         let at = |k: usize| {
             let c = self
                 .visual
@@ -342,8 +400,8 @@ impl<'a> Look<'a> {
                 .chars()
                 .next()
                 .filter(|_| self.typed[k])?;
-            let pair = PAIRS.into_iter().find(|pair| pair.0 == c || pair.1 == c)?;
-            Some((pair, pair.0 == c))
+            let pair = of.iter().find(|pair| pair.0 == c || pair.1 == c)?;
+            Some((*pair, pair.0 == c))
         };
         let mut signs = 0;
         let mut k = 0;
@@ -367,15 +425,29 @@ impl<'a> Look<'a> {
                 }
                 continue;
             };
+            // ":) … :(" seen from the other end: each belongs to what is outside.
+            let ((out, within), (inside, beyond)) = (
+                self.held(&(from..from + 1), &[]),
+                self.held(&(to..to + 1), &[]),
+            );
+            if opens && (out && !within || beyond && !inside) {
+                continue;
+            }
             k = to + 1;
             let first = self.words.partition_point(|word| word.range.start < from);
             let last = self.words.partition_point(|word| word.range.start < to);
-            let before = match way {
-                Direction::Ltr => first.checked_sub(1).and_then(|n| self.words.get(n)),
-                Direction::Rtl => self.words.get(last),
+            let left = first.checked_sub(1).and_then(|n| self.words.get(n));
+            let right = self.words.get(last);
+            let (before, after) = match way {
+                Direction::Ltr => (left, right),
+                Direction::Rtl => (right, left),
             };
-            let mut round = self.words[first..last].iter().chain(before);
-            if before.is_none() || first == last || round.any(|word| word.direction != way) {
+            let alike = |word: &Word| word.direction == way;
+            let as_they_do = before.is_some_and(alike)
+                && (of == BRACKETS || after.is_some_and(alike))
+                && first < last
+                && self.words[first..last].iter().all(alike);
+            if !as_they_do {
                 signs += 2 * sign;
             }
         }
@@ -399,7 +471,6 @@ struct Part {
     x: (f32, f32),
     /// Whether it has letters that are written from the right, and others.
     scripts: (bool, bool),
-    digits: bool,
     /// Its value, where it is a number and no more.
     number: Option<u32>,
     /// The script of the letter at its right end.
@@ -412,6 +483,10 @@ struct Part {
     weight: f32,
     /// Which way it runs, where the file says that of all of it.
     told: Option<Direction>,
+    /// Which way a number with no letters beside it is set, where it tells that,
+    /// and whether it begins with a minus.
+    set: Option<Direction>,
+    minus: bool,
 }
 
 impl Part {
@@ -419,7 +494,21 @@ impl Part {
         let look = Look::at(&line.visual[range.clone()], &line.typed[range.clone()]);
         let (rtl, ltr) = (look.letters(Direction::Rtl), look.letters(Direction::Ltr));
         let last = look.words.last().map(|word| word.direction);
-        let signs = look.signs();
+        let turned = look.pairs(&MARKS).min(0);
+        let mut signs = look.closing() + look.sure() - turned;
+        if rtl == 0 && ltr > 0 {
+            signs += guests::ends_in_its_first_number(&line.visual[range.clone()]);
+        }
+        let number = (rtl == 0 && ltr == 0).then(|| line.visual[range.clone()].concat());
+        let set = number
+            .as_deref()
+            .and_then(|seen| match look.sure().signum() {
+                1 => Some(Direction::Rtl),
+                -1 => Some(Direction::Ltr),
+                // ".5" may be a half, or "5." seen in a text from the right.
+                _ if look.closing() < 0 => Some(Direction::Ltr),
+                _ => numbers::way_of(seen),
+            });
         let (from_right, others) = (ARABIC * rtl as f32, ltr as f32);
         let letters = (from_right - others) / (from_right + others).max(1.0);
         let counted = |count: i32| count.clamp(-MOST, MOST) as f32;
@@ -446,19 +535,20 @@ impl Part {
         let own = match told {
             Some(Direction::Rtl) => TOLD,
             Some(Direction::Ltr) => -TOLD,
-            None => own + SIGN * counted(signs),
+            None => own + SIGN * counted(signs) + TURNED * counted(turned),
         };
         Part {
             x: (line.drawn[range.start].0, line.drawn[range.end - 1].1),
             range,
             scripts: (rtl > 0, ltr > 0),
-            digits: look.kinds.contains(&Kind::Digit),
             number: look.number(),
             last,
-            signs,
+            signs: signs + turned,
             own,
             weight: (words as f32 / A_FEW).min(1.0),
             told,
+            set,
+            minus: number.as_deref().is_some_and(numbers::begins_with_a_minus),
         }
     }
 
@@ -471,13 +561,14 @@ impl Part {
 
     /// Which way it is read, when what it says comes to `sum` with those beside
     /// it. One in a single script is read its own way wherever it stands, but
-    /// where one of its own signs says it is not.
+    /// where one of its own signs says it is not. A number alone in its line runs
+    /// as the lines beside it do ([`Part::of_a_number`]).
     fn direction(&self, sum: f32) -> Direction {
         if let Some(told) = self.told {
             return told;
         }
         let rtl = match self.scripts {
-            (false, false) => self.digits && self.signs > 0 && sum > 0.0,
+            (false, false) => sum > 0.0,
             (false, true) => self.signs > 0 && sum > 0.0,
             (true, false) => self.signs >= 0 || sum >= 0.0,
             (true, true) if sum == 0.0 => self.last == Some(Direction::Rtl),
@@ -489,46 +580,140 @@ impl Part {
             Direction::Ltr
         }
     }
+
+    /// Whether it has no letters, and nothing says which way it runs.
+    fn is_free(&self) -> bool {
+        self.scripts == (false, false) && self.told.is_none()
+    }
+
+    /// Which way it is read where it has no letters, in a `row` that runs so: as
+    /// the number says itself, or else with the row. What `begins` a row from
+    /// the right is the number of an item: "1-", which is seen as "-1".
+    fn of_a_number(&self, row: Direction, begins: bool) -> Option<Direction> {
+        let minus = self.minus && !(begins && row == Direction::Rtl);
+        let way = self.set.unwrap_or(if minus { Direction::Ltr } else { row });
+        self.is_free().then_some(way)
+    }
+
+    /// Which way the text runs that stands beside it on its row and is read
+    /// `apart`, the nearest of them, and whether it stands on the right of that.
+    fn row_of(&self, line: &Seen, apart: &[Apart], left: &mut usize) -> Option<(Direction, bool)> {
+        let far = LEVEL * line.size;
+        let from = apart.partition_point(|letter| letter.y < line.y - far);
+        let to = apart.partition_point(|letter| letter.y <= line.y + far);
+        let level = apart.get(from..to).filter(|_| line.angle == 0.0)?;
+        *left = left.checked_sub(level.len())?;
+        let off = |letter: &&Apart| (self.x.0 - letter.x).max(letter.x - self.x.1);
+        let nearest = level.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
+        Some((nearest.direction, self.x.0 > nearest.x))
+    }
 }
 
-/// The stretches of a line: where a gap much wider than its spaces runs
-/// through it, it is cut. Not within a text of its own, whose every space is
-/// one between words, however wide a justified line has them.
-fn stretches(line: &Seen) -> Vec<Range<usize>> {
+/// A gap with a space in it that may part two stretches: after which part of
+/// the line and before which, from where to where it is, and whether it does.
+struct Gap {
+    parts: (usize, usize),
+    x: (f32, f32),
+    cuts: bool,
+}
+
+/// The first part of a line with ink and the last, and the gaps between them
+/// that are much wider than a space is. Not within a text of its own, whose
+/// every space is one between words, however wide a justified line has them.
+fn gaps(line: &Seen) -> Option<(usize, usize, Vec<Gap>)> {
     let inked = |k: &usize| !line.visual[*k].trim().is_empty();
     let inked: Vec<usize> = (0..line.visual.len()).filter(inked).collect();
-    let (Some(&first), Some(&last)) = (inked.first(), inked.last()) else {
-        return vec![];
-    };
-    // Each gap with a space in it: after which part, before which, how wide.
-    let mut gaps: Vec<(usize, usize, f32)> = vec![];
+    let (&first, &last) = (inked.first()?, inked.last()?);
+    let mut all: Vec<Gap> = vec![];
     let mut reached = f32::MIN;
     for (&before, &after) in inked.iter().zip(inked.iter().skip(1)) {
         reached = reached.max(line.drawn[before].1);
         if after > before + 1 {
-            gaps.push((before, after, line.drawn[after].0 - reached));
+            all.push(Gap {
+                parts: (before, after),
+                x: (reached, line.drawn[after].0),
+                cuts: false,
+            });
         }
     }
-    let least = GUTTER * line.size.max(1.0);
-    let mut spaces: Vec<f32> = gaps
-        .iter()
-        .map(|gap| gap.2)
-        .filter(|gap| *gap <= least)
-        .collect();
+    let wide = |gap: &Gap| gap.x.1 - gap.x.0;
+    let size = line.size.max(1.0);
+    let least = GUTTER * size;
+    let mut spaces: Vec<f32> = all.iter().map(wide).filter(|gap| *gap <= least).collect();
     spaces.sort_by(f32::total_cmp);
     let usual = spaces.get(spaces.len() / 2).copied().unwrap_or(0.0);
-    let mut out = vec![];
-    let mut from = first;
-    for (before, after, gap) in gaps {
+    all.retain(|gap| {
         let of = |k: usize| line.told[k].map(|told| told.text);
+        let (before, after) = gap.parts;
         let one_text = of(before).is_some() && of(before) == of(after);
-        if gap > least.max(SPACES * usual) && !one_text {
-            out.push(from..before + 1);
-            from = after;
+        wide(gap) > LINED_UP * size && !one_text
+    });
+    for gap in &mut all {
+        gap.cuts = wide(gap) > least.max(SPACES * usual);
+    }
+    Some((first, last, all))
+}
+
+/// Whether the letters nearest to a gap are of two scripts, or there are none on
+/// one of its sides.
+fn parts_two_kinds(line: &Seen, gap: &Gap) -> bool {
+    let letter = |k: usize| match kind_of(&line.visual[k]) {
+        Kind::Letter(script) => Some(script),
+        _ => None,
+    };
+    let before = (0..=gap.parts.0).rev().take(NEAR).find_map(letter);
+    let after = (gap.parts.1..line.visual.len()).take(NEAR).find_map(letter);
+    before != after
+}
+
+/// The stretches of each line: it is cut where a gap much wider than its spaces
+/// runs through it. Where its spaces are wide too, as in a narrow column that is
+/// set out to both its edges, or the columns stand close, the line over or under
+/// it tells: the gap is one between columns when that line is parted at the same
+/// place, or has one that begins and ends where this one does. Not a narrow one
+/// between two words of a script, which lines that name the same thing share.
+fn stretches(lines: &[Seen]) -> Vec<Vec<Range<usize>>> {
+    let mut all: Vec<_> = lines.iter().map(gaps).collect();
+    let down = 1..lines.len();
+    let pairs = down.clone().map(|i| (i, i - 1));
+    for (i, k) in pairs.chain(down.rev().map(|i| (i - 1, i))) {
+        let (line, beside) = (&lines[i], &lines[k]);
+        let size = line.size.max(beside.size).max(1.0);
+        let far = (line.y - beside.y).abs() > FAR * size;
+        if far || (line.angle - beside.angle).abs() > 0.001 {
+            continue;
+        }
+        let theirs: Vec<((f32, f32), bool)> = (all[k].iter().flat_map(|(_, _, gaps)| gaps))
+            .map(|gap| (gap.x, gap.cuts))
+            .collect();
+        for gap in all[i].iter_mut().flat_map(|(_, _, gaps)| gaps) {
+            // Both are in order, and most lines have few.
+            let at = theirs.partition_point(|(x, _)| x.1 <= gap.x.0);
+            let Some((x, cuts)) = theirs.get(at) else {
+                break;
+            };
+            let off = [gap.x.0 - x.0, gap.x.1 - x.1].map(|by| by.abs() / size);
+            let shared = gap.x.1.min(x.1) - gap.x.0.max(x.0);
+            let wide = gap.x.1 - gap.x.0;
+            let same = off[0].max(off[1]) <= STRAIGHT
+                || *cuts && off[0].min(off[1]) <= EDGE && shared >= 0.75 * wide;
+            let broad = wide > GUTTER * line.size.max(1.0);
+            gap.cuts |= same && (broad || parts_two_kinds(line, gap));
         }
     }
-    out.push(from..last + 1);
-    out
+    let cut = |found: Option<(usize, usize, Vec<Gap>)>| {
+        let Some((mut from, last, gaps)) = found else {
+            return vec![];
+        };
+        let mut out = vec![];
+        for gap in gaps.into_iter().filter(|gap| gap.cuts) {
+            out.push(from..gap.parts.0 + 1);
+            from = gap.parts.1;
+        }
+        out.push(from..last + 1);
+        out
+    };
+    all.into_iter().map(cut).collect()
 }
 
 /// Adds what the edges of the lines say: a text from the right is flush at the
@@ -570,13 +755,17 @@ fn lean(lines: &[Seen], parts: &mut [Vec<Part>], left: &mut usize) {
 /// What says something of another, and how much of it counts there.
 type Beside = Vec<Vec<(usize, f32)>>;
 
-/// How each of a page's lines is read, given in their order down the page.
-pub(crate) fn ways(lines: &[Seen]) -> Vec<Way> {
+/// How each of a page's lines is read, given in their order down the page, as
+/// are the letters that are of none of them.
+pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
     let of_arabic = |c| classify(c) == Class::Rtl || is_arabic_digit(c);
     let rtl = |text: &String| text.chars().any(of_arabic);
     let told = |told: &Option<Told>| told.is_some_and(|told| told.direction == Direction::Rtl);
-    let from_right = |line: &Seen| line.visual.iter().any(rtl) || line.told.iter().any(told);
-    if !lines.iter().any(from_right) {
+    let from_right = |line: &Seen| {
+        line.visual.iter().any(rtl) || line.told.iter().any(told) || line.has_turned_signs()
+    };
+    let beside = (apart.iter()).any(|letter| letter.direction == Direction::Rtl);
+    if !(beside || lines.iter().any(from_right)) {
         // As it is seen it is read.
         let whole = |line: &Seen| Way {
             stretches: vec![Stretch {
@@ -587,11 +776,9 @@ pub(crate) fn ways(lines: &[Seen]) -> Vec<Way> {
         };
         return lines.iter().map(whole).collect();
     }
-    let parts_of = |line: &Seen| -> Vec<Part> {
-        let of = stretches(line).into_iter();
-        of.map(|range| Part::of(line, range)).collect()
-    };
-    let mut parts: Vec<Vec<Part>> = lines.iter().map(parts_of).collect();
+    let mut parts: Vec<Vec<Part>> = (lines.iter().zip(stretches(lines)))
+        .map(|(line, of)| of.into_iter().map(|range| Part::of(line, range)).collect())
+        .collect();
     let mut left = MAX_PAIRS;
     lean(lines, &mut parts, &mut left);
     let (beside, rows) = tie(lines, &parts, &mut left);
@@ -610,6 +797,24 @@ pub(crate) fn ways(lines: &[Seen]) -> Vec<Way> {
         .map(|((of, found), counts)| order_of(of, found, counts))
         .collect();
     let order = settle(&order, &rows);
+    let mut found = found;
+    for ((line, of), (found, order)) in (lines.iter().zip(&parts)).zip(found.iter_mut().zip(&order))
+    {
+        if let ([part], [way]) = (&of[..], &mut found[..]) {
+            let row = part.is_free().then(|| part.row_of(line, apart, &mut left));
+            let (row, begins) = row.flatten().unwrap_or((*way, false));
+            *way = part.of_a_number(row, begins).unwrap_or(*way);
+            continue;
+        }
+        let row = if *order > 0.0 {
+            Direction::Rtl
+        } else {
+            Direction::Ltr
+        };
+        for (k, (part, way)) in of.iter().zip(found).enumerate() {
+            *way = part.of_a_number(row, k + 1 == of.len()).unwrap_or(*way);
+        }
+    }
     (parts.into_iter().zip(found).zip(order))
         .map(|((of, found), order)| Way {
             direction: match found[..] {
@@ -831,11 +1036,11 @@ mod tests {
 
     /// What is read of a page with these lines.
     fn read(lines: &[Line]) -> Vec<String> {
-        read_as(lines, None)
+        read_as(lines, None, &[])
     }
 
     /// The same where the file says which way the text runs that they are of.
-    fn read_as(lines: &[Line], told: Option<Direction>) -> Vec<String> {
+    fn read_as(lines: &[Line], told: Option<Direction>, apart: &[Apart]) -> Vec<String> {
         let told = told.map(|direction| Told { text: 1, direction });
         let seen: Vec<Seen> = (lines.iter())
             .map(|line| Seen {
@@ -848,7 +1053,7 @@ mod tests {
                 angle: 0.0,
             })
             .collect();
-        (lines.iter().zip(ways(&seen)))
+        (lines.iter().zip(ways(&seen, apart)))
             .map(|(line, way)| read_in(&line.visual, &way))
             .collect()
     }
@@ -910,14 +1115,14 @@ mod tests {
         let (arabic, english) = ("Microsoft Teams للموظفين", "للموظفين Microsoft Teams");
         let line = page(&[arabic], Rtl);
         assert_eq!(line[0].visual, page(&[english], Ltr)[0].visual);
-        assert_eq!(read_as(&line, Some(Rtl)), [arabic]);
-        assert_eq!(read_as(&line, Some(Ltr)), [english]);
+        assert_eq!(read_as(&line, Some(Rtl), &[]), [arabic]);
+        assert_eq!(read_as(&line, Some(Ltr), &[]), [english]);
         // Nor cut where its words stand far apart, as a justified line's do.
         let apart = [
             ("Microsoft Teams", Rtl, (400.0, 500.0)),
             ("للموظفين", Rtl, (40.0, 100.0)),
         ];
-        assert_eq!(read_as(&[Line::of(50.0, &apart)], Some(Rtl)), [arabic]);
+        assert_eq!(read_as(&[Line::of(50.0, &apart)], Some(Rtl), &[]), [arabic]);
     }
 
     /// "055 555 1234" in the cell of an Arabic table is seen as "1234 555 055",
@@ -948,6 +1153,22 @@ mod tests {
             let read = read(&[Line::of(50.0, &item)]);
             assert_eq!(read, [format!("{number} القتل العمد؛")]);
         }
+        // Words that were corrected are read by themselves in Edit, and the number
+        // beside them is all that is left of its line.
+        let beside = |seen: &str, (x, y): (f32, f32), direction: Direction| {
+            let line = Line::of(50.0, &[(seen, Ltr, (460.0, 500.0))]);
+            read_as(&[line], None, &[Apart { x, y, direction }]).concat()
+        };
+        for (seen, item) in [("-1", "1-"), ("‘١’", "’١‘"), ("3 × 4", "4 × 3")] {
+            assert_eq!(beside(seen, (440.0, 50.5), Rtl), item);
+            assert_eq!(beside(seen, (440.0, 50.5), Ltr), seen);
+            assert_eq!(beside(seen, (440.0, 36.0), Rtl), seen, "not its row");
+        }
+        assert_eq!(
+            beside("-1", (480.0, 50.0), Rtl),
+            "-1",
+            "at the row's other end"
+        );
         // A line between two others is one of their text.
         let text = ["هذا سطر من النص", "055 1010 2020", "وهنا سطر آخر"];
         assert_eq!(read(&page(&text, Rtl)), text);
