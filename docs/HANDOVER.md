@@ -115,19 +115,29 @@ with the engine built for the web, on Linux.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
 
-## Words over a form's blank spaces, and underlined words set down on a line (2027-01-01)
+## Words over a form's blanks, and underlined words set down on a line (2027-01-01)
 
-- **A field made of blank spaces.** Forms from Word and the web make a field of underlined spaces, and
-  what is filled in is drawn on top of them. Letters and blanks of a line were put in order by place
-  alone, so "Sara Al Ali" was read "S a r a   A l" and 0551234567 from its other end: search, Redact,
-  copy and Word missed or garbled it. A blank in a row of three or more is left out now when the
-  letters on both sides of it were drawn before the row, or both after it (`blanks_under_letters` in
-  `warraq-text/src/extract.rs`); one between what was drawn before and after stays a gap between two
-  words. Of 375 PDFs four read differently: words of a UN document that were broken in two are whole.
+- **A field to write on** (row L93). A form's field is a row of underlined spaces, underscores, dots
+  or dashes, and what is filled in is drawn on top. Letters and blanks of a line were put in order by
+  place alone, so "Sara Al Ali" was read "__S_a__ra__ A__l" and 0551234567 from its other end: search,
+  Redact, copy and Word missed or garbled it. A blank in a row of three or more is left out now when
+  the letters on both sides of it were drawn before the row, or both after it
+  (`drop_blanks_under_letters` in `warraq-text/src/extract.rs`); what shows of the line stays, and one
+  between what was drawn before and after stays a gap between two words. On the judge's 390 filled
+  forms all 3,000 values are read, 456 before. Of 375 PDFs four read differently: 190 words of a UN
+  document that were broken in two are whole. "Whole word" in search looks past the line.
+- **Left:** corrected in Edit, a line of underscores or dots is written again as the text says it,
+  with no signs under the words, so it ends a little sooner. An English label beside an Arabic value
+  on a right-to-left form ("Name: سارة") still reads in the wrong order (row L78's work).
 - **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
   then corrected lost their own line. Lines that lie over each other are told apart now by where
   their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the
   words still counts as theirs. It stands on L59's repair, which is in the same branch.
+- **One large point of a picture** (row L92). Browsers write a coloured shape as one point of colour
+  behind a mask, and a background that fades as a strip one point wide. The engine's redaction
+  blanked every point a mark touched, so one mark turned all such a point paints black. A point that
+  can be seen beside the marks too now stays (`blank_marks` in `redaction/samples.rs`); under two
+  marks that meet over it, it goes. A scan's small points go as before.
 - Tried on Linux only, not on Windows, a Mac or an iPhone.
 
 ## Quick Combine says of each file what is true of it (2027-01-01, L27 and L45 of `docs/bugs/BUGS.md`)
