@@ -9,32 +9,71 @@ use serde_json::{json, Value};
 use warraq_core::{call_static, Document};
 
 /// Each file, and words of its first page.
-const WORDS: [(&str, &[&str]); 5] = [
+const WORDS: [(&str, &[&str]); 6] = [
     (
-        "generated/chrome-notonaskh-justified-3pages.pdf",
+        "corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
         &["الفصل", "المشكلة", "أشكال"],
     ),
     (
-        "generated/chrome-variablefont-type3-notonaskh-justified.pdf",
+        "corpus/arabic/generated/chrome-variablefont-type3-notonaskh-justified.pdf",
         &["الفصل", "المشكلة", "أشكال", "ويكتب"],
     ),
-    ("generated/chrome-cairo-mixed-invoice.pdf", &["السعر"]),
     (
-        "realworld/D_gdocs_wmf_rapid_funds_guide_ar_skia_m97.pdf",
+        "corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf",
+        &["السعر"],
+    ),
+    (
+        "corpus/arabic/realworld/D_gdocs_wmf_rapid_funds_guide_ar_skia_m97.pdf",
         &["أثناء", "مستعينين", "رئيسية"],
     ),
     // Words that climb: their first letters stood over the mark.
     (
-        "generated/chrome-nastaliq-urdu-prose.pdf",
+        "corpus/arabic/generated/chrome-nastaliq-urdu-prose.pdf",
         &["ستمبر", "روپے", "تیار", "لکھا"],
+    ),
+    // Names looked for without their ال: in Amiri the first letter of some is
+    // drawn under the ل, and stayed. Printed by Chrome in the bundled Amiri.
+    (
+        "fixtures/redact/names-after-al-amiri.pdf",
+        &[
+            "حداد",
+            "خالد",
+            "جابر",
+            "محمد",
+            "مجيد",
+            "هلال",
+            "حميد",
+            "جمال",
+            "خليل",
+            "يوسف",
+            "نجار",
+            "تميم",
+            "بكري",
+            "ثامر",
+            "سعيد",
+            "شمري",
+            "صالح",
+            "ضيف",
+            "طيار",
+            "ظافر",
+            "عمري",
+            "غامدي",
+            "فهد",
+            "قحطاني",
+            "كعبي",
+            "دوسري",
+            "ذيابي",
+            "راشد",
+            "زهراني",
+            "وليد",
+            "أحمد",
+            "لافي",
+        ],
     ),
 ];
 
-fn corpus(name: &str) -> Vec<u8> {
-    let path = format!(
-        "{}/../../../tests/corpus/arabic/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
+fn page(name: &str) -> Vec<u8> {
+    let path = format!("{}/../../../tests/{name}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -48,7 +87,7 @@ fn letters(text: &str) -> String {
 fn a_redacted_word_leaves_nothing_and_its_neighbours_lose_nothing() {
     let mut wrong = vec![];
     for (name, words) in WORDS {
-        let file = corpus(name);
+        let file = page(name);
         let mut doc = Document::open(file.clone(), None).unwrap();
         let before = doc.extract_text(0).unwrap();
         for word in words {
