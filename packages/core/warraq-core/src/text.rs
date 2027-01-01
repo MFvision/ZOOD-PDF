@@ -118,7 +118,7 @@ fn asked_about(
     how: &HeldText,
     para: &Paragraph,
     lines: &OwnLines,
-    hidden: bool,
+    loose: bool,
     around: Option<Rect>,
 ) -> room::Asked {
     let (left, right) = how.edges();
@@ -128,7 +128,7 @@ fn asked_about(
         bbox: how.bbox,
         size: how.first().0,
         rtl: para.direction == Direction::Rtl,
-        loose: hidden,
+        loose,
         lines: lines.boxes.clone(),
         by: (0.0, 0.0),
         across: right - left,
@@ -263,6 +263,14 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
+        let cover = self.cover_for(index, &fonts, &para, &how);
+        // Of words that only a picture shows, the picture says the colour.
+        let (loose, color) = (
+            hidden || fonts.in_shapes(&held),
+            (fonts.colourless(&held))
+                .then(|| self.colour_in_picture(index, para.bbox, line_size))
+                .flatten(),
+        );
         let looks = TextLooks::read(&mut fonts, &held, &seen);
         let (said, size) = if font.is_empty() {
             looks
@@ -304,7 +312,7 @@ impl Document {
             if let Some(room) = room {
                 return Ok(room);
             }
-            let asked = asked_about(&how, &para, &own, hidden, around);
+            let asked = asked_about(&how, &para, &own, loose, around);
             let found = room::measure(
                 doc,
                 index,
@@ -356,7 +364,6 @@ impl Document {
             warraq_pdf::ops::fit(&said, size, leading, across, down)
         };
 
-        let cover = self.cover_for(index, &para, &how);
         let new = NewText {
             said: &said,
             size: fitted.size,
@@ -366,7 +373,7 @@ impl Document {
             alignment: para.alignment,
             direction: para.direction,
             keep_edges,
-            color: None,
+            color,
             upright: how.upright,
             by,
         };
@@ -470,8 +477,8 @@ impl Document {
         if self.out_of_sight(index, &fonts, para, how) {
             return Err(CoreError::Picture);
         }
+        let cover = self.cover_for(index, &fonts, para, how);
         drop(fonts);
-        let cover = self.cover_for(index, para, how);
         let lines = self.own_lines(index, how)?.drawn;
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
@@ -595,7 +602,7 @@ impl Document {
     pub fn delete_text(&mut self, index: usize, para_index: usize) -> Result<(), CoreError> {
         let (para, how, _) = self.paragraph(index, para_index)?;
         let fonts = PageFonts::read(&self.pdf, index)?;
-        let cover = match self.picture_words_of(index, &para, &how) {
+        let cover = match self.picture_words_of(index, &fonts, &para, &how) {
             PictureWords::Under(cover) => Some(cover),
             PictureWords::Uncoverable if self.out_of_sight(index, &fonts, &para, &how) => {
                 return Err(CoreError::Picture);
@@ -619,7 +626,8 @@ impl Document {
         let fonts = PageFonts::read(&self.pdf, index)?;
         let hidden = self.out_of_sight(index, &fonts, &para, &how);
         let lines = self.own_lines(index, &how)?;
-        let asked = asked_about(&how, &para, &lines, hidden, around);
+        let loose = hidden || fonts.in_shapes(&how.held);
+        let asked = asked_about(&how, &para, &lines, loose, around);
         room::measure(self, index, &asked)
     }
 
@@ -783,17 +791,30 @@ impl Document {
 
     /// What to paint where a paragraph of the page's own was, once its words
     /// are gone from there: a picture under them may have them too.
-    fn cover_for(&self, index: usize, para: &Paragraph, how: &HeldText) -> Option<Cover> {
-        match self.picture_words_of(index, para, how) {
+    fn cover_for(
+        &self,
+        index: usize,
+        fonts: &PageFonts<'_>,
+        para: &Paragraph,
+        how: &HeldText,
+    ) -> Option<Cover> {
+        match self.picture_words_of(index, fonts, para, how) {
             PictureWords::Under(cover) => Some(cover),
             _ => None,
         }
     }
 
     /// Whether a paragraph's words are also drawn by a picture under them. A
-    /// block's are never a picture's.
-    fn picture_words_of(&self, index: usize, para: &Paragraph, how: &HeldText) -> PictureWords {
-        if how.block.is_some() {
+    /// block's are never a picture's, and what is drawn in place of its own
+    /// words goes with them.
+    fn picture_words_of(
+        &self,
+        index: usize,
+        fonts: &PageFonts<'_>,
+        para: &Paragraph,
+        how: &HeldText,
+    ) -> PictureWords {
+        if how.block.is_some() || fonts.in_shapes(&how.held) {
             return PictureWords::None;
         }
         self.picture_words(index, para.bbox, how.first().0)

@@ -173,8 +173,9 @@ impl Drawn<'_, '_> {
     ) -> Result<Manner> {
         let page = lift.page;
         let like = look.like.and_then(|run| page.runs.get(run));
-        let ink = like.map(|run| run.ink.as_ref()).or(ink);
+        let ink = like.map(|run| page.seen_in(run).as_ref()).or(ink);
         let size = self.size * look.times;
+        let known = like.filter(|run| !page.colourless(&lift.pdf.doc, run));
         // What `write` adds to what is written, taken out of it again.
         let mut told = |write: &mut dyn FnMut(&mut Lift<'_>) -> Result<()>| -> Result<Vec<u8>> {
             let from = lift.out.len();
@@ -182,11 +183,18 @@ impl Drawn<'_, '_> {
             Ok(lift.out.split_off(from))
         };
         let around = match ink {
-            Some(ink) => told(&mut |lift| lift.under(Matrix::IDENTITY, ink))?,
+            Some(ink) => told(&mut |lift| {
+                lift.under(Matrix::IDENTITY, ink)?;
+                if look.outline == Outline::Unseen {
+                    return Ok(());
+                }
+                // What was not seen is from now on.
+                lift.seen(ink)
+            })?,
             None => vec![],
         };
         let fill = match self.new.color {
-            Some(rgb) if like.is_none() => {
+            Some(rgb) if known.is_none() => {
                 let rgb = rgb.map(|v| exact(v.clamp(0.0, 1.0)));
                 format!("{} rg\n", rgb.join(" ")).into_bytes()
             }

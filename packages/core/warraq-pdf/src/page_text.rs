@@ -26,6 +26,7 @@ use crate::blocks::{Held, Layout, TAG};
 use crate::lex::Op;
 use crate::text_walk::Matrix;
 use crate::word_lines::{Painted, Path, Paths, Rules};
+use crate::word_shapes::{Before, Masked, OutlineReader, Outlines, WordShapes};
 use crate::{Error, PdfDocument, Result};
 
 /// Forms nested inside one another at most: text deeper than this is not
@@ -56,6 +57,8 @@ const MAX_NESTED: usize = 64;
 /// hundreds, and on a made-up page of tens of thousands of lines, each over
 /// all the others, every one of them would be asked about every one.
 pub(crate) const MAX_LOOKED_AT: usize = 4_096;
+/// What is painted no more strongly than this cannot be seen.
+pub(crate) const UNSEEN: f32 = 0.02;
 /// What names of our own begin with in a page's resources: a form's copy, a
 /// graphics state, a colour space, a pattern and a font brought from a form.
 pub(crate) const FORM: &str = "ZF";
@@ -73,6 +76,10 @@ pub(crate) struct Lexed {
     pub ops: Vec<Op>,
     /// Its paths that may paint lines under words, in order.
     pub paths: Vec<Path>,
+    /// Those that may be the letters of the text after them, in order.
+    pub outlines: Vec<Outlines>,
+    /// How many of the operations stand before the last path that is filled.
+    filled: Option<usize>,
 }
 
 /// A stream the page draws: its own content (the first), or a form's, once
@@ -149,6 +156,11 @@ impl Ink {
     pub fn strokes(&self) -> bool {
         matches!(self.mode, 1 | 2 | 5 | 6)
     }
+
+    /// The letters are filled, as most are.
+    pub fn fills(&self) -> bool {
+        !matches!(self.mode, 1 | 3 | 5 | 7)
+    }
 }
 
 /// How strongly something is painted, and how it mixes with what it is
@@ -184,6 +196,9 @@ pub(crate) struct Run {
     pub inside: Option<usize>,
     /// The block of added text it belongs to.
     pub block: Option<u32>,
+    /// What its words are seen as, when they are unseen themselves
+    /// (`word_shapes`).
+    pub shape: Option<usize>,
 }
 
 /// A marked-content sequence.
@@ -224,6 +239,8 @@ pub(crate) struct PageText {
     pub blocks: Vec<Block>,
     /// The thin lines drawn beside the text.
     pub rules: Rules,
+    /// What is drawn in place of words that are unseen.
+    pub shapes: WordShapes,
     /// The pictures drawn: how many runs came before each, and the transform
     /// from the page's user space to the square it fills.
     pictures: Vec<(usize, Matrix)>,
@@ -312,8 +329,10 @@ fn matters(op: &Op) -> bool {
 fn read(bytes: Vec<u8>, kept: &mut usize) -> Result<Lexed> {
     let mut ops: Vec<Op> = vec![];
     let mut paths = Paths::default();
+    let mut outlines = OutlineReader::default();
     for op in crate::lex::ops(&bytes) {
         paths.read(&op, ops.len());
+        outlines.read(&op, ops.len());
         if !matters(&op) {
             continue;
         }
@@ -327,6 +346,8 @@ fn read(bytes: Vec<u8>, kept: &mut usize) -> Result<Lexed> {
         bytes,
         ops,
         paths: paths.found,
+        outlines: outlines.found,
+        filled: outlines.filled,
     })
 }
 
@@ -335,15 +356,19 @@ fn translate(x: f32, y: f32) -> Matrix {
 }
 
 /// The walk: what `q` saves, and what has been read so far.
-struct Walk<'a> {
-    pdf: &'a PdfDocument,
-    out: PageText,
-    forms: HashMap<ObjectId, Option<Rc<Lexed>>>,
-    drawing: Vec<ObjectId>,
-    forms_left: usize,
-    steps_left: usize,
-    bytes_left: usize,
-    kept: usize,
+pub(crate) struct Walk<'a> {
+    pub pdf: &'a PdfDocument,
+    pub out: PageText,
+    pub forms: HashMap<ObjectId, Option<Rc<Lexed>>>,
+    pub drawing: Vec<ObjectId>,
+    pub forms_left: usize,
+    pub steps_left: usize,
+    pub bytes_left: usize,
+    pub kept: usize,
+    /// The state of the last path filled in the form that is followed.
+    pub filled: Option<Rc<Ink>>,
+    /// The forms that were painted through a mask.
+    pub masked: Vec<Masked>,
 }
 
 impl PageText {
@@ -367,34 +392,44 @@ impl PageText {
             .unwrap_or_default();
         let mut walk = Walk {
             pdf,
-            out: PageText {
-                sources: vec![Source {
-                    text,
-                    resources,
-                    from: None,
-                    base: Matrix::IDENTITY,
-                }],
-                runs: vec![],
-                sequences: vec![],
-                blocks: vec![],
-                rules: Rules::default(),
-                pictures: vec![],
-                looped: false,
-                together: OnceCell::new(),
-                by_block: OnceCell::new(),
-                placed: OnceCell::new(),
-            },
+            out: PageText::of_source(Source {
+                text,
+                resources,
+                from: None,
+                base: Matrix::IDENTITY,
+            }),
             forms: HashMap::new(),
             drawing: vec![],
             forms_left: MAX_FORMS,
             steps_left: MAX_STEPS,
             bytes_left: MAX_FORM_BYTES,
             kept,
+            filled: None,
+            masked: vec![],
         };
         walk.stream(0, Matrix::IDENTITY, Rc::new(Ink::default()), 0, None);
+        walk.tie_masked();
         let mut out = walk.out;
+        (out.rules).without_words(&out.sources, &out.shapes.begin_at());
         out.keep_whole_blocks();
         Ok(out)
+    }
+
+    /// A text of which nothing is read yet.
+    pub fn of_source(source: Source) -> PageText {
+        PageText {
+            sources: vec![source],
+            runs: vec![],
+            sequences: vec![],
+            blocks: vec![],
+            rules: Rules::default(),
+            shapes: WordShapes::default(),
+            pictures: vec![],
+            looped: false,
+            together: OnceCell::new(),
+            by_block: OnceCell::new(),
+            placed: OnceCell::new(),
+        }
     }
 
     /// A block found in more than one place, or not as it was written, is
@@ -487,8 +522,22 @@ impl PageText {
         own
     }
 
-    /// How thick the lines a run is outlined with are, in page units.
-    pub fn outline_of(&self, doc: &lopdf::Document, run: &Run) -> f32 {
+    /// Whether what is painted so is drawn, but not seen: in a text that is
+    /// there to be read by programs, or in nothing at all. Google Docs draws
+    /// slanted words as shapes where a font has no slanted face, and lays the
+    /// words over them in no strength (`/ca 0`), to be found and copied.
+    pub fn hidden(&self, doc: &lopdf::Document, ink: &Ink) -> bool {
+        if ink.hidden() {
+            return true;
+        }
+        let strength = self.strength(doc, ink);
+        let seen = |share: f32| share > UNSEEN;
+        !(ink.fills() && seen(strength.fill) || ink.strokes() && seen(strength.stroke))
+    }
+
+    /// How thick the lines are that letters are outlined with in a state,
+    /// under `ctm`, in page units.
+    pub fn outline_of(&self, doc: &lopdf::Document, ink: &Ink, ctm: Matrix) -> f32 {
         let set = |at: &At| -> Option<f32> {
             let op = self.op(*at)?;
             if op.is("w") {
@@ -498,8 +547,8 @@ impl PageText {
                 .as_float()
                 .ok()
         };
-        let width = run.ink.general.iter().rev().find_map(set);
-        width.unwrap_or(1.0) * run.ctm.scale()
+        let width = ink.general.iter().rev().find_map(set);
+        width.unwrap_or(1.0) * ctm.scale()
     }
 
     /// The properties of a marked-content sequence, written in place or
@@ -725,7 +774,7 @@ fn properties<'a>(
 impl Walk<'_> {
     /// Follows the stream `stream`, drawn under `ctm` with the state `ink`,
     /// in the sequence `round`.
-    fn stream(
+    pub fn stream(
         &mut self,
         stream: usize,
         ctm: Matrix,
@@ -748,6 +797,9 @@ impl Walk<'_> {
         // `saved` it began.
         let mut block: Option<(usize, u32)> = None;
         let mut paths = text.paths.iter().enumerate().peekable();
+        let mut outlines = text.outlines.iter().peekable();
+        // The path painted right before the text that is open, or is next.
+        let mut before: Option<Before> = None;
         for (n, op) in text.ops.iter().enumerate() {
             if self.steps_left == 0 {
                 return;
@@ -755,6 +807,12 @@ impl Walk<'_> {
             self.steps_left -= 1;
             while let Some((number, path)) = paths.next_if(|(_, path)| path.before <= n) {
                 self.lines(stream, number, path, (ctm, &ink, block));
+            }
+            while let Some(path) = outlines.next_if(|path| path.before <= n) {
+                before = Some(Before::new(stream, path, ctm, ink.clone()));
+            }
+            if text.filled == Some(n) {
+                self.filled = Some(ink.clone());
             }
             let at = At { stream, op: n };
             let number = |k: usize| op.number(k).filter(|v| v.is_finite());
@@ -773,6 +831,7 @@ impl Walk<'_> {
                 b"BT" => {
                     line = Matrix::IDENTITY;
                     lead = None;
+                    before = before.filter(|before| before.path.text == n);
                 }
                 b"Tf" => {
                     let ink = Rc::make_mut(&mut ink);
@@ -825,7 +884,7 @@ impl Walk<'_> {
                         return;
                     }
                     let lead = *lead.get_or_insert(me);
-                    self.out.runs.push(Run {
+                    let mut run = Run {
                         at,
                         x,
                         y,
@@ -836,7 +895,12 @@ impl Walk<'_> {
                         ink: ink.clone(),
                         inside: sequences.last().copied().or(round),
                         block: block.map(|(_, id)| id),
-                    });
+                        shape: None,
+                    };
+                    if let Some(before) = &mut before {
+                        run.shape = self.shape_of(before, &run);
+                    }
+                    self.out.runs.push(run);
                 }
                 b"g" | b"rg" | b"k" => Rc::make_mut(&mut ink).fill = [None, Some(at)],
                 b"cs" => Rc::make_mut(&mut ink).fill = [Some(at), None],
@@ -874,7 +938,9 @@ impl Walk<'_> {
                             block: block.map(|(_, id)| id),
                             inside: sequences.last().copied().or(round),
                         };
+                        self.filled = None;
                         self.form(at, name, drawn, depth);
+                        self.painted_masked(at, ctm, &ink);
                     }
                 }
                 _ => {}
@@ -882,6 +948,9 @@ impl Walk<'_> {
         }
         for (number, path) in paths {
             self.lines(stream, number, path, (ctm, &ink, block));
+        }
+        if text.filled == Some(text.ops.len()) {
+            self.filled = Some(ink);
         }
     }
 
@@ -970,44 +1039,9 @@ impl Walk<'_> {
             return;
         }
         self.forms_left -= 1;
-        let text = match self.forms.get(&id) {
-            Some(text) => text.clone(),
-            None => {
-                let text = form
-                    .decompressed_content_with_limit(self.bytes_left)
-                    .ok()
-                    .and_then(|bytes| {
-                        self.bytes_left = self.bytes_left.saturating_sub(bytes.len());
-                        read(bytes, &mut self.kept).ok()
-                    })
-                    .map(Rc::new);
-                self.forms.insert(id, text.clone());
-                text
-            }
+        let Some(mut source) = self.source_of(form, id, at.stream) else {
+            return;
         };
-        let Some(text) = text else { return };
-        let matrix = form
-            .dict
-            .get(b"Matrix")
-            .ok()
-            .and_then(|m| resolve(doc, m).as_array().ok())
-            .map(|m| {
-                m.iter()
-                    .filter_map(|v| v.as_float().ok())
-                    .filter(|v| v.is_finite())
-                    .collect::<Vec<f32>>()
-            })
-            .and_then(|m| <[f32; 6]>::try_from(m).ok())
-            .map_or(Matrix::IDENTITY, Matrix);
-        let mut resources = self.out.sources[at.stream].resources.clone();
-        if let Some(own) = form
-            .dict
-            .get(b"Resources")
-            .ok()
-            .and_then(|r| resolve(doc, r).as_dict().ok())
-        {
-            resources.insert(0, Rc::new(own.clone()));
-        }
         let group = form
             .dict
             .get(b"Group")
@@ -1023,14 +1057,10 @@ impl Walk<'_> {
             inside.general = Rc::default();
             inside.mask = None;
         }
-        let base = matrix.then(drawn.ctm);
+        let base = source.base.then(drawn.ctm);
+        (source.from, source.base) = (Some((at, id)), base);
         let stream = self.out.sources.len();
-        self.out.sources.push(Source {
-            text,
-            resources,
-            from: Some((at, id)),
-            base,
-        });
+        self.out.sources.push(source);
         self.drawing.push(id);
         let first = (self.out.runs.len(), self.out.rules.all.len());
         self.stream(stream, base, inner, depth + 1, drawn.inside);
@@ -1043,6 +1073,60 @@ impl Walk<'_> {
                 rule.block = drawn.block;
             }
         }
+    }
+
+    /// A form's content with what it names, drawn by the stream `stream`, and
+    /// the space it stands in there.
+    pub fn source_of(
+        &mut self,
+        form: &lopdf::Stream,
+        id: ObjectId,
+        stream: usize,
+    ) -> Option<Source> {
+        let doc = &self.pdf.doc;
+        let text = match self.forms.get(&id) {
+            Some(text) => text.clone(),
+            None => {
+                let text = form
+                    .decompressed_content_with_limit(self.bytes_left)
+                    .ok()
+                    .and_then(|bytes| {
+                        self.bytes_left = self.bytes_left.saturating_sub(bytes.len());
+                        read(bytes, &mut self.kept).ok()
+                    })
+                    .map(Rc::new);
+                self.forms.insert(id, text.clone());
+                text
+            }
+        };
+        let base = form
+            .dict
+            .get(b"Matrix")
+            .ok()
+            .and_then(|m| resolve(doc, m).as_array().ok())
+            .map(|m| {
+                m.iter()
+                    .filter_map(|v| v.as_float().ok())
+                    .filter(|v| v.is_finite())
+                    .collect::<Vec<f32>>()
+            })
+            .and_then(|m| <[f32; 6]>::try_from(m).ok())
+            .map_or(Matrix::IDENTITY, Matrix);
+        let mut resources = self.out.sources.get(stream)?.resources.clone();
+        if let Some(own) = form
+            .dict
+            .get(b"Resources")
+            .ok()
+            .and_then(|r| resolve(doc, r).as_dict().ok())
+        {
+            resources.insert(0, Rc::new(own.clone()));
+        }
+        Some(Source {
+            text: text?,
+            resources,
+            from: None,
+            base,
+        })
     }
 }
 
