@@ -1105,6 +1105,82 @@ fn export_lines_say_the_face_and_the_size_each_line_is_set_in() {
     assert_eq!(body["font"]["italic"], false);
 }
 
+/// A browser draws the letters of a variable font itself (a Type 3 font), and
+/// a page of it had no size, weight or colour for any of its words.
+#[test]
+fn letters_a_page_draws_itself_have_a_size_a_weight_and_a_colour() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/headings-over-tables.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    for (page, heading, cell, size, weights) in [
+        (0, "المخزون", "أقلام", 14.0, (700, 400)),
+        (2, "المخزون", "أقلام", 12.0, (700, 400)),
+        (4, "Stock", "Pens", 14.0, (700, 400)),
+    ] {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.lines", &args, vec![]).unwrap());
+        let lines = v["lines"].as_array().unwrap();
+        let line = |words: &str| {
+            let has = |l: &&Value| l["text"].as_str().unwrap().contains(words);
+            lines
+                .iter()
+                .find(has)
+                .unwrap_or_else(|| panic!("no {words} in {v}"))
+        };
+        let (heading, cell) = (line(heading), line(cell));
+        let near = |l: &Value, size: f64| (l["size"].as_f64().unwrap() - size).abs() < 0.1;
+        assert!(near(heading, size) && near(cell, 12.0), "{heading} {cell}");
+        assert_eq!(heading["font"]["weight"], weights.0, "{heading}");
+        assert_eq!(cell["font"]["weight"], weights.1, "{cell}");
+        assert_eq!(heading["font"]["family"], "Cairo", "{heading}");
+    }
+    let v = value(&doc.call("export.lines", r#"{"page":1}"#, vec![]).unwrap());
+    assert!(v.to_string().contains("1F3A5F"), "the heading's blue: {v}");
+}
+
+/// Close over a table without rules its heading is no part of a cell, also
+/// where nothing but the room over it says that it is one.
+#[test]
+fn a_heading_close_over_a_table_is_in_none_of_its_cells() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/headings-over-tables.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    for page in 0..doc.page_count() {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.tables", &args, vec![]).unwrap());
+        let items = v["items"].as_array().unwrap().iter();
+        let rows = items.flat_map(|i| i["rows"].as_array().into_iter().flatten());
+        let cells = rows.flat_map(|row| row.as_array().into_iter().flatten());
+        let texts: Vec<&str> = cells.filter_map(|cell| cell["text"].as_str()).collect();
+        for first in ["الفرع", "الصنف", "الاسم", "Branch", "Item", "Name"] {
+            let holds = texts.iter().filter(|text| text.contains(first));
+            let wrong: Vec<_> = holds.filter(|text| **text != first).collect();
+            assert!(wrong.is_empty(), "page {}: {wrong:?}", page + 1);
+        }
+    }
+}
+
+/// The first line of a column's title of two lines also has more room over it
+/// than the rows have, and is no heading. Under a real one it stays whole too.
+#[test]
+fn a_column_title_of_two_lines_is_not_taken_apart() {
+    let file = include_bytes!("../../../../tests/fixtures/edit/two-line-heads.pdf");
+    let mut doc = Document::open(file.to_vec(), None).unwrap();
+    assert_eq!(doc.page_count(), 4);
+    for page in 0..4 {
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.tables", &args, vec![]).unwrap());
+        let items = v["items"].as_array().unwrap().iter();
+        let rows = items.flat_map(|i| i["rows"].as_array().into_iter().flatten());
+        let cells = rows.flat_map(|row| row.as_array().into_iter().flatten());
+        let texts: Vec<String> = (cells.filter_map(|cell| cell["text"].as_str()))
+            .map(|text| text.replace('\n', " "))
+            .collect();
+        for title in ["اسم الفرع", "رقم الموظف", "رمز الصنف"] {
+            let found = texts.iter().filter(|text| *text == title).count();
+            assert_eq!(found, 1, "page {}, {title}: {texts:?}", page + 1);
+        }
+    }
+}
+
 #[test]
 fn a_fax_tiff_from_a_real_encoder_reads_black_on_white() {
     // libtiff's Group 4 (through Pillow): a 400 x 200 page at 200 dpi, a
