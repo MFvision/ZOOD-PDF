@@ -133,6 +133,45 @@ final class RedactLeftoversTests: XCTestCase {
         model.close()
     }
 
+    /// One letter more or less earlier in the line, and the word lies half
+    /// out from under its mark: "Had" stayed in the file, said to be redacted.
+    func testAMarkItsWordMovedAwayFromByOneLetterIsShownFirst() async throws {
+        for (old, new) in [("Labs", "Labss"), ("Labs", "Lab"), ("between", "betwen"), ("Labs", "Labs Co")] {
+            let model = try await PartB.loadedModel("contract", in: folder)
+            let redact = try await marked(model)
+            let font = try XCTUnwrap(AppFonts.arabic)
+            try await model.applyEdit { core in
+                let paragraphs = try await core.paragraphs(page: 0)
+                let index = paragraphs.firstIndex { $0.text.contains("Haddad") && $0.text.contains("Contract") } ?? 0
+                return try await core.replaceParagraph(page: 0, paragraph: index,
+                                                       text: paragraphs[index].text.replacingOccurrences(of: old, with: new), font: font)
+            }
+            let before = model.bytes
+            await redact.apply()
+            XCTAssertNotNil(redact.error, "\(old) to \(new): said, and not done")
+            XCTAssertEqual(model.bytes, before, "\(old) to \(new)")
+            XCTAssertEqual(redact.selected, redact.marks.first?.id)
+            model.close()
+        }
+    }
+
+    /// A letter changed in another line leaves the mark as it is.
+    func testAMarkStaysGoodWhenAnotherLineChanges() async throws {
+        let model = try await PartB.loadedModel("contract", in: folder)
+        let redact = try await marked(model)
+        let font = try XCTUnwrap(AppFonts.arabic)
+        try await model.applyEdit { core in
+            let paragraphs = try await core.paragraphs(page: 0)
+            let index = try XCTUnwrap(paragraphs.firstIndex { $0.text.contains("Keep this line") && !$0.text.contains("Haddad") })
+            return try await core.replaceParagraph(page: 0, paragraph: index, text: "Keep this line too.", font: font)
+        }
+        await redact.apply()
+        XCTAssertNil(redact.error)
+        let lines = try await RedactTests.lines(model.bytes, page: 0)
+        XCTAssertEqual(lines.first, "Contract between Warraq Labs and Nadia")
+        model.close()
+    }
+
     /// What was typed in the form's boxes a moment before is not lost to it.
     func testWhatWasFilledInStaysWhenSomethingElseIsRedacted() async throws {
         let model = try await PartB.loadedModel("choices-calc", in: folder)

@@ -181,7 +181,10 @@ final class RedactModel {
     func mark(rects: [CGRect], onPage index: Int, kind: Mark.Kind) async {
         let boxes = rects.filter { $0.width >= 1 && $0.height >= 1 }
         guard !boxes.isEmpty else { return }
-        await follow()
+        guard await follow() else {
+            error = PagesModel.describe(Self.unplaced)
+            return
+        }
         let mark = Mark(id: UUID(), page: index, rects: boxes, label: "", kind: kind)
         marks.append(mark)
         selected = mark.id
@@ -236,13 +239,16 @@ final class RedactModel {
     /// was cropped off it. A mark knew its page only by number, so once a
     /// page before it was deleted it lay on the next one, and Apply took out
     /// that page's words while the list still named the first one's
-    /// (2027-01-01). What a search found is found again.
-    func follow() async {
+    /// (2027-01-01). What a search found is found again. False when the core
+    /// did not say where the pages are: nothing may be taken out by the old
+    /// numbers then.
+    @discardableResult
+    func follow() async -> Bool {
         while model.revision != placedAt {
             struct Answer: Decodable { let pages: [Place] }
             let revision = model.revision
             guard let core = await model.readyEngine(), let reply = try? await core.call(op: "pages.places"),
-                  let now = try? reply.decode(Answer.self).pages else { return }
+                  let now = try? reply.decode(Answer.self).pages else { return false }
             guard model.revision == revision else { continue }
             let before = places
             places = now
@@ -264,7 +270,13 @@ final class RedactModel {
             away = gone
             if let id = selected, !here.contains(where: { $0.id == id }) { selected = nil }
         }
+        return true
     }
+
+    /// Other words are under a mark than the ones it is listed by.
+    private struct WordsMoved: Error {}
+
+    private static let unplaced = CoreError.badReply("where the pages are is not known")
 
     private static func moved(_ mark: Mark, from place: Place, among pages: [Place]) -> Mark? {
         // A file may list one page twice: the one nearest to where it was.
@@ -278,17 +290,18 @@ final class RedactModel {
     /// when the document changed under them: a line added in Edit PDF moves
     /// the words below it. One that does not is picked and listed by what is
     /// under it now, for the person to look at before anything is taken out.
+    /// A part of its word is not its word: a letter typed earlier in the line
+    /// moves it half out from under its mark, and "Had" stayed readable in a
+    /// file said to be redacted (the judge, 2027-01-01).
     private func stillOverTheirWords() async -> Bool {
         guard unsure else { return true }
         func letters(_ text: String) -> String {
             String(String.UnicodeScalarView(text.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) && !$0.properties.isDiacritic }))
         }
         var other: UUID?
-        for mark in marks where !mark.label.isEmpty {
+        for mark in marks {
             let now = await text(under: mark.rects, onPage: mark.page)
-            let (listed, under) = (letters(mark.label), letters(now))
-            guard listed != under, under.isEmpty || !(listed.contains(under) || under.contains(listed)),
-                  let at = marks.firstIndex(where: { $0.id == mark.id }) else { continue }
+            guard letters(mark.label) != letters(now), let at = marks.firstIndex(where: { $0.id == mark.id }) else { continue }
             marks[at].label = now
             other = other ?? mark.id
         }
@@ -305,7 +318,7 @@ final class RedactModel {
     private func ask(_ job: @MainActor () async throws -> Reply) async throws -> Reply {
         for _ in 0..<3 {
             await model.takeWorkInHand()
-            await follow()
+            guard await follow() else { throw Self.unplaced }
             let revision = model.revision
             let reply = try await job()
             if model.revision == revision { return reply }
@@ -382,13 +395,10 @@ final class RedactModel {
         defer { working = false }
         do {
             await model.takeWorkInHand()
-            await follow()
+            guard await follow() else { throw Self.unplaced }
             guard !marks.isEmpty else { return }
-            guard await stillOverTheirWords() else {
-                error = "The document changed after this was marked, and other words are under a mark now. Look at the mark that is picked, then apply again."
-                return
-            }
             let reply = try await ask {
+                guard await stillOverTheirWords() else { throw WordsMoved() }
                 let pages = marks.map { mark in
                     Page(page: mark.page, rects: mark.rects.map { Box(x: Float($0.minX), y: Float($0.minY), width: Float($0.width), height: Float($0.height)) })
                 }
@@ -407,6 +417,8 @@ final class RedactModel {
             clearSearch()
             applied = answer
             changes += 1
+        } catch is WordsMoved {
+            error = "The document changed after this was marked, and other words are under a mark now. Look at the mark that is picked, then apply again."
         } catch {
             self.error = PagesModel.describe(error)
         }
