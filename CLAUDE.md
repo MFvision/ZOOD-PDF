@@ -279,8 +279,8 @@ private repository pays for GitHub Actions (Mac minutes most of all). From 2026-
 2026-11-25 every run ended within seconds, which is what a billing stop looks like; runs work
 again since 2026-12-01. If checks end at once with no log, say so, and run here what a Linux
 session can run. Do not push to start a build you do not need, and note that changing a
-workflow file starts that workflow where its own path is in its triggers (the two iPhone
-picture workflows run for up to two hours on a Mac).
+workflow file starts that workflow where its own path is in its triggers (the iPhone Library's
+pictures run for up to two hours on a Mac; the App Store's are started by hand only).
 
 Every workflow installs the same Rust version (`RUSTUP_TOOLCHAIN` at the top of each, and the
 `toolchain:` lines). Moving to a newer Rust is a job of its own: change the number in every
@@ -562,6 +562,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
+| The old code name in the App Store's pictures, from the test corpus (0.2.0) | `apps/web/src/storePictures.test.ts`: a picture shows only papers made for it (`scripts/ios/store-samples.mjs`) |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
 | The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |

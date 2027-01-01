@@ -48,6 +48,7 @@ struct SignatureSheet: View {
                         Text("Sign here")
                             .font(TextStyle.headline)
                         SignatureCanvas(drawing: $drawing)
+                            .signedForTheStore($drawing)
                             .frame(height: 220)
                             .background(Surface.paper, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                             .overlay(alignment: .bottom) {

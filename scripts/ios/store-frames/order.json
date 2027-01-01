@@ -1,0 +1,4 @@
+{
+  "iPhone": ["01-home", "03-read", "04-search", "06-sign", "07-pages", "09-tools", "02-home-dark"],
+  "iPad": ["08-two-pages", "01-home", "03-read", "05-markup", "06-sign", "04-search", "07-pages", "02-home-dark"]
+}

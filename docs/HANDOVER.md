@@ -1105,6 +1105,14 @@ holds the test of each fix.
   their own now (`scripts/ios/store-samples.mjs`, `tests/fixtures/store/`), and the pictures of the
   phone remote, sharing and Settings from PR 125 are in. Taking them is a run of the
   `App Store screenshots` workflow; nothing goes to a store by itself.
+- Made ready on 2027-01-01, **not photographed yet** and not compiled on a Mac: the English pictures
+  show English papers (the guide and the poem stay Arabic on purpose), the signature is drawn by the
+  app in a Debug build (`signedForTheStore`) because a test's finger draws only straight lines, and
+  `apps/web/src/storePictures.test.ts` fails on a paper that was not made for the pictures. To take
+  them: start the workflow by hand on the joined branch, save the job's log, and run
+  `node scripts/ios/store-frames/frame.mjs --log job.log <out-dir>`. It gives the store's own sizes
+  and order (`order.json`) for iPhone, iPad and iPhone Duo, and stops if a picture is missing. The
+  framing was tried on stand-in pictures on Linux.
 
 ## Forms and marks on iPhone and iPad (2026-12-31, PR 159)
 
