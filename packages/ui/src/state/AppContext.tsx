@@ -79,6 +79,7 @@ import { getSettings, subscribeSettings } from './settings';
 import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
+import { letGoOf } from '../library/sources';
 import { addRecent, clearRecent as clearStoredRecent, forgetRecentThumbnail, readRecent, removeRecent as removeStoredRecent } from './recent';
 import { isPdf, namedLikePdf, typeForName } from './pdfFile';
 import { besideFile, combinedFileName, downloadPdf, extractedFileName, pdfFileName, saveBytes, splitArchiveName } from './saveFile';
@@ -1041,7 +1042,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // wherever it was opened from (Folders, the Library, Starred, search).
         // The PDF made of it opens at the page asked for (`takeCreatePage`).
         if (namedForCreate(file)) startCreate([file], true, options?.page);
-        else dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
+        else {
+          letGoOf(file);
+          dispatch({ type: 'DOCUMENT_FAILED', error: 'error.notPdf' });
+        }
         return false;
       }
       // Read before `options` is rebuilt for a tab that already holds the file.
@@ -1281,6 +1285,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'PASSWORD_NEEDED', name: file.name, wrong: password !== undefined });
           return false;
         }
+        letGoOf(file);
         // Which file, and what to do: "Could not open the file" stayed on
         // screen through later steps and read as if they had failed (First Five, Rami).
         dispatch({ type: 'DOCUMENT_FAILED', error: 'error.openNamed', name: file.name });
