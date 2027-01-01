@@ -149,7 +149,7 @@ jobs:
             -only-testing:PDFEditorTests/ExportTests -only-testing:PDFEditorTests/BatchTests \
             -only-testing:PDFEditorTests/LibraryTests -only-testing:PDFEditorTests/DocumentModelTests \
             -only-testing:PDFEditorTests/RemoteAddressTests -only-testing:PDFEditorTests/CommandTests \
-            -only-testing:PDFEditorTests/CountTests -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests \
+            -only-testing:PDFEditorTests/CountTests -only-testing:PDFEditorTests/SwitchTapsTests -only-testing:PDFEditorTests/ArrivalsTests -only-testing:PDFEditorTests/PicturesTests \
             -only-testing:PDFEditorTests/FormAutofillTests -only-testing:PDFEditorTests/FormLabelTests -only-testing:PDFEditorTests/FormBoxTests -only-testing:PDFEditorTests/FormTests \
             -only-testing:PDFEditorTests/AnnotateTests -only-testing:PDFEditorTests/PageTouchTests \
             -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures \
@@ -256,7 +256,7 @@ jobs:
             "iPad screens") KIND=iPad; SUITES="UnsavedWorkUITests IPadDocumentUITests BreakUITests AnnotateUITests EditUITests ArabicScreensUITests" ;;
             # Its unit tests take half an hour, and the iPad's screens over two hours.
             # WindowUITests leaves a second window, which comes back with the app: last.
-            "iPad unit tests") KIND=iPad; SUITES="ViewUITests LibraryUITests ThemeUITests OnboardingUITests LibraryAuditTests SignatureHoldUITests WindowUITests" ;;
+            "iPad unit tests") KIND=iPad; SUITES="ViewUITests LibraryUITests ThemeUITests OnboardingUITests LibraryAuditTests SignatureHoldUITests SwitchUITests WindowUITests" ;;
             *) KIND=iPad; SUITES="OpensWithoutUITests LaunchTests FormTypingUITests ArrivalsUITests ScanTests SettingsUITests SigningUITests FormUITests RedactUITests OrganizeUITests ExportUITests AIAndReadAloudTests ProtectUITests CompareBatchUITests" ;;
           esac
           export KIND

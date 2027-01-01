@@ -167,57 +167,21 @@ final class AnnotateUITests: XCTestCase {
     /// page scrolls, zooms and selects its words as before. (A tool puts
     /// PDFKit in its markup mode, and that must not stay behind.)
     func testThePageScrollsZoomsAndSelectsAfterATool() throws {
-        let ui = try PartBApp.launch(fixture: PartBApp.threePages)
-        ui.waitForPage(containing: "الفصل")
-        func looks() -> Data {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
-            return ui.page.screenshot().pngRepresentation
+        let fingers = try TwoFingers(PartBApp.threePages)
+        let ui = fingers.ui
+        var still: [String] = []
+        func zoom(_ when: String) {
+            if !fingers.zoom(when) { still.append(when) }
         }
-        /// How wide the page's words are drawn, which is how far it is
-        /// zoomed; -1 where PDFKit does not say.
-        func width() -> CGFloat {
-            let words = ui.app.textViews.firstMatch
-            return words.exists ? words.frame.width : -1
-        }
-        // The scroll view the pages stand in, not the tool bar's.
-        func scroller() -> XCUIElement? { ui.app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > 300 } }
-        func pinch(_ element: XCUIElement?, _ scale: CGFloat, _ speed: CGFloat = 1.5) {
-            guard let element, element.exists else { return print("TOUCH two fingers: nothing there to pinch") }
-            element.pinch(withScale: scale, velocity: scale > 1 ? speed : -speed)
-        }
-        // On an iPad's simulator the first of these moved nothing even with
-        // no tool, so what works there is found first, and then used in every
-        // state: the question is whether a tool takes the zoom away.
-        let ways: [(name: String, pinch: (CGFloat) -> Void)] = [
-            ("the page", { pinch(ui.page, $0) }),
-            ("the page, fast", { pinch(ui.page, $0, 4) }),
-            ("its scroll view", { pinch(scroller(), $0) }),
-            ("the words", { pinch(ui.app.textViews.firstMatch, $0) }),
-            ("the whole app", { pinch(ui.app, $0) }),
-        ]
-        var way = 0
-        /// Whether two fingers zoom, said in the log for each state.
-        func zooms(_ when: String) -> Bool {
-            let seen = looks(), before = width()
-            ways[way].pinch(2)
-            let changed = looks() != seen
-            print("TOUCH two fingers on \(ways[way].name) zoom \(when): \(changed), words \(before) wide, then \(width()), page \(ui.page.frame)")
-            ways[way].pinch(0.4)
-            return changed
-        }
-        while !zooms("with no tool"), way < ways.count - 1 { way += 1 }
-        let first = zooms("with no tool")
-        if !first {
-            for line in ui.app.debugDescription.split(separator: "\n").prefix(120) { print("TOUCH | \(line.prefix(200))") }
-        }
+        zoom("with no tool")
         ui.app.buttons["document.markup"].tap()
         ui.tapMarkup("markup.highlight")
-        let marking = zooms("with the highlighter")
+        zoom("with the highlighter")
         ui.tapMarkup("markup.ink")
-        let drawing = zooms("with the pen")
+        zoom("with the pen")
         ui.tapMarkup("markup.ink")
-        let resting = zooms("with the bar open and no tool")
-        XCTAssertTrue(first && marking && drawing && resting, "two fingers zoom: with no tool \(first), the highlighter \(marking), the pen \(drawing), the bar alone \(resting)")
+        zoom("with the bar open and no tool")
+        XCTAssertEqual(still, [], "two fingers zoom, and the pages stood still")
         ui.app.buttons["markup.done"].tap()
         XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
 
@@ -230,11 +194,68 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(selected, "a word is selected: \(ui.tree)")
         ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
 
-        XCTAssertTrue(zooms("after the tool"), "and the page zooms")
+        zoom("after the tool")
+        XCTAssertEqual(still, [], "and the page zooms")
         // On a tall iPad the last page never comes to the middle, so page 2
         // is enough.
         for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
         XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
+    }
+
+    /// Two fingers on the pages, and what the app says of them: it writes down
+    /// each touch that arrives and how far the pages are zoomed, so a page
+    /// that stands still says whether the fingers never came or were ignored.
+    @MainActor
+    private final class TwoFingers {
+        let ui: PartBApp
+        private let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+        private var read = 0
+
+        init(_ fixture: String) throws {
+            try Data().write(to: log)
+            ui = try PartBApp.launch(fixture: fixture, arguments: ["-warraqTouchLog", log.path])
+            ui.waitForPage(containing: "الفصل")
+            XCTAssertTrue(middles.firstMatch.waitForExistence(timeout: 20), "the middle of the pages")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+        }
+
+        private var middles: XCUIElementQuery { ui.app.descendants(matching: .any).matching(identifier: "touch.middle") }
+        /// The middle of the pages in front.
+        private var middle: XCUIElement { middles.allElementsBoundByIndex.first(where: \.isHittable) ?? middles.firstMatch }
+
+        /// What the app wrote since it was last asked.
+        private func heard() -> [String] {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 2))
+            let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+            defer { read = lines.count }
+            return Array(lines.dropFirst(read))
+        }
+
+        private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
+
+        /// Whether two fingers zoom in and then back out. Slowly first: a busy
+        /// simulator hands a quick pinch over in one piece. Then farther: the
+        /// test's fingers begin 5 points apart, closer than two fingers can
+        /// be, and on an iPad's simulator the scroll view left those alone as
+        /// long as they stayed within 22 (run 53092744102), while it followed
+        /// two that came from far apart.
+        func zoom(_ when: String) -> Bool {
+            for (scale, speed) in [(2, 0.5), (8, 3), (25, 8)] as [(CGFloat, CGFloat)] {
+                middle.pinch(withScale: scale, velocity: speed)
+                let larger = heard()
+                let grew = zoomed(larger.last) > zoomed(larger.first) * 1.2
+                print("TOUCH two fingers by \(scale), \(when): larger \(grew)")
+                larger.forEach { print("TOUCH   \(scale) \(when) + \($0)") }
+                guard grew else { continue }
+                middle.pinch(withScale: 0.5, velocity: -0.25)
+                let smaller = heard()
+                let shrank = zoomed(smaller.last) < zoomed(smaller.first) * 0.9
+                print("TOUCH and back, \(when): smaller \(shrank)")
+                smaller.forEach { print("TOUCH   \(scale) \(when) - \($0)") }
+                return shrank
+            }
+            return false
+        }
     }
 
     private func waitFor(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {

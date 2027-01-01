@@ -44,6 +44,20 @@ enum QuickActions {
 /// the launch-time shortcut reach the Library.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG
+        // For one run only: the same presses with the switches left alone.
+        if UserDefaults.standard.bool(forKey: "warraqSwitchesAlone") { return true }
+        #endif
+        // Every window, whichever a switch is in.
+        NotificationCenter.default.addObserver(self, selector: #selector(windowAppeared(_:)), name: UIWindow.didBecomeVisibleNotification, object: nil)
+        return true
+    }
+
+    @objc private func windowAppeared(_ note: Notification) {
+        if let window = note.object as? UIWindow { SwitchTaps.watch(window) }
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)

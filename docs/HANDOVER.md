@@ -1130,14 +1130,18 @@ joined with PR 160. Each has a test committed before its fix.
   "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. So is «المشترك», but «صاحب
   الحساب المشترك» is the second where the form has «صاحب الحساب» too, and who takes part in a course or an
   event is the person while the course is not (A39). «بيانات الدورة» and "Hospital details" head the thing
-  itself, whose name is asked (A40). Checked against the desktop's rule on Linux; not run
-  on a simulator yet.
+  itself, whose name is asked (A40). They pass on GitHub's iPhone and iPad simulators (50 of 50 tests,
+  run 53071060584); no real phone tried.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app
   too: PDFKit there keeps every touch for itself. While a tool is in hand the view is now in PDFKit's
   markup mode (`PDFKitView.updateUIView`), and out of it when the tool is put away. Measured on GitHub's
   simulators: iOS 26.2, 26.4.1 and 26.5 all have it (there is no older one there); no real phone tried.
+- **Two fingers zoom the pages on iPhone and iPad** (simulators, run 53096906090), with and without a
+  tool. Nothing was changed in the app for it. An earlier note here blamed the iPad's simulator, and
+  that was wrong: the test's two fingers began 5 points apart and stayed within 22, which UIKit's own
+  scroll view leaves alone on an iPad as well. The test now opens them farther.
 - **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
   new fields began up to 14 points late, so the first letters could be left out.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
