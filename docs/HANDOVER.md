@@ -143,16 +143,16 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   copies and every reading leaves them out; Find and redact takes them away with the word. Copying
   one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
   words drawn exactly over one another in one font count as one word. Tried on Linux only.
+  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
+  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
+  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
 - **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
   end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
-  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
+  the computer's panel used PDFium until L76). The page is settled before the box is painted, and a `Q` too
   many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
 - **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
   was handed, so its search result neither opened it nor asked for it. Each press now tries the file
   first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
-  What stands alone between such words (a space or a figure between numbers, a letter's dots) is
-  left out when it is moved as the copies beside it are (`left_behind`): "055 555 5555" kept two
-  spaces, and Find and redact passed over it. `shadowed-numbers.pdf` has nine looks in three fonts.
 - **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
   words in it and the live words hidden over it, since the damaged files were mended. The picture
   is now drawn from the copy without its words (`open_renderer`).
