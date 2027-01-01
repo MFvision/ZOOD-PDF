@@ -7,18 +7,20 @@
 //! says how that is written into the file, and how words that were added,
 //! changed or moved stay a block of their own.
 use serde::Serialize;
-use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
+use warraq_pdf::blocks::{Cover, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
+use warraq_pdf::said::{Face, Outline, Said};
 use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, TextLine};
 
-use crate::edit_view::{turned_box, HeldText, Rect};
+use crate::edit_view::{turned_box, EditText, HeldText, Rect};
 use crate::in_picture::PictureWords;
 use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
 use crate::word_lines::OwnLines;
+use crate::word_looks::TextLooks;
 use crate::{CoreError, Document};
 
 /// The least and the most a block may be scaled by at once.
@@ -52,12 +54,12 @@ pub struct ParagraphReplacement {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParagraphFont {
     /// The face as the file names it — family, weight, slant, serif or
-    /// sans — of the font most of the paragraph's runs use; `None` when the
-    /// file names none (a Type 3 font).
+    /// sans — of the font most of the paragraph's letters are in; `None` when
+    /// the file names none (a Type 3 font).
     pub face: Option<warraq_pdf::OriginalFace>,
-    /// Whether the paragraph's own font can draw the text it has now, so an
+    /// Whether the paragraph's own fonts can draw the text it has now, so an
     /// edit that keeps to its letters needs no other font
-    /// (`warraq_pdf::ownfont`). Never true for right-to-left text.
+    /// (`warraq_pdf::word_looks`). Never true for right-to-left text.
     pub own_font: bool,
     /// Whether moving the words moves what is seen: false for the text a
     /// scan carries over its picture, unseen, or under it. The picture's
@@ -73,35 +75,19 @@ pub struct ParagraphFont {
 }
 
 /// The size a substitute face is drawn at so the paragraph's own words take
-/// the width they took before. Drawn at the original's size, a substitute can
-/// be much larger than the face it stands in for (Cairo's Arabic beside
-/// Arial's): a one-letter typo fix came back bigger and heavier, with its
-/// lines touching (First Five, 2026-10-31). Never larger than the original
-/// size, and never below three quarters of it.
-pub(crate) fn size_matching_width(
-    font: &[u8],
-    lines: &[&TextLine],
-    size: f32,
-    direction: warraq_text::Direction,
-) -> f32 {
-    let Ok(shaper) = warraq_text::Shaper::new(font) else {
-        return size;
-    };
+/// the width they took before: `said` is its lines as they would be in that
+/// face, set in `size`. Drawn at the original's size, a substitute can be much
+/// larger than the face it stands in for (Cairo's Arabic beside Arial's): a
+/// one-letter typo fix came back bigger and heavier, with its lines touching
+/// (First Five, 2026-10-31). Never larger than the original size, and never
+/// below three quarters of it.
+pub(crate) fn size_matching_width(lines: &[&TextLine], said: &Said<'_>, size: f32) -> f32 {
     let (mut was, mut now) = (0.0f32, 0.0f32);
-    for line in lines {
-        if line.turned.is_some() || line.text.trim().is_empty() || line.width <= 0.0 {
-            continue;
+    for (line, width) in lines.iter().zip(said.widths()) {
+        if width > 0.0 {
+            was += line.width;
+            now += width * size;
         }
-        let advance: f32 = shaper
-            .shape_run(&line.text, direction)
-            .iter()
-            .map(|glyph| glyph.x_advance)
-            .sum();
-        if advance <= 0.0 {
-            continue;
-        }
-        was += line.width;
-        now += advance / 1000.0 * size;
     }
     if !(was > 0.0 && now > 0.0) {
         return size;
@@ -164,24 +150,34 @@ impl Document {
     pub fn paragraph_fonts(&self, index: usize) -> Result<Vec<ParagraphFont>, CoreError> {
         let text = self.edit_text(index)?;
         let mut fonts = PageFonts::read(&self.pdf, index)?;
-        Ok(text
-            .paragraphs
-            .iter()
-            .zip(&text.held)
-            .map(|(para, how)| {
-                let held = how.held.clone();
+        Ok((text.paragraphs.iter().zip(&text.held).enumerate())
+            .map(|(at, (para, how))| {
+                let looks = TextLooks::read(&mut fonts, &how.held, &text.seen(at));
+                let in_own = |looks: &TextLooks| looks.in_own(&para.text).is_some();
                 ParagraphFont {
-                    face: fonts.face_of(&held),
+                    face: looks.as_ref().and_then(|l| l.looks.face().cloned()),
                     own_font: para.direction == Direction::Ltr
-                        && fonts
-                            .own_font(&held)
-                            .is_some_and(|font| font.covers(&para.text)),
+                        && looks.as_ref().is_some_and(in_own),
                     movable: !self.out_of_sight(index, &fonts, para, how),
                     added: how.block.is_some(),
                     run: how.wraps().map(|(left, right)| right - left),
                 }
             })
             .collect())
+    }
+
+    /// A page's texts, for an edit of the one it names.
+    fn texts_with(&self, index: usize, para_index: usize) -> Result<EditText, CoreError> {
+        // `page_size` is the page check: an index out of range fails here.
+        self.page_size(index)?;
+        let text = self.edit_text(index)?;
+        if para_index >= text.paragraphs.len() {
+            return Err(warraq_pdf::Error::Edit(format!(
+                "no paragraph {para_index} on page {index}"
+            ))
+            .into());
+        }
+        Ok(text)
     }
 
     /// The paragraph an edit names, how it is held, and the box round all
@@ -191,21 +187,7 @@ impl Document {
         index: usize,
         para_index: usize,
     ) -> Result<(Paragraph, HeldText, Option<Rect>), CoreError> {
-        // `page_size` is the page check: an index out of range fails here.
-        self.page_size(index)?;
-        let mut text = self.edit_text(index)?;
-        if para_index >= text.paragraphs.len() {
-            return Err(warraq_pdf::Error::Edit(format!(
-                "no paragraph {para_index} on page {index}"
-            ))
-            .into());
-        }
-        let around = text.level_text();
-        Ok((
-            text.paragraphs.swap_remove(para_index),
-            text.held.swap_remove(para_index),
-            around,
-        ))
+        Ok(self.texts_with(index, para_index)?.take(para_index))
     }
 
     /// Where the block `id` is among the page's paragraphs now.
@@ -236,12 +218,16 @@ impl Document {
     /// Replace a paragraph with `new_text`, where it is or moved `by`, and
     /// say where it is among the page's paragraphs now.
     ///
+    /// Its words keep the look they had, each its own: bold, red, larger, off
+    /// the line; and new ones have that of those they stand for
+    /// (`warraq_pdf::word_looks`).
+    ///
     /// With no `font` (an empty slice) the paragraph is redrawn in its OWN
-    /// font, by that font's own character codes: the same resource, size and
-    /// colour, nothing embedded (`warraq_pdf::ownfont`). That is possible only
-    /// for left-to-right text whose every character the document's font
-    /// already has; otherwise the answer is `E_OWN_FONT`, nothing is changed,
-    /// and the host asks again with a font.
+    /// fonts, by those fonts' own character codes: the same resources,
+    /// nothing embedded (`warraq_pdf::ownfont`). That is possible only for
+    /// left-to-right text whose every word one of the paragraph's fonts has
+    /// the characters of; otherwise the answer is `E_OWN_FONT`, nothing is
+    /// changed, and the host asks again with a font.
     ///
     /// A `font` given is shaped and embedded as a subset: one installed on
     /// the device, one from the open library or a bundled face, as the host
@@ -265,7 +251,9 @@ impl Document {
         by: (f32, f32),
         width: Option<f32>,
     ) -> Result<(usize, ParagraphReplacement), CoreError> {
-        let (para, how, around) = self.paragraph(index, para_index)?;
+        let text = self.texts_with(index, para_index)?;
+        let seen = text.seen(para_index);
+        let (para, how, around) = text.take(para_index);
         let held = how.held.clone();
         self.stays_on_page(index, para.bbox, by)?;
         let (line_size, baseline) = how.first();
@@ -275,29 +263,27 @@ impl Document {
             return Err(CoreError::Picture);
         }
         let own = self.own_lines(index, &how)?;
-        let (face, size) = if font.is_empty() {
-            let own = Some(para.direction)
-                .filter(|d| *d == Direction::Ltr)
-                .and_then(|_| fonts.own_font(&held))
-                .filter(|own| own.covers(new_text))
-                .ok_or(CoreError::OwnFont)?;
-            let size = own.size;
-            (Face::Own(Box::new(own)), size)
-        } else {
-            // A bold paragraph drawn in a face without bold (the bundled
-            // faces have one weight) is drawn heavier rather than come back
-            // regular.
-            let was_bold = fonts.face_of(&held).is_some_and(|face| face.weight >= 600);
-            let drawn_weight = warraq_text::fontfile::faces(&mut std::io::Cursor::new(font))
-                .first()
-                .map(|face| face.weight);
-            let bold = was_bold && drawn_weight.is_some_and(|weight| weight < 600);
-            let lines: Vec<&TextLine> = how.lines.iter().collect();
-            let size = size_matching_width(font, &lines, line_size, para.direction);
+        let looks = TextLooks::read(&mut fonts, &held, &seen);
+        let (said, size) = if font.is_empty() {
+            looks
+                .filter(|_| para.direction == Direction::Ltr)
+                .and_then(|looks| Some((looks.in_own(new_text)?, looks.looks.size)))
+                .ok_or(CoreError::OwnFont)?
+        } else if let Some(looks) = looks {
+            let said = |line: &&TextLine| {
+                line.turned.is_none() && !line.text.trim().is_empty() && line.width > 0.0
+            };
+            let lines: Vec<&TextLine> = how.lines.iter().filter(said).collect();
+            let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+            let was = looks.in_given(&texts.join("\n"), font)?;
+            let size = size_matching_width(&lines, &was, looks.looks.size);
             // To a thousandth: read back from the page it is a hair off, and
             // each correction would add its own.
             let size = (size * 1000.0).round() / 1000.0;
-            (Face::given(font, bold)?, size)
+            (looks.in_given(new_text, font)?, size)
+        } else {
+            let said = Said::plain(new_text, Face::given(font)?, Outline::None);
+            (said, line_size)
         };
         drop(fonts);
         let leading = para.leading.max(line_size * 1.15);
@@ -337,7 +323,7 @@ impl Document {
             (edges, true)
         } else {
             // A little more than its width, so that a rounding never wraps it.
-            let run = face.width(new_text) * size * 1.001 + 0.1;
+            let run = said.width() * size * 1.001 + 0.1;
             let had = right - left;
             if run <= had + 0.5 {
                 (run_from_start(had.max(run)), false)
@@ -348,7 +334,7 @@ impl Document {
         };
         let across = edges.1 - edges.0;
         // And down: what it had, or the free room under it when it needs more.
-        let lines = face.lines(new_text, across / size).max(1);
+        let lines = said.lines(across / size).max(1);
         let needs = (lines as f32 - 1.0) * leading + size;
         let fitted = if width.is_some() {
             // Whoever gave the width saw the lines at it, in this size, where
@@ -367,13 +353,12 @@ impl Document {
                 // The letters' tails under the last baseline want room too.
                 (measured(self, across)?.height - 0.25 * size).max(height)
             };
-            warraq_pdf::ops::fit(&face, new_text, size, leading, across, down)
+            warraq_pdf::ops::fit(&said, size, leading, across, down)
         };
 
         let cover = self.cover_for(index, &para, &how);
         let new = NewText {
-            text: new_text,
-            face: &face,
+            said: &said,
             size: fitted.size,
             leading: fitted.leading,
             edges,
@@ -738,7 +723,8 @@ impl Document {
             ..*words
         };
         let (x, baseline) = words.at;
-        let across = Face::given(words.font, false)?.width(text) * size;
+        let said = Said::plain(text, Face::given(words.font)?, Outline::None);
+        let across = said.width() * size;
         let left = match warraq_text::base_direction(text) {
             Direction::Rtl => x - across,
             Direction::Ltr => x,

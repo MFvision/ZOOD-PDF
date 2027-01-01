@@ -21,12 +21,13 @@ pub use extract::{
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
 pub use normalize::{
-    fold_presentation_forms, is_mark_or_control, normalize_for_search, strip_marks,
+    fold_presentation_forms, is_mark_or_control, mirror_bracket, normalize_for_search, strip_marks,
     SearchNormalization,
 };
 pub use paragraph::{
-    detect_paragraphs, edit_paragraphs, layout_paragraph, list_marker, typed_lines,
-    whole_paragraph, Alignment, LaidOutLine, LayoutBox, LayoutStyle, Marker, Paragraph, Piece,
+    detect_paragraphs, edit_paragraphs, layout_paragraph, list_marker, set_lines, single_spaced,
+    typed_lines, whole_paragraph, Alignment, LaidOutLine, LayoutBox, LayoutStyle, Marker,
+    Paragraph, Piece, SetLine,
 };
 pub use search::{find_in_lines, Match};
 pub use shape::{clusters, ShapedGlyph, Shaper};
