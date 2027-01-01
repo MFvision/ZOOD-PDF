@@ -20,14 +20,14 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
-## Most serious open (kept by the checker, 23:20 UTC)
+## Most serious open (kept by the checker, 03:44 UTC, 01-01)
 
-1. **P34 and P35, iPad: the app stops answering** after a signature is placed and in Redact (cause not known), and work kept when the app is ended is not shown or announced. Proven on GitHub's simulators; a fix for the second is built, not run. (P31, the dead finger on iOS 26, passes on the simulators since 23:20 UTC; his own phone is still to try.)
-2. **C21, C20 and C13 to C18: scans read wrong.** In the scan reading version 1.0 holds, a scanned amount can be saved broken (49,810.11 as «49 1») with no page named as unclear, and about 1 value in 4 on pages of dates and numbers made of ones is wrong (C21, proven by the second judge 01-01 01:58 UTC). The third repair names those pages, but saves some dates that begin with 11 as another date (C20) and fails on GitHub's Mac, so C13 to C18 are sent back. Also sent back: J17 (a scan file damaged in the middle by hand).
-3. L43: a phone number in an Arabic line of a page printed by Chrome in a variable font is read without its spaces ("011 555 0199" as "0199555011"), and correcting another word of the line writes it so on the page. Proven by the computer extra judge; sent to a fixer. L31 (lines run together after a correction) is mostly fixed and sent back for bulleted lists.
-4. P1 to P7 and P9: work lost on iPhone and iPad (a white signature in dark mode, unsaved changes dropped, Save over another app's changes, a long scan closing the app). Their tests pass on GitHub's simulators; with the second judge.
-5. L33: correcting one word in Edit text takes the bold and the colour off every other word of that line. Proven by the checker; being fixed.
-6. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
+1. **P34, iPad: the app stops answering** after a signature is placed and in Redact (cause not known; being fixed). P35 (work kept when the app is ended is not shown) is right on iPhone and waits for the iPad's screens; P1 and P5 (a white signature in dark mode, typed words lost) wait for the same run.
+2. **C21, C20 and C13 to C18: scans read wrong.** In the scan reading version 1.0 holds, a scanned amount can be saved broken (49,810.11 as «49 1») with no page named as unclear, and about 1 value in 4 on pages of dates and numbers made of ones is wrong. The third repair names those pages, but saves some dates that begin with 11 as another date (C20) and fails on GitHub's Mac, so C13 to C18 are sent back.
+3. **L56: Find and Redact on a page turned sideways** (Chrome's Arabic): the boxes lie beside the word, so a redaction can cover the wrong letters (118 of 3,507 boxes in 45 files). Measured by its finder; being fixed.
+4. **G21: Ctrl+F in a form** puts the cursor in the form's first field, so the words searched for are typed over what the field held. A fix is built and waits for the fourth judge.
+5. **L33 and L43, Edit text:** correcting one word takes the bold and the colour off the rest of its line (L33, built, comes next), and a phone number in a page printed by Chrome is read without its spaces (L43, built, with the computer extra judge in `0d0f6959`).
+6. **K35: Ask ZOOD says "I am deleting the old files" and offers to compress instead.** Nothing is deleted, but the sentence is false. Being fixed.
 
 <!-- meet:start -->
 ## Open faults people will meet, in order of harm (62)
