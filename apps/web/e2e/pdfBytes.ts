@@ -232,8 +232,8 @@ export interface Letter {
   top: number;
 }
 
-/** Every letter on the first page of a saved file, spaces and line ends aside. */
-export async function lettersOf(path: string): Promise<Letter[]> {
+/** Every letter on a page of a saved file, the first unless it is said, spaces and line ends aside. */
+export async function lettersOf(path: string, index = 0): Promise<Letter[]> {
   const lib = await pdfium();
   const { malloc, free } = lib.pdfium.wasmExports;
   const bytes = readFileSync(path);
@@ -243,8 +243,8 @@ export async function lettersOf(path: string): Promise<Letter[]> {
   // Four numbers: left, top, right, bottom.
   const box = malloc(16);
   try {
-    const page = doc && lib.FPDF_LoadPage(doc, 0);
-    if (!page) throw new Error(`PDFium cannot read page 1 of ${path}`);
+    const page = doc && lib.FPDF_LoadPage(doc, index);
+    if (!page) throw new Error(`PDFium cannot read page ${index + 1} of ${path}`);
     const text = lib.FPDFText_LoadPage(page);
     const letters: Letter[] = [];
     for (let n = 0; n < lib.FPDFText_CountChars(text); n += 1) {
