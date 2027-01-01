@@ -6,15 +6,22 @@
 //! that begins with the name of a program was read from its end, and so was an
 //! English line that ends in an Arabic word: copied, searched, spoken, in Word
 //! and in Edit, the words came in an order nobody had typed (2027-01-01).
+//!
+//! A contract in two languages has its English beside its Arabic: each half of
+//! a row runs its own way, and is changed in Edit as a text that does.
 use serde_json::{json, Value};
 use warraq_core::Document;
+use warraq_text::Direction;
 
-/// What the office papers are set in.
+/// What the papers are set in, but for two sheets of the second.
 const PLEX: &[u8] = include_bytes!("../../../../tests/fonts/IBMPlexSansArabic-Regular.ttf");
-const PAPERS: &str = concat!(
+const FOLDER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../tests/fixtures/mixed-lines/office-papers"
+    "/../../../tests/fixtures/mixed-lines"
 );
+const PAPERS: &str = "office-papers";
+const TWO_LANGUAGES: &str = "two-languages";
+const NUMBERS: &str = "numbers";
 
 /// What was typed on the page: what it is, which way it runs, its words.
 struct Typed {
@@ -24,8 +31,8 @@ struct Typed {
     text: String,
 }
 
-fn typed() -> Vec<Typed> {
-    let text = std::fs::read_to_string(format!("{PAPERS}.txt")).unwrap();
+fn typed(name: &str) -> Vec<Typed> {
+    let text = std::fs::read_to_string(format!("{FOLDER}/{name}.txt")).unwrap();
     let typed: Vec<Typed> = (text.lines())
         .map(|line| {
             let mut parts = line.split('\t');
@@ -40,12 +47,17 @@ fn typed() -> Vec<Typed> {
             }
         })
         .collect();
-    assert_eq!(typed.len(), 227);
+    let texts = match name {
+        PAPERS => 227,
+        NUMBERS => 192,
+        _ => 146,
+    };
+    assert_eq!(typed.len(), texts);
     typed
 }
 
-fn papers() -> Document {
-    Document::open(std::fs::read(format!("{PAPERS}.pdf")).unwrap(), None).unwrap()
+fn open(name: &str) -> Document {
+    Document::open(std::fs::read(format!("{FOLDER}/{name}.pdf")).unwrap(), None).unwrap()
 }
 
 /// Every text that is not among those read from its page.
@@ -55,15 +67,20 @@ fn missing(typed: &[Typed], read: impl Fn(&Typed) -> bool) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn every_line_of_an_office_paper_is_read_as_it_was_typed() {
-    let (doc, typed) = (papers(), typed());
-    let pages: Vec<Vec<String>> = (0..doc.page_count())
+/// The lines of each page.
+fn lines_of(doc: &Document) -> Vec<Vec<String>> {
+    (0..doc.page_count())
         .map(|page| {
             let lines = doc.text_lines(page).unwrap().into_iter();
             lines.map(|line| line.text.trim().to_string()).collect()
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn every_line_of_an_office_paper_is_read_as_it_was_typed() {
+    let (doc, typed) = (open(PAPERS), typed(PAPERS));
+    let pages = lines_of(&doc);
     let wrong = missing(&typed, |typed| {
         let lines = &pages[typed.page];
         if typed.what == "text" {
@@ -74,11 +91,59 @@ fn every_line_of_an_office_paper_is_read_as_it_was_typed() {
     assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
 }
 
+/// «16 GB» in the cell of an Arabic table is seen as "GB 16". What stands over
+/// and under it tells which way the cell runs, or it is known for what it is.
+#[test]
+fn what_is_measured_in_a_table_is_read_as_it_was_typed() {
+    let pages = lines_of(&open(TWO_LANGUAGES));
+    let wrong = missing(&typed(TWO_LANGUAGES), |typed| {
+        typed.what == "half" || pages[typed.page].contains(&typed.text)
+    });
+    assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
+}
+
+/// "055 555 1234" alone in a cell of an Arabic table is seen as "1234 555 055",
+/// and the "1-" of an item, apart from its words, as "-1". A sheet sets its
+/// numbers from the left there, and most of them tell that.
+#[test]
+fn a_number_that_stands_by_itself_is_read_as_it_was_typed() {
+    let pages = lines_of(&open(NUMBERS));
+    let wrong = missing(&typed(NUMBERS), |typed| {
+        let blanks = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let lines = &pages[typed.page];
+        lines.iter().any(|line| blanks(line) == typed.text)
+    });
+    assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
+}
+
+/// The English of a contract beside its Arabic, and the two labels of a form:
+/// each is one text, and runs its own way, whichever way the row is read.
+#[test]
+fn each_half_of_a_row_in_two_languages_runs_its_own_way_in_edit() {
+    let doc = open(TWO_LANGUAGES);
+    let pages: Vec<Vec<(String, &str)>> = (0..doc.page_count())
+        .map(|page| {
+            let way = |way| if way == Direction::Rtl { "rtl" } else { "ltr" };
+            let texts = doc.paragraphs(page).unwrap().into_iter();
+            texts
+                .map(|text| (text.text.replace('\n', " "), way(text.direction)))
+                .collect()
+        })
+        .collect();
+    let wrong = missing(&typed(TWO_LANGUAGES), |typed| {
+        let is_it = |(text, way): &(String, &str)| {
+            *text == typed.text && (typed.way == "any" || typed.way == *way)
+        };
+        typed.what != "half" || pages[typed.page].iter().any(is_it)
+    });
+    assert!(wrong.is_empty(), "{} do not: {wrong:#?}", wrong.len());
+}
+
 /// The same in Edit, which shows a paragraph to be changed, and writes it again
 /// from what it read.
 #[test]
 fn every_text_of_an_office_paper_is_opened_in_edit_as_it_was_typed() {
-    let (doc, typed) = (papers(), typed());
+    let (doc, typed) = (open(PAPERS), typed(PAPERS));
     let pages: Vec<Vec<String>> = (0..doc.page_count())
         .map(|page| {
             let texts = doc.paragraphs(page).unwrap().into_iter();
@@ -167,47 +232,166 @@ fn seen(doc: &Document, page: usize) -> Vec<Seen> {
     seen
 }
 
+/// What is not as it was when a text is written again as it was read.
+fn changed(doc: &mut Document, page: usize, para: usize) -> Vec<String> {
+    let before = seen(doc, page);
+    let text = doc.paragraphs(page).unwrap()[para].text.clone();
+    let args = json!({"page": page, "para": para, "text": text});
+    call(doc, "text.replace", args, true);
+    let after = seen(doc, page);
+    let gone = (before.iter()).filter(|was| !after.iter().any(|is| was.stayed(is)));
+    let gone: Vec<&str> = gone.map(|was| was.letters.as_str()).collect();
+    let mut changed = vec![];
+    if !gone.is_empty() || before.len() != after.len() {
+        changed.push(format!("page {page}, {text}: {gone:?} moved"));
+    }
+    let again = doc.paragraphs(page).unwrap();
+    if !again.iter().any(|now| now.text == text) {
+        changed.push(format!("page {page}, {text}: is not read so again"));
+    }
+    changed
+}
+
 /// A text written again as it was read looks as it did: whatever word of it is
 /// corrected, the others stay where they are. A row that begins with a Latin
 /// word is a row of an Arabic paragraph all the same, and the `%` of `72.5%`
 /// stands on the left of it after an Arabic word, as the browser set it.
 #[test]
 fn a_text_that_is_written_again_stays_as_it_was() {
-    // Every third text of a page, each on a page of its own. Not the page of
-    // tables: a column of one is a text here, whose rows may come closer.
-    const TABLES: usize = 8;
+    // Every so many of a page, each on a page of its own.
     const SOME: usize = 3;
-    let moved = |page: usize| -> Vec<String> {
-        let doc = papers();
-        let before = seen(&doc, page);
-        let texts = doc.paragraphs(page).unwrap();
-        let some = texts.iter().enumerate().skip(page % SOME).step_by(SOME);
-        let mut moved = vec![];
-        for (para, text) in some {
-            let mut doc = papers();
-            let args = json!({"page": page, "para": para, "text": text.text});
-            call(&mut doc, "text.replace", args, true);
-            let after = seen(&doc, page);
-            let gone = before
-                .iter()
-                .filter(|was| !after.iter().any(|is| was.stayed(is)));
-            let gone: Vec<&str> = gone.map(|was| was.letters.as_str()).collect();
-            if !gone.is_empty() || before.len() != after.len() {
-                moved.push(format!("page {page}, {}: {gone:?} moved", text.text));
-            }
-            let again = doc.paragraphs(page).unwrap();
-            if !again.iter().any(|now| now.text == text.text) {
-                moved.push(format!("page {page}, {}: is not read so again", text.text));
-            }
-        }
-        moved
-    };
-    let pages: Vec<usize> = (0..papers().page_count()).collect();
-    let moved = by_threads(&pages, |page| match *page {
-        TABLES => vec![],
-        page => moved(page),
+    // Not the page of tables: a column of one is a text here, whose rows may
+    // come closer.
+    const TABLES: usize = 8;
+    let papers = (0..open(PAPERS).page_count()).filter(|page| *page != TABLES);
+    let mut all: Vec<(&str, usize)> = papers.map(|page| (PAPERS, page)).collect();
+    // A contract, a form, and what is measured in tables and alone. Not the
+    // other contract, whose texts of two lines are set out to both their edges,
+    // and not the form in letters that are drawings.
+    all.extend([0, 2, 4, 5, 6].map(|page| (TWO_LANGUAGES, page)));
+    let moved = by_threads(&all, |&(name, page)| {
+        let texts = open(name).paragraphs(page).unwrap().len();
+        let some = (page % SOME..texts).step_by(SOME);
+        some.flat_map(|para| changed(&mut open(name), page, para))
+            .collect()
     });
     assert!(moved.is_empty(), "{} texts: {moved:#?}", moved.len());
+}
+
+/// Words in one language in the place of words in the other start where those
+/// did, run their own way, and are read so: a contract that is translated.
+#[test]
+fn a_sentence_in_the_place_of_one_in_the_other_language_runs_its_own_way() {
+    const ENGLISH: &str = "The visitor signs here, in both copies. A third one is not needed.";
+    const ARABIC: &str = "يوقع الزائر هنا، في النسختين. ولا حاجة إلى نسخة ثالثة.";
+    let text_at = |doc: &Document, text: &str| {
+        let texts = doc.paragraphs(0).unwrap();
+        texts
+            .iter()
+            .position(|now| now.text.replace('\n', " ") == text)
+    };
+    for (was, now) in [("يدفع الطرف الأول", ENGLISH), ("The First Party", ARABIC)] {
+        let mut doc = open(TWO_LANGUAGES);
+        let texts = doc.paragraphs(0).unwrap();
+        let para = texts.iter().position(|text| text.text.starts_with(was));
+        let args = json!({"page": 0, "para": para.unwrap(), "text": now});
+        call(&mut doc, "text.replace", args, true);
+        let para = text_at(&doc, now).expect("it is read as it was typed");
+        // And after it was moved, and written again.
+        let args = json!({"page": 0, "para": para, "by": [0.0, 90.0]});
+        call(&mut doc, "text.move", args, false);
+        let para = text_at(&doc, now).expect("it is read as it was typed after a move");
+        assert_eq!(changed(&mut doc, 0, para), [""; 0]);
+    }
+}
+
+/// «32 GB» in the place of «16 GB» in the cell of an Arabic table is seen as
+/// "GB 32": as the others of its column are.
+#[test]
+fn a_size_in_the_place_of_another_runs_as_that_did() {
+    let mut doc = open(TWO_LANGUAGES);
+    const PAGE: usize = 4;
+    for (was, now) in [("16 GB", "32 GB"), ("12 March 2026", "3 May 2027")] {
+        let texts = doc.paragraphs(PAGE).unwrap();
+        let para = texts.iter().position(|text| text.text == was).unwrap();
+        let args = json!({"page": PAGE, "para": para, "text": now});
+        call(&mut doc, "text.replace", args, true);
+        let texts = doc.paragraphs(PAGE).unwrap();
+        assert!(texts.iter().any(|text| text.text == now), "{now}");
+        let lines = doc.text_lines(PAGE).unwrap().into_iter();
+        let line = lines
+            .into_iter()
+            .find(|line| line.text.ends_with(now))
+            .unwrap();
+        let first = line.text.chars().count() - now.chars().count();
+        let (number, letter) = (line.spans[first].0, line.spans[line.spans.len() - 1].0);
+        assert!(number > letter, "{now}: {number} {letter}");
+    }
+}
+
+/// The number of an item that is corrected is read as it was typed, its bracket
+/// too. And where the words are corrected beside which it stands apart, it is
+/// the number of an Arabic item still, not "-1".
+#[test]
+fn an_item_whose_number_stands_apart_stays_one_when_it_is_corrected() {
+    const PAGE: usize = 4;
+    let texts_of = |doc: &Document| -> Vec<String> {
+        let texts = doc.paragraphs(PAGE).unwrap().into_iter();
+        texts.map(|text| text.text).collect()
+    };
+    // What is corrected is the first such text from the one before on.
+    let wrong = by_threads(
+        &[
+            ("1)", "1)", "4)"),
+            ("1)", "2)", "2)"),
+            ("1-", "1-", "5-"),
+            ("1-", "القتل العمد؛", "القتل؛"),
+        ],
+        |(from, was, now)| {
+            let mut doc = open(NUMBERS);
+            let before = texts_of(&doc);
+            let from = before.iter().position(|text| text == from).unwrap();
+            let after = before[from..].iter().position(|text| text == was);
+            let para = from + after.unwrap();
+            let args = json!({"page": PAGE, "para": para, "text": now});
+            call(&mut doc, "text.replace", args, true);
+            let texts = texts_of(&doc);
+            let gone = before
+                .iter()
+                .filter(|text| text != was && !texts.contains(text));
+            let mut wrong: Vec<String> = gone.cloned().collect();
+            if !texts.iter().any(|text| text == now) {
+                wrong.push(now.to_string());
+            }
+            wrong
+                .iter()
+                .map(|text| format!("{now} for {was}: {text} is not read"))
+                .collect()
+        },
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Chrome and Edge put a line of Arabic in the order it is read and turn every
+/// sign of it round, as they have to with what Word writes: a sign is named in
+/// the file as it is seen, not as it was typed.
+#[test]
+fn the_signs_of_a_written_text_are_named_as_they_are_seen() {
+    let mut doc = open(NUMBERS);
+    let text = "(نص) «قول» 1)";
+    let args = json!({"page": 0, "x": 300.0, "y": 20.0, "size": 12.0, "text": text});
+    call(&mut doc, "text.add", args, true);
+    let letters = doc.glyphs(0).unwrap().into_iter();
+    let mut signs: Vec<(f32, String)> = letters
+        .filter(|letter| letter.told.is_some())
+        .filter_map(|letter| Some((letter.x, letter.text?)))
+        .filter(|(_, sign)| "()«»".contains(sign.as_str()))
+        .collect();
+    signs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let named: String = signs.into_iter().map(|(_, sign)| sign).collect();
+    assert_eq!(named, "(«»()", "from left to right");
+    let texts = doc.paragraphs(0).unwrap();
+    assert!(texts.iter().any(|read| read.text == text));
 }
 
 /// Words typed on a page run the way of their first letter, as they did in the
@@ -219,7 +403,7 @@ fn words_typed_on_a_page_are_read_as_they_were_typed() {
     const LOOKS_LIKE_ANOTHER: &str = "AWS Certified Solutions Architect عام 2021";
     const A_PAGE: usize = 25;
     let wrong = |some: &[Typed]| -> Vec<String> {
-        let mut doc = papers();
+        let mut doc = open(PAPERS);
         let page = json!({"at": 0, "like": 0});
         call(&mut doc, "pages.insert_blank", page, false);
         for (k, typed) in some.iter().enumerate() {
@@ -243,7 +427,7 @@ fn words_typed_on_a_page_are_read_as_they_were_typed() {
         }
         wrong
     };
-    let lines: Vec<Typed> = (typed().into_iter())
+    let lines: Vec<Typed> = (typed(PAPERS).into_iter())
         .filter(|typed| typed.what == "line" && typed.text != LOOKS_LIKE_ANOTHER)
         .collect();
     let wrong = by_threads(&lines.chunks(A_PAGE).collect::<Vec<_>>(), |some| {

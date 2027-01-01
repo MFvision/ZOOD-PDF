@@ -2182,7 +2182,6 @@ mod tests {
         assert_eq!(read(&both), [QUOTED, QUOTED].concat());
     }
 
-    /// In German the marks face each other, and are as they should be.
     /// What a scan was read as, a word at a time: some amounts came with both of
     /// their brackets turned.
     #[test]
@@ -2201,6 +2200,21 @@ mod tests {
             ("البند (1)و(2)", "البند (1)و(2)"),
             ("من (5%)،(7%) فقط", "من (5%)،(7%) فقط"),
             ("نعم»، «لا", "نعم»، «لا"),
+            // A word close between two that hold none, in the blanks of a form.
+            ("(....)سنة(....)شهر", "(....)سنة(....)شهر"),
+            ("(____)سنة(____)", "(____)سنة(____)"),
+            (")سنة(....)", ")سنة(....)"),
+            ("(*)مطلوب(*)", "(*)مطلوب(*)"),
+            ("( )ذكر( )أنثى", "( )ذكر( )أنثى"),
+            ("( 5 )سنة( 7 )", "( 5 )سنة( 7 )"),
+            ("(«أ»)و(«ب»)", "(«أ»)و(«ب»)"),
+            // One after another, one in another, and half of one before them.
+            (")45( - )50(", "(45) - (50)"),
+            (")1,100( )45(", "(1,100) (45)"),
+            ("رسوم (يناير )1,100(", "رسوم (يناير (1,100)"),
+            ("]]مثال[[", "[[مثال]]"),
+            ("قالب }}}1{{{ هنا", "قالب {{{1}}} هنا"),
+            ("))متداخل( هنا(", "((متداخل) هنا)"),
         ] {
             // Most of the page says that its font names each sign as it looks.
             let mut lines = vec!["إيجار (1,250)", "ماء (450) ريال", "مدرسة «زود» هنا"];
@@ -2211,10 +2225,83 @@ mod tests {
         }
     }
 
+    /// In German the marks face each other, and are as they should be.
     #[test]
     fn marks_that_face_each_other_in_a_left_to_right_line_stay_so() {
         let line = "Er sagte »Nein« und ging.";
         assert_eq!(read(&page_of(&[line], 0, |c| c)), [line]);
+    }
+
+    /// What is read of a page that was typed in lines that run from the right, as
+    /// Chrome writes it: each sign that is drawn the other way round is marked
+    /// with what was typed.
+    fn read_as_chrome_writes(lines: &[&str]) -> Vec<String> {
+        let (mut glyphs, mut inside, mut texts) = (vec![], vec![], vec![]);
+        for (k, line) in lines.iter().enumerate() {
+            let (mut seen, mut turned) = (String::new(), vec![]);
+            for run in crate::bidi::visual_runs_in(line, Some(Direction::Rtl)) {
+                let typed = line[run.range].chars();
+                if run.direction == Direction::Rtl {
+                    for typed in typed.rev() {
+                        let drawn = mirror_bracket(typed);
+                        seen.push(drawn);
+                        turned.push((drawn != typed).then_some(typed));
+                    }
+                } else {
+                    seen.extend(typed);
+                    turned.resize(seen.chars().count(), None);
+                }
+            }
+            // They all begin at the right edge.
+            let left = 500.0 - 10.0 * seen.chars().count() as f32;
+            let drawn = glyphs_from_visual(&seen, 100.0 + 30.0 * k as f32).into_iter();
+            glyphs.extend(drawn.map(|glyph| PositionedGlyph {
+                x: left + glyph.x,
+                ..glyph
+            }));
+            for typed in turned {
+                inside.push(match typed {
+                    Some(typed) => {
+                        texts.push(Some(typed.to_string()));
+                        vec![texts.len() as u32 - 1]
+                    }
+                    None => vec![],
+                });
+            }
+        }
+        read(&with_actual_text(glyphs, &inside, &texts))
+    }
+
+    /// German has its quotation marks the other way round, and some type them so
+    /// in Arabic; an arrow is half of a pair; and the bracket of ":)" closes
+    /// nothing. None of them turns an Arabic line.
+    #[test]
+    fn a_sign_that_faces_the_other_way_does_not_turn_an_arabic_line() {
+        for line in [
+            "»مقلوب عمدا«",
+            "التالي » السابق «",
+            "كتب بالألمانية »gut« ثم «جيد»",
+            "ابتسامة :) وأخرى :(",
+            "«Microsoft» و«Google»",
+        ] {
+            assert_eq!(read_as_chrome_writes(&[line]), [line]);
+        }
+    }
+
+    /// An English page of an Arabic document runs from the right as the others
+    /// do: its full stops are seen on the left, and there is no Arabic letter that
+    /// would tell. The signs that are turned round do.
+    #[test]
+    fn an_english_page_of_an_arabic_document_is_read_as_it_was_typed() {
+        let lines = [
+            "It runs on Windows (10 and 11) and on a Mac.",
+            "(VAT) 15%",
+            "«ZOOD PDF» is a PDF editor.",
+        ];
+        assert_eq!(read_as_chrome_writes(&lines), lines);
+        // Nothing tells of these: they are read as they are seen.
+        let seen = [".The end", "10 (ten)"];
+        assert_eq!(read(&page_of(&seen, 0, |c| c)), seen);
     }
 
     /// The words that stand for several glyphs are in the order they are read

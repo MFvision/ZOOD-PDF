@@ -1016,6 +1016,144 @@ mod tests {
         );
     }
 
+    /// A text as it is seen in a row that is read from the right: where it
+    /// stands, which way it runs itself, and where its letters are then.
+    fn seen(text: &str, x: f32, y: f32, way: Direction) -> TextLine {
+        let at: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
+        let mut spans = vec![(0.0, 0.0); at.len()];
+        let mut next = x;
+        for run in crate::bidi::visual_runs_in(text, Some(way)) {
+            let mut of: Vec<usize> = (0..at.len())
+                .filter(|k| run.range.contains(&at[*k]))
+                .collect();
+            if run.direction == Direction::Rtl {
+                of.reverse();
+            }
+            for k in of {
+                spans[k] = (next, next + 5.0);
+                next += 5.0;
+            }
+        }
+        TextLine {
+            spans,
+            ..line(text, x, y, next - x, Direction::Rtl)
+        }
+    }
+
+    /// The texts of rows that are cut into these, and which way each runs.
+    fn ways_of(rows: &[Vec<TextLine>]) -> Vec<(String, Direction)> {
+        let lines: Vec<TextLine> = rows.iter().map(|row| row[0].clone()).collect();
+        let cut = |of: usize, _: Vec<TextLine>| {
+            rows[of].iter().map(|part| (part.clone(), None)).collect()
+        };
+        let (_, paragraphs) = edit_paragraphs(&lines, |_, _| None, cut);
+        paragraphs
+            .into_iter()
+            .map(|p| (p.text, p.direction))
+            .collect()
+    }
+
+    /// Set to begin at the right.
+    fn from_right(text: &str, right: f32, y: f32) -> TextLine {
+        seen(
+            text,
+            right - 5.0 * text.chars().count() as f32,
+            y,
+            Direction::Rtl,
+        )
+    }
+
+    /// A contract with its English beside its Arabic. Only the last line of the
+    /// English one has a sign that shows which way it runs; the one under it has
+    /// none, and begins where that does.
+    #[test]
+    fn each_half_of_a_row_in_two_languages_runs_its_own_way() {
+        let english = [
+            "The First Party shall pay",
+            "a salary at the end of",
+            "each month.",
+            "Term",
+        ];
+        let arabic = [
+            "يدفع الطرف الأول راتباً",
+            "شهرياً نظير العمل لديه",
+            "في نهاية كل شهر.",
+            "المدة",
+        ];
+        let rows: Vec<Vec<TextLine>> = (english.iter().zip(arabic).enumerate())
+            .map(|(k, (english, arabic))| {
+                let y = [100.0, 114.0, 128.0, 170.0][k];
+                vec![
+                    seen(english, 72.0, y, Direction::Ltr),
+                    from_right(arabic, 500.0, y),
+                ]
+            })
+            .collect();
+        let whole =
+            |lines: [&str; 4], way| [(lines[..3].join(" "), way), (lines[3].to_string(), way)];
+        let mut texts = ways_of(&rows);
+        texts.sort_by_key(|(_, way)| *way == Direction::Rtl);
+        let expected = [
+            whole(english, Direction::Ltr),
+            whole(arabic, Direction::Rtl),
+        ];
+        assert_eq!(texts, expected.concat());
+    }
+
+    /// Names in Latin letters in a column of an Arabic table begin at its right
+    /// edge, and run as the table does; those that begin at its left one do not.
+    /// A number alone goes with what stands over it.
+    #[test]
+    fn names_in_a_table_run_from_the_edge_they_begin_at() {
+        let names = ["HP LaserJet Pro", "Dell", "Microsoft Surface", "2027"];
+        let rows = |from: Direction| -> Vec<Vec<TextLine>> {
+            (names.iter().enumerate())
+                .map(|(k, name)| {
+                    let y = 100.0 + 40.0 * k as f32;
+                    let name = match from {
+                        Direction::Rtl => from_right(name, 300.0, y),
+                        Direction::Ltr => seen(name, 72.0, y, Direction::Ltr),
+                    };
+                    vec![name, from_right("طابعة ليزر", 500.0, y)]
+                })
+                .collect()
+        };
+        for from in [Direction::Rtl, Direction::Ltr] {
+            let texts = ways_of(&rows(from));
+            for name in &names[..3] {
+                let way = texts.iter().find(|(text, _)| text == name);
+                assert_eq!(way.map(|(_, way)| *way), Some(from), "{name}");
+            }
+        }
+    }
+
+    /// Another table over them, whose texts end near to where the names end, says
+    /// nothing of which way those run.
+    #[test]
+    fn a_table_with_other_edges_does_not_say_how_the_names_in_this_one_run() {
+        let others = [("HP LaserJet Pro", 98.0), ("Microsoft Surface", 97.0)];
+        let names = ["Abha", "Riyadh", "Taif"];
+        let other = (others.iter().enumerate()).map(|(k, (text, end))| {
+            let y = 100.0 + 30.0 * k as f32;
+            vec![
+                from_right(text, *end, y),
+                from_right("طابعة ليزر", 500.0, y),
+            ]
+        });
+        let own = (names.iter().enumerate()).map(|(k, name)| {
+            let y = 200.0 + 40.0 * k as f32;
+            vec![
+                seen(name, 72.0, y, Direction::Ltr),
+                from_right("مدينة", 500.0, y),
+            ]
+        });
+        let texts = ways_of(&other.chain(own).collect::<Vec<_>>());
+        for name in names {
+            let way = texts.iter().find(|(text, _)| text == name);
+            assert_eq!(way.map(|(_, way)| *way), Some(Direction::Ltr), "{name}");
+        }
+    }
+
     /// A cell of two lines beside one of one: the second has nothing beside
     /// it, and is wider than the first.
     #[test]

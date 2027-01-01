@@ -920,6 +920,39 @@ mod tests {
         assert_eq!(read_as(&[Line::of(50.0, &apart)], Some(Rtl)), [arabic]);
     }
 
+    /// "055 555 1234" in the cell of an Arabic table is seen as "1234 555 055",
+    /// unless a program sets its numbers from the left.
+    #[test]
+    fn a_number_alone_runs_as_its_row_does_unless_it_tells() {
+        let cells = |number: &str, way: Direction| {
+            let row = [
+                ("الهاتف", Rtl, (300.0, 500.0)),
+                (number, way, (40.0, 200.0)),
+            ];
+            read(&[Line::of(50.0, &row)])
+        };
+        for number in ["055 555 1234", "10 - 20", "1 000 000", "-5", "12."] {
+            for way in [Rtl, Ltr] {
+                assert_eq!(cells(number, way), [format!("الهاتف {number}")], "{way:?}");
+            }
+        }
+        for number in ["8000 123 456", "3 × 4", "’١‘"] {
+            assert_eq!(cells(number, Rtl), [format!("الهاتف {number}")]);
+        }
+        // And before the words of an item, which stand apart from it.
+        for number in ["1-", "١-", "’١‘", "٣-١-"] {
+            let item = [
+                (number, Rtl, (460.0, 500.0)),
+                ("القتل العمد؛", Rtl, (200.0, 440.0)),
+            ];
+            let read = read(&[Line::of(50.0, &item)]);
+            assert_eq!(read, [format!("{number} القتل العمد؛")]);
+        }
+        // A line between two others is one of their text.
+        let text = ["هذا سطر من النص", "055 1010 2020", "وهنا سطر آخر"];
+        assert_eq!(read(&page(&text, Rtl)), text);
+    }
+
     #[test]
     fn the_cells_of_a_row_are_read_one_after_another_each_by_itself() {
         let row = |y: f32, cells: [&str; 4], direction: Direction| {
@@ -970,6 +1003,57 @@ mod tests {
                 .map(|(k, cells)| row(50.0 + 22.0 * k as f32, *cells, direction))
                 .collect();
             assert_eq!(read(&lines), rows.map(|cells| cells.join(" ")));
+        }
+    }
+
+    /// The cell of an Arabic table says «16 GB», which is seen as "GB 16" there,
+    /// with nothing over or under it that tells. In an English one it does not.
+    #[test]
+    fn a_size_alone_in_a_cell_is_read_from_its_number() {
+        for size in ["16 GB", "1.4 kg", "9:30 AM", "12 March 2026"] {
+            let arabic = [("الذاكرة", Rtl, (300.0, 500.0)), (size, Rtl, (40.0, 250.0))];
+            assert_eq!(
+                read(&[Line::of(50.0, &arabic)]),
+                [format!("الذاكرة {size}")]
+            );
+            let english = [("Memory", Ltr, (40.0, 250.0)), (size, Ltr, (300.0, 500.0))];
+            assert_eq!(
+                read(&[Line::of(50.0, &english)]),
+                [format!("Memory {size}")]
+            );
+        }
+        let name = [
+            ("المعيار", Rtl, (300.0, 500.0)),
+            ("ISO 27001", Rtl, (40.0, 250.0)),
+        ];
+        assert_eq!(read(&[Line::of(50.0, &name)]), ["المعيار ISO 27001"]);
+    }
+
+    /// A contract in two languages with its columns close together, each set out
+    /// to both its edges: the gap between them is hardly wider than a space is
+    /// there, but it is at one place all the way down.
+    #[test]
+    fn columns_that_stand_close_are_read_each_by_itself() {
+        // All of one length, as such lines are.
+        let english = ["the first party shall sign.", "shall the first party sign."];
+        let arabic = ["SAP نظام الشركة", "SAP الشركة نظام"];
+        let lines = |gap: f32| -> Vec<Line> {
+            let row = |k: usize| {
+                let width = |text: &str| text.chars().map(|c| wide(&c.to_string())).sum::<f32>();
+                let from = 40.0 + width(english[0]) + gap;
+                let halves = [
+                    (english[k % 2], Ltr, (40.0, from)),
+                    (arabic[k % 2], Rtl, (from, from + width(arabic[0]))),
+                ];
+                Line::of(50.0 + 16.0 * k as f32, &halves)
+            };
+            (0..4).map(row).collect()
+        };
+        for gap in [1.2, 1.5, 2.0] {
+            for (k, line) in read(&lines(gap * SIZE)).iter().enumerate() {
+                assert!(line.contains(english[k % 2]), "{gap}: {line}");
+                assert!(line.contains(arabic[k % 2]), "{gap}: {line}");
+            }
         }
     }
 

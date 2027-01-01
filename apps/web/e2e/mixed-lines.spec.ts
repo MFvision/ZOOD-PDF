@@ -14,13 +14,16 @@ import { textOf } from './pdfBytes';
  */
 const fixture = (name: string): string => fileURLToPath(new URL(`../../../tests/fixtures/mixed-lines/${name}`, import.meta.url));
 const PAPERS = fixture('office-papers.pdf');
+const TWO_LANGUAGES = fixture('two-languages.pdf');
 
-/** What was typed on the first page, line by line. */
-const TYPED = readFileSync(fixture('office-papers.txt'), 'utf8')
-  .split('\n')
-  .map((line) => line.split('\t'))
-  .filter(([page, what]) => page === '0' && what === 'line')
-  .map((line) => line[3]!);
+/** What was typed on the first page of a paper: its lines, or the halves of its rows. */
+const typedOn = (paper: string, kind: string): string[] =>
+  readFileSync(paper.replace('.pdf', '.txt'), 'utf8')
+    .split('\n')
+    .map((line) => line.split('\t'))
+    .filter(([page, what]) => page === '0' && what === kind)
+    .map((line) => line[3]!);
+const TYPED = typedOn(PAPERS, 'line');
 
 const APPLY = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
@@ -76,5 +79,33 @@ test.describe('lines that mix Arabic and English', () => {
       return one ? line.replace(one.old, one.now) : line;
     });
     expect(fixed.filter((line) => !saved.includes(line))).toEqual([]);
+  });
+
+  test('beside each other in a contract are each corrected as a text that runs its own way', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, TWO_LANGUAGES);
+    const first = await enterEditText(page);
+    const box = (text: string) => first.locator(`.edit-box[aria-label$=": ${text}"]`);
+    const corrections = [
+      { way: 'ltr', old: 'IT Support Engineer', now: 'IT Support Officer' },
+      { way: 'rtl', old: 'مهندس دعم فني', now: 'مشرف دعم فني' },
+    ];
+    for (const { way, old, now } of corrections) {
+      const text = typedOn(TWO_LANGUAGES, 'half').find((half) => half.includes(old))!;
+      await box(text).click();
+      const area = first.locator('.paragraph-editor-area');
+      await expect(area).toHaveValue(text);
+      await expect(area).toHaveAttribute('dir', way);
+      await area.fill(text.replace(old, now));
+      await area.press(APPLY);
+      await expect(box(text.replace(old, now))).toBeVisible();
+    }
+    // The same words stand on the pages after it as well, and are left alone.
+    const [before, saved] = [await textOf(TWO_LANGUAGES), await textOf(await save(page))];
+    const times = (text: string, words: string) => text.split(words).length - 1;
+    for (const { old, now } of corrections) {
+      expect(times(before, old)).toBeGreaterThan(0);
+      expect([times(saved, now), times(saved, old)]).toEqual([1, times(before, old) - 1]);
+    }
   });
 });
