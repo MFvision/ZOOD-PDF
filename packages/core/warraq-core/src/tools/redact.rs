@@ -24,7 +24,7 @@ use warraq_text::{find_in_lines, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
 use super::{args, Reply};
-use crate::{CoreError, Document};
+use crate::{CoreError, Document, LetterInk};
 
 /// The most matches one search answers; the rest are counted, not listed.
 const MAX_MATCHES: usize = 5_000;
@@ -239,7 +239,7 @@ pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
 /// What the letters of a page paint, to fit a match's boxes to them.
 struct Inks {
     /// Each line's, in the order `find` has the lines; empty when unknown.
-    lines: Vec<Vec<[f32; 4]>>,
+    lines: Vec<Vec<LetterInk>>,
     /// The page's pictures, and where the letters stand that none of them hides.
     pictures: Vec<[f32; 4]>,
     letters: Vec<(f32, f32)>,
@@ -301,22 +301,29 @@ impl Inks {
                 }
             }
         };
-        // How far outside the box a letter of the line has its middle: one
-        // that is hardly out may be a letter of the match that leans.
-        let out = |i: &[f32; 4]| {
-            let middle = (i[along] + i[along + 2]) / 2.0;
-            (boxed[along] - middle).max(middle - boxed[along + 2])
+        // How far outside the box a letter of the line stands: one that is
+        // hardly out may be a letter of the match that leans. Told by its
+        // place in the line, where it has one, and not by its ink: taken for
+        // a neighbour by its ink, the ح of «الحداد» in Amiri stayed on the
+        // page when «حداد» was redacted (2027-01-01).
+        let middle = |i: &LetterInk| (i.ink[along] + i.ink[along + 2]) / 2.0;
+        let place = |i: &LetterInk| match i.place {
+            Some((x, y)) => [x, y][along],
+            None => middle(i),
         };
-        let word: Vec<[f32; 4]> = own.iter().filter(|i| out(i) <= 0.0).copied().collect();
+        let out = |i: &LetterInk| (boxed[along] - place(i)).max(place(i) - boxed[along + 2]);
+        let of_word: Vec<&LetterInk> = own.iter().filter(|i| out(i) <= 0.0).collect();
+        let word: Vec<[f32; 4]> = of_word.iter().map(|i| i.ink).collect();
+        let places: Vec<f32> = of_word.iter().map(|i| place(i)).collect();
         let beside: Vec<[f32; 4]> = own
             .iter()
             .filter(|i| out(i) > 0.03 * size)
-            .copied()
+            .map(|i| i.ink)
             .collect();
         let others: Vec<[f32; 4]> = (self.lines.iter().enumerate())
             .filter(|(k, _)| *k != li)
             .flat_map(|(_, inks)| inks)
-            .copied()
+            .map(|i| i.ink)
             .collect();
         if word.is_empty() {
             return r;
@@ -331,8 +338,8 @@ impl Inks {
         let reach = 2.0 * size;
         fitted[across] = fitted[across].max(boxed[across] - reach);
         fitted[across + 2] = fitted[across + 2].min(boxed[across + 2] + reach);
-        draw_in(&mut fitted, across, &word, &others);
-        draw_in(&mut fitted, along, &word, &beside);
+        draw_in(&mut fitted, across, &word, &[], &others);
+        draw_in(&mut fitted, along, &word, &places, &beside);
         Rect {
             x: fitted[0],
             y: fitted[1],
@@ -353,10 +360,16 @@ fn meet(a: &[f32; 4], b: &[f32; 4]) -> bool {
 
 /// Brings in the two sides of `boxed` along `axis` (0 for x, 1 for y), off the
 /// `others` it meets, as far as it still holds the middle of every letter of
-/// `word`: the page view takes out a letter that a box touches, the engine's
+/// `word` and every one of `places`, where they stand: the page view takes out a letter that a box touches, the engine's
 /// own redaction, the iPhone's, one whose middle it holds. Another that stands
 /// through the word's own letters stays in: no box takes them and leaves it.
-fn draw_in(boxed: &mut [f32; 4], axis: usize, word: &[[f32; 4]], others: &[[f32; 4]]) {
+fn draw_in(
+    boxed: &mut [f32; 4],
+    axis: usize,
+    word: &[[f32; 4]],
+    places: &[f32],
+    others: &[[f32; 4]],
+) {
     let (mut latest, mut earliest) = (f32::MAX, f32::MIN);
     let (mut first, mut last) = (f32::MAX, f32::MIN);
     for i in word {
@@ -365,6 +378,10 @@ fn draw_in(boxed: &mut [f32; 4], axis: usize, word: &[[f32; 4]], others: &[[f32;
         earliest = earliest.max(middle);
         first = first.min(i[axis]);
         last = last.max(i[axis + 2]);
+    }
+    for place in places {
+        latest = latest.min(*place);
+        earliest = earliest.max(*place);
     }
     // One that only just touches counts as met: see `CLEAR`.
     let [x0, y0, x1, y1] = *boxed;

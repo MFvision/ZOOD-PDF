@@ -98,6 +98,18 @@ enum Reading {
 }
 
 /// The glyphs a reading takes.
+/// What one letter of a line paints, and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LetterInk {
+    /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
+    pub ink: [f32; 4],
+    /// The middle of the room the line gives it, on the baseline; none for a
+    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
+    /// under the ل before it.
+    pub place: Option<(f32, f32)>,
+}
+
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
@@ -290,11 +302,21 @@ impl Document {
     /// and then each of `mark_lines`, the boxes of its letters' ink, in page
     /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
     /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
-    pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<[f32; 4]>>, CoreError> {
+    pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<LetterInk>>, CoreError> {
         let (glyphs, marked, inks) = self.render.inked_glyphs(index)?;
         if inks.is_empty() {
             return Ok(vec![]);
         }
+        let places: Vec<Option<(f32, f32)>> = glyphs
+            .iter()
+            .map(|g| {
+                let half = g.advance / 2.0;
+                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
+                // of its size.
+                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
+                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            })
+            .collect();
         let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
         let mut out = vec![];
         for set in page.sets {
@@ -310,7 +332,10 @@ impl Document {
             for (drawn, home) in set.from {
                 let line = home.and_then(|h| line_of.get(h).copied().flatten());
                 if let (Some(line), Some(Some(ink))) = (line, inks.get(drawn)) {
-                    out[line].push(*ink);
+                    out[line].push(LetterInk {
+                        ink: *ink,
+                        place: places.get(drawn).copied().flatten(),
+                    });
                 }
             }
         }
