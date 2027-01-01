@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine, summaryOfScreenOnly, saysAFeeling, tellsTheDate } from './answer';
+import { EXAM } from './exam.cases';
+import { WORK } from './exam.work.cases';
+import { ANSWER_PROMPT, answerDecision, answerTurn, cleanAnswer, finishedAnswer, plainHistory, retryLine, summaryOfScreenOnly, onlyAFeeling, saysAFeeling, tellsTheDate } from './answer';
 
 const now = new Date(2026, 10, 15, 9, 30);
+
+/** Every text in an exam's case: what is asked, each of its turns, the window it is asked over. */
+const everyText = (one: unknown): string[] => (typeof one === 'string' ? [one] : one && typeof one === 'object' ? Object.values(one).flatMap(everyText) : []);
 
 describe('an answer in plain words', () => {
   it('gives the model the same short instructions for every answer', () => {
@@ -118,6 +123,24 @@ describe('someone who says how they feel', () => {
   it('is known by their words', () => {
     for (const words of ['عندي اجتماع مع المدير بكرة وأنا متوتر', 'تعبان اليوم', 'خايف من المقابلة', 'I am nervous about my interview', 'so tired today', 'مبسوط اليوم خلصت التقرير', 'I am so happy I finished the report']) expect(saysAFeeling(words), words).toBe(true);
     for (const words of ['احكي لي عن غزوة أحد', 'tell me a joke', 'the driver is at the door', 'احمد قال بيرسلها الأحد', 'كلم سعيد عن العقد', 'write a happy birthday message']) expect(saysAFeeling(words), words).toBe(false);
+  });
+  it('is all that is said, or comes with something to do', () => {
+    for (const words of [
+      'متضايق من زحمة الشغل هالأسبوع', "I'm excited, I start my new job on Sunday", 'زعلان لأن المشروع تأخر', 'خايف من المقابلة بكرة', 'stressed about the budget review tomorrow',
+      'I feel nervous, I present to the board tomorrow', 'تعبان من كثر الاجتماعات', 'انا فخور بفريقي اليوم',
+    ])
+      expect(onlyAFeeling(words), words).toBe(true);
+    for (const words of [
+      'I am tired, make a plan for my day', 'اكتب رسالة لصديق زعلان', 'write to Sara that I am sorry and sad', 'why am I so tired', 'تعبان وش اسوي', 'how do I calm a nervous colleague?', 'good morning',
+      'لخص الملف تعبان', 'translate to Arabic: I am worried',
+    ])
+      expect(onlyAFeeling(words), words).toBe(false);
+  });
+  // The lighter model is told something else first for a feeling. A request of the two exams that set it off would mean running them again.
+  it('is in no request of the two exams', () => {
+    const words = [...EXAM, ...WORK].flatMap((one) => everyText(one));
+    expect(words.length).toBeGreaterThan(200);
+    expect(words.filter(onlyAFeeling)).toEqual([]);
   });
   it('is not told the date', () => {
     expect(tellsTheDate('- اليوم هو يوم الجمعة.\n- التاريخ هو 1 يناير عام 2027.')).toBe(true);
