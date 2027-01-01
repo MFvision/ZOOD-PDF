@@ -76,7 +76,7 @@ export function HomeSearch({ index }: { index: LibraryIndex }) {
   const openHit = (hit: SearchHit) => {
     void (async () => {
       setMissing(null);
-      if (mustChooseAgain(index.meta, hit.key)) {
+      if (await mustChooseAgain(index.meta, hit.key)) {
         setMissing({ key: hit.key, note: t('starred.chooseAgain', { name: hit.name }) });
         const chosen = await chooseAgain(hit.key, hit.name);
         if (!chosen) return;

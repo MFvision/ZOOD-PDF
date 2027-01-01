@@ -102,7 +102,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Starred | Home | **click spec**: home.spec:217,249 | none found | low |
 | Tags view | Home | **click spec**: home.spec:249 | none found | low |
 | Folders view: New folder, files in folders | Home | **click spec**: home.spec:134 | none found | low |
-| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64 | none found | low |
+| Search (Ctrl+K): recent names and Library text | Home | **click spec**: home.spec:64; a hit whose file was saved again by another program | none found | low |
 | AI card: suggestion chips and typed question | Home | **click spec**: home.spec:163,206 | none found | low |
 | Cloud drives section | Home | **click spec**: cloud.spec:524 | none found | low |
 

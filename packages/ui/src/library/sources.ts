@@ -107,6 +107,24 @@ export function letGoOf(file: File): void {
   for (const [key, held] of heldFiles) if (held === file) heldFiles.delete(key);
 }
 
+/**
+ * The file in hand for a key, if it can still be read. A browser refuses to
+ * read a chosen file once another program has saved it again, moved it or
+ * deleted it, and only trying says so: kept, such a file did not open and was
+ * never asked for again (the checker, 2027-01-01). It is forgotten here.
+ */
+async function inHand(key: string, held: ReadonlyMap<string, File>): Promise<File | null> {
+  const file = held.get(key);
+  if (!file) return null;
+  try {
+    await file.slice(0, 1).arrayBuffer();
+    return file;
+  } catch {
+    letGoOf(file);
+    return null;
+  }
+}
+
 function fromFile(key: string, file: File): IngestFile {
   return {
     key,
@@ -340,8 +358,8 @@ export function keysUnder(meta: LibraryMeta, folder: FolderRecord): string[] {
  * panel says so and offers to forget it.
  */
 export async function fileForKey(meta: LibraryMeta, key: string, held: ReadonlyMap<string, File> = heldFiles): Promise<File | null> {
-  const inHand = held.get(key);
-  if (inHand) return inHand;
+  const ready = await inHand(key, held);
+  if (ready) return ready;
   const folder = folderOf(meta, key);
   const name = meta.files[key]?.name ?? key.split(/[\\/]/).pop() ?? key;
   if (folder?.source === 'path' || (hasLibraryHost() && (!folder || isDevicePath(key)))) {
@@ -371,11 +389,12 @@ export async function fileForKey(meta: LibraryMeta, key: string, held: ReadonlyM
 
 /**
  * Whether a file added by itself has to be chosen again before it opens: a
- * browser keeps no way back to it once the page has been reloaded. On the
- * desktop it is read from its own path instead.
+ * browser keeps no way back to it once the page has been reloaded, or the
+ * file saved again by another program. On the desktop it is read from its own
+ * path instead.
  */
-export function mustChooseAgain(meta: LibraryMeta, key: string): boolean {
-  if (heldFiles.has(key) || (hasLibraryHost() && isDevicePath(key))) return false;
+export async function mustChooseAgain(meta: LibraryMeta, key: string): Promise<boolean> {
+  if ((hasLibraryHost() && isDevicePath(key)) || (await inHand(key, heldFiles))) return false;
   return folderOf(meta, key)?.source === 'files';
 }
 

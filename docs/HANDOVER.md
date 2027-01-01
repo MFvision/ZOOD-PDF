@@ -66,10 +66,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   copies and every reading leaves them out; Find and redact takes them away with the word. Copying
   one English title by itself goes through it too (`view.text` says `twice`, `embedText.ts`). Two
   words drawn exactly over one another in one font count as one word. Tried on Linux only.
-- **Where a redaction's black box lands (L71):** on a page that leaves its own scale open at its
-  end, as Chrome's do, the engine painted the box beside the words it took out (iPhone and batch;
-  the computer's panel uses PDFium). The page is settled before the box is painted, and a `Q` too
-  many no longer undoes the page's own scale, as in PDFium. Not tried on an iPhone.
+- **A Library file saved again by another program (L79):** a browser then refuses to read the copy it
+  was handed, so its search result neither opened it nor asked for it. Each press now tries the file
+  first and asks again when it cannot be read (`inHand` in `library/sources.ts`). Linux, web build.
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
