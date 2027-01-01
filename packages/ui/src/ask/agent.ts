@@ -309,9 +309,21 @@ export function namesTool(tool: AskTool, words: string): boolean {
 const STARTS_TOOL =
   /^(?:compress|shrink|reduce|cut|lower|make|convert|export|turn|change|save|add|put|insert|stamp|protect|lock|encrypt|unlock|remove|decrypt|rotate|flip|extract|take|pull|keep|split|separate|divide|combine|merge|join|resize|number|watermark|sign|ocr|scan|recogni[sz]e|get|copy|grab)(?= |$)|^و?(?:ت|ي)?(?:صغر|اضغط|ضغط|قلل|خفف|حول|صدر|ضيف|اضف|حط|احم|احمي|اقفل|شفر|فك|شيل|ازل|الغ|دور|لف|اقلب|اعدل|استخرج|طلع|اسحب|خذ|قسم|افصل|ادمج|دمج|اجمع|ضم|رقم|وقع|اوقع|امض|اختم|غير|خل)\S*(?= |$)/;
 
+/** A file wanted smaller, without a word for the doing (`plainOf` takes "I want" off): "I need this PDF smaller", «ابي الملف اصغر», «الملف كبير ابي اصغره» (the ring's size was offered, 2027-01-01). */
+const WANTED_SMALLER = new RegExp(
+  [
+    String.raw`^(?:(?:(?:i|we) )?(?:want|need|would like|d like) )?(?:this|the|my) (?:file|pdf|document) (?:to be )?(?:much |a bit |a little )?(?:smaller|lighter)(?: (?:to|for|so) .*)?$`,
+    String.raw`^(?:this|the|my) (?:file|pdf|document)(?: is| s)? (?:way |much |far |a bit )?too (?:big|large|heavy)(?: (?:to|for) (?:the )?(?:e-?mail|send|upload|attach|share|whatsapp|teams|outlook|attachment)\b.*)?$`,
+    String.raw`^(?:(?:ابي|ابغي|ابغا|اريد|ودي|احتاج|خل|خلي) )?(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:يصير |يكون )?(?:حجمه )?(?:اصغر|اخف)(?: (?:شوي|بكثير))?(?: (?:عشان|علشان|لل|ل)\S*.*)?$`,
+    String.raw`^(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:حجمه )?(?:مره |جدا |واجد |وايد )?(?:كبير|ثقيل|ضخم)(?: (?:مره|جدا|واجد|وايد|شوي))?(?: (?:على|علي) (?:الايميل|البريد|الواتساب|الارسال|الرفع))?(?: و?(?:ابي|ابغي|ابغا|ودي|ممكن|تقدر))?(?: [اتن]?(?:صغر|خفف|ضغط|قلل)(?:ه|وه|ها|لي|لي اياه)?(?: شوي)?)?$`,
+  ].join('|'),
+  'u',
+);
+
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */
 export function toolCommand(words: string): AskTool | null {
   if (asks(words)) return null;
+  if (WANTED_SMALLER.test(plainOf(words))) return 'compress';
   if (!STARTS_TOOL.test(plainOf(words))) return null;
   const named = toolsNamed(words);
   return named.length === 1 ? named[0]! : null;

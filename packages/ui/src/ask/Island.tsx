@@ -124,7 +124,7 @@ import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
 import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, FEELING_PROMPT, letterPrompt, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
+import { ANSWER_PROMPT, FEELING_PROMPT, letterPrompt, onlyAFeeling, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -196,7 +196,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
+import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
 import { shouldTalk, stopSpeaking, talk } from './voice';
@@ -1956,9 +1956,12 @@ function Island() {
         stop();
       }
     };
+    // How someone feels is all they said: the lighter model is told only what to do with that (`FEELING_PROMPT`).
+    const feeling = { system: FEELING_PROMPT, words: `${whole}\n\n${language === 'ar' ? 'Reply in Arabic.' : 'Reply in English.'}` };
+    const felt = isLighter(model) && onlyAFeeling(whole);
     let got: Required<Thought>;
     try {
-      got = await write(true);
+      got = await write(true, '', felt ? feeling : null);
     } catch (error) {
       // More notes than this computer's window holds: the question alone still gets its answer.
       if (era.current !== mine || !String(error).includes('E_TOO_LONG')) throw error;
@@ -1975,7 +1978,7 @@ function Island() {
     // shorter, one in the wrong language told its language again.
     // Some are asked with a few lines of their own: with the whole instructions the lighter model strays again.
     const plainTry = (how: typeof again) => {
-      if (how === 'off' && saysAFeeling(whole)) return { system: FEELING_PROMPT, words: `${whole}\n\n${language === 'ar' ? 'Reply in Arabic.' : 'Reply in English.'}` };
+      if (how === 'off' && saysAFeeling(whole)) return felt ? null : feeling;
       const translation = translationAsked(whole);
       const source = translation && (translation.text || fitWindowText(text, roomy ? 2400 : 1200));
       return translation && source && (how === 'language' || how === 'off') ? { system: translatorPrompt(translation.into), words: source } : null;
@@ -2362,7 +2365,7 @@ function Island() {
     // No word rule took it. A question is answered in plain words, shown as
     // they are written (`answer.ts`), with the answer before it when it is a reply.
     const history = plainHistory(fresh ? last : null, Date.now());
-    if (!chosen && refused === null && (replying || asksAGeneralQuestion(words)))
+    if (!chosen && refused === null && (replying || asksAGeneralQuestion(words) || onlyAFeeling(words)))
       return await answerNow(words, spoken, moment, { general: true, history });
     // Anything else is read by the planner, when it has not been already: what
     // it finds to be a question is answered the same way, a quick tool the
@@ -2432,14 +2435,15 @@ function Island() {
       windowText.current ??= readWindow().catch(() => '');
       return writtenInAnother(one.text, words, language, await still(mine, windowText.current));
     };
+    const needsTheScreen = (text !== '' || screen) && (asksForReply(words) || pointsHere(words));
     /** The letter alone, asked for in a few lines of their own (`letterPrompt`). */
-    const letter = async (): Promise<Decision | null> => {
+    const letter = async (call: string, into: 'ar' | 'en'): Promise<Decision | null> => {
       const done = await think(
-        `${id}-blank-think`,
+        call,
         {
           model: model.id,
           messages: [
-            { role: 'system', content: letterPrompt(languageAsked(words) ?? languageOf(words)) },
+            { role: 'system', content: letterPrompt(into) },
             { role: 'user', content: words },
           ],
           grammar: null,
@@ -2451,7 +2455,9 @@ function Island() {
       );
       wanted(mine);
       const written = cleanAnswer(done.text);
-      return done.timedOut || done.cutOff || !written ? null : { ...decision!, say: '', text: written };
+      // Should it answer in the shape of the first try all the same, its text is the letter.
+      const letterOf = written.startsWith('{') ? readDecision(written, context)?.text ?? '' : written;
+      return done.timedOut || done.cutOff || !letterOf ? null : { ...decision!, say: '', text: letterOf };
     };
     // Nothing in the draft to read: asked once more, and never pasted as if it were one.
     if (decision.act === 'write' && nothingWritten(decision.text, words)) {
@@ -2459,7 +2465,7 @@ function Island() {
       const again =
         skipping.current || timeLeft(stepClock(), Date.now()) <= RETRY_NEEDS_MS
           ? null
-          : await ((text || screen) && (asksForReply(words) || pointsHere(words)) ? decide(`${id}-blank-think`, retryLine('blank', languageOf(words))) : letter()).catch((error: unknown) => {
+          : await (needsTheScreen ? decide(`${id}-blank-think`, retryLine('blank', languageOf(words))) : letter(`${id}-blank-think`, languageAsked(words) ?? languageOf(words))).catch((error: unknown) => {
               if (era.current !== mine || skipping.current) throw error;
               uiLog(`ask: the second writing failed: ${String(error)}`);
               return null;
@@ -2473,7 +2479,8 @@ function Island() {
     let wrong = await wrongIn(decision);
     if (wrong && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog('ask: written in another language than it was asked for in: asking once more');
-      const again = await decide(`${id}-again-think`, retryLine('language', wrong)).catch((error: unknown) => {
+      // A letter of its own is asked for in a few lines (`letterPrompt`): told the language again, the lighter model stayed in English.
+      const again = await (decision.act === 'write' && !needsTheScreen ? letter(`${id}-again-think`, wrong) : decide(`${id}-again-think`, retryLine('language', wrong))).catch((error: unknown) => {
         if (era.current !== mine || skipping.current) throw error;
         uiLog(`ask: the second writing failed: ${String(error)}`);
         return null;
