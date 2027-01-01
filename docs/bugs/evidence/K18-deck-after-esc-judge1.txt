@@ -1,0 +1,24 @@
+K18, third suspect (a presentation made after Esc). Judge 1, 2027-01-01 04:16 UTC.
+apps/web/e2e/ask-stop.mjs and askHost.mjs as they stand at 00faca8d; the app built with 'vite build --mode tauri' from each commit;
+Linux, stand-in host, no real model; the engine files of 00faca8d in both builds (the check asks the host, not the engine).
+
+BEFORE, the app of 6a4d1512 (the tester's build):
+FAILED: a presentation: 10 of 11 places went on after Esc
+     Esc while speech_engine (call 1) was waited for, and then: ask_save_deck, ask_made_check
+     Esc while ai_model_status (call 2) was waited for, and then: ask_save_deck, ask_made_check
+     Esc while sort_voice (call 3) was waited for, and then: ai_memory_bytes, ai_model_status, ask_moment, ask_type_instead, ask_think, ask_save_deck, ask_made_check; the card came back: Ask ZOOD | Make a presentation | Done | On the disk and opens: Solar energy.pptx (47 KB). | Files made | Solar energy.pp
+     Esc while ai_memory_bytes (call 4) was waited for, and then: ai_memory_bytes, ai_model_status, ask_moment, ask_type_instead, ask_think, ask_save_deck, ask_made_check; the card came back: Ask ZOOD | “make me a presentation about solar energy” | “Solar energy” is ready: 2 slides, saved in Documents › ZOOD PD
+     Esc while ai_memory_bytes (call 5) was waited for, and then: ai_model_status, ask_moment, ask_type_instead, ai_memory_bytes, ask_think, ask_save_deck, ask_made_check; the card came back: Ask ZOOD | “make me a presentation about solar energy” | “Solar energy” is ready: 2 slides, saved in Documents › ZOOD PD
+     Esc while ai_model_status (call 6) was waited for, and then: ask_moment, ask_type_instead, ai_memory_bytes, ai_model_status, ask_think, ask_save_deck, ask_made_check; the card came back: Ask ZOOD | “make me a presentation about solar energy” | “Solar energy” is ready: 2 slides, saved in Documents › ZOOD PD
+     Esc while ask_moment (call 7) was waited for, and then: ask_type_instead, ai_memory_bytes, ai_model_status, ask_think, ask_save_deck, ask_made_check; the card came back: Ask ZOOD | “make me a presentation about solar energy” | “Solar energy” is ready: 2 slides, saved in Documents › ZOOD PD
+     Esc while ask_type_instead (call 8) was waited for, and then: ask_save_deck, ask_made_check
+     Esc while ai_memory_bytes (call 9) was waited for, and then: ai_model_status, ask_think
+     Esc while ai_model_status (call 10) was waited for, and then: ask_think
+FAILED: a reply written where the cursor is: 13 of 17 places went on after Esc
+     Esc while sort_voice (call 3) was waited for, and then: ai_memory_bytes, ai_model_status, ask_moment, ask_think, profile_get, ask_window_png, library_index_load, ask_paste; the card came back: Your draft is in WhatsApp. Read it, change it, send it. | Do | Done | “reply that I am free on Thursday” | Doing it. | N
+     Esc while ai_memory_bytes (call 4) was waited for, and then: ai_memory_bytes, ai_model_status, ask_moment, ask_think; the card came back: Thinking… | “reply that I am free on Thursday”
+  whole run: 25 cases failed, 1 ok
+
+AFTER, the app of 00faca8d (version 1.0 as joined; holds PR 168's e85c4fc7):
+ok: a presentation: stopped at each of its 10 steps, and nothing more was done
+  whole run: 0 cases failed, 26 ok; last line: ask-stop: all passed
