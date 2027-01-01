@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 02:42 UTC, 01-01; 301 rows; recounted row by row at 02:42)
+## Count (updated 02:48 UTC, 01-01; 301 rows; recounted row by row at 02:48)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 215 | 9 (C13, C14, C15, C16, C17, C18, J17, K20, L31) | 25 | 39 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 216 | 9 (C13, C14, C15, C16, C17, C18, J17, K20, L31) | 24 | 39 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -30,7 +30,7 @@ Read from the rows below; right to within two, because some cells hold several v
 6. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (65)
+## Open faults people will meet, in order of harm (64)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -70,43 +70,42 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 29. C15: Scan: Latin codes alone in an Arabic table are saved as Arabic numbers. *sent back*
 30. J14: iPhone: tables whose text wraps come out wrong in Excel and Word. *being fixed*
 31. A32: Excel to PDF: where numbers and mixed Arabic and English stand on a right-to-left sheet. *being fixed*
-32. H33: PDF to Word as flowing text: one table row written twice in two rare cases, nothing lost. *fix built, waiting for a judge*
-33. J28: A long PDF to Word is slow (2,000 pages: 12 minutes). *fix built, waiting for a judge*
-34. J27: To Excel: an amount with the new riyal sign stays text. *fix built, waiting for a judge*
-35. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
-36. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *fix built, waiting for a judge*
-37. P49: iPad with a keyboard: the keys for Redact and Prepare form do nothing. *fix built, waiting for a judge*
-38. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
-39. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
-40. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
-41. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
-42. L19: Fill: Undo of the first choice in a radio question or a drop-down leaves it chosen. *fix built, waiting for a judge*
-43. L38: Prepare form: two fields of one name, one renamed and deleted, Undo twice: Save writes a change. *fix built, waiting for a judge*
-44. L42: Forms, slow computer: Undo pressed while an answer or a link is still being written takes back the step before. *fix built, waiting for a judge*
+32. J28: A long PDF to Word is slow (2,000 pages: 12 minutes). *fix built, waiting for a judge*
+33. J27: To Excel: an amount with the new riyal sign stays text. *fix built, waiting for a judge*
+34. P42: iPhone and iPad: Read aloud passes over a scanned page (pass withdrawn until the next run). *fix built, waiting for a judge*
+35. P40: iPad: turning the iPad in Edit goes from page 3 to page 2. *fix built, waiting for a judge*
+36. P49: iPad with a keyboard: the keys for Redact and Prepare form do nothing. *fix built, waiting for a judge*
+37. P44: iPhone and iPad: "Delete everything" while files are being read could leave their words behind. *fix built, waiting for a judge*
+38. P45: iPad: two fingers do not zoom the page (seen in the screen test; app or test not settled). *being fixed*
+39. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+40. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+41. L19: Fill: Undo of the first choice in a radio question or a drop-down leaves it chosen. *fix built, waiting for a judge*
+42. L38: Prepare form: two fields of one name, one renamed and deleted, Undo twice: Save writes a change. *fix built, waiting for a judge*
+43. L42: Forms, slow computer: Undo pressed while an answer or a link is still being written takes back the step before. *fix built, waiting for a judge*
 
 **Small**
 
-45. L27: Quick Combine: while a password is awaited, the unprotected file is called protected too. *being fixed*
-46. L45: Quick window: hovering a message shows the engine's own code in English. *being fixed*
-47. L44: Edit text: a heading and the first cell under it can be one text. *being fixed*
-48. L39: Prepare form, Arabic app: a refused number is answered in the browser's English. *fix built, waiting for a judge*
-49. L46: Escape pressed in the first moment a viewer's window shows is lost. *fix built, waiting for a judge*
-50. G18: One page at a time, slow computer: a page key right after one the other way sometimes does nothing. *being fixed*
-51. G20: Ctrl+F and typing at once: the first letter goes to the page. *being fixed*
-52. D9: Vowelled Arabic dragged to the page's edge loses its last mark for one other reader (6 of 605). *being fixed*
-53. C16: Scan: in an Arabic line 5-7 is saved as 7-5 and a number joins the next word. *sent back*
-54. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-55. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
-56. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
-57. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
-58. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
-59. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
-60. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
-61. P30: iPad: English texts say "this iPhone". *being fixed*
-62. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
-63. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-64. L6: 54 help guide PDFs name the website's old address. *being fixed*
-65. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
+44. L27: Quick Combine: while a password is awaited, the unprotected file is called protected too. *being fixed*
+45. L45: Quick window: hovering a message shows the engine's own code in English. *being fixed*
+46. L44: Edit text: a heading and the first cell under it can be one text. *being fixed*
+47. L39: Prepare form, Arabic app: a refused number is answered in the browser's English. *fix built, waiting for a judge*
+48. L46: Escape pressed in the first moment a viewer's window shows is lost. *fix built, waiting for a judge*
+49. G18: One page at a time, slow computer: a page key right after one the other way sometimes does nothing. *being fixed*
+50. G20: Ctrl+F and typing at once: the first letter goes to the page. *being fixed*
+51. D9: Vowelled Arabic dragged to the page's edge loses its last mark for one other reader (6 of 605). *being fixed*
+52. C16: Scan: in an Arabic line 5-7 is saved as 7-5 and a number joins the next word. *sent back*
+53. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+54. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
+55. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
+56. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
+57. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
+58. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
+59. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
+60. P30: iPad: English texts say "this iPhone". *being fixed*
+61. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
+62. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+63. L6: 54 help guide PDFs name the website's old address. *being fixed*
+64. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (8)
 
@@ -379,7 +378,7 @@ the problem. None of these has been rerun by the checker yet, so all are `report
 | J25 | Small: Escape does not put a form tool away while the cursor is in the properties box of a text field or a drop-down (five presses). It does for a check box or a radio button, and when the cursor is nowhere. Undo after a field is renamed does not bring the old name back | the fourth judge's own click-through tries on PR 160 | web, Linux | not known; may be meant so | thread "Fix signature and mark shortcut faults" | seen 12-31 by the fourth judge at `2ca0a6df`; not compared with an earlier build; **fix** `2a77123d` and `d3114100` (test `51a00f86`) on PR 160; **checked, PASS** at `27c2c138` by the third judge 12-31 22:15 UTC, Linux only: 8 tests fail before, pass after; 30 tries of the judge's own (Escape in the name, default value, max length and option boxes of all five kinds of field, both languages; ten quick bursts of Undo and Redo after a rename; the saved file read back): 28 wrong before, 30 right after; the fourth judge's six form tries pass. Found beside it, older: L30. `docs/bugs/evidence/L3-L4-L8-J24-J25-signature-shortcuts-judge3.txt` |
 | J26 | Small. A picture over 40 megapixels cannot be made into a PDF (an A3 page scanned at 600 dpi is 70, a phone photo at its 48 or 50 megapixel setting), and the app only says "The PDF could not be made from these files.": not that the picture is too large, nor which file | the third judge, met while timing PR 172 | web build on Linux at `7b4c66c8`: `/mnt/project-files/judge3/j17/judge-big-picture.spec.ts` (7000x7000 refused, 6000x4000 made); the same on `b826e674` in the engine | `MAX_PIXELS` is 40,000,000 in `warraq-pdf/src/picture.rs`, and the refusal is answered as "none of the pictures could be read" | thread "Fix Split leaving out pages" (it keeps the picture reader) | **proven** 12-31 22:45 UTC by the third judge; older than PR 172; the limit may be meant, the words are the fault; **Checked, PASS** by the third judge 01-01 01:20 UTC at `46faa27b` (draft PR 174; tests `74a985b9`, fix `108f6d6f`), Linux only: the engine's test (1 failed, 41 passed before; 42 passed after), the interface's test (1 failed before, 9 passed after) and the click-through (fails on a web build of `74a985b9`, passes on the head) all fail before and pass after. The limit is now 72 million pixels, exact to the pixel. My 19 pictures of 24 to 81 million pixels (JPEG, PNG, TIFF, WebP) through the engine: 17 refused as unreadable before; after, the 13 inside the limit are made in 0.2 to 2.5 s and the 5 past it are refused as too large. By clicking, 25 tries in English and Arabic: an A3 scan at 600 dpi, a 50-megapixel photo and my 7000 x 7000 picture become PDFs; a picture past the limit is named under "Too large to read here", a torn one under "Could not be read", each with its own words when both are in one set. The 14 saved PDFs read by poppler keep every picture whole. Also better: a redaction box on an A3 scan used to remove the whole picture and leave an empty page; now only the box is covered (6 kinds of picture, pixels checked). Measured memory in the engine: 75 MB for a grey A3 JPEG, up to 603 MB for one colour picture with transparency (the comment says 290 at most), 452 MB for sixteen colour A3 scans in one go. **Not tried on a phone or Android**, where that much may not be given; the iPhone's own code shrinks pictures before the engine (read, not run). Neighbours: engine 384 tests, fmt, clippy 1.100.1, wasm32 clean; interface 3,671 unit tests, types, lint clean; Create, damaged pages, redaction search and scan reading by clicking 50 of 50. **Joins only with L34's repair**: `108f6d6f` also holds L35's part in `mend.rs`, and the second judge sent L34 back (L40). `evidence/J26-large-pictures-PR174-judge3.txt` |
 | J27 | Computer and iPhone, small: to Excel, an amount with the new Saudi riyal sign (⃁, U+20C1) stays text, so it cannot be added up. ﷼, ر.س and SAR are read as numbers | extra iPhone judge, 12-31: `parseNumber('⃁ 500')` answers nothing and the app's converter gives text (`/mnt/project-files/judge-finds/iphone-p/riyal.txt`, end of `evidence/P10-P27-iphone-7fea217e.txt`) | Linux, the converter's own file at `7fea217e`; the iPhone uses its own copy of the rule | the new sign is not in the list of money signs | thread "Fix opening and saving faults" | **the Excel rule: checked, PASS** 01-01 00:03 UTC by the extra iPhone judge at `9f2f19e9` (PR 169, fix `ead54e89`), run on Linux: the builder's test fails with the rule of the commit before and passes with the fix; the judge's own amounts through the iPhone's converter file are right and no other amount changed (`/mnt/project-files/judge-finds/iphone-p/J27-9f2f19e9.txt`). Not run in the iPhone app. **Not whole yet:** the same commit adds the signs ⃁ ✓ ☐ ★ → to the bundled faces Amiri, Cairo and Inter, which every typed text uses; that half is row H29 and waits for a computer judge before `9f2f19e9` is joined. Earlier: **proven** 12-31 23:25 UTC by the extra iPhone judge on Linux; no test in the repository yet; sent to the fixer |
-| J28 | Speed, not measured in the app: a 500-page PDF to Word "as it looks" (pages) takes over six minutes in a fixer's test setup, the same before and after PR 169's work. That setup is slower than the app | the builder of PR 169, 01-01 01:29 UTC, seen while testing; no kept test | its own Linux test setup; not timed in the real app, not on Windows or Mac | not known | nobody yet: sent by the checker to thread "Make ZOOD fast and light" (PR 158) to time with the committed benchmark | **fix pushed, waiting for a judge (the checker)** 01-01 02:20 UTC, its builder (thread "Make ZOOD fast and light"; entered 01-01 02:20 UTC): commit `8cb179d7` on PR 165's `70bf0113` (bundle `/mnt/project-files/page-turn-join/word-export-j28-on-70bf0113.bundle`; the same change on PR 158 is `f4619fd0`). The builder's measures, cold, production web build of `02495a28`, Linux: 500 pages to Word 82.4, 82.6, 83.0 s (six minutes not reproduced; a loaded machine is its guess); the fault is that each page costs more in a longer file (about 165 ms a page at 500 pages, 370 ms at 2,000: 738 s). Cause, measured: `export.lines` read the page's links through the path meant for changes, so the copy of the whole file without its text was made again for every page. After: 49.5, 50.5, 50.9 s for 500 pages, 188 s for 2,000, the Word file the same size to the byte. Test `reading_a_page_keeps_what_was_prepared_for_the_whole_file` fails without the fix. Not run on Windows, a Mac or an iPhone; PowerPoint not timed. Earlier: **reported, not proven** 01-01 01:31 UTC; entered by the checker; needs a timing on a production build before it is called a fault |
+| J28 | Speed, not measured in the app: a 500-page PDF to Word "as it looks" (pages) takes over six minutes in a fixer's test setup, the same before and after PR 169's work. That setup is slower than the app | the builder of PR 169, 01-01 01:29 UTC, seen while testing; no kept test | its own Linux test setup; not timed in the real app, not on Windows or Mac | not known | nobody yet: sent by the checker to thread "Make ZOOD fast and light" (PR 158) to time with the committed benchmark | **fix pushed, waiting for a judge (the fourth judge, handed over by the checker 01-01 02:48 UTC, who had not started it)** 01-01 02:20 UTC, its builder (thread "Make ZOOD fast and light"; entered 01-01 02:20 UTC): commit `8cb179d7` on PR 165's `70bf0113` (bundle `/mnt/project-files/page-turn-join/word-export-j28-on-70bf0113.bundle`; the same change on PR 158 is `f4619fd0`). The builder's measures, cold, production web build of `02495a28`, Linux: 500 pages to Word 82.4, 82.6, 83.0 s (six minutes not reproduced; a loaded machine is its guess); the fault is that each page costs more in a longer file (about 165 ms a page at 500 pages, 370 ms at 2,000: 738 s). Cause, measured: `export.lines` read the page's links through the path meant for changes, so the copy of the whole file without its text was made again for every page. After: 49.5, 50.5, 50.9 s for 500 pages, 188 s for 2,000, the Word file the same size to the byte. Test `reading_a_page_keeps_what_was_prepared_for_the_whole_file` fails without the fix. Not run on Windows, a Mac or an iPhone; PowerPoint not timed. Earlier: **reported, not proven** 01-01 01:31 UTC; entered by the checker; needs a timing on a production build before it is called a fault |
 
 ## K. Ask ZOOD and the phone connection (break-test of 12-31)
 
