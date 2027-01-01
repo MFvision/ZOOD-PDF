@@ -20,7 +20,7 @@ use std::io::Write;
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Document, Object, Stream};
 
-use super::samples::{decode, resolve, Samples};
+use super::samples::{decode, int, resolve, Samples};
 use super::walk::Rect;
 use crate::lex::Op;
 use crate::text_walk::Matrix;
@@ -130,7 +130,20 @@ pub(super) fn paint_image(
     marks: &[Rect],
 ) -> Option<Painted> {
     let mut samples = decode(doc, image)?;
-    samples.blank_marks(ctm, marks);
+    // A few large points of colour under a fine mask, as scanning programs
+    // pack the ink of a page: the letters are in the mask, and a point that
+    // reaches past the mark is seen there. One redacted word turned such a
+    // page black (bug L92, 2027-01-01).
+    let points = (samples.width * samples.height) as i64;
+    let coarse = [b"SMask".as_slice(), b"Mask"].iter().any(|key| {
+        let mask = image.dict.get(key).ok().map(|m| resolve(doc, m));
+        let Some(Object::Stream(mask)) = mask else {
+            return false;
+        };
+        let side = |key| int(doc, &mask.dict, key).unwrap_or(0).clamp(0, 1 << 30);
+        side(b"Width") * side(b"Height") / 4 >= points
+    });
+    samples.blank_marks(ctm, marks, coarse);
     // Colours given by number to be left out must stay those numbers.
     let held = image.dict.get(b"Mask").ok().map(|m| resolve(doc, m));
     samples.photo &= !matches!(held, Some(Object::Array(_)));
@@ -139,7 +152,7 @@ pub(super) fn paint_image(
     let soft_mask = match image.dict.get(b"SMask").ok().map(|m| resolve(doc, m)) {
         Some(Object::Stream(soft)) => {
             let mut alpha = decode(doc, soft)?;
-            alpha.blank_marks(ctm, marks);
+            alpha.blank_marks(ctm, marks, false);
             Some(rewritten(&soft.dict, &alpha)?)
         }
         _ => match samples.alpha.take() {
@@ -151,7 +164,7 @@ pub(super) fn paint_image(
                     alpha: None,
                     ..samples
                 };
-                alpha.blank_marks(ctm, marks);
+                alpha.blank_marks(ctm, marks, false);
                 let soft = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
                 Some(rewritten(&soft, &alpha)?)
             }
@@ -164,7 +177,7 @@ pub(super) fn paint_image(
         Some(held) => match resolve(doc, held) {
             Object::Stream(stencil) => {
                 let mut bits = decode(doc, stencil)?;
-                bits.blank_marks(ctm, marks);
+                bits.blank_marks(ctm, marks, false);
                 Some(rewritten(&stencil.dict, &bits)?)
             }
             ranges => {
@@ -238,7 +251,7 @@ pub(super) fn paint_inline(
         picture.set("ColorSpace", space.clone());
     }
     let mut samples = decode(doc, &Stream::new(picture, data.to_vec()))?;
-    samples.blank_marks(ctm, marks);
+    samples.blank_marks(ctm, marks, false);
 
     let (mut gone, mut now) = (
         vec!["F", "Filter", "DP", "DecodeParms", "L", "Length"],
@@ -327,6 +340,41 @@ mod tests {
             painted.image.decompressed_content().unwrap(),
             vec![0xF0, 0xFF]
         );
+    }
+
+    /// Scanning programs pack a page so: its ink as a picture of a point or a
+    /// few, and the letters as a fine mask over it. One word redacted turned
+    /// the whole page black (bug L92, 2027-01-01).
+    #[test]
+    fn a_coarse_picture_under_a_fine_mask_keeps_its_colours_round_the_mark() {
+        let ctm = Matrix([100.0, 0.0, 0.0, 100.0, 0.0, 0.0]);
+        for key in ["SMask", "Mask"] {
+            let mut doc = Document::with_version("1.7");
+            let mut fine = gray(100, 100, 255);
+            if key == "Mask" {
+                fine.dict.remove(b"ColorSpace");
+                fine.dict.set("BitsPerComponent", 1);
+                fine.dict.set("ImageMask", true);
+                fine.content = vec![0xFF; 13 * 100];
+            }
+            let mask = doc.add_object(fine);
+            for (side, mark, want) in [
+                // One point: what the mark covers is seen beside it too.
+                (1, [0.0, 0.0, 30.0, 30.0], vec![200]),
+                // Two by two, the first wholly under the mark, one in part.
+                (2, [0.0, 50.0, 70.0, 100.0], vec![0, 200, 200, 200]),
+            ] {
+                let mut picture = gray(side, side, 200);
+                picture.dict.set(key, Object::Reference(mask));
+                let painted = paint_image(&doc, &picture, ctm, &[mark]).unwrap();
+                assert_eq!(painted.image.decompressed_content().unwrap(), want, "{key}");
+                // The letters go with the mask whatever becomes of the ink.
+                let mask = painted.soft_mask.or(painted.stencil).unwrap();
+                let rows = mask.decompressed_content().unwrap();
+                let gone = rows.iter().filter(|b| **b == 0).count();
+                assert!(gone > 0 && gone < rows.len(), "{key}");
+            }
+        }
     }
 
     #[test]

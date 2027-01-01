@@ -91,7 +91,7 @@ fn is_numbered(doc: &Document, space: &Object) -> bool {
         .is_some_and(|family| matches!(family.as_name(), Ok(b"Indexed" | b"I")))
 }
 
-fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<i64> {
+pub(super) fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<i64> {
     d.get(key)
         .ok()
         .map(|v| resolve(doc, v))
@@ -221,8 +221,9 @@ impl Samples {
         }
     }
 
-    /// Blanks what each mark covers, the picture drawn under `ctm`.
-    pub fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect]) {
+    /// Blanks what each mark covers, the picture drawn under `ctm`: every
+    /// point a mark touches, or only those `wholly` under it.
+    pub fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect], wholly: bool) {
         let Some(inverse) = ctm.invert() else {
             return;
         };
@@ -242,14 +243,16 @@ impl Samples {
                 continue;
             }
             // Row 0 is the top of the picture, where v is 1.
-            let cols = (
-                (u0.max(0.0) * w).floor() as usize,
-                (u1.min(1.0) * w).ceil() as usize,
-            );
-            let rows = (
-                ((1.0 - v1.min(1.0)) * h).floor() as usize,
-                ((1.0 - v0.max(0.0)) * h).ceil() as usize,
-            );
+            let span = |from: f32, to: f32| {
+                let (from, to) = match wholly {
+                    // A point that a mark ends at is under it.
+                    true => ((from - 0.01).ceil(), (to + 0.01).floor()),
+                    false => (from.floor(), to.ceil()),
+                };
+                (from as usize, to as usize)
+            };
+            let cols = span(u0.max(0.0) * w, u1.min(1.0) * w);
+            let rows = span((1.0 - v1.min(1.0)) * h, (1.0 - v0.max(0.0)) * h);
             self.blank(cols, rows);
         }
     }
