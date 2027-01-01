@@ -335,6 +335,10 @@ did, and no longer do:
   words, a box painted with words, a picture in the content, or a word drawn as shapes.
 - **Said in the structure** of a tagged file, where an element is written within the one above it, and
   of a link, comment or field that was taken out.
+- **In the tags, besides** (found by the judge's 71 pages): an element's `/ID`, with the tree of all
+  names and the cells that name it as their heading; a table's `/Summary`; `/UserProperties`.
+- **What the page keeps and never shows:** forms, pictures and patterns in its list that nothing on it
+  draws, its `/Metadata`, its script (`/AA`). Where pages share one list, another page's still names them.
 - **An XFA form** holds its words and what was filled in a second time. Any redaction takes the XFA
   part out; the plain form beside it stays.
 - **Not found under the mark:** a form that takes its stretch, its rise or its line spacing from the
@@ -350,8 +354,9 @@ such a form. A mask with no list of names, which the page and a form both set fo
 leaves the form's drawing in the file, drawn nowhere. Bookmarks, the title and attachments are not
 under a mark, and Redact leaves them: a bookmark with the same words still says them.
 
-**Measured:** 813 redactions in 481 real files and test files, before and after: the same picture and
-the same words left on every page; only files with an XFA part differ, by that. The computer, the web, several
+**Measured:** 728 redactions in real files and test files, before and after: the same picture and
+the same words left on every page; 18 files came out smaller, by an XFA part or by what nothing drew. Of the judge's 52 pages with the word
+under the mark none keeps it (6 before), and of 9 with it among the page's leftovers none (4 before). The computer, the web, several
 files at once and the iPhone all redact here. Run on Linux only.
 
 ## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
