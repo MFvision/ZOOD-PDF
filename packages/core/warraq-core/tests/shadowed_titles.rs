@@ -183,6 +183,51 @@ fn redacting_a_shadowed_title_takes_its_copies_out() {
     }
 }
 
+/// A mark is fitted to what its word paints, and has to reach as far round the
+/// word's shadow: in Amiri the ح of «الحداد» is drawn under the ل before it, and
+/// so is its shadow's. Page 2 of the file is page 1 with a shadow.
+#[test]
+fn a_mark_holds_what_the_shadow_paints_too() {
+    let file = fixture("shadowed-names.pdf");
+    let mut doc = open(&file);
+    // 8 and 4 px of CSS, in points.
+    let (dx, dy) = (6.0, 3.0);
+    for (word, before) in [("حداد", "محمد ال"), ("حميد", "سعد ال")] {
+        let asked = json!({ "query": word }).to_string();
+        let found = doc.call("redact.find", &asked, vec![]).unwrap().json;
+        let found: Value = serde_json::from_str(&found).unwrap();
+        let boxes: Vec<[f64; 4]> = (found["matches"].as_array().unwrap().iter())
+            .map(|m| {
+                let r = &m["rects"][0];
+                let at = |key: &str| r[key].as_f64().unwrap();
+                let (x, y) = (at("x"), at("y"));
+                [x, y, x + at("width"), y + at("height")]
+            })
+            .collect();
+        let [plain, shadowed] = boxes[..] else {
+            panic!("{word}: {boxes:?}");
+        };
+        for (x, y) in [(0.0, 0.0), (dx, dy)] {
+            let holds = shadowed[0] <= plain[0] + x + 0.1
+                && shadowed[1] <= plain[1] + y + 0.1
+                && shadowed[2] >= plain[2] + x - 0.1
+                && shadowed[3] >= plain[3] + y - 0.1;
+            assert!(holds, "{word}: {shadowed:?} round {plain:?} + {x}, {y}");
+        }
+        let marks = json!({ "marks": [{ "page": 1, "rects": found["matches"][1]["rects"] }] });
+        let out = call_static("redact.apply", &marks.to_string(), vec![file.clone()]).unwrap();
+        let left = lines(&open(&out.blobs[0]), 1);
+        // The ل may go with the word it is drawn through; no more than it.
+        let own = left.iter().find(|l| l.starts_with(&before[..4]));
+        let own = own.map(|l| l.trim().to_string()).unwrap_or_default();
+        assert!(
+            before.starts_with(&own) && own.len() + 5 >= before.len(),
+            "{word}: {left:?}"
+        );
+        assert_eq!(left.len(), 2, "{word}: {left:?}");
+    }
+}
+
 /// Copy takes this engine's words where a selection is drawn twice, and the
 /// screen's own reader's elsewhere: it has to be told which this is.
 #[test]

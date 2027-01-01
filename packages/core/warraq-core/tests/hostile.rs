@@ -2350,6 +2350,121 @@ fn mutation_fuzzer_never_panics_hangs_or_balloons() {
     );
 }
 
+/// A picture under a mark is unpacked whatever it is packed in, so what an
+/// unpacker makes of a damaged or made-up picture is met by every redaction.
+/// Small pictures of each kind, damaged in every way `mutate` knows, and some
+/// that claim more than they hold.
+#[test]
+fn a_damaged_picture_under_a_mark_never_stops_a_redaction() {
+    if !optimised_or_asked("a_damaged_picture_under_a_mark_never_stops_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let redact = |bytes: Vec<u8>| {
+        let marks = r#"{"marks":[{"page":0,"rects":[{"x":100,"y":100,"width":100,"height":40}]}]}"#;
+        let _ = call_static("redact.apply", marks, vec![bytes]);
+    };
+    let page = |dict: &str, data: &[u8]| {
+        page_with(
+            b"q 595 0 0 842 0 0 cm /P Do Q",
+            "<< /XObject << /P 5 0 R >> >>",
+            &[stream(
+                &format!("/Type /XObject /Subtype /Image {dict}"),
+                data,
+            )],
+        )
+    };
+    let g4 = include_bytes!("redacted_pictures/lines.g4");
+    let g3 = include_bytes!("redacted_pictures/lines.g3");
+    // JBIG2 holding the same fax: the page's size, then its one region.
+    let jbig2 = |width: u32, height: u32| {
+        let size = [width.to_be_bytes(), height.to_be_bytes()].concat();
+        let mut out = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        out.extend(&size);
+        out.extend([0; 11]);
+        out.extend([0, 0, 0, 1, 38, 0, 1]);
+        out.extend((18 + g4.len() as u32).to_be_bytes());
+        out.extend(&size);
+        out.extend([0; 9]);
+        out.push(1);
+        out.extend(g4);
+        out
+    };
+    let size = "/Width 64 /Height 64";
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    let fax = "/Filter /CCITTFaxDecode /DecodeParms";
+    let rgb = "/ColorSpace /DeviceRGB /BitsPerComponent 8";
+    let kinds: [(&str, String, Vec<u8>); 7] = [
+        (
+            "fax",
+            format!("{size} {grey} {fax} << /K -1 /Columns 64 >>"),
+            g4.to_vec(),
+        ),
+        (
+            "older fax",
+            format!("{size} {grey} {fax} << /K 0 /Columns 64 >>"),
+            g3.to_vec(),
+        ),
+        (
+            "newer fax",
+            format!("{size} {grey} {fax} << /K 4 /Columns 64 >>"),
+            g3.to_vec(),
+        ),
+        (
+            "JBIG2",
+            format!("{size} {grey} /Filter /JBIG2Decode"),
+            jbig2(64, 64),
+        ),
+        (
+            "JPEG 2000",
+            format!("{size} {rgb} /Filter /JPXDecode"),
+            include_bytes!("redacted_pictures/colours.jp2").to_vec(),
+        ),
+        (
+            "JPEG 2000, see-through",
+            format!("{size} {rgb} /SMaskInData 1 /Filter /JPXDecode"),
+            include_bytes!("redacted_pictures/see-through.jp2").to_vec(),
+        ),
+        (
+            "JPEG in inks",
+            format!("{size} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode"),
+            include_bytes!("redacted_pictures/inks.jpg").to_vec(),
+        ),
+    ];
+    let each: usize = std::env::var("WARRAQ_FUZZ_ITERS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    let mut failures = vec![];
+    for (name, dict, data) in &kinds {
+        for k in 0..each as u64 {
+            let damaged = mutate(&mut Rng((k << 8) | 1), data);
+            let label = format!("{name}, damage {k}");
+            let bytes = page(dict, &damaged);
+            let outcome = measured(&label, move || redact(bytes));
+            check(&label, 0, &outcome, &mut failures);
+        }
+    }
+    let most = "/Width 9000 /Height 8000";
+    for (name, bytes) in [
+        ("a fax of nothing", page(&format!("{most} {grey} {fax} << /K -1 /Columns 9000 >>"), g4)),
+        ("a fax of one wide row", page(&format!("/Width 1 /Height 30000 {grey} {fax} << /K -1 /Columns 30000 >>"), g4)),
+        ("a scan of nothing", page(&format!("{most} {grey} /Filter /JBIG2Decode"), &jbig2(9000, 8000))),
+        ("a scan past any size", page(&format!("{size} {grey} /Filter /JBIG2Decode"), &jbig2(u32::MAX - 1, u32::MAX - 1))),
+        ("a picture of nothing in 32 inks", page(&format!("{most} /BitsPerComponent 16 /ColorSpace [/DeviceN [{}] /DeviceRGB 9 0 R]", "/A ".repeat(32)), b"")),
+        ("a plan of nothing", page(&format!("/Width 30000 /Height 20000 {grey} {fax} << /K -1 /Columns 30000 >>"), g4)),
+        ("a photo of nothing", page(&format!("/Width 10000 /Height 11000 {rgb}"), b"")),
+        ("a picture packed in itself", page(&format!("{size} {grey} /Filter [{}]", "/FlateDecode ".repeat(5000)), g4)),
+        ("a picture in the content", page_with(
+            format!("q 595 0 0 842 0 0 cm BI /W 9000 /H 8000 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 9000 >> ID {} EI Q", "x".repeat(99)).as_bytes(), "<< >>", &[])),
+    ] {
+        let outcome = measured(name, move || redact(bytes));
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// A form's own scripts are the file's author's code. What Warraq runs of
 /// them cannot go on without end, grow without bound, or reach anything but
 /// the form's values — and a recalculation always answers.

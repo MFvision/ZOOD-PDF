@@ -101,9 +101,25 @@ with the engine built for the web, on Linux.
 - **The dots stayed, on iPhone and iPad.** Their redaction is the engine's own (`redact.apply`).
   Programs that draw a letter and its dots apart draw the dots first as often as last; a dot now
   goes with its letter (`goes` in `redaction/walk.rs`) and the line above keeps its own.
-- **Not solved by this:** in the computer app the page view does the redacting, and it takes every
-  letter its box touches: in lines set close together (a Google Docs file) the ل and ن of the line
-  above go too. Urdu in Nastaliq stands higher than the box, and its first letters stay.
+- **Letters of other words went along, in the computer app.** There the page view does the redacting,
+  and it takes every letter its box touches: in lines set close together (Google Docs, Word) the ي or
+  ن of the line above, and the ل of «الفاتورة» with «فاتورة». A mark is now fitted to what the letters
+  paint (`Inks::fit` in `tools/redact.rs`): it holds all of its word, vowel signs under the line and
+  the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by
+  one, 36 took something else along before and 6 do now, where letters stand inside each other (Urdu,
+  and two lines that overlap): there the word goes and its neighbour with it. None of a word stays.
+  A mark drawn by hand, a slanted line and a scan's invisible text are as they were.
+- **A name without its ال, in Amiri** (row L73, a judge's find). Amiri draws the ح of «الحداد» under
+  the ل, so the mark for «حداد» was drawn in off it and the letter stayed. A letter is now known by
+  its place in the line (`LetterInk` in `warraq-core/src/lib.rs`); where the two cannot be told apart
+  by a box, the ل goes too.
+- **Pictures under a mark, on iPhone and iPad and in the batch tool** (`redaction/samples.rs`,
+  `pixels.rs`). A photo in printing inks turned the page black; fax, JBIG2 and JPEG 2000 scans and
+  large plans left the page whole; pictures packed in two ways came back garbled; a small scan grew
+  eightfold. All are painted out in place now, and nothing outside the mark moves, but for lossy
+  scans, which are packed again at high quality when the exact copy would be over twice the size.
+  A picture that cannot be read at all still goes whole. Tests: `redact_pictures.rs`; 21,000 damaged
+  pictures were tried with no crash. Tried on Linux only, not in the iPhone app.
 - **Also:** a ticked box whose two pictures are listed in an object of their own is drawn ticked
   (row L57, in the reader we carry, `vendor/hayro-syntax`).
 

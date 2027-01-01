@@ -100,6 +100,18 @@ enum Reading {
 }
 
 /// The glyphs a reading takes.
+/// What one letter of a line paints, and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LetterInk {
+    /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
+    pub ink: [f32; 4],
+    /// The middle of the room the line gives it, on the baseline; none for a
+    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
+    /// under the ل before it.
+    pub place: Option<(f32, f32)>,
+}
+
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
@@ -146,7 +158,7 @@ pub(crate) fn glyph_corners(g: &PositionedGlyph) -> [(f32, f32); 4] {
     [at(0.0, top), at(end, top), at(end, foot), at(0.0, foot)]
 }
 
-fn glyph_middle(g: &PositionedGlyph) -> (f32, f32) {
+pub(crate) fn glyph_middle(g: &PositionedGlyph) -> (f32, f32) {
     let [(ax, ay), _, (bx, by), _] = glyph_corners(g);
     ((ax + bx) / 2.0, (ay + by) / 2.0)
 }
@@ -336,6 +348,50 @@ impl Document {
         Ok(reconstruct_lines(&self.read_glyphs(index, Reading::Marks)?))
     }
 
+    /// What the page's letters paint, line by line: for each of `text_lines`
+    /// and then each of `mark_lines`, the boxes of its letters' ink, in page
+    /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
+    /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
+    pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<LetterInk>>, CoreError> {
+        let (glyphs, marked, inks) = self.render.inked_glyphs(index)?;
+        if inks.is_empty() {
+            return Ok(vec![]);
+        }
+        let places: Vec<Option<(f32, f32)>> = glyphs
+            .iter()
+            .map(|g| {
+                let half = g.advance / 2.0;
+                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
+                // of its size.
+                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
+                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            })
+            .collect();
+        let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
+        let mut out = vec![];
+        for set in page.sets {
+            // Each glyph's line, by its place in the set.
+            let mut line_of: Vec<Option<usize>> = vec![None; set.glyphs.len()];
+            let lines = warraq_text::lines_and_glyphs(&set.glyphs);
+            for (k, (_, members)) in lines.iter().enumerate() {
+                for g in members {
+                    line_of[*g] = Some(out.len() + k);
+                }
+            }
+            out.resize(out.len() + lines.len(), vec![]);
+            for (drawn, home) in set.from {
+                let line = home.and_then(|h| line_of.get(h).copied().flatten());
+                if let (Some(line), Some(Some(ink))) = (line, inks.get(drawn)) {
+                    out[line].push(LetterInk {
+                        ink: *ink,
+                        place: places.get(drawn).copied().flatten(),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
         if let Some(l) = self.lines_cache.borrow().get(&(index, reading)) {
             return Ok(l.clone());
@@ -408,6 +464,17 @@ impl Document {
     /// and footers, say — are the page's text like the rest.
     fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
         let (glyphs, marked) = self.render.marked_glyphs(index)?;
+        self.glyph_sets(index, glyphs, marked, readings)
+    }
+
+    /// `read_glyph_sets`, of a page already read.
+    fn glyph_sets(
+        &self,
+        index: usize,
+        glyphs: Vec<PositionedGlyph>,
+        marked: warraq_render::MarkedGlyphs,
+        readings: &[Reading],
+    ) -> Result<PageGlyphs, CoreError> {
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
