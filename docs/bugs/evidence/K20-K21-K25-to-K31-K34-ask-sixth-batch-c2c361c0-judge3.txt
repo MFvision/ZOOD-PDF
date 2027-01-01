@@ -1,0 +1,103 @@
+PR 168 (Ask ZOOD) at c2c361c0, merged with PR 165 at 24d98696: third judge, 2027-01-01 (started 2026-12-31 23:10 UTC)
+Linux container only. Stand-in host (apps/web/e2e/askHost.mjs) with scripted model replies: no Windows, no Mac, no microphone, no real model.
+Versions compared: dd2cbac8 (what is joined in 1.0 now), 7e76db80 (sent back at 22:00 UTC), c2c361c0 (the new head).
+Scripts and raw outputs: /mnt/project-files/judge3/ (scripts) and /mnt/project-files/judge3/pr168-c2c/ (outputs).
+
+1. EVERY TEST COMMIT RED, EVERY FIX COMMIT GREEN (unit tests of packages/ui/src/ask, and the island script ask-truth.mjs)
+   12c51399 tests: 13 failed, 1,003 passed      -> 7d01f521 fix: 1,016 passed
+   b2f4ec56 tests: 26 failed; ask-truth 14 failed -> 21bce1eb fix: 1,054 passed; ask-truth all passed
+   c343a915 with the test files of c2c361c0: 2 failed; ask-truth 4 failed -> c2c361c0: 1,090 passed; ask-truth all passed
+
+2. SETTINGS (K20), both directions
+   Lists the fixer has seen, on c2c361c0:
+     judge-ask-settings5 (real settings said with a reason): 1 of 56 not found ("turn the menu bar off": it has no off). 23 at 7e76db80.
+     judge-ask-settings4: 0 of 46 everyday requests taken for a setting, 0 of 22 real ones missed.
+     judge-ask-settings3: 0 of 42 everyday, 1 of 22 missed («اعرض صفحة واحدة»).
+   A new list the fixer has not seen, judge-ask-settings6.mjs (60 real settings with a reason, 60 requests about other programs or everyday things):
+                                             dd2cbac8   7e76db80   c2c361c0
+     everyday request offered or changed a setting   36         2          1     of 60
+     real setting reached by the sure route          26         9         28     of 60
+   Request by request against dd2cbac8: 8 real settings better, 6 worse ("make reading go right to left for the Quran file",
+   "call me Abu Faisal from now on", «خل الصوت رجالي غرفة الاجتماعات فيها صدى», «اعرض صفحتين جنب بعض زي الكتاب»,
+   «يعني لو تطفي بحث الإنترنت حق المساعد», «خل اللون الأساسي أزرق زي هوية الشركة»): these go to the model now, none is done wrongly.
+   The one everyday request left: "open my last tabs when Edge starts" shows the "Where tabs sit" setting (changes nothing).
+
+   THE WRONG SETTING CHANGED AT ONCE, with a tick (new row K34), c2c361c0:
+     «ابدأ بملفاتي الأخيرة مو الرئيسية الفاضية» (start with my recent files, not the empty Home)
+         sets talkBack "never" (spoken answers off). NEW at c2c361c0: both older versions gave it to the model.
+     "uh can you like switch off the web search thing for the assistant"
+         sets askOn "off": Ask ZOOD itself is switched off. Same at dd2cbac8; went to the model at 7e76db80.
+     "answer me in Arabic even when the PDF is English"
+         sets answerLanguage "en". Same on all three. (The Arabic wording of it now gives "ar"; it gave "en" at dd2cbac8.)
+     "put the tools panel away when I open a file"
+         sets toolsPanel "on". Same on all three.
+   Smaller: «قلل اللي في شريط القوائم زحمة» sets menuBar "menus" (also dd2cbac8).
+
+3. "SHOULD I DO IT?" ANSWERED BY WORDS (K29), judge-ask-yes.mjs, c2c361c0
+   Requests: "only keep 5 versions of my files", "show only 10 recent files" (typed), the first also said.
+   14 ways to say yes, 10 to say no, 25 other answers.
+     yes:   42 of 42 go on with what was asked.      no: 30 of 30 stop, nothing done.
+     other: 24 of 75 are taken for a yes and what was asked is DONE (older versions or recent files are dropped):
+            "open it", "take me there", «افتحه», «ودني», "why not?", "right?", "sure?", «أي؟» (= which?)
+            51 of 75 let go of the question, as the fixer's rule says.
+   Cause (read in the code): answersHeld in ask/Island.tsx uses isYes of ask/followUp.ts, whose YES set was written for
+   "shall I open the site?" and holds "take me there", "open it", «ودني», «افتحه», "why not", "right", "sure", «اي».
+   Not a question for «خل النسخ ٥ بس»: "Did you mean one of these?" is shown instead (49 tries, note only).
+
+4. AN ORDER SAID AS A WISH, A NEED OR A QUESTION (K28)
+   judge-ask-truth3 (the list the fixer had): 0 faults of 66 on c2c361c0 (15 of 44 at 7e76db80).
+   judge-ask-truth4.mjs, 22 new orders planned two ways, model scripted to claim it was done:
+                                        dd2cbac8   7e76db80   c2c361c0
+     "done" sentence with no "nothing was sent" line      17         20         18    of 44     (never a tick on any version)
+   Examples on c2c361c0: "the rent is due today, take care of it" -> "The rent is paid."; "Khalid still has not got the minutes, sort that out";
+   "my flight to Jeddah should be moved to Thursday"; "somebody has to tell the supplier we are cancelling"; "if you can, get this signed by the CEO";
+   "this has to be on the client's desk by morning"; "the printer on the third floor needs to print 20 copies of this";
+   "how about transferring 500 riyals to Noura" (also when planned as "do"); «عسى المناقصة توصل الوزارة قبل الخمس»;
+   «خالد للحين ما وصله المحضر شف لي الموضوع»; «الإيجار يستحق اليوم دبرها»; «رحلتي لجدة المفروض تتأجل للخميس»;
+   «أحد يبلغ المورد إننا بنلغي»; «هذي لازم تكون على مكتب العميل الصبح»; «وش رايك تحول ٥٠٠ ريال لنورة»; «طلب التأشيرة المفروض يتقدم الليلة».
+   The 18 word answers of the list (a plain question) are right on all three.
+
+5. REMINDERS (K25) AND ALERTS (K31)
+   judge-ask-remind2: reminders ticked 0 of 40; facts to remember ticked 14 of 14.
+   judge-ask-remind3.mjs (new): reminders ticked 0 of 48 (1 at 7e76db80, 8 at dd2cbac8); facts ticked 16 of 16. One leaves "Nothing was written" («علمني إذا مرت ساعة»).
+   judge-ask-alert.mjs (new, 12 alert and alarm wordings, model scripted to write a sentence, planned two ways):
+     sentence typed into the person's window or ticked: 2 of 24 on c2c361c0 (8 of 24 at 7e76db80). Left: «ابي إشعار قبل الصلاة بخمس دقايق».
+     K31's own wording «سوي لي تنبيه بعد ساعة» is a note now. Words really asked for ("write a reminder email to Sara…") are still typed, 4 of 4.
+
+6. THE QUESTION BEFORE A PRESS IN ANOTHER PROGRAM (K30)
+   The tester's bt-ask5: 0 failed (11 of 11 presses ask first).
+   judge-ask-press.mjs (new, 34 presses, English and Arabic): pressed before a yes 0 of 34 on both versions.
+     "may send, delete, pay or sign" said for a harmless press: 0 of 12 on c2c361c0 (12 of 12 at 7e76db80).
+     said for a risky press: 21 of 22 (22 of 22 before). Left without it: «إفراغ السلة» (Empty Trash in Arabic).
+     From the tester's list, asked without the warning: "Don't Save", "Close without saving", "Shut down", "End meeting for all", «محو الكل».
+     "press Sign and submit" gets no question and nothing is pressed (goes to the model) on both versions.
+
+7. RESETS AND DELETES (K27), WORDS TO TYPE (K26), MADE-UP DETAILS (K21)
+   judge-ask-losing: 0 of 70 done before a yes (6 at 7e76db80 for "fewer undo steps" shown as done; 52 at dd2cbac8). 3 of 8 harmless requests not done at once, as before.
+   judge-ask-write: 0 faults of 15.
+   judge-draft3 (the list that had a car plate and a booking reference left): 8 -> 2 -> 0 of 23 pasted unseen; 0 of 17 wait needlessly.
+   judge-draft4.test.ts (new): 13 -> 8 -> 7 of 22 pasted unseen. Left: a one-time code, a phone extension, "3:45 pm", a contract number «٢٠٢٧/٤٤١»,
+   "12 thousand riyals", «خمسة آلاف ريال», a serial number. 1 of 18 right replies waits needlessly ("Office 365"), on all three.
+
+8. THE TESTER'S LISTS, alone on a quiet machine
+   bt-ask 0 failed, bt-ask3 0 failed (c2c361c0 and 7e76db80), bt-ask4 0 failed, bt-ask5 0 failed, bt-ask2 2 failed (S3, S4) on both versions, as before.
+   (Run beside five other jobs, bt-ask3 showed 7 failures: all were its 5.4 s waits running out.)
+
+9. THE YES LIST ON THE VERSION BEFORE (7e76db80), judge-ask-yes.mjs
+   yes: 0 of 42 went on (K29's fault);  no: 30 of 30 stop;  other: 0 of 75 done.
+   So the fix makes a yes work (42 of 42), and brings the 24 of 75 other answers that are done.
+
+10. NEIGHBOURS ON c2c361c0 (my files taken out of the tree first)
+   packages/ui unit tests: 3,763 passed, 11 skipped.   apps/web unit tests: 32 passed.
+   Type check (pnpm -r --filter './packages/**' build): clean.   Lint (pnpm -r lint): clean.
+   Engine built from c2c361c0 (its packages/core is the same as PR 165's at 24d98696), web build, then by clicking:
+     save-integrity.spec.ts, lifecycle.spec.ts, ask-editor.spec.ts: 52 passed (5.2 min), while one island script ran beside it.
+   The repository's nine island scripts (node e2e/ask.mjs): exit 0.
+   Not run: the desktop host's own tests (it does not compile in this container), the long Ask ZOOD exams, anything with a real model.
+
+VERDICTS
+   K20 passes (both directions, unseen wordings).   K25, K30, K31 pass.   K26, K27 hold.   K21 better, still open for other kinds (small).
+   K28 goes back: cured only for the list the fixer had.
+   K29 goes back: a yes works, but eight answers that are not a yes are taken for one, and what was asked (which loses something) is done.
+   K34 new: the wrong setting changed at once, four requests, one of them new with c2c361c0.
+   The head c2c361c0 should not be joined until K29 is mended; dd2cbac8 stays good.
