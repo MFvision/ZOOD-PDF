@@ -655,6 +655,65 @@ fn a_stream_with_no_end_of_its_own_stops_at_the_end_of_its_object() {
     }
 }
 
+/// A stream whose length is wrong and whose data holds the word `endobj` or
+/// `endstream` itself: PDFium ends it at the first of them, so the screen
+/// shows the page without what comes after. The text read and the tools went
+/// on to the last one, and saved words the person had never seen (L125).
+#[test]
+fn a_wrong_length_ends_the_page_where_the_screen_ends_it() {
+    let inside = [
+        "\n% the word endobj is here\n",
+        "\n% the word endstream is here\n",
+        " BT /F1 12 Tf 60 600 Td (a endobj b) Tj ET ",
+        " BT /F1 12 Tf 60 600 Td (a endstream b) Tj ET ",
+        "\n%Xendstream endobj\n",
+    ];
+    let after = b" BT /F1 24 Tf 60 500 Td (Afterwards) Tj ET";
+    let mut wrong = Vec::new();
+    for middle in inside {
+        let data = [&content(HURT), middle.as_bytes(), after].concat();
+        let n = data.len();
+        for (length, all) in [(n, true), (9, false), (n + 10, false), (900_000, false)] {
+            let mut o = objects();
+            o[page_object(HURT)] = stream(&format!("/Length {length}"), &data);
+            let none = stream("", &data);
+            let sound = file(&o);
+            o[page_object(HURT)] = none;
+            let mut files = vec![
+                (sound.clone(), all),
+                (misplaced(&sound, |_, at| at + 7), all),
+            ];
+            files.push((file(&o), false));
+            for (k, (bytes, all)) in files.into_iter().enumerate() {
+                let read = |bytes: Vec<u8>, page: usize| {
+                    let doc = Document::open(bytes, None).unwrap();
+                    let text = doc.extract_text(page).unwrap_or_default();
+                    (text.contains(&words(HURT)), text.contains("Afterwards"))
+                };
+                let got = [
+                    read(bytes.clone(), HURT - 1),
+                    read(
+                        made("forms.flatten", "{}", vec![bytes.clone(), font()]).unwrap(),
+                        HURT - 1,
+                    ),
+                    read(extracted(bytes).unwrap(), 0),
+                ];
+                if got != [(true, all); 3] {
+                    wrong.push(format!(
+                        "{middle:?}, length {length} of {n}, file {k}: {got:?}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
 /// A file whose index is wrong is saved with one that stands alone. It led
 /// back to the wrong one, which the screen's engine checks first: it then went
 /// through the whole file instead, and a string left open in there took in
@@ -856,22 +915,29 @@ fn what_is_protected_is_whole_whatever_byte_it_ends_in() {
         o.push(stream(&format!("/Length {}", data.len()), data.as_bytes()));
     }
     let asked = r#"{"openPassword":"zood","ownerPassword":"owner"}"#;
-    let mut hurt = made("protect.set", asked, vec![file(&o)]).unwrap();
-    for at in 0..hurt.len() - 8 {
-        if hurt[at..].starts_with(b"/Length ") {
-            hurt[at..at + 8].copy_from_slice(b"/Lengtx ");
+    let locked = made("protect.set", asked, vec![file(&o)]).unwrap();
+    // No length, and a wrong one, which was mended elsewhere.
+    for (from, to) in [
+        (b"/Length 32", b"/Lengtx 32"),
+        (b"/Length 32", b"/Length 12"),
+    ] {
+        let mut hurt = locked.clone();
+        for at in 0..hurt.len() - from.len() {
+            if hurt[at..].starts_with(from) {
+                hurt[at..at + to.len()].copy_from_slice(to);
+            }
         }
+        let doc = warraq_pdf::PdfDocument::open(hurt, Some("zood")).unwrap();
+        let whole = doc
+            .doc_ref()
+            .objects
+            .values()
+            .filter_map(|o| o.as_stream().ok())
+            .filter_map(|s| s.decompressed_content().ok())
+            .filter(|data| data.starts_with(b"piece ") && data.len() == 10)
+            .count();
+        assert_eq!(whole, PIECES, "{}", String::from_utf8_lossy(to));
     }
-    let doc = warraq_pdf::PdfDocument::open(hurt, Some("zood")).unwrap();
-    let whole = doc
-        .doc_ref()
-        .objects
-        .values()
-        .filter_map(|o| o.as_stream().ok())
-        .filter_map(|s| s.decompressed_content().ok())
-        .filter(|data| data.starts_with(b"piece ") && data.len() == 10)
-        .count();
-    assert_eq!(whole, PIECES);
 }
 
 #[test]
