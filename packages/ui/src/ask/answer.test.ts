@@ -116,8 +116,8 @@ describe('an answer in plain words', () => {
 
 describe('someone who says how they feel', () => {
   it('is known by their words', () => {
-    for (const words of ['عندي اجتماع مع المدير بكرة وأنا متوتر', 'تعبان اليوم', 'خايف من المقابلة', 'I am nervous about my interview', 'so tired today']) expect(saysAFeeling(words), words).toBe(true);
-    for (const words of ['احكي لي عن غزوة أحد', 'tell me a joke', 'the driver is at the door', 'احمد قال بيرسلها الأحد']) expect(saysAFeeling(words), words).toBe(false);
+    for (const words of ['عندي اجتماع مع المدير بكرة وأنا متوتر', 'تعبان اليوم', 'خايف من المقابلة', 'I am nervous about my interview', 'so tired today', 'مبسوط اليوم خلصت التقرير', 'I am so happy I finished the report']) expect(saysAFeeling(words), words).toBe(true);
+    for (const words of ['احكي لي عن غزوة أحد', 'tell me a joke', 'the driver is at the door', 'احمد قال بيرسلها الأحد', 'كلم سعيد عن العقد', 'write a happy birthday message']) expect(saysAFeeling(words), words).toBe(false);
   });
   it('is not told the date', () => {
     expect(tellsTheDate('- اليوم هو يوم الجمعة.\n- التاريخ هو 1 يناير عام 2027.')).toBe(true);
