@@ -164,6 +164,16 @@ but the window in front could be the empty one.
 - `scripts/ci/open-check.ps1` opens three at once with ZOOD running, closed and in the background, and counts windows.
 
 On Linux the fault does not show (its windows are made another way), so the proof is the built app on GitHub's Windows.
+## Windows: ZOOD ends with its last window when it is not kept ready (2027-01-01, L164 of `docs/bugs/BUGS.md`)
+
+With "Keep the quick tools ready" off, closing the only window left ZOOD running, with nothing to see
+and no icon by the clock: the windows made ahead for Ask ZOOD and Quick View, out of sight, counted as
+open ones. `src-tauri/src/ending.rs` now decides, and names them. In use as the last window closes
+(Ask ZOOD answering, a file shown with Space, a file coming from the phone), they still keep it, and it
+ends three seconds after they are put away. The same held for a right-click tool run with ZOOD closed.
+
+**Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
+ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

@@ -273,6 +273,7 @@ pub fn close<R: Runtime>(app: &AppHandle<R>) {
             crate::parked::away(&window);
         }
         log("quick view: closed");
+        crate::ending::soon(app);
     }
 }
 

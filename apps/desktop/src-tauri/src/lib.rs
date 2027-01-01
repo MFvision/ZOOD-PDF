@@ -21,6 +21,7 @@ pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
 pub mod drives;
+pub mod ending;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
@@ -861,8 +862,6 @@ pub fn run() {
             system::open_default_apps,
         ]))
         .on_window_event(|window, event| {
-            // The last window of a run that is not kept in the background
-            // ends it: the ring's hidden window must not keep it alive.
             // A window with unsaved changes asks before it closes (src/quit.rs).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 quit::close_asking(window, api);
@@ -883,12 +882,7 @@ pub fn run() {
                 quick::window_gone(app, window.label());
                 // Its chat's microphone closes with it.
                 ask::talk::closed(app, window.label());
-                let others = app.webview_windows().keys().any(|label| {
-                    label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
-                });
-                if !others && !ring::background() {
-                    app.exit(0);
-                }
+                ending::end_if_done(app, Some(window.label()));
                 return;
             }
             let WindowEvent::DragDrop(drag) = event else {
