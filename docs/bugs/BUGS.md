@@ -4,11 +4,11 @@ One list of every known fault in ZOOD PDF, kept by the checking thread ("Track a
 ZOOD bug"). The checker proves and checks; it never fixes. Builders fix; they never mark their
 own work checked.
 
-## Count (updated 01:23 UTC, 01-01; 284 rows; recounted row by row at 01:23)
+## Count (updated 01:24 UTC, 01-01; 284 rows; recounted row by row at 01:24)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 202 | 10 (C13, C14, C15, C16, H28, J17, K20, L19, L31, L34) | 25 | 34 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 208 | 6 (H28, J17, K20, L19, L31, L34) | 23 | 34 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -19,7 +19,7 @@ Read from the rows below; right to within two, because some cells hold several v
 3. P1 to P7 and P9: work lost on iPhone and iPad (a white signature in dark mode, unsaved changes dropped, Save over another app's changes, a long scan closing the app). Their tests pass on GitHub's simulators; with the second judge.
 4. L40: on a file that holds another file inside it, nine tools write a page with another page's content (came with L34's repair, which is sent back). Proven by the second judge; with its fixer.
 5. H32: Arabic typed with the font Inter chosen is drawn as a row of empty boxes, on the page and in the saved file, with no warning. Proven by the computer extra judge; sent to a fixer.
-6. C17 and C18: scans, since the newest repair a grey column of Arabic sevens is read as Latin letters (0 of 12), and lengths written «4م» are read wrong without the page being named as unclear. Sent back to PR 152 by the second judge.
+6. L34 and J17: a badly damaged file is handed back empty and called done by two tools (its repair is sent back, it brought L40), and a scan file damaged in the middle becomes a PDF with one wrong page and nothing said. Both sent back to their fixers.
 7. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 ## Rules
@@ -478,6 +478,8 @@ been written down as tests yet; rows are added when it names them.
 | Signatures | G4, G5 | | **none** |
 
 ## Log
+
+- 2027-01-01 01:24 UTC: count moved for the second judge: **C13 to C18 pass on Linux at `905b32ad`** (PR 152's third round; to be joined only after its Mac run 53065314889 passes); C19 still open, small. A39's fix (`ebf01d99`) is with the checker.
 
 - 2027-01-01 01:23 UTC: second judge, Linux only. **PR 152's third round PASSES on Linux at `905b32ad`** (`evidence/PR152-round3-905b32ad-judge2.txt`): C13 to C18. The two things the second round made worse are repaired, also on 18 fresh pages the builder had not seen and on those pages moved by a pixel or two; of 90 pages none reads worse than before the work (765 of 1,072 values right before, 927 now); the builder's tests fail before and pass after; 91 neighbouring browser tests pass. C19 is repaired in part and stays open, small. **Not to be joined until GitHub's Mac run of this head (53065314889) has passed.** The count block is left to the first judge.
 - 2027-01-01 01:23 UTC: **L7 passes** (a number typed alone in an Arabic form: its tests were already in the 1.0 code; they fail 3 of 3 with the rule taken out). **L25 proven** (a Library hit opens on page 1: 2 of 24 runs on a busy machine).
