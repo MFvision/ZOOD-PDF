@@ -174,6 +174,12 @@ fixed, each with a test that fails on the commit before its fix.
   article, and "without a password" was read as wanting one; «خل الملفات كلها في بي دي اف واحد» made a PDF
   of each instead of joining them. Both in `TOOL_NAMES`, `ask/agent.ts`. Not tried: the real model,
   which still chooses for the wordings that name no tool.
+- **Asked of what nobody has done yet** ("why has nobody renewed the insurance", «مين بيبلغ المدرسة») and
+  answered as if it were done: the line that nothing was done stands beside it (`saysItIsDoneYet`,
+  `ask/checks.ts`). Of 15 written after the rule 14 held; a plain question about what is to come, told
+  how it will go, no longer has the line (`saysHowItWillBe`). It is still a rule about words: a new
+  wording can slip by.
+- **Esc just after a guided click** still took one more look at the screen. It does not now.
 - **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
   now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
