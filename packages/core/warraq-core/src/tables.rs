@@ -21,6 +21,7 @@ mod columns;
 mod ink;
 mod prose;
 mod ruled;
+mod stacked;
 mod stripes;
 mod wraps;
 
