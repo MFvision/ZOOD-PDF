@@ -1712,6 +1712,12 @@ a list or a table changed the lines round it. Not released.
   line under the words still go on to a word typed at the end of a text that is all link. Sample:
   `tests/fixtures/edit/drawn-bold.pdf`; tests: `edit_drawn_bold.rs`, `edit_web_page.rs`. Limit: a
   weight between plain and bold could not be tried. Not tried on Windows, a Mac or the iPhone.
+- **A chart's plain words are plain (L165).** matplotlib draws the letters of its fonts itself and gives each
+  the name of its face, and that font was then taken for another one of its name, beside which a browser
+  makes bold (L80): every plain word was called bold in Edit and in PDF to Word. A font drawn by the page is
+  not looked for there any more, and one that names its own face is what the name says. 15 of 15 plain
+  lines wrong before, none after; 36,364 lines of about 2,000 real PDFs read as before. Sample: `tests/fixtures/edit/
+  drawn-named.pdf`; test: `edit_drawn_bold.rs`. The measure of letters (`thick.rs`) has eleven cases in `hostile.rs`.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
