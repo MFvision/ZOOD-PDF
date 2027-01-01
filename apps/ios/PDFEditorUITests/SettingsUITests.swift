@@ -125,6 +125,30 @@ final class SettingsUITests: SettingsTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recent.'")).firstMatch.exists, "the recents are gone")
     }
 
+    /// Once, on an iPad, the app was gone while Settings was scrolled after
+    /// files had been added, and the report that says why was not kept (P37,
+    /// run 53024763879, 2026-12-31). So Settings is opened and scrolled from
+    /// end to end, first while the files are being read and then after: its
+    /// rows of languages and voices come in as the list moves.
+    func testSettingsStaysOpenScrolledAgainAndAgain() throws {
+        let app = try launch(importCorpus: true)
+        for round in 1...4 {
+            openSettings(in: app)
+            // By its name: the Library under the sheet is a list as well.
+            let named = app.collectionViews["settings.form"]
+            let form = named.exists ? named : app.collectionViews.firstMatch
+            for swipe in 1...16 {
+                if swipe <= 8 { form.swipeUp(velocity: .fast) } else { form.swipeDown(velocity: .fast) }
+                XCTAssertEqual(app.state, .runningForeground, "the app is still there: round \(round), swipe \(swipe)")
+                // A swipe down from the top of the list closes the sheet.
+                if swipe > 8, !app.buttons["sheet.done"].exists { break }
+            }
+            let done = app.buttons["sheet.done"]
+            if done.exists { done.tap() }
+            XCTAssertTrue(done.waitForNonExistence(timeout: 20), "Settings closes: round \(round)")
+        }
+    }
+
     func testTheAppLockAsksForFaceIDAndUnlocksOnAMatch() throws {
         let driven = ProcessInfo.processInfo.environment["WARRAQ_FACEID_DRIVER"] == "1"
         // A simulator with no passcode has nothing to unlock with, and the
