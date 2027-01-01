@@ -16,6 +16,8 @@ import type { Reply } from './helpers';
 
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const OTHER = corpus('realworld/A_arwikibooks_mediawiki_guide_word2007.pdf');
+/** Two pages. */
+const TWO = corpus('realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf');
 /** Three pages; its password is warraq. */
 const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
@@ -334,6 +336,31 @@ test.describe('the home screen', () => {
       const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
       await again.setFiles(file.path);
       await expect(documentStatus(page)).toContainText('Page 3 of 3');
+    });
+
+    // The file became shorter after the Library read it, or another was picked for it: its page 3 is no more.
+    test('has fewer pages than the hit: it opens at its start, and so does the next file', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(TWO);
+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      // The pages are turned from the one on screen, not from the one that is not there.
+      await page.getByRole('button', { name: 'Next page' }).first().click();
+      await expect(documentStatus(page)).toContainText('Page 2 of 2');
+      await page.getByRole('button', { name: 'Previous page' }).first().click();
+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
+      await opensAtItsStart(page);
+    });
+
+    test('has fewer pages than the hit: back in its tab it is still at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(TWO);
+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      await page.waitForTimeout(3000);
+      await opensAtItsStart(page);
+      await page.getByRole('tab', { name: /worldbank/ }).click();
+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
     });
 
     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
