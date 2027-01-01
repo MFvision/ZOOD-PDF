@@ -55,8 +55,11 @@ are of those days.
   until that is ready a `NavigationSplitView` lays its window out without end, which starves that
   queue. Four starts in seven on GitHub's simulated iPad, up to minutes; an empty split view does it
   too (runs 53101532554, 53104648873). `Main` in `PDFEditorApp.swift` has the comparing done at once,
-  on an iPad only: 41 layouts at each of 7 starts, against 37 to 10,582 without it. The start itself
-  costs about 1.4 s more of processor time on that slow Mac. Not tried on a real iPad.
+  on an iPad only: 41 layouts at each of 7 starts, against 37 to 10,582 without it. In a Debug
+  build the start costs about 1.4 s more of processor time; in a Release build, which is what people
+  get, it costs nothing: quiet after 4.2 s against 4.5 s, 3.9 s computed against 5.0 s, the middle of
+  seven starts each on an iPad simulator with an empty Library (run 53118689873, asked for with
+  `only=measure-start`). Not tried on a real iPad.
 - **For the App Store:** the setting's name (`AG_ASYNC_LAYOUTS`) is not documented by Apple. We know of
   no refusal for it, and of no published app that says it ships it. If Apple objects, take `Main` out
   and replace the split view with a `UISplitViewController` of our own.
