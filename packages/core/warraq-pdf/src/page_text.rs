@@ -59,6 +59,10 @@ const MAX_NESTED: usize = 64;
 pub(crate) const MAX_LOOKED_AT: usize = 4_096;
 /// What is painted no more strongly than this cannot be seen.
 pub(crate) const UNSEEN: f32 = 0.02;
+/// The blend modes a state lists at most, and the longest name of one, in
+/// bytes: each state keeps its own, and a file can have tens of thousands.
+const MAX_BLENDS: usize = 32;
+const LONGEST_NAME: usize = 127;
 /// What names of our own begin with in a page's resources: a form's copy, a
 /// graphics state, a colour space, a pattern and a font brought from a form.
 pub(crate) const FORM: &str = "ZF";
@@ -104,9 +108,15 @@ pub(crate) struct Ink {
     pub outside: Option<Rc<Ink>>,
     /// `gs`, `w`, `J`, `j`, `M`, `d`, `ri` and `i` in effect, oldest first.
     pub general: Rc<Vec<At>>,
+    /// What its `gs` come to: how strongly it paints, but for what is outside
+    /// its group. Kept as they are read: a page can have each of thousands of
+    /// letters under hundreds of them.
+    pub own: Rc<Strength>,
     /// The transform in effect where `gs` put on the soft mask it is seen
     /// through: the mask stands in that space.
     pub mask: Option<Matrix>,
+    /// Whether the last `gs` that said anything of a mask put one on.
+    pub masked: bool,
     /// The operators that chose the fill's colour space and its colour.
     pub fill: [Option<At>; 2],
     pub stroke: [Option<At>; 2],
@@ -129,7 +139,9 @@ impl Default for Ink {
         Self {
             outside: None,
             general: Rc::default(),
+            own: Rc::default(),
             mask: None,
+            masked: false,
             fill: [None; 2],
             stroke: [None; 2],
             char_spacing: 0.0,
@@ -170,6 +182,43 @@ pub(crate) struct Strength {
     pub fill: f32,
     pub stroke: f32,
     pub blend: Option<Object>,
+}
+
+impl Default for Strength {
+    fn default() -> Self {
+        Self {
+            fill: 1.0,
+            stroke: 1.0,
+            blend: None,
+        }
+    }
+}
+
+impl Strength {
+    /// What it is once `gs` has put on `state`.
+    fn after(&self, doc: &lopdf::Document, state: &Dictionary) -> Strength {
+        let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(doc, v));
+        let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
+        Strength {
+            fill: share(b"ca").unwrap_or(self.fill),
+            stroke: share(b"CA").unwrap_or(self.stroke),
+            blend: match held(b"BM") {
+                Some(blend) => Some(blend).filter(|blend| mixes(blend)).cloned(),
+                None => self.blend.clone(),
+            },
+        }
+    }
+}
+
+/// Whether a blend mode is one that mixes: its name, or a list of names of
+/// which the first known one counts, and not that it covers what is under it.
+fn mixes(blend: &Object) -> bool {
+    let name = |of: &Object| matches!(of, Object::Name(name) if name.len() <= LONGEST_NAME);
+    match blend {
+        Object::Name(covers) if covers == b"Normal" || covers == b"Compatible" => false,
+        Object::Array(names) => names.len() <= MAX_BLENDS && names.iter().all(name),
+        one => name(one),
+    }
 }
 
 /// One show operator, placed on the page.
@@ -493,28 +542,10 @@ impl PageText {
     /// How strongly a run is painted. A transparency group is painted as one
     /// with the strength outside it, and what is in it starts again from
     /// full.
-    pub fn strength(&self, doc: &lopdf::Document, ink: &Ink) -> Strength {
-        let mut own = Strength {
-            fill: 1.0,
-            stroke: 1.0,
-            blend: None,
-        };
-        for at in ink.general.iter() {
-            let Some(state) = self.state(doc, *at) else {
-                continue;
-            };
-            let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(doc, v));
-            let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
-            own.fill = share(b"ca").unwrap_or(own.fill);
-            own.stroke = share(b"CA").unwrap_or(own.stroke);
-            if let Some(blend) = held(b"BM") {
-                let covers =
-                    matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
-                own.blend = (!covers).then(|| blend.clone());
-            }
-        }
+    pub fn strength(&self, ink: &Ink) -> Strength {
+        let mut own = (*ink.own).clone();
         if let Some(outside) = &ink.outside {
-            let outer = self.strength(doc, outside);
+            let outer = self.strength(outside);
             own.fill *= outer.fill;
             own.stroke *= outer.fill;
             own.blend = own.blend.or(outer.blend);
@@ -526,13 +557,17 @@ impl PageText {
     /// there to be read by programs, or in nothing at all. Google Docs draws
     /// slanted words as shapes where a font has no slanted face, and lays the
     /// words over them in no strength (`/ca 0`), to be found and copied.
-    pub fn hidden(&self, doc: &lopdf::Document, ink: &Ink) -> bool {
+    pub fn hidden(&self, ink: &Ink) -> bool {
         if ink.hidden() {
             return true;
         }
-        let strength = self.strength(doc, ink);
-        let seen = |share: f32| share > UNSEEN;
-        !(ink.fills() && seen(strength.fill) || ink.strokes() && seen(strength.stroke))
+        let mut outer = 1.0;
+        let mut outside = ink.outside.as_ref();
+        while let Some(ink) = outside {
+            (outer, outside) = (outer * ink.own.fill, ink.outside.as_ref());
+        }
+        let seen = |share: f32| share * outer > UNSEEN;
+        !(ink.fills() && seen(ink.own.fill) || ink.strokes() && seen(ink.own.stroke))
     }
 
     /// How thick the lines are that letters are outlined with in a state,
@@ -976,15 +1011,11 @@ impl Walk<'_> {
     fn general(&mut self, ink: &mut Rc<Ink>, at: At, ctm: Matrix) {
         let page = &self.out;
         let Some(op) = page.op(at) else { return };
-        let mask = page
-            .state(&self.pdf.doc, at)
+        let doc = &self.pdf.doc;
+        let state = page.state(doc, at);
+        let masked = state
             .and_then(|state| state.get(b"SMask").ok())
-            .map(|mask| {
-                resolve(&self.pdf.doc, mask)
-                    .as_dict()
-                    .is_ok()
-                    .then_some(ctm)
-            });
+            .map(|mask| resolve(doc, mask).as_dict().is_ok());
         let same = |other: &At| {
             page.op(*other).is_some_and(|o| {
                 o.operator == op.operator
@@ -992,7 +1023,14 @@ impl Walk<'_> {
             })
         };
         let ink = Rc::make_mut(ink);
-        ink.mask = mask.unwrap_or(ink.mask);
+        if let Some(masked) = masked {
+            (ink.mask, ink.masked) = (masked.then_some(ctm), masked);
+        }
+        if let Some(own) = state.map(|state| ink.own.after(doc, state)) {
+            if own != *ink.own {
+                ink.own = Rc::new(own);
+            }
+        }
         let general = Rc::make_mut(&mut ink.general);
         general.retain(|other| !same(other));
         if general.len() >= MAX_GENERAL {
@@ -1055,7 +1093,8 @@ impl Walk<'_> {
             let inside = Rc::make_mut(&mut inner);
             inside.outside = Some(drawn.ink);
             inside.general = Rc::default();
-            inside.mask = None;
+            inside.own = Rc::default();
+            (inside.mask, inside.masked) = (None, false);
         }
         let base = source.base.then(drawn.ctm);
         (source.from, source.base) = (Some((at, id)), base);

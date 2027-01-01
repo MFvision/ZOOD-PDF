@@ -361,7 +361,7 @@ impl PageFonts<'_> {
         // be outlined.
         let shape = drawn.shape.and_then(|number| page.shapes.get(number));
         let path = shape.filter(|shape| shape.path().is_some());
-        let outline = if shape.is_none() && page.hidden(doc, ink) {
+        let outline = if shape.is_none() && page.hidden(ink) {
             Outline::Unseen
         } else if path.is_some() && !ink.strokes() {
             Outline::Heavier
@@ -382,7 +382,7 @@ impl PageFonts<'_> {
         let new = Manner {
             run,
             key: self.key(drawn),
-            strength: page.strength(doc, ink),
+            strength: page.strength(ink),
             outline,
             lean,
         };

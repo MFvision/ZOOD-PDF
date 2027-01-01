@@ -175,7 +175,7 @@ impl Drawn<'_, '_> {
         let like = look.like.and_then(|run| page.runs.get(run));
         let ink = like.map(|run| page.seen_in(run).as_ref()).or(ink);
         let size = self.size * look.times;
-        let known = like.filter(|run| !page.colourless(&lift.pdf.doc, run));
+        let known = like.filter(|run| !page.colourless(run));
         // What `write` adds to what is written, taken out of it again.
         let mut told = |write: &mut dyn FnMut(&mut Lift<'_>) -> Result<()>| -> Result<Vec<u8>> {
             let from = lift.out.len();

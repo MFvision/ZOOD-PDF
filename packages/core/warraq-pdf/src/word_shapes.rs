@@ -331,7 +331,7 @@ impl Walk<'_> {
         let asked = Rc::as_ptr(&run.ink);
         let hidden = match before.asked {
             Some((known, hidden)) if known == asked => hidden,
-            _ => self.out.hidden(&self.pdf.doc, &run.ink),
+            _ => self.out.hidden(&run.ink),
         };
         before.asked = Some((asked, hidden));
         if !hidden {
@@ -381,7 +381,7 @@ impl Walk<'_> {
         for (k, run) in self.out.runs.iter().enumerate() {
             let hidden = known
                 .entry(Rc::as_ptr(&run.ink))
-                .or_insert_with(|| self.out.hidden(&self.pdf.doc, &run.ink));
+                .or_insert_with(|| self.out.hidden(&run.ink));
             if *hidden && run.shape.is_none() {
                 unseen.push(k);
             }
@@ -506,15 +506,6 @@ impl Walk<'_> {
 }
 
 impl PageText {
-    /// Whether the last that is said of a mask in `ink` puts one on.
-    pub fn was_masked(&self, doc: &lopdf::Document, ink: &Ink) -> bool {
-        let said = ink.general.iter().rev().find_map(|at| {
-            let mask = self.state(doc, *at)?.get(b"SMask").ok()?;
-            Some(resolve(doc, mask).as_dict().is_ok())
-        });
-        said.unwrap_or(false)
-    }
-
     /// The state a run's words are seen in: that of their shape, when they
     /// are unseen over one.
     pub fn seen_in<'a>(&'a self, run: &'a Run) -> &'a Rc<Ink> {
@@ -526,9 +517,9 @@ impl PageText {
 
     /// Whether nothing in the file says what colour a run's words have: they
     /// are unseen, and a picture is what is seen in their place.
-    pub fn colourless(&self, doc: &lopdf::Document, run: &Run) -> bool {
+    pub fn colourless(&self, run: &Run) -> bool {
         let shape = run.shape.and_then(|number| self.shapes.get(number));
-        shape.is_none_or(|shape| shape.ink.is_none()) && self.hidden(doc, &run.ink)
+        shape.is_none_or(|shape| shape.ink.is_none()) && self.hidden(&run.ink)
     }
 
     /// What draws a shape, for one that no form does.

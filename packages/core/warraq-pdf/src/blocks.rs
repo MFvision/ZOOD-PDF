@@ -518,7 +518,7 @@ impl<'a> Lift<'a> {
         };
         // Words that are painted as what was seen through a mask of them have
         // none.
-        let bare = ink.mask.is_none() && (masked || self.page.was_masked(&self.pdf.doc, ink));
+        let bare = ink.mask.is_none() && (masked || ink.masked);
         for at in ink.general.iter() {
             if bare {
                 self.without_mask(*at)?;
@@ -569,17 +569,17 @@ impl<'a> Lift<'a> {
         let Some(outside) = &ink.outside else {
             return Ok(());
         };
-        let outer = self.page.strength(&self.pdf.doc, outside);
+        let outer = self.page.strength(outside);
         if outer.fill == 1.0 && outer.blend.is_none() {
             return Ok(());
         }
-        let strength = self.page.strength(&self.pdf.doc, ink);
+        let strength = self.page.strength(ink);
         self.strength(strength)
     }
 
     /// Full strength after the state of `ink`, where that shows nothing.
     fn seen(&mut self, ink: &Ink) -> Result<()> {
-        let strength = self.page.strength(&self.pdf.doc, ink);
+        let strength = self.page.strength(ink);
         if strength.fill > UNSEEN {
             return Ok(());
         }

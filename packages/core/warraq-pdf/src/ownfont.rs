@@ -439,9 +439,7 @@ impl<'a> PageFonts<'a> {
         let runs = self.runs_of(held);
         let its = self.page.shapes_of(&runs);
         let shape = |k: &usize| self.page.runs[*k].shape;
-        let unseen = |k: &usize| {
-            shape(k).is_none() && self.page.hidden(&self.pdf.doc, &self.page.runs[*k].ink)
-        };
+        let unseen = |k: &usize| shape(k).is_none() && self.page.hidden(&self.page.runs[*k].ink);
         runs.iter().filter_map(shape).any(|of| !its.contains(&of))
             || (!runs.is_empty() && runs.iter().all(unseen))
     }
@@ -455,7 +453,7 @@ impl<'a> PageFonts<'a> {
             let run = &self.page.runs[*k];
             match run.shape {
                 Some(shape) => its.contains(&shape),
-                None => !self.page.hidden(&self.pdf.doc, &run.ink),
+                None => !self.page.hidden(&run.ink),
             }
         };
         !its.is_empty() && runs.iter().all(seen)
@@ -465,7 +463,7 @@ impl<'a> PageFonts<'a> {
     /// words are.
     pub fn colourless(&self, held: &Held) -> bool {
         let runs = self.runs_of(held);
-        let of = |k: &usize| (self.page).colourless(&self.pdf.doc, &self.page.runs[*k]);
+        let of = |k: &usize| self.page.colourless(&self.page.runs[*k]);
         runs.iter().any(of)
     }
 
