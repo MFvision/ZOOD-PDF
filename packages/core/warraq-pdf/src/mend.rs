@@ -1443,7 +1443,7 @@ mod tests {
             ("aendstream endobj b\nendstream", "a"),
             ("a.endobj b\nendstream", "a.endobj b"),
         ] {
-            let data = Ends::new(file.as_bytes()).data(0, Some(1));
+            let data = Ends::new(file.as_bytes()).data(0, None);
             assert_eq!(data, Some(read.as_bytes()), "{file}");
         }
     }
