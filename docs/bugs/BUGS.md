@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 03:19 UTC, 01-01; 311 rows; recounted row by row at 03:19)
+## Count (updated 03:20 UTC, 01-01; 311 rows; recounted row by row at 03:20)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 231 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 21 | 38 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 232 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 20 | 38 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -30,7 +30,7 @@ Read from the rows below; right to within two, because some cells hold several v
 6. K32: told "don't listen to my microphone", Ask ZOOD answers "Okay, I won't" and changes nothing (10 of 12 such requests). Proven; with its fixer.
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (58)
+## Open faults people will meet, in order of harm (57)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -90,16 +90,15 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 46. K38: Ask ZOOD (8 GB computers): "translate to Arabic" gives the English back. *being fixed*
 47. K39: Ask ZOOD (8 GB computers): an email reply drops the question it was asked. *being fixed*
 48. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *being fixed*
-49. P53: iPhone and iPad: the scanner took its opening pictures twice. *fix built, waiting for a judge*
-50. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
-51. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
-52. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
-53. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
-54. P30: iPad: English texts say "this iPhone". *being fixed*
-55. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
-56. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-57. L6: 54 help guide PDFs name the website's old address. *being fixed*
-58. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
+49. P26: iPhone and iPad: the Arabic app speaks English on Quick tools, Sort, Ask ZOOD, Cloud, Help. *fix built, waiting for a judge*
+50. P36: iPhone and iPad: the kept copy's name says "(recovered)" in the Arabic app. *fix built, waiting for a judge*
+51. P39: iPad, upright: in Go to page the number pad lies over Cancel. *fix built, waiting for a judge*
+52. P28: iPhone and iPad: with the largest letters, words on buttons break in the middle. *being fixed*
+53. P30: iPad: English texts say "this iPhone". *being fixed*
+54. P47: iPhone: asking Ask ZOOD for an invoice or ID number opens Quick tools. *being fixed*
+55. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+56. L6: 54 help guide PDFs name the website's old address. *being fixed*
+57. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (9)
 
@@ -539,7 +538,7 @@ Run 52994363821 on GitHub's Mac, on PR 159's branch at `c8c97f63` with the tests
 | P50 | **Not settled; people could meet it.** iPhone: in the screen test an Arabic header and page numbers are added and listed, then the header is taken off: that step failed once in the full run 53067641212 and passed in the two runs before it | the iPhone builders' thread, 01-01 03:10 UTC: `EditUITests.testAnArabicHeaderAndPageNumbersAreAddedAndListed` in `/mnt/project-files/iphone-joined/run4/iphone.log`; read by the checker in that log (one failure), not rerun | GitHub's iPhone simulator, PR 171's app at `8991b284`; passed in two earlier runs; nothing on a real phone | not known: the app, or a test that acts too early | thread of PR 171 (the iPhone app for 1.0) | **reported, comes and goes** 01-01 03:10 UTC, entered by the checker from the builders' note; to be sorted by the extra iPhone judge (app fault or test mistake) from the next run The extra iPhone judge, 03:11 UTC: Remove was pressed and the mark stayed for 90 seconds; the builder's test is changed; still open. |
 | P51 | **Small; people will meet it (an old Word file).** iPhone and iPad: a PDF made from an old .doc joins the headings of a table («السعرالكميةالصنف»), so copying them gives one word; the same files hold one unreadable sign after a paragraph (.doc) and before a table (.ppt) | its builder, seen in the log of run 53067641212 on both devices; no test yet; told by the extra iPhone judge 01-01 03:11 UTC | GitHub's simulators, PR 171's app at `8991b284`; whether the computer does the same is not tried | not known | thread "Fix leftover faults from earlier builds" (it offered to take it) | **reported** 01-01 03:11 UTC, entered by the checker from the extra iPhone judge's note; no test, no fix yet |
 | P52 | **Reported, not proven; people will meet it.** iPhone and iPad: the Library's search keeps its first answer, so a file still being read when the words are typed is not listed until they are typed again | PR 171's builder, from the code only; told by the extra iPhone judge 01-01 03:12 UTC. Test: `LibraryUITests.testWhatIsReadAfterTheSearchJoinsTheResults`, in the next short run; it can pass without the mend if the files were read first, so it is judged by its printed line "LIBRARY search while reading", not by the pass alone | not run yet | the search answers once and is not asked again when a file's reading ends (the builder's reading) | thread of PR 171 (the iPhone app for 1.0) | **reported** 01-01 03:12 UTC, entered by the checker; a mend is at `2f6529f0`, not compiled or run; with the extra iPhone judge from the next run |
-| P53 | **Small; people will meet it.** iPhone and iPad: the scanner took its opening pictures twice | its builder, 01-01 03:17 UTC: fails in run 1 (`/mnt/project-files/iphone-joined/run1/iphone.log`), passes in run 53067641212; not yet read by a judge | GitHub's simulators, PR 171's app at `8991b284`; not a real camera | not written in the note | thread "Fix iPhone cloud copies and scanning" (PR 171's branch) | **fix pushed, waiting for a judge (the extra iPhone judge)** 01-01 03:19 UTC, entered by the checker: in `8991b284` (the work is among `357bf263`, `0c9a9f0b`, `95245960`, `ab4ca74a`); by its builder it fails before and passes now |
+| P53 | **Small; people will meet it.** iPhone and iPad: the scanner took its opening pictures twice | its builder, 01-01 03:17 UTC: fails in run 1 (`/mnt/project-files/iphone-joined/run1/iphone.log`), passes in run 53067641212; not yet read by a judge | GitHub's simulators, PR 171's app at `8991b284`; not a real camera | not written in the note | thread "Fix iPhone cloud copies and scanning" (PR 171's branch) | **checked, PASS** 01-01 03:19 UTC by the extra iPhone judge (thread "Break-test the iPhone and iPad app", which built none of it; entered by the checker 01-01 03:20 UTC), on simulators, read from logs: iPhone at `b9896024` and `8991b284`, iPad at `e7093392`. The same cause as P32, proven by the same two screen tests: at `7fea217e` one spread gave 4 pages and one card 2, on both devices; since `0c9a9f0b` the pictures come in once. Pictures from a file, no real camera. Text: "P53" at the end of `/mnt/project-files/break-test-1231/iphone/verdicts.md`. Earlier: **fix pushed, waiting for a judge (the extra iPhone judge)** 01-01 03:19 UTC, entered by the checker: in `8991b284` (the work is among `357bf263`, `0c9a9f0b`, `95245960`, `ab4ca74a`); by its builder it fails before and passes now |
 | P54 | **Reported by reading; people could meet it.** iPhone and iPad: the Text sheet kept old words after pages changed, and a page that could not be read was passed off as one with no words | its builder, by reading, 01-01 03:17 UTC; its test has not been run on the code before | not proven; GitHub's simulators run the test after the fix only | not written in the note | thread "Fix iPhone cloud copies and scanning" (PR 171's branch) | **reported, fix built, held for its "before" (the extra iPhone judge)** 01-01 03:19 UTC, entered by the checker: in `8991b284`; the test passes now and was never shown failing |
 
 ## I. iPhone and iPad: the My details faults in the phone's own code
@@ -600,6 +599,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 03:20 UTC: **P53 passes** (extra iPhone judge, simulators): the scanner's pictures come in once since `0c9a9f0b`; one spread gave 4 pages before. P54 stays held for its failing side; P50, P52 and P44 come from the next short run.
 - 2027-01-01 03:19 UTC: iPhone cloud copies, "Delete everything" and the scanner are ready to judge at `8991b284` (P2, P9, P10, P11, P23; P9 has passed with the second judge). Two new rows from their builder: P53 (the scanner took its opening pictures twice; fails before, passes now) and P54 (the Text sheet kept old words after pages changed; by reading, no before yet); both with the extra iPhone judge.
 - 2027-01-01 03:18 UTC: second judge, on simulators, read from logs (run 53067641212 on `8991b284`; three of five Mac jobs in). **P9 PASSES** (the crash test and the builder's pass on the iPhone and the iPad; `ScanTests` 3 of 3 again on the iPhone). **P1 and P5 pass on the iPhone whole**, unit and screen tests; both wait for the iPad's screens job, still running. The reread keeps P2, P3, P4, P6, P7 passed: `UnsavedWorkTests` 22 of 22 on the iPhone and on the iPad. Not my rows, still failing on both: the finger on the page and read aloud on a scanned page (`BreakTests` 31 of 33). `evidence/P1-P9-iphone-logs-judge2.txt`, part 2.
 - 2027-01-01 03:12 UTC: new row P52 (iPhone and iPad, reported from the code, not proven): the Library's search does not list a file whose reading ends after the words were typed. A mend is at `2f6529f0`, not run.
