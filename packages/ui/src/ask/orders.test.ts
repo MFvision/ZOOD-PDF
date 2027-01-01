@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksForWords, asksToFind, asksToSayTo, ordersIt } from './orders';
+import { asksForWords, asksToFind, asksToSayTo, ordersIt, notForATool } from './orders';
 
 // Written after the rule, to see what it had not been shown (33 of the first 40 orders were known at first sight).
 const ORDERS: readonly string[] = [
@@ -66,5 +66,27 @@ describe('what a request is for', () => {
   it('knows a file that is looked for from an order a search cannot carry out', () => {
     for (const asked of ['find my last invoice', 'where is the contract with Ahmed', 'open the invoice from yesterday', 'show me the last pdf I opened', 'دور على العقد', 'وين عقد الإيجار', 'افتح فاتورة أمس', 'ابحث عن ملف الميزانية']) expect([asked, asksToFind(asked)]).toEqual([asked, true]);
     for (const asked of ['call Ahmed', 'احجز لي موعد مع الطبيب بكرة', 'اتصل بمحمد', 'email this to Ahmed', 'book a meeting with Sara']) expect([asked, asksToFind(asked)]).toEqual([asked, false]);
+  });
+});
+
+// The real lighter model (2027-01-01) picked Compress for "delete the old files", with a file selected.
+describe('a quick tool picked for something else', () => {
+  it('knows what no tool does', () => {
+    for (const words of [
+      'احذف الملفات القديمة من سطح المكتب', 'امسح كل شي في التنزيلات', 'شيل الملفات القديمة', 'ارسل هذا الملف لأحمد', 'ابي ترسل الملف لأحمد', 'ممكن تطبع نسختين؟', 'انقل الملف لمجلد العقود',
+      'كلّم سارة', 'افتح العقد الأخير', 'رتب سطح المكتب', 'delete the old files from my desktop', 'remove the old files from my desktop', 'please trash this', 'send this file to Ahmed', 'can you email this to Sara?',
+      'print two copies', 'rename this to Final', 'move it to the contracts folder', 'call Noura', 'upload this to SharePoint', 'pay the invoice', 'clear my downloads',
+    ])
+      expect(notForATool(words, 'compress'), words).toBe(true);
+  });
+
+  it('leaves what a tool may well be for', () => {
+    for (const [words, tool] of [
+      ['جهز لي هذين للإرسال بالإيميل', 'compress'], ['صغّر الملف وارسله', 'compress'], ['ارسله بحجم أصغر', 'compress'], ['احذف كلمة المرور', 'unlock'], ['شيل الباسورد', 'unlock'], ['احذف الصفحة الثالثة', 'extract'],
+      ['انسخ النص من الملف', 'text'], ['حوّل الملف وورد', 'word'], ['حمّل الملف كصور', 'images'], ['this is too heavy for my email', 'compress'], ['delete page 3', 'extract'], ['remove the password', 'unlock'],
+      ['copy the text out of this', 'text'], ['open this locked file', 'unlock'], ['share this as pictures', 'images'], ['send a lighter one', 'compress'], ['get this ready to email', 'compress'], ['make it one file', 'combine'],
+      ['put our stamp on it', 'watermark'], ['turn it the right way up', 'rotate'],
+    ] as const)
+      expect(notForATool(words, tool), words).toBe(false);
   });
 });

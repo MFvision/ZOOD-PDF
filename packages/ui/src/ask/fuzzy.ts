@@ -1,8 +1,9 @@
 import { namesOf, stepFor } from './book';
 import type { BookEntry, BookStep } from './book';
-import { choiceNames, choiceSaid, plain, SETTINGS_BOOK, switchOf } from './settingsBook';
+import { asksItsOwn, choiceNames, choiceSaid, plain, SETTINGS_BOOK, switchOf } from './settingsBook';
 import type { SettingAsk, SettingEntry } from './settingsBook';
 import { translate } from '../i18n/messages';
+import { normalize } from '../ai/chat/commands';
 
 /**
  * The last way Ask ZOOD finds a command or a setting before any model is
@@ -49,8 +50,8 @@ export function wordsOf(text: string): string[] {
 }
 
 /**
- * Words that say what to do or to what, and not which setting: on their own
- * they point to none. "Open WhatsApp" shares "open" with five settings and
+ * Words that say what to do or to what, or how much and when, and not which
+ * setting: on their own they point to none. "Open WhatsApp" shares "open" with five settings and
  * was offered three of them.
  */
 const WEAK = new Set(
@@ -58,9 +59,40 @@ const WEAK = new Set(
     'on off open show get give find see look bring go put take make set turn switch change use keep save copy move add remove delete clear start stop close lock undo return restore attach ' +
       'file files document documents pdf folder computer mac pc device app window screen page last latest first new next back again thing things everything all one same way day yesterday today work other ' +
       'افتح افتحلي اعرض ورني وريني عطني هات جيب حط خل خلي شيل غير بدل حول شغل طف طفي وقف سكر اقفل قفل احفظ انسخ انقل اضف امسح احذف رجع ارجع استرجع اعد سوي اللي سويته ' +
-      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم',
+      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
+      // And those a choice is made of, which everyone says all day: "say it again" set the page order ("As the
+      // document says"), and "none of them" stopped the keeping of versions (the third judge, 2027-01-01).
+      'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure ' +
+      'انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
   ),
 );
+
+/** Asked for, and not told of: "make it green", "I want purple", «خله اخضر». "I need a glass" is no look of the app. */
+const ASKS_FOR =
+  /\b(?:change|set|switch|turn|make|use|enable|show|put|choose|pick|go|want|prefer|would like|d like|give|try|keep|fit|stop|please|automatically|don t|dont)\b(?!(?: me)? (?:an?|some) )|(?:^| )(?:غير|غيري|بدل|عدل|حول|خل|خلي|خله|خليه|خلها|اجعل|شغل|فعل|حط|حطه|اختار|اختر|رجع|رجعه|ابي|ابغي|ابغى|ابيه|استخدم|لون|سوه|سويه|لا|وقف|بدون|تلقائي|لو سمحت|من فضلك|تكفي)(?= |$)/;
+/** Said of someone or something: "my car is red", "I read a book". */
+const TELLS_OF = /\b(?:i|he|she|we|they|my|his|her|our|their|an?|is|are|was|were|am|has|have|had)\b|(?:^| )(?:كان|كانت|هو|هي|عندي)(?= |$)/;
+
+/**
+ * Whether a setting known here only by a word of one of its choices is what
+ * is asked for. "My flight was long" put all the tools in the sidebar and
+ * "my car is red" changed the accent colour, each with a tick (the third
+ * judge, 2027-01-01): the choice's name was the only word any setting had.
+ * So it has to be asked for, or be all that was said.
+ */
+function choiceAskedFor(one: Candidate, words: string, said: readonly string[]): boolean {
+  if (one.kind === 'book') return true;
+  if (asksItsOwn(plain(words))) return false;
+  const entry = one.entry as SettingEntry;
+  // "Light" is in "light mode", and is a choice all the same.
+  const choices = new Set((entry.choices ?? []).flatMap(choiceNames).flatMap(wordsOf));
+  const own = new Set(ownNames(entry).flatMap(wordsOf).filter((word) => !choices.has(word)));
+  if (entry.kind !== 'choice' || said.some((word) => own.has(word) && !WEAK.has(word))) return true;
+  const asked = normalize(words);
+  // A short word beside it that is not its own is another thing, and not a slip: «ابي شاي اخضر» is a green tea.
+  if (ASKS_FOR.test(asked)) return said.every((word) => word.length > 3 || one.words.has(word) || WEAK.has(word) || ASKS_FOR.test(word));
+  return !TELLS_OF.test(asked) && said.every((word) => one.words.has(word) || WEAK.has(word));
+}
 
 interface Candidate {
   kind: 'book' | 'setting';
@@ -68,11 +100,15 @@ interface Candidate {
   words: Set<string>;
 }
 
-function settingNames(entry: SettingEntry): string[] {
+/** What the setting itself is called, without its choices. */
+function ownNames(entry: SettingEntry): string[] {
   const names = entry.names.filter((name) => !name.startsWith('!'));
-  const labels = entry.unnamed ? [] : [translate('en', entry.label), translate('ar', entry.label)];
+  return entry.unnamed ? names : [...names, translate('en', entry.label), translate('ar', entry.label)];
+}
+
+function settingNames(entry: SettingEntry): string[] {
   const choices = (entry.choices ?? []).flatMap(choiceNames).filter((name) => !/^\d+$/.test(name));
-  return [...names, ...labels, ...choices];
+  return [...ownNames(entry), ...choices];
 }
 
 /** What was picked: a command to run, or a setting with its choice (null: shown). */
@@ -93,6 +129,8 @@ interface Ranked {
   id: string;
   cover: number;
   score: number;
+  /** Asked for, where only a choice of it is named (`choiceAskedFor`). */
+  meant: boolean;
 }
 
 /** The commands and settings the words point to, best first, each with how sure. */
@@ -124,20 +162,20 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     })
     .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !WEAK.has(word) && row.one.words.has(word))))
     .sort((a, b) => b.score - a.score)
-    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score }));
+    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said) }));
 }
 
 /** The one command or setting the words clearly point to, to be done at once; null when none is clearly ahead. */
 export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true): Picked | null {
   const [best, next] = fuzzyRank(words, entries, desktop);
-  if (!best || best.cover < SURE_COVER) return null;
+  if (!best || best.cover < SURE_COVER || !best.meant) return null;
   if (next && best.score - next.score < SURE_AHEAD) return null;
   return best.picked;
 }
 
 /** The few the words could mean, to be offered as a choice ("Did you mean…"), or none. */
 export function fuzzyOffers(words: string, entries: readonly BookEntry[], desktop = true): Picked[] {
-  return fuzzyRank(words, entries, desktop).slice(0, MOST).map((row) => row.picked);
+  return fuzzyRank(words, entries, desktop).filter((row) => row.meant).slice(0, MOST).map((row) => row.picked);
 }
 
 function pickedOf(one: Candidate, words: string, said: readonly string[]): Picked {

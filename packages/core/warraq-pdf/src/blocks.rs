@@ -29,20 +29,19 @@ use std::collections::{BTreeSet, HashMap};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId};
-use warraq_text::{
-    layout_paragraph, typed_lines, Alignment, Direction, LayoutBox, LayoutStyle, Shaper,
-};
+use warraq_text::{Alignment, Direction};
 
-use crate::fonts::{embed_subset_font, FontSubset};
 use crate::frame::Frame;
-use crate::ops::{mark_page_objects, subset_name};
-use crate::ownfont::OwnFont;
-use crate::page_text::{resolve, At, Block, Edits, Ink, PageText, Run};
+use crate::ops::mark_page_objects;
+use crate::page_text::{At, Block, Edits, Ink, PageText, Run, Strength};
 use crate::pagework::name;
-use crate::show::{show_line, ShownLine};
+use crate::said::Said;
 use crate::text_walk::Matrix;
 use crate::word_lines::{Drawing, NewLine, WordLines};
 use crate::{Error, PdfDocument, Result};
+
+mod drawn;
+use drawn::Drawn;
 
 /// The tag of a block's marked-content sequence.
 pub(crate) const TAG: &[u8] = b"WarraqText";
@@ -55,8 +54,6 @@ const MAX_LEADING: f32 = 1.0e4;
 /// is long full.
 const MAX_LINES: usize = 10_000;
 const MAX_BREAKS: i64 = 1_000;
-/// How thick the outline of synthetic bold is, as a share of the font size.
-const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
 /// What one paragraph takes at most when it is written again, in bytes, and
 /// the graphics states made for it: more than any page's own content. Letters
 /// each drawn under a transform of its own, with dozens of states in effect
@@ -236,75 +233,11 @@ pub struct TextRun {
     pub block: Option<u32>,
 }
 
-/// What new words are drawn in.
-pub enum Face<'a> {
-    /// The font the text is set in already, by that font's own codes.
-    Own(Box<OwnFont>),
-    /// A font file: shaped, and embedded as a subset. `bold` draws the
-    /// letters heavier than the face is.
-    Given {
-        font: &'a [u8],
-        shaper: Box<Shaper<'a>>,
-        bold: bool,
-    },
-}
-
-impl<'a> Face<'a> {
-    pub fn given(font: &'a [u8], bold: bool) -> Result<Face<'a>> {
-        let shaper = Shaper::new(font).map_err(|e| Error::Font(e.to_string()))?;
-        Ok(Face::Given {
-            font,
-            shaper: Box::new(shaper),
-            bold,
-        })
-    }
-
-    /// How wide `text` is on one line, for a size of 1: the widest of its
-    /// lines when it has breaks of its own.
-    pub fn width(&self, text: &str) -> f32 {
-        match self {
-            Face::Own(own) => own.width(text),
-            Face::Given { shaper, .. } => typed_lines(text)
-                .into_iter()
-                .map(|line| {
-                    let glyphs = shaper.shape_line(line);
-                    glyphs.iter().map(|g| g.x_advance).sum::<f32>() / 1000.0
-                })
-                .fold(0.0, f32::max),
-        }
-    }
-
-    /// How many lines `text` takes, wrapped at `width` for a size of 1, its
-    /// blank ones among them.
-    pub fn lines(&self, text: &str, width: f32) -> usize {
-        match self {
-            Face::Own(own) => own.lines(text, width).last().map_or(0, |l| l.row + 1),
-            Face::Given { shaper, .. } => layout_paragraph(
-                shaper,
-                text,
-                &LayoutBox {
-                    left: 0.0,
-                    right: width * 1000.0,
-                    first_baseline: 0.0,
-                },
-                &LayoutStyle {
-                    font_size: 1000.0,
-                    leading: -1000.0,
-                    direction: Direction::Ltr,
-                    alignment: Alignment::Start,
-                },
-            )
-            .last()
-            .map_or(0, |l| l.row + 1),
-        }
-    }
-}
-
 /// New words, and how they are set. Places are in the frame the text is
 /// upright in: points, y down, `upright` taking it to the page as shown.
 pub struct NewText<'a> {
-    pub text: &'a str,
-    pub face: &'a Face<'a>,
+    pub said: &'a Said<'a>,
+    /// The size most of them are set in: that of a look is told by it.
     pub size: f32,
     pub leading: f32,
     /// The left and right edges the words are wrapped and set between.
@@ -315,8 +248,9 @@ pub struct NewText<'a> {
     /// Whether the edges are the block's from now on. A line that ran on into
     /// the room beside it is measured again the next time.
     pub keep_edges: bool,
-    /// Red, green and blue from 0 to 1; without it the words are painted as
-    /// the ones they replace, or black.
+    /// Red, green and blue from 0 to 1, for words that look like none of the
+    /// page's; without it these are painted as most of the ones they replace,
+    /// or black.
     pub color: Option<[f32; 3]>,
     pub upright: Matrix,
     /// How far across and down the page as shown they are moved, from where
@@ -459,15 +393,6 @@ fn too_long() -> Error {
 
 fn no_block(id: u32) -> Error {
     Error::Edit(format!("there is no block of text {id} on the page"))
-}
-
-/// How strongly something is painted, and how it mixes with what it is
-/// painted on; `None` where it simply covers it.
-#[derive(Debug, Clone, PartialEq)]
-struct Strength {
-    fill: f32,
-    stroke: f32,
-    blend: Option<Object>,
 }
 
 /// A form's resource: its category, the stream that names it, and its name.
@@ -625,38 +550,6 @@ impl<'a> Lift<'a> {
         Ok(())
     }
 
-    /// How strongly a run is painted. A transparency group is painted as one
-    /// with the strength outside it, and what is in it starts again from
-    /// full.
-    fn strength(&self, ink: &Ink) -> Strength {
-        let mut own = Strength {
-            fill: 1.0,
-            stroke: 1.0,
-            blend: None,
-        };
-        for at in ink.general.iter() {
-            let Some(state) = self.page.state(&self.pdf.doc, *at) else {
-                continue;
-            };
-            let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(&self.pdf.doc, v));
-            let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
-            own.fill = share(b"ca").unwrap_or(own.fill);
-            own.stroke = share(b"CA").unwrap_or(own.stroke);
-            if let Some(blend) = held(b"BM") {
-                let covers =
-                    matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
-                own.blend = (!covers).then(|| blend.clone());
-            }
-        }
-        if let Some(outside) = &ink.outside {
-            let outer = self.strength(outside);
-            own.fill *= outer.fill;
-            own.stroke *= outer.fill;
-            own.blend = own.blend.or(outer.blend);
-        }
-        own
-    }
-
     /// The general graphics state a run is painted under. Faded words out of
     /// a group are given the strength of both: replayed one after the other,
     /// the state inside the group would undo the one outside it.
@@ -665,11 +558,11 @@ impl<'a> Lift<'a> {
         let Some(outside) = &ink.outside else {
             return Ok(());
         };
-        let outer = self.strength(outside);
+        let outer = self.page.strength(&self.pdf.doc, outside);
         if outer.fill == 1.0 && outer.blend.is_none() {
             return Ok(());
         }
-        let strength = self.strength(ink);
+        let strength = self.page.strength(&self.pdf.doc, ink);
         let known = self.states.iter().find(|(s, _)| *s == strength);
         let state = match known {
             Some((_, name)) => name.clone(),
@@ -1366,7 +1259,6 @@ impl PdfDocument {
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
         let (below, above) = painted_before(&page, &runs, under.new, |line| line.like);
         lift.lines(&below, |lift, line| lift.new_line(&line, to_space))?;
-        lift.text("q\n");
         let drawn = Drawn {
             new,
             size,
@@ -1376,7 +1268,6 @@ impl PdfDocument {
         };
         let written_lines = drawn.write(&mut lift, ink.as_ref())?;
         let lines = written_lines.len();
-        lift.text("Q\n");
         lift.lines(&above, |lift, line| lift.new_line(&line, to_space))?;
         let inside = lift.out.trim_ascii_end().to_vec();
 
@@ -1547,134 +1438,6 @@ fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
         .into_values()
         .max_by_key(|(n, first)| (*n, Reverse(*first)))?;
     Some(page.runs[runs[first]].ink.as_ref().clone())
-}
-
-/// New words as they are drawn, everything in the block's own space.
-struct Drawn<'a, 'b> {
-    new: &'a NewText<'b>,
-    size: f32,
-    leading: f32,
-    edges: (f32, f32),
-    baseline: f32,
-}
-
-impl Drawn<'_, '_> {
-    /// Writes the words into `lift`, painted in `ink`; returns the row of
-    /// each line, and whether the text ends it there.
-    fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<Vec<(usize, bool)>> {
-        let new = self.new;
-        if let Some(ink) = ink {
-            lift.under(Matrix::IDENTITY, ink)?;
-        }
-        let fill = |lift: &mut Lift<'_>, outline: bool| -> Result<()> {
-            if let Some(rgb) = new.color {
-                let rgb: Vec<String> = rgb.iter().map(|v| exact(v.clamp(0.0, 1.0))).collect();
-                let operator = if outline { "RG" } else { "rg" };
-                lift.text(&format!("{} {operator}\n", rgb.join(" ")));
-                return Ok(());
-            }
-            let chosen = ink.map(|i| i.fill).unwrap_or_default();
-            if !outline {
-                return lift.colour(chosen, "0 g\n");
-            }
-            // The outline in the letters' own colour: each operator as its
-            // twin for strokes.
-            let from = lift.out.len();
-            lift.colour(chosen, "0 g\n")?;
-            let written = lift.out.split_off(from);
-            lift.out.extend(as_stroke(&written)?);
-            Ok(())
-        };
-        match new.face {
-            Face::Own(own) => {
-                let lines = own.lines(new.text, (self.edges.1 - self.edges.0) / self.size);
-                if lines.is_empty() {
-                    return Ok(vec![]);
-                }
-                fill(lift, false)?;
-                let font = lift.named(b"Font", own.from, &own.resource)?;
-                // The outline of letters drawn heavier than their face.
-                let outlined = ink.filter(|i| i.strokes());
-                if let Some(ink) = outlined {
-                    lift.colour(ink.stroke, "0 G\n")?;
-                }
-                lift.text("BT\n");
-                lift.text(&format!("{} {} Tf\n", name(&font), exact(self.size)));
-                if let Some(ink) = outlined {
-                    lift.text(&format!("{} Tr\n", ink.mode));
-                }
-                let ops = own.write(
-                    &lines,
-                    self.edges,
-                    self.size,
-                    self.baseline,
-                    self.leading,
-                    new.alignment,
-                );
-                lift.out.extend(encoded(ops)?);
-                lift.text("\nET\n");
-                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
-            }
-            Face::Given { font, shaper, bold } => {
-                let area = LayoutBox {
-                    left: self.edges.0,
-                    right: self.edges.1,
-                    first_baseline: self.baseline,
-                };
-                // Lines run down the page: the step is negative where y is up.
-                let style = LayoutStyle {
-                    font_size: self.size,
-                    leading: -self.leading,
-                    direction: new.direction,
-                    alignment: new.alignment,
-                };
-                let lines = layout_paragraph(shaper, new.text, &area, &style);
-                let glyphs: Vec<_> = lines.iter().flat_map(|l| l.glyphs.clone()).collect();
-                if glyphs.is_empty() {
-                    return Ok(vec![]);
-                }
-                let subset = FontSubset::build(font, shaper, &glyphs)?;
-                let font_id = embed_subset_font(
-                    &mut lift.pdf.doc,
-                    shaper,
-                    &subset,
-                    &subset_name(font, "Warraq"),
-                );
-                let resource = lift.pdf.add_font(lift.page_id, font_id)?;
-                if *bold {
-                    fill(lift, true)?;
-                    lift.text(&format!(
-                        "{} w\n1 j\n",
-                        exact(self.size * SYNTHETIC_BOLD_STROKE)
-                    ));
-                }
-                fill(lift, false)?;
-                lift.text("BT\n");
-                lift.text(&format!("{} {} Tf\n", name(&resource), exact(self.size)));
-                if *bold {
-                    lift.text("2 Tr\n");
-                }
-                let mut ops = vec![];
-                for line in &lines {
-                    show_line(
-                        &mut ops,
-                        &subset,
-                        shaper,
-                        &ShownLine {
-                            glyphs: &line.glyphs,
-                            matrix: [1.0, 0.0, 0.0, 1.0, line.x, line.y],
-                            size: self.size,
-                            space_stretch: line.space_stretch,
-                            groups: &[],
-                        },
-                    );
-                }
-                lift.out.extend(encoded(ops)?);
-                lift.text("\nET\n");
-                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
-            }
-        }
-    }
 }
 
 /// Fill colour operators as their stroke twins (`rg` → `RG`…), so an

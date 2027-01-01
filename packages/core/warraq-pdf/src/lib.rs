@@ -34,6 +34,7 @@ pub mod picture;
 pub mod rasterizer;
 mod rebase;
 pub mod redaction;
+pub mod said;
 mod show;
 pub mod signature;
 pub mod standards;
@@ -42,6 +43,7 @@ pub mod textless;
 pub mod tiff;
 pub mod tounicode;
 pub mod word_lines;
+pub mod word_looks;
 
 pub use appearance::{needs_shaping, AppearanceReport};
 pub use attachments::{Attachment, AttachmentPlace, PageNote};

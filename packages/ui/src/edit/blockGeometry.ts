@@ -52,10 +52,25 @@ function travel(start: number, size: number, room: number): [low: number, high: 
   return [worthGoing(Math.min(0, toStart, toEnd)), worthGoing(Math.max(0, toStart, toEnd))];
 }
 
-/** `by`, cut short where it would take `box` off a page of `page`'s size. */
-export function keepOnPage([dx, dy]: Shift, box: ParagraphBox, page: Extent): Shift {
-  const [left, right] = travel(box.x, box.width, page.width);
-  const [up, down] = travel(box.y, box.height, page.height);
+/** How far past each edge of its box a text reaches: left, top, right, bottom. */
+export type Reach = readonly number[];
+
+/**
+ * `box`, and the points its letters and marks are drawn from. A vowel mark or
+ * the dots of a letter can start beside or under the letters, with their ink
+ * over them, and a reader that leaves out what starts off the page (poppler)
+ * dropped them from a text set down at the very edge: the dots of most Arabic
+ * letters at the foot of a page made in Chrome (row D9, 2027-01-01).
+ */
+function withReach(box: ParagraphBox, [left = 0, top = 0, right = 0, bottom = 0]: Reach): ParagraphBox {
+  return { x: box.x - left, y: box.y - top, width: left + box.width + right, height: top + box.height + bottom };
+}
+
+/** `by`, cut short where it would take `box`, or what it reaches past it, off a page of `page`'s size. */
+export function keepOnPage([dx, dy]: Shift, box: ParagraphBox, page: Extent, reach: Reach = []): Shift {
+  const all = withReach(box, reach);
+  const [left, right] = travel(all.x, all.width, page.width);
+  const [up, down] = travel(all.y, all.height, page.height);
   return [plain(Math.min(right, Math.max(left, dx))), plain(Math.min(down, Math.max(up, dy)))];
 }
 
@@ -141,10 +156,20 @@ export function nextSize(size: number, way: 1 | -1): number | null {
  * on the page. Words are not laid out again when they grow, so a long line
  * would run off the edge.
  */
-export function growsOnPage(box: ParagraphBox, direction: TextDirection, factor: number, page: Extent): boolean {
+export function growsOnPage(box: ParagraphBox, direction: TextDirection, factor: number, page: Extent, reach: Reach = []): boolean {
   const wide = box.width * factor;
-  const across = direction === 'rtl' ? box.x + box.width - wide >= HAIR : box.x + wide <= page.width - HAIR;
-  return across && box.y + box.height * factor <= page.height - HAIR;
+  const x = direction === 'rtl' ? box.x + box.width - wide : box.x;
+  const grown = withReach(
+    { x, y: box.y, width: wide, height: box.height * factor },
+    reach.map((by) => by * factor),
+  );
+  const now = withReach(box, reach);
+  const [startsAt, endsAt] = [grown.x, grown.x + grown.width];
+  const [onLeft, onRight] = [startsAt >= HAIR, endsAt <= page.width - HAIR];
+  // Its start edge and its top stay where they are. What reaches past them
+  // grows, and is asked about only if it is on the page now.
+  const across = direction === 'rtl' ? onLeft && (onRight || now.x + now.width > page.width - HAIR) : onRight && (onLeft || now.x < HAIR);
+  return across && (grown.y >= HAIR || now.y < HAIR) && grown.y + grown.height <= page.height - HAIR;
 }
 
 /* ----------------------------------------------------------------- width */

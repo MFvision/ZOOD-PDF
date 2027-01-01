@@ -53,6 +53,8 @@ export interface ParagraphInfo {
   readonly added?: boolean;
   /** How far its lines run from where they start before they go on to the next; none when they run on into the free room beside them. */
   readonly run?: number | null;
+  /** How far its letters and marks start outside its box: past the left, top, right and bottom edge. */
+  readonly reach?: ArrayLike<number>;
   free(): void;
 }
 
@@ -223,6 +225,12 @@ export interface ParagraphData {
    * (`text.room`). Absent from a core that does not say.
    */
   run?: number | null;
+  /**
+   * How far outside its box the points its letters and marks are drawn from
+   * lie, in points: past its left, top, right and bottom edge. Absent from a
+   * core that does not say.
+   */
+  reach?: readonly number[];
 }
 
 /** Parsed result of `replace_paragraph`. */

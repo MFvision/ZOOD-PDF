@@ -83,6 +83,10 @@ pub struct MarkedGlyphs {
     pub shows: Vec<(f32, f32)>,
     /// How many of those are the page's own content's.
     pub page_shows: usize,
+    /// Where the pen stood for each glyph, in page space. That is not always
+    /// the glyph's own place: a letter's dots that are drawn by themselves are
+    /// placed by their ink, to be read with the letter they are over.
+    pub pens: Vec<(f32, f32)>,
 }
 
 /// A straight line the page draws along one axis — a stroke, or a filled

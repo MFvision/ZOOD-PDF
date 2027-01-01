@@ -12,16 +12,18 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
+use warraq_pdf::word_looks::Seen;
 use warraq_pdf::Matrix;
 use warraq_text::{
-    edit_paragraphs, is_mark_or_control, lines_and_glyphs, whole_paragraph, Paragraph, Piece,
-    PositionedGlyph, TextLine,
+    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_and_glyphs, whole_paragraph, Paragraph,
+    Piece, PositionedGlyph, TextLine,
 };
 
 use crate::line_ends::{Beside, Bounds, Cells, End, Sheet, Shelf};
-use crate::line_looks::PageLooks;
+use crate::line_looks::{at_one_place, PageLooks};
 use crate::tables::{cell_pieces, FoundTable};
-use crate::{CoreError, Document, Reading};
+use crate::word_looks::SeenLine;
+use crate::{CoreError, Document, GlyphSet, Reading};
 
 /// x, top, width and height in points.
 pub(crate) type Rect = (f32, f32, f32, f32);
@@ -48,27 +50,44 @@ pub(crate) type Cache = std::cell::RefCell<HashMap<(usize, Reading), Rc<PageText
 
 /// A letter a line is read from.
 struct Letter {
-    /// Its middle, across the page.
-    middle: f32,
+    /// Where the pen stood as it was drawn, and how far it moved.
+    x: f32,
+    y: f32,
+    advance: f32,
+    size: f32,
     blank: bool,
-    /// Its size and its baseline; none for a space or a mark, which may have
-    /// others than the words they stand in.
-    set_in: Option<(f32, f32)>,
-    /// The run that starts the line of runs it is drawn in.
-    lead: Option<usize>,
+    mark: bool,
+    /// The run it is drawn in, and the one that starts that one's line.
+    run: Option<(usize, usize)>,
 }
 
 impl Letter {
-    fn of(glyph: &PositionedGlyph, lead: Option<usize>) -> Letter {
+    fn of(glyph: &PositionedGlyph, run: Option<(usize, usize)>) -> Letter {
         let says = glyph.text.as_deref().unwrap_or("\u{FFFD}");
-        let blank = says.trim().is_empty();
-        let mark = says.chars().next().is_some_and(is_mark_or_control);
         Letter {
-            middle: glyph.x + glyph.advance / 2.0,
-            blank,
-            set_in: (!blank && !mark).then_some((glyph.size, glyph.y)),
-            lead,
+            x: glyph.x,
+            y: glyph.y,
+            advance: glyph.advance,
+            size: glyph.size,
+            blank: says.trim().is_empty(),
+            mark: says.chars().next().is_some_and(is_mark_or_control),
+            run,
         }
+    }
+
+    /// Its middle, across the page.
+    fn middle(&self) -> f32 {
+        self.x + self.advance / 2.0
+    }
+
+    /// Its size and its baseline; none for a space or a mark, which may have
+    /// others than the words they stand in.
+    fn set_in(&self) -> Option<(f32, f32)> {
+        (!self.blank && !self.mark).then_some((self.size, self.y))
+    }
+
+    fn lead(&self) -> Option<usize> {
+        self.run.map(|(_, lead)| lead)
     }
 }
 
@@ -79,7 +98,7 @@ impl Letter {
 fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f32)> {
     let mut kinds: HashMap<(i64, i64), (usize, (f32, f32))> = HashMap::new();
     let mut all = 0;
-    for (size, baseline) in letters.filter_map(|l| l.set_in) {
+    for (size, baseline) in letters.filter_map(Letter::set_in) {
         let near = |v: f32| (v * 10.0).round() as i64;
         kinds
             .entry((near(size), near(baseline)))
@@ -103,15 +122,15 @@ fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f3
 /// those letters and where each is among the glyphs.
 fn lines_as_set(
     glyphs: &[PositionedGlyph],
-    lead_of: impl Fn(usize) -> Vec<Option<usize>>,
+    runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
 ) -> Vec<(TextLine, Vec<Letter>)> {
     lines_and_glyphs(glyphs)
         .into_iter()
         .map(|(line, members)| {
             let letters: Vec<Letter> = members
                 .into_iter()
-                .flat_map(|g| lead_of(g).into_iter().map(move |lead| (g, lead)))
-                .map(|(g, lead)| Letter::of(&glyphs[g], lead))
+                .flat_map(|g| runs_of(g).into_iter().map(move |run| (g, run)))
+                .map(|(g, run)| Letter::of(&glyphs[g], run))
                 .collect();
             let line = match most_shared(letters.iter()) {
                 Some((size, baseline)) if line.turned.is_none() => line.set_in(size, baseline),
@@ -131,14 +150,42 @@ pub(crate) struct PageText {
     /// the top of the page down: what they draw has no text, or says that it
     /// has none.
     unread: Vec<(usize, (f32, f32))>,
-    /// The letters of each block, by its number, in the page's order, and
-    /// how each is set.
-    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
-    known: HashMap<u32, BlockInfo>,
+    blocks: Vec<BlockText>,
     cells: Rc<Cells>,
     /// What tells where its texts end, once that is asked; none where the
     /// page could not be.
     sheet: OnceCell<Option<Sheet>>,
+    /// The box round where the letters and marks of each run start, by its
+    /// lead, and of each block, by its number.
+    starts: HashMap<Drawn, Starts>,
+}
+
+/// What draws some of a page's letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Drawn {
+    Run(usize),
+    Block(u32),
+}
+
+/// The box round the points some letters are drawn from: left, top, right
+/// and bottom, on the page as shown.
+type Starts = (f32, f32, f32, f32);
+
+fn with_start(of: Option<Starts>, (x, y): (f32, f32)) -> Starts {
+    of.map_or((x, y, x, y), |(l, t, r, b)| {
+        (l.min(x), t.min(y), r.max(x), b.max(y))
+    })
+}
+
+/// A block of the page, in the order of its content, and the lines it is read
+/// as.
+struct BlockText {
+    info: BlockInfo,
+    /// From the frame its text is upright in, where its lines are, to the
+    /// page as shown; and the scale of its own space there.
+    upright: Matrix,
+    scale: f32,
+    lines: Vec<(TextLine, Vec<Letter>)>,
 }
 
 /// The lines of a page as the editor takes them, their paragraphs (whose
@@ -147,12 +194,17 @@ pub(crate) struct EditView {
     pub lines: Vec<TextLine>,
     pub paragraphs: Vec<Paragraph>,
     runs: Vec<BTreeSet<usize>>,
+    /// Which of the page's lines each is a piece of.
+    of: Vec<usize>,
 }
 
 /// A page's paragraphs as the editor holds them.
 pub(crate) struct EditText {
     pub paragraphs: Vec<Paragraph>,
     pub held: Vec<HeldText>,
+    page: Rc<PageText>,
+    /// Which of the page's lines each of the editor's is a piece of.
+    of: Vec<usize>,
 }
 
 /// Where a paragraph is and how it is set, in the frame its text is upright
@@ -237,14 +289,15 @@ impl PageText {
         }
         for (line, parts) in of {
             for letter in self.letters.get(line).into_iter().flatten() {
-                let Some(lead) = letter.lead else { continue };
+                let Some(lead) = letter.lead() else { continue };
+                let middle = letter.middle();
                 // How far it is from a piece: a mark may stand a little
                 // outside the letters, and a space in the gutter between two
                 // is nobody's.
                 let off = |k: usize| {
                     let piece = &pieces[k].line;
-                    (piece.x - letter.middle)
-                        .max(letter.middle - (piece.x + piece.width))
+                    (piece.x - middle)
+                        .max(middle - (piece.x + piece.width))
                         .max(0.0)
                 };
                 let nearest = match parts.as_slice() {
@@ -271,13 +324,14 @@ impl PageText {
     /// edit to one column take its neighbour's text with it.
     fn view(&self) -> EditView {
         let set_in = |line: usize, (x0, x1): (f32, f32)| {
-            let within = |l: &&Letter| l.middle >= x0 - 0.01 && l.middle <= x1 + 0.01;
+            let within = |l: &&Letter| (x0 - 0.01..=x1 + 0.01).contains(&l.middle());
             most_shared(self.letters.get(line)?.iter().filter(within))
         };
         let (pieces, paragraphs) =
             edit_paragraphs(&self.lines, set_in, |of, parts| self.cut(of, parts));
         EditView {
             runs: self.runs_of(&pieces),
+            of: pieces.iter().map(|piece| piece.of).collect(),
             lines: pieces.into_iter().map(|piece| piece.line).collect(),
             paragraphs,
         }
@@ -395,6 +449,76 @@ impl PageText {
     }
 }
 
+/// A figure that stands off its line is smaller than this much of its size.
+const SMALL: f32 = 0.85;
+
+/// How the characters of a line stand on the page, told by the letters they
+/// are read from, which `back` takes to the frame the line is in.
+fn seen(line: &TextLine, letters: &[Letter], back: Matrix) -> SeenLine {
+    let chars: Vec<char> = line.text.chars().collect();
+    let size = line.height / 1.2;
+    let baseline = line.y + size;
+    let (left, right) = (line.x - size, line.x + line.width + size);
+    // The middle of each that says something, its baseline, and itself: from
+    // left to right.
+    let mut placed: Vec<(f32, f32, &Letter)> = (letters.iter())
+        .filter(|letter| letter.set_in().is_some())
+        .map(|letter| {
+            let (x, y) = back.apply(letter.x, letter.y);
+            (x + letter.advance / 2.0, y, letter)
+        })
+        .filter(|(x, ..)| (left..=right).contains(x))
+        .collect();
+    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let of = |k: usize, c: char| -> Option<Seen> {
+        let (x0, x1) = *line.spans.get(k)?;
+        let middle = (x0 + x1) / 2.0;
+        let next = placed.partition_point(|(x, ..)| *x < middle);
+        let off = |x: f32| (x - middle).abs();
+        let near = || placed[next.saturating_sub(1)..].iter();
+        // Of two figures over each other (SO₄²⁻) the lowered one is said first.
+        let (said, to_say) = at_one_place(line, k, middle);
+        let figure = |high: bool| {
+            near()
+                .take_while(|(x, ..)| *x <= middle + size)
+                .filter(|(x, _, letter)| {
+                    off(*x) <= letter.advance / 2.0 && letter.size < SMALL * size
+                })
+                .find(|(_, y, _)| (*y <= baseline) == high)
+        };
+        let over = (said || to_say).then(|| figure(false).zip(figure(true)));
+        let (x, y, letter) = match over.flatten() {
+            Some((low, _)) if to_say => low,
+            Some((_, high)) => high,
+            None => near()
+                .take(2)
+                .min_by(|a, b| off(a.0).total_cmp(&off(b.0)))?,
+        };
+        let (run, _) = letter.run.filter(|_| off(*x) <= size / 2.0)?;
+        let above = baseline - y;
+        // Programs lower single letters of a joined word, as its font says:
+        // one is raised only where it is smaller than the others too.
+        let raised = letter.size < SMALL * size && above > 0.12 * size;
+        Some(Seen {
+            run,
+            size: letter.size,
+            above: if is_rtl_char(c) && !raised {
+                0.0
+            } else {
+                above
+            },
+        })
+    };
+    let known = line.spans.len() == chars.len();
+    let says = |c: char| known && !c.is_whitespace() && !is_mark_or_control(c);
+    SeenLine {
+        seen: (chars.iter().enumerate())
+            .map(|(k, c)| of(k, *c).filter(|_| says(*c)))
+            .collect(),
+        chars,
+    }
+}
+
 /// Where the text of each cell of the page's table number `at` is, and the
 /// row it is in.
 fn cells_of(at: usize, table: &FoundTable) -> Vec<(Bounds, (usize, usize))> {
@@ -482,6 +606,38 @@ impl EditText {
         boxes()
             .next()
             .map(|_| (left, top, right - left, bottom - top))
+    }
+
+    /// How each letter of a text stands on the page.
+    pub fn seen(&self, at: usize) -> Vec<SeenLine> {
+        let (Some(para), Some(how)) = (self.paragraphs.get(at), self.held.get(at)) else {
+            return vec![];
+        };
+        let block = how.block.as_ref().map(|block| block.id);
+        let block = self.page.blocks.iter().find(|b| Some(b.info.id) == block);
+        // A block's letters are in the frame its lines are in already.
+        let upright = block.map_or(how.upright, |_| Matrix::IDENTITY);
+        let back = upright.invert().unwrap_or(Matrix::IDENTITY);
+        let letters = |k: usize| -> Option<&Vec<Letter>> {
+            match block {
+                Some(block) => block.lines.get(k).map(|(_, letters)| letters),
+                None => self.page.letters.get(*self.of.get(*para.lines.get(k)?)?),
+            }
+        };
+        (how.lines.iter().enumerate())
+            .map(|(k, line)| seen(line, letters(k).map_or(&[], |l| l), back))
+            .collect()
+    }
+
+    /// A text, how it is held, and the box round all of the page's level
+    /// text.
+    pub fn take(mut self, at: usize) -> (Paragraph, HeldText, Option<Rect>) {
+        let around = self.level_text();
+        (
+            self.paragraphs.swap_remove(at),
+            self.held.swap_remove(at),
+            around,
+        )
     }
 }
 
@@ -631,15 +787,13 @@ fn with_breaks(lines: &[TextLine], breaks: &[u32]) -> Option<String> {
 /// A block's letters as a line, when none of them says anything: a file whose
 /// font does not say what its letters are is still one whose words can be
 /// moved, and moved again.
-fn unreadable(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
+fn unreadable(glyphs: &[PositionedGlyph]) -> Option<TextLine> {
     let seen = || glyphs.iter().filter(|g| g.size > 0.0);
-    let Some(size) = seen().map(|g| g.size).max_by(f32::total_cmp) else {
-        return vec![];
-    };
+    let size = seen().map(|g| g.size).max_by(f32::total_cmp)?;
     let left = seen().map(|g| g.x).fold(f32::MAX, f32::min);
     let right = seen().map(|g| g.x + g.advance).fold(f32::MIN, f32::max);
     let baseline = seen().map(|g| g.y).fold(f32::MIN, f32::max);
-    vec![TextLine {
+    Some(TextLine {
         text: "\u{FFFD}".into(),
         x: left,
         y: baseline - size,
@@ -648,7 +802,7 @@ fn unreadable(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
         direction: warraq_text::Direction::Ltr,
         spans: vec![],
         turned: None,
-    }]
+    })
 }
 
 impl Document {
@@ -662,23 +816,28 @@ impl Document {
         // A page whose content is too long to edit is still read.
         let (runs, blocks) = self.pdf.text_runs(index).unwrap_or_default();
         let run_of = paired(&runs, &page.shows);
-        let lead_of = |glyph: usize| {
+        let drawn_in = |glyph: usize| {
             let show = *page.drawn_by.get(glyph)?;
             let run = run_of.get(show as usize).copied().flatten()?;
-            Some(runs[run].lead)
+            Some((run, runs[run].lead))
         };
-        let mut from: Vec<Vec<usize>> = vec![vec![]; set.glyphs.len()];
-        for (glyph, home) in &set.from {
-            if let Some(home) = home {
-                from[*home].push(*glyph);
+        // The runs each letter is drawn in: those of all that one marked with
+        // its text stands for.
+        let drawn = |set: &GlyphSet| {
+            let mut from: Vec<Vec<Option<(usize, usize)>>> = vec![vec![]; set.glyphs.len()];
+            for (glyph, home) in &set.from {
+                if let Some(home) = home {
+                    from[*home].push(drawn_in(*glyph));
+                }
             }
-        }
-        let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) = lines_as_set(&set.glyphs, |g| {
-            from[g].iter().map(|n| lead_of(*n)).collect()
-        })
-        .into_iter()
-        .unzip();
-        let read: BTreeSet<usize> = letters.iter().flatten().filter_map(|l| l.lead).collect();
+            from
+        };
+        let from = drawn(&set);
+        let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) =
+            (lines_as_set(&set.glyphs, |g| from[g].clone()).into_iter()).unzip();
+        let read: BTreeSet<usize> = (letters.iter().flatten())
+            .filter_map(Letter::lead)
+            .collect();
         let mut unread: Vec<(usize, (f32, f32))> = runs
             .iter()
             .enumerate()
@@ -689,14 +848,51 @@ impl Document {
         unread.sort_by(|(_, a), (_, b)| a.1.total_cmp(&b.1));
         // Words that can be read can be edited, whether or not the rest of
         // the page can be drawn.
+        let mut known: HashMap<u32, BlockInfo> = blocks.into_iter().map(|b| (b.id, b)).collect();
+        let blocks = (page.blocks.iter())
+            .take(MAX_BLOCKS)
+            .filter_map(|(id, set)| {
+                let info = known.remove(id)?;
+                let (upright, scale) =
+                    turn_and_scale(info.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
+                let (glyphs, from) = (in_frame(&set.glyphs, upright), drawn(set));
+                let mut lines: Vec<(TextLine, Vec<Letter>)> =
+                    (lines_as_set(&glyphs, |g| from[g].clone()).into_iter())
+                        .map(|(line, letters)| (snug(line), letters))
+                        .collect();
+                if lines.is_empty() {
+                    lines.extend(unreadable(&glyphs).map(|line| (line, vec![])));
+                }
+                Some(BlockText {
+                    info,
+                    upright,
+                    scale,
+                    lines,
+                })
+            })
+            .collect();
         let few = lines.len() > 1 && set.glyphs.len() <= MAX_LETTERS;
         let cells = few.then(|| self.cells(index).ok()).flatten();
+        let mut starts: HashMap<Drawn, Starts> = HashMap::new();
+        for (glyph, start) in page.starts.iter().enumerate() {
+            let Some(at) = start.at.filter(|(x, y)| x.is_finite() && y.is_finite()) else {
+                continue;
+            };
+            let by = match start.block {
+                Some(id) => Some(Drawn::Block(id)),
+                None => drawn_in(glyph).map(|(_, lead)| Drawn::Run(lead)),
+            };
+            if let Some(by) = by {
+                let now = with_start(starts.get(&by).copied(), at);
+                starts.insert(by, now);
+            }
+        }
         let text = Rc::new(PageText {
+            starts,
             lines,
             letters,
             unread,
-            blocks: page.blocks,
-            known: blocks.into_iter().map(|b| (b.id, b)).collect(),
+            blocks,
             cells: cells.unwrap_or_default(),
             sheet: OnceCell::new(),
         });
@@ -753,6 +949,46 @@ impl Document {
         Ok(self.page_text(index, reading)?.view())
     }
 
+    /// How far outside its box the letters and marks of each paragraph start:
+    /// past its left, top, right and bottom edge, in the order of
+    /// [`Document::paragraphs`].
+    ///
+    /// A vowel mark, or the dots of an Urdu letter, can be drawn from a point
+    /// beside or under the letters, with its ink over them. Some readers
+    /// (poppler) leave out whatever starts off the page, so a text set down
+    /// against the page's edge has to keep these points on it too (row D9).
+    pub fn paragraph_reach(&self, index: usize) -> Result<Vec<[f32; 4]>, CoreError> {
+        let page = self.page_text(index, Reading::Own)?;
+        let text = self.edit_text(index)?;
+        let reach = |para: &Paragraph, how: &HeldText| {
+            let by: Vec<Drawn> = match &how.held {
+                Held::Runs(runs) => runs.iter().map(|k| Drawn::Run(*k)).collect(),
+                Held::Block(id) => vec![Drawn::Block(*id)],
+                Held::Box(_) => vec![],
+            };
+            let starts = (by.iter().filter_map(|k| page.starts.get(k))).fold(None, |all, one| {
+                Some(with_start(
+                    Some(with_start(all, (one.0, one.1))),
+                    (one.2, one.3),
+                ))
+            });
+            let Some((l, t, r, b)) = starts else {
+                return [0.0; 4];
+            };
+            let (x, y, width, height) = para.bbox;
+            // No mark stands further from its letter than the letter is
+            // large: what does was not drawn for these words.
+            let most = para.font_size.abs();
+            [x - l, y - t, r - (x + width), b - (y + height)].map(|by| by.max(0.0).min(most))
+        };
+        Ok(text
+            .paragraphs
+            .iter()
+            .zip(&text.held)
+            .map(|(para, how)| reach(para, how))
+            .collect())
+    }
+
     /// The page's paragraphs and how each is held.
     pub(crate) fn edit_text(&self, index: usize) -> Result<EditText, CoreError> {
         let page = self.page_text(index, Reading::Own)?;
@@ -761,6 +997,8 @@ impl Document {
         let mut out = EditText {
             paragraphs: vec![],
             held: vec![],
+            page: page.clone(),
+            of: std::mem::take(&mut view.of),
         };
         let sheet = || {
             page.sheet
@@ -800,20 +1038,9 @@ impl Document {
             out.paragraphs.push(para);
         }
         let mut before = view.lines.len();
-        for (id, glyphs) in page.blocks.iter().take(MAX_BLOCKS) {
-            let Some(block) = page.known.get(id) else {
-                continue;
-            };
-            let (upright, scale) =
-                turn_and_scale(block.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
-            let glyphs = in_frame(glyphs, upright);
-            let mut lines: Vec<TextLine> = lines_as_set(&glyphs, |_| vec![None])
-                .into_iter()
-                .map(|(line, _)| snug(line))
-                .collect();
-            if lines.is_empty() {
-                lines = unreadable(&glyphs);
-            }
+        for text in &page.blocks {
+            let (block, upright, scale) = (&text.info, text.upright, text.scale);
+            let lines: Vec<TextLine> = text.lines.iter().map(|(line, _)| line.clone()).collect();
             let Some(mut para) = whole_paragraph(&lines) else {
                 continue;
             };
@@ -846,7 +1073,7 @@ impl Document {
                     lines,
                     bbox,
                     breaks: breaks.clone(),
-                    held: Held::Block(*id),
+                    held: Held::Block(block.id),
                 },
             );
         }
