@@ -17,6 +17,7 @@ mod edit_view;
 pub mod ffi;
 mod ground;
 mod in_picture;
+mod indents;
 mod line_ends;
 mod line_looks;
 mod room;
@@ -635,19 +636,6 @@ mod tests {
         .unwrap()
     }
 
-    fn line(text: &str, width: f32) -> TextLine {
-        TextLine {
-            text: text.into(),
-            x: 0.0,
-            y: 0.0,
-            width,
-            height: 12.0,
-            direction: warraq_text::Direction::Rtl,
-            spans: vec![],
-            turned: None,
-        }
-    }
-
     #[test]
     fn a_substitute_face_takes_the_width_the_paragraph_took() {
         let font = cairo();
@@ -661,7 +649,7 @@ mod tests {
             / 1000.0
             * 10.0;
         let said = Said::plain(text, Face::given(&font).unwrap(), Outline::None);
-        let matched = |width: f32| size_matching_width(&[&line(text, width)], &said, 10.0);
+        let matched = |width: f32| size_matching_width(&[width], &said, 10.0);
         // The original face set the words in 85% of Cairo's width: Cairo comes down to match.
         let size = matched(natural * 0.85);
         assert!((size - 8.5).abs() < 0.05, "{size}");

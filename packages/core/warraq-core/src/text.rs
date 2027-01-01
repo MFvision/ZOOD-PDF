@@ -17,6 +17,7 @@ use warraq_text::{Direction, Paragraph, TextLine};
 
 use crate::edit_view::{turned_box, EditText, HeldText, Rect};
 use crate::in_picture::PictureWords;
+use crate::indents::Indents;
 use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
 use crate::word_lines::OwnLines;
@@ -75,17 +76,17 @@ pub struct ParagraphFont {
 }
 
 /// The size a substitute face is drawn at so the paragraph's own words take
-/// the width they took before: `said` is its lines as they would be in that
-/// face, set in `size`. Drawn at the original's size, a substitute can be much
+/// the width they `had` before, line by line: `said` is its lines as they
+/// would be in that face, set in `size`. Drawn at the original's size, a substitute can be much
 /// larger than the face it stands in for (Cairo's Arabic beside Arial's): a
 /// one-letter typo fix came back bigger and heavier, with its lines touching
 /// (First Five, 2026-10-31). Never larger than the original size, and never
 /// below three quarters of it.
-pub(crate) fn size_matching_width(lines: &[&TextLine], said: &Said<'_>, size: f32) -> f32 {
+pub(crate) fn size_matching_width(had: &[f32], said: &Said<'_>, size: f32) -> f32 {
     let (mut was, mut now) = (0.0f32, 0.0f32);
-    for (line, width) in lines.iter().zip(said.widths()) {
+    for (had, width) in had.iter().zip(said.widths()) {
         if width > 0.0 {
-            was += line.width;
+            was += had;
             now += width * size;
         }
     }
@@ -264,19 +265,23 @@ impl Document {
         }
         let own = self.own_lines(index, &how)?;
         let looks = TextLooks::read(&mut fonts, &held, &seen);
+        let indents = Indents::read(&how, &para, line_size);
         let (said, size) = if font.is_empty() {
             looks
                 .filter(|_| para.direction == Direction::Ltr)
                 .and_then(|looks| Some((looks.in_own(new_text)?, looks.looks.size)))
                 .ok_or(CoreError::OwnFont)?
         } else if let Some(looks) = looks {
-            let said = |line: &&TextLine| {
+            let said = |(_, line): &(usize, &TextLine)| {
                 line.turned.is_none() && !line.text.trim().is_empty() && line.width > 0.0
             };
-            let lines: Vec<&TextLine> = how.lines.iter().filter(said).collect();
-            let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+            let lines = || how.lines.iter().enumerate().filter(said);
+            let texts: Vec<&str> = lines().map(|(_, line)| line.text.as_str()).collect();
+            let had: Vec<f32> = (lines())
+                .map(|(row, line)| indents.tight(row, line.width))
+                .collect();
             let was = looks.in_given(&texts.join("\n"), font)?;
-            let size = size_matching_width(&lines, &was, looks.looks.size);
+            let size = size_matching_width(&had, &was, looks.looks.size);
             // To a thousandth: read back from the page it is a hair off, and
             // each correction would add its own.
             let size = (size * 1000.0).round() / 1000.0;
@@ -286,6 +291,8 @@ impl Document {
             (said, line_size)
         };
         drop(fonts);
+        let ruled = indents.of(said.text());
+        let said = said.ruled(ruled, size);
         let leading = para.leading.max(line_size * 1.15);
 
         // Across: from the edge its lines start at.
@@ -334,7 +341,7 @@ impl Document {
         };
         let across = edges.1 - edges.0;
         // And down: what it had, or the free room under it when it needs more.
-        let lines = said.lines(across / size).max(1);
+        let lines = said.lines(across, size).max(1);
         let needs = (lines as f32 - 1.0) * leading + size;
         let fitted = if width.is_some() {
             // Whoever gave the width saw the lines at it, in this size, where
@@ -356,6 +363,8 @@ impl Document {
             warraq_pdf::ops::fit(&said, size, leading, across, down)
         };
 
+        let said = said.resized(fitted.size);
+
         let cover = self.cover_for(index, &para, &how);
         let new = NewText {
             said: &said,
@@ -363,7 +372,7 @@ impl Document {
             leading: fitted.leading,
             edges,
             first_baseline: baseline,
-            alignment: para.alignment,
+            alignment: indents.alignment,
             direction: para.direction,
             keep_edges,
             color: None,

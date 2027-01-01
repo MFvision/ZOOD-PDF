@@ -533,7 +533,7 @@ pub struct Fitted {
 /// wide and high: never below six tenths, where it is left to run past.
 pub fn fit(said: &Said<'_>, size: f32, leading: f32, width: f32, height: f32) -> Fitted {
     let fits = |at: f32, lead: f32| -> bool {
-        let lines = said.lines(width / at).max(1);
+        let lines = said.lines(width, at).max(1);
         (lines as f32 - 1.0) * lead + at <= height + 0.5
     };
     let (mut at, mut lead) = (size, leading);
