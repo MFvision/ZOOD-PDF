@@ -454,8 +454,15 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
     let few: Vec<usize> = (1..grid.len())
         .filter(|r| rows[*r].step.is_none() && filled(*r).count() * 2 <= most)
         .collect();
-    if few.len() < 2 {
-        return none;
+    // One line alone is told by nothing, but for titles of several lines, and
+    // then it is a name: the title of a part stands so right under the titles,
+    // or about the middle of the table.
+    let titles = rows.windows(2).any(|w| w[1].goes_on(&w[0]));
+    let at_side = |r: usize| filled(r).all(|(c, ..)| c == 0 || c + 1 == grid[r].len());
+    match few.as_slice() {
+        [] => return none,
+        [one] if !titles || rows[one - 1].step.is_some() || !at_side(*one) => return none,
+        _ => {}
     }
     // The title of a part of the table stands as far under a row as the
     // next row does, or is set in other letters.
@@ -475,7 +482,8 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
                 let set = (a[0] - b[0]).abs() <= 1.0
                     || (a[2] - b[2]).abs() <= 1.0
                     || (a[0] + a[2] - b[0] - b[2]).abs() <= 2.0;
-                let broken = if is_figures(&cell.text) && is_figures(&over.text) {
+                // Words do not go on a number, or the title of a part would.
+                let broken = if is_figures(&over.text) {
                     broken_number(&over.text, &cell.text, true).is_some()
                 } else {
                     had_no_room(a[2] - a[0], b[2] - b[0], &cell.text, widest[c])
@@ -487,8 +495,12 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
     let after = |r: usize| r + 1 < rows.len() && rows[r + 1].step.is_none() && near(r + 1);
     let ends = few.iter().all(|r| near(*r) && goes_on(*r, *r));
     let begins = few.iter().all(|r| after(*r) && goes_on(*r + 1, *r));
-    // Where it could be both, small letters tell, and the title of a part
-    // from the beginning of a row: "Water" over "pumps", not over "Pumps",
+    // A name stands a little nearer to the row it is of: cells at the foot of
+    // their row are nearer to the next one. Word sets its rows as close as the
+    // lines, or is off by a hair.
+    let nearer = nearer_side(rows, &few);
+    // Where that says nothing either, small letters do, and the title of a
+    // part from the beginning of a row: "Water" over "pumps", not over "Pumps",
     // nor over "pumps" where every row begins so.
     let small = |r: usize, of: usize| {
         let mut own = filled(of).filter(|t| filled(r).any(|f| f.0 == t.0));
@@ -500,13 +512,49 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
     let small_others = others().filter(|r| small(few[0], *r)).count();
     let told =
         begins && few.iter().all(|r| small(*r, *r + 1)) && small_others * 4 <= others().count();
-    let mut out = none.clone();
-    if told {
-        few.iter().for_each(|r| out[*r + 1] = true);
-    } else if ends && (!begins || few.iter().all(|r| small(*r, *r))) {
-        few.iter().for_each(|r| out[*r] = true);
+    let mut out = none;
+    match nearer {
+        Some(Side::Under) if begins => few.iter().for_each(|r| out[*r + 1] = true),
+        None if told => few.iter().for_each(|r| out[*r + 1] = true),
+        // As Word and web pages set it, where nothing tells.
+        None | Some(Side::Over) if ends => few.iter().for_each(|r| out[*r] = true),
+        _ => {}
     }
     out
+}
+
+/// Where the row is that a line goes on with.
+enum Side {
+    Over,
+    Under,
+}
+
+/// Which side the lines `few` are nearer to, by more than a hair: half of them
+/// at least, lines under each other counted once.
+fn nearer_side(rows: &[Row], few: &[usize]) -> Option<Side> {
+    /// In ems: LibreOffice rounds the lines of a Word table to 0.3 of a point.
+    const HAIR: f32 = 0.035;
+    let down = |r: usize| {
+        let baseline = |r: &Row| r.line.y + r.line.height / 1.2;
+        let (over, own) = (rows.get(r.checked_sub(1)?)?, rows.get(r)?);
+        let size = own.line.height.max(over.line.height) / 1.2;
+        let down = (baseline(own) - baseline(over)) / size;
+        (own.step.is_none() && down.is_finite()).then_some(down)
+    };
+    let is_few = |r: usize| few.binary_search(&r).is_ok();
+    let first = few.iter().copied().filter(|r| !is_few(r - 1));
+    let mut more: Vec<f32> = first
+        .filter_map(|r| {
+            let last = (r..).take_while(|r| is_few(*r)).last()?;
+            Some(down(r)? - down(last + 1)?)
+        })
+        .collect();
+    more.sort_by(f32::total_cmp);
+    match *more.get(more.len() / 2)? {
+        more if more > HAIR => Some(Side::Under),
+        more if more < -HAIR => Some(Side::Over),
+        _ => None,
+    }
 }
 
 /// Whether each text of `lower`, the next line of a row, goes on one cell of
