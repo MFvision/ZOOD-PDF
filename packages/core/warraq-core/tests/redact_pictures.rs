@@ -66,22 +66,6 @@ fn told_apart(before: &Bitmap, after: &Bitmap, mark: [u32; 4], margin: u32) -> (
     (black as f32 / ((w - 4) * (h - 4)) as f32, elsewhere)
 }
 
-#[test]
-fn a_brochure_page_is_not_turned_black() {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../tests/corpus/arabic/realworld/",
-        "B_baytalhekma_covid_workplace_guide_indesign_cc2015.pdf"
-    );
-    let file = std::fs::read(path).expect("the file is there");
-    let mark = [100, 200, 120, 40];
-    let after = drawn(&redacted(&file, mark));
-    // A letter standing half under the mark goes whole.
-    let (black, elsewhere) = told_apart(&drawn(&file), &after, mark, 40);
-    assert!(black > 0.99, "{black:.2} of the box is black");
-    assert_eq!(elsewhere, 0, "points that changed away from the mark");
-}
-
 /// A page of 200 by 200 points with one picture over the middle of it.
 fn page_with(
     picture: Dictionary,
@@ -170,6 +154,9 @@ fn backwards(mut picture: Dictionary, parts: usize) -> Dictionary {
 #[test]
 fn a_photo_keeps_its_colours_beside_the_mark() {
     let inks = include_bytes!("redacted_pictures/inks.jpg").to_vec();
+    let adobe = inks.windows(5).position(|w| w == b"Adobe").unwrap();
+    let mut mixed = inks.clone();
+    mixed[adobe + 11] = 2;
     let nothing = |_: &mut Lopdf, _: &mut Dictionary| {};
     let pages = [
         ("grey", page_with(sized("DeviceGray"), grey(), nothing)),
@@ -180,6 +167,12 @@ fn a_photo_keeps_its_colours_beside_the_mark() {
         (
             "inks",
             page_with(sized("DeviceCMYK"), inks.clone(), nothing),
+        ),
+        // The three colours saved as brightness and two differences, which the
+        // JPEG says of itself: how InDesign saves them.
+        (
+            "inks as InDesign saves them",
+            page_with(sized("DeviceCMYK"), mixed, nothing),
         ),
         // As Photoshop saves them: every value the other way round.
         (
