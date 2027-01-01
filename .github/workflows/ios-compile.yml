@@ -142,11 +142,6 @@ jobs:
               test-without-building > "test-$kind.log" 2>&1 || status=$?
             grep -E "Test Case .*failed|error:|Executed [0-9]+ test|\*\* TEST|HOLDUPS" "test-$kind.log" | sort -u | head -150 || true
             [ -z "$sampler" ] || kill "$sampler" || true
-            if [ "${#kinds[@]}" = 2 ]; then
-              xcrun simctl bootstatus "$device" -b > /dev/null 2>&1 || true
-              echo "LAYOUT LOG $kind"
-              xcrun simctl spawn "$device" log show --last 12m --style compact --predicate 'process == "PDFEditor" AND (category CONTAINS[c] "layout" OR eventMessage CONTAINS[c] "layout loop" OR eventMessage CONTAINS[c] "feedback loop" OR eventMessage CONTAINS[c] "cycle detected")' 2>&1 | cut -c1-900 | head -120 || true
-            fi
             for file in sample-$kind-*.txt; do
               [ -f "$file" ] || continue
               echo "SAMPLE $file $(grep -m1 "Date/Time" "$file")"
@@ -236,14 +231,17 @@ jobs:
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO build-for-testing > before-build.log 2>&1 || { grep 'error:' before-build.log | sort -u | head -40; exit 1; }
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          # A screen that failed on the iPad alone is shown to fail there.
+          kind=iPhone
+          case "$TESTS" in *UITests/*OnAnIPad*) kind=iPad ;; esac
+          device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
           only=()
           for test in $TESTS; do only+=("-only-testing:$test"); done
           status=0
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination "id=$device" CODE_SIGNING_ALLOWED=NO "${only[@]}" \
             test-without-building > before-test.log 2>&1 || status=$?
-          grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test" before-test.log | sort -u | head -80 || true
+          grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|HOLDUPS" before-test.log | sort -u | head -80 || true
           if [ "$status" = 0 ]; then echo "every one of them passes without the fix: they prove nothing"; exit 1; fi
           grep -q "Test Case .*failed" before-test.log
       # Small copies in the log itself: a cloud session can read a log but not
