@@ -389,6 +389,15 @@ jobs:
           echo "$(grep -c 'no answer for' "$RUNNER_TEMP/stuck.txt") times"
           cat "$RUNNER_TEMP/stuck.txt"
           grep '^STUCK' "$RUNNER_TEMP/stuck.txt" | head -5 | sed 's/^/::warning::/' || true
+      # The app's own log in a screen test (App/MainPulse.swift keeps it apart).
+      - name: What the app itself wrote down
+        if: always()
+        run: |
+          for log in /tmp/warraq-log-*; do
+            [ -s "$log" ] || continue
+            echo "$log $(wc -c < "$log") bytes, $(grep -c 'cycle detected' "$log" || true) cycles"
+            grep -E "Fatal error|Terminating app|\*\*\* Assertion" "$log" | head -5 | cut -c1-600 || true
+          done
       # An app that closes by itself says why only in the Mac's crash report,
       # and a cloud session can read nothing but this log (2026-12-31).
       - name: Why the app closed

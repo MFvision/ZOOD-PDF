@@ -14,6 +14,7 @@ enum MainPulse {
 
     static func start() {
         guard timer == nil else { return }
+        keepLogApart()
         let timer = Timer(timeInterval: 1, repeats: true) { _ in
             MainActor.assumeIsolated { beat() }
         }
@@ -33,6 +34,20 @@ enum MainPulse {
                 beat()
             }
         }
+    }
+
+    /// What the app and the system write to its log goes to a file in a screen
+    /// test, not to the Mac's test program: that reads it when it has the time,
+    /// and the app stood still until then. Seen on the iPad as a signature was
+    /// placed (run 53110368201): in 154 of 156 samples the main thread waited
+    /// to write SwiftUI's "cycle detected", with a fifth of a processor used.
+    /// On a real iPad nothing reads that log and nothing waits.
+    private static func keepLogApart() {
+        guard CommandLine.arguments.contains(where: { $0.hasPrefix("-warraq") }) else { return }
+        let log = open("/tmp/warraq-log-\(ProcessInfo.processInfo.processIdentifier)", O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        guard log >= 0 else { return }
+        dup2(log, STDERR_FILENO)
+        close(log)
     }
 
     private static func beat() {
