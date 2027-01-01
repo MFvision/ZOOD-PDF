@@ -6,7 +6,8 @@ use warraq_text::TextLine;
 
 use super::columns::Row;
 use super::headed::{Body, Reads};
-use super::Ladder;
+use super::wraps::LOOSER;
+use super::{Ladder, LineCell};
 
 /// Room over a heading is at least this many times what stands between the
 /// rows of its tables, and this much of a line's height more.
@@ -481,13 +482,6 @@ pub(super) fn part_headed(rows: &mut [Row]) {
         };
         let ones = rows[at..].iter().take(MOST_OF_HEADING + 1);
         let more = ones.take_while(|r| !r.wide()).count();
-        // What of them is the next row's: lines of its tallest cells.
-        let own = rows.get(at + more).map_or(0, |next| {
-            let over: Vec<&Row> = rows[at..at + more].iter().collect();
-            let under = rows[at + more + 1..].iter().take(more);
-            let under: Vec<&Row> = under.take_while(|r| !r.wide()).collect();
-            about(&over, next, &under)
-        });
         let heading = count >= 2
             && more <= MOST_OF_HEADING
             && is_more(room_over, widest, &rows[at].line)
@@ -498,6 +492,7 @@ pub(super) fn part_headed(rows: &mut [Row]) {
                 closed && wide || next.step.is_none() && reads_on(&rows[from..at], next)
             });
         if heading {
+            let own = of_next(rows, from, at, more);
             for row in &mut rows[at..at + more - own] {
                 row.between = true;
             }
@@ -523,6 +518,73 @@ pub(super) fn part_headed(rows: &mut [Row]) {
         count += usize::from(rows[at].wide());
         at += 1;
     }
+}
+
+/// How many of the `more` lines from `at` on, each of one text, are of the
+/// row after them and no heading over it. `from` is where the table began.
+fn of_next(rows: &[Row], from: usize, at: usize, more: usize) -> usize {
+    let (over, rest) = rows[at..].split_at(more);
+    let Some((next, rest)) = rest.split_first() else {
+        return 0;
+    };
+    let under: Vec<&Row> = rest.iter().take(more).take_while(|r| !r.wide()).collect();
+    let lines: Vec<&Row> = over.iter().collect();
+    let count = about(&lines, next, &under);
+    if count > 0 {
+        return count;
+    }
+    // Set against the foot of the row: as near to each other as the lines of
+    // other cells are, in the same letters and under the same edge.
+    let others = [
+        &rows[from.max(at.saturating_sub(MOST_ROWS))..at],
+        &rest[..rest.len().min(MOST_ROWS)],
+    ];
+    let spacing = others.into_iter().filter_map(spacing_in);
+    let Some(spacing) = spacing.min_by(f32::total_cmp) else {
+        return 0;
+    };
+    let mut below = next;
+    let lines = over.iter().rev().take_while(|line| {
+        let close = pitch(&line.line, &below.line) <= LOOSER * spacing;
+        below = line;
+        close && !is_set_apart(line, next) && is_over_one(line, next)
+    });
+    lines.count()
+}
+
+/// Whether the text of `line` stands to one edge, or about the middle, of a
+/// text of `row`: its last letter may reach past the edge by a little.
+fn is_over_one(line: &Row, row: &Row) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= 0.3 * line.line.height;
+    line.cells.iter().all(|a| {
+        let middle = |c: &LineCell| (c.x0 + c.x1) / 2.0;
+        (row.cells.iter())
+            .any(|b| near(a.x0, b.x0) || near(a.x1, b.x1) || near(middle(a), middle(b)))
+    })
+}
+
+/// How far the lines of a cell stand from each other in `rows`, in line
+/// heights, where any cell has more than one.
+fn spacing_in(rows: &[Row]) -> Option<f32> {
+    let steps: Vec<f32> = (rows.windows(2))
+        .map(|w| pitch(&w[0].line, &w[1].line))
+        .collect();
+    let clear = |step: f32, other: Option<&f32>| other.is_some_and(|o| *o > CLEAR * step);
+    let of_cells = (0..steps.len()).filter_map(|k| {
+        let (step, over, under) = (steps[k], &rows[k], &rows[k + 1]);
+        // Half of it, where one line stands beside the middle of two.
+        if (0.4..1.0).contains(&step) {
+            return Some(2.0 * step);
+        }
+        // Or nearer to the row it is of than to the other one.
+        let of_row = match (over.wide(), under.wide()) {
+            (true, false) => clear(step, steps.get(k + 1)),
+            (false, true) => clear(step, k.checked_sub(1).and_then(|k| steps.get(k))),
+            _ => false,
+        };
+        (of_row && step >= 1.0 && !is_sized(&over.line, &under.line)).then_some(step)
+    });
+    of_cells.min_by(f32::total_cmp)
 }
 
 /// Whether `next` holds the headings of columns, after the lines `above` of
