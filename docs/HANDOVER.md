@@ -1915,6 +1915,29 @@ it." Not released.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
 
+## The colour of words in Word and PowerPoint, and every browser test the Mac app's way (2027-01-01, L170 of `docs/bugs/BUGS.md`)
+
+PDF to Word, Excel and PowerPoint was run on 179 sample files twice: with the engine as a browser
+has it, and as the Mac app has it (native code, PDFium painting). Only the Mac app paints with
+PDFium; the Windows installer carries no PDFium library.
+
+- **A dark paragraph with white words in it came out all white, and small black text grey.** The
+  colour was worked out from the page's picture, as the middle of all strong dots, although the
+  file says the colour itself. The file's colour is now taken wherever the picture shows some of
+  it (`inkOf` in `export/runExport.ts`, `INK_OWN` and `INK_NEAR`); the picture still decides
+  where something else lies over the words.
+- **One Excel cell lost its green** on a page whose green slowly changes down the table:
+  `mostColour` (`export/tables.ts`) now counts the dots near the commonest colour, not only
+  those exactly like it.
+- After the repair the words, the tables and the layout are the same both ways. Left: page
+  pictures one pixel different in size, colours a few levels apart, and what the file gives no
+  drawing for (row L159, with another job).
+- **New tool:** `apps/web/playwright.computer.config.ts` runs any browser test with the Mac
+  app's engine behind the web app (the command is in `CLAUDE.md`). It is not the Mac app: the
+  window, the dialogs and printing are not in it.
+- Ran on Linux only. The iPhone app runs the same converter from `converter.js` once pull request
+  171 is joined: build that file again after this change (`build:phone-converter`).
+
 ## Conversions and scans (2026-12-31, PR #152)
 
 The break-test of that day found conversions with wrong values and scans that came out blank or

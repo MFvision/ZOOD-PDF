@@ -208,10 +208,22 @@ export function inkColour(
  */
 const INK_CORE = 0.9;
 const INK_STRONGEST = 0.85;
+/**
+ * So much of what differs, or more, is in the colour the file gives most of
+ * the letters: then that is their colour. The strongest alone are not always
+ * theirs. Of dark words with some white ones on green the white are, and the
+ * whole paragraph came out white (2027-01-01). And few dots of small or thin
+ * type are as black as it is: of Courier at 8 points one in fifty, and it came
+ * out grey, another grey on a Mac. See-through letters have none.
+ */
+const INK_OWN = 0.005;
+/** How far a colour may be from the file's and still be it, in each of red, green and blue: a screen's colours are not quite a printer's. */
+const INK_NEAR = 40;
 
 /**
  * The ink of `inkColour`, or null where the two drawings do not differ: the
  * text is part of the picture itself (letters a picture is painted through).
+ * `main` is the colour the file gives most of the letters, where it is known.
  */
 export function inkOf(
   full: Uint8Array | Uint8ClampedArray,
@@ -219,6 +231,7 @@ export function inkOf(
   width: number,
   height: number,
   box: { x: number; y: number; width: number; height: number },
+  main?: string,
 ): string | null {
   const x0 = Math.max(0, Math.floor(box.x));
   const y0 = Math.max(0, Math.floor(box.y));
@@ -240,6 +253,11 @@ export function inkOf(
     }
   }
   if (differing.length === 0) return null;
+  if (main) {
+    const [red, green, blue] = [0, 2, 4].map((k) => parseInt(main.slice(k, k + 2), 16)) as [number, number, number];
+    const own = differing.filter((px) => Math.abs(px[0] - red) <= INK_NEAR && Math.abs(px[1] - green) <= INK_NEAR && Math.abs(px[2] - blue) <= INK_NEAR);
+    if (own.length >= differing.length * INK_OWN) return main;
+  }
   const ranked = differing.map((px) => px[3]).sort((a, b) => a - b);
   const most = ranked[Math.min(ranked.length - 1, Math.floor(ranked.length * INK_STRONGEST))]!;
   const ink = differing.filter((px) => px[3] >= most * INK_CORE);
@@ -285,9 +303,9 @@ async function layoutPages(
     // Only for the text's colour; a scan's text is invisible anyway, and
     // text alone is black.
     const full = withPicture && !textHidden && (paragraphs.length > 0 || found.length > 0) ? await doc.render_page(index, scale) : null;
-    const inkAt = (box: { x: number; y: number; width: number; height: number }) =>
+    const inkAt: InkAt = (box, main) =>
       full && full.width === w && full.height === h
-        ? inkOf(full.rgba, bare, w, h, { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale })
+        ? inkOf(full.rgba, bare, w, h, { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale }, main)
         : undefined;
     const texts: SlideText[] = paragraphs.map((p) => {
       const own = p.lines!;
@@ -306,9 +324,9 @@ async function layoutPages(
         : (p.fontSize ?? Math.max(4, Math.min(96, own[0]!.height / 1.2)));
       const steps = own.slice(1).map((l, k) => l.y - own[k]!.y);
       const pitch = steps.length > 0 ? steps.reduce((a, b) => a + b, 0) / steps.length : null;
-      const ink = inkAt(box);
       const trimmed = own.map(trimLine);
       const main = mainLook(own);
+      const ink = inkAt(box, main.color);
       // What the box is set in, so that what differs from it is told as different.
       const runs = textHidden ? [] : own.map((l) => ownRuns(l, { ...main, font: p.font, size }));
       return {
@@ -355,8 +373,15 @@ function standing<T extends { y: number; height: number }>(line: TextLineData, b
   return { ...box, y: line.baseline - largest, height: largest * 1.2, ...(largest > size ? { largest } : {}) };
 }
 
+/** Whether a line lies over most of a cell's letters (`[x, y, width, height]`). */
+function covers(line: { x: number; y: number; width: number; height: number }, [x, y, width, height]: readonly [number, number, number, number]): boolean {
+  const across = Math.min(line.x + line.width, x + width) - Math.max(line.x, x);
+  const down = Math.min(line.y + line.height, y + height) - Math.max(line.y, y);
+  return across > 0.5 * width && down > 0.5 * height;
+}
+
 /** What the page's two drawings say a box's letters are painted in: null for letters of the picture's own, undefined where nothing was drawn to ask. */
-type InkAt = (box: { x: number; y: number; width: number; height: number }) => string | null | undefined;
+type InkAt = (box: { x: number; y: number; width: number; height: number }, main?: string) => string | null | undefined;
 
 /**
  * How a table's cells look: each one's face, size, colour and side, and its
@@ -390,14 +415,16 @@ function dressed(table: ExportTable, lines: readonly TextLineData[], blocks: rea
       const own: Pick<TextLineData, 'x' | 'y' | 'width' | 'height' | 'direction'>[] = cell.box
         ? [{ x: cell.box[0], y: cell.box[1], width: cell.box[2], height: cell.box[3], direction }]
         : linesIn(inside, box).map((l) => ({ x: l.x, y: l.y, width: l.width, height: l.height, direction }));
-      const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 })) : undefined;
       // A header's bold, a note's smaller type: the cell's own, where it is not the table's.
       const held = linesIn(inside, box);
+      // A line over several columns lies in none of them: its colour is theirs all the same.
       const mine = mainLook(held);
+      const color = mine.color ?? mainLook(lines.filter((l) => cell.box && covers(l, cell.box))).color;
+      const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 }), color) : undefined;
       const paper = how.bare ? cell.fill : undefined;
       const runs = how.color ? cellRuns(cell.text, held, mine) : [];
       return {
-        color: shownColor(ink, how.color ? mine.color : undefined, paper),
+        color: shownColor(ink, how.color ? color : undefined, paper),
         place: cellPlace(box, own),
         ...(ink === null ? { hidden: true } : {}),
         ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),

@@ -653,6 +653,14 @@ export function fillCells(table: TableItem, rgba: Uint8Array, width: number, hei
   });
 }
 
+/**
+ * How far a dot may be from the colour most of a cell is and still be it, in
+ * each of red, green and blue. The coarse colours alone have edges: a shade
+ * that slowly changes crosses one, and that cell alone was left white between
+ * its green neighbours, another cell on a Mac (2027-01-01).
+ */
+const SHADE_NEAR = 16;
+
 /** The colour most of a box of the picture is, `RRGGBB`, if it is 60% of it and not white. */
 function mostColour(rgba: Uint8Array, width: number, height: number, x0: number, y0: number, x1: number, y1: number): string | null {
   const [left, top] = [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0))];
@@ -662,7 +670,7 @@ function mostColour(rgba: Uint8Array, width: number, height: number, x0: number,
   const step = Math.max(1, Math.floor(Math.sqrt(((right - left) * (bottom - top)) / 400)));
   // Each colour, a little coarse so antialiasing and noise fall together, with its pixels' sums.
   const counts = new Map<number, [n: number, r: number, g: number, b: number]>();
-  let total = 0;
+  const dots: [number, number, number][] = [];
   for (let y = top; y < bottom; y += step) {
     for (let x = left; x < right; x += step) {
       const k = (y * width + x) * 4;
@@ -675,14 +683,18 @@ function mostColour(rgba: Uint8Array, width: number, height: number, x0: number,
         seen[2] += g;
         seen[3] += b;
       } else counts.set(key, [1, r, g, b]);
-      total += 1;
+      dots.push([r, g, b]);
     }
   }
   let best: [number, number, number, number] | null = null;
   for (const seen of counts.values()) if (!best || seen[0] > best[0]) best = seen;
-  if (!best || best[0] < total * 0.6) return null;
-  const count = best[0];
-  const [r, g, b] = [best[1], best[2], best[3]].map((sum) => Math.round(sum / count)) as [number, number, number];
+  if (!best) return null;
+  const [n, ...sums] = best;
+  const middle = sums.map((sum) => sum / n);
+  const same = dots.filter((dot) => dot.every((v, k) => Math.abs(v - middle[k]!) <= SHADE_NEAR));
+  if (same.length < dots.length * 0.6) return null;
+  // A plain shade is the colour most of it is; one that changes, its middle.
+  const [r, g, b] = (n >= dots.length * 0.6 ? middle : [0, 1, 2].map((k) => same.reduce((sum, dot) => sum + dot[k]!, 0) / same.length)).map(Math.round) as [number, number, number];
   if (r >= 240 && g >= 240 && b >= 240) return null;
   return [r, g, b].map((v) => v.toString(16).padStart(2, '0').toUpperCase()).join('');
 }
