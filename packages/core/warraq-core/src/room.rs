@@ -21,6 +21,10 @@ use crate::{CoreError, Document};
 const MARGIN: std::ops::RangeInclusive<f32> = 18.0..=72.0;
 /// Text already in the margin may run this close to the page's edge.
 const EDGE: f32 = 9.0;
+/// What is left free before the next thing on the line, in the size of the
+/// letters. With no more than a blank between them, a cell made longer and the
+/// next one were read as one text from then on.
+const BESIDE: f32 = 0.7;
 /// A horizontal rule is thinner than this, in points.
 const RULE: f32 = 3.0;
 
@@ -293,7 +297,7 @@ fn across(
         let inked = open.iter().filter(|&&r| seen.ink(place(k), row(r))).count();
         if inked * 10 >= open.len() * 6 || (before && inked >= enough) {
             let at = (k as f32 - f32::from(u8::from(before))) * step;
-            return (at - 0.3 * size).max(0.0);
+            return (at - BESIDE * size).max(0.0);
         }
         before = inked >= enough;
     }

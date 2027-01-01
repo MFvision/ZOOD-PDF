@@ -9,6 +9,33 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit: the cells of tables without lines stay apart (2027-01-01, L100 and L104 of `docs/bugs/BUGS.md`)
+
+Correcting one cell moved words of the next row up into it, because several cells were one text.
+
+- **Cells that begin with a small letter** ("main branch, second floor"). English cells like these look
+  like a sentence that goes on. A line that stops in the middle of a sentence, though the next word had
+  room, shows a table (`runs_on` in `tables/prose.rs`).
+- **A row whose text fills its column.** With hardly any room before the next column such a row was one
+  text, and it cut the table in two. It is a row where its gap is where the others' columns are
+  (`lines_up` in `tables/columns.rs`). This was the column with «أبها».
+- **Tables close under one another.** Taken together their columns line up in nothing. They are parted
+  where there is more room than between the rows above, if each part is a table alone (`told_apart`).
+- **A cell made longer** ran up to a blank's width before the next one, and the two were one text from
+  then on. It keeps 0.7 of its letters' size free (`BESIDE` in `room.rs`), and takes a second line sooner.
+
+**Measured on Linux, before and after, on version 1.0 at `f9b1a677`.** A judge's 450 pages of forms and
+tables: 291 cells joined to others, now 21; 18 cut, now none. 240 pages with two or three tables close
+together: 34 with a joined cell, now 1. A judge's 260 pages of running text: no change. 192 made-up
+newspaper pages: 299 paragraphs cut, now 276. Of 1,943 other PDFs 4 read differently: 3 better, one
+formula in an Arabic Wikibooks page is a text of its own now.
+
+**Tests.** `edit_lines.rs` (`small-letters.pdf`) and `edit_close_tables.rs` (`close-tables.pdf`).
+
+**Known.** A column of three English lines that each fill it and begin with a small letter still reads
+as one text beside an Arabic column (24 of 448 made-up tables): nothing on the page tells it from a
+paragraph. Not run on Windows, a Mac or the iPhone.
+
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 
 One letter corrected in an item of a list moved its words against the number and its other rows to
