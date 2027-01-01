@@ -466,6 +466,9 @@ joined with PR 160. Each has a test committed before its fix.
   calls the person, so both had the person's name turned on. Now both are asked, unless one says
   "your" or "applicant". With it, more names for the person (A36: "Declarant", «النزيل»), and
   «الرئيسي» is "main", not a head. The computer's rule at 7161fbe4, not yet passed by its checker.
+- «مقدم الطلب المشارك» and «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
+  "Co-applicant" was; «المشارك» alone, or «الموظف المشارك», is the person. Checked against the desktop's
+  rule on Linux; not run on a simulator yet.
 - **A form's own calculations** (H11) run when a form is filled on the iPhone. Android runs them
   already, being the web build (`e2e/phone-forms.spec.ts`).
 - **A finger on the page did nothing on iOS 26** (highlight, drawing, Edit PDF), in the released app

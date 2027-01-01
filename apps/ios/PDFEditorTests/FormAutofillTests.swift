@@ -841,6 +841,19 @@ final class FormAutofillTests: XCTestCase {
         XCTAssertEqual(asked(under("الموظف") + under("بيانات الموظفة")), [])
     }
 
+    /// A38: in English "Co-applicant" was known; «المشارك» alone is a
+    /// participant, who is the person.
+    func testTheOneWhoAppliesWithThePersonIsSomebodyElse() {
+        for second in [
+            "مقدم الطلب المشارك", "بيانات مقدم الطلب المشارك", "مقدمة الطلب المشاركة", "المتقدم المشارك", "مقدم الطلب الثاني",
+            "مقدم الطلب الإضافي", "مقدم طلب ثان", "مقدم الطلب 2", "مقدم الطلب (ب)", "صاحب الطلب الثاني", "صاحب الحساب المشارك",
+            "المؤمن له المشارك", "الموظف الثاني",
+        ] { XCTAssertEqual(asked(under("مقدم الطلب") + under(second)), ["4.0", "5.0"], second) }
+        for heading in [
+            "المشارك", "بيانات المشارك", "الموظف المشارك", "الطالب المشارك", "مقدم الطلب الأول", "مقدم الطلب الرئيسي", "مقدم الطلب", "صاحب الطلب",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
+    }
+
     private func isArabic(_ text: String) -> Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
 
     private func under(_ heading: String) -> [[String]] {
