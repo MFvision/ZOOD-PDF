@@ -65,6 +65,13 @@ word had its colour in Word, and since L110 were bold. Such edges are left out (
 letters and their edges are the browser's own, and nothing tells them apart: no letter is bold for it
 there, and the colour can be the edge's, as before. Letters with an edge and no filling take no
 colour in Word. Test: `edit_web_table.rs`. Run on Linux only; no result was opened in Word.
+## Single figures in a row keep the spaces between them (2027-01-01, L107 of `docs/bugs/BUGS.md`)
+
+"7 7 7" in an Arabic paragraph that Chrome prints in Cairo or Noto Naskh was read 777, and "1 1 1 1 1 1" in an English
+one in some fonts. Chrome leaves those spaces out of the file and a space was found only where one gap is wider than the
+next. Figures that stand exactly a space of the page apart have one between them now (`spaces_left_out` in
+`warraq-text/src/extract.rs`), as on lines that draw some of their spaces. 451 PDFs of the tree read as before. Limit:
+Noto Nastaliq's space is narrower than the least that counts as one. Linux only.
 
 ## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
 
