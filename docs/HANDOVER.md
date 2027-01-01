@@ -129,8 +129,9 @@ fixed, each with a test that fails on the commit before its fix.
   seen it still missed about one in three, where the rule before missed nearly all; a few ordinary
   questions carry the line without need.
 - **From the real lighter model** (2027-01-01): a draft that was only "- " was pasted and called the
-  draft; it is asked for again, and said to have failed when it stays empty. A worry answered with its
-  own words is asked again. «صغر حجم الملف» offered the ring's size; a quick tool said of the file is
+  draft; it is asked for again in a few plain lines (`letterPrompt`; with the long instructions the
+  second letter wandered off), and said to have failed when it stays empty. A feeling said back, alone
+  or with a sentence after it, is asked again (`FEELING_PROMPT`). Its Arabic stays clumsy. «صغر حجم الملف» offered the ring's size; a quick tool said of the file is
   never looked for among the settings. `e2e/ask-answers.mjs` plays all three back.
 - **The weather remarked on** ("it is cold today") is not looked up on the web, "no rush" goes to the
   model, and what the AI reads is changed only when it is named, never by "open documents from
