@@ -261,6 +261,19 @@ impl Document {
         Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
     }
 
+    /// A page drawn by the engine that reads it, whatever paints it for a
+    /// person (`warraq_render::RenderDoc::look`): the same dot for dot on every
+    /// system. What counts a page's dots asks for this one. PDFium draws thin
+    /// lines and small letters to whole dots, so that the same words moved by a
+    /// few points are not painted in the same ones.
+    pub fn look_at_page(
+        &self,
+        index: usize,
+        scale: f32,
+    ) -> Result<warraq_render::Bitmap, CoreError> {
+        Ok(self.render.look(index, scale.clamp(0.05, 8.0))?)
+    }
+
     /// A page as it is drawn, for an edit that looks at what is round the
     /// words: two pixels to a point, or fewer on a large page. An edit looks
     /// for the room there is and for what a picture under the words shows,
@@ -274,7 +287,7 @@ impl Document {
         let (width, height) = self.page_size(index)?;
         let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
         let bitmap = Rc::new(if text {
-            self.render.look(index, scale)?
+            self.look_at_page(index, scale)?
         } else {
             self.textless(|render, _| render.look(index, scale))??
         });
