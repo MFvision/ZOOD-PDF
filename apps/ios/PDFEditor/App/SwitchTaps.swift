@@ -141,11 +141,11 @@ final class SwitchTaps: UIGestureRecognizer {
                 guard change.oldValue != change.newValue else { return }
                 MainActor.assumeIsolated {
                     guard let self else { return }
-                    moved = list
-                    movedAt = CACurrentMediaTime()
+                    self.moved = list
+                    self.movedAt = CACurrentMediaTime()
                     #if DEBUG
-                    if list.isDecelerating, !glideTold {
-                        glideTold = true
+                    if list.isDecelerating, !self.glideTold {
+                        self.glideTold = true
                         TouchLog.glideBegins()
                     }
                     #endif
