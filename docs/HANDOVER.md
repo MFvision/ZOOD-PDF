@@ -56,6 +56,22 @@ another font, or from a program that measures blanks otherwise; the first two wo
 not. A centred text whose rows are nearly as wide as each other may still be set from its edge, as
 before. An item made longer than the room under it has its letters made smaller, as any text.
 Not run on Windows, a Mac or the iPhone.
+## Outlined website text is set in Word as its letters are (2027-01-01, L120 of `docs/bugs/BUGS.md`)
+
+A browser writes the edge of outlined letters (`-webkit-text-stroke`) over them, in a font of its own
+with their font's name. Now and then the edge was read in the letter's place: one or two letters of a
+word had its colour in Word, and since L110 were bold. Such edges are left out (`without_outlines` in
+`line_looks.rs`). Of 2,400 pages of 924 PDFs three change, all three outlined. In a web font both the
+letters and their edges are the browser's own, and nothing tells them apart: no letter is bold for it
+there, and the colour can be the edge's, as before. Letters with an edge and no filling take no
+colour in Word. Test: `edit_web_table.rs`. Run on Linux only; no result was opened in Word.
+## Single figures in a row keep the spaces between them (2027-01-01, L107 of `docs/bugs/BUGS.md`)
+
+"7 7 7" in an Arabic paragraph that Chrome prints in Cairo or Noto Naskh was read 777, and "1 1 1 1 1 1" in an English
+one in some fonts. Chrome leaves those spaces out of the file and a space was found only where one gap is wider than the
+next. Figures that stand exactly a space of the page apart have one between them now (`spaces_left_out` in
+`warraq-text/src/extract.rs`), as on lines that draw some of their spaces. 451 PDFs of the tree read as before. Limit:
+Noto Nastaliq's space is narrower than the least that counts as one. Linux only.
 
 ## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
 
@@ -89,6 +105,29 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+## A framed table of two rows keeps its rows apart (2027-01-01, L123 of `docs/bugs/BUGS.md`)
+
+PDF to Word and Excel joined the two rows of a small table that has a shaded heading and one frame,
+with no line between its rows: where no rule parts rows, `row_starts` (`tables/ruled.rs`) asks a
+column of figures over three rows or more, and two rows, or rows of words alone, had nothing to go
+by. `even_rows` is asked where that finds nothing: every line fills every column, all stand evenly,
+and they take up the frame from end to end. What tells two rows from one row whose cells were broken
+by hand, which look the same, is the order the letters were drawn in: programs write a cell whole
+before the next one (`in_turn`). Where the order says neither, a column of figures, lines well apart
+or room left where a line ends says that they are rows.
+
+Measured: 80 pages made here with two to four rows in a frame, 15 right before and 80 now; 96 with
+one row of wrapped or hand-broken cells, 93 before and now (the other three are Arabic and older);
+48 tables in Word files printed by LibreOffice, 24 before and 48 now. The finder's four example
+pages are right. Of 1,941 other PDFs, 4,619 pages, none changed, so few real files try the rule.
+Tests in `tables/drawn.rs`: `a_framed_table_of_two_rows_keeps_them_apart`,
+`a_framed_row_of_cells_of_two_lines_stays_one` and
+`what_is_drawn_cell_by_cell_is_one_row_and_line_by_line_is_two`.
+
+**Known.** A program that writes a page line by line and not cell by cell would have a row of
+hand-broken cells parted. A table with a shaded heading and no frame is not helped. Run on Linux
+only, with no file printed by Word itself; no result was opened in Word or Excel.
+
 ## Two Word tables in a frame each stay two (2027-01-01, L116 of `docs/bugs/BUGS.md`)
 
 PDF to Word and Excel made one table of two that stand under each other in a Word "list" style: a
@@ -124,6 +163,29 @@ LibreOffice and not from Word itself; no result was opened in Word or Excel.
   saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
   60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
 - Run on Linux only.
+## Changing tabs: the page box and the top of a file (2027-01-01, G23 of `docs/bugs/BUGS.md`)
+
+- Page Down and another tab clicked at once, while the pages were still gliding: the other file's
+  page box went on saying the first one's page (11 for a file of one page). EmbedPDF says the page
+  of the file just left once more after the other has taken its place; `watch` in
+  `embed/embedControl.ts` now listens to the file on screen only, and nothing it says is taken for
+  the file coming until the view has loaded that (`comingRef` in `state/AppContext.tsx`).
+- A file left at its top stood a quarter of a page down each time its tab was come back to: only a
+  file opened for the first time was put at its start after its zoom (`holdStart` in
+  `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to, or the person has
+  moved its pages already (`movedSince` in `embed/readingKeys.ts`).
+- The wheel turned in the first half second of a file on screen could be lost: EmbedPDF moves the
+  view for its opening zoom to a place worked out a moment before (4 of 18 tries without these
+  repairs). Such a turn is kept until the pages have their size, a fifth of a second at most on a
+  fast computer, and then made (`keepWheelWhileSettling` in `embed/embedControl.ts`).
+- A tab clicked with the mouse kept the keyboard: Page Down and Space did nothing for the pages until
+  they were clicked. It lets go of it now (`TabBar.tsx`); a tab chosen by key keeps it.
+- G23's other half, the turn gone on coming back: Page Down glides, and a tab clicked within a tenth
+  of a second of it was left with the page the glide started from (every time in the continuous
+  layout). Leaving a tab waits for the glide, half a second at most and only after such a key
+  (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
+
+Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
@@ -284,6 +346,41 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   by a tile that says it lies outside the picture. None of 81,700 does now. The reader is a patched copy for it
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
+
+## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
+
+After L126 the redaction code was read for other places where a word could stay in the file under the
+black box, with a small page for each (`redaction/leak_tests.rs`). Thirteen of the sixteen places
+did, and no longer do:
+
+- **Said again beside the word** (`/ActualText`, `/Alt`, `/E`), where that stood in a list of the
+  page's resources (written there, or an object of its own), or round a colour seen through a mask of
+  words, a box painted with words, a picture in the content, or a word drawn as shapes.
+- **Said in the structure** of a tagged file, where an element is written within the one above it, and
+  of a link, comment or field that was taken out.
+- **In the tags, besides** (found by the judge's 71 pages): an element's `/ID`, with the tree of all
+  names and the cells that name it as their heading; a table's `/Summary`; `/UserProperties`.
+- **What the page keeps and never shows:** forms, pictures and patterns in its list that nothing on it
+  draws, its `/Metadata`, its script (`/AA`). Where pages share one list, another page's still names them.
+- **An XFA form** holds its words and what was filled in a second time. Any redaction takes the XFA
+  part out; the plain form beside it stays.
+- **Not found under the mark:** a form that takes its stretch, its rise or its line spacing from the
+  page that draws it; a form whose `/Subtype` or `/Matrix` is kept in another object; a mask
+  that draws by the names of whatever sets it, looked at once for two of them.
+
+**Clean as they were:** a form on two pages redacted on both, a form that draws by the page's names,
+and what the structure says of a word, each element an object of its own.
+
+**Limits.** PDFium does not give a form the page's stretch and rise, as the rules and our own engine do:
+a mark drawn by hand over such words on a computer is over another place. None of 400 files has
+such a form. A mask with no list of names, which the page and a form both set for different drawings,
+leaves the form's drawing in the file, drawn nowhere. Bookmarks, the title and attachments are not
+under a mark, and Redact leaves them: a bookmark with the same words still says them.
+
+**Measured:** 728 redactions in real files and test files, before and after: the same picture and
+the same words left on every page; 18 files came out smaller, by an XFA part or by what nothing drew. Of the judge's 52 pages with the word
+under the mark none keeps it (6 before), and of 9 with it among the page's leftovers none (4 before). The computer, the web, several
+files at once and the iPhone all redact here. Run on Linux only.
 
 ## Redact: pictures of a few large points, and one mask used twice (2027-01-01, L119 and L92 of `docs/bugs/BUGS.md`)
 
@@ -670,6 +767,32 @@ fixed, each with a test that fails on the commit before its fix.
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
   them (`ai/device/downloads.ts`), so leaving the tool changes nothing and Stop works on return.
+- **"Turn a Word file into a PDF", said in Arabic**, opened the "default app" setting: «بي دي اف» was
+  read as three words, which only that setting's name has (`onePdf` in `ask/settingsBook.ts` makes it
+  one). Which way a file is turned is read by `turnedInto` in `ask/agent.ts`: the kind named last is
+  what is wanted, or the first when the last stands after "from". Before, any «بي دي اف» was taken for
+  "make a PDF", so "compress the PDF" and "a Word file from this PDF" were too.
+- **Every tool, asked for as staff would** (2027-01-01): 279 requests in everyday Arabic, formal Arabic
+  and English, 38 things to do. About 40 touched a setting: «دور الصفحات لليمين» changed the reading
+  direction, «حط اسم الشركة فوق كل صفحة» opened the name ZOOD calls the person by. Two causes. One word in
+  common was enough, so words of the document (page, name, number, bigger, order) now point to no
+  setting by themselves when the request is about a page or a file, unless a setting's own name is
+  said whole (`OF_THE_DOCUMENT`, `ask/fuzzy.ts`). And something done to what is on the page is never a
+  setting (`asksOfThePage`, `ask/elsewhere.ts`): a command of ZOOD's may do it. Now none of the 279
+  does. Of 112 written after the rule 6 still did, and were repaired too; of 91 real settings
+  written for this none was lost.
+- **The wrong tool.** «شيل الباسورد من الملف» put a password on, because «الباسورد» was not known with its
+  article, and "without a password" was read as wanting one; «خل الملفات كلها في بي دي اف واحد» made a PDF
+  of each instead of joining them. Both in `TOOL_NAMES`, `ask/agent.ts`. Not tried: the real model,
+  which still chooses for the wordings that name no tool.
+- **Asked of what nobody has done yet** ("why has nobody renewed the insurance", «مين بيبلغ المدرسة») and
+  answered as if it were done: the line that nothing was done stands beside it (`saysItIsDoneYet`,
+  `ask/checks.ts`). Of 15 written after the rule 14 held; a plain question about what is to come, told
+  how it will go, no longer has the line (`saysHowItWillBe`). It is still a rule about words: a new
+  wording can slip by.
+- **Esc just after a guided click** still took one more look at the screen. It does not now.
+- **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
+  now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
   The model's instructions, grammar and model were not changed, so the long exams were not run.
 - **Settings' search** finds a setting by its choices and by the other names people call it ("new
@@ -691,6 +814,17 @@ tests also ran on GitHub's Windows machine (at `48509059`). The real lighter mod
 the panel on Linux, by the tester and for the faults it made; the larger ones were not. Not tried: a
 real Windows PC or Mac, a microphone. Known and left: a chat answer with a wrong amount that names no
 page is not marked; the lighter model still gets facts of history wrong, and nothing marks that.
+- **How big a file is, is read from the file** (2027-01-01). "Is this pdf under 5 MB?" and «كم حجم الملف؟» were
+  answered by a model that had never been told the size, and the lighter one said yes. `ask/fileSize.ts` knows the
+  question; the host measures the files chosen (`ask_file_sizes`), and the editor the one open in ZOOD PDF, as Save
+  would write it now (`ask_document`). No model is asked. A size named in other words ("does the contract
+  exceed 5 MB?", «هل يتعدى الملف ٢٠ ميجا؟») is set beside the file's own, more or less, with no yes or no: the lighter
+  model, told the size, still said that 7.4 is under 2. "Small enough to email?" gets the size and a plain word about
+  what email takes. Whatever still goes to a model carries the comparison already made. A question about a size written
+  in the file ("does it mention a 5 MB limit?") is left to the model. So is what is to be done with
+  a size only named in it ("email this 5 MB file to Sara", "print it if it is under 10 MB"); wanted at a size, also as a
+  question ("can this be 5 MB instead?", «هل تقدر تخلي الملف أقل من ٥ ميجا؟»), the file goes to Compress. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
+  model; a file shown in another program and not chosen in File Explorer is not measured.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -1502,8 +1636,8 @@ released.
   is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
   before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
   while the page catches up: it stood as far off as the first drag had gone.
-- **Limits.** A link box drawn with the words stays where it was when they are moved (a line
-  under them goes along since the next day: see the next section). Two spaces in a row become one
+- **Limits.** (A link box and a line drawn with the words go along with them since the next day:
+  see the next section.) Two spaces in a row become one
   in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
 - **Not tried:** Windows (his PC is at 200%: the tests run at that scaling in a browser, not in
@@ -1539,6 +1673,28 @@ a list or a table changed the lines round it. Not released.
   words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
   another font of the text made heavier, or in the font the host gives. In the sample files 47
   texts have such words, and every one of them lost some of it before.
+- **Four leftovers of that, on pages saved from a website (L80 to L83, 2027-01-01).** A browser draws
+  the letters of a web font in fonts of its own, many to one family, so a word of two of them had no
+  one look and a new word took its neighbour's colour: they count as one font now. Bold that the
+  browser made of a family without one is called plain in the file; it is told by the real font of the
+  same name beside it. A typewriter word keeps its own font in a text that is not in one, and a
+  paragraph in Cairo, Amiri or Inter is corrected in that very face, so a number no longer shrinks
+  (`fontMatch.ts`). Links go along with their words when these are corrected, moved, made larger or
+  taken off (`word_links.rs`); a link on two lines has a place on each, and a button or a card stays
+  where it is drawn. Sample: `tests/fixtures/edit/web-page.pdf`; tests: `edit_web_page.rs`, and in a
+  browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
+  words of that family too; a typewriter web font, or a typewriter word with a letter its font lacks,
+  comes in the given font. Not tried on Windows, a Mac or the iPhone.
+- **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
+  know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
+  guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now
+  (`made_bold`). And a corrected number took its size from the width of the old one, so 3,400.00
+  came at 10.9 in a column of 12, and 12 beside it at 12: a text of figures is now set as tall as
+  its figures were (`size_matching_figures` in `warraq-core/src/text.rs`), within 3% in Arial's and
+  Calibri's widths. It is never set larger than it was, so in a serif column, where Amiri has lower
+  figures, it still stands a little lower. Sample: `tests/fixtures/edit/web-table.pdf`; tests:
+  `edit_web_table.rs`, and in a browser `convert-quality.spec.ts`. The iPhone's Word and Excel ask the
+  same engine; not tried there, nor on Windows or a Mac.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours

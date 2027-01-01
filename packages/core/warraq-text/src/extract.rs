@@ -866,6 +866,7 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
     let is_one_of = |gap: f32, widths: &[f32]| {
         gap > NARROWEST && widths.iter().any(|w| (gap - w).abs() <= AS_WIDE)
     };
+    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
     let mut found = vec![false; line.len()];
 
     if !line.iter().any(|c| is_space(c)) {
@@ -887,7 +888,11 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let words = (1..line.len()).filter(|k| found[*k]).filter_map(gaps);
         let words = each_once(words.collect());
         for (k, found) in found.iter_mut().enumerate().skip(1) {
-            *found |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
+            // Of single figures in a row ("7 7 7") no gap is wider than the
+            // others: they stand as far apart as the page's spaces are wide.
+            let single = digit(line[k - 1]) && digit(line[k]);
+            *found |= gaps(k)
+                .is_some_and(|gap| is_one_of(gap, &words) || (single && is_one_of(gap, widths)));
         }
         return found;
     }
@@ -907,7 +912,6 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let mut sizes = [line[k - 1].size, line[k].size].into_iter();
         sizes.any(|size| is_one_of(gap / size, &widths))
     };
-    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
     for k in 1..line.len() {
         // Single digits ("5 6 7") have a space on both sides.
         let single = digit(line[k - 1]) && digit(line[k]);
@@ -3309,6 +3313,24 @@ mod tests {
             ("ly", 0.0, 0.0),
         ];
         assert_eq!(texts(&spaced(9.0, 0.28, &astray)), ["digitally"]);
+    }
+
+    /// Figures one by one, each as far from the next: no gap is wider than the
+    /// ones beside it, and "7 7 7" was read as 777 in an Arabic paragraph that
+    /// Chrome prints in Cairo (row L107). They stand a space of the page apart.
+    /// A number that is only set wide does not.
+    #[test]
+    fn lone_figures_a_space_apart_are_no_number() {
+        let page = |figures: &str, apart: f32| {
+            let words = spaced(9.0, 0.22, &[("one two", 0.0, 0.0)]);
+            let row = spaced(39.0, 0.22, &[(figures, apart, 0.0)]);
+            texts(&[words, row].concat()).swap_remove(1)
+        };
+        assert_eq!(page("111111", 0.22), "1 1 1 1 1 1");
+        assert_eq!(page("777", 0.22), "7 7 7");
+        assert_eq!(page("111111", 0.19), "111111");
+        // Letters set wide are a word all the same.
+        assert_eq!(page("TOTAL", 0.22), "TOTAL");
     }
 
     #[test]

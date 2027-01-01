@@ -97,6 +97,41 @@ it('a range is written from its beginning where the line is read from the right'
   expect(read('من', '5-7', 'أيام')).toBe('من 5-7 أيام');
 });
 
+it('a telephone number is written from the group that begins with 0, where print set that on the right', () => {
+  const read = (...texts: string[]) => rangesInOrder(texts.map((text) => ({ text, box: [0, 0, 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  expect(read('٣٣٤٤-٢٢٢-٠١١')).toBe('٠١١-٢٢٢-٣٣٤٤');
+  expect(read('هاتف', '١٢٣٤٥٦٧-٠٥٠')).toBe('هاتف ٠٥٠-١٢٣٤٥٦٧');
+  expect(read('هاتف', '3344-222-011')).toBe('هاتف 011-222-3344');
+  // Already from its beginning, nothing to tell by, or in an English line.
+  for (const text of ['٠١١-٢٢٢-٣٣٤٤', '٠٥٠-١٢٣٤٥٦٧', '٦٠٨-٠١٠١-٦٧٥١٩', '٠١١-٢٢٢-٠٣٣', '3344-222-011']) expect(read(text)).toBe(text);
+  // A date in the digits of Arabic has its day first; one in the others may be written either way.
+  expect(read('٢٠٢٧-٠٢-٠١')).toBe('٠١-٠٢-٢٠٢٧');
+  expect(read('بتاريخ', '2027-02-01')).toBe('بتاريخ 2027-02-01');
+});
+
+it('a number after a Latin word stands as it is read, whatever Arabic the line has', () => {
+  const read = (said: string) => rangesInOrder(said.split(' ').map((text) => ({ text, box: [0, 0, 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  for (const said of ['المرجع Ref 2026-045', 'أمر الشراء PO 4500-012', 'الفاتورة Invoice 2026-012 مدفوعة', 'عقد الصيانة ZOOD 2026-045', 'طابعة المكتب HP 1320-05', 'رقم العقد (CN 2026-014) ساري', 'المقاس Size 12-10', 'الطلب PO 2 : 4500-012']) expect(read(said)).toBe(said);
+  // The last word with letters decides; digits of Arabic are set from the right beside any.
+  expect(read('مكتب ZOOD هاتف 3344-222-011')).toBe('مكتب ZOOD هاتف 011-222-3344');
+  expect(read('مكتب ZOOD مدة 7-5 أيام')).toBe('مكتب ZOOD مدة 5-7 أيام');
+  expect(read('هاتف Tel ٣٣٤٤-٢٢٢-٠١١')).toBe('هاتف Tel ٠١١-٢٢٢-٣٣٤٤');
+});
+
+it('a long number is turned only right after an Arabic word, and not beside a Latin one on its left', () => {
+  const read = (...words: [string, number][]) => rangesInOrder(words.map(([text, x]) => ({ text, box: [x, 0, x + 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  // The reader gives the words of «كتاب ISBN 978-603-04» in this order too.
+  expect(read(['كتاب', 2191], ['978-603-04', 1878], ['ISBN', 1732])).toBe('كتاب 978-603-04 ISBN');
+  // «PO», and «Invoice», were read as figures.
+  expect(read(['8800-012', 2052], ['00', 1957], ['أمر', 1876], ['شراء', 1774])).toBe('8800-012 00 أمر شراء');
+  expect(read(['الفاتورة', 900], ['111170106', 600], ['2026-012', 700], ['مدفوعة', 400])).toBe('الفاتورة 111170106 2026-012 مدفوعة');
+  expect(read(['الفاتورة', 900], ['2026-012', 700], ['111170106', 600], ['مدفوعة', 400])).toBe('الفاتورة 2026-012 111170106 مدفوعة');
+  // Two telephones side by side are each turned.
+  expect(read(['هاتف', 900], ['3344-222-011', 700], ['7788-222-011', 400])).toBe('هاتف 011-222-3344 011-222-7788');
+  // A sign of its own between them parts nothing.
+  expect(read(['فاكس', 900], [':', 880], ['5566-444-011', 700])).toBe('فاكس : 011-444-5566');
+});
+
 it('a 1 that was read for two is put back where two stand', () => {
   /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
   const drawn = (print: string, rule: boolean | 'corner' = false): GreyLine => {

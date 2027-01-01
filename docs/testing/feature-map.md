@@ -147,7 +147,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 |---|---|---|---|---|
 | Edit text: replace a paragraph, Arabic reshaped | Edit tool | **click spec**: editor.spec:50,87; edit-font.spec (8); edit-looks.spec (bold, red and larger words stay so when another word is corrected); edit-unseen.spec (words of Google Docs and titles with running colours are seen in the saved file); edit-lists.spec (an item stays beside its number and goes on under its words, English and Arabic); edit-room.spec (an item written longer stays off the next one, and it is said when no size fits) | Letter spacing of a corrected text is lost | low |
 | Add text where you click | Edit tool | **click spec**: editor.spec:66; added-text.spec (typed on the page, wraps at its edge, stays chosen) | Not tried in the installed app on Windows at 200% (owner's notes of 2026-12-31, N2) | medium |
-| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, dots and marks kept at the foot of the page, 200%, touch); edit-underline.spec (the line under words goes with them); set down on another line: text_blocks.rs | A link box stays where it was when its words move. Not tried in the installed app on Windows | medium |
+| Text moved, made larger or smaller, given a width, deleted: added text and the document's own | Edit tool | **click spec**: added-text.spec (drag, keys, Move, Undo, the saved file read by both engines, Arabic, dots and marks kept at the foot of the page, 200%, touch); edit-underline.spec (the line under words goes with them); set down on another line: text_blocks.rs | A link goes with its words: edit-looks.spec, engine `edit_web_page.rs`. Not tried in the installed app on Windows | medium |
 | Font and size controls, Automatic font, open font library | Edit tool | **click spec**: edit-font.spec | Size control not clicked | low |
 | Pictures: place, move, resize, rotate, crop, replace, delete | Edit tool | **click spec**: edit-pdf.spec:98,164,292 | none found | low |
 | Links: add, move, re-point, remove; unsafe links refused | Edit tool | **click spec**: edit-pdf.spec:183,242,363,387 | none found | low |
@@ -202,7 +202,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (11), tools.spec:89; engine: `redaction/tests.rs`, `redact_pictures.rs` | looks on real Windows and Mac screens | low |
+| Mark text and apply: text gone from the file wherever it hides, the rest of the page as it was, protected files, one mark of two, Save at once, the view stays where it was | Redact | **click spec**: redact-apply.spec (11), tools.spec:89; engine: `redaction/tests.rs`, `redaction/leak_tests.rs`, `redact_pictures.rs` | looks on real Windows and Mac screens | low |
 | Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (15); engine: turned_pages.rs, redact_whole_words.rs, filled_blanks.rs | letters that stand inside each other go together | low |
 | Redact an area | Redact | **click spec**: tools.spec, redact-apply.spec | none found | low |
 | A photo, scan or plan under a mark: only the marked part is painted out  | Redact | engine: redact_pictures.rs, hostile.rs | the iPhone's own screen not tried | medium |
@@ -212,7 +212,7 @@ desktop bug can be fixed and come back in a later update without any test notici
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words) | Not opened in Microsoft Word | medium |
+| Word (keep layout / text only) | Export | **click spec**: export.spec:113,177; convert-quality.spec (tables, words of another look, underlined and crossed-out words, bold that a browser made itself) | Not opened in Microsoft Word | medium |
 | Excel (tables, right-to-left) | Export | **click spec**: export-office.spec:36 | none found | medium |
 | PowerPoint | Export | **click spec**: export-office.spec:67; convert-quality.spec (fonts, tables, words of another look, underlined and crossed-out words) | Not opened in PowerPoint | medium |
 | Text, Markdown, Web page, Page images | Export | **click spec**: export.spec:113,289 | none found | low |
@@ -420,7 +420,7 @@ Since this map was written, every setting has a click spec of its own: `settings
 
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
-| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
+| Island: open by key tap, listen, type instead, answer, stop *(desktop only)* | ask/Island | **click spec, faked desktop host**: e2e:ask scripts ask-island, ask-tap, ask-stop (Esc at every step), ask-truth (ticks, the size of a file), ask-answers (the lighter model's slips), ask-words (errors) (CI step); ask/*.test (29 files) | Fake host: no real key tap, microphone or model | high |
 | Command book: the app's commands, Flatten form and Save's own ending with them, in Arabic and English *(desktop only)* | ask/book.ts | **click spec, faked desktop host**: ask-list.mjs, ask-editor.spec; ask/book.test, coverage.test | none found | medium |
 | Settings book: 73 settings changed by asking *(desktop only)* | ask/settingsBook.ts | **unit tests only**: ask/settingsBook.test, coverage.test | none found | medium |
 | History of requests *(desktop only)* | ask | **click spec, faked desktop host**: ask-history.mjs | none found | low |

@@ -27,6 +27,7 @@ pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 mod word_lines;
+mod word_links;
 mod word_looks;
 
 pub use text::{ParagraphFont, ParagraphReplacement};
@@ -260,6 +261,19 @@ impl Document {
         Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
     }
 
+    /// A page drawn by the engine that reads it, whatever paints it for a
+    /// person (`warraq_render::RenderDoc::look`): the same dot for dot on every
+    /// system. What counts a page's dots asks for this one. PDFium draws thin
+    /// lines and small letters to whole dots, so that the same words moved by a
+    /// few points are not painted in the same ones.
+    pub fn look_at_page(
+        &self,
+        index: usize,
+        scale: f32,
+    ) -> Result<warraq_render::Bitmap, CoreError> {
+        Ok(self.render.look(index, scale.clamp(0.05, 8.0))?)
+    }
+
     /// A page as it is drawn, for an edit that looks at what is round the
     /// words: two pixels to a point, or fewer on a large page. An edit looks
     /// for the room there is and for what a picture under the words shows,
@@ -273,9 +287,9 @@ impl Document {
         let (width, height) = self.page_size(index)?;
         let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
         let bitmap = Rc::new(if text {
-            self.render_page(index, scale)?
+            self.look_at_page(index, scale)?
         } else {
-            self.render_without_text(index, scale)?.0
+            self.textless(|render, _| render.look(index, scale))??
         });
         let mut seen = self.seen.borrow_mut();
         seen.retain(|((page, _), _)| *page == index);
@@ -743,6 +757,15 @@ impl Document {
         index: usize,
         scale: f32,
     ) -> Result<(warraq_render::Bitmap, bool), CoreError> {
+        let scale = scale.clamp(0.05, 8.0);
+        self.textless(|render, hidden| {
+            let hidden = hidden.get(index).copied().unwrap_or(false);
+            Ok((render.render(index, scale)?, hidden))
+        })?
+    }
+
+    /// Asks something of the document without its text: see `Textless`.
+    fn textless<T>(&self, ask: impl FnOnce(&dyn RenderDoc, &[bool]) -> T) -> Result<T, CoreError> {
         if self.textless.borrow().is_none() {
             let (bytes, shown) = self.pdf.without_text()?;
             let render = open_renderer(&self.pdf, bytes, None)?;
@@ -751,8 +774,7 @@ impl Document {
         }
         let cached = self.textless.borrow();
         let (render, hidden) = cached.as_ref().expect("made above");
-        let bitmap = render.render(index, scale.clamp(0.05, 8.0))?;
-        Ok((bitmap, hidden.get(index).copied().unwrap_or(false)))
+        Ok(ask(render.as_ref(), hidden))
     }
 
     /// Rebuild the rasterizer from the edited document.

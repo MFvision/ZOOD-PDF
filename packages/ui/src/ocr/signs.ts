@@ -277,21 +277,46 @@ export function piecesIn(page: GreyLine, word: LineWord): number {
 }
 
 const RANGE = /^(?:(\d{1,3})-(\d{1,3})|([٠-٩]{1,3})-([٠-٩]{1,3}))$/;
+/** Groups of digits of one kind, the last of them beginning with a 0 and the first not. */
+const PHONE_TURNED = /^(?:[1-9]\d*(?:-\d+)*-0\d+|[١-٩][٠-٩]*(?:-[٠-٩]+)*-٠[٠-٩]+)$/;
+/** A date written from its year, 2027-02-01. */
+const YEAR_FIRST = /^\d{4}-\d\d-\d\d$/;
 const LETTERS = /[\u0621-\u064A]{2}/;
 
 /**
  * The words of a line with its ranges written from their beginning. Print sets
  * «من 5-7 أيام» with the 5 on the right, where the Arabic reader starts, and a
  * word is read from its left end: «7-5». Beside Arabic words, or in Arabic
- * digits, a range that falls is one that was turned. Longer numbers, phones
- * among them, stay as they stand.
+ * digits, a range that falls is one that was turned. So is a telephone number
+ * («٠١١-٢٢٢-٣٣٤٤») that ends in the group beginning with its 0: a search for
+ * it found nothing. Other long numbers stay as they stand. So does one in the
+ * digits 0 to 9 after a Latin word, which print sets from the left in an Arabic
+ * line too: «المرجع Ref 2026-045» was saved as 045-2026. The reader may name
+ * that word after the number, or read it as figures, so a long one is turned
+ * only right after an Arabic word, with no Latin one or bare figures on its left.
  */
 export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   const arabic = line.some((word) => LETTERS.test(word.text));
+  const isLatin = (text: string) => /\p{Script=Latin}\P{L}*$/u.test(text);
+  let latin = false;
+  let before = '';
   return line.map((word) => {
+    const last = before;
+    if (/[\p{L}\p{N}]/u.test(word.text)) before = word.text;
+    if (/\p{L}/u.test(word.text)) latin = isLatin(word.text);
+    const arabicDigits = /[٠-٩]/.test(word.text);
+    if (!arabicDigits && (!arabic || latin)) return word;
+    const onLeft = () => line.filter((other) => other.box[0] < word.box[0]).sort((a, b) => b.box[0] - a.box[0])[0]?.text ?? '';
+    const afterArabic = () => /\p{Script=Arabic}\P{L}*$/u.test(last) && !/[٠-٩\d]/.test(last) && !isLatin(onLeft()) && !/^\d+$/.test(onLeft());
+    const turned = PHONE_TURNED.test(word.text) && !YEAR_FIRST.test(word.text);
+    if (turned && (arabicDigits || afterArabic())) {
+      // The next one, beside it, is after the same word.
+      before = last;
+      return { ...word, text: word.text.split('-').reverse().join('-') };
+    }
     const [, a, b, c, d] = RANGE.exec(word.text) ?? [];
     const [from, to] = [a ?? c, b ?? d];
-    if (!from || !to || (a && !arabic)) return word;
+    if (!from || !to) return word;
     const value = (figures: string) => Number(figures.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)));
     return value(from) > value(to) ? { ...word, text: `${to}-${from}` } : word;
   });

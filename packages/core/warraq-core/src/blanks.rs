@@ -305,7 +305,7 @@ impl Document {
         if !fits {
             return None;
         }
-        let bitmap = self.render.render(index, across).ok()?;
+        let bitmap = self.render.look(index, across).ok()?;
         let pixels = grey(&bitmap);
         let seen = scan::look(&Grey {
             width: bitmap.width as usize,

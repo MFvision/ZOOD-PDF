@@ -73,6 +73,7 @@ import { changesUnderWay } from './underWay';
 import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
+import { glided } from '../embed/readingKeys';
 import { asksForPassword } from './openCopy';
 import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -834,6 +835,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [truth],
   );
+  /** The bytes of the file last brought on screen in another's place: until the view has loaded them it shows that other one. */
+  const comingRef = useRef<ArrayBuffer | null>(null);
   /** The files on the other side of each step of the undo history (`edit.stack`). */
   const [copies] = useState(createFileCopies);
   /** The histories of the documents in the background tabs. */
@@ -1293,6 +1296,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
         }
         const opened = await client.open(bytes, password);
+        if (parked) await glided();
         if (sequence !== openSequence.current) return await openBehind(sequence, file, password, options, renewed, { opened });
         // The document being left was read a moment ago, and the other file
         // has been opened since. Changed meanwhile (a letter typed, a stroke
@@ -1310,6 +1314,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let history: AppState['edit']['stack'] | undefined;
         // The page the file on screen is on, or was asked for: read again in place, it comes back there.
         const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        // And the tab being left the page it is on now: a page turned a moment
+        // before the other tab was clicked arrives while that file opens (row G23).
+        if (parked) parked = { ...parked, page: pageHere };
         // A page asked for in the file being left is kept with its tab, not gone to in this one.
         forgetWantedHere();
         // Held from here, not from when the view takes the file up: the page box shows first.
@@ -1362,6 +1369,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // At once: from here the view's side of the file is these bytes,
         // not the document it still shows (`docTruth.ts`).
         giveView(kept);
+        comingRef.current = kept;
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
@@ -2111,6 +2119,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!embed) return;
     return watch(embed, {
       onPage: (page) => {
+        // The page of the file just left: it was told to the one coming, whose
+        // tab then kept it as its own (row G23, second judge, 2027-01-01).
+        const behind = truth.viewBehind<ArrayBuffer>();
+        if (behind !== null && behind === comingRef.current) return;
         if (!warraqOwnsDocument(stateRef.current)) dispatch({ type: 'SET_CURRENT_PAGE', page });
       },
       onHistory: setEmbedHistory,

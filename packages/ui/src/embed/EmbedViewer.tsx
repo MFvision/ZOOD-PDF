@@ -8,7 +8,18 @@ import { isTauriHost, uiLog } from '../core/host-tauri';
 import type { Lang } from '../i18n/messages';
 import { HOLD_MS, LOAD_MS, holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
-import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
+import {
+  SETTLING_MS,
+  capability,
+  disabledCategories,
+  focusPagesIfIdle,
+  holdReadingEdge,
+  holdStart,
+  setZoom,
+  keepWheelWhileSettling,
+  watchZoom,
+  whenLaidOut,
+} from './embedControl';
 import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
@@ -18,7 +29,7 @@ import { installExtendSelection, installLineEnds, installLineSelection, installW
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
 import { installPageStrip } from './pageStrip';
-import { onePageAtATime } from './readingKeys';
+import { movedSince, onePageAtATime, watchMoves } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
 import { installSteadyZoom } from './steadyZoom';
@@ -175,7 +186,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
    * Kept until it is set, so that new bytes of the file arriving first (an
    * edit while a large file is still loading) carry it instead of losing it.
    */
-  const owedRef = useRef<{ name: string; again: boolean; requests: number } | null>(null);
+  const owedRef = useRef<{ name: string; again: boolean; since: number; requests: number } | null>(null);
   /**
    * The EmbedPDF document whose zoom is the person's own, so it is kept as
    * they change it: the one on screen, from the moment it is given the zoom
@@ -194,6 +205,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   /** Stops turning pages with the wheel and Page Down in "One page at a time" (singlePage.ts). */
   const turnsRef = useRef<(() => void) | null>(null);
   useEffect(() => () => turnsRef.current?.(), []);
+  useEffect(() => watchMoves(), []);
   const shadowRef = useRef<ShadowRoot | null>(null);
   const settings = useSettings();
   const night = useNight(theme, settings.nightReading);
@@ -283,6 +295,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // and a page gone to is lost (L25).
     const arriving = !same;
     if (arriving) holdPages(LOAD_MS);
+    const arrivedAt = performance.now();
+    if (arriving) keepWheelWhileSettling(registry, true, HOLD_MS);
     let documentId: string;
     let loaded: Promise<boolean>;
     try {
@@ -330,7 +344,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // the zoom it was left at.
     if (shownRef.current !== currentName) {
       shownRef.current = currentName;
-      owedRef.current = { name: currentName, again: seenRef.current.has(currentName), requests };
+      owedRef.current = { name: currentName, again: seenRef.current.has(currentName), since: arrivedAt, requests };
       seenRef.current.add(currentName);
       setSpreadDirection(shadowRef.current, spreadsRightToLeft(current));
     }
@@ -353,14 +367,19 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       try {
         if (owed) {
           owedRef.current = null;
+          keepWheelWhileSettling(registry, false, SETTLING_MS);
           if (owed.again) {
             // Its thumbnails first: the zoom fits the room they leave.
             comeBackPanel(registry, panelsRef.current.get(currentName));
             applyOpenZoom(registry, 'remember', currentName);
           } else {
             applyOpenSettings(registry, currentName);
-            // A new zoom keeps the middle of the view: a file just opened starts at its top.
-            // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
+          }
+          // A new zoom keeps the middle of the view: a file just opened starts at its top, and
+          // so does one come back to that was left there. One with a page to go to (the page
+          // its tab was left at, a search hit, a citation) is not sent back to the top, nor one
+          // come back to and read on in before its zoom was set.
+          if (!owed.again || !movedSince(owed.since)) {
             holdStart(registry, () => shownRef.current === currentName && owed.requests >= 0 && pageRequests() === owed.requests);
           }
           // Its zoom is set, but for the second look at a small page 120 ms on

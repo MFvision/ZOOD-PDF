@@ -28,6 +28,8 @@ describe('a file wanted smaller', () => {
     for (const words of [
       'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابغى الملف أخف شوي', 'الملف كبير على الايميل', 'الملف ثقيل مرة', 'خل الملف أصغر عشان أرسله', 'المستند كبير ممكن تصغره',
       'can you get this pdf under 5 MB', 'I need this document below 10 megabytes', 'the file must be under 5 MB', 'bring this pdf down to 3 MB', 'ابي الملف أقل من ٥ ميجا', 'خل الملف تحت 5 ميقا', 'نزل حجم الملف ل 5 ميجا',
+      'can I have this at 2 MB', 'can this be 5 MB instead?', 'can you make this under 5 MB?', 'is there a way to have this file at 5 MB?', 'could you get it down to 3 megabytes?',
+      'هل تقدر تخلي الملف أقل من ٥ ميجا؟', 'ممكن تخليه ٥ ميجا؟', 'تقدر تنزل حجم العقد إلى ٣ ميجا؟', 'ممكن يصير الملف تحت ٥ ميجا؟',
       'the file is too big to email', 'this PDF is too large', 'I need this pdf smaller', 'I want the file to be lighter',
     ])
       expect(toolCommand(words), words).toBe('compress');
@@ -39,10 +41,58 @@ describe('a file wanted smaller', () => {
   it('is not what is said of something else, or asked', () => {
     for (const words of [
       'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',
+      'can you email this 5 MB file to Sara?', 'هل ممكن ترسل الملف اللي حجمه ٥ ميجا لسارة؟', 'can this go over 5 MB?', 'can you tell me if this is under 5 MB?', 'can I upload this if the limit is 10 MB?', 'هل الملف أقل من ٥ ميجا؟', 'ممكن أرفع الملف والحد ١٠ ميجا؟',
       'is this file under 5 MB', 'the file is under 5 MB', 'how do I get this pdf under 5 MB', 'keep the pdf under 5 pages', 'get this file under the folder',
       'the file is too big to read in one day', 'I want the icons smaller', 'why is the file too big', 'the file is too big, split it', 'this document is too long',
     ])
       expect(toolCommand(words), words).not.toBe('compress');
+  });
+});
+
+describe('the tool the words name, in everyday Arabic', () => {
+  it('takes the password off where that is asked, and never puts one on instead', () => {
+    for (const words of ['شيل الباسورد من الملف', 'فك الرقم السري', 'شيل الرقم السري', 'الغ حماية الملف', 'take the password off']) expect(toolCommand(words), words).toBe('unlock');
+    for (const words of ['يرجى إزالة كلمة المرور من المستند', 'ابي الملف بدون كلمة سر', 'ابي الملف بدون باسورد', 'I want the file without a password']) expect(toolsNamed(words), words).toEqual(['unlock']);
+  });
+  it('puts one on where nobody is to open it without', () => {
+    for (const words of ['ابي محد يفتح الملف بدون كلمة سر', 'ابي محد يفتح الملف إلا بكلمة سر', 'nobody should open this without a password', "i don't want anyone to open this without a password", 'لا ينفتح الملف بدون باسورد'])
+      expect(toolsNamed(words), words).toEqual(['protect']);
+    expect(toolCommand('اقفل الملف بالرقم السري')).toBe('protect');
+  });
+  it('joins files that are to be one, and makes one PDF of pictures', () => {
+    for (const words of ['خل الملفات كلها في بي دي اف واحد', 'حط الملفين مع بعض', 'put these two files together', 'خلهم ملف واحد']) expect(toolCommand(words), words).toBe('combine');
+    for (const words of ['الصق الملفين ببعض', 'I want one pdf out of these']) expect(toolsNamed(words), words).toEqual(['combine']);
+    for (const words of ['ابي الصور هذي ملف واحد بي دي اف', 'حول الصور لبي دي اف واحد']) expect(toolsNamed(words), words).toEqual(['topdf']);
+  });
+});
+
+describe('a file wanted as a PDF', () => {
+  it('is To PDF, whoever is said to turn it, in Arabic too', () => {
+    for (const words of [
+      'ابي احول ملف وورد الى بي دي اف', 'أبي أحول ملف وورد إلى PDF', 'حول ملف الوورد إلى بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف', 'ودي أخلي ملف الوورد بي دي اف',
+      'خل الوورد بي دي اف', 'نبي نحول العرض إلى بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'سو لي بي دي اف من ملف الوورد', 'طلع لي بي دي اف من هذا الملف',
+      'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'ابي هالصور تصير بي دي اف', 'احفظ الوورد كـ بي دي اف', 'نحتاج الوورد بصيغة بي دي اف', 'ابي نسخة بي دي اف من الوورد', 'لو سمحت حول لي هالوورد بي دي اف', 'عطني الاكسل بي دي اف', 'خل ملف الاكسل اللي فاتحه بي دي اف', 'وورد الى بي دي اف',
+      'can you make my excel a pdf', 'I want to turn a Word file into a PDF', 'I need this Word file as a PDF', 'I have a Word file, I want it as a PDF',
+    ])
+      expect(toolCommand(words), words).toBe('topdf');
+  });
+  it('is the other way round when the PDF is what there is', () => {
+    for (const words of ['حول البي دي اف الى وورد', 'ابي احول بي دي اف الى وورد', 'أبي أحول ملف PDF إلى وورد', 'حول هذا الـ PDF إلى ملف وورد', 'طلع لي وورد من البي دي اف', 'سو لي وورد من هذا البي دي اف', 'ابي احول البي دي اف حق العقد الى وورد',
+      'خل البي دي اف يصير وورد', 'حول لي هالبي دي اف وورد', 'عطني البي دي اف وورد', 'بي دي اف الى وورد', 'turn this PDF into a Word file']) expect(toolCommand(words), words).toBe('word');
+    for (const words of ['حول البي دي اف الى اكسل', 'ابي احول البي دي اف لاكسل']) expect(toolCommand(words), words).toBe('excel');
+    expect(toolCommand('حول البي دي اف صور')).toBe('images');
+  });
+  it('leaves what else is asked of a PDF to its own tool', () => {
+    for (const [words, tool] of [['اضغط البي دي اف', 'compress'], ['ادمج ملفات البي دي اف', 'combine'], ['قسم البي دي اف', 'split'], ['احم البي دي اف بكلمة سر', 'protect'], ['وقع البي دي اف', 'sign'], ['طلع النص من البي دي اف', 'text'], ['لف البي دي اف', 'rotate'], ['خل البي دي اف أصغر', 'compress']] as const)
+      expect(toolCommand(words), words).toBe(tool);
+  });
+  it('is not a PDF spoken of, asked about, opened or sent', () => {
+    for (const words of [
+      'وش معنى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'افتح البي دي اف', 'أرسل البي دي اف لأحمد', 'ابي زود يفتح ملفات بي دي اف', 'الملف بي دي اف', 'عندي ملف بي دي اف', 'عندي بي دي اف أبيه أصغر',
+      'البرنامج الافتراضي للبي دي اف', 'سو لي ملخص من البي دي اف', 'حول لي المبلغ', 'خل البي دي اف يفتح بزود دايم', 'اكتب ايميل لأحمد عن تحويل الوورد الى بي دي اف', 'ابي أرسل الوورد والبي دي اف لأحمد', 'الملف وورد مو بي دي اف', 'عندي وورد وبي دي اف',
+      'حول البي دي اف لأحمد', 'حط الصورة في البي دي اف', 'سوي لي جدول من البي دي اف', 'ابي ارسل ملف بي دي اف لسارة', 'is it a Word file or a PDF',
+    ])
+      expect(toolCommand(words), words).not.toBe('topdf');
   });
 });
 

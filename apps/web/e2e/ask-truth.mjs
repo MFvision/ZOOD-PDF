@@ -292,6 +292,27 @@ for (const [words, what, locale] of [
     await page.close();
   };
 
+// A file turned into another kind, said in Arabic: «بي دي اف» was read as words of the "default app" setting, which
+// opened instead (the third judge, 2027-01-01), and «وورد من البي دي اف» made a PDF. The tool named
+// runs, without asking the model which; asked how, it is answered.
+for (const [words, file, tool] of [
+  ['ابي احول ملف وورد الى بي دي اف', '/docs/عقد.docx', 'topdf'], ['عندي ملف وورد أبيه بي دي اف', '/docs/عقد.docx', 'topdf'],
+  ['سو لي وورد من هذا البي دي اف', '/docs/عقد.pdf', 'word'],
+  // «شيل الباسورد» put a password on, and «حط الملفين مع بعض» changed the tab bar (every tool asked for, 2027-01-01).
+  ['شيل الباسورد من الملف', '/docs/عقد.pdf', 'unlock'], ['خل الملف أصغر', '/docs/عقد.pdf', 'compress'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
+])
+  cases[`«${words}»: ${tool ? `${tool} runs` : 'is answered'}, and no setting opens`] = async () => {
+    const page = await openIsland(browser, base, { files: [file], answers: { ask_command: { ran: true } } }, { locale: 'ar' });
+    await type(page, words);
+    await reply(page, '-plan', plan([{ words, kind: 'do' }]));
+    if (!tool) await reply(page, '-answer', 'اختر الملف ثم تحويل إلى PDF.');
+    await page.waitForTimeout(1000);
+    const ran = (await called(page, 'ask_step_tool')).map((one) => one.tool).join();
+    check(ran === (tool ?? ''), `ran: ${ran || 'nothing'}`);
+    check((await called(page, 'ask_command')).length === 0, 'a setting was opened');
+    await page.close();
+  };
+
 // Told not to do what it does by itself: the setting is turned off, or what is still on is said. "Okay, I won't do
 // that" was the answer to each, with nothing changed (the tester, 2026-12-31).
 for (const [words, setting, value, truth, end, locale] of [
@@ -398,6 +419,87 @@ for (const [name, act] of [['Esc', (page) => page.keyboard.press('Escape')], ['a
       await page.waitForTimeout(900);
       check((await called(page, 'ask_command')).length === before, 'a yes after Esc did it');
     }
+    await page.close();
+  };
+
+// How big a file is, is read from the file: the lighter model said "yes, it is under 5 MB" of one nobody had measured
+// (the computer extra judge, 2027-01-01). No model is asked, and nothing is ticked.
+const MB = 1024 * 1024;
+const big = { files: ['/docs/Contract.pdf'], sizes: { 'Contract.pdf': Math.round(7.3 * MB) } };
+const open = (document) => ({ files: [], ours: true, answers: { ask_document: document, ask_book: { entries: [] } } });
+for (const [words, scenario, locale, truth, name] of [
+  ['is this pdf under 5 MB?', big, 'en-US', /No\. Contract\.pdf is 7\.3 MB/],
+  ['هل حجم الملف أقل من ٥ ميجا؟', big, 'ar', /لا\. حجم Contract\.pdf هو 7\.3 MB/],
+  ['how big is this file', big, 'en-US', /Contract\.pdf is 7\.3 MB/],
+  ['كم حجم الملف', big, 'ar', /حجم Contract\.pdf هو 7\.3 MB/],
+  ['is this pdf under 5 MB?', open({ name: 'Lease.pdf', bytes: 2 * MB }), 'en-US', /Yes\. Lease\.pdf is 2\.0 MB/, 'open in ZOOD PDF'],
+  ['هل حجم الملف أقل من ٥ ميجا؟', open({ name: 'Lease.pdf', bytes: 2 * MB }), 'ar', /نعم\. حجم Lease\.pdf هو 2\.0 MB/, 'open in ZOOD PDF'],
+  ['is this pdf under 5 MB?', open(null), 'en-US', /No file is selected/, 'nothing open in ZOOD PDF'],
+  ['is this pdf under 5 MB?', { files: [], ours: true, refuses: { ask_document: 'E_ASK: ZOOD PDF did not answer' } }, 'en-US', /could not read the size of the open file/, 'ZOOD PDF does not answer'],
+  ['is this pdf under 5 MB?', { files: [] }, 'en-US', /No file is selected/, 'none chosen'],
+  ['هل حجم الملف أقل من ٥ ميجا؟', { files: [] }, 'ar', /لم يُحدَّد أي ملف/, 'none chosen'],
+  // Given the size, the lighter model still said "yes, 7.4 is under 2": ZOOD compares them (the same judge).
+  ['does the contract exceed 5 MB?', big, 'en-US', /Contract\.pdf is 7\.3 MB\. That is more than 5 MB/],
+  ['هل حجم العقد اقل من ٢ ميجا؟', big, 'ar', /حجم Contract\.pdf هو 7\.3 MB\. وهذا أكثر من 2 MB/],
+  ['هل يتعدى الملف ٢٠ ميجابايت؟', big, 'ar', /وهذا أقل من 20 MB/],
+  ['is it small enough to email?', big, 'en-US', /Contract\.pdf is 7\.3 MB\. Many email services/],
+  ['الملف كبير على الإيميل؟', big, 'ar', /7\.3 MB.*خدمات بريد/],
+  ['is this pdf under 5 MB?', { files: ['/docs/Gone.pdf'] }, 'en-US', /could not read the size of Gone\.pdf/, 'it has gone'],
+])
+  cases[`"${words}"${name ? `, ${name}` : ''}: answered from the file`] = async () => {
+    const page = await openIsland(browser, base, scenario, { locale });
+    await type(page, words);
+    await page.waitForTimeout(1200);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check((await called(page, 'ask_think')).length === 0, `a model was asked: ${shown}`);
+    check(truth.test(shown), `not said: ${shown}`);
+    check(!(await ticked(page)), 'ticked');
+    await page.close();
+  };
+// With a dot in it the request is read by the planner first; the size is still no model's to say.
+for (const [words, truth] of [['is Contract.pdf under 5 MB?', /No\. Contract\.pdf is 7\.3 MB/], ['is Budget.pdf under 5 MB?', /Budget\.pdf is not selected/]])
+  cases[`"${words}": the planner reads it, and the answer is from the file`] = async () => {
+    const page = await openIsland(browser, base, big, { locale: 'en-US' });
+    await type(page, words);
+    await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+    await page.waitForTimeout(900);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check((await called(page, 'ask_think')).length === 1, `a model was asked for the answer: ${shown}`);
+    check(truth.test(shown), `not said: ${shown}`);
+    await page.close();
+  };
+// To be done, with a size only named in it: never answered with how big the file is (the same judge's second list).
+for (const [words, locale] of [['can you email this 5 MB file to Sara?', 'en-US'], ['هل السياسة تمنع المرفقات فوق ١٠ ميجا؟', 'ar'], ['does this invoice bill us for 500 MB?', 'en-US']])
+  cases[`"${words}": not answered with the file's size`] = async () => {
+    const page = await openIsland(browser, base, big, { locale });
+    await type(page, words);
+    await page.waitForTimeout(900);
+    const shown = (await card(page)).replace(/\n+/g, ' | ');
+    check(!/7\.3 MB/.test(shown), `answered with the size: ${shown}`);
+    await page.close();
+  };
+cases['two things in one message, the first a size: it is read from the file, and the second is done'] = async () => {
+  const page = await openIsland(browser, base, { ...big, answers: { ask_command: { ran: true } } }, { locale: 'en-US' });
+  await type(page, 'is this pdf under 5 MB? and then compress this pdf');
+  await reply(page, '-plan', plan([{ words: 'is this pdf under 5 MB?', kind: 'answer' }, { words: 'compress this pdf', kind: 'do' }]));
+  await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'ask_step_tool'), null, { timeout: 8000 });
+  await page.evaluate(() => globalThis.__emit('ask://tool-done', { ticket: globalThis.__ticket(), tool: 'compress', made: [{ name: 'Smaller.pdf', path: '/docs/Smaller.pdf' }], failed: 0, closed: false }));
+  await page.waitForFunction(() => globalThis.document.querySelectorAll('.ask-steps > li.is-done, .ask-steps > li.is-answered').length === 2, null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+  const shown = (await card(page)).replace(/\n+/g, ' | ');
+  check((await called(page, 'ask_think')).length === 1, `a model was asked for the size: ${shown}`);
+  check(shown.includes('Contract.pdf is 7.3 MB'), `not said: ${shown}`);
+  check((await kept(page)).includes('Contract.pdf is 7.3 MB'), 'not in History');
+  await page.close();
+};
+for (const [words, locale] of [['is this file a bit heavy, or is it over 5 MB or under 10 MB?', 'en-US'], ['هل الملف فوق ٥ ميجا أو تحت ١٠ ميجا؟', 'ar']])
+  cases[`"${words}": the model is told the size`] = async () => {
+    const page = await openIsland(browser, base, big, { locale });
+    await type(page, words);
+    await reply(page, '-plan', plan([{ words, kind: 'answer' }]));
+    await thinks(page, '-answer');
+    const asked = JSON.stringify((await called(page, 'ask_think')).at(-1));
+    check(asked.includes('Contract.pdf (7.3 MB'), `told: ${asked.slice(-600)}`);
     await page.close();
   };
 

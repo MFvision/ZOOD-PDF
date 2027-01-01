@@ -109,7 +109,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
+import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { arabicShare, languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
@@ -199,6 +199,8 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
+import { aboutSize, sizeAnswer, sizeAsked, withSizes } from './fileSize';
+import type { SizedFile } from './fileSize';
 import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
@@ -1884,6 +1886,34 @@ function Island() {
   };
 
   /**
+   * The sizes of the files a question is about: those chosen, or the one
+   * open in ZOOD PDF when that was in front. Read by the host or the editor
+   * from the file itself; one that cannot be read is `null`, never a guess.
+   */
+  const sizesOf = async (moment: HostMoment): Promise<SizedFile[]> => {
+    if (!moment.files.length && !moment.ours) return [];
+    const found = await (moment.files.length ? invokeHost('ask_file_sizes') : invokeHost('ask_document').then((one) => [one])).catch(onlyLogged("reading a file's size"));
+    // ZOOD PDF did not say: there may be a file open, whose size is not known.
+    if (!found && !moment.files.length) return [{ name: '', bytes: null }];
+    const read = (Array.isArray(found) ? found : []).filter((one): one is SizedFile => typeof (one as SizedFile | null)?.name === 'string');
+    const sized = read.map(({ name, bytes }) => ({ name, bytes: typeof bytes === 'number' && bytes >= 0 ? bytes : null }));
+    return moment.files.length && !sized.length ? moment.files.map((name) => ({ name: baseName(name), bytes: null })) : sized;
+  };
+
+  /** "Is this file under 5 MB?": answered from the file (`fileSize.ts`), no model asked. False when it asks something else. */
+  const sizeLane = async (words: string, spoken: boolean, moment: HostMoment): Promise<boolean> => {
+    const mine = era.current;
+    const question = sizeAsked(words, moment.files.map(baseName));
+    if (!question || (question.loose && !moment.files.length && !moment.ours)) return false;
+    const { say, known } = sizeAnswer(question, await still(mine, sizesOf(moment)), languageOf(words));
+    uiLog(`ask: a file's size, ${known ? 'read' : 'not read'}`);
+    // Kept as the step's result: in a list with more to do it is read on the last card.
+    if (known) verdict.current = { ...answered(), result: say };
+    sayOnly(words, say, spoken, !known);
+    return true;
+  };
+
+  /**
    * An answer in plain words, shown as it is written (`answer.ts`). `question`
    * is what to answer; `whole` the whole message when the rest of it was
    * other steps'. A general question is answered without the window or a
@@ -1905,6 +1935,10 @@ function Island() {
     const whole = how.whole ?? question;
     const language = languageOf(whole);
     const mine = era.current;
+    // A step of a list that asks a file's size, or a question the planner read first ("is Contract.pdf under 5 MB?").
+    if (await still(mine, sizeLane(question, spoken, moment))) return;
+    // Asked about size in other words: the model is told the sizes, or it makes one up.
+    const sized = aboutSize(question) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), question) : null;
     soloIs('answer');
     const prefs = readAskPreferences();
     const memory = await still(mine, machineMemoryGiB());
@@ -1924,7 +1958,7 @@ function Island() {
           language,
           notes: notes ? notesFor(whole, language, roomy ? 2400 : 1000) : [],
           about: notes ? readStyle().about : '',
-          files: how.general ? [] : moment.files.map(baseName),
+          files: sized ?? (how.general ? [] : moment.files.map(baseName)),
           window: tapped ? { app: moment.app, title: moment.title, text } : null,
           documents,
           windowBudget: roomy ? 2400 : 1200,
@@ -2340,6 +2374,8 @@ function Island() {
     asked += 1;
     const id = `ask-${Date.now()}-${asked}`;
     const moment = momentOf(await still(mine, invokeHost('ask_moment')));
+    // "Is this file under 5 MB?": from the file itself, before anything that would guess.
+    if (!chosen && !past && refused === null && !replying && (await still(mine, sizeLane(words, spoken, moment)))) return;
     // A question for a general assistant ("what is the weather like in winter?", «كيف أسوي مشروع؟»):
     // answered in words by the best model, without a picture of the screen or the window's text.
     const general = !chosen && (replying || refused !== null || (asksAGeneralQuestion(words) && !asksForASetting(words)));
@@ -2351,7 +2387,9 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
+    // «حط اسم الشركة فوق كل صفحة» is done to the page: by a command of ZOOD's, never by a setting.
+    const ofThePage = asksOfThePage(words);
+    const setting = named && !about && !ofThePage && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
     // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
     if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
@@ -2374,8 +2412,8 @@ function Island() {
     if (setting && (await still(mine, settingsLane(words, spoken)))) return;
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
     // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
-    const ofTheFile = /\b(?:files?|pdfs?|documents?)\b|(?:ملف|مستند)/.test(words.toLowerCase()) && toolCommand(words) !== null;
-    if (setting && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
+    const ofTheFile = /\b(?:files?|pdfs?|documents?|word|excel|powerpoint)\b|(?:ملف|مستند|بي دي [اإأ]?ف|وورد|[اإأ]كسل|بوربوينت|صور)/.test(words.toLowerCase()) && toolCommand(words) !== null;
+    if ((setting || (ofThePage && named && !about && moment.ours)) && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours, setting)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
       uiLog(`ask: no setting matched "${words}"`);
@@ -2415,8 +2453,10 @@ function Island() {
     const text = general ? '' : await still(mine, wordsOfWindow(moment, model));
     const tapped = !general && (moment.app !== '' || moment.title !== '' || text !== '');
     const documents = await still(mine, lookUp(general ? '' : moment.title, `${text}\n${words}`));
+    const sized = aboutSize(words) && (moment.files.length > 0 || moment.ours) ? withSizes(await still(mine, sizesOf(moment)), words) : null;
     const context: Moment = {
-      files: moment.files,
+      // With nothing chosen they stay none: a quick tool needs a file chosen (`plan.ts`).
+      files: moment.files.length ? (sized ?? moment.files) : moment.files,
       screen,
       profiles: wallet?.profiles ?? [],
       window: tapped ? { app: moment.app, title: moment.title, text } : null,
@@ -2757,19 +2797,19 @@ function Island() {
    * Commands and settings by their words one by one (`fuzzy.ts`): "lock it
    * with a password" is Protect. Done when one is clearly meant; when a few
    * could be, they are offered, and nothing is done until one is chosen.
-   * False when none comes close, for the models.
+   * False when none comes close, for the models. `settings` false: the commands alone.
    */
-  const fuzzyLane = async (words: string, spoken: boolean, ours: boolean): Promise<boolean> => {
+  const fuzzyLane = async (words: string, spoken: boolean, ours: boolean, settings = true): Promise<boolean> => {
     if (!intentOf(words) && /[?؟]|^(?:what|why|which|who|is|are|does|ما |ماذا|وش |ايش|ليش|لماذا|هل )/i.test(words.trim())) return false;
     // A question about the world ("how many days until Ramadan", «متى العيد») is the model's.
     if (asksTheWorld(words)) return false;
     const entries = await still(era.current, bookNow(ours));
-    const sure = fuzzyPick(withoutReason(words), entries, true);
+    const sure = fuzzyPick(withoutReason(words), entries, true, settings);
     if (sure) {
       await runPicked(sure, words, spoken);
       return true;
     }
-    const offers = fuzzyOffers(withoutReason(words), entries, true);
+    const offers = fuzzyOffers(withoutReason(words), entries, true, settings);
     if (offers.length === 0) return false;
     const language = languageOf(words);
     aloud(
@@ -3138,6 +3178,8 @@ function Island() {
           // What the click opened has time to show.
           await sleep(700);
         }
+        // Stopped in that time: what opened is not looked at.
+        if (!live()) return;
         taken.push(step.say);
         show(step.say, index, 0, 'looking');
         await invokeHost('ask_look_again');

@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
+import { asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -62,8 +62,9 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
+  const ofThePage = asksOfThePage(words);
   const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || saidInPassing(words) || asksOfAnother(words);
-  if (!question && (about || !settingFirst(withoutReason(words)))) {
+  if (!question && (about || ofThePage || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
     if (parts.length && steps.every(Boolean))
@@ -71,16 +72,16 @@ function route(words: string, list: BookEntry[]): string {
   }
   if (about) return 'MODEL';
   words = withoutReason(words);
-  if (said || !/[?؟]/.test(words)) {
+  if (!ofThePage && (said || !/[?؟]/.test(words))) {
     const asked = settingAsked(words, true);
     if (asked) return `setting:${asked.entry.id}=${asked.value ?? ''}`;
     const page = settingsPageAsked(words);
     if (page !== undefined) return `page:${page ?? 'general'}`;
   }
   if (!question && !asksTheWorld(words)) {
-    const picked = fuzzyPick(words, list);
+    const picked = fuzzyPick(words, list, true, !ofThePage);
     if (picked) return picked.kind === 'book' ? `book:${picked.step.id}` : `setting:${picked.ask.entry.id}=${picked.ask.value ?? ''}`;
-    const offers = fuzzyOffers(words, list).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
+    const offers = fuzzyOffers(words, list, true, !ofThePage).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
     if (offers.length) return `offer: ${offers.join(' , ')}`;
   }
   return 'MODEL';
@@ -119,7 +120,7 @@ describe('Ask ZOOD reach', () => {
 
   it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
     const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !new RegExp(id).test(got));
-    expect(missed).toEqual([]);
+    expect(missed.map(String)).toEqual([]);
   }, 30_000);
 
   it('takes none of its own settings for another program\'s', () => {
@@ -139,6 +140,12 @@ describe('Ask ZOOD reach', () => {
       }
     }
   });
+
+  // One word in common was enough: «الصفحات» opened the page list, «أرقام» the page numbers, "documents" the library.
+  it.each([
+    ['ابي الصفحات صور', 'tool-export'], ['ابي أطمس أرقام الجوالات', 'tool-redact'], ['join these documents', 'tool-combine'], ['ضيف خانات تعبئة على الملف', 'tool-prepareForm'],
+    ['fill this form with my details', 'tool-fillSign'], ['حط قفل على هالملف', 'tool-protect'],
+  ])('"%s" is %s in ZOOD PDF', (words, id) => expect(route(words, entries('ar'))).toBe(`book:${id}`));
 
   it('takes nothing that goes on to ask for something as said in passing', () => {
     const asked = ['good morning, make it dark', 'good night mode', 'go home', 'take me home', 'off', 'back', 'night', 'start with the home screen', 'going dark', 'get a bigger text', 'coming back to where I left off', 'الوضع الليلي', 'صباح الخير خل الوضع داكن', 'افتح الرئيسية', 'رجع الإعدادات'];

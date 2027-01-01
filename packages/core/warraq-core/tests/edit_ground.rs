@@ -104,7 +104,7 @@ fn near(a: Colour, b: Colour) -> bool {
 
 /// How much of a box of the page is one colour, of 0 to 1.
 fn share(doc: &Document, page: usize, [x0, y0, x1, y1]: [f32; 4], of: Colour) -> f32 {
-    let picture = doc.render_page(page, PX).unwrap();
+    let picture = doc.look_at_page(page, PX).unwrap();
     let steps = |from: f32, to: f32| ((to - from) * PX) as usize;
     let (across, down) = (steps(x0, x1), steps(y0, y1));
     let places = (0..down).flat_map(|j| (0..across).map(move |i| (i, j)));
@@ -131,7 +131,7 @@ fn a_dark_heading_stays_dark_and_has_room_for_a_longer_word() {
                 .filter(|t| t.text == *old)
                 .min_by(|a, b| a.bbox.1.total_cmp(&b.bbox.1));
             let (x, y, w, h) = was.expect("a cell of the heading").bbox;
-            let picture = doc.render_page(page, PX).unwrap();
+            let picture = doc.look_at_page(page, PX).unwrap();
             let band = colour(&picture, x - 1.5, y + h / 2.0);
             assert!(!near(band, WHITE), "{old:?} stands on a band");
 

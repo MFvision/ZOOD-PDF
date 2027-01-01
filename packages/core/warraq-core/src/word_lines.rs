@@ -49,7 +49,7 @@ pub(crate) struct OwnLines {
 }
 
 /// The size a line is set in, and its baseline.
-fn set(line: &TextLine) -> (f32, f32) {
+pub(crate) fn set(line: &TextLine) -> (f32, f32) {
     let size = line.height / 1.2;
     (size, line.y + size)
 }
@@ -117,28 +117,11 @@ impl OwnLines {
     /// The lines to draw with the words that are set in the paragraph now,
     /// which stand on the page in `lines`.
     pub fn under(&self, lines: &[TextLine]) -> Vec<NewLine> {
-        let texts: Vec<Vec<char>> = lines.iter().map(|l| l.text.chars().collect()).collect();
-        let new: Vec<&[char]> = texts
-            .iter()
-            .flat_map(|chars| words(chars).into_iter().map(|word| &chars[word]))
-            .collect();
-        let mut carried = carried(&self.words, &new).into_iter();
         let mut out = vec![];
-        for (line, chars) in lines.iter().zip(&texts) {
-            let mut under: Vec<Under> = vec![0; chars.len()];
-            let mut blank: Option<(usize, Under)> = None;
-            for word in words(chars) {
-                let Some((letters, after)) = carried.next() else {
-                    break;
-                };
-                if let Some((from, held)) = blank.replace((word.end, after)) {
-                    under[from..word.start].fill(held);
-                }
-                under[word].copy_from_slice(&letters);
-            }
+        for (line, (chars, under)) in lines.iter().zip(carried_to(&self.words, lines)) {
             let (size, baseline) = set(line);
             for (k, kind) in self.kinds.iter().enumerate() {
-                let stretches = stretches(line, chars, &under, 1 << k).into_iter();
+                let stretches = stretches(line, &chars, &under, 1 << k).into_iter();
                 out.extend(stretches.map(|(from, to)| NewLine {
                     like: kind.like,
                     from,
@@ -150,6 +133,33 @@ impl OwnLines {
         }
         out
     }
+}
+
+/// The characters of each of these lines, and what each has of what the words
+/// had that they stand in the place of.
+pub(crate) fn carried_to(old: &[Word], lines: &[TextLine]) -> Vec<(Vec<char>, Vec<Has>)> {
+    let texts: Vec<Vec<char>> = lines.iter().map(|l| l.text.chars().collect()).collect();
+    let new: Vec<&[char]> = texts
+        .iter()
+        .flat_map(|chars| words(chars).into_iter().map(|word| &chars[word]))
+        .collect();
+    let mut carried = carried(old, &new).into_iter();
+    let mut out = vec![];
+    for chars in &texts {
+        let mut has: Vec<Has> = vec![0; chars.len()];
+        let mut blank: Option<(usize, Has)> = None;
+        for word in words(chars) {
+            let Some((letters, after)) = carried.next() else {
+                break;
+            };
+            if let Some((from, held)) = blank.replace((word.end, after)) {
+                has[from..word.start].fill(held);
+            }
+            has[word].copy_from_slice(&letters);
+        }
+        out.push(has);
+    }
+    texts.into_iter().zip(out).collect()
 }
 
 /// Which of the lines the page draws make `look`, when together they cover
@@ -186,7 +196,7 @@ fn covering(look: &LookLine, on: Vec<&DrawnLine>) -> Option<Vec<usize>> {
 }
 
 /// The words of a line and what is under each of their letters.
-fn words_of(line: &TextLine, here: &[(LookLine, Under)]) -> Vec<Word> {
+pub(crate) fn words_of(line: &TextLine, here: &[(LookLine, Under)]) -> Vec<Word> {
     let chars: Vec<char> = line.text.chars().collect();
     let under = |k: usize| -> Under {
         let Some((x0, x1)) = line.spans.get(k) else {
@@ -211,7 +221,12 @@ fn words_of(line: &TextLine, here: &[(LookLine, Under)]) -> Vec<Word> {
 }
 
 /// From where to where a line of text has `kind` under it, as it is seen.
-fn stretches(line: &TextLine, chars: &[char], under: &[Under], kind: Under) -> Vec<(f32, f32)> {
+pub(crate) fn stretches(
+    line: &TextLine,
+    chars: &[char],
+    under: &[Under],
+    kind: Under,
+) -> Vec<(f32, f32)> {
     let has = |k: &usize| under[*k] & kind != 0;
     let mut order: Vec<usize> = (0..chars.len()).collect();
     if line.spans.len() != chars.len() {

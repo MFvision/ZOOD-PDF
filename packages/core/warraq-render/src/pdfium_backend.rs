@@ -1,5 +1,7 @@
-//! PDFium backend (native). Rendering only; glyphs come from the hayro device so
-//! that text behaves identically on every target.
+//! PDFium paints (native, the computer app), and nothing more: whatever is
+//! asked about a page, and every picture of it the engine itself looks at,
+//! comes from the reader a browser has too, so that a file is read, searched,
+//! edited and redacted the same way on every system.
 use crate::{Bitmap, RenderDoc, RenderError};
 use pdfium_render::prelude::*;
 use std::sync::{Arc, OnceLock};
@@ -23,12 +25,7 @@ pub struct PdfiumDoc {
     /// The file, shared with the reader below and with whoever opened it.
     bytes: Arc<Vec<u8>>,
     password: Option<String>,
-    /// Every page's size as PDFium gives it, `None` for one it cannot tell.
-    /// Read once, as the file opens: PDFium was started on the whole file
-    /// again for each page asked about, and the app asks about every page of
-    /// a file it opens, and again after each page change. A 2,000-page file
-    /// spent 11 seconds there each time (2026-12-31).
-    sizes: Vec<Option<(f32, f32)>>,
+    /// Reads the file, and paints what PDFium cannot.
     text: crate::hayro_backend::HayroDoc,
 }
 
@@ -38,32 +35,15 @@ impl PdfiumDoc {
         password: Option<&str>,
     ) -> Result<Self, RenderError> {
         let bytes = bytes.into();
-        let p = pdfium().ok_or_else(|| {
-            RenderError::Render("PDFium library not found (set PDFIUM_LIB_DIR)".into())
-        })?;
-        let loaded = p
-            .load_pdf_from_byte_slice(&bytes, password)
-            .map_err(|e| match e {
-                PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => {
-                    RenderError::Password
-                }
-                e => RenderError::Parse(format!("{e:?}")),
-            })?;
-        let pages = loaded.pages();
-        let sizes = pages
-            .as_range()
-            .map(|index| {
-                let size = pages.page_size(index).ok()?;
-                Some((size.width().value, size.height().value))
-            })
-            .collect();
-        drop(loaded);
-        let text = crate::hayro_backend::HayroDoc::open(bytes.clone(), password)?;
+        if pdfium().is_none() {
+            return Err(RenderError::Render(
+                "PDFium library not found (set PDFIUM_LIB_DIR)".into(),
+            ));
+        }
         Ok(Self {
+            text: crate::hayro_backend::HayroDoc::open(bytes.clone(), password)?,
             bytes,
             password: password.map(String::from),
-            sizes,
-            text,
         })
     }
     fn doc(&self) -> Result<PdfDocument<'_>, RenderError> {
@@ -72,30 +52,29 @@ impl PdfiumDoc {
             .load_pdf_from_byte_slice(&self.bytes, self.password.as_deref())
             .map_err(|e| RenderError::Parse(format!("{e:?}")))
     }
-}
 
-impl RenderDoc for PdfiumDoc {
-    fn page_count(&self) -> usize {
-        self.sizes.len()
-    }
-    fn page_size(&self, index: usize) -> Result<(f32, f32), RenderError> {
-        self.sizes
-            .get(index)
-            .copied()
-            .flatten()
-            .ok_or(RenderError::Page(index))
-    }
-    fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
+    /// The page as PDFium paints it. An error where it has another page there
+    /// than the reader has: in a damaged file the two can count differently,
+    /// and words would be looked for on the picture of another page.
+    fn paint(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
+        let (width, height) = self.text.page_size(index)?;
+        // Refused before PDFium allocates anything (`MAX_PIXELS`).
+        crate::bitmap_size(width, height, scale)?;
         let d = self.doc()?;
+        if d.pages().len() as usize != self.text.page_count() {
+            return Err(RenderError::Page(index));
+        }
         let p = d
             .pages()
             .get(index as i32)
             .map_err(|_| RenderError::Page(index))?;
-        // Refused before PDFium allocates anything (`MAX_PIXELS`).
-        crate::bitmap_size(p.width().value, p.height().value, scale)?;
-        let w = (p.width().value * scale).floor().max(1.0) as i32;
+        let (w, h) = (p.width().value, p.height().value);
+        if (w - width).abs() > 1.0 || (h - height).abs() > 1.0 {
+            return Err(RenderError::Page(index));
+        }
+        let across = (w * scale).floor().max(1.0) as i32;
         let img = p
-            .render_with_config(&PdfRenderConfig::new().set_target_width(w))
+            .render_with_config(&PdfRenderConfig::new().set_target_width(across))
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
             .as_image()
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
@@ -105,6 +84,22 @@ impl RenderDoc for PdfiumDoc {
             height: img.height(),
             rgba: img.into_raw(),
         })
+    }
+}
+
+impl RenderDoc for PdfiumDoc {
+    fn page_count(&self) -> usize {
+        self.text.page_count()
+    }
+    fn page_size(&self, index: usize) -> Result<(f32, f32), RenderError> {
+        self.text.page_size(index)
+    }
+    fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
+        self.paint(index, scale)
+            .or_else(|_| self.text.render(index, scale))
+    }
+    fn look(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
+        self.text.look(index, scale)
     }
     fn glyphs(&self, index: usize) -> Result<Vec<PositionedGlyph>, RenderError> {
         self.text.glyphs(index)
@@ -118,19 +113,65 @@ impl RenderDoc for PdfiumDoc {
     fn drawing(&self, index: usize) -> Result<crate::Drawing, RenderError> {
         self.text.drawing(index)
     }
+    fn inked_glyphs(&self, index: usize) -> Result<crate::InkedGlyphs, RenderError> {
+        self.text.inked_glyphs(index)
+    }
+    fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {
+        self.text.looks(index)
+    }
+    fn content(&self, index: usize) -> Option<&[u8]> {
+        self.text.content(index)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The sizes read once as the file opens are the ones PDFium gives for
-    /// each page opened by itself, which is how they were read before: turned
-    /// pages, cropped ones and all. Needs the library (`PDFIUM_LIB_DIR`);
-    /// the desktop's own test (`apps/desktop/src-tauri/tests/core_bridge.rs`)
-    /// has it on every build.
+    /// PDFium draws; what a page says, what its words are set in, what they
+    /// paint and its content are read by the one reader, as in a browser. The
+    /// last three were not passed on, and the computer app was told nothing
+    /// was there: Edit and Word lost bold, colour and size, and a mark to
+    /// redact was not fitted to its word (2027-01-01). Needs the library.
     #[test]
-    fn the_sizes_read_at_opening_are_each_page_s_own() {
+    fn a_page_is_read_the_same_with_either_engine_drawing_it() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/");
+        for name in [
+            "corpus/arabic/generated/chrome-notosansarabic-form-layout.pdf",
+            "corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
+            "fixtures/redact/gradient-titles.pdf",
+        ] {
+            let bytes = std::fs::read(format!("{dir}{name}")).unwrap();
+            let Ok(doc) = PdfiumDoc::open(bytes.clone(), None) else {
+                continue;
+            };
+            let reader = crate::hayro_backend::HayroDoc::open(bytes, None).unwrap();
+            let (looks, inked) = (doc.looks(0).unwrap(), doc.inked_glyphs(0).unwrap());
+            assert!(!looks.glyphs.is_empty(), "{name}");
+            assert_eq!(looks, reader.looks(0).unwrap(), "{name}");
+            assert!(!inked.2.is_empty(), "{name}");
+            assert_eq!(inked, reader.inked_glyphs(0).unwrap(), "{name}");
+            assert!(doc.content(0).is_some(), "{name}");
+            assert_eq!(doc.content(0), reader.content(0), "{name}");
+            assert_eq!(
+                doc.marked_glyphs(0).unwrap(),
+                reader.marked_glyphs(0).unwrap(),
+                "{name}"
+            );
+            assert_eq!(
+                doc.drawing(0).unwrap(),
+                reader.drawing(0).unwrap(),
+                "{name}"
+            );
+        }
+    }
+
+    /// PDFium has each page as large as the reader says it is, so it is the
+    /// one that paints: turned pages, cropped ones and all. Needs the library
+    /// (`PDFIUM_LIB_DIR`); the desktop's own test
+    /// (`apps/desktop/src-tauri/tests/core_bridge.rs`) has it on every build.
+    #[test]
+    fn pdfium_paints_every_page_of_the_corpus() {
         let dir = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../tests/corpus/arabic/generated"
@@ -147,10 +188,13 @@ mod tests {
             let loaded = doc.doc().unwrap();
             assert_eq!(doc.page_count(), loaded.pages().len() as usize, "{path:?}");
             for (index, page) in loaded.pages().iter().enumerate() {
-                let own = (page.width().value, page.height().value);
-                assert_eq!(doc.page_size(index).unwrap(), own, "{path:?} page {index}");
+                let (w, h) = doc.page_size(index).unwrap();
+                let same =
+                    (page.width().value - w).abs() < 0.01 && (page.height().value - h).abs() < 0.01;
+                assert!(same, "{path:?} page {index}");
                 pages += 1;
             }
+            assert!(doc.paint(0, 0.2).is_ok(), "{path:?}");
         }
         assert!(pages > 0 || pdfium().is_none(), "no file was compared");
     }
