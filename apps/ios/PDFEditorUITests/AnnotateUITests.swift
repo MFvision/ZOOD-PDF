@@ -206,7 +206,7 @@ final class AnnotateUITests: XCTestCase {
                 let done = fingers.ui.poll(timeout: 3) { whole.value as? String != was }
                 if !done { missed[was, default: 0] += 1 }
                 if !done || press <= 2 {
-                    fingers.window().filter { $0.contains("up at") }.forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
+                    fingers.window().filter { $0.contains(": up") }.forEach { print("TOUCH   \(name) \(press) \(done) | \($0)") }
                 }
             }
             print("TOUCH \(name): of 12 presses missed \(missed["0"] ?? 0) turning on and \(missed["1"] ?? 0) turning off")

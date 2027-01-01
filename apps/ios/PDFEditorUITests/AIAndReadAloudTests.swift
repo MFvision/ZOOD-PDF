@@ -21,10 +21,10 @@ final class AIAndReadAloudTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true, more: [String] = []) throws -> PartBApp {
+    private func launch(language: String = PartBApp.arabic, appearance: String = "light", fixture: String?, fakeAI: Bool = true, more: [String] = [], environment: [String: String] = [:]) throws -> PartBApp {
         var arguments = ["-warraqReset", "1", "-warraqProfileJSON", Self.profileJSON]
         if fakeAI { arguments += ["-warraqFakeAI", "1"] }
-        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments + more)
+        return try PartBApp.launch(language: language, appearance: appearance, fixture: fixture, arguments: arguments + more, environment: environment)
     }
 
     /// A toolbar button, from the bar or, when the bar has folded it away
@@ -110,7 +110,7 @@ final class AIAndReadAloudTests: XCTestCase {
                 (knob.exists ? knob : nameSwitch).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
                 let done = ui.poll(timeout: 5) { nameSwitch.value as? String == wanted }
                 print("TOUCH round \(round), press \(press): \(done), at \(knob.frame)")
-                if !done || press == 1 { said().dropFirst(before).filter { !done || $0.contains("up at") }.forEach { print("TOUCH   \(round).\(press) | \($0)") } }
+                if !done || press == 1 { said().dropFirst(before).filter { !done || $0.contains(": up") }.forEach { print("TOUCH   \(round).\(press) | \($0)") } }
             }
         }
         XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")
@@ -153,6 +153,50 @@ final class AIAndReadAloudTests: XCTestCase {
         XCTAssertEqual(value("البريد الإلكتروني"), "m@example.com")
         XCTAssertEqual(value("رقم الهوية"), "1098765432")
         XCTAssertEqual(value("الجنسية") ?? "", "")
+    }
+
+    /// Measuring only: when the iPad misses the switch. It missed 7 of 10
+    /// presses that turned it on and none that turned it off (run
+    /// 53101315143), where the same switch and field with nothing of ZOOD's
+    /// around them took all. Arabic, English, and Arabic with SwiftUI's
+    /// comparisons worked out at once; a short press and a longer one.
+    func testWhenTheSwitchMisses() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .phone, "the iPhone took every press")
+        let ways: [(String, String, [String: String])] = [
+            ("arabic", PartBApp.arabic, [:]),
+            ("english", PartBApp.english, [:]),
+            ("at once", PartBApp.arabic, ["AG_ASYNC_LAYOUTS": "0"]),
+        ]
+        for (way, language, environment) in ways {
+            let touches = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+            try Data().write(to: touches)
+            let ui = try launch(language: language, fixture: Self.form, more: ["-warraqTouchLog", touches.path], environment: environment)
+            ui.waitForPage(containing: "الاسم")
+            tapToolbar(ui, "document.ai")
+            let autofill = ui.app.buttons["ai.autofill"]
+            XCTAssertTrue(ui.bringUp(autofill), "autofill is offered: \(ui.tree)")
+            autofill.tap()
+            let accept = ui.app.switches["autofill.accept.الاسم الكامل"]
+            XCTAssertTrue(accept.waitForExistence(timeout: 30), "the proposals are listed: \(ui.tree)")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 3))
+            let knob = accept.switches.firstMatch
+            func said() -> [Substring] { ((try? String(contentsOf: touches, encoding: .utf8)) ?? "").split(separator: "\n") }
+            for length in [0.1, 0.4] {
+                var (missed, pressed) = (["0": 0, "1": 0], ["0": 0, "1": 0])
+                for press in 1...16 {
+                    let was = accept.value as? String ?? "?"
+                    let before = said().count
+                    (knob.exists ? knob : accept).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: length)
+                    let done = ui.poll(timeout: 2) { accept.value as? String != was }
+                    pressed[was, default: 0] += 1
+                    if !done { missed[was, default: 0] += 1 }
+                    let times = said().dropFirst(before).filter { $0.contains("late") }.map { $0.prefix(50) }
+                    print("TOUCH \(way) \(length) press \(press), was \(was): \(done ? "taken" : "MISSED") | \(times.joined(separator: " | "))")
+                }
+                print("TOUCH \(way), pressed for \(length): missed \(missed["0"] ?? 0) of \(pressed["0"] ?? 0) turning on, \(missed["1"] ?? 0) of \(pressed["1"] ?? 0) turning off")
+            }
+            ui.app.terminate()
+        }
     }
 
     // MARK: - Without the model

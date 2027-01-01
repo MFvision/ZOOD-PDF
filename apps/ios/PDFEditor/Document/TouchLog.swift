@@ -78,13 +78,16 @@ final class TouchLog: UIGestureRecognizer {
             if pressed == nil { pressed = one as? UISwitch }
             at = one.superview
         }
-        note("down, \(numberOfTouches) here, \(event.allTouches?.count ?? 0) on the screen at \(places(event)) on \(on.joined(separator: " < "))")
+        note("down \(late(event)) ms late, \(numberOfTouches) here, \(event.allTouches?.count ?? 0) on the screen at \(places(event)) on \(on.joined(separator: " < "))")
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         super.touchesMoved(touches, with: event)
         moves += 1
     }
+
+    /// How long the touch waited for the app to look at it.
+    private func late(_ event: UIEvent) -> Int { Int((ProcessInfo.processInfo.systemUptime - event.timestamp) * 1000) }
 
     private func places(_ event: UIEvent) -> String {
         (event.allTouches ?? []).map { touch in
@@ -105,7 +108,7 @@ final class TouchLog: UIGestureRecognizer {
 
     private func lifted(_ how: String, _ event: UIEvent) {
         let busy = (event.allTouches?.first?.gestureRecognizers ?? []).filter { $0 !== self && (pressed != nil || ($0.state != .possible && $0.state != .failed)) }
-        note("\(how) at \(places(event)) after \(moves) moves\(switched)\(busy.isEmpty ? "" : ", heard by \(busy.map { "\(type(of: $0)) \($0.state.rawValue)" }.joined(separator: ", "))")")
+        note("\(how) \(late(event)) ms late at \(places(event)) after \(moves) moves\(switched)\(busy.isEmpty ? "" : ", heard by \(busy.map { "\(type(of: $0)) \($0.state.rawValue)" }.joined(separator: ", "))")")
         let down = (event.allTouches ?? []).contains { $0.phase != .ended && $0.phase != .cancelled }
         guard !down else { return }
         state = .failed
