@@ -204,6 +204,11 @@ cargo test --manifest-path packages/core/Cargo.toml
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --test tool_pages  # one suite
 cargo check --manifest-path packages/core/Cargo.toml --target wasm32-unknown-unknown -p warraq-core
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ffi ffi::  # iOS C ABI
+# the same tests as the Windows and Mac app is built, PDFium painting (pip install pypdfium2;
+# a target folder of its own). A run without it says nothing about those two (2027-01-01).
+PDFIUM_LIB_DIR=$(python3 -c "import pypdfium2_raw,os;print(os.path.dirname(pypdfium2_raw.__file__))") \
+  CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo test --manifest-path packages/core/Cargo.toml \
+  --features warraq-core/pdfium,warraq-render/pdfium
 
 # Desktop host (a Mac or Windows; it does not compile in a Linux cloud session)
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
@@ -346,6 +351,9 @@ The engine (Rust):
 - **A tool's work is an op.** Add `"<tool>.<verb>"` in `warraq-core/src/tools/<tool>.rs`
   (arguments are camelCase JSON, bytes travel as blobs) and describe it in `API.md`. The
   bridges carry any op, so the WASM bindings, worker and desktop bridge need no change.
+- **Every question of `RenderDoc` is answered by both of its engines.** It has no default answers:
+  one of them told the computer app "nothing known" about bold, colour and ink while every browser
+  check passed. PDFium only paints what a person sees; what the engine looks at is `look`.
 - **No panic on anything read from a file:** no `unwrap`, `expect` or bare indexing on parsed
   data outside tests. In a browser a panic ends the engine for that tab.
 - **Limits are named constants** (`MAX_*`) beside the code they guard, with the reason. A new
