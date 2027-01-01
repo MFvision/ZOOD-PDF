@@ -3,6 +3,7 @@ import {
   asciiDigits,
   draftGrammar,
   draftSystemPrompt,
+  detailLeftOut,
   draftUserMessage,
   fitWindowText,
   holdsNoConversation,
@@ -305,5 +306,39 @@ describe('how the person writes', () => {
     expect(
       examplesFor({ about: '', examples: 'One line here.\nAnother line that is long.' }, 20),
     ).toEqual(['One line here.']);
+  });
+});
+
+// The real lighter model (2027-01-01): the question was dropped, and the caller swapped.
+describe('a detail that was asked for and left out', () => {
+  const window = (line: string) => `From: Sara\nDear Mohammed,\n${line}\nRegards, Sara`;
+  it('is found, with the sentence that asks it', () => {
+    for (const [line, reply, asked] of [
+      ['What is your mobile number? I will call you today.', 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', 'What is your mobile number?'],
+      ['Please send me your bank account number and the amount.', 'Thank you, the amount is 300 SAR.', 'Please send me your bank account number and the amount.'],
+      ['When can we meet, and where is your office?', 'We can meet on Sunday at ten.', 'When can we meet, and where is your office?'],
+      ['وش رقم جوالك؟ بكلمك اليوم.', 'أهلًا سارة، بكلمك اليوم.', 'وش رقم جوالك؟'],
+      ['زودني برقم الآيبان لو سمحت.', 'أهلًا سارة، أبشري.', 'زودني برقم الآيبان لو سمحت.'],
+      ['Could you share your email address?', 'Sure, happy to help.', 'Could you share your email address?'],
+    ] as const)
+      expect(detailLeftOut(reply, window(line)), line).toBe(asked);
+  });
+  it('is none where the reply gives it, leaves it blank or speaks of it, or nobody asked', () => {
+    for (const [line, reply] of [
+      ['What is your mobile number?', 'It is 0551234567.'],
+      ['What is your mobile number?', 'You can call me on [mobile number].'],
+      ['What is your mobile number?', 'I would rather not share my number.'],
+      ['Please send me the bank account number.', 'I will send you the account number as soon as I have it.'],
+      ['Are you free on Thursday?', 'Yes, see you then.'],
+      ['My mobile number is 0551234567, call me any time.', 'Thank you, I will.'],
+      ['My phone number has changed.', 'Noted, thank you.'],
+      ['وش رقم جوالك؟', 'رقمي 0551234567'],
+      ['رقم جوالي تغير.', 'تمام، شكرًا.'],
+      ['رقم جوالي تغير، شكرًا لكم.', 'تمام، شكرًا.'],
+      ['Send me an email, my mobile number is not working.', 'Will do.'],
+      ['Mobile number: 055 123 4567. Need anything? Call.', 'Thank you.'],
+      ['', 'Hello'],
+    ] as const)
+      expect(detailLeftOut(reply, window(line)), line).toBe('');
   });
 });

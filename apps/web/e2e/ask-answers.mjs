@@ -1,12 +1,12 @@
 // What the lighter model gets wrong, and what stands between that and the person. Each case is a reply
 // the real one gave (Qwen3.5 2B, the tester's run of 2027-01-01), played back: an example out of its
 // instructions given as the answer, a quick tool offered for something no tool does, a text written in
-// another language than it was asked for in. The replies come in their order, the last one again and again, so a
+// another language than it was asked for in, a question of an email passed over. The replies come in their order, the last one again and again, so a
 // second try is seen to be asked for and used.
 //
 // Run with the others by `pnpm --filter @warraq/web e2e:ask`, or alone after
 // `vite build --mode tauri`:  node e2e/ask-answers.mjs [words of a case's name]
-import { called, check, launch, openIsland, plan, serveDist, type } from './askHost.mjs';
+import { asked, called, check, launch, openIsland, plan, reply, serveDist, type } from './askHost.mjs';
 
 const only = process.argv.slice(2).filter((word) => !word.includes('/'));
 const { base, close } = await serveDist();
@@ -164,6 +164,44 @@ Object.assign(cases, {
   'a translation into English that stays Arabic twice: said so': async () => {
     const { page } = await asks('ترجم للإنجليزي: تأجل الاجتماع إلى الاثنين', { kind: 'answer', answers: ['تأجل الاجتماع إلى الاثنين.'], locale: 'ar' });
     check(/ليس بالإنجليزية كما طلبت/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+});
+
+/** A double tap in an email that asks for a number, which the reply passes over: "I will call you today as promised" (K39). */
+const DROPPED = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', ideas: [] });
+const KEPT = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nMy number is [mobile number]. I look forward to your call.', ideas: [] });
+async function taps(line, replies) {
+  const page = await openIsland(browser, base, { window: { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', line, 'Regards, Sara'] } }, { locale: 'en-US' });
+  await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false }));
+  const told = [];
+  for (const one of replies) {
+    await page.waitForFunction(() => globalThis.__pending().some((id) => id.endsWith('-draft')) || globalThis.document.querySelector('.ask-step-note, .ask-cancel'), null, { timeout: 60_000 });
+    if (!(await page.evaluate(() => globalThis.__pending().length))) break;
+    told.push((await asked(page, '-draft')).messages.at(-1).content);
+    await reply(page, '-draft', one);
+    await page.waitForTimeout(300);
+  }
+  return { page, told };
+}
+Object.assign(cases, {
+  'a draft that drops a question: written again with it': async () => {
+    const { page, told } = await taps('What is your mobile number? I will call you today.', [DROPPED, KEPT]);
+    check(told.length === 2 && /did not answer this: What is your mobile number\?/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(pasted.length === 1 && /\[mobile number\]/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
+    check((await page.locator('.ask-missing').count()) === 0, 'something is said beside a right draft');
+    await page.close();
+  },
+  'a draft that drops a question twice: said beside it': async () => {
+    const { page } = await taps('What is your mobile number? I will call you today.', [DROPPED, DROPPED]);
+    check((await called(page, 'ask_paste')).length === 1, 'the draft was not pasted');
+    check(/It does not answer this: “What is your mobile number\?”/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'a draft with nothing left out: written once': async () => {
+    const { page, told } = await taps('Can you come on Thursday?', [JSON.stringify({ kind: 'reply', say: 'A reply.', text: 'Yes, see you then.', ideas: [] }), DROPPED]);
+    check(told.length === 1 && (await called(page, 'ask_paste')).length === 1 && (await page.locator('.ask-missing').count()) === 0, `asked ${told.length} times`);
     await page.close();
   },
 });
