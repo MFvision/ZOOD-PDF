@@ -435,12 +435,13 @@ const PEOPLE = new Set(
 /** What a form calls the person who fills it in. Kept in one place: each is theirs alone, and somebody else's with a number after it. */
 const SELF = 'applicant borrower passenger traveller traveler member employee staff participant guest visitor customer client student trainee patient candidate requester requestor subscriber insured policyholder cardholder holder registrant attendee volunteer user citizen resident complainant claimant';
 const SELF_AR = 'متقدم متقدمه مسافر مسافره موظف موظفه عضو مشارك مشترك مشتركه زائر ضيف عميل عميله طالب طالبه متدرب متدربه مريض مريضه مرشح مستخدم مستخدمه مواطن مواطنه مقيم مقيمه متطوع متطوعه';
-/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني». The first is the person. */
-const ROLE = `(?:${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
+/** One of several who ask together: "Applicant 2", "Second passenger", «المتقدم الثاني», «مقدم الطلب المشارك» (a «موظف مشارك» takes part, and is the person). The first is the person. */
+const WHO_APPLIES = '(?:ال|لل)?(?:متقدمه?|(?:مقدمه?|صاحبه?) (?:ال)?طلب)';
+const ROLE = `(?:${WHO_APPLIES}|${SELF.replaceAll(' ', '|')}|party|person|(?:ال|لل)?(?:${SELF_AR.replaceAll(' ', '|')}|شخص|طرف))`;
 const ANOTHER = '(?:co|joint|other|another|additional|second|secondary|third|fourth|fifth|2nd|3rd|4th|5th|(?:ال)?(?:ثاني|ثانيه|ثالث|ثالثه|رابع|رابعه|خامس|خامسه|اخر|اخري|اضافي|اضافيه))';
 /** The second on, by number or letter: "Applicant B", «الطرف ب». Not the start of "Applicant e-mail" or "Applicant D.O.B.", nor of "(10 digits)". */
 const NUMBERED = '(?:0*(?:[2-9]|[1-9][0-9])(?! (?:digits?|characters?|ارقام|رقما|خانات|خانه|حرف))|two|three|four|ii|iii|iv|[bcfgh]|d(?! o b)|e(?! mail)|[بجد])';
-const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|contact (?:[2-9]|[bc]))(?: |$)`);
+const ONE_OF_SEVERAL = new RegExp(`(?:^| )(?:${ANOTHER} ${ROLE}|${ROLE} (?:${ANOTHER}|(?:no |number |رقم )?${NUMBERED})|${WHO_APPLIES} (?:ال)?(?:مشارك|مشترك)ه?|contact (?:[2-9]|[bc]))(?: |$)`);
 
 /** The one to call about something: «شخص الاتصال», "Billing contact". */
 const CONTACT_PERSON = /(^| )((?:ال)?شخص (?:ال|لل)?(?:اتصال|تواصل)|(?:billing|invoice|invoices|payroll|salary) contact)( |$)/;
@@ -771,11 +772,15 @@ const ACROSS = new Set(
     بائع بايع مورد موجر مؤجر كفيل وكيل ممثل مندوب مفوض مرسل محول مستلم ولي شركه منشاه مؤسسه دائن وريث طرف
   `),
 );
+/** Who takes part in something, by what it is: "Event participant", «المشارك في الدورة». An event by itself has a name of its own, which is not the person's. */
+const TAKES_PART =
+  /(?<= )(?:(?:program|programme|event|workshop|course|competition|conference|seminar) (participants?|attendees?|registrants?)|(participants?|attendees?|registrants?) (?:in|of) (?:the )?(?:program|programme|event|workshop|course|competition|conference|seminar)|((?:ال)?مشاركه?) في (?:ال)?(?:برنامج|فعاليه|ورشه|دوره|مسابقه|مؤتمر|ندوه|نشاط))(?= )/g;
 /** A heading as `readKey` has it, with what is said in several words made one or taken out. */
 const headKey = (text: string): string =>
   ` ${readKey(text)} `
     .replace(/ job seeker(?= )/g, ' jobseeker')
     .replace(/ (?:ال)?باحثه? عن (?:ال)?عمل(?= )/g, ' باحثعمل')
+    .replace(TAKES_PART, '$1$2$3')
     .replace(NOTHING_IN_IT, 'details');
 /** «المستفيد» is who a service is for, and on a form with a bank account whoever is paid. */
 export const isPaid = (party: number): boolean => PARTIES[party]?.has('مستفيد') === true;
@@ -811,6 +816,11 @@ const SIGNS = /(^| )(?:declaration|acknowledge?ment|undertaking|consent|agreemen
 const YOU = new Set(list('applicant requester requestor your my personal متقدم شخصي'));
 /** One person under two of their names. */
 const ALSO: Readonly<Record<string, string>> = { staff: 'employee', client: 'customer', traveler: 'traveller', policyholder: 'holder', cardholder: 'holder', مشترك: 'مشارك' };
+const JOINT = 'joint ';
+/** Whether two parts of a form that ask for the same may be two people, by what each calls the person (`calledIn`), and the first of them is not plainly the person. */
+export function maybeAnother(who: readonly string[], other: readonly string[]): boolean {
+  return !who.includes('you') && !other.some((one) => who.includes(one) || who.includes(one.replace(JOINT, '')));
+}
 /**
  * What a heading or a label calls the person: "Patient", "Insured",
  * «موظف»; `you` where it can be nobody but them. Each is theirs on a form
@@ -826,7 +836,9 @@ export function calledIn(text: string): string[] {
     const one = bare(word).find((form) => FILLER.has(form))?.replace(/ه$/, '');
     return one === undefined ? [] : [YOU.has(one) ? 'you' : (ALSO[one] ?? one)];
   });
-  return [...new Set(called)];
+  // «صاحب الحساب المشترك»: with the account's first holder on the form too, he is the second. By itself it may be the person.
+  const joint = called.length > 1 && called.at(-1) === 'مشارك';
+  return joint ? called.slice(0, -1).map((one) => JOINT + one) : [...new Set(called)];
 }
 const BESIDE_A_PARTY = new Set(list('details detail information info data name contact address the current registered of and بيانات معلومات تفاصيل اسم عنوان تواصل اتصال حالي حاليه'));
 /** The bank's own, not the person at it: "Buyer bank details" are the buyer's. */

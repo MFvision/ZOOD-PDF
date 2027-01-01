@@ -28,8 +28,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   downloads: from 2026-11-21 their maker had replaced several, and setting up a voice failed.
   `scripts/ios/testflight.sh` stops without Google Drive's sign-in and reads the archive before it
   uploads it. Its check was tried on made-up archives on Linux; the script itself needs a Mac.
-- **Known and waiting:** End pressed in book view while a page is still turning can leave the file
-  short of its end (G6); the fix is on #163 and goes in once it is checked.
+- **Known and waiting:** the pull request's table of what is not in, and the open rows of the bug
+  list. Once in the whole browser run of 950dadbe, on GitHub's machine, Escape did not close the
+  viewer's Print window (`mark-keys.spec.ts`, 916 others passed); more than 50 tries on Linux did
+  not repeat it and the cause is not known.
 - **Pages open at the window's width now (#163), so larger:** a browser test that presses near a
   page's foot shows the whole page first (`showWholePage`); one that counts tabs names the strip of
   open documents, as the comments' panel has tabs too.
@@ -230,6 +232,12 @@ so a word added there is also somebody else's with a number or a letter after it
   `calledIn`, `calledOn`): they may be two people. "Your details" and "Applicant" stay ticked beside
   them, and so do the same person named twice and whoever signs at the end ("Employee declaration").
   The words beside a tick box are no heading there either.
+- «مقدم الطلب المشارك», «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
+  "Co-applicant" was. «المشارك» alone, or «الموظف المشارك», is who takes part: the person.
+- «المشترك» after another name is the second of two (A39): «مقدم الطلب المشترك», and «صاحب الحساب المشترك»
+  where the account's first holder is on the form too (`maybeAnother`). By itself it is a subscriber,
+  the person. So is "Event participant" or «المشارك في الدورة» (`TAKES_PART`); under "Event" alone
+  "Name" is the event's, and is asked.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
@@ -680,6 +688,12 @@ released.
   page, its ink on the page: another cause, there before too, and left as it is. Pushing on against
   the edge no longer changes the file, so Undo has nothing invisible to take back. Larger is not
   offered where the letters would end past the edge by however little.
+- **Taken up again at once** (row D7, fixed after the check): a text let go and grabbed again just as
+  the page caught up with it did not move, and the page did not come along at the edge of the view.
+  What was on screen a moment ago said that nobody held it, so it was let go of. Each is asked as it
+  is now. Real mouse presses at 51 moments after a drag, on a zoomed page at 200%: 4 did nothing
+  before (184 to 216 ms after), none after. The outline, too, stays round words that are in the hand
+  while the page catches up: it stood as far off as the first drag had gone.
 - **Limits.** An underline or a link box drawn with the words stays where it was when they are
   moved. Two spaces in a row become one in the document's own text. A block with a set width that
   is corrected on the iPhone, which sends no width, can still shrink.
@@ -984,6 +998,7 @@ it." Not released.
   `warraq-core/src/lib.rs` is the larger of the two counts, which hides that they differ.
 - **Waits on the owner:** a try on his PC; and whether "cut out" can also mean a part of a page
   (crop), which the ring does not have.
+
 ## What is taken from a protected file says that it opens without a password (2026-12-31, L10)
 
 A file that asks for a password was opened with it, pages were extracted in Organize, and the new
