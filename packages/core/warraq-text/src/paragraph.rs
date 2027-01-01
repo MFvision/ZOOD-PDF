@@ -592,104 +592,161 @@ pub struct LayoutStyle {
     pub alignment: Alignment,
 }
 
-/// Break `text` into lines no wider than the box and place them according to the
-/// style. For an RTL paragraph the lines are pinned to the box's right edge.
+/// A line of a text that is set between two edges: which part of it, and where.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetLine {
+    /// From its first letter to its last, in bytes.
+    pub range: std::ops::Range<usize>,
+    /// Which row it stands in, the first being 0: a blank line of the text
+    /// is no line here, and keeps its row.
+    pub row: usize,
+    /// Whether the text ends it there, or it only ran out of room.
+    pub ends: bool,
+    /// Where the pen starts: its left end, whatever its direction.
+    pub x: f32,
+    pub y: f32,
+    /// What each of its blanks is widened by, where the text is justified.
+    pub stretch: f32,
+    pub width: f32,
+}
+
+/// A text with one blank between two words and its own line ends, each
+/// character with where the one it comes from starts in `text`.
+pub fn single_spaced(text: &str) -> Vec<(usize, char)> {
+    let mut out: Vec<(usize, char)> = vec![];
+    for line in typed_lines(text) {
+        let from = line.as_ptr() as usize - text.as_ptr() as usize;
+        if !out.is_empty() {
+            // The line end before it.
+            out.push((from - 1, '\n'));
+        }
+        let mut blank: Option<usize> = None;
+        let mut first = true;
+        for (at, c) in line.char_indices() {
+            if BLANKS.contains(&c) {
+                blank.get_or_insert(from + at);
+                continue;
+            }
+            if let Some(at) = blank.take().filter(|_| !first) {
+                out.push((at, ' '));
+            }
+            first = false;
+            out.push((from + at, c));
+        }
+    }
+    out
+}
+
+/// Breaks a text that is single-spaced into lines no wider than the box, by
+/// how wide `width_of` says a part of it is, and places them according to
+/// the style. For an RTL paragraph the lines are pinned to the box's right
+/// edge.
 ///
 /// A line ends where the text starts a new one of its own (`\n`), and where it
 /// runs out of room. Breaking for room happens at spaces only: Arabic and Latin
 /// both break there, and the full UAX #14 line-breaking (ICU) is a later
 /// refinement, tracked in STATUS.
+pub fn set_lines(
+    text: &str,
+    area: &LayoutBox,
+    style: &LayoutStyle,
+    width_of: impl Fn(std::ops::Range<usize>) -> f32,
+) -> Vec<SetLine> {
+    let (x_left, x_right, alignment) = (area.left, area.right, style.alignment);
+    let max_width = (x_right - x_left).max(1.0);
+    let rtl = style.direction == Direction::Rtl;
+    let mut out = vec![];
+    let (mut row, mut from) = (0, 0);
+    for typed in text.split('\n') {
+        let mut words: Vec<std::ops::Range<usize>> = vec![];
+        let mut start = from;
+        for word in typed.split(' ') {
+            if !word.is_empty() {
+                words.push(start..start + word.len());
+            }
+            start += word.len() + 1;
+        }
+        from += typed.len() + 1;
+        let mut rest = words.as_slice();
+        while let [first, ..] = rest {
+            let to = |n: usize| first.start..rest[n - 1].end;
+            let fit = most_that_fit(rest.len(), |n| width_of(to(n)) <= max_width);
+            let (range, ends) = (to(fit), fit == rest.len());
+            let width = width_of(range.clone());
+            let justify = alignment == Alignment::Justify && !ends && fit > 1;
+            let (stretch, width) = if justify {
+                ((max_width - width) / (fit - 1) as f32, max_width)
+            } else {
+                (0.0, width)
+            };
+            let x = match alignment {
+                Alignment::Center => x_left + (x_right - x_left - width) / 2.0,
+                Alignment::Start | Alignment::Justify if rtl => x_right - width,
+                Alignment::End if !rtl => x_right - width,
+                _ => x_left,
+            };
+            out.push(SetLine {
+                range,
+                row,
+                ends,
+                x,
+                y: area.first_baseline + row as f32 * style.leading,
+                stretch,
+                width,
+            });
+            // The text's own end of the line is counted below.
+            row += usize::from(!ends);
+            rest = &rest[fit..];
+        }
+        row += 1;
+    }
+    out
+}
+
+/// Breaks `text` into lines no wider than the box and places them according to
+/// the style, in letters of one font: see [`set_lines`].
 pub fn layout_paragraph(
     shaper: &Shaper,
     text: &str,
     area: &LayoutBox,
     style: &LayoutStyle,
 ) -> Vec<LaidOutLine> {
-    let (font_size, leading, direction, alignment) = (
-        style.font_size,
-        style.leading,
-        style.direction,
-        style.alignment,
-    );
-    let (x_left, x_right, y_first) = (area.left, area.right, area.first_baseline);
-    let max_width = (x_right - x_left).max(1.0);
-    let width_of = |s: &str| -> (Vec<ShapedGlyph>, f32) {
-        let g = shaper.shape_line(s);
-        let w = g.iter().map(|g| g.x_advance).sum::<f32>() * font_size / 1000.0;
-        (g, w)
+    let text: String = single_spaced(text).into_iter().map(|(_, c)| c).collect();
+    let advance = |glyphs: &[ShapedGlyph]| glyphs.iter().map(|g| g.x_advance).sum::<f32>();
+    let width_of = |range: std::ops::Range<usize>| {
+        advance(&shaper.shape_line(&text[range])) * style.font_size / 1000.0
     };
-    // Each line, its row, and whether the text ends it there.
-    let mut raw_lines: Vec<(String, usize, bool)> = vec![];
-    let mut row = 0;
-    for typed in typed_lines(text) {
-        let words: Vec<&str> = typed.split(BLANKS).filter(|w| !w.is_empty()).collect();
-        let mut rest = words.as_slice();
-        while !rest.is_empty() {
-            let fit = most_that_fit(rest, |line| width_of(line).1 <= max_width);
-            let (line, after) = rest.split_at(fit);
-            raw_lines.push((line.join(" "), row, after.is_empty()));
-            // The text's own end of the line is counted below.
-            row += usize::from(!after.is_empty());
-            rest = after;
-        }
-        row += 1;
-    }
-    raw_lines
+    set_lines(&text, area, style, width_of)
         .into_iter()
-        .map(|(line, row, ends)| {
-            let (glyphs, w) = width_of(&line);
-            let spaces = glyphs.iter().filter(|g| g.text == " ").count();
-            let justify = alignment == Alignment::Justify && !ends && spaces > 0;
-            let space_stretch = if justify {
-                (max_width - w) / spaces as f32 * 1000.0 / font_size
-            } else {
-                0.0
-            };
-            let effective = if justify { max_width } else { w };
-            let x = match (alignment, direction) {
-                (Alignment::Justify, _) => {
-                    if direction == Direction::Rtl {
-                        x_right - effective
-                    } else {
-                        x_left
-                    }
-                }
-                (Alignment::Center, _) => x_left + (x_right - x_left - effective) / 2.0,
-                (Alignment::Start, Direction::Rtl) | (Alignment::End, Direction::Ltr) => {
-                    x_right - effective
-                }
-                _ => x_left,
-            };
-            LaidOutLine {
-                text: line,
-                glyphs,
-                row,
-                ends,
-                x,
-                y: y_first + row as f32 * leading,
-                space_stretch,
-                width: effective,
-            }
+        .map(|line| LaidOutLine {
+            glyphs: shaper.shape_line(&text[line.range.clone()]),
+            text: text[line.range].to_string(),
+            row: line.row,
+            ends: line.ends,
+            x: line.x,
+            y: line.y,
+            space_stretch: line.stretch * 1000.0 / style.font_size,
+            width: line.width,
         })
         .collect()
 }
 
-/// How many of `words` stand on one line that `fits`: the first always does,
-/// however wide it is.
+/// How many of so many words stand on one line that `fits`: the first always
+/// does, however wide it is.
 ///
 /// Measured in steps that double and then halve. A line that was measured
 /// again with each word it took, all of it every time, took fifteen seconds
 /// when it was ten thousand letters long.
-fn most_that_fit(words: &[&str], fits: impl Fn(&str) -> bool) -> usize {
+fn most_that_fit(words: usize, fits: impl Fn(usize) -> bool) -> usize {
     // So many fit, and so many do not.
-    let (mut fit, mut over) = (1, words.len() + 1);
+    let (mut fit, mut over) = (1, words + 1);
     while fit + 1 < over {
-        let tried = if over > words.len() {
-            (2 * fit).min(words.len())
+        let tried = if over > words {
+            (2 * fit).min(words)
         } else {
             (fit + over) / 2
         };
-        if fits(&words[..tried].join(" ")) {
+        if fits(tried) {
             fit = tried;
         } else {
             over = tried;
@@ -1041,10 +1098,9 @@ mod tests {
                 .map(|n| s.shape_line(&rest[..n].join(" ")))
                 .map(|line| line.iter().map(|g| g.x_advance).sum())
                 .collect();
-            let width = |line: &str| widths[line.split(' ').count() - 1];
             for most in (0..80).map(|k| k as f32 * 400.0) {
                 let one_at_a_time = widths.iter().skip(1).take_while(|w| **w <= most).count() + 1;
-                let fit = most_that_fit(rest, |line| width(line) <= most);
+                let fit = most_that_fit(rest.len(), |n| widths[n - 1] <= most);
                 assert_eq!(fit, one_at_a_time, "{most} from {from}");
             }
         }
@@ -1052,15 +1108,95 @@ mod tests {
 
     #[test]
     fn a_long_line_is_not_measured_again_for_each_of_its_words() {
-        let words = vec!["a"; 10_000];
         let measured = std::cell::Cell::new(0);
-        let fit = most_that_fit(&words, |line| {
-            measured.set(measured.get() + line.len());
+        let fit = most_that_fit(10_000, |words| {
+            measured.set(measured.get() + words);
             true
         });
         assert_eq!(fit, 10_000);
-        // Its 20 000 letters and spaces, two or three times over.
-        assert!(measured.get() < 60_000, "{}", measured.get());
+        // All of it two or three times over.
+        assert!(measured.get() < 30_000, "{}", measured.get());
+    }
+
+    #[test]
+    fn a_text_is_spaced_once_and_says_where_each_letter_of_it_was() {
+        let text = "\n  \n\tA\u{A0}b  \t c \r\n\n د é\n ";
+        let spaced = single_spaced(text);
+        let said: String = spaced.iter().map(|(_, c)| *c).collect();
+        assert_eq!(said, "A\u{A0}b c\n\nد é");
+        for (at, c) in spaced {
+            let was = text[at..].chars().next().unwrap();
+            assert_eq!(was, if c == ' ' && was == '\t' { was } else { c }, "{at}");
+        }
+        assert!(single_spaced(" \n\t\r\n").is_empty());
+    }
+
+    #[test]
+    fn lines_are_set_by_the_width_their_words_are_said_to_have() {
+        let area = LayoutBox {
+            left: 10.0,
+            right: 20.0,
+            first_baseline: 50.0,
+        };
+        let style = |direction, alignment| LayoutStyle {
+            font_size: 1.0,
+            leading: 2.0,
+            direction,
+            alignment,
+        };
+        let text = "aa bb WW c\n\nd";
+        // A capital is as wide as three others.
+        let width = |range: std::ops::Range<usize>| -> f32 {
+            let wide = |c: char| if c.is_uppercase() { 3.0 } else { 1.0 };
+            text[range].chars().map(wide).sum()
+        };
+        let set = |direction, alignment| -> Vec<(String, usize, bool, f32, f32)> {
+            set_lines(text, &area, &style(direction, alignment), width)
+                .into_iter()
+                .map(|l| (text[l.range].to_string(), l.row, l.ends, l.x, l.stretch))
+                .collect()
+        };
+        let line = |said: &str, row, ends, x, stretch| (said.to_string(), row, ends, x, stretch);
+        assert_eq!(
+            set(Direction::Ltr, Alignment::Justify),
+            [
+                line("aa bb", 0, false, 10.0, 5.0),
+                line("WW c", 1, true, 10.0, 0.0),
+                line("d", 3, true, 10.0, 0.0),
+            ]
+        );
+        assert_eq!(
+            set(Direction::Rtl, Alignment::Start),
+            [
+                line("aa bb", 0, false, 15.0, 0.0),
+                line("WW c", 1, true, 12.0, 0.0),
+                line("d", 3, true, 19.0, 0.0),
+            ]
+        );
+        let middle = set(Direction::Ltr, Alignment::Center);
+        assert_eq!(middle[1].3, 11.0);
+        let end = set(Direction::Ltr, Alignment::End);
+        assert_eq!(end[1].3, 12.0);
+    }
+
+    #[test]
+    fn a_word_wider_than_the_box_stands_alone() {
+        let area = LayoutBox {
+            left: 0.0,
+            right: 5.0,
+            first_baseline: 0.0,
+        };
+        let style = LayoutStyle {
+            font_size: 1.0,
+            leading: 1.0,
+            direction: Direction::Ltr,
+            alignment: Alignment::Justify,
+        };
+        let text = "a longer a b c";
+        let lines = set_lines(text, &area, &style, |range| range.len() as f32);
+        let said: Vec<&str> = lines.iter().map(|l| &text[l.range.clone()]).collect();
+        assert_eq!(said, ["a", "longer", "a b c"]);
+        assert!(lines.iter().all(|l| l.stretch == 0.0 && l.x == 0.0));
     }
 
     #[test]

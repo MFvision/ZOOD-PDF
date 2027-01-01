@@ -20,8 +20,13 @@ const MARK: f64 = 24.0;
 const SPECK: f64 = 0.8;
 /// A filled box no taller than this is a line.
 const THIN: f64 = 3.0;
+/// The weight a font says it has from which it is bold.
+const BOLD: f32 = 600.0;
 /// Out of level by less than this still counts as level.
 const SLANT: f64 = 0.3;
+/// Letters drawn leaning by a share of their height in this range do so on
+/// purpose: what rounding leaves is less, and more is no writing.
+const LEANING: std::ops::RangeInclusive<f64> = 0.05..=1.0;
 
 /// One glyph as it was drawn, in the space of `PositionedGlyph`.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,7 +39,11 @@ pub struct GlyphLook {
     /// Which of the page's fonts, as an index into `Looks::fonts`.
     pub font: u32,
     /// Filled and stroked: how a program makes bold of a face that has none.
+    /// Or of a font that says it is bold where its name cannot: a variable
+    /// font is called by its regular weight in all of them.
     pub thickened: bool,
+    /// Drawn leaning: how it makes an italic of one.
+    pub leaning: bool,
     /// Red, green, blue; `None` for a pattern, and for text that is not seen.
     pub color: Option<[u8; 3]>,
 }
@@ -52,7 +61,7 @@ pub struct LookLine {
 }
 
 /// The glyphs of a page, and the names of its fonts (`/BaseFont` without a
-/// subset's tag; empty for one that has none, as a Type 3 font).
+/// subset's tag; empty for one that has none, as most Type 3 fonts).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Looks {
     pub glyphs: Vec<GlyphLook>,
@@ -256,12 +265,26 @@ impl<'a> Device<'a> for LookDevice {
         paint: &Paint<'a>,
         mode: &GlyphDrawMode,
     ) {
-        let Glyph::Outline(g) = glyph else {
-            return;
-        };
         let c = (transform * glyph_transform).as_coeffs();
-        let key = g.font_cache_key();
-        let drawn = (key, g.glyph_id().to_u32(), c);
+        // A browser draws the letters of a variable font itself, and those a
+        // program made bold: they are set in something as all others are.
+        let (key, id, name, advance, bold) = match glyph {
+            Glyph::Outline(g) => (
+                g.font_cache_key(),
+                g.glyph_id(),
+                g.postscript_name(),
+                g.advance_width(),
+                false,
+            ),
+            Glyph::Type3(g) => (
+                g.font_cache_key(),
+                g.glyph_id(),
+                g.postscript_name(),
+                g.advance_width(),
+                g.font_weight().is_some_and(|weight| weight >= BOLD),
+            ),
+        };
+        let drawn = (key, id.to_u32(), c);
         let filled = self.last_fill.take();
         match mode {
             GlyphDrawMode::Stroke(_) if filled == Some(drawn) => {
@@ -279,20 +302,19 @@ impl<'a> Device<'a> for LookDevice {
         // Across the baseline and up from it, so neither a slant nor letters
         // drawn narrow change the size.
         let across = (c[0] * c[0] + c[1] * c[1]).sqrt();
-        let size = ((c[0] * c[3] - c[1] * c[2]).abs() / across * 1000.0) as f32;
+        let turned = (c[0] * c[3] - c[1] * c[2]).abs();
+        let size = (turned / across * 1000.0) as f32;
+        let lean = ((c[0] * c[2] + c[1] * c[3]) / turned).abs();
         let (x, y) = (c[4] as f32, c[5] as f32);
         if !(size.is_finite() && size > 0.0 && x.is_finite() && y.is_finite()) {
             return;
         }
         let looks = &mut self.looks;
         let font = *self.keys.entry(key).or_insert_with(|| {
-            looks
-                .fonts
-                .push(g.postscript_name().unwrap_or_default().to_string());
+            looks.fonts.push(name.unwrap_or_default().to_string());
             (looks.fonts.len() - 1) as u32
         });
-        let advance = g
-            .advance_width()
+        let advance = advance
             .filter(|w| w.is_finite() && (0.0..10_000.0).contains(w))
             .map_or(0.0, |w| w * across as f32);
         looks.glyphs.push(GlyphLook {
@@ -301,7 +323,8 @@ impl<'a> Device<'a> for LookDevice {
             advance,
             size,
             font,
-            thickened: false,
+            thickened: bold,
+            leaning: LEANING.contains(&lean),
             color: match mode {
                 GlyphDrawMode::Invisible => None,
                 _ => color_of(paint),
