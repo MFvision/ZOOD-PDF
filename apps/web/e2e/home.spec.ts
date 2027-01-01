@@ -309,6 +309,8 @@ test.describe('the home screen', () => {
       const ask = page.getByRole('dialog').filter({ has: page.locator('input[type="password"]') });
       await expect(ask).toBeVisible();
       await ask.getByRole('button', { name: 'Cancel' }).click();
+      // No key reaches the window while the question is still leaving it.
+      await expect(ask).toHaveCount(0);
       await opensAtItsStart(page);
     });
 

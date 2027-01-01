@@ -943,6 +943,12 @@ a list or a table changed the lines round it. Not released.
   the row is thinner than its words, or when a cell's words run out over its edge. What a cell's text
   is drawn over now counts as the cell, and lower words are cut from the line they were read into.
   261 PDFs converted before and after: five differ, each by the doubled words alone.
+- **Two tables one under the other with lines only under their rows** (H34) were read as one, and
+  the second one's heading went into its first cell ("Branches by city Name"). The room over the
+  heading tells them apart now (`tables/stacked.rs`), with no lines at all too; a heading row of two
+  lines with no line over it was torn off its table, and stays. 168 pages made as the checker's:
+  all right; 266 PDFs, 731 pages, read before and after: none changed. Still one table: a heading
+  less than about 10 px under a table, and two boxed tables with nothing written between them.
 - **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
   of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
   the 2- raised. 405 PDFs read before and after: only such lines changed.
@@ -962,6 +968,8 @@ a list or a table changed the lines round it. Not released.
   A file that did not open at all (damaged, its password not given, a Word file no PDF could be made
   of) left its page to the next one too: the page is now part of opening (`OpenOptions.page`).
   Linux web build only; the slow file is a fast one held back, not a real long one.
+- **A damaged file picked for a Library hit** (L62, web app) was kept for it, so the next press said
+  "damaged" again and the good one could not be given. A file that does not open is let go of.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
