@@ -19,7 +19,7 @@ fn drawn(file: &[u8]) -> Bitmap {
 }
 
 /// `file` with the box `[x, y, width, height]` of its first page redacted
-/// (from the page's lower left corner).
+/// (from the page's upper left corner).
 fn redacted(file: &[u8], [x, y, width, height]: [u32; 4]) -> Vec<u8> {
     let marks = json!({ "marks": [{ "page": 0, "rects": [
         { "x": x, "y": y, "width": width, "height": height }
@@ -43,8 +43,7 @@ fn told_apart(before: &Bitmap, after: &Bitmap, mark: [u32; 4], margin: u32) -> (
         (after.width, after.height),
         "the page keeps its size"
     );
-    let [x0, w, h] = [mark[0], mark[2], mark[3]];
-    let y0 = after.height - mark[1] - h;
+    let [x0, y0, w, h] = mark;
     let (mut black, mut elsewhere) = (0, 0);
     for y in 0..after.height {
         for x in 0..after.width {

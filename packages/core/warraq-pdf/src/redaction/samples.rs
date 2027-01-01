@@ -182,6 +182,9 @@ pub(super) struct Samples {
     /// How much of each pixel shows, where the picture itself says so and the
     /// file leaves it to (JPEG 2000, `/SMaskInData 1`).
     pub alpha: Option<Vec<u8>>,
+    /// It was saved as a photo is, near enough and much smaller, and may be
+    /// saved so again.
+    pub photo: bool,
 }
 
 impl Samples {
@@ -253,6 +256,8 @@ struct Packed<'a> {
     settings: &'a Dictionary,
     /// Components of the colour space the file gives it, if it gives one.
     own: Option<usize>,
+    /// Its samples are numbers that stand for colours.
+    numbered: bool,
     width: usize,
     height: usize,
 }
@@ -277,6 +282,7 @@ impl Packed<'_> {
             plain: self.own != Some(1),
             mapped: true,
             alpha: None,
+            photo: false,
         }
     }
 }
@@ -345,6 +351,7 @@ fn jpeg(picture: &Packed) -> Option<Samples> {
         plain,
         mapped: !plain,
         alpha: None,
+        photo: !picture.numbered,
     })
 }
 
@@ -429,10 +436,10 @@ fn unpacked_whole(stream: &Stream) -> Option<Vec<u8>> {
 
 /// A JPEG 2000 picture, which knows its own size and colours; what the file
 /// says of its colours goes before.
-fn jpeg_2000(picture: &Packed, numbered: bool, see_through: bool) -> Option<Samples> {
+fn jpeg_2000(picture: &Packed, see_through: bool) -> Option<Samples> {
     let settings = hayro_jpeg2000::DecodeSettings {
         // The file gives the colours its numbers stand for.
-        resolve_palette_indices: !numbered,
+        resolve_palette_indices: !picture.numbered,
         strict: false,
         target_resolution: None,
     };
@@ -470,7 +477,7 @@ fn jpeg_2000(picture: &Packed, numbered: bool, see_through: bool) -> Option<Samp
     }
     // Unpacked to the whole of a byte; a number that stands for a colour must
     // stay the number it was.
-    if numbered && depth < 8 {
+    if picture.numbered && depth < 8 {
         let most = (1u32 << depth) - 1;
         for number in &mut rows {
             *number = ((u32::from(*number) * most + 127) / 255) as u8;
@@ -485,6 +492,7 @@ fn jpeg_2000(picture: &Packed, numbered: bool, see_through: bool) -> Option<Samp
         plain,
         mapped: false,
         alpha: alpha.filter(|_| see_through),
+        photo: !picture.numbered,
     })
 }
 
@@ -523,15 +531,15 @@ pub(super) fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
                 data: &data,
                 settings,
                 own,
+                numbered: space.is_some_and(|space| is_numbered(doc, space)),
                 width,
                 height,
             };
             return match way {
                 Some(read) => read(&picture),
                 None => {
-                    let numbered = space.is_some_and(|space| is_numbered(doc, space));
                     let see_through = int(doc, d, b"SMaskInData") == Some(1);
-                    jpeg_2000(&picture, numbered, see_through)
+                    jpeg_2000(&picture, see_through)
                 }
             };
         }
@@ -562,5 +570,6 @@ pub(super) fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
         plain: false,
         mapped: true,
         alpha: None,
+        photo: false,
     })
 }

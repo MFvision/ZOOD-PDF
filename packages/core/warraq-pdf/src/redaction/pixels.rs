@@ -3,16 +3,18 @@
 //! A picture is drawn into the unit square, which the transform in force
 //! takes onto the page; each mark is taken back through that transform into
 //! the picture's own rows and columns, and every sample there is set to
-//! zero. The copy is written uncompressed-then-Flate, with the picture's own
-//! colour space, depth and decode array; a JPEG is decoded to its samples
-//! first and stays decoded. Its samples are kept as the file means them, in
-//! printing inks where it has those: turned into red, green and blue they came
-//! back black, and a whole brochure page with them (2027-01-01). A soft mask is blanked in the same place, or
-//! the shape of what was under the mark would still be in it.
+//! zero. The copy is packed without loss, with the picture's own colour
+//! space, depth and decode array; only a photo that was a JPEG or JPEG 2000
+//! is saved as a JPEG again, when that is much smaller. Its samples are kept
+//! as the file means them, in printing inks where it has those: turned into
+//! red, green and blue they came back black, and a whole brochure page with
+//! them (2027-01-01). A soft mask is blanked in the same place, or the shape
+//! of what was under the mark would still be in it.
 //!
-//! What cannot be decoded (`samples`) — a damaged picture, one larger than any
-//! scan, a colour space whose components are not known — is answered `None`, and the walker does not draw that picture at all: a
-//! picture that cannot be read cannot be shown to be clear.
+//! What cannot be decoded (`samples`) — a damaged picture, one larger than
+//! any scan, a colour space whose components are not known — is answered
+//! `None`, and the walker does not draw that picture at all: a picture that
+//! cannot be read cannot be shown to be clear.
 use std::io::Write;
 
 use lopdf::content::{Content, Operation};
@@ -27,6 +29,30 @@ fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     e.write_all(bytes).ok()?;
     e.finish().ok()
+}
+
+/// How near a photo saved again stays to what it was: a hundred is the most.
+/// At this, no point of a scanned page moved by more than a few of 255.
+const PHOTO_QUALITY: u8 = 95;
+
+/// Grey, or three colours, as a JPEG. The samples under the marks are blank
+/// already, so nothing of them is in it.
+fn photo(samples: &Samples) -> Option<Vec<u8>> {
+    let colours = match (samples.photo, samples.comps) {
+        (true, 1) => image::ExtendedColorType::L8,
+        (true, 3) => image::ExtendedColorType::Rgb8,
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, PHOTO_QUALITY)
+        .encode(
+            &samples.rows,
+            samples.width as u32,
+            samples.height as u32,
+            colours,
+        )
+        .ok()?;
+    Some(out)
 }
 
 /// The colour space of samples whose own is not used.
@@ -64,8 +90,16 @@ fn rewritten(original: &Dictionary, samples: &Samples) -> Option<Stream> {
     if !samples.mapped {
         dict.remove(b"Decode");
     }
-    dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
-    Some(Stream::new(dict, deflate(&samples.rows)?))
+    // Exact where that costs little, as it does for a drawing. A scan's paper
+    // is never flat, and exact it came out eight times as large (1.7 MB
+    // became 13 MB, 2027-01-01).
+    let exact = deflate(&samples.rows)?;
+    let (filter, data) = match photo(samples) {
+        Some(photo) if photo.len() < exact.len() / 2 => ("DCTDecode", photo),
+        _ => ("FlateDecode", exact),
+    };
+    dict.set("Filter", filter);
+    Some(Stream::new(dict, data))
 }
 
 /// A picture blanked under the marks: the copy, and copies of its soft mask
@@ -87,6 +121,9 @@ pub(super) fn paint_image(
 ) -> Option<Painted> {
     let mut samples = decode(doc, image)?;
     samples.blank_marks(ctm, marks);
+    // Colours given by number to be left out must stay those numbers.
+    let held = image.dict.get(b"Mask").ok().map(|m| resolve(doc, m));
+    samples.photo &= !matches!(held, Some(Object::Array(_)));
     let mut copy = rewritten(&image.dict, &samples)?;
     copy.dict.remove(b"Mask");
     let soft_mask = match image.dict.get(b"SMask").ok().map(|m| resolve(doc, m)) {
