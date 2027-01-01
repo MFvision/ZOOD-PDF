@@ -15,6 +15,7 @@ import type { Reply } from './helpers';
  */
 
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+const OTHER = corpus('realworld/A_arwikibooks_mediawiki_guide_word2007.pdf');
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
 const KEY = 'sk-ant-api03-e2e-not-a-real-key-0000';
 const ANTHROPIC = 'https://api.anthropic.com/';
@@ -65,6 +66,18 @@ const pagesTop = (page: Page): Promise<number> =>
   page.evaluate(() => {
     const all = document.querySelector('embedpdf-container')?.shadowRoot?.querySelectorAll('div') ?? [];
     return Math.max(0, ...[...all].map((one) => one.scrollTop));
+  });
+
+/** From `slowLoad` on, the viewer's engine takes a file up late, as it does a very long one. */
+const slowLoads = (page: Page): Promise<unknown> =>
+  page.addInitScript(() => {
+    const slow = globalThis as unknown as { slowLoad?: boolean };
+    const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const late = slow.slowLoad === true && (args[0] as { method?: string } | null)?.method === 'openDocumentBuffer';
+      if (late) setTimeout(() => post.apply(this, args), 26_000);
+      else post.apply(this, args);
+    };
   });
 
 test.describe('the home screen', () => {
@@ -164,16 +177,7 @@ test.describe('the home screen', () => {
 
   test('a hit opens at its page when the file loads slowly beside one already open', async ({ page, stayLocal: _ }) => {
     test.setTimeout(240_000);
-    // The viewer's engine takes this file up late, as it does a very long one.
-    await page.addInitScript(() => {
-      const slow = globalThis as unknown as { slowLoad?: boolean };
-      const post = Worker.prototype.postMessage as (this: Worker, ...args: unknown[]) => void;
-      Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
-        const late = slow.slowLoad === true && (args[0] as { method?: string } | null)?.method === 'openDocumentBuffer';
-        if (late) setTimeout(() => post.apply(this, args), 26_000);
-        else post.apply(this, args);
-      };
-    });
+    await slowLoads(page);
     await home(page);
     const library = await indexFiles(page, [INVOICE, THREE]);
     await page.reload();
@@ -187,6 +191,36 @@ test.describe('the home screen', () => {
     await chooser.setFiles(THREE);
     await expect(documentStatus(page)).toContainText('Page 3 of 3', { timeout: 60_000 });
     // And it is the page on screen, not only the one named.
+    await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test('a page asked for in a file still loading is not gone to in another one opened meanwhile', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(240_000);
+    await slowLoads(page);
+    await home(page);
+    const library = await indexFiles(page, [INVOICE, THREE]);
+    await page.reload();
+    await openPdf(page, INVOICE);
+    await chooseTool(page, 'Library');
+    await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+    const hit = library.locator('.library-hit-open').first();
+    await expect(hit).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = true));
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+    await chooser.setFiles(THREE);
+    await expect(documentStatus(page)).toContainText('of 3');
+    await page.waitForTimeout(6000);
+    await page.evaluate(() => ((globalThis as unknown as { slowLoad: boolean }).slowLoad = false));
+    const [another] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await another.setFiles(OTHER);
+    await expect(documentStatus(page)).not.toContainText('of 3');
+    // Long enough for the view to have been sent somewhere.
+    await page.waitForTimeout(30_000);
+    expect(await pagesTop(page)).toBeLessThan(400);
+    await expect(documentStatus(page)).toContainText('Page 1 of');
+    // It was kept with its own file: back in that tab, its page comes up.
+    await page.getByRole('tab', { name: /chrome-notonaskh-justified-3pages/ }).click();
+    await expect(documentStatus(page)).toContainText('Page 3 of 3');
     await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
   });
 

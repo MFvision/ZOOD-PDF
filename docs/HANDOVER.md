@@ -843,80 +843,6 @@ released.
   table in one of PowerPoint's other built-in styles that the file does not describe (files made
   by other programs) stays plain with grey lines; the faces the app does not carry are stood in for; the
   iPhone's own converter (Swift) was not changed. Linux only, looked at in LibreOffice.
-  by other programs) stays plain with grey lines; the faces the app does not carry are stood in for. Linux only, looked at in LibreOffice.
-- **The iPhone and iPad.** Their own converter, in Swift, had the same faults and more: PDF to
-  PowerPoint wrote every word black and in plain Arial and had no tables; PDF to Word gave a
-  paragraph one look, and tables only as a picture. It is gone. The app now runs the computer's
-  converter, `packages/ui/src/export`, as one built file (`Resources/converter.js`) in the
-  system's own JavaScript engine (`Export/OfficeConverter.swift`): the engine's calls and the PNG
-  writing stay native. A fix to `src/export` reaches the iPhone with
-  `pnpm --filter @warraq/ui build:phone-converter`; `export/phone/converter.test.ts` fails when
-  that was forgotten, and compares the files part by part with the computer's. A file with no
-  words is said to have none, where an empty file was handed over. Office to PDF there is Apple's
-  own viewer and was not changed. On GitHub's Mac all 14 conversion
-  tests pass on an iPhone simulator (run 53024763879); the converter's later changes (H24, H28)
-  were compared on Linux only. Charts on slides are drawn by Apple's viewer too. Not tried on a
-  real iPhone.
-- **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
-  without the limits that make no sense, or left out and counted.
-- **Arabic that ZOOD writes, read by other programs** (H25, found by the checker). Chrome, Poppler
-  and others read "الرشكة" for "الشركة" and "السالم" for "السلام" in PDFs made here, so search and
-  copy were wrong everywhere but in ZOOD. They take a right-to-left word as it stands and turn it
-  round letter by letter, and a glyph that says two letters, or is pulled under its neighbour,
-  comes out in the wrong order. `/ActualText` does not help. Every such letter now has a glyph of
-  its own in the embedded font (`warraq-pdf/src/letters.rs`), with the same drawing. It covers all
-  that writes text: made PDFs, added text, Edit, form values, headers and watermarks, a scan's
-  text layer, a signature's words. Every pair of letters in ten fonts, 13,680 words, is right in
-  Poppler, PDFium, pypdf and pdfminer; `other_readers.rs` keeps it so, and
-  `tests/readers/score.py` asks the programs themselves. Files made before keep the fault. The
-  checker read 1,922 words of its own with six readers and passed it. Still so: a haraka on the
-  last letter of a word ("جداً") comes out beside its word in MuPDF and in Firefox's reader, which
-  hang a mark on whatever was drawn before it. The other order was tried and breaks every reader.
-  Not tried in Adobe Acrobat or Apple's Preview.
-- **H₂O** (H24) beside a raised 2 is one word with its 2 lowered. A line with a larger word stands
-  in its place. Words after a blank on a form stay after it: two such lines were taken for a table.
-- **A small line close under or over a large one** (H27) is read as its own line, in every tool that
-  reads text: "Annual Report 2026" with a tight caption came out letter by letter mixed. 469 PDFs
-  read before and after: 5 differ, 3 of them repaired, one gained a space, one is a manuscript's
-  broken OCR, broken in both.
-- **Table rows written twice in flowing Word** (H28), and in text, Markdown and HTML: a line that
-  runs through several cells of a right-to-left row was written in its table and again under it.
-  Words doubled on pages with tables: 364 before, 16 now, none lost.
-  The checker sent back 22 rows of one guide whose words the page parts elsewhere than its cells
-  do; that repair then lost the numbers beside a chart, which stand level with its table and say
-  what one of its cells says. Now only the cells a line really runs through can take it, piece by
-  piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
-  checker's charts among them, and their letters counted against the page's: none lost.
-- **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
-- **A table's last row written once more** (H33), when the text beside it stands a little lower, when
-  the row is thinner than its words, or when a cell's words run out over its edge. What a cell's text
-  is drawn over now counts as the cell, and lower words are cut from the line they were read into.
-  261 PDFs converted before and after: five differ, each by the doubled words alone.
-- **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
-  of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
-  the 2- raised. 405 PDFs read before and after: only such lines changed.
-- **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
-  not be added up; now it is a number shown with its sign. It was also lost from every PDF made
-  here, because no bundled face had it, and words put on a page, edited text and headers drew an
-  empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
-  Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
-  same files. A sign or an emoji none of them has is still an empty box in added text, and the app
-  now says so. The sign read from a scan was not tried.
-- **A search hit opens at its page, however long the file takes** (L25). Two causes. A zoom set just
-  after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
-  tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
-  took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
-  file was already open: a page asked for now waits until the file is loaded, five minutes at most.
-  Linux web build only; the slow file is a fast one held back, not a real long one.
-- **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
-  in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
-  Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
-  says which ("Inter does not have all the letters of this text, so it is written in Cairo").
-  `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
-  compares it with the files). The iPhone has the same rule in Swift (`EditFace.orBetter`), not run
-  yet. Still so: one text is written in one font, so Arabic and Russian in the same line leave
-  boxes for one of them, and the app says so.
-- **The same letter twice** ("ججه" in Amiri, some pairs in Nastaliq) is read twice by MuPDF too.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
@@ -1096,6 +1022,13 @@ unread. Not released.
   Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
   same files. A sign or an emoji none of them has is still an empty box in added text, and the app
   now says so. The sign read from a scan was not tried.
+- **A search hit opens at its page, however long the file takes** (L25). Two causes. A zoom set just
+  after the file opened took the view back to page 1: cured by the page-jump work (J16), which the
+  tree it was found on did not have (28 of 85 openings wrong there, 0 of 89 here). And a file that
+  took over 20 seconds to appear always opened on page 1, with "Page 3" in the toolbar when another
+  file was already open: a page asked for now waits until the file is loaded, five minutes at most,
+  and stays with that file: another one opened meanwhile was sent to its page.
+  Linux web build only; the slow file is a fast one held back, not a real long one.
 - **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
   in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
   Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
