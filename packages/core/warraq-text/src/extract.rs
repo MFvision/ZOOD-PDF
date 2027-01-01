@@ -924,9 +924,10 @@ const ROOM: usize = 3;
 /// Letters no further apart than this are of one text that is written there.
 const ONE_TEXT: f32 = 0.4;
 
-/// A sign forms are ruled with, a line or dots to write on.
-fn is_rule(c: &Cluster) -> bool {
-    let mut signs = c.text.chars();
+/// Whether these are signs forms are ruled with, a line or dots to write on,
+/// all the same one.
+pub fn is_rule(text: &str) -> bool {
+    let mut signs = text.chars();
     let ruled = |sign| {
         matches!(
             sign,
@@ -949,7 +950,7 @@ const WORDS_APART: f32 = 0.15;
 /// there is no blank to be seen; the rest of the row is read as it is.
 fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32) {
     let clusters = line.as_slice();
-    if !clusters.iter().any(|c| is_space(c) || is_rule(c)) {
+    if !clusters.iter().any(|c| is_space(c) || is_rule(&c.text)) {
         return;
     }
     let mut hidden = vec![false; clusters.len()];
@@ -976,7 +977,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
                 .sum()
         };
         if let (true, Some(first), Some(last)) = (
-            count(is_space) >= ROOM || count(is_rule) >= ROOM,
+            count(is_space) >= ROOM || count(|c| is_rule(&c.text)) >= ROOM,
             row.first(),
             row.last(),
         ) {
@@ -988,7 +989,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
     let mut before = None;
     for (at, k) in order {
         let c = &clusters[k];
-        let own = is_rule(c).then(|| c.text.chars().next()).flatten();
+        let own = is_rule(&c.text).then(|| c.text.chars().next()).flatten();
         let other = own.is_some() && sign.is_some() && own != sign;
         if other || before.is_some_and(|b| at - b > 1) {
             close(&mut row);
@@ -1026,7 +1027,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
                 !is_space(o) && o.to.min(c.to) - o.from.max(c.from) > 0.5 * (c.to - c.from)
             })
         };
-        if is_rule(c) && (under(before.map(|(a, _)| a)) || under(after[k])) {
+        if is_rule(&c.text) && (under(before.map(|(a, _)| a)) || under(after[k])) {
             hidden[k] = true;
             continue;
         }
