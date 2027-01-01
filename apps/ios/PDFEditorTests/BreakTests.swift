@@ -340,6 +340,43 @@ final class BreakTests: XCTestCase {
         withExtendedLifetime(screen) {}
     }
 
+    /// One number corrected in an address: the other lines stay lines. The
+    /// core hands the paragraph over with a line break where its writer ended
+    /// a line; the field and Apply have to keep it. The file is read from the
+    /// sources: it comes with the core's own tests of the same thing.
+    func testACorrectedAddressKeepsItsLines() async throws {
+        let sources = URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../../tests/fixtures/edit/line-ends.pdf").standardizedFileURL
+        let bytes = try Data(contentsOf: sources)
+        for (page, old, new) in [(0, "Gate 4", "Gate 14"), (2, "بوابة 4", "بوابة 14")] {
+            let url = documents.appending(path: "address-\(page).pdf")
+            try bytes.write(to: url)
+            let library = library()
+            library.open(url: url)
+            let model = try XCTUnwrap(library.opened)
+            let ready = try await until { model.isReady }
+            XCTAssertTrue(ready)
+            let edit = EditModel(model: model)
+            await edit.read(page: page)
+            let found = edit.paragraphs(onPage: page) ?? []
+            let address = try XCTUnwrap(found.first { $0.text.components(separatedBy: "\n").contains(old) },
+                                        "the address is one text whose lines are known: \(found.prefix(3).map(\.text))")
+            let wanted = address.text.components(separatedBy: "\n").map { $0 == old ? new : $0 }
+            XCTAssertEqual(wanted.count, 4, "\(wanted)")
+            edit.begin(editing: address, onPage: page)
+            XCTAssertEqual(edit.draft, address.text, "the field starts with the lines as they are")
+            edit.draft = wanted.joined(separator: "\n")
+            await edit.commit()
+            XCTAssertNil(edit.error)
+            try await model.save()
+            let saved = try await Core.open(bytes: Data(contentsOf: url))
+            let lines = try await saved.extractText(page: page).components(separatedBy: .newlines)
+            say("address", "page \(page): the first lines after one number was corrected: \(lines.prefix(5))")
+            XCTAssertEqual(Array(lines.prefix(4)), wanted, "every line of the address is a line of its own")
+            library.closeDocument()
+        }
+    }
+
     func testRedactionMarksWaitingAreAskedAbout() async throws {
         let url = try put(Self.threePages, as: "Secret")
         let library = library()
