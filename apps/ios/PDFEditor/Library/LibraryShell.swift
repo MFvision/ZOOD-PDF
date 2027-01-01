@@ -239,7 +239,7 @@ struct LibraryShell: View {
                     compact
                 }
             } else if width > 0, restored {
-                regular
+                if DebugLaunch.trying("baresplit") { BareSplit() } else { regular }
             } else {
                 // Built once it is known how wide the window is and which
                 // document it opens with (`columns(for:)`).
@@ -256,7 +256,7 @@ struct LibraryShell: View {
             width = measured
         }
         .overlay {
-            if lock.state != .unlocked {
+            if lock.state != .unlocked, !DebugLaunch.trying("nolock") {
                 LockScreen(lock: lock)
             }
         }

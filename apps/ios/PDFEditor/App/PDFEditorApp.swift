@@ -19,8 +19,12 @@ struct PDFEditorApp: App {
     var body: some Scene {
         let _ = DebugLaunch.tally("app")
         WindowGroup(id: "library") {
-            LibraryShell()
-                .appEnvironment()
+            if DebugLaunch.trying("bare") {
+                BareSplit()
+            } else {
+                LibraryShell()
+                    .appEnvironment()
+            }
         }
         WindowGroup(id: "document", for: DocumentReference.self) { $reference in
             DocumentWindow(reference: reference)
@@ -35,5 +39,21 @@ struct PDFEditorApp: App {
         .commands {
             if !DebugLaunch.trying("nocommands") { DocumentCommands() }
         }
+    }
+}
+
+/// MEASURING: three columns with a word in each and nothing of the app's.
+struct BareSplit: View {
+    @State private var visibility = NavigationSplitViewVisibility.detailOnly
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $visibility) {
+            Text(verbatim: "Sidebar")
+        } content: {
+            Text(verbatim: "Library")
+        } detail: {
+            Text(verbatim: "Document")
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 }

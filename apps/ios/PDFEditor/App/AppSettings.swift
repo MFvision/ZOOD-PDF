@@ -114,7 +114,7 @@ struct AppEnvironment: ViewModifier {
             .environment(\.appTheme, theme)
             .environment(\.locale, language.locale ?? systemLocale)
             .environment(\.layoutDirection, language.layoutDirection ?? systemDirection)
-            .preferredColorScheme(appearance.colorScheme)
+            .preferredColorScheme(DebugLaunch.trying("nocolor") ? nil : appearance.colorScheme)
             .animation(Motion.quick, value: theme)
             .onChange(of: language, initial: true) { _, chosen in chosen.applyToSystem() }
             .task { DebugLaunch.seedProfile() }

@@ -145,7 +145,7 @@ final class ArrivalsUITests: XCTestCase {
         let one = [("acroform-pdflib-arabic-fields", "Leave request form")]
         continueAfterFailure = true
         for _ in 1 ... 7 {
-            for (change, files) in [("asis", one), ("nocommands", one), ("nostack", one), ("nosearch", one), ("text", one)] {
+            for (change, files) in [("asis", one), ("bare", one), ("baresplit", one), ("nocolor", one), ("nolock", one)] {
                 let app = try launch(sharing: files.map { (fixture: $0.0, name: $0.1) }, language: "en", trying: change)
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
                 app.terminate()
