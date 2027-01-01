@@ -4,7 +4,7 @@
 //! The page is looked at, not reasoned about: what is in the way may be
 //! text, a table's rule, the edge of a coloured cell or a picture, and on a
 //! scan it is all one picture. Ink is whatever is not the colour the
-//! paragraph sits on.
+//! paragraph sits on (`ground`).
 use std::rc::Rc;
 
 use serde::Serialize;
@@ -12,10 +12,9 @@ use warraq_pdf::Matrix;
 use warraq_render::Bitmap;
 
 use crate::edit_view::{turned_box, Rect};
+use crate::ground::{apart, Colour, Ground, INK};
 use crate::{CoreError, Document};
 
-/// How far a colour is from another (0 to 765) before it is something else.
-const INK: f32 = 96.0;
 /// The page's margin as its other text shows it is taken to be no less than
 /// the first and no more than the second, in points: a page of one short
 /// line says nothing about where its margin is.
@@ -63,14 +62,15 @@ struct Seen {
     /// Pixels to a point.
     px: f32,
     upright: Matrix,
-    paper: [f32; 3],
+    /// The colours its words can run on over.
+    free: Vec<Colour>,
     /// The paragraph's own letters and lines where they are now: not in the
     /// way.
     own: Vec<Rect>,
 }
 
 impl Seen {
-    fn colour(&self, x: f32, y: f32) -> Option<[f32; 3]> {
+    fn colour(&self, x: f32, y: f32) -> Option<Colour> {
         let (x, y) = self.upright.apply(x, y);
         let (cx, cy) = ((x * self.px).floor() as i64, (y * self.px).floor() as i64);
         if cx < 0 || cy < 0 || cx >= self.width || cy >= self.height {
@@ -88,41 +88,27 @@ impl Seen {
             return false;
         }
         self.colour(x, y)
-            .is_some_and(|c| (0..3).map(|k| (c[k] - self.paper[k]).abs()).sum::<f32>() > INK)
+            .is_some_and(|c| self.free.iter().all(|free| apart(c, *free) > INK))
     }
-}
 
-/// The colour most of the ring round a box is.
-fn paper(seen: &Seen, (x, y, w, h): Rect, pad: f32) -> [f32; 3] {
-    let step = 2.0 / seen.px;
-    let mut counts: std::collections::HashMap<[u8; 3], (usize, [f32; 3])> = Default::default();
-    let mut take = |x: f32, y: f32| {
-        if let Some(c) = seen.colour(x, y) {
-            let entry = counts
-                .entry(c.map(|v| (v as u8) >> 4))
-                .or_insert((0, [0.0; 3]));
-            entry.0 += 1;
-            for (sum, v) in entry.1.iter_mut().zip(c) {
-                *sum += v;
+    /// What its words can run on over: what they stand on where they are
+    /// about to be, and the paper round that, when they can be read on it.
+    fn runs_over(&self, now: Rect, then: Rect, pad: f32) -> Vec<Colour> {
+        let step = 2.0 / self.px;
+        let at = |x: f32, y: f32| self.colour(x, y);
+        let ground = |on: Rect| Ground::of(at, on, pad, step);
+        let Some(then) = ground(then) else {
+            return vec![[255.0; 3]];
+        };
+        let mut free = vec![then.colour];
+        if then.round != then.colour {
+            let words = ground(now).and_then(|ground| ground.words(at, now, step));
+            if words.is_none_or(|words| apart(words, then.round) > INK) {
+                free.push(then.round);
             }
         }
-    };
-    let across = ((w + 2.0 * pad) / step).clamp(1.0, 4000.0) as usize;
-    let down = ((h + 2.0 * pad) / step).clamp(1.0, 4000.0) as usize;
-    for k in 0..=across {
-        let at = x - pad + k as f32 * step;
-        take(at, y - pad);
-        take(at, y + h + pad);
+        free
     }
-    for k in 0..=down {
-        let at = y - pad + k as f32 * step;
-        take(x - pad, at);
-        take(x + w + pad, at);
-    }
-    counts
-        .values()
-        .max_by_key(|(n, _)| *n)
-        .map_or([255.0; 3], |(n, sum)| sum.map(|v| v / *n as f32))
 }
 
 /// Measures the room of the paragraph `asked` on page `index`.
@@ -166,7 +152,7 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
         height: i64::from(bitmap.height),
         page: bitmap,
         upright: asked.upright,
-        paper: [255.0; 3],
+        free: vec![],
         own: vec![(x - slack, y - 0.35 * size, w + 2.0 * slack, h + 0.7 * size)],
     };
     // As they are drawn, with the shade at their edges.
@@ -176,7 +162,7 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     if !(seen.px.is_finite() && seen.px > 0.0) {
         return Ok(nothing_more);
     }
-    seen.paper = paper(&seen, (x + dx, top, w, h), 0.35 * size);
+    seen.free = seen.runs_over(asked.bbox, (x + dx, top, w, h), 0.35 * size);
     let step = 1.0 / seen.px;
 
     // The page's edges, less its margins.

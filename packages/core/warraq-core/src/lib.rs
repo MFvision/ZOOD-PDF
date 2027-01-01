@@ -14,6 +14,8 @@ pub mod blanks;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod ground;
+mod in_picture;
 mod line_ends;
 mod line_looks;
 mod room;
