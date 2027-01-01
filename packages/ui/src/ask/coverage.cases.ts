@@ -131,6 +131,16 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Something done to the pages, the words or the whole file: each of these was offered a setting, or opened or changed one
+  // («دور الصفحات لليمين» set the reading direction), for a word they share (every tool asked for in both languages, 2027-01-01).
+  'ابي أصغر حجم هالملف', 'خل حجمه أقل', 'reduce the pdf', 'أحتاج نسخة وورد قابلة للتعديل', 'ابي العرض بوربوينت', 'I need this as powerpoint',
+  'ابي الصفحات صور', 'save each page as a picture', 'read the text in this scanned page', 'حط الملفين مع بعض', 'سو له باسورد', 'دور الصفحات لليمين',
+  'rotate page 3 to the left', 'ابي أول صفحتين بس', 'افصل الصفحات عن بعض', 'رقم الصفحات', 'حط أرقام على الصفحات', 'number the pages',
+  'put page numbers at the bottom', 'sign this for me', 'ابي أعدل الكلام في الملف', 'رتب الصفحات', 'حط اسمي ورقم هويتي في الفورم', 'fill this form with my details',
+  'اخف الأسماء من الملف', 'black out the id numbers', 'hide the names in this', 'حط اسم الشركة فوق كل صفحة', 'sign it with my certificate', 'do this to every file in the folder',
+  'وين الملف اللي كنت فيه', 'كبر الصفحة', 'صغر الصفحة شوي', 'make the page bigger', 'i only need pages 4 to 9 as their own file', 'cut this report into two',
+  'كبر الخط في العنوان', 'make this heading bigger', 'i need to fill in this leave request', 'save each page as a picture', 'اطبع أول صفحتين بس', 'put page 4 before page 2',
+  'hide my address in this document', 'قسمه كل خمس صفحات', 'كم صفحة الملف',
   // A file made a PDF: the letters of «بي دي اف» were read as three words, and only the default app's name has them (the third judge, 2027-01-01).
   'ابي احول ملف وورد الى بي دي اف', 'يمكن أحول وورد إلى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'خل الوورد بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف',
   'سو لي بي دي اف من ملف الوورد', 'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'حول البي دي اف الى وورد', 'أرسل لي البي دي اف', 'وش معنى بي دي اف', 'البي دي اف ما يفتح', 'ابي الصور في بي دي اف واحد', 'ابي الصور في ملف واحد', 'can I convert Word to PDF',
@@ -224,6 +234,20 @@ export const SOMETHING_ELSE: readonly string[] = [
 
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
 export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
+  // About pages, files and names, and settings all the same (beside `asksOfThePage` and `OF_THE_DOCUMENT`).
+  ['show two pages side by side', 'pageLayout'], ['open documents with two pages next to each other', 'pageLayout'], ['خل اتجاه الصفحات من اليمين', 'readingDirection'], ['change the page direction to right to left', 'readingDirection'], ['make pages go left to right', 'readingDirection'],
+  ['hide the page thumbnails when i open a file', 'pagePanel'], ['أبي أشوف مصغرات الصفحات أول ما أفتح الملف', 'pagePanel'], ['open every pdf in its own window', 'openIn'], ['افتح كل ملف في نافذة لحاله', 'openIn'], ['خل الملفات تفتح في تبويبات', 'tabPosition'],
+  ['open my files in tabs', 'tabPosition'], ['open files at actual size', 'openZoom'], ['make documents open fit to width', 'openZoom'], ['save the results next to the original file', 'output'], ['put the results beside the original file', 'output'],
+  ['حط النتائج جنب الملف الأصلي', 'output'], ['اسألني وين أحفظ النتائج كل مرة', 'output'], ['change the file names of the results', 'outputPattern'], ['غير أسماء ملفات النتائج', 'outputPattern'], ['show 20 recent files', 'recentLimit'],
+  ['keep fewer recent files', 'keepRecent'], ['keep 20 versions of each file', 'versions'], ['احفظ ٢٠ نسخة من كل ملف', 'versions'], ['change my name', 'userName'],
+  ['call me Sara', 'userName'], ['open my details', 'wallet'], ['افتح بياناتي', 'wallet'], ['غير عنواني في بياناتي', 'wallet'], ['make the icons bigger', 'iconSize'],
+  ['كبر الأيقونات', 'iconSize'], ['make the ring smaller', 'ringSize'], ['صغر الحلقة', 'ringSize'], ['turn off quick view', 'quickView'], ['وقف العرض السريع', 'quickView'],
+  ['remember 50 undo steps', 'undoSteps'], ['زود عدد خطوات التراجع', 'undoSteps'], ['reopen my files when zood starts', 'startWith'], ['رجع الملفات اللي كانت مفتوحة لما أفتح زود', 'startWith'], ['خل زود يفتح ملفات البي دي اف', 'defaultApp'],
+  ['وقف الكلام', 'talkBack'], ['stop reading the answers out loud', 'talkBack'], ['hide the tab bar when there is one file', 'tabBar'], ['change the language of the pages in the app to arabic', 'lang'], ['خل الأيقونات أصغر', 'iconSize'],
+  ['make the app black', 'theme'], ['خل البرنامج أسود', 'theme'], ['always open pdfs side by side', 'pageLayout'], ['name the results after the original file', 'outputPattern'], ['change the name you call me', 'userName'],
+  ['مسح قائمة الملفات الأخيرة', 'keepRecent'], ['clear the recent files', 'clearRecent'], ['keep only 5 recent files', 'keepRecent'], ['كبر حلقة الأدوات', 'ring'], ['غير مكان حفظ الملفات', 'output'],
+  ['keep 5 versions of every file', 'versions'], ['open zood when the computer starts', 'background'], ['شغل زود مع الجهاز', 'background'], ['change the reading voice', 'voice'],
+  ['show the tools panel when i open a file', 'toolsPanel'], ['خل كل الملفات في نافذة وحدة', 'openIn=tabs'],
   ['can you please make the app dark', 'theme'], ['turn on dark mdoe', 'theme'], ['I would like the app in Arabic please', 'lang'], ['bigger icons', 'iconSize'], ['turn off the glow', 'glow'], ['speak the answers aloud', 'talkBack'],
   // Settings named with a word of everyone's day (`LOOSE` in fuzzy.ts).
   ['start on the home page', 'startWith'], ['show the home screen first', 'startWith'], ['night reading please', 'nightReading'], ['sections on home', 'home|page'], ['القراءة الليلية', 'nightReading'],

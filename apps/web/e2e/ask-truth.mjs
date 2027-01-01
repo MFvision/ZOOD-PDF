@@ -297,7 +297,9 @@ for (const [words, what, locale] of [
 // runs, without asking the model which; asked how, it is answered.
 for (const [words, file, tool] of [
   ['ابي احول ملف وورد الى بي دي اف', '/docs/عقد.docx', 'topdf'], ['عندي ملف وورد أبيه بي دي اف', '/docs/عقد.docx', 'topdf'],
-  ['سو لي وورد من هذا البي دي اف', '/docs/عقد.pdf', 'word'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
+  ['سو لي وورد من هذا البي دي اف', '/docs/عقد.pdf', 'word'],
+  // «شيل الباسورد» put a password on, and «حط الملفين مع بعض» changed the tab bar (every tool asked for, 2027-01-01).
+  ['شيل الباسورد من الملف', '/docs/عقد.pdf', 'unlock'], ['خل الملف أصغر', '/docs/عقد.pdf', 'compress'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
 ])
   cases[`«${words}»: ${tool ? `${tool} runs` : 'is answered'}, and no setting opens`] = async () => {
     const page = await openIsland(browser, base, { files: [file], answers: { ask_command: { ran: true } } }, { locale: 'ar' });

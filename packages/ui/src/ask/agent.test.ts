@@ -46,6 +46,23 @@ describe('a file wanted smaller', () => {
   });
 });
 
+describe('the tool the words name, in everyday Arabic', () => {
+  it('takes the password off where that is asked, and never puts one on instead', () => {
+    for (const words of ['شيل الباسورد من الملف', 'فك الرقم السري', 'شيل الرقم السري', 'الغ حماية الملف', 'take the password off']) expect(toolCommand(words), words).toBe('unlock');
+    for (const words of ['يرجى إزالة كلمة المرور من المستند', 'ابي الملف بدون كلمة سر', 'ابي الملف بدون باسورد', 'I want the file without a password']) expect(toolsNamed(words), words).toEqual(['unlock']);
+  });
+  it('puts one on where nobody is to open it without', () => {
+    for (const words of ['ابي محد يفتح الملف بدون كلمة سر', 'ابي محد يفتح الملف إلا بكلمة سر', 'nobody should open this without a password', "i don't want anyone to open this without a password", 'لا ينفتح الملف بدون باسورد'])
+      expect(toolsNamed(words), words).toEqual(['protect']);
+    expect(toolCommand('اقفل الملف بالرقم السري')).toBe('protect');
+  });
+  it('joins files that are to be one, and makes one PDF of pictures', () => {
+    for (const words of ['خل الملفات كلها في بي دي اف واحد', 'حط الملفين مع بعض', 'put these two files together', 'خلهم ملف واحد']) expect(toolCommand(words), words).toBe('combine');
+    for (const words of ['الصق الملفين ببعض', 'I want one pdf out of these']) expect(toolsNamed(words), words).toEqual(['combine']);
+    for (const words of ['ابي الصور هذي ملف واحد بي دي اف', 'حول الصور لبي دي اف واحد']) expect(toolsNamed(words), words).toEqual(['topdf']);
+  });
+});
+
 describe('a file wanted as a PDF', () => {
   it('is To PDF, whoever is said to turn it, in Arabic too', () => {
     for (const words of [
