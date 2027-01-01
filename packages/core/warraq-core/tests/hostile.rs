@@ -294,6 +294,7 @@ fn drive(bytes: Vec<u8>) {
         ("links.list", r#"{"page":0}"#),
         ("images.list", r#"{"page":0}"#),
         ("redact.inspect", "{}"),
+        ("redact.applyWaiting", "{}"),
         (
             "redact.scrub",
             r#"{"remove":["metadata","attachments","scripts","comments","forms","hidden"]}"#,
@@ -2461,6 +2462,213 @@ fn a_damaged_picture_under_a_mark_never_stops_a_redaction() {
         let outcome = measured(name, move || redact(bytes));
         eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
         check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Apply reads the marks that wait in the file itself, and looks at every
+/// comment, mask, pattern and tag to see what stands under them. A file made
+/// to have endless numbers of each, or each inside the next, is answered too.
+#[test]
+fn marks_that_wait_in_a_made_up_file_never_stop_a_redaction() {
+    if !optimised_or_asked("marks_that_wait_in_a_made_up_file_never_stop_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    const FONT: &str = "/Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>";
+    let words = b"BT /F 12 Tf 72 700 Td (A word) Tj ET";
+    // One page with these annotations, resources and objects from 5 on.
+    let page = |content: &[u8], resources: &str, annots: &str, extra: &str, more: &[Vec<u8>]| {
+        let mut objects = vec![
+            s(&format!("<< /Type /Catalog /Pages 2 0 R {extra} >>")),
+            s(PAGES1),
+            s(&format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+                 /Resources << {FONT} {resources} >> /Annots [{annots}] >>"
+            )),
+            stream("", content),
+        ];
+        objects.extend_from_slice(more);
+        file_of(&objects)
+    };
+    let area = "<< /Subtype /Redact /Rect [60 690 90 712] >> ";
+    let all = "<< /Subtype /Redact /Rect [0 0 595 842] >> ";
+    let quad = |x: usize| format!("{x} 712 {} 712 {x} 690 {} 690 ", x + 1, x + 1);
+    let many = |n: usize, one: &str| one.repeat(n);
+    // A hundred lines of a thousand letters each, all on the page.
+    let line = format!("{}T* ", many(1_000, "(a) Tj "));
+    let dense = format!("BT /F 1 Tf 1 TL 10 800 Td {} ET", many(100, &line));
+    let scribble = format!(
+        "<< /Subtype /Ink /Rect [0 0 9 9] /InkList [[{}]] >> ",
+        many(1_000, "1 1 2 2 ")
+    );
+    let replies: String = (0..20_000)
+        .map(|k| format!("{} 0 R ", 5 + k))
+        .collect::<String>();
+    let reply: Vec<Vec<u8>> = (0..20_000)
+        .map(|k| {
+            s(&format!(
+                "<< /Subtype /Text /Rect [{0} 700 {0}.9 701] /IRT {1} 0 R >>",
+                if k == 19_999 { 70 } else { 300 },
+                6 + k
+            ))
+        })
+        .collect();
+    let own = "<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] /Group << /S /Transparency >>";
+    let form = |resources: &str, content: &str| {
+        let dict = own.trim_start_matches("<< ");
+        stream(
+            &format!("{dict} /Resources << {FONT} {resources} >>"),
+            content.as_bytes(),
+        )
+    };
+    let state = |n: usize| format!("<< /SMask << /S /Luminosity /G {n} 0 R >> >>");
+    let twice = "/A gs 0 0 595 842 re f /B gs 0 0 595 842 re f";
+    // Each mask's group is painted through two masks that hold the next one.
+    let deep: Vec<Vec<u8>> = (0..40)
+        .map(|k| {
+            let next = state(6 + k);
+            let next = format!("/ExtGState << /A {next} /B {next} >>");
+            form(&next, &format!("{twice} BT /F 12 Tf 72 700 Td (Ab) Tj ET"))
+        })
+        .collect();
+    let tile = |step: &str, inner: &str, content: &str| {
+        stream(
+            &format!(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 595 842] /XStep {step} \
+                 /YStep {step} /Resources << {FONT} {inner} >>"
+            ),
+            content.as_bytes(),
+        )
+    };
+    let paint = "/Pattern cs /A scn 0 0 595 842 re f /B scn 0 0 595 842 re f";
+    let tiles: Vec<Vec<u8>> = (0..40)
+        .map(|k| {
+            let n = 6 + k;
+            tile(
+                "300",
+                &format!("/Pattern << /A {n} 0 R /B {n} 0 R >>"),
+                &format!("{paint} BT /F 12 Tf 72 700 Td (Ab) Tj ET"),
+            )
+        })
+        .collect();
+    let tagged = "/P << /MCID 0 >> BDC BT /F 12 Tf 72 700 Td (A word) Tj ET EMC /X Do";
+    let pointers = many(
+        50_000,
+        "<< /Type /MCR /Pg 3 0 R /Stm 5 0 R /MCID 0 >> 6 0 R ",
+    );
+    let mut failures = vec![];
+    for (name, bytes) in [
+        (
+            "a mark of 100,000 boxes",
+            page(
+                words,
+                "",
+                &format!(
+                    "<< /Subtype /Redact /Rect [0 0 595 842] /QuadPoints [{}] >>",
+                    (0..100_000).map(|k| quad(k % 600)).collect::<String>()
+                ),
+                "",
+                &[],
+            ),
+        ),
+        (
+            "5,000 marks over a scribble of 2,000 lines, 100 times",
+            page(
+                words,
+                "",
+                &format!("{}{}", many(5_000, area), many(100, &scribble)),
+                "",
+                &[],
+            ),
+        ),
+        (
+            "a mark over 100,000 letters",
+            page(dense.as_bytes(), "", all, "", &[]),
+        ),
+        (
+            "1,000 marks over 100,000 letters",
+            page(dense.as_bytes(), "", &many(1_000, all), "", &[]),
+        ),
+        (
+            "20,000 replies, each to the next",
+            page(words, "", &format!("{area}{replies}"), "", &reply),
+        ),
+        (
+            "a mark that is a popup's parent and its own reply",
+            page(
+                words,
+                "",
+                "5 0 R 6 0 R",
+                "",
+                &[
+                    s("<< /Subtype /Redact /Rect [60 690 90 712] /IRT 5 0 R /Popup 6 0 R /Parent 6 0 R >>"),
+                    s("<< /Subtype /Popup /Rect [0 0 1e38 -1e38] /Parent 5 0 R /IRT 6 0 R >>"),
+                ],
+            ),
+        ),
+        (
+            "a mask painted through itself",
+            page(
+                b"/A gs 0 0 595 842 re f",
+                &format!("/ExtGState << /A {} >>", state(5)),
+                all,
+                "",
+                &[form(&format!("/ExtGState << /A {} /B {} >>", state(5), state(5)), twice)],
+            ),
+        ),
+        (
+            "masks forty deep, two in each",
+            page(
+                twice.as_bytes(),
+                &format!("/ExtGState << /A {0} /B {0} >>", state(5)),
+                all,
+                "",
+                &deep,
+            ),
+        ),
+        (
+            "patterns forty deep, two in each",
+            page(
+                paint.as_bytes(),
+                "/Pattern << /A 5 0 R /B 5 0 R >>",
+                area,
+                "",
+                &tiles,
+            ),
+        ),
+        (
+            "a pattern painted with itself, with steps of nothing",
+            page(
+                paint.as_bytes(),
+                "/Pattern << /A 5 0 R /B 5 0 R >>",
+                all,
+                "",
+                &[tile("1e-38", "/Pattern << /A 5 0 R /B 5 0 R >>", paint)],
+            ),
+        ),
+        (
+            "100,000 tags that point at a form, in a tree that holds itself",
+            page(
+                tagged.as_bytes(),
+                "/XObject << /X 5 0 R >>",
+                area,
+                "/MarkInfo << /Marked true >> /StructTreeRoot 6 0 R",
+                &[
+                    form("", tagged),
+                    s(&format!("<< /Type /StructTreeRoot /Pg 3 0 R /K [6 0 R 7 0 R {pointers}] >>")),
+                    s("[7 0 R 6 0 R << /Stm 7 0 R /MCID 0 >> << /Obj 7 0 R >> << /K 7 0 R >>]"),
+                ],
+            ),
+        ),
+    ] {
+        let size = bytes.len();
+        let outcome = measured(name, move || {
+            let reply = call_static("redact.applyWaiting", "{}", vec![bytes]);
+            eprintln!("  {:?}", reply.map(|r| r.json.to_string()).map_err(|e| e.to_string()));
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, size, &outcome, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

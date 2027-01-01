@@ -808,3 +808,160 @@ fn a_comment_or_a_field_goes_when_it_lies_under_a_mark_not_when_it_is_touched() 
         assert_eq!(all.contains("/Popup"), gone.is_none(), "{annotation}");
     }
 }
+
+/// A page that draws `content`, and what the page draws after a redaction of
+/// the box 100 to 150 across and 700 to 712 up.
+fn drawn_after(content: &str) -> String {
+    let file = file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into()),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>".into(),
+        ),
+        (4, stream(content)),
+    ]);
+    let doc = PdfDocument::open(file, None).unwrap();
+    let (bytes, _) = doc
+        .redacted(&[mark(100.0, 80.0, 50.0, 12.0)], None)
+        .unwrap();
+    let after = PdfDocument::open(bytes, None).unwrap();
+    let content = page_content(&after);
+    let text = String::from_utf8_lossy(&content).into_owned();
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A word taken out of a dark heading took the cell's colour with it, and the
+/// white word beside it stood white on white (2027-01-01).
+#[test]
+fn a_plain_shape_that_reaches_out_from_under_a_mark_stays_or_is_cut_off_at_it() {
+    let pill = "70 698 m 154 698 l 157 698 160 701 160 704 c 160 708 l 160 711 157 714 154 714 c \
+                70 714 l 67 714 64 711 64 708 c 64 704 l 64 701 67 698 70 698 c f";
+    let heading = "60 695 95 25 re f";
+    let turned = "q 0 1 -1 0 200 0 cm 695 45 25 95 re f Q";
+    let border = "90 699 70 14 re";
+    for (what, drawn, left) in [
+        ("a cell's colour round the mark", heading, heading),
+        ("the same, its page turned", turned, turned),
+        ("a button with round ends", pill, pill),
+        (
+            "a rule past both its ends",
+            "90 701 m 155 701 l S",
+            "90 701 m 155 701 l S",
+        ),
+        (
+            "a bar that ends under the mark",
+            "60 701 80 10 re f*",
+            "100 711 m 60 711 l 60 701 l 100 701 l h f*",
+        ),
+        (
+            "a bar that ends there, its page turned",
+            "q 0 1 -1 0 200 0 cm 701 60 10 80 re f Q",
+            "q 0 1 -1 0 200 0 cm 711 100 m 711 140 l 701 140 l 701 100 l h f Q",
+        ),
+        (
+            "a rule under the last word",
+            "60 701 m 150 701 l S",
+            "60 701 m 100 701 l S",
+        ),
+        (
+            "a border that ends under the mark",
+            "60 701 80 10 re s",
+            "100 711 m 60 711 l 60 701 l 100 701 l S",
+        ),
+        (
+            "a border round it",
+            &format!("{border} S"),
+            &format!("{border} S"),
+        ),
+        (
+            "three cells in one path, the middle one under the mark",
+            "60 700 30 10 re 101 701 48 10 re 160 700 30 10 re f",
+            "60 700 30 10 re 160 700 30 10 re f",
+        ),
+        ("a shape under the mark", "101 701 48 10 re f", ""),
+        ("writing", "90 702 m 110 711 l 120 703 l 140 710 l S", ""),
+        (
+            "two letters drawn as one path, one under the mark",
+            "60 701 m 75 701 l 75 704 l 64 704 l 64 711 l 60 711 l h \
+             105 701 m 120 701 l 120 704 l 109 704 l 109 711 l 105 711 l h f",
+            "60 701 m 75 701 l 75 704 l 64 704 l 64 711 l 60 711 l h f",
+        ),
+    ] {
+        assert_eq!(drawn_after(drawn), left, "{what}");
+    }
+    // A button whose end is hidden is cut, its other end still round.
+    let after = drawn_after(
+        "70 701 m 134 701 l 137 701 140 703 140 706 c 140 709 137 711 134 711 c \
+         70 711 l 67 711 64 709 64 706 c 64 703 67 701 70 701 c f",
+    );
+    let numbers: Vec<f32> = after.split(' ').filter_map(|n| n.parse().ok()).collect();
+    let points: Vec<[f32; 2]> = numbers.as_chunks::<2>().0.to_vec();
+    assert!(points.len() > 15, "{after}");
+    assert!(
+        points.iter().all(|p| p[0] <= 100.0 && p[0] >= 63.9),
+        "{after}"
+    );
+}
+
+/// Three pages with one list of two pictures, each picture of one grey. Page
+/// one draws the first, page two the second, and page three the first in a
+/// form that leaves it to the page's list, when `again`.
+fn shared_list(again: bool) -> Vec<u8> {
+    let picture = |grey: &str| {
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width 10 /Height 10 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Length 100 >>\nstream\n{}\nendstream",
+            grey.repeat(100)
+        )
+    };
+    let page = |content: usize| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources 9 0 R \
+             /Contents {content} 0 R >>"
+        )
+    };
+    file_of(&[
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".into(),
+        ),
+        (3, page(6)),
+        (4, page(7)),
+        (5, page(8)),
+        (6, stream("q 100 0 0 100 300 400 cm /A Do Q")),
+        (7, stream("q 100 0 0 100 300 400 cm /B Do Q")),
+        (8, stream(if again { "/F Do" } else { "0 0 9 9 re f" })),
+        (9, "<< /XObject 10 0 R >>".into()),
+        (10, "<< /A 11 0 R /B 12 0 R /F 13 0 R >>".into()),
+        (11, picture("a")),
+        (12, picture("b")),
+        (
+            13,
+            stream("q 50 0 0 50 300 400 cm /A Do Q").replace(
+                "<< /Length",
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Length",
+            ),
+        ),
+    ])
+}
+
+/// The picture of the redacted page stayed in the file whole, as the other
+/// pages named it in their list (2027-01-01).
+#[test]
+fn a_picture_that_other_pages_only_name_does_not_stay() {
+    let marks = [mark(300.0, 292.0, 50.0, 100.0)];
+    for (again, whole) in [(false, false), (true, true)] {
+        let doc = PdfDocument::open(shared_list(again), None).unwrap();
+        let (bytes, report) = doc.redacted(&marks, None).unwrap();
+        assert_eq!(report.images, 1, "{report:?}");
+        let all = readable(&bytes);
+        assert_eq!(
+            all.contains(&"a".repeat(100)),
+            whole,
+            "drawn again on page three: {again}"
+        );
+        assert!(all.contains(&"b".repeat(100)), "the picture of page two");
+    }
+}
