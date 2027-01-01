@@ -3329,6 +3329,7 @@
   "ask.heldDetails": "It gives a detail that is not in the window ({details}), so it waits for you. Check it before you paste it. Nothing was pasted or sent.",
   "ask.heldAssistant": "This reads like a note to you, not a message to send, so it waits for you. Read it before you paste it, or ask for another.",
   "ask.heldOrder": "I can't do that for you, and these are only words, so they wait for you. Nothing was pasted, sent or changed.",
+  "ask.heldEcho": "It mostly repeats what they wrote to you, so it waits for you. Ask for another, or paste it as it is. Nothing was pasted or sent.",
   "ask.heldNotArabic": "It did not come out in Arabic, so it waits for you. Ask for it again, or paste it as it is. Nothing was pasted or sent.",
   "ask.heldNotEnglish": "It did not come out in English, so it waits for you. Ask for it again, or paste it as it is. Nothing was pasted or sent.",
   "ask.draftMissing": "It does not answer this: “{question}”",
