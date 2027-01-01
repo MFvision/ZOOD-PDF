@@ -73,9 +73,15 @@ are of those days.
   takes the keyboard focus for its new pages while SwiftUI is drawing, and SwiftUI writes "cycle
   detected" to the log. It happens whether or not the page had the focus, and giving the focus up
   first does not stop it (run 53087270683). Replacing the pages took at most a third of a second with
-  it, on GitHub's slow Mac. The iPad test that stood still there (01:51 in run 53067641212) was
-  inferred to be waiting for its own log on a Mac with hundreds of jobs in the queue: it used 11% of
-  a processor. Setting the document outside SwiftUI's update does stop it, if it is ever needed.
+  it, on GitHub's slow Mac. What stood still for longer was the test: in 154 of 156 samples the app
+  was waiting to write that word into the pipe the test program reads (run 53110368201, 08:32). On a
+  real iPad nobody reads that log and nothing waits (inferred). In a screen test the log goes to a
+  file now (`MainPulse`, pull request 171). Setting the document outside SwiftUI's update does stop
+  the word itself, if it is ever needed.
+- An iPad started on its side with a document open, turned upright and turned back, kept the document
+  alone on the screen: the Library and its sidebar did not come back (same run). The columns are
+  asked for when the turn is over now (`showColumnsAtRest`). Built, not run yet.
+- The same file says each finger that reached the app and on what, for a press that did nothing.
 
 ## Pictures that lost pages on the iPhone, and new store pictures (2026-12-31, same branch)
 
