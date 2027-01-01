@@ -14,7 +14,6 @@ struct HomeView: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        let _ = DebugLaunch.count("HomeView")
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x7) {
                 IndexStatusView(library: library)

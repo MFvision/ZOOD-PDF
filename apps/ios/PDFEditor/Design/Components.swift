@@ -57,7 +57,6 @@ struct ToolbarStatus: View {
     }
 
     var body: some View {
-        let _ = DebugLaunch.count("ToolbarStatus")
         VStack(spacing: 0) {
             title
                 .themeFont(.headline)

@@ -172,7 +172,7 @@ final class AIAssistant: Identifiable {
             self.engine = engine
             self.availability = availability ?? .available
         } else {
-            let found = DebugLaunch.timed("which engine") { AIEngines.current() }
+            let found = AIEngines.current()
             self.engine = found.engine
             self.availability = found.availability
         }
@@ -217,9 +217,7 @@ final class AIAssistant: Identifiable {
         pickedSentences = false
         context = nil
         do {
-            DebugLaunch.count("TOOK run begins")
             let context = try await gather(for: question)
-            DebugLaunch.count("TOOK text read")
             self.context = context
             if context.text.isEmpty {
                 state = .failed(String(localized: "No text could be read on these pages, even from their pictures."))
@@ -250,7 +248,7 @@ final class AIAssistant: Identifiable {
 
     /// The summary, or the key points, without a model.
     private func pickSentences(from text: String) {
-        let sentences = DebugLaunch.timed("sentences") { KeySentences.pick(from: text, count: task == .keyPoints ? 6 : 4) }
+        let sentences = KeySentences.pick(from: text, count: task == .keyPoints ? 6 : 4)
         let answer = task == .keyPoints
             ? sentences.map { "• " + $0 }.joined(separator: "\n")
             : sentences.joined(separator: " ")

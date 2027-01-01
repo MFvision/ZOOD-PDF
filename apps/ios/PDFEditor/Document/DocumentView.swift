@@ -3,18 +3,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import WarraqCore
 
-private struct Commanded: ViewModifier {
-    let actions: DocumentActions
-
-    func body(content: Content) -> some View {
-        if DebugLaunch.trying("nofocus") {
-            content
-        } else {
-            content.focusedSceneValue(\.documentActions, actions)
-        }
-    }
-}
-
 /// A document on screen: PDFKit draws the pages; the toolbar's title block
 /// names the file and the page; around it the find bar, the markup bar,
 /// the thumbnails, and the sheets — pages, outline, export, protect, info.
@@ -88,7 +76,7 @@ struct DocumentView: View {
     /// The phone's arrangement: a compact size class (iPhone, iPhone Duo
     /// folded), or a pane too narrow for an inspector beside the pages (the
     /// document on one half of an unfolded iPhone Duo, the Library on the other).
-    private var compact: Bool { sizeClass == .compact || (width > (DebugLaunch.trying("both") ? 240 : 0) && width < 520) }
+    private var compact: Bool { sizeClass == .compact || (width > 0 && width < 520) }
 
     /// The layout the pages are drawn in: Book (two pages side by side, one
     /// each side of the fold) wants a wide screen, and is Continuous elsewhere.
@@ -100,7 +88,6 @@ struct DocumentView: View {
     // round it, the sheets and the alerts — each its own expression. Swift 6
     // gives up type-checking one long enough to hold all of them.
     var body: some View {
-        let _ = DebugLaunch.count("DocumentView")
         toolSheets(on: alerts(on: sheets(on: chrome(on: stack))))
     }
 
@@ -297,10 +284,10 @@ struct DocumentView: View {
             .animation(Motion.travel(reduceMotion: reduceMotion), value: showsQuickOptions)
             .navigationTitle(model.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { if !DebugLaunch.trying("nobar") { toolbar } }
-            .toolbarRole(DebugLaunch.trying("noeditor") ? .automatic : .editor)
+            .toolbar { toolbar }
+            .toolbarRole(.editor)
             .themedToolbar()
-            .modifier(Commanded(actions: actions))
+            .focusedSceneValue(\.documentActions, actions)
             .task(id: model.id) {
                 if editor == nil {
                     editor = AnnotationEditor(model: model)
@@ -367,7 +354,7 @@ struct DocumentView: View {
                 }
             }
             .animation(Motion.travel(reduceMotion: reduceMotion), value: reader.isActive)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0; DebugLaunch.count("document width \(width)") }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             // Read aloud stops when the document leaves the screen — not when
             // a fold puts it on the other screen (`DocumentScreen`).
             .onAppear { screen.appeared() }
@@ -594,10 +581,8 @@ struct DocumentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        if !DebugLaunch.trying("notitle") {
-            ToolbarItem(placement: .principal) {
-                ToolbarStatus(title: model.name, subtitle: status)
-            }
+        ToolbarItem(placement: .principal) {
+            ToolbarStatus(title: model.name, subtitle: status)
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if model.sourceImage != nil {

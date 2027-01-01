@@ -143,7 +143,6 @@ struct LibraryShell: View {
     /// Ask ZOOD, Quick tools, Sort, the cloud drives, Help: one screen at a time.
     @State private var screen: LibraryScreen?
     @State private var restored = false
-    @State private var placed: UUID?
     /// The welcome tour: shown once, the first time the app is opened, and
     /// from Settings whenever it is asked for again.
     @AppStorage(SettingsKey.onboardingSeen) private var onboardingSeen = false
@@ -214,23 +213,10 @@ struct LibraryShell: View {
     static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
-
-    /// The columns that fit a window this wide. On a book-width screen a
-    /// document opened takes the whole screen, and the Library comes back
-    /// when it is closed; the sidebar stays behind its button. Asking for all
-    /// three there, and leaving it to iPadOS to put the sidebar away, had
-    /// the two undo each other's layout: an iPad held upright did not answer
-    /// for up to 80 seconds as a shared file opened (2026-12-31).
-    private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
-        if width >= Self.bookBreakpoint { return .all }
-        return library.opened != nil && !DebugLaunch.trying("beside") ? .detailOnly : .doubleColumn
-    }
-
     /// The two halves of a book: the Library up to the fold.
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
     var body: some View {
-        let _ = DebugLaunch.count("LibraryShell")
         Group {
             if sizeClass == .compact {
                 if menuStyle == .tabs {
@@ -238,18 +224,11 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else if width > 0 && restored || DebugLaunch.trying("old") {
-                regular
             } else {
-                // Measured first: the columns are right from the start (`columns(for:)`).
-                Color.clear
+                regular
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
-            if width == 0, !DebugLaunch.trying("old") { columnVisibility = columns(for: measured) }
-            width = measured
-            DebugLaunch.count("shell width \(measured)")
-        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay {
             if lock.state != .unlocked {
                 LockScreen(lock: lock)
@@ -404,31 +383,12 @@ struct LibraryShell: View {
         }
         .task {
             guard !restored else { return }
-            if DebugLaunch.trying("old") { restored = true }
-            defer {
-                if !restored {
-                    columnVisibility = columns(for: width)
-                    restored = true
-                }
-            }
+            restored = true
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
             lock.lock()
-            if DebugLaunch.trying("openlate") { try? await Task.sleep(for: .seconds(1)) }
             restoreScene()
-        }
-        .task {
-            // The document put away and opened again, as from the Library.
-            guard DebugLaunch.trying("reopen") else { return }
-            try? await Task.sleep(for: .seconds(8))
-            guard let url = library.opened?.url else { return DebugLaunch.count("TOOK nothing open") }
-            for _ in 1...8 {
-                library.opened = nil
-                try? await Task.sleep(for: .seconds(1.5))
-                library.open(url: url)
-                try? await Task.sleep(for: .seconds(3))
-            }
         }
     }
 
@@ -479,7 +439,7 @@ struct LibraryShell: View {
             // deleted and "See all" open in this column, with a way back,
             // and the column beside it stays the document's. (Without the
             // stack they took the document's column and hid what was opened.)
-            NavigationStack(path: DebugLaunch.trying("nopath") ? .constant(NavigationPath()) : $columnPath) {
+            NavigationStack(path: $columnPath) {
                 // The actions sit with the content, where the design target
                 // puts them, and where they are in portrait too (the sidebar
                 // is then an overlay).
@@ -501,9 +461,7 @@ struct LibraryShell: View {
             // wide enough for Home's cards two abreast, never a strip.
             .modifier(LibraryColumn(half: halves ? width / 2 : nil, roomy: width >= 1300))
         } detail: {
-            if library.opened != nil, DebugLaunch.trying("shown"), placed != library.opened?.id {
-                Surface.underPage
-            } else if let opened = library.opened {
+            if let opened = library.opened {
                 DocumentView(model: opened)
                     .id(opened.id)
                     // A way to put the document away: on an iPad nothing
@@ -527,9 +485,8 @@ struct LibraryShell: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onChange(of: library.opened?.id, initial: true) { was, _ in
-            if was != library.opened?.id { arrangeBook() }
-            if DebugLaunch.trying("shown") { Task { @MainActor in placed = library.opened?.id } }
+        .onChange(of: library.opened?.id) {
+            arrangeBook()
         }
         // Another section starts from its own first screen.
         .onChange(of: sectionID) {
@@ -551,19 +508,8 @@ struct LibraryShell: View {
     /// the Library comes back when it is closed. Wider screens keep their
     /// columns as the person left them.
     private func arrangeBook() {
-        if DebugLaunch.trying("late") {
-            Task { @MainActor in arrange() }
-        } else {
-            arrange()
-        }
-    }
-
-    private func arrange() {
         guard bookWidth else { return }
-        DebugLaunch.count("arranged, open \(library.opened != nil)")
-        if !DebugLaunch.trying("old") {
-            columnVisibility = columns(for: width)
-        } else if library.opened != nil {
+        if library.opened != nil {
             columnVisibility = .detailOnly
         } else {
             // Wider than halves, iPadOS itself puts the sidebar away when
@@ -795,8 +741,6 @@ struct LibraryShell: View {
             sectionID = LibrarySection.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
-            // What an earlier test left unsaved came back as "… (recovered)".
-            try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
@@ -871,19 +815,6 @@ struct LibraryShell: View {
     }
 }
 
-private struct SearchField: ViewModifier {
-    @Binding var query: String
-    @Binding var presented: Bool
-
-    func body(content: Content) -> some View {
-        if DebugLaunch.trying("nosearch") {
-            content
-        } else {
-            content.searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
-        }
-    }
-}
-
 /// The search field above a screen: while a query is typed the screen is
 /// the Library's results (inside every document); a search asked for from
 /// outside (a widget, a Shortcut, the Search card) opens the field.
@@ -902,7 +833,7 @@ struct SearchHost<Content: View>: View {
                 content
             }
         }
-        .modifier(SearchField(query: $query, presented: $presented))
+        .searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
         .onSubmit(of: .search) {
             Task {
                 let result = await library.search(query, filters: filters)
@@ -1144,14 +1075,7 @@ private struct LibraryColumn: ViewModifier {
 
     func body(content: Content) -> some View {
         let width = half.map { max($0, 280) }
-        let _ = DebugLaunch.count("LibraryColumn \(half ?? 0)")
-        return Group {
-            if DebugLaunch.trying("pane") {
-                content
-            } else {
-                content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
-            }
-        }
+        return content.navigationSplitViewColumnWidth(min: width == nil ? 320 : 280, ideal: width ?? (roomy ? 380 : 375), max: width ?? 440)
     }
 }
 
@@ -1165,7 +1089,6 @@ struct PickUpPanel: View {
 
     var body: some View {
         let recents = library.recents
-        let _ = DebugLaunch.count("PickUpPanel")
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x6) {
                 // The title gives way before the button does.
