@@ -3,7 +3,6 @@ import './today.css';
 import { CalendarClock, FileText, X } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
-import { requestPage } from '../home/pendingPage';
 import type { LibraryIndex } from '../home/useLibraryIndex';
 import { useI18n } from '../i18n/useT';
 import { fileForKey } from '../library/sources';
@@ -66,8 +65,7 @@ export function TodayCard({ index }: { index: LibraryIndex }) {
     void (async () => {
       const file = await fileForKey(index.meta, end.key).catch(() => null);
       if (!file) return services.requestOpenFile();
-      await services.openFile(file);
-      requestPage(end.page);
+      await services.openFile(file, undefined, { page: end.page });
     })();
   };
   const dismiss = (end: LooseEnd) => {
