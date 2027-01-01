@@ -1862,3 +1862,122 @@ test.describe('settings', () => {
     await expect(sections).toHaveText(['العرض']);
   });
 });
+
+/** The pages lie still: a key pressed while they glide counts from wherever they are. */
+async function atRest(page: Page): Promise<void> {
+  let before = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = (await scrolled(page)).top;
+        const still = now === before;
+        before = now;
+        return still;
+      },
+      { intervals: [600] },
+    )
+    .toBe(true);
+}
+
+// Page Down and, within a third of a second, a click on another tab (row G23).
+// The turn was gone on coming back (2027-01-01, before the page being turned to
+// was named at once), and the other file's page box said the first one's page.
+test.describe('another tab, clicked right after Page Down', () => {
+  const both = async (page: Page, settings: Record<string, unknown>) => {
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await withSettings(page, settings);
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await chooser.setFiles(INVOICE);
+    await expect(documentStatus(page)).toContainText(/of 1$/);
+    return page.getByRole('tablist').first().getByRole('tab');
+  };
+  const goTo = async (page: Page, to: number) => {
+    const box = page.locator('.toolbar input').first();
+    await box.fill(String(to));
+    await box.press('Enter');
+    await expect.poll(() => embedPage(page)).toBe(to);
+    await page.waitForTimeout(1200);
+  };
+  /** What the page box says while the other file, of one page, is on screen. */
+  const saidThere = async (page: Page) => {
+    const said = new Set<string>();
+    for (let look = 0; look < 8; look += 1) {
+      said.add(await page.locator('.toolbar input').first().inputValue());
+      await page.waitForTimeout(200);
+    }
+    return [...said];
+  };
+
+  for (const pageLayout of ['single', 'continuous'] as const)
+    test(`${pageLayout}: the turn is kept`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, pageLayout === 'single' ? { pageLayout } : {});
+      const seen: Record<string, unknown>[] = [];
+      const waits = [0, 100, 200, 300];
+      for (const wait of waits) {
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(1500);
+        await goTo(page, 10);
+        await atRest(page);
+        await page.mouse.click(700, 500);
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(wait);
+        await tabs.nth(1).click();
+        await expect(documentStatus(page)).toContainText(/of 1$/);
+        const there = await saidThere(page);
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(2500);
+        seen.push({ wait, there, back: await embedPage(page) });
+      }
+      expect(seen).toEqual(waits.map((wait) => ({ wait, there: ['1'], back: 11 })));
+    });
+
+  test('pressed while the pages still glide: the page box says the page of the file on screen', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(120_000);
+    const tabs = await both(page, { pageLayout: 'single' });
+    const said: string[][] = [];
+    for (let time = 0; time < 3; time += 1) {
+      await tabs.nth(0).click();
+      await expect(documentStatus(page)).toContainText('of 100');
+      await page.waitForTimeout(1500);
+      if (time > 0) await goTo(page, 1);
+      await goTo(page, 10);
+      await page.mouse.click(700, 500);
+      await page.keyboard.press('PageDown');
+      await tabs.nth(1).click();
+      await expect(documentStatus(page)).toContainText(/of 1$/);
+      said.push(await saidThere(page));
+    }
+    expect(said).toEqual([['1'], ['1'], ['1']]);
+  });
+});
+
+// Left at its top, a file stood a quarter of a page down each time its tab was
+// come back to: its zoom was set again around the middle of the view, and only
+// a file opened for the first time was then put at its start (2027-01-01).
+test('a file left at its top is at its top when its tab is come back to', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const first = (await scrolled(page)).top;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  const tops: number[] = [];
+  for (let time = 0; time < 2; time += 1) {
+    await expect(documentStatus(page)).toContainText(/of 1$/);
+    await page.waitForTimeout(1500);
+    await tabs.nth(0).click();
+    await expect(documentStatus(page)).toContainText('of 100');
+    await page.waitForTimeout(2500);
+    tops.push((await scrolled(page)).top);
+    await tabs.nth(1).click();
+  }
+  expect(tops).toEqual([first, first]);
+});
