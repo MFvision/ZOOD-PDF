@@ -260,6 +260,33 @@ test.describe('the home screen', () => {
       await opensAtItsStart(page);
     });
 
+    test('is damaged: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
+      await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), page.locator('.library-hit-open').first().click()]);
+      await again.setFiles(THREE);
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is a damaged Word file: the next press on the hit asks for the file again', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await home(page);
+      await indexFiles(page, [INVOICE, WORD]);
+      await page.reload();
+      await searchBox(page).fill('المبيعات');
+      const hit = results(page).getByRole('button', { name: /report-ar/ }).first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+      await chooser.setFiles({ name: 'report-ar.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      const [again] = await Promise.all([page.waitForEvent('filechooser', { timeout: 15_000 }), hit.click()]);
+      await again.setFiles(WORD);
+      await expect(page.getByRole('toolbar')).toContainText('report-ar', { timeout: 60_000 });
+    });
+
     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
       test.setTimeout(240_000);
       const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
