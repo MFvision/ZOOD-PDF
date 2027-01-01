@@ -54,3 +54,20 @@ mostly of ones about 1 value in 4 is saved wrong on both builds (11/11/2011 as 1
 11,111 as 1111).
 
 Not done: no Mac; real company scans not tried; only the faces bundled with the repository.
+
+3. Added 01:57 UTC: the same pages with the scan reading that version 1.0 holds (the 905b32ad tree with
+   packages/ui/src/ocr exactly as at 97042f1e; git diff 97042f1e 905b32ad touches nothing else under packages/ui
+   or apps/web/src). Reads: /mnt/project-files/judge-finds/pr152-attack6/read-1.0-code-97042f1e/. Read once.
+
+   The builder's table moved nine ways: the same as 9338e190 in every file (5 numbers missing).
+     col01: the date is right (11/11/2026).
+     col11 (one pixel right, one down): the amount 49,810.11 is saved as "49 1" on BOTH pages (pdftotext and PDFium),
+            and NO page is named. At 905b32ad the same "49 1" is saved, and pages 1-2 are named.
+     col10: 49,810.11 and 45,937.18 missing on page 1, page named. col21: the date missing on page 2, page named.
+   Fresh pages of dates and numbers made mostly of ones: 73, 72, 74, 73 = 292 of 384 values right (905b32ad: 309).
+     Pages with a wrong value and no notice: grey page 2 (11/11/2011 saved as 11]]]11), moved copy s2 pages 1 and 4.
+     At 905b32ad every page with a wrong value is named.
+
+   So the 1.0 scan reading does not have the new fault (a date beginning 11 saved as another date), and it has the
+   old ones: about 1 value in 4 wrong on pages of dates and numbers made of ones, and on some of those pages, and on
+   the builder's own table moved by a pixel, a wrong value with nothing said.
