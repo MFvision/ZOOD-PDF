@@ -65,6 +65,24 @@ const press = async (role, name) => { const one = await see(role, name); await a
 const KEY = { enter: 36, tab: 48, escape: 53, a: 0, s: 1, f: 3, p: 35, right: 124, comma: 43, q: 12 };
 const key = async (name, keys = {}) => { await ask({ do: 'key', code: KEY[name], ...keys }); await sleep(250); };
 const type = (text) => ask({ do: 'type', text });
+/** Words into a text box, in place of what it holds; looked at afterwards, for the panel can move under the mouse. */
+async function fill(name, text) {
+  for (let n = 0; n < 4; n++) {
+    await click('AXTextField', name);
+    await key('a', { cmd: true });
+    await type(text);
+    await sleep(400);
+    if ((await see('AXTextField', name)).v.trim() === text) return;
+  }
+  throw new Error(`the box ${name} holds "${(await see('AXTextField', name)).v}" and not "${text}"`);
+}
+/** The Save of the window in front, which lies lower than the toolbar's. */
+async function ownSave() {
+  const own = (await tree()).filter((one) => is(one, 'AXButton', 'Save')).sort((a, b) => b.b[1] - a.b[1])[0];
+  must(own, 'the window in front has a Save');
+  await ask({ do: 'click', ...middle(own) });
+  await sleep(400);
+}
 
 /* ---- the app */
 const binary = `${APP}/Contents/MacOS/warraq-desktop`;
@@ -84,6 +102,8 @@ async function open(file) {
   await ask({ do: 'front' });
   await key('escape'); // the welcome tour of a first start
   await see('AXRadioButton', basename(file).replace(/\.pdf$/, ''), 60_000);
+  // A build under test calls itself 0.1.0, and is told of a newer one eight seconds after its start.
+  await until('the line about a newer version', async () => (await tree()).some((one) => is(one, 'AXButton', 'Later')), 9_000).catch(() => undefined);
   for (const note of ['Later', 'Not now', 'Close']) if ((await tree()).some((one) => is(one, 'AXButton', note))) await press('AXButton', note).catch(() => undefined);
   await until('the page drawn', async () => (await tree()).some((one) => one.r === 'AXImage' && one.b[2] > 300), 60_000);
   await sleep(1500);
@@ -97,8 +117,10 @@ async function saveAs(folder, name) {
   await type(name);
   await sleep(300);
   await key('enter');
-  const path = join(folder, name);
-  await until(`${name} on the disk`, () => existsSync(path), 60_000);
+  // Beside the file, or in the folder the system's window offers for what is made from it.
+  const places = [folder, ...['Downloads', 'Documents', 'Desktop'].map((one) => join(homedir(), one)), homedir()];
+  const path = join(await until(`${name} on the disk`, () => places.find((one) => existsSync(join(one, name))), 60_000), name);
+  if (!path.startsWith(folder)) console.log(`${name} was written in ${path}, the folder the window offered`);
   await sleep(700);
   return path;
 }
@@ -148,9 +170,7 @@ const THINGS = {
     const { folder } = await open(fixture('fixtures/redact/gradient-titles.pdf'));
     await tool('Redact');
     for (const words of ['Grow with confidence', 'تقرير الأداء السنوي']) {
-      await click('AXTextField', 'Words to find');
-      await key('a', { cmd: true });
-      await type(words);
+      await fill('Words to find', words);
       await press('AXButton', 'Find');
       await press('AXButton', /^Mark selected/);
     }
@@ -192,7 +212,7 @@ const THINGS = {
     await press('AXButton', 'Type');
     await click('AXTextField', /John Smith/);
     await type('Test Signer');
-    await press('AXButton', 'Save');
+    await ownSave();
     await sleep(1500);
     await press('AXButton', 'Place signature');
     await sleep(1000);
@@ -213,9 +233,10 @@ const THINGS = {
     await sleep(2500);
     console.log(`the print window:\n${describe(await tree())}`);
     // macOS's own "Save as PDF", from the PDF list of the print window.
-    await press(null, /^PDF/);
-    await sleep(800);
-    await press(null, /^Save as PDF/);
+    // The list's press may answer "refused" and open all the same: what is on the screen counts.
+    await press(null, /^PDF/).catch((why) => console.log(String(why)));
+    await sleep(1200);
+    if ((await tree()).some((one) => is(one, null, /^Save as PDF/))) await press(null, /^Save as PDF/).catch((why) => console.log(String(why)));
     const path = await saveAs(folder, 'printed.pdf');
     const first = await callOn('images.list', path, { page: 0 });
     const words = (await textOf(path)).trim();
@@ -269,7 +290,7 @@ if (process.env.OLD_DMG) {
     await press('AXButton', 'Type');
     await click('AXTextField', /John Smith/);
     await type('Test Signer');
-    await press('AXButton', 'Save');
+    await ownSave();
     for (const folder of ['models', 'voices']) {
       mkdirSync(join(DATA, folder), { recursive: true });
       writeFileSync(join(DATA, folder, 'kept-by-the-update.bin'), Buffer.alloc(3_000_000, folder));
