@@ -62,10 +62,10 @@ index a20d43e0..ca7183bc 100644
  
 diff --git a/apps/web/e2e/installed-ended.spec.ts b/apps/web/e2e/installed-ended.spec.ts
 new file mode 100644
-index 00000000..2a94286e
+index 00000000..483ed2cb
 --- /dev/null
 +++ b/apps/web/e2e/installed-ended.spec.ts
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,85 @@
 +import { expect, test } from '@playwright/test';
 +import type { Page } from '@playwright/test';
 +import { chooseTool, corpus, openPdf } from './helpers';
@@ -110,6 +110,9 @@ index 00000000..2a94286e
 +] as const) {
 +  test(`${way}, ${wait} s after saving`, async ({ baseURL: _ }, info) => {
 +    const { page } = await begin(info);
++    // Loaded once more, now that the welcome tour counts as seen: it lay over the first window.
++    await page.goto('/');
++    page.setDefaultTimeout(30_000);
 +    // Each of the four is the last thing done in its own round, so that none is given more time than it says.
 +    const late: Record<string, boolean> = {};
 +    let now = page;
@@ -119,6 +122,7 @@ index 00000000..2a94286e
 +      await now.waitForTimeout(wait * 1000);
 +      const how = await ended(way);
 +      ({ page: now } = await begin(info, false));
++      now.setDefaultTimeout(30_000);
 +      await now.waitForTimeout(1500);
 +      late[what] = (await kept(now))[what];
 +      console.log(`ENDED by ${how}, ${wait} s after: ${what} ${late[what] ? 'kept' : 'LOST'}`);
@@ -235,10 +239,10 @@ index 00000000..046a51fd
 +});
 diff --git a/apps/web/e2e/installed-racing.spec.ts b/apps/web/e2e/installed-racing.spec.ts
 new file mode 100644
-index 00000000..be1f6a84
+index 00000000..d8845f4a
 --- /dev/null
 +++ b/apps/web/e2e/installed-racing.spec.ts
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,160 @@
 +import { expect, test } from '@playwright/test';
 +import type { Page } from '@playwright/test';
 +import { spawn } from 'node:child_process';
@@ -282,7 +286,8 @@ index 00000000..be1f6a84
 +  };
 +  fresh();
 +  // Once as a new person, so that the welcome is over; then last time's tab.
-+  await begin(info);
++  const { page: first } = await begin(info);
++  await first.goto('/');
 +  await pause(3000);
 +  launch([path('old')], join(mine, 'x.log'));
 +  await pause(75_000);
@@ -316,6 +321,7 @@ index 00000000..be1f6a84
 +      await pause(15);
 +    }
 +    const { page } = await attach(info);
++    page.setDefaultTimeout(30_000);
 +    const pages = await embedDocument(page).then((seen) => seen.pages, () => 0);
 +    const shown = pages === 0 ? 'nothing' : Object.keys(PAGES).find((name) => PAGES[name] === pages) ?? `${pages} pages`;
 +    const inFront = (await front(page).count()) ? ((await front(page).textContent()) ?? '').trim() : 'none';
@@ -772,10 +778,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..6e7397f2
+index 00000000..ae1ee8ea
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,337 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -975,6 +981,28 @@ index 00000000..6e7397f2
 +    return waitForEvent(event, options);
 +  };
 +
++  // Every file the app writes from here on, for a spec that listens instead of waiting.
++  const listening = new Set<unknown>();
++  const on = page.on.bind(page) as (event: string, heard: (given: unknown) => void) => unknown;
++  const off = page.off.bind(page) as typeof on;
++  const patched = page as unknown as { on: typeof on; off: typeof on };
++  patched.on = (event, heard) => {
++    if (event !== 'download') return on(event, heard);
++    listening.add(heard);
++    void (async () => {
++      while (listening.has(heard) && app?.page === page) {
++        const file = await written(3_600_000, () => listening.has(heard)).catch(() => null);
++        if (file && listening.has(heard)) heard(file);
++      }
++    })();
++    return page;
++  };
++  patched.off = (event, heard) => {
++    if (event !== 'download') return off(event, heard);
++    listening.delete(heard);
++    return page;
++  };
++
 +  // The desktop's own first words: the welcome tour is over.
 +  // And it does not look for a newer version: a build under test calls itself
 +  // 0.1.0, and the line "Version … is ready" came 8 s after the start and
@@ -991,7 +1019,7 @@ index 00000000..6e7397f2
 +let copies = 0;
 +
 +/** The next file the app writes: where its Save window is told to, or over a file it knows. */
-+async function written(ms: number): Promise<Written> {
++async function written(ms: number, wanted: () => boolean = () => true): Promise<Written> {
 +  const { folder, known } = app!;
 +  const before = new Map([...known].map((path) => [path, stamp(path)]));
 +  const into = join(folder, `saved-${++copies}`);
@@ -1003,6 +1031,7 @@ index 00000000..6e7397f2
 +    return new Written(copy, basename(path));
 +  };
 +  return until('the app to save', async () => {
++    if (!wanted()) throw new Error('no longer listened for');
 +    for (const [path, was] of before) if (stamp(path) !== was) return done(path);
 +    const name = await panel();
 +    if (name === null) return null;
@@ -1090,6 +1119,24 @@ index 00000000..6e7397f2
 +    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 +  }
 +}
+diff --git a/apps/web/e2e/protected-copies.spec.ts b/apps/web/e2e/protected-copies.spec.ts
+index 369d1802..11e056af 100644
+--- a/apps/web/e2e/protected-copies.spec.ts
++++ b/apps/web/e2e/protected-copies.spec.ts
+@@ -1,3 +1,4 @@
++import { fileURLToPath } from 'node:url';
+ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+ import { expect } from '@playwright/test';
+ import type { Download, Page } from '@playwright/test';
+@@ -20,7 +21,7 @@ const LOCKED = corpus(`generated/${NAME}`);
+ /** Protected by an owner's password alone: it opens for everybody. */
+ const LIMITED = corpus('generated/variant-encrypted-aes256-owner-only.pdf');
+ const PLAIN = corpus('generated/chrome-cairo-mixed-invoice.pdf');
+-const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
++const FORM = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
+ 
+ const pane = (page: Page) => page.locator('.pane-end');
+ const tiles = (page: Page) => page.locator('.organize-tile');
 diff --git a/apps/web/e2e/quit-unsaved.spec.ts b/apps/web/e2e/quit-unsaved.spec.ts
 index e563e479..c4f7d7e1 100644
 --- a/apps/web/e2e/quit-unsaved.spec.ts
@@ -1178,6 +1225,62 @@ index 31d4e7fb..2495b6e8 100644
    return page.evaluate(
      () =>
        new Promise<number>((resolve) => {
+diff --git a/apps/web/e2e/standards.spec.ts b/apps/web/e2e/standards.spec.ts
+index b867d794..1ad4cb74 100644
+--- a/apps/web/e2e/standards.spec.ts
++++ b/apps/web/e2e/standards.spec.ts
+@@ -1,3 +1,4 @@
++import { fileURLToPath } from 'node:url';
+ import { readFileSync } from 'node:fs';
+ import { expect } from '@playwright/test';
+ import type { Page } from '@playwright/test';
+@@ -7,8 +8,8 @@ import { callOn, textOf } from './pdfBytes';
+ const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
+ const WORD = corpus('realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf');
+ const BILEVEL = corpus('generated/scan-arial-200dpi-bilevel.pdf');
+-const PRESS = new URL('../../../tests/fixtures/icc/test-press-cmyk.icc', import.meta.url).pathname;
+-const SRGB = new URL('../../../packages/core/warraq-pdf/assets/icc/sRGB-v2-magic.icc', import.meta.url).pathname;
++const PRESS = fileURLToPath(new URL('../../../tests/fixtures/icc/test-press-cmyk.icc', import.meta.url));
++const SRGB = fileURLToPath(new URL('../../../packages/core/warraq-pdf/assets/icc/sRGB-v2-magic.icc', import.meta.url));
+ 
+ const panel = (page: Page) => page.locator('.pane-end');
+ 
+diff --git a/apps/web/e2e/undo.spec.ts b/apps/web/e2e/undo.spec.ts
+index 6a7b51a5..202ad5ab 100644
+--- a/apps/web/e2e/undo.spec.ts
++++ b/apps/web/e2e/undo.spec.ts
+@@ -1,3 +1,4 @@
++import { fileURLToPath } from 'node:url';
+ import { readFileSync } from 'node:fs';
+ import { expect } from '@playwright/test';
+ import type { Page } from '@playwright/test';
+@@ -12,7 +13,7 @@ import { callOn, pagesOf } from './pdfBytes';
+  * The saved file is read with PDFium, not with the engine that wrote it.
+  */
+ const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+-const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
++const FORM = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
+ const REPLACED = 'Zoodundo';
+ 
+ const pane = (page: Page, name: string) => page.locator('.pane-end').getByRole('button', { name, exact: true });
+@@ -409,7 +410,7 @@ test.describe('one undo history for the document', () => {
+   });
+ 
+   test('layers shown by choice: steps made in Edit are undone in the view, and the file keeps its own layers', async ({ page, stayLocal: _ }) => {
+-    const layers = new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url).pathname;
++    const layers = fileURLToPath(new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url));
+     const listed = async (path: string) =>
+       (await callOn<{ layers: { name: string; visible: boolean }[] }>('layers.list', path)).result.layers.map((one) => [one.name, one.visible]);
+     const own = await listed(layers);
+@@ -466,7 +467,7 @@ test.describe('one undo history for the document', () => {
+   });
+ 
+   test('a form that calculates: what was chosen, then a page added, all taken back in turn', async ({ page, stayLocal: _ }) => {
+-    await openPdf(page, new URL('../../../tests/fixtures/forms/choices-calc.pdf', import.meta.url).pathname);
++    await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/forms/choices-calc.pdf', import.meta.url)));
+     await chooseTool(page, 'Fill & sign');
+     const list = (name: string) => page.locator('embedpdf-container').locator(`select[name="${name}"]`);
+     await list('qty').selectOption('3');
 diff --git a/apps/web/e2e/wallet.spec.ts b/apps/web/e2e/wallet.spec.ts
 index c041bf41..3a2aacbf 100644
 --- a/apps/web/e2e/wallet.spec.ts
