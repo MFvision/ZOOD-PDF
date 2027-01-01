@@ -253,10 +253,10 @@ const TOOL_NAMES: Record<AskTool, RegExp> = {
   unlock:
     /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|ازاله|احذف|حذف|الغ)\S*(?: \S+){0,2} (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم (?:ال)?سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
   rotate:
-    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
+    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|(?:تدور|تلف|تقلب) (?:ال|ها?ل)?صفح\S*|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
   extract:
     /\b(?:extract|take out|pull out|keep only|save only)\b.{0,24}\bpages?\b|\bextract pages?\b|\bpages? \d+ ?(?:-|to|through|and) ?\d+\b.{0,16}\b(?:out|only|new)\b|(?:استخرج|طلع|اسحب|خذ)\S*(?: لي)?(?: \S+){0,2} (?:ال)?صفح\S*|صفح\S* (?:من )?\d+ (?:الي|ل|-) ?\d+/,
-  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:قسم|تقسيم|افصل|فصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
+  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:ت?قسم|تقسيم|ا?فصل|تفصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
   resize: /\bresiz\w*|\bpage size\b|\b(?:to|as) (?:a[345]|letter|legal)\b|\b(?:a4|a3|a5|letter) size\b|(?:حجم|مقاس|قياس) (?:ال)?(?:صفح|ورق)\S*|(?:مقاس|قياس|ورق) a[345]|غير\S* (?:ال)?مقاس/,
   numbers: /\bpage numbers?\b|\bnumber (?:the |all |each )?pages?\b|\bnumbering\b|\badd numbers\b|(?:^| )و?[تيا]?(?:رقم|ترقيم|ارقام)\S*(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?صفح\S*|(?:^| )و?ترقيم(?= |$)|(?:^| )و?رقم(?:ه|ها)(?= |$)/,
   watermark: /\bwatermark\w*|\bstamp\b|علامه مائيه|(?:^| )و?(?:ختم|اختم)\S*(?= |$)/,
@@ -395,8 +395,12 @@ const ASKED_SMALLER = new RegExp(
   'u',
 );
 
+// «هل ممكن تدمج الملفين؟»: a request, as «ممكن تدمج الملفين» is, and no question whether it can be done.
+const POLITELY_ASKED = /^\s*هل (?=(?:ممكن|تقدر|تقدرين|تستطيع|بامكانك|بإمكانك|يمديك) (?:انك |إنك |ان |أن )?ت)/;
+
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */
-export function toolCommand(words: string): AskTool | null {
+export function toolCommand(asked: string): AskTool | null {
+  const words = asked.replace(POLITELY_ASKED, '');
   if (ASKED_SMALLER.test(normalize(words))) return 'compress';
   if (asks(words)) return null;
   if (WANTED_SMALLER.test(plainOf(words))) return 'compress';

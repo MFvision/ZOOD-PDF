@@ -936,7 +936,7 @@ export function unknownSetting(words: string): boolean {
 
 /** "Switch to", "make it", "حول ل", "خليه": a choice named alone is asked for. */
 const BARE_VERB =
-  /^(?:please |can you |could you )?(?:switch(?: it| the app)? to|change(?: it| the app)? to|set(?: it| the app)? to|make (?:it|the app)|use|go|turn (?:it|the app)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
+  /^(?:please |can you |could you )?(?:switch(?: it| the app| zood)? to|change(?: it| the app| zood)? to|set(?: it| the app| zood)? to|make (?:it|the app|zood)|use|go|turn (?:it|the app|zood)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
 
 /**
  * All of the settings as they first were, however it is put: "put all
