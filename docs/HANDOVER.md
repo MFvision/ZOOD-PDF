@@ -814,7 +814,7 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
-## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L43 and D8)
+## Edit: what stands beside a corrected word stays as it was (2026-12-31 to 2027-01-01, rows L31, L32, L33, L43 and D8)
 
 Found by the checkers once the work above was in version 1.0: one letter corrected in an address,
 a list or a table changed the lines round it. Not released.
@@ -835,6 +835,13 @@ a list or a table changed the lines round it. Not released.
   the line the page draws for them is found in the page's own content (`word_lines.rs`, in
   `warraq-pdf` and in `warraq-core`), and new words get it where the old ones had it. A table's
   rules, and the line of a form that an answer is written on, stay.
+- **Bold, red, larger and raised words stay so (L33).** One letter corrected in "Date: 1 May" took
+  the bold off "Date:", because a text was written again in what most of it is set in. Each word is
+  now drawn as the one it stands for was: its font, colour, size, lean, outline, and how high it
+  stands (`word_looks.rs` and `said.rs` in `warraq-pdf`; `carry.rs` in `warraq-core` compares the
+  words). A file holds only the letters it uses: where nobody wrote a bold "i", the word comes in
+  another font of the text made heavier, or in the font the host gives. In the sample files 47
+  texts have such words, and every one of them lost some of it before.
 - **A space that the program left out is read (L43).** Chrome, for a font with several weights in
   one file, and Google Docs leave out spaces; only the distance between the letters shows them.
   "011 555 0199" was read from its wrong end and written so into the page as soon as another word
@@ -845,14 +852,18 @@ a list or a table changed the lines round it. Not released.
   again before the page has caught up with its last move sets out from where it is now (D8).
 - **Samples**, each with what was typed beside it: `tests/fixtures/edit/line-ends.pdf`,
   `browser-lists.pdf`, `beside-a-text.pdf`, `variable-fonts.pdf`, and the scripts that make them.
-  Tests: `edit_lines.rs`, `edit_ground.rs`, `undrawn_spaces.rs`, `text_blocks.rs`, and in a browser
-  `edit-underline.spec.ts` and `added-text.spec.ts`.
+  Tests: `edit_lines.rs`, `edit_ground.rs`, `edit_looks.rs`, `undrawn_spaces.rs`, `text_blocks.rs`,
+  and in a browser `edit-underline.spec.ts`, `edit-looks.spec.ts` and `added-text.spec.ts`.
 - **Limits.** Paragraphs with no space, indent or short last line between them are one text. A dot
   beside every line of a text, at the lines' own distance, is taken for a list, as the eye takes
   it. Steps numbered in a coloured circle, and notes with an icon and almost no space between them,
   can still be cut or joined wrongly (16 of the 554 above). Columns closer than 1.6 times the size
   of their letters are read as one. On a band that changes colour a longer word wraps. A heading
   set very wide and alone in its line is read letter by letter.
+  Of the looks (L33): letters set wider apart or stretched are drawn as the font has them; where the
+  only font given is a bold one, plain Arabic words beside bold ones come bold; two figures over
+  each other (SO₄²⁻) come beside each other, each on its own side; and of a text with more than 64
+  looks the rest are drawn as most of it.
 - **Not tried:** Windows, a Mac, the iPhone. The iPhone's own Swift reads the text of `paragraphs`
   in `DocxWriter.swift`, `DocxLayout.swift` and `EditModel.swift`, which can hold a `\n` now.
 
