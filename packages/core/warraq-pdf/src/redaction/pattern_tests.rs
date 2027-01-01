@@ -67,12 +67,13 @@ fn page(content: &str, pattern: String, more: &[(u32, String)]) -> Vec<u8> {
     file_of(&objects)
 }
 
-/// The mark over the fifth row of a picture 300 points high whose top is
-/// `top` points from the top of the page.
+/// The mark over the whole fifth row of a picture 300 points high whose top is
+/// `top` points from the top of the page, but for half a point. So large a point
+/// stays where more than that of it is seen beside the mark.
 fn row_mark(x: f32, top: f32, width: f32) -> RedactMark {
     RedactMark {
         page: 0,
-        rect: [x, top + 122.0, width, 26.0],
+        rect: [x, top + 120.5, width, 29.0],
     }
 }
 
@@ -248,6 +249,80 @@ fn a_picture_listed_by_a_page_that_does_not_draw_it_is_not_kept_by_it() {
         &[],
     );
     word_gone_picture_kept(&redact(file, &[row_mark(110.0, 92.0, 285.0)]).0);
+}
+
+#[test]
+fn what_an_unread_form_drew_is_not_kept_by_a_list() {
+    // The form cannot be unpacked, so it goes whole from under the mark. The
+    // picture it names is in the list of both pages too, and the second page
+    // draws nothing of it.
+    let form = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 612 792] /Filter /DCTDecode \
+         /Resources << /XObject << /Im1 6 0 R >> /ExtGState << /G << /SMask << /G 11 0 R >> >> >> >>",
+        "q 300 0 0 300 100 400 cm /Im1 Do Q",
+    );
+    let mask = stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 612 792]",
+        "MASKWORD",
+    );
+    let file = page(
+        "/Fm1 Do",
+        pattern((0.0, 0.0), 30.0, ""),
+        &[(7, form), (11, mask)],
+    );
+    let (left, report) = redact(file, &[row_mark(110.0, 92.0, 285.0)]);
+    assert_eq!(report.images_removed, 1);
+    for word in ["SECRETWORD", "AAAAAAAAAA", "MASKWORD"] {
+        assert!(!left.contains(word), "{word}");
+    }
+}
+
+#[test]
+fn a_shape_all_under_the_mark_takes_what_it_showed_along() {
+    // Painted once under the mark and once clear of it, where only the
+    // pattern's top rows show: the row that only the first showed goes.
+    let small = "/Pattern cs /P1 scn 120 560 50 10 re f";
+    for (paint, kept) in [
+        (small.to_string(), false),
+        (format!("{small} 100 640 300 60 re f"), true),
+    ] {
+        let file = page(&paint, pattern((100.0, 400.0), 300.0, PICTURE_300), &[]);
+        let (left, report) = redact(file, &[row_mark(110.0, 92.0, 285.0)]);
+        assert!(!left.contains("SECRETWORD"), "{paint}");
+        assert!(!left.contains("120 560 50 10 re"), "{paint}");
+        assert_eq!(left.contains("AAAAAAAAAA"), kept, "{paint}");
+        assert_eq!(report.paths, 1);
+    }
+}
+
+#[test]
+fn a_repeat_that_may_not_be_shown_does_not_keep_the_pattern() {
+    // Whole and clear of the mark, but in a layer that may be hidden, or
+    // through a soft mask.
+    for paint in [
+        "/Pattern cs /P1 scn /OC /L BDC 100 100 300 600 re f EMC",
+        "/GS gs /Pattern cs /P1 scn 100 100 300 600 re f",
+    ] {
+        let paint = paint.replace("/GS gs", "/Fm1 Do /GS gs");
+        let form = stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 1 1]",
+            "0 0 1 1 re n",
+        );
+        let file = page(
+            &paint,
+            pattern((100.0, 400.0), 300.0, PICTURE_300),
+            &[(7, form)],
+        );
+        let file = String::from_utf8(file).unwrap();
+        // Not one byte longer: the file's index still holds.
+        let (from, to) = (
+            "/Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >>",
+            "/ExtGState << /GS << /SMask << /S /Alpha /G 7 0 R >> >> >>",
+        );
+        let to = format!("{to:<width$}", width = from.len());
+        let file = file.replace(from, &to).into_bytes();
+        word_gone_picture_kept(&redact(file, &[row_mark(110.0, 92.0, 285.0)]).0);
+    }
 }
 
 #[test]

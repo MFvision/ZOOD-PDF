@@ -287,6 +287,38 @@ for (const [name, width] of [['in its menu', 1280], ['in the sheet a phone has f
   });
 }
 
+// It stayed open once more (GitHub, 2027-01-01, 08:00 UTC), in one press of
+// five to ten here. The menu Print was chosen in was still there for a moment
+// after the window had come up, heard Escape first and closed once more; that
+// drew the window again, which stopped listening and began anew between the
+// two, and a listener that begins while a key is being told is not told of it.
+// Here the menu is closed once more at the key every time.
+for (const over of ['Print window', 'menu'] as const) {
+  test(`Escape closes EmbedPDF’s ${over} though something that hears the key first has it drawn again`, async ({ page, stayLocal: _ }) => {
+    await start(page, 'en', 'tool.comment');
+    await page.getByRole('toolbar').getByRole('button', { name: 'Markup toolbar', exact: true }).click();
+    await page.evaluate(async () => {
+      type Menus = { closeMenu(id: string): void };
+      type Registry = { getPlugin(id: string): { provides(): { getActiveDocumentId(): string; forDocument(id: string): Menus } } };
+      const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<Registry> }).registry;
+      const id = registry.getPlugin('document-manager').provides().getActiveDocumentId();
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') registry.getPlugin('ui').provides().forDocument(id).closeMenu('a menu that is not open');
+      });
+    });
+    const print = embed(page).getByRole('menuitem', { name: 'Print', exact: true }).or(embed(page).getByRole('button', { name: 'Print', exact: true })).first();
+    const settings = embed(page).getByRole('heading', { name: 'Print Settings' });
+    await embed(page).getByRole('button', { name: 'Document Menu', exact: true }).first().click();
+    await expect(print).toBeVisible();
+    if (over === 'Print window') {
+      await print.click();
+      await expect(settings).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(over === 'menu' ? print : settings).toBeHidden({ timeout: 5000 });
+  });
+}
+
 for (const lang of ['en', 'ar'] as const) {
   test.describe(`Escape, ${lang}`, () => {
     for (const [tool, key] of [

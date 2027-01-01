@@ -14,13 +14,11 @@ use warraq_text::TextLine;
 
 use crate::carry::{carried, words, Has, Word};
 use crate::edit_view::Rect;
-use crate::line_looks::PageLooks;
+use crate::line_looks::{strands, PageLooks, GAP};
 
 /// How closely a line the file draws and the same one read off the page have
-/// to agree, in points; and the gap that may be between two pieces of one,
-/// which is the reader's own measure (`line_looks`).
+/// to agree, in points.
 const SAME_PLACE: f32 = 0.35;
-const GAP: f32 = 0.6;
 /// Kinds of lines one paragraph has at most, a bit of `Under` each.
 const MAX_KINDS: usize = Under::BITS as usize;
 
@@ -157,12 +155,25 @@ impl OwnLines {
 /// Which of the lines the page draws make `look`, when together they cover
 /// it from end to end.
 fn made_of(look: &LookLine, drawn: &[DrawnLine]) -> Option<Vec<usize>> {
-    let mut on: Vec<&DrawnLine> = drawn
-        .iter()
-        .filter(|d| (d.y - look.y).abs() <= SAME_PLACE)
-        .filter(|d| d.from >= look.from - SAME_PLACE && d.to <= look.to + SAME_PLACE)
-        .collect();
-    on.sort_by(|a, b| a.from.total_cmp(&b.from));
+    let level = drawn.iter().filter(|d| (d.y - look.y).abs() <= SAME_PLACE);
+    let mut level: Vec<&DrawnLine> = level.collect();
+    level.sort_by(|a, b| a.from.total_cmp(&b.from));
+    let within = |d: &DrawnLine| d.from >= look.from - SAME_PLACE && d.to <= look.to + SAME_PLACE;
+    // A piece of a line that goes on past it is that one's, though it lies all
+    // in it: words were set down on a line that was there.
+    let strands = strands(level.iter().map(|d| (d.from, d.to)));
+    let mut past: Vec<bool> = vec![false; level.len()];
+    for (d, strand) in level.iter().zip(&strands) {
+        past[*strand] |= !within(d);
+    }
+    let whole = level.iter().zip(&strands).filter(|(_, s)| !past[**s]);
+    let any = level.iter().filter(|d| within(d));
+    covering(look, whole.map(|(d, _)| *d).collect())
+        .or_else(|| covering(look, any.copied().collect()))
+}
+
+/// The numbers of `on`, in the order they begin, when they cover `look`.
+fn covering(look: &LookLine, on: Vec<&DrawnLine>) -> Option<Vec<usize>> {
     let mut reach = look.from;
     for d in &on {
         if d.from - reach > GAP {

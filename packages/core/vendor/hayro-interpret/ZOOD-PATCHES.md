@@ -74,7 +74,18 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    over a page pass over it, so Find placed a word where the page does not show
    it, and its redaction cut nothing (2027-01-01). Pages that balance their `q`
    and `Q` are drawn as before.
+14. **How large a picture is drawn.** hayro asks for a picture in the size from
+   the page's corner to the picture's corners, which on a page turned by a
+   quarter is nothing: the JPEG 2000 reader divided by it and ended the engine
+   (bug L98), and a picture cut by the page's corner was read blurred.
+   `draw_image_xobject` (`src/x_object.rs`) works out the size it is drawn in,
+   and no less than that is asked for (2027-01-01).
+15. **A page begins afresh.** `begin_page` (`src/interpret/mod.rs`): the counts of
+   1 and the forms of 2 are kept for the thread, and in WebAssembly a crash
+   unwinds nothing, so after one crash later pages lost forms and then came out
+   blank, in every file (bug L99, 2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7, `redact_whole_words.rs` and
-`turned_pages.rs` for 11, `redaction_boxes.rs` for 13.
+`turned_pages.rs` for 11, `redaction_boxes.rs` for 13, `turned_pictures.rs` for 14, and
+`a_page_that_never_finished_takes_nothing_from_the_next` in `warraq-render` for 15.

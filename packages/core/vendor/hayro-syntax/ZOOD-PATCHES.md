@@ -29,6 +29,9 @@ allocation is a trap, not an error):
    file, so a plain dictionary was a stream wherever one came after it, and a
    ticked box whose pictures are listed in an object of their own was drawn
    without its tick. It looks no further than `endobj` now (2027-01-01).
+7. **A box's pictures through two references.** `Dict::get_through_two`
+   (`src/object/dict.rs`), for an annotation's `/AP` alone: PDFium draws such a
+   box, and its paper lacked the tick (2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, and `drawn_states.rs`
-beside it for 4, 5 and 6.
+beside it for 4 to 7.

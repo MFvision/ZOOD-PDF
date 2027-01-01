@@ -1,8 +1,48 @@
 import { describe, expect, it } from 'vitest';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, disabledCategories, unionBox, watchToggles, watchZoom, whenLaidOut } from './embedControl';
+import { DESKTOP_CANNOT, WARRAQ_OWNS, addRedactionMarks, applyRedactionsWith, disabledCategories, unionBox, watchToggles, watchZoom, whenLaidOut } from './embedControl';
 import type { EmbedZoom } from './embedControl';
 import type { ViewToggles } from './embedControl';
+
+describe('applying redactions in the EmbedPDF view', () => {
+  class Plugin {
+    applyAllRedactionsAnnotationMode(_documentId: string): unknown {
+      return 'by PDFium';
+    }
+    applyRedactionAnnotationMode(_documentId: string, _document: unknown, _page: unknown, _id: string): unknown {
+      return 'by PDFium';
+    }
+  }
+  const viewer = (pendingCount: number) => {
+    const plugin = Object.assign(new Plugin(), { provides: () => ({ forDocument: () => ({ getState: () => ({ pendingCount }) }) }) });
+    return { plugin, registry: { getPlugin: () => plugin } as unknown as PluginRegistry };
+  };
+  const outcome = (task: unknown) => (task as { toPromise(): Promise<boolean> }).toPromise();
+
+  it('asks for all of them, or for the one a button stands beside, and never PDFium', async () => {
+    const { plugin, registry } = viewer(2);
+    const asked: unknown[] = [];
+    const stop = applyRedactionsWith(registry, async (documentId, names) => asked.push([documentId, names]) > 0);
+    await expect(outcome(plugin.applyAllRedactionsAnnotationMode('doc-1'))).resolves.toBe(true);
+    await expect(outcome(plugin.applyRedactionAnnotationMode('doc-1', {}, {}, 'mark-7'))).resolves.toBe(true);
+    expect(asked).toEqual([['doc-1', null], ['doc-1', ['mark-7']]]);
+    stop();
+    expect(plugin.applyAllRedactionsAnnotationMode('doc-1')).toBe('by PDFium');
+  });
+
+  it('says no when it was not done, so the marks stay, and asks nothing when none waits', async () => {
+    const { plugin, registry } = viewer(1);
+    applyRedactionsWith(registry, async () => false);
+    await expect(outcome(plugin.applyAllRedactionsAnnotationMode('doc-1'))).rejects.toBeTruthy();
+    applyRedactionsWith(registry, () => Promise.reject(new Error('closed')));
+    await expect(outcome(plugin.applyRedactionAnnotationMode('doc-1', {}, {}, 'mark-7'))).rejects.toBeTruthy();
+    const none = viewer(0);
+    let asked = 0;
+    applyRedactionsWith(none.registry, async () => (asked += 1) > 0);
+    await expect(outcome(none.plugin.applyAllRedactionsAnnotationMode('doc-1'))).resolves.toBe(true);
+    expect(asked).toBe(0);
+  });
+});
 
 describe('search-and-redact marks in the EmbedPDF view', () => {
   it('one pending text mark per match, over exactly its glyph boxes', () => {

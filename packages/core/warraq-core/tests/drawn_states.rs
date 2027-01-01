@@ -275,6 +275,75 @@ fn a_box_whose_pictures_are_listed_in_an_object_of_their_own_is_drawn() {
     assert!(ink_of(file_of(&last)) > 300, "last in the file");
 }
 
+/// The one thing read through two references: a box's pictures (`/AP`). The
+/// page view draws such a box, and its paper lacked the tick (row L58,
+/// 2027-01-01). Through three it draws nothing, and its state and the list of
+/// its pictures are read through one: measured in the app, 18 boxes, as
+/// stamps and as form boxes.
+#[test]
+fn a_box_whose_pictures_stand_behind_two_references_is_drawn() {
+    let own = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    let plain = objects_saying(4, "/AS /Yes", "", "0 g 0 0 20 20 re f");
+    let first = plain.len() + 1;
+    let boxed = |ap: usize| {
+        let mut objects = plain.clone();
+        objects[3] = objects[3].replace(own, &format!("/AP {ap} 0 R"));
+        // Each names the one before it; the last names itself.
+        objects.push("<< /N << /Yes 5 0 R /Off 6 0 R >> >>".to_string());
+        objects.push(format!("{first} 0 R"));
+        objects.push(format!("{} 0 R", first + 1));
+        objects.push(format!("{} 0 R", first + 3));
+        // One picture for every state, behind two.
+        objects.push("<< /N 5 0 R >>".to_string());
+        objects.push(format!("{} 0 R", first + 4));
+        // The list of the pictures behind two.
+        objects.push("<< /Yes 5 0 R /Off 6 0 R >>".to_string());
+        objects.push(format!("{} 0 R", first + 6));
+        objects.push(format!("<< /N {} 0 R >>", first + 7));
+        file_of(&objects)
+    };
+    for (ap, shown, said) in [
+        (first, true, "behind one"),
+        (first + 1, true, "behind two"),
+        (first + 2, false, "behind three"),
+        (first + 3, false, "behind itself"),
+        (first + 5, true, "one picture behind two"),
+        (first + 8, false, "the list behind two"),
+    ] {
+        let file = boxed(ap);
+        let mut packed = Vec::new();
+        lopdf::Document::load_mem(&file)
+            .unwrap()
+            .save_modern(&mut packed)
+            .unwrap();
+        assert_eq!(ink_of(file) > 300, shown, "{said}");
+        assert_eq!(ink_of(packed) > 300, shown, "{said}, packed");
+    }
+}
+
+/// And a tick with marks of its own there leaves the page its words: what is
+/// drawn and what is read follow the same references.
+#[test]
+fn marks_in_a_picture_behind_two_references_are_met_by_both() {
+    let content = "/Span << /ActualText (Total) >> BDC BT /F1 9 Tf 9 80 Td (xyz) Tj ET EMC";
+    let own = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    let tick = "/Span << /ActualText (Ticked) >> BDC BT /F1 9 Tf 2 2 Td (v) Tj ET EMC";
+    for (ap, words) in [("13 0 R", "one"), ("16 0 R", "two")] {
+        let mut objects = objects_saying(4, "/AS /Yes", content, tick);
+        objects[3] = objects[3].replace(own, &format!("/AP {ap}"));
+        objects[4] = objects[4].replace(
+            "/BBox",
+            "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /BBox",
+        );
+        let doc = Document::open(file_of(&objects), None).unwrap();
+        let said = doc.extract_text(0).unwrap();
+        assert!(
+            said.contains("Total") && said.contains("Ticked"),
+            "{words}: {said:?}"
+        );
+    }
+}
+
 /// The same where the file packs its objects together, as Word and Acrobat do.
 #[test]
 fn flags_behind_two_references_say_nothing_in_a_packed_file_either() {

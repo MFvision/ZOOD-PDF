@@ -13,6 +13,9 @@
 //! of its own that redacts (the iPhone and iPad app); the file is written
 //! whole, as a scrubbed one is.
 //!
+//! `redact.applyWaiting` does the same with the marks that wait in the file
+//! itself, for a host whose viewer puts them there (the computer and the web).
+//!
 //! `redact.inspect` and `redact.scrub` report and remove what a file carries
 //! besides its pages (`warraq_pdf::hidden`); the scrubbed file is written
 //! whole, with no earlier revision and nothing unreferenced left in it.
@@ -273,6 +276,14 @@ pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
         },
         _ => r,
     }
+}
+
+/// [`unrotate`] the other way: from the page as stored to the page as shown.
+fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
+    let (w, h) = shown;
+    // The stored page, turned back the rest of the way round.
+    let stored = if rotation % 180 == 0 { (w, h) } else { (h, w) };
+    unrotate(r, (360 - rotation).rem_euclid(360), stored)
 }
 
 /// What the letters of a page paint, to fit a match's boxes to them.
@@ -627,6 +638,125 @@ fn detail_json(detail: &warraq_pdf::Detail) -> serde_json::Value {
     }
 }
 
+/// The redactions that wait in the file, as the page view keeps its marks.
+#[derive(Deserialize, Default)]
+struct ApplyWaiting {
+    #[serde(default)]
+    password: Option<String>,
+    /// Their names (`/NM`); all of them when absent.
+    #[serde(default)]
+    names: Option<Vec<String>>,
+}
+
+/// A letter of `inks` that one of `areas` touches goes whole, as where a person
+/// drew the mark it was meant to go; one point in each says which. Where the line
+/// has it, if it can: its ink may lie under another letter.
+fn touched(areas: &[[f32; 4]], inks: &[Vec<LetterInk>]) -> Vec<(f32, f32)> {
+    inks.iter()
+        .flatten()
+        .filter(|letter| areas.iter().any(|area| meet(area, &letter.ink)))
+        .map(|letter| {
+            let i = letter.ink;
+            let middle = ((i[0] + i[2]) / 2.0, (i[1] + i[3]) / 2.0);
+            letter.place.unwrap_or(middle)
+        })
+        .collect()
+}
+
+fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
+    let pdf = std::sync::Arc::new(pdf);
+    let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
+    let chosen: Vec<warraq_pdf::WaitingRedaction> = doc
+        .waiting_redactions()?
+        .into_iter()
+        .filter(|w| {
+            (a.names.as_ref()).is_none_or(|n| w.name.as_ref().is_some_and(|name| n.contains(name)))
+        })
+        .collect();
+    let boxes = chosen.iter().map(|w| w.boxes.len()).sum::<usize>();
+    if boxes > MAX_MARKS {
+        return Err(CoreError::Args("too many marks for one redaction".into()));
+    }
+    if chosen.is_empty() {
+        return Reply::of(&serde_json::json!({ "applied": 0 }));
+    }
+    let signed = doc.hidden_report().signed;
+    // What the letters paint is known to the reader that draws them; only a
+    // mark drawn by hand asks for it.
+    let mut letters = vec![];
+    let by_hand: std::collections::BTreeSet<usize> =
+        chosen.iter().filter(|w| w.area).map(|w| w.page).collect();
+    if !by_hand.is_empty() {
+        let read = Document::open(pdf.to_vec(), a.password.as_deref())?;
+        for page in by_hand {
+            let inks = read.line_inks(page)?;
+            let shown = read.page_size(page)?;
+            let rotation = doc.page_rotation(page).unwrap_or(0);
+            let on_page = chosen.iter().filter(|w| w.area && w.page == page);
+            let areas: Vec<[f32; 4]> = on_page
+                .flat_map(|w| &w.boxes)
+                .map(|[x, y, width, height]| {
+                    let stored = Rect {
+                        x: *x,
+                        y: *y,
+                        width: *width,
+                        height: *height,
+                    };
+                    let r = rotate(stored, rotation, shown);
+                    [r.x, r.y, r.x + r.width, r.y + r.height]
+                })
+                .collect();
+            for (x, y) in touched(&areas, &inks) {
+                let at = Rect {
+                    x,
+                    y,
+                    width: 0.0,
+                    height: 0.0,
+                };
+                let at = unrotate(at, rotation, shown);
+                letters.push((page, (at.x, at.y)));
+            }
+        }
+    }
+    let (bytes, r) = doc.waiting_applied(&chosen, &letters)?;
+    Ok(Reply::of(&serde_json::json!({
+        "applied": chosen.len(),
+        "pages": r.pages,
+        "glyphs": r.glyphs,
+        "runs": r.runs,
+        "images": r.images,
+        "imagesRemoved": r.images_removed,
+        "paths": r.paths,
+        "annotations": r.annotations,
+        "comments": r.comments,
+        "fields": r.fields,
+        "signed": signed,
+        "size": bytes.len(),
+    }))?
+    .with_blob(bytes))
+}
+
+/// The marks `a` names, one for each box.
+fn marks_of(a: &Apply) -> Result<Vec<warraq_pdf::RedactMark>, CoreError> {
+    let marks: Vec<warraq_pdf::RedactMark> = a
+        .marks
+        .iter()
+        .flat_map(|m| {
+            m.rects.iter().map(move |r| warraq_pdf::RedactMark {
+                page: m.page,
+                rect: [r.x, r.y, r.width, r.height],
+            })
+        })
+        .collect();
+    if marks.is_empty() {
+        return Err(CoreError::Args("nothing is marked".into()));
+    }
+    if marks.len() > MAX_MARKS {
+        return Err(CoreError::Args("too many marks for one redaction".into()));
+    }
+    Ok(marks)
+}
+
 pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply, CoreError> {
     let pdf = || {
         blobs
@@ -637,22 +767,7 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
     match name {
         "apply" => {
             let a: Apply = args(json)?;
-            let marks: Vec<warraq_pdf::RedactMark> = a
-                .marks
-                .iter()
-                .flat_map(|m| {
-                    m.rects.iter().map(move |r| warraq_pdf::RedactMark {
-                        page: m.page,
-                        rect: [r.x, r.y, r.width, r.height],
-                    })
-                })
-                .collect();
-            if marks.is_empty() {
-                return Err(CoreError::Args("nothing is marked".into()));
-            }
-            if marks.len() > MAX_MARKS {
-                return Err(CoreError::Args("too many marks for one redaction".into()));
-            }
+            let marks = marks_of(&a)?;
             let fill = a.fill.as_deref().map(rgb).transpose()?;
             let doc = warraq_pdf::PdfDocument::open(pdf()?, a.password.as_deref())?;
             if doc.was_encrypted() {
@@ -668,11 +783,14 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 "imagesRemoved": r.images_removed,
                 "paths": r.paths,
                 "annotations": r.annotations,
+                "comments": r.comments,
+                "fields": r.fields,
                 "signed": signed,
                 "size": bytes.len(),
             }))?
             .with_blob(bytes))
         }
+        "applyWaiting" => apply_waiting(pdf()?, args(json)?),
         "inspect" => {
             let a: Password = args(json)?;
             let doc = warraq_pdf::PdfDocument::open(pdf()?, a.password.as_deref())?;
@@ -1064,6 +1182,118 @@ mod tests {
             [serde_json::json!({ "name": "LAYERNAME-OFF-SECRET" })]
         );
         assert!(details("hiddenText").contains(&serde_json::json!({ "word": "white", "count": 1 })));
+    }
+
+    /// A mark drawn by hand over the edge of a word takes its letters whole,
+    /// however the page is turned, and no other word's.
+    #[test]
+    fn a_mark_drawn_by_hand_takes_every_letter_it_touches() {
+        let turned = std::fs::read(format!(
+            "{}/../../../tests/fixtures/redact/turned.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let doc = Document::open(turned.clone(), None).unwrap();
+        for page in 0..4 {
+            let all = matches(
+                &mut Document::open(turned.clone(), None).unwrap(),
+                serde_json::json!({ "query": "Haddad", "pages": [page] }),
+            );
+            let (x, y, w, h) = rect(&all[0]);
+            // Two slivers through the letters, either side of their middle:
+            // too little of any for it to go by that.
+            let turn = doc.pdf.page_rotation(page).unwrap() % 180 != 0;
+            let (shown_w, shown_h) = doc.page_size(page).unwrap();
+            let stored = f64::from(if turn { shown_w } else { shown_h });
+            let mut file = lopdf::Document::load_mem(&turned).unwrap();
+            let id = file.get_pages()[&(page as u32 + 1)];
+            let slivers = [0.36, 0.6].map(|at| {
+                let [sx, sy, sw, sh] = if turn {
+                    [x + at * w, y + 1.0, 0.04 * w, h - 2.0]
+                } else {
+                    [x + 1.0, y + at * h, w - 2.0, 0.04 * h]
+                };
+                let mut mark = lopdf::Dictionary::new();
+                mark.set("Subtype", lopdf::Object::Name(b"Redact".to_vec()));
+                let corners = [sx, stored - sy - sh, sx + sw, stored - sy];
+                let corners = corners.map(|v| lopdf::Object::Real(v as f32));
+                mark.set("Rect", corners.to_vec());
+                lopdf::Object::Dictionary(mark)
+            });
+            let held = file.get_dictionary_mut(id).unwrap();
+            held.set("Annots", slivers.to_vec());
+            let mut bytes = vec![];
+            file.save_to(&mut bytes).unwrap();
+            let reply = call_static("applyWaiting", "{}", vec![bytes]).unwrap();
+            let after = Document::open(reply.blobs[0].clone(), None).unwrap();
+            let text: String = (after.text_lines(page).unwrap().iter())
+                .map(|l| format!("{}\n", l.text))
+                .collect();
+            assert!(!text.contains("Haddad"), "page {page}: {text}");
+            assert!(!text.contains("dd"), "page {page}: {text}");
+            assert!(text.contains("keeps the rest"), "page {page}: {text}");
+        }
+    }
+
+    /// In Amiri the ink of a letter may lie under the one before it: a mark
+    /// drawn by hand over the ink takes that letter, not the one it lies under.
+    #[test]
+    fn a_mark_drawn_by_hand_takes_the_letter_whose_ink_it_covers() {
+        let file = std::fs::read(format!(
+            "{}/../../../tests/fixtures/redact/names-after-al-amiri.pdf",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let doc = Document::open(file.clone(), None).unwrap();
+        let top = doc.page_size(0).unwrap().1;
+        let letters: Vec<LetterInk> = doc.line_inks(0).unwrap().concat();
+        // The letters whose ink has its middle nearer another's place.
+        let off = |l: &LetterInk, middle: f32| l.place.map(|(x, _)| (x - middle).abs());
+        let apart: Vec<&LetterInk> = (letters.iter())
+            .filter(|l| {
+                let middle = (l.ink[0] + l.ink[2]) / 2.0;
+                let line = l.place.map_or(0.0, |(_, y)| y);
+                let own = off(l, middle).unwrap_or(0.0);
+                (letters.iter())
+                    .filter(|m| m.place.is_some_and(|(_, y)| (y - line).abs() < 1.0))
+                    .any(|m| off(m, middle).is_some_and(|d| d + 0.5 < own))
+            })
+            .collect();
+        assert!(!apart.is_empty(), "the file draws no letter under another");
+        let count = |bytes: Vec<u8>| -> usize {
+            let doc = Document::open(bytes, None).unwrap();
+            doc.line_inks(0).unwrap().iter().map(Vec::len).sum()
+        };
+        for letter in apart {
+            let [x0, y0, x1, y1] = letter.ink;
+            let middle = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let mut marked = lopdf::Document::load_mem(&file).unwrap();
+            let id = marked.get_pages()[&1];
+            let mut mark = lopdf::Dictionary::new();
+            mark.set("Subtype", lopdf::Object::Name(b"Redact".to_vec()));
+            let corners = [
+                middle.0 - 0.2,
+                top - middle.1 - 0.2,
+                middle.0 + 0.2,
+                top - middle.1 + 0.2,
+            ];
+            mark.set("Rect", corners.map(lopdf::Object::Real).to_vec());
+            let held = marked.get_dictionary_mut(id).unwrap();
+            held.set("Annots", vec![lopdf::Object::Dictionary(mark)]);
+            let mut bytes = vec![];
+            marked.save_to(&mut bytes).unwrap();
+            let reply = call_static("applyWaiting", "{}", vec![bytes]).unwrap();
+            let after = reply.blobs[0].clone();
+            let stays = Document::open(after.clone(), None).unwrap();
+            let stays = stays.line_inks(0).unwrap().concat();
+            let same = |a: &LetterInk| (0..4).all(|k| (a.ink[k] - letter.ink[k]).abs() < 0.05);
+            assert!(
+                !stays.iter().any(same),
+                "the letter at {:?} stays",
+                letter.ink
+            );
+            assert!(count(after) + 4 > letters.len(), "others went with it");
+        }
     }
 
     #[test]

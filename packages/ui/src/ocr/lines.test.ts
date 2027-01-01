@@ -28,6 +28,7 @@ import {
   toPgm,
   turnedBack,
   unreadLines,
+  withoutInner,
 } from './lines';
 import type { Box, GreyLine, LineWord } from './lines';
 
@@ -427,4 +428,13 @@ describe('a page with nothing on it but dirt', () => {
     expect(page(['٢٠٢٦', 88])).toBe(true);
     expect(page(['١٥٠', 100])).toBe(true);
   });
+});
+
+it('a dot of a line is no line of its own', () => {
+  const line: [number, number, number, number] = [1968, 931, 2235, 1046];
+  // «أبيض» and the piece of its first letter that came out as «حِِ 0» (2027-01-01).
+  expect(withoutInner([line, [2088, 951, 2101, 964]])).toEqual([line]);
+  // A short word under another, in a box that only touches it, or a number as high as its line, is one.
+  const others: [number, number, number, number][] = [[1990, 1040, 2020, 1080], [2000, 935, 2060, 1040], [300, 951, 313, 964]];
+  expect(withoutInner([line, ...others])).toEqual([line, ...others]);
 });

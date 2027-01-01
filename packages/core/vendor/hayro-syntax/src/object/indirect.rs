@@ -42,7 +42,7 @@ where
         ctx.set_obj_number(id);
         ctx.parent_chain_push(id);
         r.skip_white_spaces_and_comments();
-        if is_reference(r) {
+        if is_reference(r) && !T::NAMES_ANOTHER {
             return None;
         }
         let inner = r.read_with_context::<T>(&ctx)?;

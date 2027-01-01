@@ -62,10 +62,25 @@ const WEAK = new Set(
       'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
       // And those a choice is made of, which everyone says all day: "say it again" set the page order ("As the
       // document says"), and "none of them" stopped the keeping of versions (the third judge, 2027-01-01).
-      'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure ' +
-      'انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
+      'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure system systems ' +
+      'نظام انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
   ),
 );
+
+/** A setting's name, and a word of everyone's day: "just got home" was offered the sections of Home (2027-01-01). */
+const LOOSE = new Set(wordsOf('home night time ليل الليل ليله الليله ليلي وقت الوقت بيت البيت'));
+
+/** "Start on the home page", «يفتح على الرئيسية»: how ZOOD opens, asked for with a verb of its own. */
+const STARTS = /\b(?:start|open|begin|launch)s?\b|(?:^| )(?:ابدا|ابدي|يبدا|افتح|يفتح)(?= |$)/;
+
+/** "mdoe" for "mode", "purpel" for "purple": one letter more, less, other or changed about, in a word of four or more. */
+function slipOf(word: string, meant: string): boolean {
+  if (word.length < 4 || meant.length < 4 || Math.abs(word.length - meant.length) > 1) return false;
+  let at = 0;
+  while (at < word.length && word[at] === meant[at]) at += 1;
+  const [left, right] = [word.slice(at), meant.slice(at)];
+  return left.slice(1) === right.slice(1) || left.slice(1) === right || left === right.slice(1) || (left[0] === right[1] && left[1] === right[0] && left.slice(2) === right.slice(2));
+}
 
 /** Asked for, and not told of: "make it green", "I want purple", «خله اخضر». "I need a glass" is no look of the app. */
 const ASKS_FOR =
@@ -80,17 +95,22 @@ const TELLS_OF = /\b(?:i|he|she|we|they|my|his|her|our|their|an?|is|are|was|were
  * judge, 2027-01-01): the choice's name was the only word any setting had.
  * So it has to be asked for, or be all that was said.
  */
-function choiceAskedFor(one: Candidate, words: string, said: readonly string[]): boolean {
+function choiceAskedFor(one: Candidate, words: string, said: readonly string[], sure: boolean): boolean {
   if (one.kind === 'book') return true;
   if (asksItsOwn(plain(words))) return false;
   const entry = one.entry as SettingEntry;
   // "Light" is in "light mode", and is a choice all the same.
   const choices = new Set((entry.choices ?? []).flatMap(choiceNames).flatMap(wordsOf));
   const own = new Set(ownNames(entry).flatMap(wordsOf).filter((word) => !choices.has(word)));
+  // Only "home", "night" or "time" is shared: «الليلة طويلة» names no night reading, "night reading" and "make it a night look" do.
+  if (said.every((word) => !one.words.has(word) || WEAK.has(word) || LOOSE.has(word)) && !ASKS_FOR.test(normalize(words)) && !STARTS.test(normalize(words)) && !said.every((word) => one.words.has(word))) return false;
   if (entry.kind !== 'choice' || said.some((word) => own.has(word) && !WEAK.has(word))) return true;
+  if (entry.byName) return false;
   const asked = normalize(words);
-  // A short word beside it that is not its own is another thing, and not a slip: «ابي شاي اخضر» is a green tea.
-  if (ASKS_FOR.test(asked)) return said.every((word) => word.length > 3 || one.words.has(word) || WEAK.has(word) || ASKS_FOR.test(word));
+  // A word that is not its own, and no slip of one that is, is about something else: «ابي نظام يمشي مع الفريق كله» is no look of ZOOD's.
+  const other = said.filter((word) => !one.words.has(word) && !WEAK.has(word) && !ASKS_FOR.test(word) && ![...one.words].some((own) => slipOf(word, own)));
+  if (other.length > 1 || (sure && other.length === 1 && said.filter((word) => one.words.has(word)).length < 2)) return false;
+  if (ASKS_FOR.test(asked)) return true;
   return !TELLS_OF.test(asked) && said.every((word) => one.words.has(word) || WEAK.has(word));
 }
 
@@ -131,6 +151,8 @@ interface Ranked {
   score: number;
   /** Asked for, where only a choice of it is named (`choiceAskedFor`). */
   meant: boolean;
+  /** And with nothing beside it that is something else, so that it may be done and not only offered. */
+  sure: boolean;
 }
 
 /** The commands and settings the words point to, best first, each with how sure. */
@@ -162,13 +184,13 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     })
     .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !WEAK.has(word) && row.one.words.has(word))))
     .sort((a, b) => b.score - a.score)
-    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said) }));
+    .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said, false), sure: choiceAskedFor(row.one, words, said, true) }));
 }
 
 /** The one command or setting the words clearly point to, to be done at once; null when none is clearly ahead. */
 export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true): Picked | null {
   const [best, next] = fuzzyRank(words, entries, desktop);
-  if (!best || best.cover < SURE_COVER || !best.meant) return null;
+  if (!best || best.cover < SURE_COVER || !best.sure) return null;
   if (next && best.score - next.score < SURE_AHEAD) return null;
   return best.picked;
 }

@@ -12,6 +12,7 @@ import { NO_SELECTION, clampSelection, select, selectAll } from '../organize/sel
 import type { SelectHow, Selection } from '../organize/selection';
 import type { ZoomMode } from './zoom';
 import type { OpenCopy } from './openCopy';
+import type { TookToo } from '../redact/tookToo';
 
 export interface DocumentInfo {
   id: number;
@@ -45,6 +46,8 @@ export interface EditState {
   fontUsed: FontUsed | null;
   /** An edit's text had to be made smaller to fit its box; the user is told. */
   textShrunk: boolean;
+  /** The last edit found no room for all of its text, and the page shows it over something else or cut off. */
+  textOver: boolean;
   /** A core call is in flight; the editor and the undo buttons wait for it. */
   busy: boolean;
   /** Waiting for the click that says where new text should go. */
@@ -88,6 +91,8 @@ export interface AppState {
   toast: { key: TKey; params?: TParams; nonce: number } | null;
   /** What was just made from a file that asks for a password, and opens without it: said until it is closed. */
   openCopy: OpenCopy | null;
+  /** What a redaction took off besides the words, in the tab it was made in: said until it is closed. */
+  tookToo: TookToo | null;
   /** 1-based. */
   currentPage: number;
   zoom: number;
@@ -141,6 +146,8 @@ export type AppAction =
   | { type: 'TOAST_CLEARED' }
   | { type: 'OPEN_COPY'; copy: OpenCopy }
   | { type: 'OPEN_COPY_READ' }
+  | { type: 'TOOK_TOO'; took: TookToo | null }
+  | { type: 'TOOK_TOO_SAVED'; tab: number | null }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
   | { type: 'SCROLL_TO_PAGE'; page: number }
@@ -183,6 +190,8 @@ export type AppAction =
       fontSubstituted: boolean;
       fontUsed?: FontUsed;
       shrunk?: boolean;
+      /** There was no room for all of the text: it runs over what stands under it, or off the page. */
+      over?: boolean;
       chosen?: ChosenAround;
     }
   /** A picture or link changed, or a block of text added, moved, sized or deleted; the file before it kept as `snapshot` for undo. */
@@ -239,6 +248,7 @@ export function createEditState(): EditState {
     fontSubstituted: false,
     fontUsed: null,
     textShrunk: false,
+    textOver: false,
     busy: false,
     placing: false,
     adding: null,
@@ -283,6 +293,8 @@ function bumpRevision(
     // paragraph's own font leaves an earlier one standing.
     fontUsed: fontSubstituted ? (fontUsed ?? null) : edit.fontUsed,
     textShrunk: edit.textShrunk || shrunk,
+    // Only the last edit's: undone or made shorter, it is over nothing.
+    textOver: false,
   };
 }
 
@@ -296,6 +308,7 @@ export function createInitialState(prefs: Preferences = {}): AppState {
     errorName: null,
     toast: null,
     openCopy: null,
+    tookToo: null,
     currentPage: 1,
     zoom: 1,
     zoomMode: 'fit-width',
@@ -429,6 +442,10 @@ function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, toast: null };
     case 'OPEN_COPY':
       return { ...state, openCopy: action.copy };
+    case 'TOOK_TOO':
+      return state.tookToo === action.took ? state : { ...state, tookToo: action.took };
+    case 'TOOK_TOO_SAVED':
+      return state.tookToo && state.tookToo.tab === action.tab ? { ...state, tookToo: { ...state.tookToo, saved: true } } : state;
     case 'OPEN_COPY_READ':
       return state.openCopy === null ? state : { ...state, openCopy: null };
     case 'CORE_STATUS':
@@ -603,6 +620,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         ...state,
         edit: {
           ...bumpRevision(state.edit, action.entry.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen?.after),
+          textOver: action.over === true,
           stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
@@ -638,7 +656,7 @@ function reduce(state: AppState, action: AppAction): AppState {
     case 'HISTORY_SET':
       return state.edit.stack === action.stack ? state : { ...state, edit: { ...state.edit, stack: action.stack } };
     case 'EDIT_NOTICE_DISMISSED':
-      return { ...state, edit: { ...state.edit, fontSubstituted: false, fontUsed: null, textShrunk: false } };
+      return { ...state, edit: { ...state.edit, fontSubstituted: false, fontUsed: null, textShrunk: false, textOver: false } };
     case 'DOCUMENT_SAVED':
       return { ...state, edit: { ...state.edit, savedRevision: state.edit.revision } };
     case 'DOCUMENT_RENAMED':

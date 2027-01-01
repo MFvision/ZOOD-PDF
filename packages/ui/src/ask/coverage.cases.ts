@@ -131,6 +131,11 @@ export const FRESH: Array<[string, string]> = [
  * models' or a tool's to do, never a setting changed or offered.
  */
 export const SOMETHING_ELSE: readonly string[] = [
+  // Said in passing, or files by when they were (the third judge, 2027-01-01: each was offered a setting).
+  'good night', 'heading home now', 'I am going home', 'take your time', 'الملفات المفتوحة من أمس', "I'm off to bed", 'ok I have to go home', 'see you tomorrow everyone', 'on my way to the office',
+  'leaving for the day', 'take all the time you need', 'when you have time', 'تصبح على خير', 'بروح البيت الحين', 'راجع البيت بعد شوي', 'خذ راحتك', 'على راحتك', 'متى ما فضيت', 'the files I opened yesterday', 'my documents from last week', 'ملفات الأسبوع الماضي',
+  'night night', 'just got home', "can't wait to get home", 'nearly home', 'it was a long night', 'الليلة طويلة',
+  'make Word open my last documents', 'have Excel reopen my last files', 'let Chrome start with my last tabs', 'خل وورد يفتح آخر الملفات',
   'set Chrome to open my last tabs', 'ask Siri to read my messages', 'خل كروم يفتح تبويباتي الأخيرة', 'dark mode, in Word', "turn off the lights, I don't need them", 'mute the phone, the meeting started',
   // Another program's start, a page of the file, a text to write again (the third judge's sixth list and my own beside it, 2026-12-31).
   'open my last tabs when Edge starts', 'start from the last page', 'ابدأ باخر صفحة', 'اكتبها بالعربي مو الإنجليزي', 'افتح تبويباتي الأخيرة لما يشتغل ايدج', 'send the contract, not the annex', 'raise the salary of the assistant to 5000', 'راتب المساعد',
@@ -215,6 +220,8 @@ export const SOMETHING_ELSE: readonly string[] = [
 /** Settings asked for loosely: with what people say around a request, or a slip of the finger. Each still finds its setting. */
 export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['can you please make the app dark', 'theme'], ['turn on dark mdoe', 'theme'], ['I would like the app in Arabic please', 'lang'], ['bigger icons', 'iconSize'], ['turn off the glow', 'glow'], ['speak the answers aloud', 'talkBack'],
+  // Settings named with a word of everyone's day (`LOOSE` in fuzzy.ts).
+  ['start on the home page', 'startWith'], ['show the home screen first', 'startWith'], ['night reading please', 'nightReading'], ['sections on home', 'home|page'], ['القراءة الليلية', 'nightReading'],
   ['change your voice', 'voice'], ['reduce motion', 'reduceMotion'], ['where can I change the language?', 'lang'], ['open the privacy settings', 'page'],
   ['خل التطبيق داكن عشان عيوني توجعني', 'theme'], ['غير الثيم لو سمحت', 'theme'], ['لا تتكلم', 'talkBack'], ['غير الصوت', 'voice'], ['افتح الملفات في نفس النافذة', 'openIn'], ['ابغى البرنامج بالإنجليزي', 'lang'],
   // With a reason, a name, a comparison or a word no setting has beside it: one such word turned them away (the tester and the third judge, 2026-12-31).

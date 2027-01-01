@@ -1081,7 +1081,7 @@ impl<'a> ObjectStream<'a> {
         let mut r = Reader::new(self.data);
         r.jump(offset);
         r.skip_white_spaces_and_comments();
-        if is_reference(&r) {
+        if is_reference(&r) && !T::NAMES_ANOTHER {
             return None;
         }
 

@@ -223,6 +223,32 @@ impl Cell {
             .apply_vector(i as f32 * self.step.0, j as f32 * self.step.1)
     }
 
+    /// The repeat `i` across and `j` up is all in `area`, a box on the page.
+    fn is_in(&self, area: &Rect, i: i64, j: i64) -> bool {
+        let (dx, dy) = self.shift(i, j);
+        self.at[0] + dx >= area[0] - NEAR
+            && self.at[1] + dy >= area[1] - NEAR
+            && self.at[2] + dx <= area[2] + NEAR
+            && self.at[3] + dy <= area[3] + NEAR
+    }
+
+    /// Every repeat that reaches into `r` is all in `area`.
+    fn whole_under(&self, r: &Rect, area: &Rect) -> bool {
+        let reaches = |i: i64, j: i64| {
+            let (dx, dy) = self.shift(i, j);
+            self.at[0] + dx < r[2] - NEAR
+                && self.at[2] + dx > r[0] + NEAR
+                && self.at[1] + dy < r[3] - NEAR
+                && self.at[3] + dy > r[1] + NEAR
+        };
+        let (across, up) = self.repeats(r);
+        let count = (across.end - across.start).saturating_mul(up.end - up.start);
+        count <= MAX_PLACES
+            && up
+                .flat_map(|j| across.clone().map(move |i| (i, j)))
+                .all(|(i, j)| !reaches(i, j) || self.is_in(area, i, j))
+    }
+
     /// The repeats that may reach into `r`, a box on the page.
     fn repeats(&self, r: &Rect) -> (Range<i64>, Range<i64>) {
         let b = bounds(
@@ -252,6 +278,11 @@ pub(super) struct Tiling {
     pub chosen: Vec<(Range<usize>, Range<usize>)>,
     /// What of it marks cover, on the page.
     under: Vec<Rect>,
+    /// There are more of them than are kept.
+    lost: bool,
+    /// A place of it that a mark covers is in a repeat that the shape painted
+    /// with it cuts off, or may: what lies beside the mark there is not seen.
+    pub cut: bool,
     /// A repeat of it is seen whole, clear of every mark.
     open: bool,
     /// Something is painted with it, and something was that is taken out.
@@ -299,6 +330,8 @@ impl Tiling {
             matrix,
             chosen: Vec::new(),
             under: Vec::new(),
+            lost: false,
+            cut: false,
             open: false,
             painted: false,
             taken_out: false,
@@ -315,12 +348,17 @@ impl Tiling {
         marks: &Marks,
         looks: &mut usize,
     ) {
-        self.painted = true;
         let area = clip.map_or(*area, |c| both(&c.seen, area));
-        for m in marks.0.iter() {
+        for m in marks.boxes.iter() {
             let r = both(m, &area);
             if r[2] > r[0] && r[3] > r[1] && !self.under.contains(&r) {
+                if self.under.len() as i64 >= MAX_PLACES {
+                    self.lost = true;
+                    break;
+                }
                 self.under.push(r);
+                let whole = |cell: &Cell| cell.whole_under(&r, &area);
+                self.cut |= outline.is_none() || !self.cell.as_ref().is_some_and(whole);
             }
         }
         let (Some(outline), Some(cell)) = (outline, &self.cell) else {
@@ -366,7 +404,7 @@ impl Tiling {
         if self.open || self.under.is_empty() {
             return None;
         }
-        let Some(cell) = &self.cell else {
+        let Some(cell) = self.cell.as_ref().filter(|_| !self.lost) else {
             return Some(Places::Unknown);
         };
         let mut places: Vec<Rect> = Vec::new();
@@ -393,14 +431,14 @@ impl Tiling {
                 }
             }
         }
-        (!places.is_empty()).then(|| Places::At(places.into()))
+        (!places.is_empty()).then_some(Places::At(places))
     }
 }
 
 /// What the marks cover of a pattern's cell.
 pub(super) enum Places {
     /// These boxes, on the page, over the first cell.
-    At(Rc<[Rect]>),
+    At(Vec<Rect>),
     /// Not to be told: nothing of the cell can be shown to be clear.
     Unknown,
 }
