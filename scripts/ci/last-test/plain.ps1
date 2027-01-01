@@ -16,7 +16,8 @@ function Part($name, [scriptblock]$what) {
   try { $global:LASTEXITCODE = 0; & $what; if ($LASTEXITCODE) { throw "it ended with $LASTEXITCODE" }; $line = "ok      $name" }
   catch { $line = "FAILED  ${name}: $($_.Exception.Message)" }
   Write-Host '::endgroup::'; Write-Host $line; $script:lines += $line
-  Get-Process warraq-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
+  # ask-check.ps1 may start a copy of its own (warraq-desktop-ask), which would take the next start over.
+  Get-Process 'warraq-desktop*' -ErrorAction SilentlyContinue | Stop-Process -Force
   Start-Sleep -Seconds 3
 }
 function Fresh { Remove-Item "$env:APPDATA\app.warraq.desktop", "$env:LOCALAPPDATA\app.warraq.desktop" -Recurse -Force -ErrorAction SilentlyContinue }
@@ -36,6 +37,9 @@ Part 'it stays open for 45 seconds' {
 Fresh
 Part 'PDFs opened from Explorer, and a save' { & "$Tested/scripts/ci/open-check.ps1" -App $app -Sample $sample -Out "$out/open" -TakeBackChoice }
 Fresh
+# Closed, ZOOD stays by the clock unless Settings says otherwise; here it ends, so that what comes back was on the disk.
+New-Item -ItemType Directory -Force "$env:APPDATA\app.warraq.desktop" | Out-Null
+'{"ring":true,"background":false}' | Set-Content -Encoding utf8 "$env:APPDATA\app.warraq.desktop\quick-tools.json"
 Part 'it comes back where it was left' { node "$here/reopen/windows.mjs" --app $app --pdfs "$env:RUNNER_TEMP/reopen-pdfs" --out "$out/reopen" }
 Fresh
 Part 'the ring' { & "$Tested/scripts/ci/ring-check.ps1" -App $app -Sample $sample -Out "$out/ring" }

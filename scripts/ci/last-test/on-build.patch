@@ -1,5 +1,5 @@
 diff --git a/apps/web/e2e/form-fill.spec.ts b/apps/web/e2e/form-fill.spec.ts
-index ddfd8b13..7c87fc31 100644
+index ddfd8b13..91c10363 100644
 --- a/apps/web/e2e/form-fill.spec.ts
 +++ b/apps/web/e2e/form-fill.spec.ts
 @@ -1,3 +1,4 @@
@@ -7,13 +7,14 @@ index ddfd8b13..7c87fc31 100644
  import { fileURLToPath } from 'node:url';
  import { expect } from '@playwright/test';
  import type { Locator, Page } from '@playwright/test';
-@@ -104,6 +105,11 @@ async function pickWithKeys(page: Page, list: Locator, down: number, words: stri
+@@ -104,6 +105,12 @@ async function pickWithKeys(page: Page, list: Locator, down: number, words: stri
      await list.selectOption(words);
      return;
    }
 +  if (INSTALLED) {
++    // By its first letter: Windows' list opens on its first row, the browser's on none.
 +    await page.waitForTimeout(500);
-+    await pressKeys(`${'{DOWN}'.repeat(down)}{ENTER}`);
++    await pressKeys(`${words[0]}{ENTER}`);
 +    return;
 +  }
    for (let step = 0; step < down; step += 1) await page.keyboard.press('ArrowDown');
@@ -88,15 +89,15 @@ index 00000000..09c7a2ad
 +});
 diff --git a/apps/web/e2e/installed-print.spec.ts b/apps/web/e2e/installed-print.spec.ts
 new file mode 100644
-index 00000000..dbf310f1
+index 00000000..09f0c0d4
 --- /dev/null
 +++ b/apps/web/e2e/installed-print.spec.ts
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,52 @@
 +import { expect } from '@playwright/test';
 +import { readFileSync } from 'node:fs';
 +import { fileURLToPath } from 'node:url';
 +import { openPdf, test } from './helpers';
-+import { INSTALLED, answerWith, picture, pressKeys } from './installed';
++import { INSTALLED, answerWith, picture, pressAt, pressKeys } from './installed';
 +import { callOn, core } from './pdfBytes';
 +
 +/**
@@ -107,7 +108,7 @@ index 00000000..dbf310f1
 + */
 +test.skip(!INSTALLED, 'needs the installed Windows app and its printer');
 +
-+const THREE_PAGES = fileURLToPath(new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url));
++const THREE_PAGES = fileURLToPath(new URL('../../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf', import.meta.url));
 +
 +async function sizes(path: string): Promise<[number, number][]> {
 +  const { Document } = await core();
@@ -128,7 +129,12 @@ index 00000000..dbf310f1
 +  await page.waitForTimeout(8000);
 +  await picture(info.outputPath('print-window.png'));
 +  await pressKeys('{ENTER}');
-+  const printed = await answerWith('printed.pdf', 60_000);
++  // Print is the button the window opens on; its edge is all a small screen shows of it.
++  const printed = await answerWith('printed.pdf', 15_000).catch(async () => {
++    await pressAt(118, 716);
++    return answerWith('printed.pdf', 30_000);
++  });
++  await picture(info.outputPath('printed.png'));
 +  const original = await sizes(THREE_PAGES);
 +  const out = await sizes(printed);
 +  console.log(`printed ${JSON.stringify(out)} from ${JSON.stringify(original)}`);
@@ -344,16 +350,17 @@ index 00000000..4989cf26
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..56bd035f
+index 00000000..06599638
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,150 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
 +#   panel            is a file window of ZOOD's open? "ok none", or "ok <name in its box>"
 +#   fill <text>      writes the name (or several, each in quotes) and presses Save or Open
 +#   keys <keys>      presses keys on the keyboard itself ({DOWN}{ENTER}), for what is Windows' and not the page's
++#   press <x> <y>    a click of the mouse itself, at a place on the screen
 +#   cancel           presses Cancel
 +#   close            presses the close button of ZOOD's windows
 +#   windows          every window on the screen, and what a file window holds: for a failure's report
@@ -376,6 +383,12 @@ index 00000000..56bd035f
 +  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder name, int max);
++  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
++  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
++  public static void Click(int x, int y) {
++    SetCursorPos(x, y); System.Threading.Thread.Sleep(150);
++    mouse_event(2, 0, 0, 0, IntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(4, 0, 0, 0, IntPtr.Zero);
++  }
 +  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 +  public static string Front() {
 +    var hwnd = GetForegroundWindow(); uint pid; GetWindowThreadProcessId(hwnd, out pid);
@@ -470,6 +483,7 @@ index 00000000..56bd035f
 +        foreach ($key in [regex]::Matches($rest, '\{\w+\}|.')) { Start-Sleep -Milliseconds 250; [System.Windows.Forms.SendKeys]::SendWait($key.Value) }
 +        $answers.WriteLine("ok $front")
 +      }
++      'press' { $x, $y = $rest -split ' '; [Panels]::Click([int]$x, [int]$y); $answers.WriteLine('ok') }
 +      'cancel' { [Panels]::Press([Panels]::Find('warraq-desktop'), 2) | Out-Null; $answers.WriteLine('ok') }
 +      'close' {
 +        foreach ($one in @(Get-Process warraq-desktop -ErrorAction SilentlyContinue)) { $one.CloseMainWindow() | Out-Null }
@@ -492,10 +506,10 @@ index 00000000..56bd035f
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..4d6dd2e8
+index 00000000..b4571681
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,274 @@
+@@ -0,0 +1,284 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -565,6 +579,9 @@ index 00000000..4d6dd2e8
 +export async function pressKeys(keys: string): Promise<void> {
 +  console.log(`keys ${keys} to ${await hands(`keys ${keys}`)}`);
 +}
++
++/** A click of the mouse itself, for a window that is not the page's. */
++export const pressAt = (x: number, y: number) => hands(`press ${x} ${y}`);
 +
 +/** What is in the name's box of the file window that is open, or null. */
 +async function panel(): Promise<string | null> {
@@ -664,7 +681,14 @@ index 00000000..4d6dd2e8
 +  };
 +
 +  // The desktop's own first words: the welcome tour is over.
-+  await page.addInitScript(() => localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 })));
++  // And it does not look for a newer version: a build under test calls itself
++  // 0.1.0, and the line "Version … is ready" came 8 s after the start and
++  // pushed the page down in the middle of a test.
++  await page.addInitScript(() => {
++    localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));
++    const settings = JSON.parse(localStorage.getItem('zood.settings') ?? '{}') as Record<string, unknown>;
++    if (!('checkUpdates' in settings)) localStorage.setItem('zood.settings', JSON.stringify({ ...settings, checkUpdates: false }));
++  });
 +  return app;
 +}
 +
