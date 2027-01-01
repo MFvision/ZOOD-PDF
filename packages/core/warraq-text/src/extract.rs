@@ -2475,6 +2475,33 @@ mod tests {
         }
     }
 
+    /// A phrase in brackets runs over the end of a line: the next holds the end
+    /// of it and the start of another, in plain English too.
+    #[test]
+    fn the_end_of_one_phrase_and_the_start_of_another_are_not_a_pair() {
+        let lines = [
+            "31) the party (Windows",
+            "put) and that yearly leave (the service) is paid (which",
+            "sold] to the buyer [as",
+            "the goods)(the buyer",
+            "الأولى) ثم ينتقل (كما",
+            "نعم» قال «لا",
+        ];
+        for line in lines {
+            assert_eq!(read(&page_of(&[line], 0, |c| c)), [line]);
+        }
+        for line in &lines[4..] {
+            assert_eq!(read_as_chrome_writes(&[line]), [*line]);
+        }
+        // Nor do they say of a font that it names its signs for the other way.
+        let list = [lines[4], lines[4], "قال: (مرحبا", "ثم غادر) ولم يعد."];
+        assert_eq!(read(&page_of(&list, 0, |c| c)), list);
+        // Both inside out about what they hold, or about blanks alone.
+        for (seen, line) in [("call )45( now", "call (45) now"), (") 5 (", "( 5 )")] {
+            assert_eq!(read(&page_of(&[seen], 0, |c| c)), [line]);
+        }
+    }
+
     /// In German the marks face each other, and are as they should be.
     #[test]
     fn marks_that_face_each_other_in_a_left_to_right_line_stay_so() {
