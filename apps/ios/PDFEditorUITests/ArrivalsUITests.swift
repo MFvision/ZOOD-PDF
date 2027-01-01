@@ -144,10 +144,11 @@ final class ArrivalsUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let one = [("acroform-pdflib-arabic-fields", "Leave request form")]
         let two = one + [("chrome-notonaskh-justified-3pages", "Q3 report")]
-        for change in ["asis", "sublayers", "nowidth", "noindex", "asis"] {
+        continueAfterFailure = true
+        for change in ["asis", "sublayers", "nowidth", "noindex", "nofocus", "asis", "sublayers", "nowidth", "noindex", "nofocus"] {
             for files in [one, two] {
                 let app = try launch(sharing: files.map { (fixture: $0.0, name: $0.1) }, language: "en", trying: change)
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 14))
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
                 app.terminate()
             }
         }

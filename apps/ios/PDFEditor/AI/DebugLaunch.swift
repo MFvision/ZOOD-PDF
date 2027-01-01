@@ -48,7 +48,7 @@ enum DebugLaunch {
         var count: Int { lock.withLock { total } }
         func add() {
             let inHold = lock.withLock { total += 1; last = Date(); return total - start }
-            guard [150, 300, 301, 302, 1000, 1001].contains(inHold) else { return }
+            guard [150, 300, 301, 302, 303, 304, 305, 2000, 2001, 2002].contains(inHold) else { return }
             if inHold == 300 { lock.withLock { burst = Date() } }
             let stack = Thread.callStackSymbols.dropFirst(2).prefix(60).map { line in
                 String(line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).first?.prefix(75) ?? "")
@@ -123,7 +123,11 @@ enum DebugLaunch {
                 }
                 if answered.wait(timeout: .now() + 2) == .timedOut {
                     try? String(getpid()).write(toFile: "/tmp/warraq-held", atomically: true, encoding: .utf8)
-                    while answered.wait(timeout: .now() + 5) == .timedOut { write(said("still held after") + asks.said()) }
+                    while answered.wait(timeout: .now() + 5) == .timedOut {
+                        write(said("still held after") + asks.said() + asks.burstSaid())
+                        // Enough is known: the next start need not wait for this one.
+                        if Date().timeIntervalSince(asked) > 15 { exit(0) }
+                    }
                 }
                 if Date().timeIntervalSince(asked) >= 0.25 { write(said("held") + asks.said() + asks.burstSaid()) }
                 Thread.sleep(forTimeInterval: 0.05)
