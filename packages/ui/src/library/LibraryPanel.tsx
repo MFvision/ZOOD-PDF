@@ -21,7 +21,7 @@ import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { DateField } from '../components/DateField';
 import { Dialog } from '../components/Dialog';
-import { friendlyError, rawMessage } from '../batch/friendlyError';
+import { friendlyError } from '../batch/friendlyError';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useServices } from '../state/AppContext';
@@ -29,7 +29,7 @@ import { LIBRARY_ACCEPT } from './kinds';
 import type { LibraryKind } from './kinds';
 import { badRange, filterCount, noFilters, toFilters, toggle } from './filters';
 import type { FilterState } from './filters';
-import { ingestFiles, skipMessage } from './ingest';
+import { codeOf, ingestFiles, skipMessage } from './ingest';
 import type { IngestFile, IngestProgress, IngestRun, IngestedFile } from './ingest';
 import { storedLedger } from './ledger';
 import { LIBRARY_KINDS, coreLibrary, missingLibraryEngine } from './ops';
@@ -98,8 +98,6 @@ export function LibraryPanel() {
   const [opening, setOpening] = useState(true);
   const [engine, setEngine] = useState<'ready' | 'missing' | 'failed'>('ready');
   const [error, setError] = useState<string | null>(null);
-  /** The engine's own words behind the sentence in `error`, for its tooltip only. */
-  const [errorDetail, setErrorDetail] = useState<{ shown: string; detail: string } | null>(null);
   const [meta, setMeta] = useState<LibraryMeta>(emptyMeta);
   const [stats, setStats] = useState<LibraryStats | null>(null);
 
@@ -146,14 +144,11 @@ export function LibraryPanel() {
   const [tagged, setTagged] = useState<number | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  // A failure reads as one of our sentences; the engine's words go to the
-  // log and the banner's tooltip, never its text.
+  // A failure reads as one of our sentences; the engine's words go to the log.
   const trouble = useCallback(
     (problem: unknown) => {
-      const detail = rawMessage(problem);
-      const shown = /E_INDEX/.test(detail) ? t('library.error.index') : t(friendlyError(problem, 'step', 'library'));
-      setError(shown);
-      setErrorDetail({ shown, detail });
+      const key = friendlyError(problem, 'step', 'library');
+      setError(t(codeOf(problem) === 'E_INDEX' ? 'library.error.index' : key));
     },
     [t],
   );
@@ -1206,9 +1201,7 @@ export function LibraryPanel() {
       {error && (
         <div className="banner banner-error" role="alert">
           <Icon of={CircleAlert} />
-          <span dir="auto" title={errorDetail?.shown === error ? errorDetail.detail : undefined}>
-            {t('library.error', { detail: error })}
-          </span>
+          <span dir="auto">{t('library.error', { detail: error })}</span>
           <IconButton label={t('error.dismiss')} icon={<Icon of={X} />} onClick={() => setError(null)} />
         </div>
       )}
