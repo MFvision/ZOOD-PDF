@@ -7,6 +7,11 @@
 report="$1"
 : > "$report"
 told=""
+# Stops written down so far, apart for a busy Mac and a calm one: on a busy Mac
+# the app is often only waiting for its turn, and six of those left none for a
+# real stop late in run 53087769517. "answers again" is not counted.
+busy=0
+calm=0
 while sleep 2; do
   for file in /tmp/warraq-pulse-*; do
     [ -f "$file" ] || continue
@@ -17,9 +22,15 @@ while sleep 2; do
     still=$(( now - beat ))
     if [ "$still" -ge 8 ] && [ "$told" != "$pid-$beat" ]; then
       told="$pid-$beat"
-      echo "STUCK $(date -u +%H:%M:%S) process $pid: no answer for $still s, processor $(ps -o %cpu= -p "$pid" | tr -d ' ')%, load $(sysctl -n vm.loadavg)" >> "$report"
-      # Six are enough to tell one cause from another.
-      if [ "$(grep -c '^STUCK' "$report")" -le 6 ]; then
+      load=$(sysctl -n vm.loadavg)
+      echo "STUCK $(date -u +%H:%M:%S) process $pid: no answer for $still s, processor $(ps -o %cpu= -p "$pid" | tr -d ' ')%, load $load" >> "$report"
+      # A few are enough to tell one cause from another.
+      if [ "$(echo "$load" | awk '{ print int($2) }')" -lt 100 ]; then
+        calm=$(( calm + 1 )); written=$(( calm <= 10 ))
+      else
+        busy=$(( busy + 1 )); written=$(( busy <= 4 ))
+      fi
+      if [ "$written" -eq 1 ]; then
         sample "$pid" 2 10 -mayDie -file /tmp/warraq-stuck.txt > /dev/null 2>&1
         # The main thread is the first; the others, for who holds what it waits for.
         sed -n '/^Call graph:/,/^Total number in stack/p' /tmp/warraq-stuck.txt | cut -c1-230 | head -420 >> "$report"
