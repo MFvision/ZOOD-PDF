@@ -928,8 +928,11 @@ unread. Not released.
   piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
   checker's charts among them, and their letters counted against the page's: none lost.
 - **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
-  Still so, in two rare cases (H33): a table's last row is written once more, nothing lost. The
-  iPhone's converter is not joined yet, so none of this is on the iPhone.
+- **A table's last row written once more** (H33), when the text beside it stands a little lower, when
+  the row is thinner than its words, or when a cell's words run out over its edge. What a cell's text
+  is drawn over now counts as the cell, and lower words are cut from the line they were read into.
+  261 PDFs converted before and after: five differ, each by the doubled words alone.
+- The iPhone's converter is not joined yet, so none of this is on the iPhone.
 - **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
   of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
   the 2- raised. 405 PDFs read before and after: only such lines changed.
