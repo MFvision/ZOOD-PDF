@@ -123,6 +123,13 @@ export const test = base.extend<{ stayLocal: string[] }>({
         outside.push(`blocked by CSP: ${text.slice(0, 160)}`);
       }
     });
+    // Someone listens for the file window all through the test. Playwright
+    // switches its listening on and off around each `waitForEvent`, and when
+    // one window had just been answered the next was at times not caught: the
+    // browser cancelled it at once, and a test waited for a window that never
+    // came after Ctrl+O, though the app had asked for it (25 of 120 presses
+    // measured on 2027-01-01, and none of 120 with this line).
+    page.on('filechooser', () => undefined);
     // Edit text asks once whether matching fonts may be downloaded from the
     // open library, the first time an edit would be helped by it. Every test
     // runs as a person who has answered no — nothing is fetched, and an edit

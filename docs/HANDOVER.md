@@ -173,6 +173,9 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   open documents, as the comments' panel has tabs too.
 - **After every join** run the types of `packages/ui` and of `apps/web` (its browser tests are
   typed too: a joined spec once did not compile), then the unit tests.
+- **A browser test that waited for a file window now and then never got it (L102):** the test tool
+  stopped listening between two windows, and the browser cancelled the second; the app had asked for
+  it every time. `stayLocal` in `apps/web/e2e/helpers.ts` listens all through a test now.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
