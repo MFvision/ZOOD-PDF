@@ -1,0 +1,71 @@
+PR 173 at 9388d404, rows L11 to L17 (Prepare form), the first judge
+Run 2026-12-31 23:35 to 2027-01-01 01:10 UTC, Linux web build and engine. Not run: Windows, Mac, the installed apps.
+Before = a544f098 (the tests-first commit, engine built from it). After = 9388d404 (fixes 1d8badd1 and cd6bfcee;
+the head also holds the fixes of L28 to L30 and joins of the 1.0 branch).
+
+1. The builder's tests, before and after
+                                      before a544f098            after 9388d404
+   engine, warraq-pdf lib             324 pass                   337 pass
+   engine, tool_forms                 9 pass                     9 pass
+   unit: browserWords and two more    4 of 5 fail                13 pass
+   browser: form-undo, browser-words,
+     form-field-kinds                 34 fail, 16 pass (of 50)   51 of 51 pass
+   browser neighbours (12 specs)      -                          108 pass
+   unit: forms, i18n, components,
+     core, embed                      -                          488 pass
+   Every one of the 34 failures before was read (before-a544f098-every-failure.txt in
+   /mnt/project-files/judge-finds/pr173/): the deleted field is still in the file; Undo gives back another field;
+   the Print flag is 0; the question is the browser's own box; the chosen radio button stays; /Opt is rewritten.
+
+2. Four linking tests failed before at one shared step (the old code asks in the browser's own box, the tests wait
+   for the app's). Run again on a544f098 with the browser's question answered Yes (judge-173-old.spec.ts), each
+   fails for its own reason:
+   - linked fields are one: City and Town are not linked at all (Town=Jeddah 0 times, 2 wanted)          -> L15
+   - ticks, the same answer when linked: Agree=Yes 0 of 2                                                 -> L15
+   - a drawn field given the name of one the file came with: the file holds "City= (1)", not
+     "City=Riyadh (2)": the link of a drawn field to a field of the file goes wrong                       -> L16's place
+     (the test stops there, so its last line, "a box is not a field of boxes", was not reached on the old code;
+     L16's own wording rests on its finder's pypdf reading and on the files of section 3, which have no such box)
+   - a field below another: the app's sentence "This field is part of a group…" does not exist yet
+
+3. My own tries (judge-173.spec.ts, 8 tests): delete, Save, Undo, Save for Size, Total, Agree and «القسم»; two
+   fields deleted and both undone; another tool in between; link then delete; save and reopen.
+   before a544f098: 8 of 8 fail.   after 9388d404: 16 of 16 pass (each twice).
+   The 14 files they saved, read with pypdf (read173.py): no box that is also a parent of boxes, no orphan boxes,
+   no calculation order pointing at a field that is gone, and after Undo the fields are the ones the file came with
+   (two fields deleted and undone: the saved file has the same bytes as the one opened).
+
+4. L11 on its own (judge-l11.spec.ts): two fields drawn, one given the other's name, "Link them", then one Undo.
+   before a544f098 (the browser's question answered Yes): 3 of 3 wrong, Undo takes one of the two fields away
+   (the step before), the link stays.
+   after 9388d404: Undo pressed once the two show one name: 30 of 30 right; after a second and a half: 30 of 30.
+   (A first version of this test failed 2 of 3 on the fix by my own mistake: isVisible does not wait for the
+   app's question. Corrected; those runs are not counted.)
+
+5. L11, Undo pressed in the same instant the link is agreed (the QUICK tests in the same file), after 9388d404,
+   15 tries each at 0, 60 and 200 ms after "Link them" is pressed:
+        13 QUICK 0 | RIGHT (parted) 
+         2 QUICK 0 | WRONG 
+        15 QUICK 200 | RIGHT (parted) 
+        15 QUICK 60 | RIGHT (parted) 
+   In the 2 wrong ones one field is left after the Undo, not two: Undo took back the drawing of the second field
+   while the link was still being made (in one the two already showed one name, in the other not yet). From 60 ms
+   on it is right every time, 30 of 30. A hand cannot press that fast on a quick computer; how wide the window is
+   on a slow one is not known. Entered as its own small row (L42), not held against L11.
+   The wrong lines:
+   QUICK 0 | WRONG | before ["TextField_a33db3a8=","TextField_cd2e53b2="] | when Undo was pressed ["TextField_a33db3a8=","TextField_a33db3a8="] | after one Undo ["TextField_a33db3a8="] | after a second ["TextField_a33db3a8="]
+   QUICK 0 | WRONG | before ["TextField_386b6f1c=","TextField_f20a808c="] | when Undo was pressed ["TextField_386b6f1c=","TextField_f20a808c="] | after one Undo ["TextField_386b6f1c="] | after a second ["TextField_386b6f1c="]
+
+6. Other judges on the same head: the third judge (form-undo 29 of 29 red then green, odd forms 23 of 25 wrong
+   before and 100 of 100 right after, 190 click-throughs and 603 engine tests; L28 to L30 pass); the computer extra
+   judge (L20 to L24 pass, L19 sent back, 176 neighbours, the hand-joins 3bceea7c and 5af4d341 without fault;
+   its walk for L24 covers the file button of L12 in the Arabic app).
+
+Row by row
+   L11  link then Undo                    wrong 3 of 3 before, right 60 of 60 after; builder's two linking tests
+   L12  the browser's "Choose File"       browser-words 4 fail before, pass after (ar and en); unit browserWords
+   L13  deleted field stays in the file   form-undo "deleted, is not in the saved file" x5 and own tries
+   L14  Undo gives back a damaged field   form-undo "given back by Undo, is the one it was" x5 and own tries
+   L15  two fields of the file not linked section 2, lines 1 and 2
+   L16  box and parent at once            section 2, line 3; section 3's files
+   L17  no Print flag                     form-undo "is printed by every reader" fails before (flag 0), passes after
