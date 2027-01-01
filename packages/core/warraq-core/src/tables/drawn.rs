@@ -1044,6 +1044,46 @@ fn a_table_close_under_another_is_one_of_its_own() {
     }
 }
 
+/// Set about the middle of its row, a heading of two or three lines has a
+/// line over the others, which is no title of the table under it.
+#[test]
+fn the_first_line_of_a_tall_heading_stays_with_the_rest_of_it() {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    for (lines, ruled) in [(2, true), (3, true), (2, false), (3, false)] {
+        let mut page = Page::default();
+        let words = &["Number", "of", "staff"][3 - lines..];
+        let mut y = 100.0;
+        for rows in [&STATEMENT[2..4], &STATEMENT[5..7]] {
+            let middle = y + 30.0;
+            for (c, text) in ["Item", "2026"].iter().enumerate() {
+                page.cell(text, (xs[c], xs[c + 1]), middle, Align::Left);
+            }
+            for (k, word) in words.iter().enumerate() {
+                let down = 16.0 * (k as f32 - (lines as f32 - 1.0) / 2.0);
+                page.cell(word, (xs[2], xs[3]), middle + down, Align::Left);
+            }
+            y += 54.0;
+            for row in rows {
+                for (c, text) in row.iter().enumerate() {
+                    page.cell(text, (xs[c], xs[c + 1]), y + 18.0, Align::Left);
+                }
+                y += 28.0;
+            }
+            if ruled {
+                for up in [0.0, 28.0, 56.0] {
+                    page.rule(true, y - up, xs[0], xs[3]);
+                }
+            }
+            y += 20.0;
+        }
+        let found = said(&page);
+        let rows: Vec<usize> = found.iter().map(Vec::len).collect();
+        assert_eq!(rows, [3, 3], "{lines} lines, rules: {ruled}: {found:#?}");
+        let heading = words.join(" ");
+        assert!(found.iter().all(|t| t[0][2] == heading), "{found:#?}");
+    }
+}
+
 #[test]
 fn a_cell_that_begins_with_a_line_in_bold_is_no_title_over_its_row() {
     let xs = [50.0, 190.0, 330.0, 470.0];
