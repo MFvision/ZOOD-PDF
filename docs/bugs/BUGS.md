@@ -16,7 +16,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 233 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 20 | 37 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
+| 233 | 8 (C13, C14, C15, C16, C17, C18, J17, K20) | 21 | 36 | 0 | 7 (B5, H2, H3, H4, H5, H6, H18) | 6 (D6, H14, J13, L18, P29, P46) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -39,7 +39,7 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 1. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
 2. P5: iPhone and iPad: words typed in Edit PDF are lost by Save or by leaving. *fix built, waiting for a judge*
 3. P1: iPhone and iPad: a signature drawn in dark mode is white, the page is saved looking unsigned. *fix built, waiting for a judge*
-4. P35: iPad: after the app is ended, the kept copy of unsaved words is not shown. *being fixed*
+4. P35: iPad: after the app is ended, the kept copy of unsaved words is not shown. *fix built, waiting for a judge*
 5. C21: Scan: an amount is saved broken (49,810.11 as «49 1») and no page is named; in what 1.0 holds. *being fixed*
 6. C13: Scan: wrong amounts saved, nothing said (1/2 as 172, 99.9 as 9959). *sent back*
 7. C17: Scan: Arabic numbers saved as Latin letters, nothing said. *sent back*
