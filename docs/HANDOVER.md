@@ -185,6 +185,12 @@ so a word added there is also somebody else's with a number or a letter after it
 - "Owner", "Buyer", "Tenant", «المستفيد», «المالك» (`PARTIES`) are the person when nobody else on the
   form could be. With a seller, an applicant or a company named on any page, they are asked
   (`rolesIn`). A label "Owner name" is still left empty.
+- "Signatory", "Declarant", «النزيل», «المشتكي» are the same (A36), and «الرئيسي» is "main", no longer
+  read as «رئيس», somebody's head. «المقر» stays asked: it is also a head office.
+- A form with boxes that asks "Patient" and "Insured" for the same detail ticks neither (A37,
+  `calledIn`, `calledOn`): they may be two people. "Your details" and "Applicant" stay ticked beside
+  them, and so do the same person named twice and whoever signs at the end ("Employee declaration").
+  The words beside a tick box are no heading there either.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter
