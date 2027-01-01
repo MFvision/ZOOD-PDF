@@ -3178,6 +3178,8 @@ function Island() {
           // What the click opened has time to show.
           await sleep(700);
         }
+        // Stopped in that time: what opened is not looked at.
+        if (!live()) return;
         taken.push(step.say);
         show(step.say, index, 0, 'looking');
         await invokeHost('ask_look_again');
