@@ -101,6 +101,28 @@ describe('a journey to a page', () => {
     expect(onceArrived(() => done.push('the viewer is gone'))).toBe(false);
   });
 
+  it('does what was kept before what is pressed next, when a busy computer hears that first', () => {
+    for (const next of ['a key of ours', 'Arrow Right', 'the wheel', 'a press']) {
+      vi.stubGlobal('Element', class extends EventTarget {});
+      let visible = [3];
+      const view = viewer(() => visible);
+      const stop = installJourneys(view.registry);
+      const done: string[] = [];
+      view.scroll.scrollToPage({ pageNumber: 9 });
+      onceArrived(() => done.push('Page Down'));
+      visible = [9];
+      view.tell('scroll');
+      // No moment has passed: what was kept is still to be done.
+      if (next === 'a key of ours') expect(onceArrived(() => done.push('kept'))).toBe(false);
+      else if (next === 'Arrow Right') window.dispatchEvent(Object.assign(new Event('keydown'), { key: 'ArrowRight' }));
+      else window.dispatchEvent(new Event(next === 'the wheel' ? 'wheel' : 'pointerdown'));
+      done.push(next);
+      vi.advanceTimersByTime(1);
+      expect(done).toEqual(['Page Down', next]);
+      stop();
+    }
+  });
+
   it('is finished by a press on the pages, and not taken up again while the scroll bar is dragged', () => {
     vi.stubGlobal('Element', class extends EventTarget { localName = 'embedpdf-container'; });
     const view = viewer(() => [3]);
