@@ -331,6 +331,36 @@ final class RedactLeftoversTests: XCTestCase {
         library.closeDocument()
     }
 
+    /// Read once while it was being written, the file is not found by its
+    /// words; read again whole, it is, with the tag the person gave it.
+    func testAFileReadHalfWrittenKeepsItsTags() async throws {
+        let library = library()
+        _ = try await openContract(in: library)
+        library.closeDocument()
+        let indexer = try XCTUnwrap(library.indexer)
+        _ = try await until { !indexer.isRunning }
+        let key = try XCTUnwrap(indexer.catalog.keys.first)
+        await indexer.setTags(["Urgent"], on: key)
+        XCTAssertEqual(indexer.catalog[key]?.tags, ["Urgent"])
+
+        let url = documents.appending(path: "Contract.pdf")
+        let whole = try Data(contentsOf: url)
+        try Data("%PDF-1.7 and no more of it yet".utf8).write(to: url)
+        library.refresh()
+        library.indexNow()
+        let gone = try await until(20) { await library.search("Haddad").total == 0 }
+        XCTAssertTrue(gone, "found by words that are not in it now")
+        _ = try await until { !indexer.isRunning }
+
+        try whole.write(to: url)
+        library.refresh()
+        library.indexNow()
+        let found = try await until(20) { await library.search("Haddad").total > 0 }
+        XCTAssertTrue(found, "read again")
+        _ = try await until { !indexer.isRunning }
+        XCTAssertEqual(indexer.catalog[key]?.tags, ["Urgent"])
+    }
+
     // MARK: - The places inside the file
 
     /// A page for each place where a word was found to stay behind its box

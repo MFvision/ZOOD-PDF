@@ -140,8 +140,8 @@ export interface IngestRun {
   /** Keys the run never reached, because it was stopped: give these again to resume. */
   remaining: string[];
   /**
-   * Keys taken out of the index: files it had read that changed since and are
-   * not read any more, a password given to them for one.
+   * Files whose words were taken out of the index: it had read them, and they
+   * changed since and are not read any more, a password given to them for one.
    */
   forgotten: string[];
   took: number;
@@ -456,12 +456,15 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
       // now: the old words go. They stayed, and a file given a password went
       // on being found by what is written in it, without it (2027-01-01). A
       // file that cannot be fetched at the moment keeps them.
+      // The index is asked whether it has the file, not the ledger: that one
+      // lets go of it here, while the index is written when the run ends, and
+      // the app closed in between left the words there for good. And only the
+      // words go: forgotten whole, a file met once half written lost the tags
+      // the person gave it (the checker, 2027-01-01).
       const notRead = async (why: IngestedFile) => {
-        if (known) {
-          await options.client.callStatic('library.forget', { handle: options.handle, keys: [file.key] });
-          ledger.forget([file.key]);
-          run.forgotten.push(file.key);
-        }
+        const { result } = await options.client.callStatic<{ forgotten?: string[] }>('library.forget', { handle: options.handle, keys: [file.key], words: true });
+        if (known) ledger.forget([file.key]);
+        if (result.forgotten?.length) run.forgotten.push(file.key);
         finish(why);
       };
       let bytes: ArrayBuffer;

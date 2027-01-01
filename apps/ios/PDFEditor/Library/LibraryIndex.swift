@@ -258,6 +258,16 @@ actor LibraryIndex {
         documents = answer.documents
     }
 
+    /// Only what is written in them goes: the documents stay in the index,
+    /// with their tags, until they are read again. Answers which of `keys`
+    /// the index has.
+    func forgetWords(keys: [String]) async throws -> [String] {
+        struct Args: Encodable { let handle: Int; let keys: [String]; let words = true }
+        struct Answer: Decodable { let forgotten: [String] }
+        let answer: Answer = try await call("library.forget", Args(handle: try requireHandle(), keys: keys))
+        return answer.forgotten
+    }
+
     // MARK: - Reading
 
     func search(_ query: String, limit: Int = 100, offset: Int = 0, filters: SearchFilters = .none) async throws -> SearchResult {
