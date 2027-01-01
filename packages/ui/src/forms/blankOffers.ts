@@ -1,6 +1,6 @@
 import { fitted, tooLong } from '../ai/profile/fit';
 import type { Box } from '../ai/profile/fit';
-import { fieldTarget, headsAParty, headsAnUnknown, headsTheCompany, headsTheOffice, isLetterhead, isPaid, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, rolesIn, titleAbout } from '../ai/profile/wallet';
+import { calledIn, fieldTarget, headsAParty, headsAnUnknown, headsTheCompany, headsTheOffice, isLetterhead, isPaid, labelKey, namesAnotherPerson, namesTheFiller, proposeFill, readLabel, readsWhole, rolesIn, titleAbout } from '../ai/profile/wallet';
 import type { Target, WalletProfile } from '../ai/profile/wallet';
 import type { PageRect, Proposal } from './formTypes';
 
@@ -179,25 +179,26 @@ function nonsenseIn(pieces: readonly Piece[], others: readonly Piece[]): Underst
     .map(({ box }) => ({ box, title: false, settles: false }));
 }
 
-/**
- * The places of a page that are about somebody else (`'other'`), and those
- * that may be (`'maybe'`): what the headings, the line and the places just
- * above say. `words` are the page's own, or what was read off its scan;
- * `roles` is who the whole form names, for a form of several pages, and
- * `read` what another reading of the page made of its headings.
- */
-export function aboutOthers(places: readonly Placed[], words: readonly PageWord[], roles: ReadonlySet<Role> = rolesOf(places, words), read: readonly Understood[] = []): Map<string, 'other' | 'maybe'> {
-  const out = new Map<string, 'other' | 'maybe'>();
-  const mark = (place: Placed, as: 'other' | 'maybe') => {
-    if (out.get(place.id) !== 'other') out.set(place.id, as);
-  };
+/** The places under one heading, and what it says of them. */
+interface Section {
+  other: boolean;
+  unknown: boolean;
+  company: boolean;
+  title: boolean;
+  /** What it calls the person: see `calledIn`. */
+  called: string[];
+  places: Placed[];
+}
+
+/** A page's places by the heading they stand under, from the top down. */
+function sectionsOf(places: readonly Placed[], words: readonly PageWord[], roles: ReadonlySet<Role>, read: readonly Understood[]): Section[] {
   const headings = headingsOf(places, words);
 
   // From the top down: the short lines since the last place are the heading of those that follow.
   const written = places.filter((place) => place.kind !== 'checkbox').sort((a, b) => a.rect[3] - b.rect[3]);
   let next = 0;
   let last: PageRect | null = null;
-  const sections: { other: boolean; unknown: boolean; company: boolean; title: boolean; places: Placed[] }[] = [];
+  const sections: Section[] = [];
   for (const place of written) {
     const group: Piece[] = [];
     while (next < headings.length && middle(headings[next]!.box) < place.rect[3]) {
@@ -225,15 +226,50 @@ export function aboutOthers(places: readonly Placed[], words: readonly PageWord[
         other: heads.some((piece, at) => parties[at] === null && namesAnotherPerson(piece.text)) || after.some((piece) => headsTheOffice(piece.text)),
         unknown: after.some((piece) => headsAnUnknown(piece.text) && !madeOut(piece)) || parties.some((party) => party !== null && !alone(party)),
         company: heads.some((piece) => headsTheCompany(piece.text)),
+        called: [...new Set(heads.flatMap((piece) => calledIn(piece.text)))],
         title: about.includes('maybe') && !heads.some((piece) => namesTheFiller(piece.text)),
         places: [],
       });
     }
-    const section = sections.at(-1)!;
-    section.places.push(place);
-    if (section.other) mark(place, 'other');
-    else if (section.unknown || ((section.title || section.company) && !namesTheFiller(labelOf(place)) && !(section.company && OF_WORK.has(readLabel(labelOf(place), {}) ?? '')))) mark(place, 'maybe');
+    sections.at(-1)!.places.push(place);
     last = place.rect;
+  }
+  return sections;
+}
+
+/** What each place's label calls the person, or the one before it under the same heading, or the heading: "Patient", "Insured". Places that are not said to be anybody's are not in the answer. */
+export function calledOn(places: readonly Placed[], words: readonly PageWord[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const section of sectionsOf(places, words, new Set(), [])) {
+    let called = section.called;
+    for (const place of section.places) {
+      const label = calledIn(labelOf(place));
+      if (label.length > 0) called = label;
+      if (called.length > 0) out.set(place.id, called);
+    }
+  }
+  return out;
+}
+
+/**
+ * The places of a page that are about somebody else (`'other'`), and those
+ * that may be (`'maybe'`): what the headings, the line and the places just
+ * above say. `words` are the page's own, or what was read off its scan;
+ * `roles` is who the whole form names, for a form of several pages, and
+ * `read` what another reading of the page made of its headings.
+ */
+export function aboutOthers(places: readonly Placed[], words: readonly PageWord[], roles: ReadonlySet<Role> = rolesOf(places, words), read: readonly Understood[] = []): Map<string, 'other' | 'maybe'> {
+  const out = new Map<string, 'other' | 'maybe'>();
+  const mark = (place: Placed, as: 'other' | 'maybe') => {
+    if (out.get(place.id) !== 'other') out.set(place.id, as);
+  };
+  const written = places.filter((place) => place.kind !== 'checkbox');
+  const sections = sectionsOf(places, words, roles, read);
+  for (const section of sections) {
+    for (const place of section.places) {
+      if (section.other) mark(place, 'other');
+      else if (section.unknown || ((section.title || section.company) && !namesTheFiller(labelOf(place)) && !(section.company && OF_WORK.has(readLabel(labelOf(place), {}) ?? '')))) mark(place, 'maybe');
+    }
   }
 
   // Along each line, in the direction it is read: after "Manager's name", the phone is the manager's.

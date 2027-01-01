@@ -11,6 +11,7 @@ import { clampZoom, nextZoomStep, previousZoomStep } from './zoom';
 import { NO_SELECTION, clampSelection, select, selectAll } from '../organize/selection';
 import type { SelectHow, Selection } from '../organize/selection';
 import type { ZoomMode } from './zoom';
+import type { OpenCopy } from './openCopy';
 
 export interface DocumentInfo {
   id: number;
@@ -85,6 +86,8 @@ export interface AppState {
   /** The file an error is about, named in its message ({name}). */
   errorName: string | null;
   toast: { key: TKey; params?: TParams; nonce: number } | null;
+  /** What was just made from a file that asks for a password, and opens without it: said until it is closed. */
+  openCopy: OpenCopy | null;
   /** 1-based. */
   currentPage: number;
   zoom: number;
@@ -136,6 +139,8 @@ export type AppAction =
   | { type: 'ERROR_DISMISSED' }
   | { type: 'TOAST'; key: TKey; params?: TParams }
   | { type: 'TOAST_CLEARED' }
+  | { type: 'OPEN_COPY'; copy: OpenCopy }
+  | { type: 'OPEN_COPY_READ' }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
   | { type: 'SCROLL_TO_PAGE'; page: number }
@@ -290,6 +295,7 @@ export function createInitialState(prefs: Preferences = {}): AppState {
     error: null,
     errorName: null,
     toast: null,
+    openCopy: null,
     currentPage: 1,
     zoom: 1,
     zoomMode: 'fit-width',
@@ -421,6 +427,10 @@ function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, toast: { key: action.key, params: action.params, nonce: (state.toast?.nonce ?? 0) + 1 } };
     case 'TOAST_CLEARED':
       return { ...state, toast: null };
+    case 'OPEN_COPY':
+      return { ...state, openCopy: action.copy };
+    case 'OPEN_COPY_READ':
+      return state.openCopy === null ? state : { ...state, openCopy: null };
     case 'CORE_STATUS':
       return { ...state, core: action.status };
     case 'SET_CURRENT_PAGE':

@@ -560,7 +560,8 @@ const exportStep: StepDefinition<ExportStep> = {
       });
       if (!result) throw new StepError('batch.error.noText');
       const extension = result.fileName.slice(result.fileName.lastIndexOf('.') + 1) || o.format;
-      return { bytes: buffer(result.bytes), extension };
+      // Nothing it makes has a password: not of a file that asks for one, nor of pages taken from it.
+      return { bytes: buffer(result.bytes), extension, ...(doc.password || doc.bare ? { bare: true as const } : {}) };
     }),
 };
 

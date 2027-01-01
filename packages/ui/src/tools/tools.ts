@@ -170,11 +170,11 @@ export const TOOLS: readonly ToolDefinition[] = [
     implemented: true,
     mode: 'mode:form',
     actions: [
-      { command: 'form:add-textfield', labelKey: 'action.textField', icon: TextCursorInput },
-      { command: 'form:add-checkbox', labelKey: 'action.checkbox', icon: CheckSquare },
-      { command: 'form:add-radio', labelKey: 'action.radio', icon: CircleDot },
-      { command: 'form:add-select', labelKey: 'action.dropdown', icon: ChevronDownSquare },
-      { command: 'form:add-listbox', labelKey: 'action.listbox', icon: ListChecks },
+      { command: 'form:add-textfield', labelKey: 'action.textField', icon: TextCursorInput, hand: ['formTextField'] },
+      { command: 'form:add-checkbox', labelKey: 'action.checkbox', icon: CheckSquare, hand: ['formCheckbox'] },
+      { command: 'form:add-radio', labelKey: 'action.radio', icon: CircleDot, hand: ['formRadioButton'] },
+      { command: 'form:add-select', labelKey: 'action.dropdown', icon: ChevronDownSquare, hand: ['formCombobox'] },
+      { command: 'form:add-listbox', labelKey: 'action.listbox', icon: ListChecks, hand: ['formListbox'] },
     ],
   },
   // Warraq's own: the person's Anthropic key or a local model, only on Send (`ai/AiPanel.tsx`).

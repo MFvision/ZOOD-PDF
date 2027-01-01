@@ -59,18 +59,20 @@ const byPages = () => {
   };
 };
 
-/** One page with three black boxes in a row: shown and printed, for paper only (NoView and Print), and hidden. */
+/** One page with four black boxes in a row: shown and printed, for paper only (NoView and Print), the same with its flags written elsewhere (`8 0 R`), and hidden. */
 function paperOnly(): Buffer {
-  const box = (flags: number, x: number) =>
+  const box = (flags: number | string, x: number) =>
     `<< /Type /Annot /Subtype /Stamp /F ${flags} /Rect [${x} 100 ${x + 50} 150] /AP << /N 7 0 R >> >>`;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R 6 0 R] >>',
-    box(4, 25),
-    box(32 | 4, 125),
-    box(2 | 4, 225),
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R 6 0 R 9 0 R] >>',
+    box(4, 10),
+    box(32 | 4, 80),
+    box('8 0 R', 150),
     '<< /Type /XObject /Subtype /Form /BBox [0 0 50 50] /Length 18 >>\nstream\n0 g 0 0 50 50 re f \nendstream',
+    String(32 | 4),
+    box(2 | 4, 220),
   ];
   let pdf = '%PDF-1.7\n';
   const at = objects.map((object, i) => {
@@ -96,9 +98,9 @@ test('by pages: what a file marks for paper only is on the paper, and what it hi
     const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
     const context = canvas.getContext('2d')!;
     context.drawImage(image, 0, 0);
-    return [50, 150, 250].map((x) => context.getImageData((x / 300) * canvas.width, (175 / 300) * canvas.height, 1, 1).data[0]! < 100);
+    return [35, 105, 175, 245].map((x) => context.getImageData((x / 300) * canvas.width, (175 / 300) * canvas.height, 1, 1).data[0]! < 100);
   });
-  expect(black).toEqual([true, true, false]);
+  expect(black).toEqual([true, true, true, false]);
 });
 
 test('by pages: every page at 300 dpi, on paper of its own size, and nothing else of the app', async ({ page, stayLocal: _ }) => {

@@ -880,8 +880,11 @@ impl PdfDocument {
     /// as the copy would be written without its password.
     pub fn with_form_flattened(&self, font: &[u8]) -> Result<Vec<u8>> {
         if self.was_encrypted {
+            // By its code, for the interface to say why: it said only that
+            // the form could not be flattened.
             return Err(Error::Edit(
-                "a protected file cannot be written whole without losing its password".into(),
+                "E_PROTECTED: a protected file cannot be written whole without losing its password"
+                    .into(),
             ));
         }
         let mut copy = self.detached_copy();
@@ -1269,7 +1272,7 @@ impl PdfDocument {
                 if !mark {
                     gone.extend(id);
                 }
-                let flags = annot.get(b"F").and_then(|f| f.as_i64()).unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 // Hidden (2) or not shown on screen (32): nothing to draw.
                 if flags & (2 | 32) != 0 {
                     continue;

@@ -71,6 +71,8 @@ import { changesUnderWay } from './underWay';
 import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
+import { asksForPassword } from './openCopy';
+import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings, subscribeSettings } from './settings';
@@ -141,6 +143,8 @@ export interface CombineInput {
   password?: string;
   /** How many pages it was found to have when it was listed: all of them must arrive. */
   pages?: number;
+  /** It asks for a password: the combined file, which opens without one, is said to. */
+  asks?: boolean;
 }
 
 /** The page changes of Organize pages (`warraq-core/src/tools/pages.rs`). */
@@ -450,6 +454,8 @@ export interface AppServices {
   ) => Promise<OcrOutcome>;
   /** Saves an HTML page — Compare's report — the same way; `false` if the panel was cancelled. */
   saveReport: (html: string, name: string) => Promise<boolean>;
+  /** Says of a file just made from one that asks for a password that it opens without it (`openCopy.ts`). */
+  tellOpen: (copy: OpenCopy) => void;
   /**
    * A core operation on the file as it stands (`op` is static: the file goes
    * in, with the bundled Amiri after it when `font`), its answer opened in
@@ -2683,6 +2689,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (direction: 'undo' | 'redo'): Promise<void> => {
       const tab = activeTabRef.current;
       const sequence = openSequence.current;
+      // Pages put in this file from a protected one come out again: what was said of them is not true any more.
+      const { openCopy, document: shown } = stateRef.current;
+      if (direction === 'undo' && openCopy?.made === 'inserted' && openCopy.into === shown?.name) dispatch({ type: 'OPEN_COPY_READ' });
       // Pressed over another document than the one on screen by now, it is dropped.
       const here = () => tab === activeTabRef.current && sequence === openSequence.current && documentRef.current !== null;
       const asked = changes.settled();
@@ -2869,6 +2878,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { doc: copy, done: () => void copy.free() };
   }, [client]);
 
+  const tellOpen = useCallback((copy: OpenCopy) => {
+    if (copy.names.length > 0) dispatch({ type: 'OPEN_COPY', copy });
+  }, []);
+
   /** A new file of the chosen pages, saved beside the open one; the open file is untouched. */
   const extractPages = useCallback(
     async (pages: number[]) => {
@@ -2878,6 +2891,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const from = await pagesToRead();
         if (!from) return;
+        const asks = asksForPassword(from.doc, passwordRef.current);
         let blobs: ArrayBuffer[];
         try {
           ({ blobs } = await from.doc.call<{ pageCount: number }>('pages.extract', { pages }));
@@ -2892,21 +2906,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
           downloadPdf(bytes, fileName);
         }
         dispatch({ type: 'TOAST', key: 'organize.extracted' });
+        if (asks) tellOpen({ made: 'taken', names: [name] });
       } catch (error) {
         // Its tab closed or left meanwhile: nothing is said over the document that took its place.
         if (stillOpen(doc)) dispatch({ type: 'DOCUMENT_FAILED', error: isNotCurrent(error) ? 'file.notReady' : 'organize.failed' });
       }
     },
-    [pagesToRead, stillOpen],
+    [pagesToRead, stillOpen, tellOpen],
+  );
+
+  /** Said once another file's pages are in the open one: that file asks for a password, and this one does not. */
+  const tellInserted = useCallback(
+    (name: string, asks: boolean) => {
+      const into = stateRef.current.document?.name;
+      if (asks && into !== undefined && !asksForPassword(documentRef.current, passwordRef.current)) tellOpen({ made: 'inserted', names: [name], into });
+    },
+    [tellOpen],
   );
 
   const insertPagesFromFile = useCallback(
     async (file: { name: string; bytes: ArrayBuffer }, at: number, password?: string): Promise<InsertOutcome> => {
       // Opened once first: how many pages come in, and whether it is locked.
       let pages: number;
+      let asks: boolean;
       try {
         const probe = await client.open(file.bytes.slice(0), password);
         pages = probe.pageCount;
+        asks = asksForPassword(probe, password);
         void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
@@ -2925,9 +2951,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         [file.bytes.slice(0)],
         (pageCount, had) => pageCount === had + pages,
       );
+      if (done) tellInserted(file.name, asks);
       return done ? 'inserted' : 'failed';
     },
-    [client, organizePages],
+    [client, organizePages, tellInserted],
   );
 
   /**
@@ -2939,9 +2966,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const doc = documentRef.current;
       if (!doc || stateRef.current.organize.busy) return 'failed';
       let pages: number;
+      let asks: boolean;
       try {
         const probe = await client.open(file.bytes.slice(0), password);
         pages = probe.pageCount;
+        asks = asksForPassword(probe, password);
         void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
@@ -2960,6 +2989,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           selection: Array.from({ length: pages }, (_, k) => index + k),
           stack: historyWith(before),
         });
+        tellInserted(file.name, asks);
         return 'inserted';
       } catch {
         if (!stillOpen(doc)) return 'failed';
@@ -2968,15 +2998,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return 'failed';
       }
     },
-    [client, changeDocument, stillOpen, historyWith],
+    [client, changeDocument, stillOpen, historyWith, tellInserted],
   );
   const replacePageFromFile = useCallback(
     async (...asked: Parameters<typeof replacePageFromFileNow>): Promise<InsertOutcome> => {
       if (warraqOwnsDocument(stateRef.current)) return underWay(replacePageFromFileNow(...asked));
       // From the reading view's page menu, where the view holds the file (`changePagesInView`).
       const [file, index, password] = asked;
+      let asks: boolean;
       try {
-        void (await client.open(file.bytes.slice(0), password)).free();
+        const probe = await client.open(file.bytes.slice(0), password);
+        asks = asksForPassword(probe, password);
+        void probe.free();
       } catch (error) {
         if ((error as { code?: string } | null)?.code !== 'E_PASSWORD') return 'failed';
         return password ? 'wrongPassword' : 'locked';
@@ -2986,9 +3019,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await copy.call<PageShape>('pages.delete', { pages: [index] });
         return true;
       });
+      if (done) tellInserted(file.name, asks);
       return done ? 'inserted' : 'failed';
     },
-    [underWay, replacePageFromFileNow, changePagesInView, client],
+    [underWay, replacePageFromFileNow, changePagesInView, client, tellInserted],
   );
 
   /** Every part through `pages.extract`, then one zip: one save, whatever the host. */
@@ -3000,6 +3034,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const from = await pagesToRead();
         if (!from) return false;
+        const asks = asksForPassword(from.doc, passwordRef.current);
         const files: Record<string, Uint8Array> = {};
         try {
           for (const part of parts) {
@@ -3016,6 +3051,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           filter: { name: 'ZIP', extensions: ['zip'] },
         });
         if (saved) dispatch({ type: 'TOAST', key: 'organize.splitDone' });
+        if (saved && asks) tellOpen({ made: 'taken', names: [name] });
         return saved;
       } catch (error) {
         // Its tab closed or left meanwhile: nothing is said over the document that took its place.
@@ -3023,7 +3059,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [pagesToRead, stillOpen],
+    [pagesToRead, stillOpen, tellOpen],
   );
 
   /**
@@ -3129,6 +3165,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!live || !from || pages.length === 0) return;
       const target = key === null ? null : tabsRef.current.find((tab) => tab.key === key);
       if (key !== null && !target?.parked && !target?.lazy) return;
+      const asks = asksForPassword(live, passwordRef.current);
       try {
         const { blobs } = await live.call<{ pageCount: number }>('pages.extract', { pages: [...pages] });
         const extracted = blobs[0];
@@ -3136,7 +3173,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!target) {
           // Onto "+": the pages as a document of their own, in a new tab.
           const name = extractedFileName(from.name, pages.map((page) => page + 1));
-          await openFile(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
+          const shown = await openFile(new File([extracted], name, { type: 'application/pdf' }), undefined, { recent: false, unsaved: true });
+          if (shown && asks) tellOpen({ made: 'taken', names: [from.name] });
           return;
         }
         // A tab brought back from the last run and not shown yet is read from its file.
@@ -3150,6 +3188,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // anyone (break-test, 2026-12-31).
         const before = new Uint8Array(own.slice(0));
         const into = await client.open(own, target.password);
+        const open = asks && !asksForPassword(into, target.password);
         let joined: ArrayBuffer;
         try {
           await into.call('pages.insert_file', { at: into.pageCount, password: null }, [extracted]);
@@ -3168,11 +3207,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
           activeTabRef.current,
         );
         dispatch({ type: 'TOAST', key: 'tabs.copied' });
+        if (open) tellOpen({ made: 'inserted', names: [from.name], into: target.name });
       } catch {
         dispatch({ type: 'DOCUMENT_FAILED', error: 'tabs.copyFailed' });
       }
     },
-    [client, commitTabs, openFile, tabBytes, copies, tabHistories],
+    [client, commitTabs, openFile, tabBytes, copies, tabHistories, tellOpen],
   );
 
   const markForRedaction = useCallback((marks: readonly RedactionMark[]): number => {
@@ -3209,7 +3249,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return;
         }
         dispatch({ type: 'SET_ACTIVE_TOOL', tool: null });
-        await openFile(new File([bytes], combinedFileName(files.map((file) => file.name), word), { type: 'application/pdf' }), undefined, { unsaved: true });
+        const shown = await openFile(new File([bytes], combinedFileName(files.map((file) => file.name), word), { type: 'application/pdf' }), undefined, { unsaved: true });
+        if (shown) tellOpen({ made: 'combined', names: [...new Set(files.filter((file) => file.asks).map((file) => file.name))] });
       } catch (error) {
         // The engine refuses a file that brings no readable pages: say which
         // problem it is, not just that combining failed.
@@ -3217,7 +3258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'DOCUMENT_FAILED', error: lost ? 'combine.pagesLost' : 'combine.failed' });
       }
     },
-    [client, openFile],
+    [client, openFile, tellOpen],
   );
 
   const compressFile = useCallback(
@@ -3940,6 +3981,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveCopy,
       recognizeText,
       saveReport,
+      tellOpen,
       transformFile,
       clearRecent,
       removeRecent,
@@ -4037,6 +4079,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveCopy,
       recognizeText,
       saveReport,
+      tellOpen,
       transformFile,
       clearRecent,
       removeRecent,

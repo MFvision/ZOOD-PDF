@@ -18,8 +18,10 @@ export function useFlatten(): { can: boolean; busy: boolean; flatten: () => Prom
       await services.transformFile('forms.flatten', {}, { font: true });
       dispatch({ type: 'TOAST', key: 'forms.flatten.done' });
       return true;
-    } catch {
-      dispatch({ type: 'DOCUMENT_FAILED', error: 'forms.failed' });
+    } catch (error) {
+      // The form becomes a new file, and a protected one would lose its protection: it is refused, and the reason is said.
+      const guarded = /E_PROTECTED/.test(String((error as { message?: string } | null)?.message ?? error));
+      dispatch({ type: 'DOCUMENT_FAILED', error: guarded ? 'forms.flatten.protected' : 'forms.failed' });
       return false;
     } finally {
       setBusy(false);

@@ -9,7 +9,7 @@
 //! the prefix of the saved file.
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
-use lopdf::{dictionary, Dictionary, Object, ObjectId};
+use lopdf::{dictionary, Dictionary, Document, Object, ObjectId};
 
 use crate::{Error, PdfDocument, Result};
 
@@ -155,8 +155,8 @@ impl PdfDocument {
     pub fn show_paper_only(&mut self) -> Result<bool> {
         const PRINT: i64 = 4;
         const NO_VIEW: i64 = 32;
-        let shown = |dict: &Dictionary| {
-            let flags = dict.get(b"F").ok()?.as_i64().ok()?;
+        let shown = |doc: &Document, dict: &Dictionary| {
+            let flags = crate::marked::annotation_flags(doc, dict)?;
             (flags & NO_VIEW != 0 && flags & PRINT != 0).then_some(flags & !NO_VIEW)
         };
         let mut any = false;
@@ -167,17 +167,18 @@ impl PdfDocument {
                 match annot {
                     Object::Reference(id) => {
                         let id = *id;
-                        let Ok(dict) = self.doc.get_dictionary_mut(id) else {
+                        let dict = self.doc.get_dictionary(id).ok();
+                        let Some(flags) = dict.and_then(|dict| shown(&self.doc, dict)) else {
                             continue;
                         };
-                        if let Some(flags) = shown(dict) {
+                        if let Ok(dict) = self.doc.get_dictionary_mut(id) {
                             dict.set("F", flags);
                             self.mark_touched(id);
                             any = true;
                         }
                     }
                     Object::Dictionary(dict) => {
-                        if let Some(flags) = shown(dict) {
+                        if let Some(flags) = shown(&self.doc, dict) {
                             dict.set("F", flags);
                             inline = true;
                         }

@@ -87,7 +87,7 @@ export function ExportPanel() {
         return;
       }
       if (await saveBytes(result.bytes, result.fileName, result.kind)) {
-        ended = { kind: 'done', name: result.fileName, reduced: result.reduced };
+        ended = { kind: 'done', name: result.fileName, reduced: result.reduced, ...(result.open && { open: true }) };
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -104,7 +104,7 @@ export function ExportPanel() {
   const status = progress
     ? t('export.progress', { page: Math.min(progress.done + 1, progress.total), total: progress.total })
     : outcome?.kind === 'done'
-      ? t('export.done', { name: outcome.name })
+      ? `${t('export.done', { name: outcome.name })}${outcome.open ? ` ${t('export.open')}` : ''}`
       : outcome?.kind === 'stopped'
         ? t('export.stopped')
         : '';

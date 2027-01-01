@@ -54,11 +54,13 @@ for (const lang of ['en', 'ar'] as const) {
     expect((await annotationTypes(page)).filter((kind) => kind !== 20)).toEqual([]);
   });
 
-  test(`Comment and Redact, ${lang}: the tool in the hand is shown as on until it is put away`, async ({ page, stayLocal: _ }) => {
+  test(`Comment, Redact and Prepare form, ${lang}: the tool in the hand is shown as on until it is put away`, async ({ page, stayLocal: _ }) => {
     await start(page, lang, ENGLISH);
     for (const [panel, keys] of [
       ['tool.comment', ['action.highlight', 'action.draw', 'action.rectangle', 'action.arrow', 'action.textBox', 'action.note']],
       ['tool.redact', ['action.redactText', 'action.redactArea']],
+      // Its five showed nothing as on, whichever was in the hand (row L29, 2026-12-31).
+      ['tool.prepareForm', ['action.textField', 'action.checkbox', 'action.radio', 'action.dropdown', 'action.listbox']],
     ] as const) {
       await tool(page, lang, panel);
       await onlyOn(page, lang, null);
@@ -71,3 +73,20 @@ for (const lang of ['en', 'ar'] as const) {
     }
   });
 }
+
+test('the small bar over the page in the Workbench look shows the tool in the hand too', async ({ page, stayLocal: _ }) => {
+  await start(page, 'en', ENGLISH);
+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
+  await page.getByRole('menuitemradio', { name: 'Look: Workbench' }).click();
+  await page.keyboard.press('Escape');
+  const bar = page.locator('.quick-bar');
+  const shown = () => bar.locator('button[aria-pressed="true"]').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label')));
+  await expect(bar).toBeVisible();
+  await expect.poll(shown).toEqual([]);
+  for (const key of ['action.highlight', 'action.note', 'action.textBox']) {
+    await bar.getByRole('button', { name: words('en', key), exact: true }).click();
+    await expect.poll(shown).toEqual([words('en', key)]);
+  }
+  await page.keyboard.press('Escape');
+  await expect.poll(shown).toEqual([]);
+});
