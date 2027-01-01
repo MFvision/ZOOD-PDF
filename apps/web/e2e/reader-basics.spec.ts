@@ -351,6 +351,43 @@ test.describe('viewing: one page at a time', () => {
     }
   });
 
+  /**
+   * On a slow computer a jump of the turn before can arrive a quarter of a
+   * second late. The view then said "still on page 4" after Page Up to 3, and
+   * the next key counted from 4: the two came out as one (G18, 2027-01-01).
+   * The late jump is made here by hand, so that it comes every time.
+   */
+  for (const [key, to] of [['PageDown', 4], ['ArrowRight', 4], ['PageUp', 2], ['ArrowLeft', 2]] as const) {
+    test(`a jump arriving late does not change the page a key counts from: ${key}`, async ({ page, stayLocal: _ }) => {
+      await withSettings(page, { pageLayout: 'single' });
+      await page.goto('/');
+      await openSettled(page, HUNDRED_PAGES);
+      for (let turn = 1; turn <= 3; turn += 1) {
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(1000);
+      }
+      const place = (left?: number) =>
+        page.evaluate(async (to) => {
+          const scroller = [...document.querySelector('embedpdf-container')!.shadowRoot!.querySelectorAll<HTMLElement>('div')].reduce((widest, one) =>
+            one.scrollWidth - one.clientWidth > widest.scrollWidth - widest.clientWidth ? one : widest,
+          );
+          if (to !== undefined) {
+            scroller.scrollLeft = to;
+            for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+          }
+          return scroller.scrollLeft;
+        }, left);
+      const onPage4 = await place();
+      await page.keyboard.press('PageUp');
+      await page.waitForTimeout(60);
+      await place(onPage4);
+      await page.keyboard.press(key);
+      await page.waitForTimeout(1500);
+      expect(await embedPage(page)).toBe(to);
+      expect((await pagesSeen(page)).map((off) => Math.abs(off) <= 8)).toEqual([true]);
+    });
+  }
+
   /** Moved sideways by hand, the strip stays where it is left: bringing a page back is for turns alone. */
   test('the strip moved by hand is not pulled back', async ({ page, stayLocal: _ }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
