@@ -46,6 +46,8 @@ const MAX_HEADER: usize = 256;
 /// The most blanks between a stream's data and its `endstream`. Each of many
 /// streams can have its length end in the same long stretch of them.
 const MAX_PADDING: usize = 1024;
+/// Data protected with AES is whole blocks of this many bytes.
+const AES_BLOCK: usize = 16;
 /// Objects numbered past this are not looked for: a file may claim any number,
 /// and the index is as long as the highest one.
 const MAX_LOST_NUMBER: u32 = 8_388_607;
@@ -427,9 +429,36 @@ fn is_number(word: &[u8]) -> bool {
 pub(crate) fn mend(doc: &mut Document, file: &[u8], found: bool) -> bool {
     let bytes = &file[header_at(file)..];
     let mut ends = Ends::new(bytes);
+    ends.in_blocks = in_blocks(doc);
     let objects = mend_objects(doc, &mut ends);
     mend_streams(doc, &mut ends);
     mend_members(doc, found) || objects
+}
+
+/// Whether the file is protected with AES, whose streams are whole blocks.
+/// Asked before it is decrypted, when the loader may have hidden the entry
+/// under a small letter (`crypt::load_mended`).
+fn in_blocks(doc: &Document) -> bool {
+    let entry = [b"encrypt".as_slice(), b"Encrypt"]
+        .into_iter()
+        .find_map(|key| doc.trailer.get(key).ok());
+    let inside = |of: &Object| {
+        let (_, object) = doc.dereference(of).ok()?;
+        object.as_dict().ok().cloned()
+    };
+    let filters = entry
+        .and_then(inside)
+        .and_then(|encrypt| inside(encrypt.get(b"CF").ok()?));
+    filters.is_some_and(|filters| {
+        filters.iter().any(|(_, filter)| {
+            inside(filter).is_some_and(|filter| {
+                filter
+                    .get(b"CFM")
+                    .and_then(Object::as_name)
+                    .is_ok_and(|method| method.starts_with(b"AESV"))
+            })
+        })
+    })
 }
 
 /// Where streams can end, found once: looking from each stream to the end of
@@ -438,11 +467,17 @@ struct Ends<'a> {
     bytes: &'a [u8],
     /// Every `endstream` and `endobj`, in order, once one is needed.
     found: Option<(Vec<usize>, Vec<usize>)>,
+    /// The streams are protected with AES, in blocks of 16 bytes.
+    in_blocks: bool,
 }
 
 impl<'a> Ends<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, found: None }
+        Self {
+            bytes,
+            found: None,
+            in_blocks: false,
+        }
     }
 
     /// The data of the stream starting at `start`: `length` bytes when the
@@ -477,6 +512,14 @@ impl<'a> Ends<'a> {
             [.., b'\r', b'\n'] => 2,
             [.., b'\r' | b'\n'] => 1,
             _ => 0,
+        };
+        // Protected data ends in any byte, and one that looks like half a line
+        // end went with it: one byte short it cannot be opened, and its page
+        // came out blank, 1 time in 75 (L69). Whole blocks tell which it is.
+        let whole = |cut: &usize| (data.len() - cut).is_multiple_of(AES_BLOCK);
+        let cut = match self.in_blocks {
+            true => (0..=cut).rev().find(whole).unwrap_or(cut),
+            false => cut,
         };
         Some(&data[..data.len() - cut])
     }
@@ -1339,6 +1382,34 @@ mod tests {
 
     fn read(s: &str) -> Option<Object> {
         Reader::new(s.as_bytes()).object()
+    }
+
+    #[test]
+    fn protected_data_keeps_a_last_byte_that_looks_like_a_line_end() {
+        let of = |last: &[u8], line: &str, in_blocks: bool| {
+            let mut file = vec![b'x'; 32 - last.len()];
+            file.extend_from_slice(last);
+            file.extend_from_slice(format!("{line}endstream").as_bytes());
+            let mut ends = Ends::new(&file);
+            ends.in_blocks = in_blocks;
+            ends.data(0, None).map(<[u8]>::len)
+        };
+        for (last, line) in [
+            (&b"\r"[..], "\n"),
+            (b"\r", ""),
+            (b"\n", ""),
+            (b"\r\n", ""),
+            (b"\n", "\n"),
+            (b"\r", "\r\n"),
+            (b"x", "\n"),
+            (b"x", "\r\n"),
+            (b"x", ""),
+        ] {
+            assert_eq!(of(last, line, true), Some(32), "{last:?} {line:?}");
+        }
+        // Without a password nothing tells, and it is read as it always was.
+        assert_eq!(of(b"\r", "\n", false), Some(31));
+        assert_eq!(of(b"x", "\r\n", false), Some(32));
     }
 
     /// What `lopdf` reads, this reads the same.
