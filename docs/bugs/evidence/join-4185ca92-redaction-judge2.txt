@@ -1,0 +1,41 @@
+The second judge: the redaction tries of the recheck (evidence/join-17b47b00-judge2.txt) run again on 4185ca92
+(branch claude/project-thread-i4h3g7), which joins the one-redaction work (3ad9ba16: L68, L76; Apply on the computer
+and the web goes through our own engine, redact.applyWaiting) with tools/redact.rs joined by hand (a5b75c04's file
+with with_copies and the fit before it). Asked for by the thread that puts 1.0 together, 01-01 09:23 UTC.
+Written 09:57 UTC. Linux only: web build and engine of 4185ca92; nothing on Windows, a Mac or an iPhone.
+Same pages, truth pages and tools as before: /mnt/project-files/judge-finds/join-17b47b00/.
+
+VERDICT: the hand-joined redaction holds at 4185ca92, by clicking and by the engine. Nothing of a redacted word or of
+its letters' shadow copies is left; the page view no longer takes letters of the neighbouring line.
+
+(a) By clicking in the page view (Redact, Words to find, Find, Mark selected, Apply redactions, Save), 416 tries
+(four fonts, eight kinds of shadow, every word upright, the first word also turned 90 and 270): 416 passed.
+                                              17b47b00        4185ca92
+  found and marked once                       416             416
+  the word still in the text (pdftotext)      0               0
+  a neighbour's letter lost (text)            183 tries, 650  15 tries, 26 letters
+  a neighbour's points taken (pictures)       253             7
+  With no shadow: 0 of 52 tries lose anything now (3 before: «الحداد» left as «احد د» under a redacted «السنوي»).
+  The 15: a bracket beside the word (row L122) in 10, and in Nastaliq with the large shadow letters of the next
+  word's shadow in 5.
+  The soft and glowing shadows of the rest of the page stay now (they were lost or smeared over the whole page: L76).
+  The word's ink or shadow past the black box by more than 8 points: 26 tries, 35 points at most. In 18 it is gone
+  there; in 8, all with the glowing shadow at 38 pixels, a rim of the word's own glow stays past the box's edge (15 to
+  35 points of about 3,800 at 144 dots an inch): no letter can be told from it.
+
+(b) By the engine (redact.find, then redact.apply; the iPhone's and the batch tool's way), 1,152 tries:
+                                              17b47b00        4185ca92
+  found exactly once                          1,152           1,152
+  the word still in the text                  0               0
+  a neighbour's letter lost (text)            52 tries, 88    52 tries, 88 (brackets, row L122)
+  a letter or shadow left (pictures)          0               22: all with the glowing shadow, the rim of the word's own
+                                                              glow past the box, 60 points at most of 3,756
+  a neighbour's points taken (pictures)       60              84: 32 new, 8 gone. The new ones are a neighbour's soft or
+                                                              glowing shadow cleared where the box lies over it (53 to
+                                                              132 points); no letter of a neighbour.
+  The difference is the one-redaction rule for a shadow painted as a picture: it is cleared under the mark and kept
+  beside it, where 17b47b00 either left it whole or took the whole band of several words.
+
+(c) The soft or glowing shadow printed as ONE band for several words (the leak found at 17b47b00, 288 of 288 tries):
+engine of 4185ca92, no box drawn, 72 upright tries: clean under the mark in 68; the 4 others hold only tails of the
+line above that reach into the box (12 to 75 points), the same four as on a5b75c04.
