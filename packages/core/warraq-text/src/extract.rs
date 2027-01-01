@@ -709,6 +709,9 @@ fn cascade_baselines(run: &[((f32, f32), &PositionedGlyph)]) -> Vec<f32> {
     base
 }
 
+/// The raised figures looked past for the letter a lowered one stands beside.
+const MAX_FIGURES_OVER: usize = 4;
+
 /// Reads a small glyph lowered beside a letter on that letter's baseline,
 /// in `base` (see `cascade_baselines`; `run` is the same).
 ///
@@ -745,6 +748,18 @@ fn lowered_baselines(run: &[((f32, f32), &PositionedGlyph)], base: &mut [f32]) -
     };
     for i in 1..run.len() {
         settle(i, i - 1);
+        // TeX draws the raised figures first and the lowered ones after
+        // them, back at the letter's edge (SO₄²⁻, row H31).
+        let figure = run[i].1.size;
+        let like = |k: &usize| (run[*k].1.size - figure).abs() <= 0.1 * figure;
+        let raised = (0..i).rev().take(MAX_FIGURES_OVER).take_while(like).count();
+        if raised > 0 && raised < i {
+            let letter = i - 1 - raised;
+            let ((lx, _), big) = run[letter];
+            if run[i].0 .0 >= lx + 0.5 * big.advance {
+                settle(i, letter);
+            }
+        }
     }
     for i in (1..run.len()).rev() {
         settle(i - 1, i);
@@ -903,6 +918,126 @@ fn small_lines_apart<'a>(
     out.retain(|line| !line.2.is_empty());
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
+}
+
+/// How many lines beside a large first letter are looked at: a letter ten
+/// lines tall is rare, and a page of nothing but large letters is not read
+/// again for each.
+const MAX_LINES_BESIDE: usize = 12;
+
+/// Puts a large first letter with the first of the lines it stands beside.
+///
+/// Its foot is on the last of them, or near it, and it was read into that
+/// one or as a line of its own ("nce the lease … Oand receives", row H31).
+/// A first letter is one letter, the leftmost of its line, at least 1.8
+/// times as large as the lines beside it, which begin right after it. Only
+/// for letters that do not join: the first of an Arabic word is not set so.
+fn first_letters_first(lines: &mut Vec<Line>, frame: &dyn Fn(&PositionedGlyph) -> (f32, f32)) {
+    /// Where the words of a line begin and how large they are, without `but`.
+    fn start(
+        glyphs: &LineGlyphs,
+        but: usize,
+        frame: &dyn Fn(&PositionedGlyph) -> (f32, f32),
+    ) -> Option<(f32, f32)> {
+        glyphs
+            .iter()
+            .filter(|(ci, g)| *ci != but && !glyph_text(g).trim().is_empty())
+            .map(|(_, g)| (frame(g).0, g.size))
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+    let mut moved = false;
+    for i in 1..lines.len() {
+        let letter = lines[i]
+            .2
+            .iter()
+            .copied()
+            .filter(|(_, g)| !glyph_text(g).trim().is_empty())
+            .min_by(|a, b| frame(a.1).0.total_cmp(&frame(b.1).0));
+        let Some((ci, letter)) = letter else { continue };
+        let mut chars = glyph_text(letter).chars();
+        let alone = matches!((chars.next(), chars.next()), (Some(c), None) if c.is_alphabetic());
+        if !alone || joins_cursively(letter) {
+            continue;
+        }
+        let (x, foot) = frame(letter);
+        let end = x + letter.advance.max(0.0);
+        let small = |size: f32| letter.size >= 1.8 * size;
+        let follows =
+            |from: f32| from >= end - 0.1 * letter.size && from <= end + 0.35 * letter.size;
+        let own = start(&lines[i].2, ci, frame);
+        if own.is_some_and(|(from, size)| !small(size) || !follows(from)) {
+            continue;
+        }
+        let mut first = None;
+        for j in (i.saturating_sub(MAX_LINES_BESIDE)..i).rev() {
+            // A capital is about 0.7 of its size tall.
+            if lines[j].0 <= foot - 0.75 * letter.size {
+                break;
+            }
+            match start(&lines[j].2, ci, frame) {
+                Some((from, size)) if small(size) && follows(from) => first = Some(j),
+                // A word over or under the letter: it is no first letter.
+                Some((from, _)) if from < end => {
+                    first = None;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if let Some(j) = first {
+            lines[i].2.retain(|(at, _)| *at != ci);
+            lines[j].2.push((ci, letter));
+            // What is left is as tall as its own letters.
+            if let Some((_, size)) = own {
+                lines[i].1 = size;
+            }
+            moved = true;
+        }
+    }
+    if moved {
+        lines.retain(|line| !line.2.is_empty());
+    }
+}
+
+/// Puts figures that stand over each other after a letter in the order they
+/// are said, the lowered ones first: SO₄²⁻ has its 4 and its 2 at the same
+/// place along the line, and was read "SO24-" (row H31). `v` is a line in
+/// visual order.
+fn stacked_figures_in_order(v: &mut LineGlyphs, frame: &dyn Fn(&PositionedGlyph) -> (f32, f32)) {
+    let mut i = 1;
+    while i < v.len() {
+        let letter = v[i - 1].1;
+        let (_, level) = frame(letter);
+        // Below its letter's baseline (1), above it (-1), or neither.
+        let side = |g: &PositionedGlyph| -> i32 {
+            let off = frame(g).1 - level;
+            if g.size > 0.85 * letter.size || off.abs() < 0.08 * letter.size {
+                0
+            } else {
+                off.signum() as i32
+            }
+        };
+        let mut end = i;
+        while end < v.len() && side(v[end].1) != 0 {
+            end += 1;
+        }
+        let reach = |which: i32| {
+            v[i..end]
+                .iter()
+                .filter(|(_, g)| side(g) == which)
+                .map(|(_, g)| (frame(g).0, frame(g).0 + g.advance.max(0.0)))
+                .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        };
+        if let (Some(low), Some(high)) = (reach(1), reach(-1)) {
+            let over = low.1.min(high.1) - low.0.max(high.0);
+            if over > 0.5 * (low.1 - low.0).min(high.1 - high.0) {
+                let (lowered, raised): (LineGlyphs, LineGlyphs) =
+                    v[i..end].iter().partition(|(_, g)| side(g) == 1);
+                v.splice(i..end, lowered.into_iter().chain(raised));
+            }
+        }
+        i = end.max(i) + 1;
+    }
 }
 
 /// Where each glyph of a line stands along it, for putting the line in
@@ -1076,7 +1211,9 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             }
         }
         let gathered = lines.split_off(first_line_of_angle);
-        lines.extend(small_lines_apart(gathered, &|g| frame(g, angle)));
+        let mut gathered = small_lines_apart(gathered, &|g| frame(g, angle));
+        first_letters_first(&mut gathered, &|g| frame(g, angle));
+        lines.extend(gathered);
         line_angles.resize(lines.len(), angle);
     }
     // Along each line's own baseline. Screen x only works for horizontal text:
@@ -1122,6 +1259,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         *v = order.into_iter().map(|i| v[i]).collect();
+        stacked_figures_in_order(v, &|g| frame(g, *angle));
     }
 
     // 2. attach marks: the owning base is content-adjacent and shares the mark's pen origin
@@ -1279,6 +1417,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         // cluster its own advance, an inserted space the gap it stands for.
         let mut drawn: Vec<(f32, f32)> = vec![];
         let mut prev_end: Option<(f32, f32)> = None;
+        let largest = clusters.iter().map(|c| c.size).fold(0.0, f32::max);
         // A space the pen did not move past is no gap between words: Word
         // draws some with the next letter on top of them, or hangs a
         // paragraph's last one over its full stop, and read on whichever side
@@ -1328,7 +1467,16 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             visual.push(fold_presentation_forms(&c.text));
             let end = c.x + if c.adv > 0.0 { c.adv } else { median_adv };
             drawn.push((c.x, end));
-            prev_end = Some((end, c.size));
+            // A raised figure over a longer lowered one ends before it does.
+            let reached = match prev_end {
+                Some((pe, before))
+                    if before == c.size && c.size <= 0.85 * largest && c.x < pe - 0.5 * c.adv =>
+                {
+                    pe.max(end)
+                }
+                _ => end,
+            };
+            prev_end = Some((reached, c.size));
         }
         let (mapped, direction) = clusters_to_logical_mapped(&visual);
         let (text, spans) = finish_line(&mapped, &drawn);
@@ -1488,6 +1636,76 @@ mod tests {
             let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
             assert_eq!(texts, [says]);
         }
+    }
+
+    /// Words at a place of their own, as `drawn` sets them.
+    fn words_at(text: &str, x: f32, size: f32, down: f32) -> Vec<PositionedGlyph> {
+        let mut line = drawn(&[(text, size, -down)]);
+        line.iter_mut().for_each(|g| g.x += x - 50.0);
+        line
+    }
+
+    fn said(glyphs: &[PositionedGlyph]) -> Vec<String> {
+        let lines = reconstruct_lines(glyphs);
+        lines.into_iter().map(|l| l.text).collect()
+    }
+
+    /// SO₄²⁻: the lowered figure and the raised ones stand over each other,
+    /// and read from left to right they were shuffled ("SO24-", row H31).
+    #[test]
+    fn a_figure_over_another_is_read_after_it() {
+        let low = |t: &str| words_at(t, 50.0 + 12.0, 7.0, 3.0);
+        let high = |t: &str| words_at(t, 50.0 + 12.0, 7.0, -5.0);
+        let so = drawn(&[("SO", 12.0, 0.0)]);
+        let rest = words_at(" ion", 50.0 + 12.0 + 7.0, 12.0, 0.0);
+        for parts in [
+            [so.clone(), low("4"), high("2-"), rest.clone()],
+            [so.clone(), high("2-"), low("4"), rest.clone()],
+        ] {
+            assert_eq!(said(&parts.concat()), ["SO42- ion"]);
+        }
+        // The lowered figures reach further than the raised one.
+        let parts = [so.clone(), low("12"), high("3"), rest.clone()];
+        assert_eq!(said(&parts.concat()), ["SO123 ion"]);
+        // One after the other, they are read as they stand.
+        let after = words_at("4", 50.0 + 12.0 + 3.5, 7.0, 3.0);
+        assert_eq!(said(&[so, high("2"), after, rest].concat()), ["SO24 ion"]);
+    }
+
+    /// A large first letter stands beside the first lines of its paragraph
+    /// with its foot on the last of them, and was read into that one
+    /// ("nce the lease … Oand receives", row H31).
+    #[test]
+    fn a_large_first_letter_is_read_with_the_first_line_beside_it() {
+        let beside = |x: f32| {
+            [
+                words_at("nce the lease is signed", x, 10.0, 0.0),
+                words_at("the tenant pays", x, 10.0, 12.0),
+                words_at("and gets the keys", x, 10.0, 24.0),
+            ]
+            .concat()
+        };
+        let under = words_at("at the office.", 50.0, 10.0, 36.0);
+        let want = [
+            "Once the lease is signed",
+            "the tenant pays",
+            "and gets the keys",
+            "at the office.",
+        ];
+        for foot in [24.0, 26.0, 21.0] {
+            let letter = words_at("O", 50.0, 40.0, foot);
+            let page = [letter, beside(72.0), under.clone()].concat();
+            assert_eq!(said(&page), want, "{foot}");
+        }
+        // A large figure, and a letter away from the lines, are no first letter.
+        let figure = [words_at("5", 50.0, 40.0, 24.0), beside(72.0)].concat();
+        assert_eq!(said(&figure)[0], "nce the lease is signed");
+        let away = [words_at("O", 50.0, 40.0, 24.0), beside(150.0)].concat();
+        assert_eq!(said(&away)[0], "nce the lease is signed");
+        // A line above the letter's head is not beside it.
+        let over = words_at("Words before", 72.0, 10.0, -14.0);
+        let page = [over, words_at("O", 50.0, 40.0, 24.0), beside(72.0)].concat();
+        assert_eq!(said(&page)[..2], ["Words before", want[0]]);
     }
 
     /// A caption set close under a large heading was read letter by letter
