@@ -650,7 +650,7 @@ final class FormAutofillTests: XCTestCase {
             "الخبرات العملية", "اللغات", "طريقة الدفع", "نوع الإجازة", "إجازة سنوية", "مبلغ القرض", "عقد إيجار",
             "عقد عمل", "شهادة راتب", "المستندات المطلوبة", "معلومات إضافية", "عنوان السكن", "البيانات البنكية",
             "يرجى تعبئة جميع الحقول", "المملكة العربية السعودية", "وزارة الصحة", "جامعة الملك سعود",
-            "بسم الله الرحمن الرحيم", "يناير 2027", "أولاً: البيانات الشخصية", "الدورات التدريبية", "الحساب البنكي",
+            "بسم الله الرحمن الرحيم", "يناير 2027", "أولاً: البيانات الشخصية", "الحساب البنكي",
             "إخلاء طرف", "سري للغاية",
         ] { XCTAssertEqual(asked(under(heading)), [], heading) }
     }
@@ -872,6 +872,24 @@ final class FormAutofillTests: XCTestCase {
         for heading in [
             "Program", "Event", "Course", "Program coordinator", "Event host", "البرنامج", "الفعالية", "منسق البرنامج", "المتحدث في الفعالية",
         ] { XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading) }
+    }
+
+    /// A40: what has a name of its own. A form for one of them is still the
+    /// person's, and who subscribes to something is the person.
+    func testUnderACourseOrAHospitalTheNameIsItsOwn() {
+        for heading in [
+            "الدورة", "بيانات الدورة", "الدورة التدريبية", "معلومات الدورة المطلوبة", "الدورة الأولى", "الدورات التدريبية", "تاريخ الدورة",
+            "بيانات المستشفى", "معلومات العيادة", "بيانات المركز", "بيانات المبنى", "Course details", "Hospital details", "Clinic information",
+            "Centre details", "Building details", "Training courses", "الخدمة", "مقدم الخدمة", "التأمين", "شركة التأمين", "النادي",
+            "موظف التأمين", "المشرف على الخدمة", "Service", "Service provider", "Insurance",
+        ] { XCTAssertEqual(asked(under(heading)), ["1.0", "2.0"], heading) }
+        for heading in [
+            "طلب دورة تدريبية", "تسجيل في دورة", "نموذج الدورة", "بيانات المسجل في الدورة", "بيانات المتدرب والدورة", "تقييم الدورة",
+            "بيانات البنك", "زيارة المستشفى", "مريض المستشفى", "Course registration", "Hospital visit", "Clinic patient",
+            "Hospital admission form", "المشترك في الخدمة", "بيانات المشتركة في الخدمة", "الموظف المشترك في التأمين",
+            "المشترك في التأمين الطبي", "المشارك في التأمين", "المشترك في النادي", "المشترك في البرنامج", "Service subscriber",
+            "Subscriber to the service", "Insurance subscriber", "Insurance member",
+        ] { XCTAssertEqual(asked(under(heading)), [], heading) }
     }
 
     private func isArabic(_ text: String) -> Bool { text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
