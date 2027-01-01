@@ -134,6 +134,9 @@ joined with PR 160. Each has a test committed before its fix.
   quick presses lost without it, 0 of 16 with it, and 0 of 9 on Autofill's tick; the iPhone lost
   none either way. Not tried on a real iPad. Before this is taken out for a newer iOS, run
   `SwitchUITests` without it on an iPad.
+  On the real Settings list, flicked and then stopped by a finger while it glides (run
+  53135315047, aeee5293): 5 fingers on iPhone and 6 on iPad landed on a switch, none turned it,
+  and 0 of 16 quick presses were missed on either. Simulators only.
 - **A drag on the page starts where the finger came down** (`PageDrag`): highlights, redactions, links and
   new fields began up to 14 points late, so the first letters could be left out.
 - **Marks no longer damage the page.** Every highlight, note, shape, text box and drawing used to
