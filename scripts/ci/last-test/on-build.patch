@@ -60,6 +60,93 @@ index a20d43e0..ca7183bc 100644
    await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
  }
  
+diff --git a/apps/web/e2e/installed-ended.spec.ts b/apps/web/e2e/installed-ended.spec.ts
+new file mode 100644
+index 00000000..2a94286e
+--- /dev/null
++++ b/apps/web/e2e/installed-ended.spec.ts
+@@ -0,0 +1,81 @@
++import { expect, test } from '@playwright/test';
++import type { Page } from '@playwright/test';
++import { chooseTool, corpus, openPdf } from './helpers';
++import { INSTALLED, begin, ended } from './installed';
++
++/**
++ * ZOOD ended a second after something was saved: by Task Manager or a crash,
++ * by the window's X, by Windows signing out, by Quit. What a person was told
++ * is saved must be there the next time. My details and signatures go through
++ * the host, settings and the list of recent files are the page's own storage,
++ * which WebView2 writes to the disk in its own time (2027-01-01).
++ */
++test.skip(!INSTALLED, 'ends the installed app');
++test.setTimeout(300_000);
++
++const pane = (page: Page) => page.locator('.pane-end');
++const embed = (page: Page) => page.locator('embedpdf-container');
++const INVOICE = corpus('generated/raw-amiri-cid-identity-tounicode.pdf');
++
++async function settings(page: Page, section: string) {
++  await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
++  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
++  const sheet = page.getByRole('dialog', { name: 'Settings' });
++  await sheet.getByRole('navigation').getByRole('button', { name: section, exact: true }).click();
++  return sheet;
++}
++const invoke = (page: Page, name: string) =>
++  page.evaluate((command) => (window as unknown as { __TAURI_INTERNALS__: { invoke(c: string): Promise<unknown> } }).__TAURI_INTERNALS__.invoke(command), name);
++const kept = async (page: Page) => ({
++  'My details': JSON.stringify(await invoke(page, 'profile_get')).includes('Salem Test Alnajdi'),
++  signature: JSON.stringify(await invoke(page, 'saved_signatures_get')).length > 300,
++  'a setting (dark)': await page.evaluate(() => document.documentElement.dataset.theme === 'dark'),
++  'recent file': await page.evaluate(() => (localStorage.getItem('warraq.recent') ?? '').includes('raw-amiri')),
++});
++
++for (const [way, wait] of [
++  ['Task Manager', 1],
++  ['Task Manager', 15],
++  ['the X', 1],
++  ['sign-out', 1],
++  ['Quit', 1],
++] as const) {
++  test(`${way}, ${wait} s after saving`, async ({ baseURL: _ }, info) => {
++    const { page } = await begin(info);
++    // Each of the four is the last thing done in its own round, so that none is given more time than it says.
++    const late: Record<string, boolean> = {};
++    let now = page;
++    const round = async (what: keyof Awaited<ReturnType<typeof kept>>, act: (page: Page) => Promise<unknown>) => {
++      await act(now);
++      expect((await kept(now))[what], `${what}, before the app ends`).toBe(true);
++      await now.waitForTimeout(wait * 1000);
++      const how = await ended(way);
++      ({ page: now } = await begin(info, false));
++      await now.waitForTimeout(1500);
++      late[what] = (await kept(now))[what];
++      console.log(`ENDED by ${how}, ${wait} s after: ${what} ${late[what] ? 'kept' : 'LOST'}`);
++    };
++    await round('My details', async (page) => {
++      const sheet = await settings(page, 'My details');
++      await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test Alnajdi');
++      await sheet.getByRole('button', { name: 'Save my details', exact: true }).click();
++      await expect(sheet).toContainText('Saved on this device.');
++    });
++    await round('a setting (dark)', async (page) => {
++      await (await settings(page, 'Appearance')).getByRole('radio').nth(2).click({ force: true });
++      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
++    });
++    await round('recent file', (page) => openPdf(page, INVOICE));
++    await round('signature', async (page) => {
++      await openPdf(page, INVOICE);
++      await chooseTool(page, 'Fill & sign');
++      await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
++      await embed(page).getByRole('button', { name: 'Type', exact: true }).click();
++      await embed(page).getByPlaceholder('e.g. John Smith').fill('Test Signer');
++      await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
++      await expect.poll(async () => (await kept(page)).signature).toBe(true);
++    });
++    await ended('Task Manager');
++    expect.soft(late, 'what was saved is there the next time').toEqual({ 'My details': true, 'a setting (dark)': true, 'recent file': true, signature: true });
++  });
++}
 diff --git a/apps/web/e2e/installed-engine.spec.ts b/apps/web/e2e/installed-engine.spec.ts
 new file mode 100644
 index 00000000..09c7a2ad
@@ -351,10 +438,10 @@ index 00000000..4989cf26
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..06599638
+index 00000000..ef040ea8
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,164 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -364,6 +451,7 @@ index 00000000..06599638
 +#   press <x> <y>    a click of the mouse itself, at a place on the screen
 +#   cancel           presses Cancel
 +#   close            presses the close button of ZOOD's windows
++#   signout          what every window hears when Windows signs out or restarts
 +#   windows          every window on the screen, and what a file window holds: for a failure's report
 +#   screen <file>    a picture of the whole screen
 +$ErrorActionPreference = 'Stop'
@@ -384,6 +472,18 @@ index 00000000..06599638
 +  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
 +  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder name, int max);
++  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr result);
++  // WM_QUERYENDSESSION, then WM_ENDSESSION, to every window of the app and of its pages, seen or not.
++  public static int SignOut() {
++    var ids = new System.Collections.Generic.HashSet<uint>();
++    foreach (var name in new [] { "warraq-desktop", "msedgewebview2" }) foreach (var p in Process.GetProcessesByName(name)) ids.Add((uint)p.Id);
++    var windows = new System.Collections.Generic.List<IntPtr>();
++    EnumWindows((hwnd, data) => { uint pid; GetWindowThreadProcessId(hwnd, out pid); if (ids.Contains(pid)) windows.Add(hwnd); return true; }, IntPtr.Zero);
++    IntPtr said;
++    foreach (var one in windows) SendMessageTimeoutW(one, 0x0011, IntPtr.Zero, IntPtr.Zero, 2, 5000, out said);
++    foreach (var one in windows) SendMessageTimeoutW(one, 0x0016, (IntPtr)1, IntPtr.Zero, 2, 5000, out said);
++    return windows.Count;
++  }
 +  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
 +  [DllImport("user32.dll")] static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
 +  public static void Click(int x, int y) {
@@ -490,6 +590,7 @@ index 00000000..06599638
 +        foreach ($one in @(Get-Process warraq-desktop -ErrorAction SilentlyContinue)) { $one.CloseMainWindow() | Out-Null }
 +        $answers.WriteLine('ok')
 +      }
++      'signout' { $answers.WriteLine("ok $([Panels]::SignOut())") }
 +      'windows' { $answers.WriteLine("ok $([Panels]::All())") }
 +      'screen' {
 +        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -507,10 +608,10 @@ index 00000000..06599638
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..b4571681
+index 00000000..ff092c18
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,308 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -621,6 +722,30 @@ index 00000000..b4571681
 +  await app?.browser.close().catch(() => undefined);
 +  stop();
 +  await pause(1500);
++}
++
++const runs = () => execFileSync('tasklist', ['/FI', 'IMAGENAME eq warraq-desktop.exe'], { encoding: 'utf8' }).includes('warraq-desktop');
++
++/**
++ * Ends the app in one of the ways it ends for a person: by Task Manager (or a
++ * crash), by the window's X, by Windows signing out or restarting, or by Quit
++ * in its own menu. What does not end by itself is ended, as Windows does
++ * with a program that is still there five seconds later.
++ */
++export async function ended(way: 'Task Manager' | 'the X' | 'sign-out' | 'Quit'): Promise<string> {
++  let said = '';
++  if (way === 'the X') await hands('close');
++  if (way === 'sign-out') said = `, told to ${await hands('signout')} windows`;
++  if (way === 'Quit') {
++    await app!.page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
++    await app!.page.getByRole('menuitem', { name: /^Quit/ }).click().catch(() => undefined);
++  }
++  if (way !== 'Task Manager') await pause(5000);
++  said += runs() ? ', still running and ended' : ', gone by itself';
++  stop();
++  await app?.browser.close().catch(() => undefined);
++  await pause(2500);
++  return `${way}${said}`;
 +}
 +
 +function stop(): void {
@@ -795,6 +920,67 @@ index 00000000..b4571681
 +    rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 +  }
 +}
+diff --git a/apps/web/e2e/quit-unsaved.spec.ts b/apps/web/e2e/quit-unsaved.spec.ts
+index e563e479..c4f7d7e1 100644
+--- a/apps/web/e2e/quit-unsaved.spec.ts
++++ b/apps/web/e2e/quit-unsaved.spec.ts
+@@ -20,6 +20,8 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
+ 
+ interface Stand {
+   reported: number;
++  /** My details, as the computer's own store holds them. */
++  details: string | null;
+   quit(): Promise<{ unsaved: number; took: number }>;
+ }
+ 
+@@ -33,6 +35,7 @@ async function desktopApp(page: Page) {
+     let asked = 0;
+     const stand: Stand = {
+       reported: 0,
++      details: null,
+       quit: async () => {
+         const at = performance.now();
+         const ask = callbacks.get(listening.get('warraq://unsaved-ask') ?? 0);
+@@ -57,7 +60,7 @@ async function desktopApp(page: Page) {
+         return id;
+       },
+       unregisterCallback: (id: number) => callbacks.delete(id),
+-      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number }) => {
++      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number; json?: string }) => {
+         switch (cmd) {
+           case 'unsaved_report':
+             stand.reported = args.count ?? 0;
+@@ -65,6 +68,11 @@ async function desktopApp(page: Page) {
+           case 'unsaved_answer':
+             answers.get(args.asked ?? 0)?.(args.count ?? 0);
+             return Promise.resolve(null);
++          case 'profile_get':
++            return Promise.resolve(stand.details);
++          case 'profile_set':
++            stand.details = args.json ?? null;
++            return Promise.resolve(null);
+           case 'open_requests':
+             return Promise.resolve([]);
+           case 'session_load':
+@@ -120,6 +128,18 @@ test('nothing changed: Quit is answered at once, with nothing to ask about', asy
+   expect(idle.took).toBeLessThan(100);
+ });
+ 
++test('details typed in Settings and not saved, then Quit at once: they are kept, and nothing is asked', async ({ page, stayLocal: _ }) => {
++  await desktopApp(page);
++  await openPdf(page, THREE_PAGES);
++  await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
++  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
++  const sheet = page.getByRole('dialog', { name: 'Settings' });
++  await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
++  await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test');
++  expect((await quit(page)).unsaved).toBe(0);
++  expect(await page.evaluate(() => (window as unknown as { __stand: Stand }).__stand.details)).toContain('Salem Test');
++});
++
+ for (const rate of [1, 6]) {
+   test(`a letter typed into a form, then Quit at once${rate > 1 ? ', on a slow computer' : ''}`, async ({ page, stayLocal: _ }) => {
+     await desktopApp(page);
 diff --git a/apps/web/e2e/signature-saved.spec.ts b/apps/web/e2e/signature-saved.spec.ts
 index 31d4e7fb..2495b6e8 100644
 --- a/apps/web/e2e/signature-saved.spec.ts
@@ -822,6 +1008,39 @@ index 31d4e7fb..2495b6e8 100644
    return page.evaluate(
      () =>
        new Promise<number>((resolve) => {
+diff --git a/apps/web/e2e/wallet.spec.ts b/apps/web/e2e/wallet.spec.ts
+index c041bf41..3a2aacbf 100644
+--- a/apps/web/e2e/wallet.spec.ts
++++ b/apps/web/e2e/wallet.spec.ts
+@@ -62,6 +62,28 @@ async function myDetails(page: Page): Promise<Locator> {
+ 
+ const tool = (page: Page) => page.locator('.pane-end').getByRole('group', { name: 'My details' });
+ 
++test.describe('details typed and not saved', () => {
++  const name = (sheet: Locator) => sheet.getByLabel('Name (English)', { exact: true });
++
++  test('another page of Settings, and back: they are there', async ({ page, stayLocal: _ }) => {
++    await page.goto('/');
++    const sheet = await myDetails(page);
++    await name(sheet).fill('Salem Test');
++    await sheet.getByRole('navigation').getByRole('button', { name: 'Appearance', exact: true }).click();
++    await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
++    await expect(name(sheet)).toHaveValue('Salem Test');
++  });
++
++  test('Settings closed in the same breath: they are there after the app is opened again', async ({ page, stayLocal: _ }) => {
++    await page.goto('/');
++    await name(await myDetails(page)).pressSequentially('Salem Test');
++    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close' }).click();
++    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
++    await page.reload();
++    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
++  });
++});
++
+ test.describe('my details fill forms', () => {
+   test('an Arabic form is filled from the saved details after review, and its other details are saved back', async ({ page, stayLocal: _ }) => {
+     await page.goto('/');
 diff --git a/apps/web/installed.config.ts b/apps/web/installed.config.ts
 new file mode 100644
 index 00000000..3cd50f6e
