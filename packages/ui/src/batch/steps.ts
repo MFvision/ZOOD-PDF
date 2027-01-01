@@ -21,7 +21,7 @@ import { EXPORT_FORMATS, RESOLUTIONS, DEFAULT_RESOLUTION } from '../export/forma
 import type { ExportFormat } from '../export/formats';
 import { exportDocument } from '../export/runExport';
 import type { Lang, TKey, TParams } from '../i18n/messages';
-import { DEFAULT_FORM, hasContent, specOf } from '../marks/markSpec';
+import { DEFAULT_FORM, hasContent, markFont, specOf } from '../marks/markSpec';
 import type { MarkForm, MarkPosition, NumberFormat } from '../marks/markSpec';
 import { NO_CLEANUP, anyCleanup, sanitizeCleanup } from '../ocr/cleanup';
 import type { CleanupOptions } from '../ocr/cleanup';
@@ -400,7 +400,7 @@ const pageMarks: StepDefinition<MarksStep> = {
     const count = await withDocument(context, doc, async (open) => open.pageCount);
     const pages = choosePages(o.pages, count) ?? [];
     if (pages.length === 0) return doc;
-    const font = await loadEditFont(o.form.font);
+    const font = await loadEditFont(markFont(o.form, { fileName: context.name, now: context.now }));
     const { blobs } = await context.client.callStatic<{ id: number }>(
       'marks.add',
       {

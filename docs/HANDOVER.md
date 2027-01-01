@@ -712,15 +712,29 @@ released.
   runs through several cells of a right-to-left row was written in its table and again under it.
   Words doubled on pages with tables: 364 before, 16 now, none lost.
   The checker sent back 22 rows of one guide whose words the page parts elsewhere than its cells
-  do; a line whose very letters are the row's is now the row's too, and so are the words of a row
-  drawn thinner than its text. 146 PDFs converted before and after: only doubles went.
+  do; that repair then lost the numbers beside a chart, which stand level with its table and say
+  what one of its cells says. Now only the cells a line really runs through can take it, piece by
+  piece, and a line outside every table is never dropped. 252 PDFs converted before and after, the
+  checker's charts among them, and their letters counted against the page's: none lost.
+- **A table with text beside it** (H30) had every row written twice in flowing Word. Same cure.
+- **A large first letter** (H31) landed in the middle of its paragraph; it is read with the first
+  of the lines beside it. **SO₄²⁻** came out as "24-" raised in one piece: the 4 is lowered, and
+  the 2- raised. 405 PDFs read before and after: only such lines changed.
 - **The riyal's new sign, ⃁** (U+20C1, 2025; J27). PDF to Excel kept "⃁ 500" as text, so it could
   not be added up; now it is a number shown with its sign. It was also lost from every PDF made
   here, because no bundled face had it, and words put on a page, edited text and headers drew an
   empty box for it and for ✓ ☐ ★ → and other signs. `scripts/fonts/add-signs.py` gives Amiri,
   Cairo and Inter the signs they lack; `typed_signs.rs` keeps it so. The iPhone app bundles the
-  same files. A sign or an emoji none of them has is still an empty box in added text. The sign
-  read from a scan was not tried.
+  same files. A sign or an emoji none of them has is still an empty box in added text, and the app
+  now says so. The sign read from a scan was not tried.
+- **A font chosen that has none of the letters** (H32): Arabic with Inter chosen was drawn as boxes
+  in added text, edited text, headers and watermarks, and so was Russian or Greek with Amiri or
+  Cairo. Such words are now drawn in the bundled font that has most of their letters, and the app
+  says which ("Inter does not have all the letters of this text, so it is written in Cairo").
+  `edit/faceCoverage.ts` lists what each font has (`scripts/fonts/coverage.py` writes it; a test
+  compares it with the files). The iPhone has the same rule in Swift (`EditFace.orBetter`), not run
+  yet. Still so: one text is written in one font, so Arabic and Russian in the same line leave
+  boxes for one of them, and the app says so.
 - **The same letter twice** ("ججه" in Amiri, some pairs in Nastaliq) is read twice by MuPDF too.
 
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)

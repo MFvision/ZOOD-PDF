@@ -189,6 +189,8 @@ export type AppAction =
       chosen?: ChosenAround;
       /** Where the new line that this change put on the page was typed: that box closes, and no other. */
       added?: NewTextPlace | null;
+      /** What a new line was drawn in, when the person is to be told. */
+      fontUsed?: FontUsed;
     }
   /**
    * An undo or a redo. `shape`: the pages of the file put back, whichever tool
@@ -599,7 +601,7 @@ function reduce(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         edit: {
-          ...bumpRevision({ ...state.edit, adding }, action.page, false, undefined, false, action.chosen?.after),
+          ...bumpRevision({ ...state.edit, adding }, action.page, action.fontUsed !== undefined, action.fontUsed, false, action.chosen?.after),
           stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
