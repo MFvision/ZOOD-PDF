@@ -77,6 +77,9 @@ Found while fixing Undo of a field's name, each proven on a form someone else ma
   page view now signs its marks, and the engine compares with the file as it was opened
   (`forms.fix_appearances` takes `view`). The box for the most characters spoke English in Arabic.
   All in `e2e/form-undo.spec.ts`, `e2e/browser-words.spec.ts`, `settle.rs` and `drawn_states.rs`.
+  Undo pressed while an answer, a new name or a link was still being written took back the step
+  before it (row L42, and the same for ticks and choices on a slow computer): `stepInView` in
+  `AppContext.tsx` now waits for the view to have written, as Save does.
   In a file over 150 MB, which is saved without that comparison, a mark that came with it is
   still taken for ours.
 - **For whoever runs the tests:** tools, form-fill and prepare-form saved under one file name, so

@@ -2637,6 +2637,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const next = direction === 'undo' ? undoStack : redoStack;
       // A stroke just lifted is not a step yet. It is the last thing done all the same.
       await penSettled();
+      // Nor is an answer, or a link between fields, that is still being written:
+      // on a busy computer Undo took back the one before it (2026-12-31).
+      await viewWrites.current?.quiet(COMMIT_SETTLE_MS);
       if (stepOfView(direction)) return;
       const doc = documentRef.current;
       if (!doc || !next(stateRef.current.edit.stack)) return;
@@ -3694,10 +3697,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // EmbedPDF's own Undo and Redo — its keys, and the buttons on its toolbars — are these.
   useEffect(() => {
     if (!embed) return;
+    // The first change of all is no step while it is still being written, and
+    // the key pressed then was dropped: it is taken, and waits (`stepInView`).
+    let asked = false;
+    const beingWritten = () => {
+      const id = capability<{ getActiveDocumentId(): string | null }>(embed, 'document-manager')?.getActiveDocumentId();
+      const writes = viewWrites.current;
+      if (!id || !writes || writes.pending() === 0 || !writes.touched(id)) return false;
+      if (!asked) {
+        asked = true;
+        void writes.quiet(COMMIT_SETTLE_MS).then(() => {
+          asked = false;
+          if (embedRef.current === embed) recheckCommands(embed);
+        });
+      }
+      return true;
+    };
     ownHistoryCommands(embed, {
       can: (direction) =>
         (truth.viewBehind() ? undefined : formHistory(embed)?.[direction === 'undo' ? 'canUndo' : 'canRedo']()) === true ||
-        (direction === 'undo' ? canUndoStack : canRedoStack)(stateRef.current.edit.stack),
+        (direction === 'undo' ? canUndoStack : canRedoStack)(stateRef.current.edit.stack) ||
+        (direction === 'undo' && beingWritten()),
       step: (direction) => void stepHistory(direction),
     });
   }, [embed, truth, stepHistory]);
