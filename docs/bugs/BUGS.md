@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 07:19 UTC, 01-01; 371 rows; recounted row by row at 07:19)
+## Count (updated 07:25 UTC, 01-01; 374 rows; recounted row by row at 07:25)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 302 | 0 () | 19 | 34 | 0 | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
+| 308 | 2 (L64, L70) | 13 | 35 | 0 | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 8 (D6, H14, J13, L18, P29, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
