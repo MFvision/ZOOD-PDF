@@ -521,6 +521,10 @@ const MAX_TRAILER_CANDIDATES: usize = 16;
 /// run's end.
 const MAX_OBJECT_HEADER: usize = 256;
 
+/// ZOOD: how far before its `stream` a dictionary is looked at for its length,
+/// when the stream has no end.
+const MAX_HINT: usize = 4096;
+
 /// ZOOD: how many times the file's own size all its streams together may hold.
 /// Objects do not overlap in a sound file, so once is enough for one; ten
 /// thousand streams that all end at one place asked for the file ten thousand
@@ -1560,6 +1564,9 @@ impl Reader<'_> {
         let mut markers = Vec::new();
         let mut oversized_number_warned = false;
         let mut at_line_start = true;
+        // ZOOD: once no `endstream` is left, it is not looked for again: each of
+        // fifty thousand streams looked through the rest of the file.
+        let mut ends_left = true;
         let mut pos = 0;
         while pos < buffer.len() {
             // Skip raw stream data: an uncompressed payload may embed
@@ -1570,10 +1577,15 @@ impl Reader<'_> {
                 && matches!(buffer.get(pos + STREAM_KEYWORD.len()), Some(b'\r' | b'\n'))
             {
                 let after_keyword = pos + STREAM_KEYWORD.len();
-                if let Some(relative) = buffer[after_keyword..]
-                    .windows(END_STREAM_KEYWORD.len())
-                    .position(|window| window == END_STREAM_KEYWORD)
-                {
+                let relative = if ends_left {
+                    buffer[after_keyword..]
+                        .windows(END_STREAM_KEYWORD.len())
+                        .position(|window| window == END_STREAM_KEYWORD)
+                } else {
+                    None
+                };
+                ends_left = relative.is_some();
+                if let Some(relative) = relative {
                     pos = after_keyword + relative + END_STREAM_KEYWORD.len();
                     at_line_start = false;
                     continue;
@@ -1637,10 +1649,12 @@ impl Reader<'_> {
         const OBJ_KEYWORD: &[u8] = b"obj";
         const STREAM_KEYWORD_LEN: usize = b"stream".len();
 
-        let head = &buffer[..stream_pos];
-        let obj_pos = head
-            .windows(OBJ_KEYWORD.len())
-            .rposition(|window| window == OBJ_KEYWORD)?;
+        // ZOOD: no further back than this, for each of many streams.
+        let near = stream_pos.saturating_sub(MAX_HINT);
+        let obj_pos = near
+            + buffer[near..stream_pos]
+                .windows(OBJ_KEYWORD.len())
+                .rposition(|window| window == OBJ_KEYWORD)?;
         let dict_region = &buffer[obj_pos + OBJ_KEYWORD.len()..stream_pos];
         // Nearest `/Length` in this object's dictionary; parsing it validates
         // that the match really is a key with an integer value.
