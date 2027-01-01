@@ -377,6 +377,7 @@ mod tests {
                 text: Some(c.to_string()),
                 gid: c as u32,
                 font: 0,
+                typed: false,
             })
             .collect()
     }

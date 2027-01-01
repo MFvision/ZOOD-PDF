@@ -56,6 +56,7 @@ impl Page {
                 text: Some(c.to_string()),
                 gid: 0,
                 font: self.font,
+                typed: false,
             });
         }
     }

@@ -368,6 +368,7 @@ impl Document {
                     text: Some(short(w.text.trim())),
                     gid: 0,
                     font: 0,
+                    typed: false,
                 });
             }
         }

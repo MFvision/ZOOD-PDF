@@ -1010,6 +1010,7 @@ mod tests {
                         text: Some(c.to_string()),
                         gid: 0,
                         font: 0,
+                        typed: false,
                     })
             })
             .collect();

@@ -880,6 +880,7 @@ impl<'a> Device<'a> for GlyphDevice {
             text,
             gid,
             font,
+            typed: false,
         });
     }
     fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {}
