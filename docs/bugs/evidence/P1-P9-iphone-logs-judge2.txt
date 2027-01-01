@@ -154,3 +154,48 @@ on the page, read aloud twice, P5's). UnsavedWorkUITests 1 of 3, BreakUITests 4 
 
 Not done: nothing was run by the judge; no real iPhone or iPad; no run that has bd6e2275 or
 0c9a9f0b (run 53050106708 on b9896024 was still going at 23:25 UTC).
+
+================================================================================================
+Part 2. 2027-01-01 03:25 UTC. Run 53067641212 on 8991b284 (branch claude/project-thread-6pyqzp,
+the join of the iPhone fixes), GitHub's Mac, simulators. Read from the job logs (copies in
+/mnt/project-files/iphone-joined/run4/). Nothing was run by the judge. Counts made by a script
+over the "Test Case ... passed/failed" lines.
+
+Jobs in when this was written: iPhone (164327437369), iPhone tools (164327437164), iPad unit
+tests (164327437313). Still running: iPad older tests (164327437304), iPad screens (164327437306).
+
+                        iPhone job              iPad unit tests
+tests                   478: 474 pass, 4 fail   437: 435 pass, 2 fail
+UnsavedWorkTests        22 of 22                22 of 22
+CloudScanTests          12 of 12                12 of 12
+ZBreakCrashTests        1 of 1                  1 of 1
+ScanTests (screens)     3 of 3                  (in the iPad's screen jobs)
+BreakTests              31 of 33                31 of 33
+UnsavedWorkUITests      3 of 3                  (screens)
+BreakUITests            9 of 9                  (screens)
+SigningTests 15 of 15, EditTests 19 of 19, LibraryTests 23 of 23, DocumentModelTests 4 of 4 on both.
+iPhone tools job: 44 tests, 42 pass, 2 fail.
+
+Failed, none of them a test of rows P1 to P9: BreakTests.testAFingerOnThePageReachesTheToolInHand
+and BreakTests.testReadAloudDoesNotSkipAScannedPageSilently (iPhone and iPad);
+AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool and
+EditUITests.testAnArabicHeaderAndPageNumbersAreAddedAndListed (iPhone);
+OpensWithoutUITests.testPagesTakenOutSayItInArabic and
+OnboardingUITests.testTheTourIsWalkedThroughRememberedAndFoundAgainInSettings (iPhone tools).
+
+P1  testASignatureDrawnInDarkModeIsDark passes on the iPhone and the iPad, in BreakTests (the
+    tester's copy) and UnsavedWorkTests (the builder's). The screen test
+    testASignatureMadeInDarkModeShowsOnThePage passes on the iPhone in BreakUITests and
+    UnsavedWorkUITests. iPad screens: awaited.
+P5  testWordsBeingTypedInEditSurviveLeavingAndClosing passes on the iPhone and the iPad in both
+    copies (it failed in run 53024763879). The screen tests
+    testWordsTypedInEditAreNotDroppedByAnotherButton and testWordsTypedInEditSurviveTheAppClosing
+    pass on the iPhone. iPad screens: awaited.
+P9  ZBreakCrashTests.testABookScannedPastTheLimitDoesNotEndTheApp passes on the iPhone and on
+    the iPad (not run on the iPad before); the builder's
+    testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut passes on both. ScanTests
+    3 of 3 on the iPhone: testIDModeComposesFrontAndBackOnOnePage, testBookModeSplitsASpreadIntoTwoPages,
+    testScansAPhotoFromTheLibraryIntoASearchablePDF (all three failed in run 53024763879). PASS,
+    with the limit that the iPad's screen tests of scanning are reread when their job ends.
+P2, P3, P4, P6, P7  the reread at a full run that was agreed: UnsavedWorkTests 22 of 22 on the
+    iPhone and on the iPad. They stay passed.
