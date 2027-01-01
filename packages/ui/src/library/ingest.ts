@@ -215,7 +215,7 @@ interface Added {
   guessedKind?: string;
 }
 
-const codeOf = (error: unknown): string => {
+export const codeOf = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === 'string') return code;
   return /^(E_[A-Z_]+)/.exec(String((error as Error)?.message ?? error))?.[1] ?? '';

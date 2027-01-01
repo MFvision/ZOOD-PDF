@@ -287,7 +287,7 @@ export function BatchPanel() {
       case 'done':
         return t('batch.state.done', { output: state.output });
       case 'failed': {
-        const reason = t(state.key, { ...state.params, message: state.message ?? '' });
+        const reason = t(state.key, state.params);
         return state.step === null ? reason : t('batch.state.failedAt', { step: stepName(state.step), reason });
       }
       case 'cancelled':
@@ -351,7 +351,7 @@ export function BatchPanel() {
                         {input.relative ?? input.name}
                       </span>
                       {state && (
-                        <span className="batch-file-state" dir="auto" title={state.state === 'failed' ? state.message : undefined}>
+                        <span className="batch-file-state" dir="auto">
                           {stateText(state)}
                         </span>
                       )}

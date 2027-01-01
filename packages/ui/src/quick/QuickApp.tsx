@@ -128,6 +128,9 @@ function QuickWindow() {
   const setState = (key: number, state: FileState) => setStates((current) => new Map(current).set(key, state));
   const setOutput = (key: number, path: string) => setOutputs((current) => new Map(current).set(key, path));
 
+  /** What a tool takes again of `all` when `some` did not work: those alone, or all of them where one file is made of all. */
+  const again = (picked: QuickTool, some: number[], all: readonly number[]) => (picked.id === 'combine' && some.length > 0 ? [...all] : some);
+
   /** Runs `picked` on the files (or only those at `only`), with these options. */
   const run = async (picked: QuickTool, withOptions: unknown, only?: readonly number[], list: QuickJob['files'] = files) => {
     const keys = only ?? list.map((_, key) => key);
@@ -172,7 +175,7 @@ function QuickWindow() {
     }
     // A protected file: ask for its password, then run again for those files alone.
     const locked = [...finals.entries()].filter(([, state]) => wantsPassword(state)).map(([key]) => key);
-    setRetry(locked);
+    setRetry(again(picked, locked, keys));
     if (locked.length > 0) setUnlocking(true);
     setPhase(locked.length > 0 ? 'options' : 'done');
     const ended = [...finals.values()];
@@ -194,10 +197,10 @@ function QuickWindow() {
     if (tool && ready) void run(tool, options, retry.length > 0 ? retry : undefined);
   };
 
-  /** Runs the tool again on the files that failed, and only those. */
+  /** Runs the tool again on the files that failed. */
   const tryAgain = () => {
     const failed = [...states.entries()].filter(([, state]) => state.state === 'failed').map(([key]) => key);
-    if (tool && failed.length > 0) void run(tool, options, failed);
+    if (tool && failed.length > 0) void run(tool, options, again(tool, failed, [...states.keys()]));
   };
 
   /** A tool chosen or named: the editor's own opens there; one that needs nothing runs now. */
@@ -261,14 +264,11 @@ function QuickWindow() {
       case 'done':
         return t('batch.state.done', { output: state.output });
       case 'failed':
-        return t(state.key, { ...state.params, message: state.message ?? '' });
+        return t(state.key, state.params);
       case 'cancelled':
         return t('batch.state.cancelled');
     }
   };
-
-  /** The engine's own words for a failure, kept to the tooltip (they are in the log too). */
-  const failedDetail = (state: FileState | undefined) => (state?.state === 'failed' ? state.message : undefined);
 
   const stateIcon = (state: FileState | undefined) => {
     switch (state?.state) {
@@ -303,9 +303,7 @@ function QuickWindow() {
       <span className="quick-file-name" dir="auto" title={item.path}>
         {item.name}
       </span>
-      <span className="quick-file-note" title={failedDetail(states.get(key))}>
-        {states.has(key) ? describe(states.get(key)) : formatSize(item.size, lang)}
-      </span>
+      <span className="quick-file-note">{states.has(key) ? describe(states.get(key)) : formatSize(item.size, lang)}</span>
     </>
   );
 
