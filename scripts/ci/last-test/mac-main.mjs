@@ -122,6 +122,16 @@ async function correct(has, old, now) {
 }
 
 const THINGS = {
+  // Asked of the installed app itself: what is tested follows from it.
+  async 'which engine draws'() {
+    stop();
+    const log = join(work, 'engine.log');
+    const app = spawn('sh', ['-c', `WARRAQ_DEBUG=1 exec "${binary}" > "${log}" 2>&1`], { stdio: 'ignore' });
+    const line = await until('the app to say it', () => existsSync(log) && readFileSync(log, 'utf8').split('\n').find((one) => one.includes('core engine =')), 60_000);
+    app.kill();
+    const library = execFileSync('find', [APP, '-name', '*pdfium*.dylib'], { encoding: 'utf8' }).trim();
+    console.log(`ENGINE on the Mac: the installed app says "${line.split('=')[1].trim()}"; PDFium's library in it: ${library || 'none'}`);
+  },
   async 'correct a bold word and a red one, in English and Arabic'() {
     const file = fixture('fixtures/convert-quality/mixed-looks.pdf');
     const was = await looks(file);

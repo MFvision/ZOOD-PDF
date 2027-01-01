@@ -22,7 +22,7 @@ on:
         description: 'Which parts: all, or names with spaces between'
         default: 'all'
       specs:
-        description: 'For the part "clicks": only these specs'
+        description: 'For the part "clicks": only these specs. For "mac" alone: only the things with these words'
         default: ''
       old:
         description: 'For the part "update": the version people have now'
@@ -233,4 +233,6 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: bash last-test/scripts/ci/last-test/install-mac.sh
       - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
-      - run: node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD"
+      - run: node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD" $ONLY
+        env:
+          ONLY: ${{ inputs.parts == 'mac' && inputs.specs || '' }}
