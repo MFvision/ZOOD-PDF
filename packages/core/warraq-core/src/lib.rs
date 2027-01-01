@@ -184,6 +184,9 @@ pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    /// Where the letters stand that a page read so far draws twice, and a
+    /// reading has once (`second_copies`); nothing for a page with none.
+    twice: std::cell::RefCell<std::collections::HashMap<usize, Vec<(f32, f32)>>>,
     edit_cache: edit_view::Cache,
     /// The page last looked at for tables, and what was found on it.
     tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
@@ -212,6 +215,7 @@ impl Document {
             pdf,
             render,
             lines_cache: Default::default(),
+            twice: Default::default(),
             edit_cache: Default::default(),
             tables: Default::default(),
             textless: Default::default(),
@@ -355,6 +359,10 @@ impl Document {
             _ => std::slice::from_ref(&reading),
         };
         let page = self.read_glyph_sets(index, readings)?;
+        if !page.copies.is_empty() {
+            let places = page.copies.iter().map(|(place, _)| *place).collect();
+            self.twice.borrow_mut().insert(index, places);
+        }
         let mut wanted = None;
         let mut first: Option<Vec<TextLine>> = None;
         for (r, set) in readings.iter().zip(page.sets) {
@@ -646,6 +654,7 @@ impl Document {
     /// is forgotten, so what only reads uses `self.pdf` (row J28).
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
+        self.twice.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
@@ -688,6 +697,7 @@ impl Document {
         let bytes = self.pdf.save_to_vec()?;
         let render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
+        self.twice.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
