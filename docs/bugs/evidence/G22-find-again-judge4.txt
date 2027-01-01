@@ -1,0 +1,22 @@
+G22 (searching a second time: the old words stay in the box unchosen, new words are added to them)
+Fourth judge, 2027-01-01 05:40 to 06:33 UTC. Web app in Chromium on Linux only.
+
+Judged: f6cb40fb (one commit on ec5ceae8, branch find-keys; one line in packages/ui/vite/embedPatches.ts and a
+new test "opened again after a search" in apps/web/e2e/find-typing.spec.ts).
+Before: ec5ceae8's build with f6cb40fb's test file.
+
+VERDICT: PASS at f6cb40fb.
+
+1. The repair's own test
+   before  find-typing.spec.ts: 1 failed (the new test), 9 passed; the new test alone four times: 4 failed
+   after   find-typing.spec.ts three times over: 30 passed, 0 failed
+2. My lists (in /mnt/project-files/judge4/pr158/), after
+   judge4-find7  Escape, 200 ms or 1 s, Ctrl+F, "a b c " typed at once: 24 of 24 fast runs hold "a b c " (9 of 24
+                 before, by my count at ec5ceae8) and 4 of 4 late ones; the page never turned
+   judge4-find6  a second search at a person's speed (long file and form; Enter or not; 1 s and 3 s after Escape):
+                 "open" 80 of 80
+   judge4-find4  form and long file, words, Escape or a press on the page, Ctrl+F, words, slow, fast and 120 ms:
+                 12 of 12, the form field keeps "Sara" every time
+   judge4-find2  Ctrl+F 0, 300, 1000 and 4000 ms after a file opens or after page 40 is asked: 8 of 8, right page
+3. Neighbours after: reader-basics, tabs, view, redact-search: 89 passed, 0 failed (run with LC_ALL=C.UTF-8)
+Logs: /mnt/project-files/judge4/g22/ (g22.sh, g22.log, notes).
