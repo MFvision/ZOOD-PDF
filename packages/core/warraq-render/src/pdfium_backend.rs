@@ -118,11 +118,58 @@ impl RenderDoc for PdfiumDoc {
     fn drawing(&self, index: usize) -> Result<crate::Drawing, RenderError> {
         self.text.drawing(index)
     }
+    fn inked_glyphs(&self, index: usize) -> Result<crate::InkedGlyphs, RenderError> {
+        self.text.inked_glyphs(index)
+    }
+    fn looks(&self, index: usize) -> Result<crate::Looks, RenderError> {
+        self.text.looks(index)
+    }
+    fn content(&self, index: usize) -> Option<&[u8]> {
+        self.text.content(index)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PDFium draws; what a page says, what its words are set in, what they
+    /// paint and its content are read by the one reader, as in a browser. The
+    /// last three were not passed on, and the computer app was told nothing
+    /// was there: Edit and Word lost bold, colour and size, and a mark to
+    /// redact was not fitted to its word (2027-01-01). Needs the library.
+    #[test]
+    fn a_page_is_read_the_same_with_either_engine_drawing_it() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/");
+        for name in [
+            "corpus/arabic/generated/chrome-notosansarabic-form-layout.pdf",
+            "corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf",
+            "fixtures/redact/gradient-titles.pdf",
+        ] {
+            let bytes = std::fs::read(format!("{dir}{name}")).unwrap();
+            let Ok(doc) = PdfiumDoc::open(bytes.clone(), None) else {
+                continue;
+            };
+            let reader = crate::hayro_backend::HayroDoc::open(bytes, None).unwrap();
+            let (looks, inked) = (doc.looks(0).unwrap(), doc.inked_glyphs(0).unwrap());
+            assert!(!looks.glyphs.is_empty(), "{name}");
+            assert_eq!(looks, reader.looks(0).unwrap(), "{name}");
+            assert!(!inked.2.is_empty(), "{name}");
+            assert_eq!(inked, reader.inked_glyphs(0).unwrap(), "{name}");
+            assert!(doc.content(0).is_some(), "{name}");
+            assert_eq!(doc.content(0), reader.content(0), "{name}");
+            assert_eq!(
+                doc.marked_glyphs(0).unwrap(),
+                reader.marked_glyphs(0).unwrap(),
+                "{name}"
+            );
+            assert_eq!(
+                doc.drawing(0).unwrap(),
+                reader.drawing(0).unwrap(),
+                "{name}"
+            );
+        }
+    }
 
     /// The sizes read once as the file opens are the ones PDFium gives for
     /// each page opened by itself, which is how they were read before: turned

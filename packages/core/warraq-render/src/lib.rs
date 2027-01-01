@@ -132,6 +132,9 @@ pub const MAX_LETTERS: usize = 20_000;
 /// A page's glyphs, the marked content they stand in, and what each paints.
 pub type InkedGlyphs = (Vec<PositionedGlyph>, MarkedGlyphs, Vec<Option<[f32; 4]>>);
 
+/// What an engine that draws pages answers. Each says all of it: one that
+/// answered "nothing known" by leaving a question out took bold, colour and
+/// size from Edit and Word in the computer app, and in no browser.
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
     /// Page size in points after rotation.
@@ -146,9 +149,7 @@ pub trait RenderDoc {
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError>;
     /// The page's content as it was read to be drawn, white space between
     /// its streams; `None` when there is none, or it is not known.
-    fn content(&self, _index: usize) -> Option<&[u8]> {
-        None
-    }
+    fn content(&self, index: usize) -> Option<&[u8]>;
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
@@ -156,14 +157,9 @@ pub trait RenderDoc {
     /// space: `[x0, top, x1, bottom]`. `None` for one that paints nothing, a
     /// space or a letter of a scan's invisible text; no boxes at all where the
     /// backend cannot say.
-    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError> {
-        let (glyphs, marked) = self.marked_glyphs(index)?;
-        Ok((glyphs, marked, Vec::new()))
-    }
+    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError>;
     /// What each glyph of the page is set in; none where the backend cannot say.
-    fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
-        Ok(Looks::default())
-    }
+    fn looks(&self, index: usize) -> Result<Looks, RenderError>;
 }
 
 /// `bytes` are shared, not copied: a 268 MB file was held once by the object
