@@ -1042,6 +1042,9 @@ unread. Not released.
   Tables of short names and small quantities are read (Tesseract dropped most of their lines,
   before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
   read is named in the result, in Scan & OCR and in a batch.
+  Dates and numbers made of 1s (11/11/2026, 11,111) keep them all: a 1 that was not read is put
+  back where its stroke stands in the picture, and the page is named. In the Inter typeface some
+  dates such as 11/11/2011 are still misread, on pages that are named.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.
@@ -1053,10 +1056,16 @@ unread. Not released.
 - **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
   and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
   the test page by a pixel or two shows the same misses on Linux: do that before calling a change
-  to `ocr/lines.ts` done.
+  to `ocr/lines.ts` done, and read pages nobody tuned it on: a repair of «V» and «IV» once made
+  a whole column of sevens into them, and only a judge's fresh page showed it.
 - **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
   not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
-  cell is not seen, and a single V or IV in an Arabic table reads as ٧ or ١٧. A number read wrong
+  cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
+  then named. A code or an unsure number alone in its cell is read three more times and the
+  readings compared (`ocr/codes.ts`); an L alone in a cell is often not read, and the page is named.
+  Lengths with an Arabic unit («4م», «40م») are read in part, and the page is named for the rest.
+  `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
+  printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
   with as many digits as the print has is not noticed: amounts off a poor scan need checking.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
