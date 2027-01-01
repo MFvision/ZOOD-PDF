@@ -126,6 +126,7 @@ describe('the iPhone’s converter', () => {
       ['lined-words', 'docx', false],
       ['lined-words', 'pptx', false],
       ['doc-tables', 'xlsx', false],
+      ['../export/arabic-table', 'xlsx', false],
     ] as const) {
       it(`makes the computer’s own file: ${file}.pdf to ${format}${textOnly ? ', text only' : ''}`, { timeout: 60_000 }, async () => {
         const doc = openDoc(module, new Uint8Array(readFileSync(`${root}tests/fixtures/convert-quality/${file}.pdf`)));
@@ -154,6 +155,15 @@ describe('the iPhone’s converter', () => {
         const [one, other] = [unzipSync(new Uint8Array(phone!)), unzipSync(computer!.bytes)];
         expect(Object.keys(one)).toEqual(Object.keys(other));
         for (const [path, bytes] of Object.entries(other)) expect(strFromU8(one[path]!, true) === strFromU8(bytes, true), path).toBe(true);
+        if (!file.endsWith('arabic-table')) return;
+        // Row J14: the table stood back to front, a deduction was text and 00123 was 123.
+        // The same page and cells are in the app's own ExportTests.
+        const sheet = strFromU8(one['xl/worksheets/sheet1.xml']!);
+        expect(sheet).toContain('rightToLeft="1"');
+        const cells = [...sheet.matchAll(/<c r="([A-F]4)"[^>]*>(?:<v>([^<]*)<\/v>|<is><t[^>]*>([^<]*)<\/t><\/is>)<\/c>/g)];
+        expect(cells.map(([, at, number, text]) => [at, number ? Number(number) : text])).toEqual([
+          ['A4', 1], ['B4', 'سارة العتيبي'], ['C4', '00123'], ['D4', 5000.5], ['E4', -100], ['F4', 'أجهزة مكتبية للفرع الرئيسي في الرياض حسب العقد'],
+        ]);
       });
     }
 

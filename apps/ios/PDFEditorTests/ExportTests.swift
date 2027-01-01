@@ -222,6 +222,44 @@ final class ExportTests: XCTestCase {
         model.close()
     }
 
+    /// What each cell of the first sheet holds, by its name ("B3"): a number
+    /// as the file has it, or its text.
+    private func cells(_ book: Data) throws -> [String: String] {
+        let xml = try XCTUnwrap(ZipReader.entry(named: "xl/worksheets/sheet1.xml", in: book).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(xml.contains("rightToLeft=\"1\""), "column A stands on the right")
+        let cell = try NSRegularExpression(pattern: "<c r=\"([A-Z]+[0-9]+)\"[^>]*>(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)</c>")
+        let source = xml as NSString
+        var found: [String: String] = [:]
+        for match in cell.matches(in: xml, range: NSRange(location: 0, length: source.length)) {
+            let number = match.range(at: 2)
+            found[source.substring(with: match.range(at: 1))] = number.location != NSNotFound
+                ? "number \(source.substring(with: number))" : source.substring(with: match.range(at: 3))
+        }
+        return found
+    }
+
+    /// Bug list, J14: in Excel made on the iPhone an Arabic table stood back
+    /// to front, a deduction in brackets was text its total missed, and the
+    /// employee number 00123 was 123.
+    func testAnArabicTableInExcelReadsAsItDoesOnThePage() async throws {
+        let model = try await PartB.loadedModel("arabic-table", in: folder)
+        let found = try cells(Data(contentsOf: try await Exporter.excel(model)))
+        let rows = [
+            ["م", "الاسم", "رقم الموظف", "الراتب", "الحسم", "البيان"],
+            ["number 1", "سارة العتيبي", "00123", "number 5000.5", "number -100", "أجهزة مكتبية للفرع الرئيسي في الرياض حسب العقد"],
+            ["number 2", "خالد الدوسري", "00124", "number 6250", "-", "صيانة"],
+            ["number 3", "ريم الشهري", "00125", "number 7100.25", "number -20", "توريد وتركيب أثاث للفرع الثاني في جدة حسب العقد"],
+        ]
+        // The title stands in row 1, and an empty row parts it from the table.
+        for (r, row) in rows.enumerated() {
+            for (c, wanted) in row.enumerated() {
+                let name = "\(["A", "B", "C", "D", "E", "F"][c])\(r + 3)"
+                XCTAssertEqual(found[name]?.replacingOccurrences(of: "\\.0$", with: "", options: .regularExpression), wanted, name)
+            }
+        }
+        model.close()
+    }
+
     func testCompressedAndPDFACopiesComeFromTheCore() async throws {
         let model = try await PartB.loadedModel("chrome-notonaskh-justified-3pages", in: folder)
         let (compressed, report) = try await Exporter.compressed(model, imageDPI: 100, jpegQuality: 70)

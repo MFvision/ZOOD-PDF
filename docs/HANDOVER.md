@@ -1121,6 +1121,10 @@ a list or a table changed the lines round it. Not released.
   tests passed; three stopped on a mistake of their own (one file copied twice), corrected since:
   see the pull request for the run after it. Charts on slides are drawn by Apple's viewer too. Not
   tried on a real iPhone.
+- **PDF to Excel on the iPhone (row J14)** is right for the same reason: an Arabic table stands the right way
+  round, (100) is a number and 00123 stays 00123. Shown on Linux with the built file and the real engine
+  (`converter.test.ts`) on `tests/fixtures/export/arabic-table.pdf`; the app's own test of it,
+  `ExportTests/testAnArabicTableInExcelReadsAsItDoesOnThePage`, is written and not run yet.
 - **A damaged chart** (found by the checker) took the whole presentation with it. Now it is drawn
   without the limits that make no sense, or left out and counted.
 
