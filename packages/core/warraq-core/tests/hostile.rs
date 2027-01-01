@@ -1071,6 +1071,37 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
             ],
         ),
     );
+    // Letters a page draws itself are measured, to tell whether they are bold.
+    let long = "0 0 m 1 1 l ".repeat(20_000);
+    let deep = "q ".repeat(50_000);
+    let matrices = "1e10 0 0 1e10 0 0 cm ".repeat(200);
+    for (case, matrix, letter) in [
+        ("empty", "0.001 0 0 0.001 0 0", ""),
+        ("endless numbers", "0.001 0 0 0.001 0 0", "1e38 1e38 m -1e38 1e38 l 1e400 -1e38 l 99999999999999999999999999999999999999999999 0 l h f"),
+        ("endless curves", "0.001 0 0 0.001 0 0", "0 0 m 1e30 1e30 1e30 1e30 1e30 1e30 c 0 0 0 0 v 0 0 0 0 y h f"),
+        ("one point", "0.001 0 0 0.001 0 0", "5 5 m 5 5 l h f"),
+        ("no end", "0.001 0 0 0.001 0 0", long.as_str()),
+        ("deep", "0.001 0 0 0.001 0 0", deep.as_str()),
+        ("many matrices", "0.001 0 0 0.001 0 0", matrices.as_str()),
+        ("garbage", "0.001 0 0 0.001 0 0", "<<>>(((( m l c h f [ ] /x BT ET 1 2 3 4 5 6 7 8 9 c Q Q Q cm 1 cm BI ID"),
+        ("a matrix of nothing", "0 0 0 0 0 0", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+        ("a short matrix", "0.001", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+        ("an endless matrix", "1e38 0 0 1e38 0 0", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+    ] {
+        let font = format!("<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [{matrix}] /CharProcs << /a 7 0 R /b 7 0 R /c 5 0 R /d 99 0 R >> /Encoding << /Differences [97 /a /b /c /d] >> /FirstChar 97 /LastChar 100 /Widths [500 500 500 500] /FontDescriptor 6 0 R /Resources << >> >>");
+        add(
+            &format!("a letter the page draws itself: {case}"),
+            page_with(
+                b"BT /F1 12 Tf 72 700 Td (abab) Tj ET",
+                "<< /Font << /F1 5 0 R >> >>",
+                &[
+                    s(&font),
+                    s("<< /Type /FontDescriptor /FontName /ABCDEF+Cairo-Regular /Flags 4 >>"),
+                    stream("", format!("500 0 d0 {letter}").as_bytes()),
+                ],
+            ),
+        );
+    }
     add(
         "simple font with /Differences past 255 and /FirstChar > /LastChar",
         page_with(

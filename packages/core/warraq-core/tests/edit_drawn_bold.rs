@@ -8,8 +8,12 @@ use warraq_core::{CoreError, Document};
 const CAIRO: &[u8] = include_bytes!("../../../../packages/ui/public/fonts/Cairo-Variable.ttf");
 
 fn page() -> Document {
+    open("drawn-bold")
+}
+
+fn open(name: &str) -> Document {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
-    let bytes = std::fs::read(format!("{root}/edit/drawn-bold.pdf")).unwrap();
+    let bytes = std::fs::read(format!("{root}/edit/{name}.pdf")).unwrap();
     Document::open(bytes, None).unwrap()
 }
 
@@ -65,4 +69,17 @@ fn bold_that_is_drawn_stays_bold_when_its_line_is_corrected() {
     assert_eq!(bold(&mut doc, 0), ["Sunday morning", "الأحد صباحا"]);
     correct(&mut doc, 1, "الإدارة", "المالية");
     assert_eq!(bold(&mut doc, 1), ["محضر اجتماع المالية"]);
+}
+
+/// A chart of matplotlib has letters the page draws itself too, each font under
+/// the name of its own face. Every plain word was read as bold, as the font was
+/// taken for another of its name, which a browser makes bold from (row L165).
+#[test]
+fn letters_drawn_under_the_name_of_their_own_face_are_as_bold_as_it_says() {
+    let mut doc = open("drawn-named");
+    let titles = [
+        "Quarterly sales by branch in thousands",
+        "Figures are checked by the finance office",
+    ];
+    assert_eq!(bold(&mut doc, 0), titles);
 }
