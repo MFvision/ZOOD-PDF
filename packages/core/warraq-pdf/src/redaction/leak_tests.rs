@@ -200,7 +200,6 @@ fn a_form_whose_kind_is_kept_apart_is_cut() {
 
 #[test]
 fn a_form_whose_place_is_kept_apart_is_cut() {
-    let plain = form(&format!("/Resources << {FONTS} >>"), WORD);
     gone(file(
         &format!("/Fm Do {KEPT}"),
         "/XObject << /Fm 6 0 R >>",
@@ -294,6 +293,82 @@ fn what_a_structure_written_in_one_piece_says_of_the_word_goes() {
             ),
         ],
     ));
+}
+
+#[test]
+fn what_else_the_structure_says_of_the_word_goes() {
+    for said in [
+        "/ID (Secret)",
+        "/A << /O /UserProperties /P [<< /N (n) /V (Secret) >>] >>",
+        "/A [<< /O /Table /Summary (Secret) /RowSpan 2 >> 0]",
+        "/A 23 0 R",
+    ] {
+        let left = left_of(file(
+            &format!("/P << /MCID 0 >> BDC {WORD} EMC /P << /MCID 1 >> BDC {KEPT} EMC"),
+            "",
+            ("", TREE),
+            &[
+                (
+                    20,
+                    "<< /Type /StructTreeRoot /K [21 0 R 22 0 R] \
+                     /IDTree << /Kids [<< /Limits [(Secret) (other)] /Names [(Secret) 21 0 R (other) 22 0 R] >>] >> >>"
+                        .into(),
+                ),
+                (21, format!("<< /S /TH /P 20 0 R /Pg 3 0 R {said} /K 0 >>")),
+                (
+                    22,
+                    "<< /S /TD /P 20 0 R /Pg 3 0 R /ID (other) /A << /O /Table /Headers [(Secret)] >> /K 1 >>".into(),
+                ),
+                (23, "<< /O /Table /Summary (Secret) >>".into()),
+            ],
+        ));
+        assert_eq!(left.matches("Secret").count(), 0, "{said}: {left}");
+        assert!(left.contains("/ID(other)"), "{said}: {left}");
+        assert_eq!(left.contains("/RowSpan 2"), said.contains("RowSpan"));
+    }
+}
+
+/// Not under the mark, but of the page, as its thumbnail is: nothing shows it.
+#[test]
+fn what_the_page_keeps_and_does_not_show_goes() {
+    for (resources, page) in [
+        ("/XObject << /Fm 6 0 R >>", ""),
+        ("/Pattern << /PT 7 0 R >>", ""),
+        ("", "/Metadata 8 0 R"),
+        ("", "/AA << /O << /S /JavaScript /JS (Secret) >> >>"),
+    ] {
+        gone(file(
+            KEPT,
+            resources,
+            (page, ""),
+            &[
+                (6, form(&format!("/Resources << {FONTS} >>"), WORD)),
+                (
+                    7,
+                    stream(
+                        &format!("/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << {FONTS} >>"),
+                        WORD,
+                    ),
+                ),
+                (8, stream("/Type /Metadata /Subtype /XML", "<x>Secret</x>")),
+            ],
+        ));
+    }
+}
+
+/// A form that nothing but another form draws, by the page's names, stays.
+#[test]
+fn a_form_drawn_by_another_ones_names_is_kept() {
+    let left = left_of(file(
+        "/Fm Do",
+        "/XObject << /Fm 6 0 R /Fx 7 0 R >>",
+        ("", ""),
+        &[
+            (6, form("", "/Fx Do")),
+            (7, form(&format!("/Resources << {FONTS} >>"), KEPT)),
+        ],
+    ));
+    assert!(left.contains("Kept"), "{left}");
 }
 
 #[test]
