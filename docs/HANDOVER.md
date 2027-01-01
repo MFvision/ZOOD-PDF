@@ -17,12 +17,15 @@ are of those days.
   `embed/embedControl.ts` now listens to the file on screen only.
 - A file left at its top stood a quarter of a page down each time its tab was come back to: only a
   file opened for the first time was put at its start after its zoom (`holdStart` in
-  `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to.
+  `EmbedViewer.tsx`). One come back to is now too, unless it has a page to go to, or the person has
+  moved its pages already (`movedSince` in `embed/readingKeys.ts`).
+- A tab clicked with the mouse kept the keyboard: Page Down and Space did nothing for the pages until
+  they were clicked. It lets go of it now (`TabBar.tsx`); a tab chosen by key keeps it.
 - G23's other half, the turn gone on coming back, did not happen on this version any more (the work
   on page turns in PR 158 is the likely cure): 32 of 32 tries kept the turn without these repairs,
   at full speed, and 16 of 16 with them on a computer slowed 4 and 8 times. It has a test now.
 
-Tests: `reader-basics.spec.ts`, the last four. Run on Linux only.
+Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 

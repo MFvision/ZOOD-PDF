@@ -161,6 +161,27 @@ export function readingKey(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaK
   }
 }
 
+/** When the person last moved the pages: the wheel, a finger or a reading key. */
+let movedAt = -Infinity;
+
+/** Notes when the person moves the pages (`movedSince`). Returns the unsubscribe. */
+export function watchMoves(): () => void {
+  const moved = (event: Event) => {
+    if (event instanceof KeyboardEvent && readingKey(event) === null) return;
+    movedAt = performance.now();
+  };
+  const moves = ['wheel', 'touchmove', 'keydown'] as const;
+  for (const move of moves) window.addEventListener(move, moved, { capture: true, passive: true });
+  return () => {
+    for (const move of moves) window.removeEventListener(move, moved, true);
+  };
+}
+
+/** Whether the person has moved the pages since then (`performance.now()`). */
+export function movedSince(time: number): boolean {
+  return movedAt >= time;
+}
+
 /** One press of an arrow key, as a browser scrolls for it. */
 const LINE = 40;
 

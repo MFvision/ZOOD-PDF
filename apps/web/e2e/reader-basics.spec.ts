@@ -1981,3 +1981,58 @@ test('a file left at its top is at its top when its tab is come back to', async 
   }
   expect(tops).toEqual([first, first]);
 });
+
+test('the wheel, turned just after a tab is come back to, is not taken back', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  const moved: Record<string, unknown>[] = [];
+  const waits = [200, 250, 300, 350, 500];
+  for (const wait of waits) {
+    await expect(documentStatus(page)).toContainText(/of 1$/);
+    await page.waitForTimeout(1500);
+    await tabs.nth(0).click();
+    await expect(documentStatus(page)).toContainText('of 100');
+    await page.waitForTimeout(wait);
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(2000);
+    // At least most of the turn: the zoom set meanwhile may take a little of it.
+    moved.push({ wait, down: (await scrolled(page)).top > 300 });
+    await page.keyboard.press('Home');
+    await atRest(page);
+    await tabs.nth(1).click();
+  }
+  expect(moved).toEqual(waits.map((wait) => ({ wait, down: true })));
+});
+
+// The tab kept the keyboard: Page Down, Space and the arrows did nothing for
+// the pages until they were clicked (2027-01-01).
+test('a tab chosen with the mouse hands the keyboard to the pages, one chosen by key keeps it', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  await expect(documentStatus(page)).toContainText(/of 1$/);
+  await page.waitForTimeout(1500);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  await tabs.nth(0).click();
+  await expect(documentStatus(page)).toContainText('of 100');
+  await page.waitForTimeout(1500);
+  const before = (await scrolled(page)).top;
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before + 400);
+  await tabs.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(documentStatus(page)).toContainText(/of 1$/);
+  await page.waitForTimeout(1500);
+  await expect(tabs.nth(1)).toBeFocused();
+});
