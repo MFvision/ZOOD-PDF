@@ -78,12 +78,14 @@ pub(super) struct Counts {
     pub paths: usize,
 }
 
-/// The resource groups whose members are redrawn from copies.
+/// The resource groups whose members are redrawn from copies, and the fonts,
+/// whose letters can be drawings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Group {
     XObject,
     State,
     Pattern,
+    Font,
 }
 
 impl Group {
@@ -92,6 +94,7 @@ impl Group {
             Group::XObject => b"XObject",
             Group::State => b"ExtGState",
             Group::Pattern => b"Pattern",
+            Group::Font => b"Font",
         }
     }
 }
@@ -1873,6 +1876,20 @@ pub(super) fn used_names(content: &[u8]) -> BTreeSet<(Group, Vec<u8>)> {
         .collect()
 }
 
+/// The fonts a content stream sets, and the lists of properties it names.
+pub(super) fn used_fonts_and_lists(content: &[u8]) -> (BTreeSet<Vec<u8>>, BTreeSet<Vec<u8>>) {
+    let (mut fonts, mut lists) = (BTreeSet::new(), BTreeSet::new());
+    for op in ops(content) {
+        let (names, at) = match op.operator.as_slice() {
+            b"Tf" => (&mut fonts, 0),
+            b"BDC" | b"DP" => (&mut lists, 1),
+            _ => continue,
+        };
+        names.extend(op.name(at).map(<[u8]>::to_vec));
+    }
+    (fonts, lists)
+}
+
 /// What a `Do` becomes.
 enum Drawn {
     /// Not drawn at all.
@@ -1894,7 +1911,7 @@ fn fresh_name(taken: &mut BTreeSet<Vec<u8>>) -> Vec<u8> {
 }
 
 /// What says a word again, in the properties of marked content.
-const SAID: [&[u8]; 3] = [b"ActualText", b"Alt", b"E"];
+pub(super) const SAID: [&[u8]; 3] = [b"ActualText", b"Alt", b"E"];
 
 /// Takes the words out of a list of properties.
 pub(super) fn unsaid(list: &mut Dictionary) {

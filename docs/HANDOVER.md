@@ -354,6 +354,23 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
 
+## Redact: the rarer places that said a word again (2027-01-01)
+
+The judge's second twenty kinds of page; 14 kept the word, none does now.
+
+- **A tag that held the word** keeps only what it is and where it stands. All else goes, the same from the tags
+  above it: how it is spoken, a file beside it (LaTeX can keep a formula's words there), what only its program
+  knows. Of its attributes, and its class's, what is numbers and names stays, and what is words goes. Other tags of that class lose
+  those words too.
+- **The page** loses settings, drawn letters (Type 3 fonts) and named properties with words that nothing on it
+  uses, the names of its parts to measure in, its files, and words under keys the rules do not know. The lists of
+  a form that was cut are cleaned the same way.
+
+**Measured:** 4 tests, all failing before; of the judge's 81 pages with the word under the mark or among the page's
+leftovers none keeps it; its 68 pages that draw in odd ways lose nothing (Poppler and PDFium); 728 redactions in real and
+test files come out the same. **Limits:** a file that a tag named and the list of attachments names too stays an
+attachment; another page that shares a list still names what this one dropped.
+
 ## Redact: told when a bookmark, the title or the author still says the words (2027-01-01)
 
 A heading was blacked out and the list of bookmarks still had it, as the document's title may; they are no
