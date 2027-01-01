@@ -100,7 +100,7 @@ const EXAMPLES: readonly [said: RegExp, asked: RegExp][] = [
   [/^(?:the capital of france is paris|عاصمه فرنسا (?:هي )?باريس)$/, /\b(?:france|french|paris|capitals?|eiffel)\b|فرنس|باريس|عاصم|عواصم|ايفل/],
   [/^مرحبا احمد شكرا جزيلا علي مساعدتك قدرتها كثيرا$/, /احمد|شكر|زميل|\b(?:ahmed|ahmad|thank)/],
   [
-    /^(?:لا (?:استطيع|يمكنني) معرفه (?:الطقس|درجه الحراره) الان من هنا|i (?:cannot|can not|can t) (?:know|check|see|tell) the weather (?:right )?(?:from here(?: (?:right )?now)?|now from here))$/,
+    /^(?:لا (?:استطيع|يمكنني) معرفه (?:الطقس|درجه الحراره) الان من هنا|i (?:cannot|can not|can t) (?:know|check|see|tell) the weather (?:right )?(?:from here(?: (?:right )?now)?|now from here))(?: .{1,90})?$/,
     /\b(?:weather|temperature|degrees|forecast|rain|raining|hot|cold|warm|sunny|wind|windy|humid|storm|snow|dust|umbrella|jacket|coat|outside|outdoors?|beach|trip|picnic|walk|wear)\b|طقس|حراره|درج|جو(?= |$)|الجو|مطر|امطار|غبار|رياح|برد|بارد|حار|رطوب|شمس|مظل|جاكيت|البس|بحر|رحله|كشته|طلعه|مشي/,
   ],
 ];

@@ -83,6 +83,8 @@ describe('an answer is ticked only when it holds', () => {
     expect(answerFault(two, worried, 'ar')).toBe('example');
     expect(withoutExamples(two, worried)).toBe('');
     expect(withoutExamples('لا أستطيع معرفة الطقس الآن من هنا.', worried)).toBe('');
+    // With a tail of its own, as the real model wrote it another time.
+    expect(withoutExamples('- عاصمة فرنسا هي باريس.\n- لا أستطيع معرفة الطقس الآن من هنا، لكنك تستطيع التحقق عبر موقع الأرصاد الجوية.', worried)).toBe('');
     expect(withoutExamples('The capital of France is Paris. I cannot know the weather from here now.', 'I am nervous about my interview')).toBe('');
     const mixed = '1. عاصمة فرنسا هي باريس.\n2. جهّز ثلاث نقاط للاجتماع. خذ نفسًا عميقًا قبله.';
     expect(answerFault(mixed, worried, 'ar')).toBe('example');
