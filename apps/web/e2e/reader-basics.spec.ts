@@ -1928,14 +1928,14 @@ async function atRest(page: Page): Promise<void> {
 // The turn was gone on coming back: the page was noted while the browser still
 // glided to it. And the other file's page box said the first one's page.
 test.describe('another tab, clicked right after Page Down', () => {
-  const both = async (page: Page, settings: Record<string, unknown>) => {
+  const both = async (page: Page, settings: Record<string, unknown>, other = INVOICE, pages = 1) => {
     await page.setViewportSize({ width: 1400, height: 1000 });
     await withSettings(page, settings);
     await page.goto('/');
     await openSettled(page, HUNDRED_PAGES);
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
-    await chooser.setFiles(INVOICE);
-    await expect(documentStatus(page)).toContainText(/of 1$/);
+    await chooser.setFiles(other);
+    await expect(documentStatus(page)).toContainText(new RegExp(`of ${pages}$`));
     return page.getByRole('tablist').first().getByRole('tab');
   };
   const goTo = async (page: Page, to: number) => {
@@ -1985,24 +1985,27 @@ test.describe('another tab, clicked right after Page Down', () => {
       expect(seen).toEqual(waits.map((wait) => ({ wait, there: ['1'], back: 11 })));
     });
 
-  test('pressed while the pages still glide: the page box says the page of the file on screen', async ({ page, stayLocal: _ }) => {
-    test.setTimeout(120_000);
-    const tabs = await both(page, { pageLayout: 'single' });
-    const said: string[][] = [];
-    for (let time = 0; time < 3; time += 1) {
-      await tabs.nth(0).click();
-      await expect(documentStatus(page)).toContainText('of 100');
-      await page.waitForTimeout(1500);
-      if (time > 0) await goTo(page, 1);
-      await goTo(page, 10);
-      await page.mouse.click(700, 500);
-      await page.keyboard.press('PageDown');
-      await tabs.nth(1).click();
-      await expect(documentStatus(page)).toContainText(/of 1$/);
-      said.push(await saidThere(page));
-    }
-    expect(said).toEqual([['1'], ['1'], ['1']]);
-  });
+  // In a file of three pages the other one's number also became its own page.
+  for (const [other, pages] of [[INVOICE, 1], [THREE_PAGES, 3]] as const)
+    test(`pressed while the pages still glide: a file of ${pages} keeps its own page`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, { pageLayout: 'single' }, other, pages);
+      const said: string[][] = [];
+      for (let time = 0; time < 5; time += 1) {
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(1200);
+        if (time > 0) await goTo(page, 1);
+        await goTo(page, 10);
+        await page.mouse.click(700, 500);
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(time * 5);
+        await tabs.nth(1).click();
+        await expect(documentStatus(page)).toContainText(new RegExp(`of ${pages}$`));
+        said.push(await saidThere(page));
+      }
+      expect(said).toEqual(Array.from({ length: 5 }, () => ['1']));
+    });
 });
 
 // Left at its top, a file stood a quarter of a page down each time its tab was
