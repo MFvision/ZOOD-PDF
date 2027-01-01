@@ -91,7 +91,8 @@ final class ArrivalsUITests: XCTestCase {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
         continueAfterFailure = true
         for language in ["ar", "en"] {
-            for change in ["columns", "both", "old", "columns", "both", "openlate", "columns", "both"] {
+            for change in ["old", "openlate", "openlate,late", "openlate,late,notitle", "openlate,late,nobar", "openlate,late,noeditor",
+                           "openlate,late,nosearch", "ready"] {
                 let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: language, trying: change)
                 // Nothing is asked of the app: a question to it takes its time too.
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 22))
@@ -105,7 +106,7 @@ final class ArrivalsUITests: XCTestCase {
     func testTheColumnsAfterADocument() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "seen on the iPad alone")
         continueAfterFailure = true
-        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: "both")
+        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", trying: "ready")
         XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 90))
         shot("columns-document")
         app.buttons["document.close"].firstMatch.tap()

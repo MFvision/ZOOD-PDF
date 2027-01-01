@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 /// What a UI test may set from the command line, in Debug builds only.
 @MainActor
@@ -37,14 +38,25 @@ enum DebugLaunch {
     /// lets the iPad's screen settle.
     static func trying(_ name: String) -> Bool {
         #if DEBUG
-        tried == name
+        tried.contains(name)
         #else
         false
         #endif
     }
 
     #if DEBUG
-    nonisolated private static let tried = UserDefaults.standard.string(forKey: "warraqTry") ?? ""
+    nonisolated private static let tried = Set((UserDefaults.standard.string(forKey: "warraqTry") ?? "").split(separator: ",").map(String.init))
+
+    /// Counts every view that is laid out (L) or asks to be (D), by kind and size.
+    private static func countLayouts() {
+        func swap(_ one: Selector, _ other: Selector) {
+            guard let a = class_getInstanceMethod(UIView.self, one), let b = class_getInstanceMethod(UIView.self, other) else { return }
+            method_exchangeImplementations(a, b)
+        }
+        swap(#selector(UIView.layoutSublayers(of:)), #selector(UIView.warraqLayoutSublayers(of:)))
+        swap(#selector(UIView.setNeedsLayout), #selector(UIView.warraqSetNeedsLayout))
+    }
+
     static let drawn = Drawn()
 
     final class Drawn: @unchecked Sendable {
@@ -59,7 +71,9 @@ enum DebugLaunch {
         func summary() -> String {
             lock.withLock {
                 defer { counts = [:] }
-                let most = counts.sorted { $0.value > $1.value }.prefix(14)
+                let layouts = counts.filter { $0.key.hasPrefix("L ") || $0.key.hasPrefix("D ") }
+                let most = Array(counts.filter { layouts[$0.key] == nil }.sorted { $0.value > $1.value }.prefix(10))
+                    + Array(layouts.filter { $0.value >= 15 }.sorted { $0.value > $1.value }.prefix(36))
                 return most.isEmpty ? "" : " [" + most.map { "\($0.key) x\($0.value)" }.joined(separator: ", ") + "]"
             }
         }
@@ -77,6 +91,7 @@ enum DebugLaunch {
     static func watchHoldups() {
         #if DEBUG
         guard let path = UserDefaults.standard.string(forKey: "warraqHoldups"), !path.isEmpty else { return }
+        countLayouts()
         Thread.detachNewThread {
             func computed() -> Double {
                 var usage = rusage()
@@ -112,3 +127,27 @@ enum DebugLaunch {
         #endif
     }
 }
+
+#if DEBUG
+extension UIView {
+    private static var kinds: [ObjectIdentifier: String] = [:]
+
+    /// The kind and the size, short: SwiftUI's own run to hundreds of letters.
+    private var said: String {
+        let kind = ObjectIdentifier(type(of: self))
+        let name = Self.kinds[kind] ?? String(String(describing: type(of: self)).prefix(64))
+        Self.kinds[kind] = name
+        return String(format: "%@ %.0fx%.0f", name, bounds.width, bounds.height)
+    }
+
+    @objc fileprivate func warraqLayoutSublayers(of layer: CALayer) {
+        DebugLaunch.count("L " + said)
+        warraqLayoutSublayers(of: layer)
+    }
+
+    @objc fileprivate func warraqSetNeedsLayout() {
+        DebugLaunch.count("D " + said)
+        warraqSetNeedsLayout()
+    }
+}
+#endif

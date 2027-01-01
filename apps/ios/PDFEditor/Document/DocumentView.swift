@@ -285,8 +285,8 @@ struct DocumentView: View {
             .animation(Motion.travel(reduceMotion: reduceMotion), value: showsQuickOptions)
             .navigationTitle(model.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
-            .toolbarRole(.editor)
+            .toolbar { if !DebugLaunch.trying("nobar") { toolbar } }
+            .toolbarRole(DebugLaunch.trying("noeditor") ? .automatic : .editor)
             .themedToolbar()
             .focusedSceneValue(\.documentActions, actions)
             .task(id: model.id) {
@@ -582,8 +582,10 @@ struct DocumentView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            ToolbarStatus(title: model.name, subtitle: status)
+        if !DebugLaunch.trying("notitle") {
+            ToolbarItem(placement: .principal) {
+                ToolbarStatus(title: model.name, subtitle: status)
+            }
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if model.sourceImage != nil {

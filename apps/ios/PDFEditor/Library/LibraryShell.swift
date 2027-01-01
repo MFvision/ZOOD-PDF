@@ -237,7 +237,7 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else if width > 0 || DebugLaunch.trying("old") {
+            } else if width > 0 && (restored || !DebugLaunch.trying("ready")) || DebugLaunch.trying("old") {
                 regular
             } else {
                 // Measured first: the columns are right from the start (`columns(for:)`).
@@ -403,7 +403,13 @@ struct LibraryShell: View {
         }
         .task {
             guard !restored else { return }
-            restored = true
+            if !DebugLaunch.trying("ready") { restored = true }
+            defer {
+                if DebugLaunch.trying("ready") {
+                    columnVisibility = columns(for: width)
+                    restored = true
+                }
+            }
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
@@ -849,6 +855,19 @@ struct LibraryShell: View {
     }
 }
 
+private struct SearchField: ViewModifier {
+    @Binding var query: String
+    @Binding var presented: Bool
+
+    func body(content: Content) -> some View {
+        if DebugLaunch.trying("nosearch") {
+            content
+        } else {
+            content.searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
+        }
+    }
+}
+
 /// The search field above a screen: while a query is typed the screen is
 /// the Library's results (inside every document); a search asked for from
 /// outside (a widget, a Shortcut, the Search card) opens the field.
@@ -867,7 +886,7 @@ struct SearchHost<Content: View>: View {
                 content
             }
         }
-        .searchable(text: $query, isPresented: $presented, prompt: Text("Search inside every document"))
+        .modifier(SearchField(query: $query, presented: $presented))
         .onSubmit(of: .search) {
             Task {
                 let result = await library.search(query, filters: filters)
