@@ -10,8 +10,21 @@
 //! reading of it — Arabic in reading order — and a table whose text is
 //! mostly right to left says so, so the sheet can put its first column on
 //! the right.
+use std::rc::Rc;
+
 use warraq_render::Rule as Drawn;
-use warraq_text::{base_direction, Direction, TextLine};
+use warraq_text::{base_direction, Direction, PositionedGlyph, TextLine};
+
+use crate::{CoreError, Document};
+
+mod columns;
+mod headed;
+mod ink;
+mod prose;
+mod ruled;
+mod stacked;
+mod stripes;
+mod wraps;
 
 /// One cell of a line: its text in reading order and where it was drawn,
 /// left to right on the page.
@@ -96,17 +109,23 @@ pub fn line_cells(line: &TextLine) -> Vec<LineCell> {
     if runs.len() == 1 {
         return whole();
     }
-    runs.into_iter()
-        .filter_map(|(x0, x1)| {
+    cut_line(line, &runs)
+}
+
+/// The parts of `line` that stand in `runs` across the page, left to right.
+fn cut_line(line: &TextLine, runs: &[(f32, f32)]) -> Vec<LineCell> {
+    runs.iter()
+        .filter_map(|&(x0, x1)| {
             // The chars inside the run, spaces included, in reading order.
-            let text: String = chars
-                .iter()
+            let text: String = line
+                .text
+                .chars()
                 .zip(&line.spans)
                 .filter(|(_, (a, b))| {
                     let middle = (a + b) / 2.0;
                     middle >= x0 - 0.01 && middle <= x1 + 0.01
                 })
-                .map(|(c, _)| *c)
+                .map(|(c, _)| c)
                 .collect();
             let text = text.trim().to_string();
             (!text.is_empty()).then(|| LineCell {
@@ -125,8 +144,6 @@ const SNAP: f32 = 2.0;
 const COVERED: f32 = 0.6;
 /// A grid larger than this is not a table (a hatched drawing, graph paper).
 const MAX_GRID: (usize, usize) = (200, 2_000);
-/// Lines further apart than this many line heights end a column-aligned table.
-const ROW_GAP: f32 = 2.5;
 
 /// A cell of a table: its text in reading order, and how many rows and
 /// columns of the grid it covers.
@@ -153,6 +170,121 @@ fn grow(a: Option<[f32; 4]>, b: [f32; 4]) -> Option<[f32; 4]> {
     })
 }
 
+/// `lines` with each that runs across cells of a table cut into a piece a
+/// cell. The reader makes one line of a row; a word set in bold or underlined
+/// in its last cell is that cell's, and was lost when the row was asked for.
+/// A line outside a table is cut at its wide gaps, where a form leaves room
+/// to write: set as one text, its words closed up over the blanks. So is one
+/// that is a whole cell of a table without rules: such a table is a guess,
+/// and two lines of a form, one under the other, are often taken for one.
+pub fn cut_at_cells(lines: Vec<TextLine>, tables: &[&FoundTable]) -> Vec<TextLine> {
+    let boxes: Vec<CellBox> = tables
+        .iter()
+        .filter(|t| t.placed && t.widths.len() > 1)
+        .flat_map(|t| {
+            let cells = t.grid.iter().flatten().flatten();
+            cells.filter_map(|cell| Some((cell.bounds?, t.ruled)))
+        })
+        .collect();
+    lines
+        .into_iter()
+        .flat_map(|line| pieces_of(line, &boxes))
+        .collect()
+}
+
+/// Where a cell stands, and whether rules are drawn round it.
+type CellBox = ([f32; 4], bool);
+
+/// Whether a line's first piece is what counts or marks an item of a list.
+fn marks_an_item(text: &str) -> bool {
+    let long = text.chars().count() > 5;
+    let word = text.chars().any(char::is_alphabetic);
+    !long && (!word || text.ends_with(['.', ')', '-', 'ـ']))
+}
+
+/// The boxes a line's wide gaps part it into, or none.
+fn gap_boxes(line: &TextLine) -> Vec<[f32; 4]> {
+    let cells = line_cells(line);
+    let first = match line.direction {
+        Direction::Ltr => cells.first(),
+        Direction::Rtl => cells.last(),
+    };
+    if cells.len() < 2 || first.is_some_and(|c| marks_an_item(&c.text)) {
+        return vec![];
+    }
+    cells
+        .iter()
+        .map(|c| [c.x0, line.y, c.x1, line.y + line.height])
+        .collect()
+}
+
+/// Whether the words of a line run through a cell's.
+fn runs_through(line: &TextLine, b: &[f32; 4]) -> bool {
+    let middle = line.y + line.height / 2.0;
+    let (x0, x1) = (line.x, line.x + line.width);
+    (b[1]..=b[3]).contains(&middle) && b[0] < x1 && b[2] > x0
+}
+
+/// A line as `cut_at_cells` has it.
+fn pieces_of(line: TextLine, boxes: &[CellBox]) -> Vec<TextLine> {
+    let over = |(b, _): &&CellBox| runs_through(&line, b);
+    let cells: Vec<&CellBox> = boxes.iter().filter(over).collect();
+    let row: Vec<[f32; 4]> = match cells.as_slice() {
+        _ if line.turned.is_some() || line.spans.len() != line.text.chars().count() => vec![],
+        [] | [(_, false)] => gap_boxes(&line),
+        cells => cells.iter().map(|(b, _)| *b).collect(),
+    };
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of these cells it has words in, `boxes`
+/// being where the cells' text is.
+pub(crate) fn cell_pieces(line: TextLine, boxes: &[[f32; 4]]) -> Vec<TextLine> {
+    let over = |b: &&[f32; 4]| runs_through(&line, b);
+    let row: Vec<[f32; 4]> = boxes.iter().filter(over).copied().collect();
+    cut_at(line, &row)
+}
+
+/// A line cut into a piece for each of the boxes of its `row`.
+fn cut_at(line: TextLine, row: &[[f32; 4]]) -> Vec<TextLine> {
+    let known = line.turned.is_none() && line.spans.len() == line.text.chars().count();
+    if row.len() < 2 || !known {
+        return vec![line];
+    }
+    // Each letter with the cell it stands in, in the order they are read; one
+    // in none stays with the letters before it.
+    type Letters = Vec<(char, (f32, f32))>;
+    let mut pieces: Vec<(usize, Letters)> = vec![];
+    for (c, &span) in line.text.chars().zip(&line.spans) {
+        let at = (span.0 + span.1) / 2.0;
+        let cell = row.iter().position(|b| (b[0]..=b[2]).contains(&at));
+        let last = pieces.last().map(|(cell, _)| *cell);
+        let cell = match cell {
+            Some(cell) if !c.is_whitespace() => cell,
+            _ => last.unwrap_or(0),
+        };
+        match pieces.iter_mut().find(|(own, _)| *own == cell) {
+            Some((_, letters)) => letters.push((c, span)),
+            None => pieces.push((cell, vec![(c, span)])),
+        }
+    }
+    let pieces = pieces.into_iter().filter_map(|(_, letters)| {
+        let first = letters.iter().position(|(c, _)| !c.is_whitespace())?;
+        let last = letters.iter().rposition(|(c, _)| !c.is_whitespace())?;
+        let letters = letters.get(first..=last)?;
+        let x0 = letters.iter().map(|(_, s)| s.0).fold(f32::MAX, f32::min);
+        let x1 = letters.iter().map(|(_, s)| s.1).fold(f32::MIN, f32::max);
+        Some(TextLine {
+            text: letters.iter().map(|(c, _)| *c).collect(),
+            x: x0,
+            width: x1 - x0,
+            spans: letters.iter().map(|(_, span)| *span).collect(),
+            ..line.clone()
+        })
+    });
+    pieces.collect()
+}
+
 /// A table found on a page. Its grid runs left to right and top to bottom as
 /// drawn; a cell covered by a merged one is `None`.
 #[derive(Debug, Clone, PartialEq)]
@@ -172,6 +304,9 @@ pub struct FoundTable {
     pub direction: Direction,
     /// Drawn with rules, rather than found by the alignment of its text.
     pub ruled: bool,
+    /// Whether `top`, `left` and the cells' `bounds` are places on the page
+    /// as shown; not so for a table read off a page set sideways.
+    pub placed: bool,
 }
 
 /// What is on a page, top to bottom: tables, and the lines of text around them.
@@ -277,6 +412,7 @@ fn coverage(rules: &[Rule], at: f32, a: f32, b: f32) -> f32 {
 }
 
 /// A ruled grid: its column and row boundaries, and which cells are one.
+#[derive(Clone)]
 struct Grid {
     xs: Vec<f32>,
     ys: Vec<f32>,
@@ -284,6 +420,26 @@ struct Grid {
     owner: Vec<usize>,
     /// For each cell that owns others, how many rows and columns it covers.
     spans: std::collections::HashMap<usize, (usize, usize)>,
+    /// Drawn with rules down the page only: its top and bottom are where
+    /// they end, and its rows are for its text to show.
+    open: bool,
+    /// Rules under it, as wide as it is, that none of its rules down reach:
+    /// a table with a shaded or boxed heading and rows ruled across only.
+    below: Vec<f32>,
+    /// Its missing borders leave cells that are no rectangles: boxes that
+    /// happen to touch, as shading behind words does, more often than a table.
+    irregular: bool,
+}
+
+impl Grid {
+    fn bounds(&self) -> [f32; 4] {
+        [
+            self.xs[0],
+            self.ys[0],
+            self.xs[self.xs.len() - 1],
+            self.ys[self.ys.len() - 1],
+        ]
+    }
 }
 
 /// For each owning cell: how many cells it has, and its first and last row
@@ -320,7 +476,7 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
     };
     let (across, down) = (along(true), along(false));
     let (na, nd) = (across.len(), down.len());
-    if na < 2 || nd < 2 || na > 5_000 || nd > 5_000 {
+    if nd < 2 || na > 5_000 || nd > 5_000 {
         return Vec::new();
     }
     // Rules that meet belong to the same grid.
@@ -347,7 +503,13 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
         }
     }
     let mut out = Vec::new();
-    for (h, v) in groups.into_values() {
+    let mut groups: Vec<(Vec<Rule>, Vec<Rule>, bool)> =
+        groups.into_values().map(|(h, v)| (h, v, false)).collect();
+    let alone = columns_alone(&mut groups);
+    groups.extend(alone);
+    let below = rows_below(&mut groups);
+    for ((mut h, v, open), below) in groups.into_iter().zip(below) {
+        close_ends(&mut h, &v);
         if h.len() < 2 || v.len() < 2 {
             continue;
         }
@@ -397,22 +559,189 @@ fn grids(drawn: &[Drawn]) -> Vec<Grid> {
             ys,
             owner,
             spans,
+            open,
+            below,
+            irregular: !rectangular,
         });
     }
     out
 }
 
-/// Where `v` falls between `edges`: the index of the band, if inside.
-fn band(edges: &[f32], v: f32) -> Option<usize> {
-    if edges.len() < 2 || v < edges[0] || v > edges[edges.len() - 1] {
-        return None;
+/// Rules down that run on together past the last rule across, as under a
+/// shaded heading, reach the table's end there: closes it.
+fn close_ends(h: &mut Vec<Rule>, v: &[Rule]) {
+    if h.is_empty() || v.len() < 3 {
+        return;
     }
-    Some(
-        edges
-            .windows(2)
-            .position(|w| v >= w[0] && v <= w[1])
-            .unwrap_or(0),
-    )
+    let left = v.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+    let right = v.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+    let first = h.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+    let last = h.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+    let top = v.iter().map(|r| r.from).fold(f32::MAX, f32::min);
+    let foot = v.iter().map(|r| r.to).fold(f32::MIN, f32::max);
+    let mut close = |at: f32, reach: &dyn Fn(&Rule) -> bool| {
+        let xs = cluster(v.iter().filter(|r| reach(r)).map(|r| r.at).collect());
+        if xs.len() >= 3 {
+            h.push(Rule {
+                at,
+                from: left,
+                to: right,
+            });
+        }
+    };
+    if top < first - 2.0 * SNAP {
+        close(top, &|r| r.from <= top + 2.0 * SNAP);
+    }
+    if foot > last + 2.0 * SNAP {
+        close(foot, &|r| r.to >= foot - 2.0 * SNAP);
+    }
+}
+
+/// For each group with rules both ways, the rules across under it that stand
+/// alone and are as wide as it.
+#[allow(clippy::type_complexity)]
+fn rows_below(groups: &mut Vec<(Vec<Rule>, Vec<Rule>, bool)>) -> Vec<Vec<f32>> {
+    let mut alone: Vec<Rule> = Vec::new();
+    groups.retain(|(h, v, _)| {
+        if v.is_empty() {
+            alone.extend(h);
+        }
+        !v.is_empty()
+    });
+    alone.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let mut out: Vec<Vec<f32>> = groups
+        .iter()
+        .map(|(_, v, _)| {
+            let left = v.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+            let right = v.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+            let foot = v.iter().map(|r| r.to).fold(f32::MIN, f32::max);
+            let mut below: Vec<f32> = alone
+                .iter()
+                .filter(|r| r.at > foot + SNAP)
+                .filter(|r| {
+                    (r.from - left).abs() <= 2.0 * SNAP && (r.to - right).abs() <= 2.0 * SNAP
+                })
+                .map(|r| r.at)
+                .take(MAX_GRID.1)
+                .collect();
+            below.dedup_by(|b, a| *b - *a <= SNAP);
+            below
+        })
+        .collect();
+    // A rule under two tables is the nearest one's.
+    let feet: Vec<f32> = groups
+        .iter()
+        .map(|(_, v, _)| v.iter().map(|r| r.to).fold(f32::MIN, f32::max))
+        .collect();
+    for (k, below) in out.iter_mut().enumerate() {
+        let next = feet
+            .iter()
+            .copied()
+            .filter(|f| *f > feet[k] + SNAP)
+            .fold(f32::MAX, f32::min);
+        below.retain(|y| *y < next);
+    }
+    out
+}
+
+/// Rules down the page that no rule crosses, side by side between the same
+/// heights, as a table ruled between its columns only: closed at their ends.
+/// One may be shorter than the rest, or in pieces: where a heading or a total
+/// spans columns, the rules between those stop.
+#[allow(clippy::type_complexity)]
+fn columns_alone(
+    groups: &mut Vec<(Vec<Rule>, Vec<Rule>, bool)>,
+) -> Vec<(Vec<Rule>, Vec<Rule>, bool)> {
+    let mut alone: Vec<Rule> = Vec::new();
+    groups.retain(|(h, v, _)| {
+        let single = h.is_empty() && v.len() == 1;
+        if single {
+            alone.extend(v);
+        }
+        !single
+    });
+    // The longest first: the others stand between its ends.
+    alone.sort_by(|a, b| (b.to - b.from).total_cmp(&(a.to - a.from)));
+    let mut sets: Vec<Vec<Rule>> = Vec::new();
+    for rule in alone {
+        let within = |r: &Rule| rule.from >= r.from - 2.0 * SNAP && rule.to <= r.to + 2.0 * SNAP;
+        match sets.iter().position(|v| within(&v[0])) {
+            Some(k) => sets[k].push(rule),
+            None if sets.len() < MOST_SETS => sets.push(vec![rule]),
+            None => {}
+        }
+    }
+    let mut out = Vec::new();
+    for mut v in sets {
+        let (top, foot) = (v[0].from, v[0].to);
+        // A column's edge runs down most of the table.
+        let all = v.clone();
+        v.retain(|r| coverage(&all, r.at, top, foot) >= COVERED);
+        if cluster(v.iter().map(|r| r.at).collect()).len() < 3 {
+            continue;
+        }
+        let left = v.iter().map(|r| r.at).fold(f32::MAX, f32::min);
+        let right = v.iter().map(|r| r.at).fold(f32::MIN, f32::max);
+        let across = |at: f32| Rule {
+            at,
+            from: left,
+            to: right,
+        };
+        let mut h = vec![across(top), across(foot)];
+        // Where a rule stops short a row begins or ends.
+        h.extend(
+            v.iter()
+                .flat_map(|r| [r.from, r.to])
+                .filter(|y| *y > top + 2.0 * SNAP && *y < foot - 2.0 * SNAP)
+                .map(across),
+        );
+        out.push((h, v, true));
+    }
+    out
+}
+
+/// More sets of rules down a page than this are a drawing.
+const MOST_SETS: usize = 100;
+
+/// Rules across the page alone, equally long and one under another, as
+/// between the rows of a table: from where to where, and their heights.
+struct Ladder {
+    from: f32,
+    to: f32,
+    ys: Vec<f32>,
+}
+
+fn ladders(drawn: &[Drawn]) -> Vec<Ladder> {
+    let across: Vec<Rule> = drawn
+        .iter()
+        .filter(|r| r.horizontal)
+        .map(|r| Rule {
+            at: r.at,
+            from: r.from,
+            to: r.to,
+        })
+        .collect();
+    let mut out: Vec<Ladder> = Vec::new();
+    for r in merge_rules(across) {
+        let same =
+            |l: &Ladder| (l.from - r.from).abs() <= 2.0 * SNAP && (l.to - r.to).abs() <= 2.0 * SNAP;
+        match out.iter().position(same) {
+            Some(k) => {
+                let l = &mut out[k];
+                if l.ys.last().is_none_or(|y| r.at - y > SNAP) {
+                    l.ys.push(r.at);
+                }
+            }
+            None if out.len() < MOST_SETS => out.push(Ladder {
+                from: r.from,
+                to: r.to,
+                ys: vec![r.at],
+            }),
+            None => {}
+        }
+    }
+    out.retain(|l| l.ys.len() >= 4);
+    out
 }
 
 /// The direction most of `texts`' letters read in.
@@ -435,403 +764,258 @@ fn direction_of_all<'a>(texts: impl Iterator<Item = &'a str>) -> Direction {
     }
 }
 
-/// A ruled grid's cells filled with the text inside them.
-fn fill_grid(grid: &Grid, texts: Vec<Vec<String>>, bounds: Vec<Option<[f32; 4]>>) -> FoundTable {
-    let cols = grid.xs.len() - 1;
-    let rows = grid.ys.len() - 1;
-    let table: Vec<Vec<Option<TableCell>>> = (0..rows)
-        .map(|r| {
-            (0..cols)
-                .map(|c| {
-                    let k = r * cols + c;
-                    // A cell merged into another is left empty.
-                    (grid.owner[k] == k).then(|| {
-                        let (rows, columns) = grid.spans.get(&k).copied().unwrap_or((1, 1));
-                        TableCell {
-                            text: texts[k].join(" "),
-                            rows,
-                            columns,
-                            bounds: bounds[k],
-                        }
-                    })
-                })
-                .collect()
-        })
-        .collect();
-    let direction = direction_of_all(
-        table
-            .iter()
-            .flatten()
-            .flatten()
-            .map(|cell| cell.text.as_str()),
-    );
-    FoundTable {
-        top: grid.ys[0],
-        left: grid.xs[0],
-        widths: grid.xs.windows(2).map(|w| w[1] - w[0]).collect(),
-        heights: grid.ys.windows(2).map(|w| w[1] - w[0]).collect(),
-        grid: table,
-        direction,
-        ruled: true,
-    }
-}
-
-/// Lines of cells, one after another, laid out as a table: columns are the
-/// bands across the page where the fullest rows have cells. Each row is
-/// its line's top, its cells, and its line's height.
-fn aligned_table(rows: &[(f32, Vec<LineCell>, f32)]) -> Option<FoundTable> {
-    if rows.len() < 2 {
-        return None;
-    }
-    let most = rows.iter().map(|(_, c, _)| c.len()).max()?;
-    let mut spans: Vec<(f32, f32)> = rows
-        .iter()
-        .filter(|(_, c, _)| c.len() == most)
-        .flat_map(|(_, c, _)| c.iter().map(|cell| (cell.x0, cell.x1)))
-        .collect();
-    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut bands: Vec<(f32, f32)> = Vec::new();
-    for (x0, x1) in spans {
-        match bands.last_mut() {
-            Some(last) if x0 <= last.1 + 0.5 => last.1 = last.1.max(x1),
-            _ => bands.push((x0, x1)),
-        }
-    }
-    if bands.len() < 2 {
-        return None;
-    }
-    let cols = bands.len();
-    let mut grid: Vec<Vec<Option<TableCell>>> = Vec::with_capacity(rows.len());
-    for (y, cells, height) in rows {
-        let mut texts: Vec<Vec<&str>> = vec![Vec::new(); cols];
-        let mut extents: Vec<Vec<(f32, f32)>> = vec![Vec::new(); cols];
-        let mut covers: Vec<(usize, usize)> = vec![(usize::MAX, 0); cols];
-        for cell in cells {
-            // The bands the cell stands over: more than one is a merge.
-            let over: Vec<usize> = bands
-                .iter()
-                .enumerate()
-                .filter(|(_, (b0, b1))| {
-                    let overlap = cell.x1.min(*b1) - cell.x0.max(*b0);
-                    overlap > 0.3 * (b1 - b0).min(cell.x1 - cell.x0).max(0.5)
-                })
-                .map(|(k, _)| k)
-                .collect();
-            let first = match over.first() {
-                Some(k) => *k,
-                None => {
-                    let middle = (cell.x0 + cell.x1) / 2.0;
-                    (0..cols)
-                        .min_by(|a, b| {
-                            let d = |k: usize| (middle - (bands[k].0 + bands[k].1) / 2.0).abs();
-                            d(*a).total_cmp(&d(*b))
-                        })
-                        .unwrap_or(0)
-                }
-            };
-            let last = over.last().copied().unwrap_or(first);
-            texts[first].push(&cell.text);
-            extents[first].push((cell.x0, cell.x1));
-            covers[first] = (covers[first].0.min(first), covers[first].1.max(last));
-        }
-        let mut row: Vec<Option<TableCell>> = vec![None; cols];
-        let mut k = 0;
-        while k < cols {
-            // A cell over several bands takes them, and whatever else is in them.
-            let mut end = k;
-            let mut j = k;
-            while j <= end {
-                if covers[j].0 != usize::MAX {
-                    end = end.max(covers[j].1).min(cols - 1);
-                }
-                j += 1;
-            }
-            let text: Vec<&str> = (k..=end).flat_map(|j| texts[j].iter().copied()).collect();
-            let bounds = (k..=end)
-                .flat_map(|j| extents[j].iter().copied())
-                .fold(None, |a, (x0, x1)| grow(a, [x0, *y, x1, *y + *height]));
-            row[k] = Some(TableCell {
-                text: text.join(" "),
-                rows: 1,
-                columns: end - k + 1,
-                bounds,
-            });
-            k = end + 1;
-        }
-        grid.push(row);
-    }
-    let direction = direction_of_all(
-        rows.iter()
-            .flat_map(|(_, c, _)| c.iter().map(|c| c.text.as_str())),
-    );
-    let mut widths: Vec<f32> = bands.windows(2).map(|w| w[1].0 - w[0].0).collect();
-    widths.push(bands[cols - 1].1 - bands[cols - 1].0);
-    // A row reaches down to the next; the last, to the foot of its line.
-    let heights = rows
-        .iter()
-        .enumerate()
-        .map(|(k, (y, _, height))| match rows.get(k + 1) {
-            Some((next, _, _)) => (next - y).max(*height),
-            None => *height,
-        })
-        .collect();
-    Some(FoundTable {
-        top: rows[0].0,
-        left: bands[0].0,
-        widths,
-        heights,
-        grid,
-        direction,
-        ruled: false,
-    })
-}
-
 /// What is on a page, in order from its top: the tables its rules draw,
 /// then tables whose columns line up without rules, and every other line.
 /// Rules that cross words draw no table.
-pub fn page_items(lines: &[TextLine], drawn: &[Drawn]) -> Vec<PageItem> {
-    let mut grids = grids(drawn);
-    // A grid with text in fewer than two of its cells is a frame or a
-    // decoration: its text is read as lines.
-    let (texts, bounds, _) = assign(lines, &grids);
-    // Nor is a grid whose rules cut through words, or whose text spills out
-    // of its cells (boxes ticked beside a form's answers): its text is read
-    // as lines.
-    let cuts = word_cuts(lines, &grids);
-    let keep: Vec<bool> = texts
-        .iter()
-        .zip(&cuts)
-        .zip(grids.iter().zip(&bounds))
-        .map(|((cells, cuts), (grid, bounds))| {
-            *cuts == 0 && side_by_side(grid, cells) && text_fits(grid, bounds)
-        })
-        .collect();
-    let mut k = 0;
-    grids.retain(|_| {
-        k += 1;
-        keep[k - 1]
-    });
-    let (texts, bounds, outside) = assign(lines, &grids);
-    finish_items(grids, texts, bounds, outside)
-}
-
-/// Whether some row of a grid has text in two cells side by side. A grid
-/// with one piece of text to a row — lines underlined or boxed one by one,
-/// a question over its answer — is lines, however its rules divide it.
-fn side_by_side(grid: &Grid, texts: &[Vec<String>]) -> bool {
-    let cols = grid.xs.len() - 1;
-    let mut filled = vec![0usize; grid.ys.len() - 1];
-    for (k, text) in texts.iter().enumerate() {
-        if !text.is_empty() {
-            filled[k / cols] += 1;
-        }
-    }
-    filled.iter().any(|&n| n >= 2)
-}
-
-/// Whether the text of each of a grid's cells keeps inside it, give or take
-/// a little: type a hair wider than its cell, or set over its rule.
-fn text_fits(grid: &Grid, bounds: &[Option<[f32; 4]>]) -> bool {
-    let cols = grid.xs.len() - 1;
-    bounds.iter().enumerate().all(|(k, b)| {
-        let Some([x0, y0, x1, y1]) = *b else {
-            return true;
-        };
-        let (rows, columns) = grid.spans.get(&k).copied().unwrap_or((1, 1));
-        let (r, c) = (k / cols, k % cols);
-        let (left, right) = (grid.xs[c], grid.xs[(c + columns).min(cols)]);
-        let (top, bottom) = (grid.ys[r], grid.ys[(r + rows).min(grid.ys.len() - 1)]);
-        let slack = 2.0f32.max(0.15 * (right - left));
-        x0 >= left - slack && x1 <= right + slack && y0 >= top - slack && y1 <= bottom + slack
-    })
-}
-
-/// For each char of `line`: the grid and the cell it is in, if any.
-fn places(line: &TextLine, grids: &[Grid]) -> Vec<Option<(usize, usize)>> {
-    let count = line.text.chars().count();
-    let cy = line.y + line.height / 2.0;
-    let whole = line.spans.len() != count;
-    (0..count)
-        .map(|k| {
-            let cx = if whole {
-                line.x + line.width / 2.0
-            } else {
-                (line.spans[k].0 + line.spans[k].1) / 2.0
-            };
-            grids.iter().enumerate().find_map(|(g, grid)| {
-                let c = band(&grid.xs, cx)?;
-                let r = band(&grid.ys, cy)?;
-                Some((g, grid.owner[r * (grid.xs.len() - 1) + c]))
-            })
-        })
-        .collect()
-}
-
-/// For each grid, how many words its rules cut: two letters side by side
-/// in a line that fall in different cells, or one in the grid and one out.
-/// A table's text keeps to its cells; boxes drawn for a form's fields, or
-/// shading behind a line, cross words.
-fn word_cuts(lines: &[TextLine], grids: &[Grid]) -> Vec<usize> {
-    let mut cuts = vec![0; grids.len()];
-    for line in lines {
-        let chars: Vec<char> = line.text.chars().collect();
-        let places = places(line, grids);
-        for k in 1..chars.len() {
-            if !(chars[k - 1].is_alphanumeric() && chars[k].is_alphanumeric())
-                || places[k - 1] == places[k]
-            {
-                continue;
-            }
-            for (g, _) in [places[k - 1], places[k]].into_iter().flatten() {
-                cuts[g] += 1;
-            }
-        }
-    }
-    cuts
-}
-
-/// The text of each cell of each grid, line by line; and the lines, or what
-/// is left of them, outside every grid.
-#[allow(clippy::type_complexity)]
-fn assign(
+///
+/// `lines` is the page's reading and `glyphs` what it was read from
+/// (`Document::text_lines`, `Document::glyphs`).
+pub fn page_items(
     lines: &[TextLine],
-    grids: &[Grid],
-) -> (
-    Vec<Vec<Vec<String>>>,
-    Vec<Vec<Option<[f32; 4]>>>,
-    Vec<TextLine>,
-) {
-    let mut texts: Vec<Vec<Vec<String>>> = grids
-        .iter()
-        .map(|g| vec![Vec::new(); (g.xs.len() - 1) * (g.ys.len() - 1)])
-        .collect();
-    // Where each cell's letters are.
-    let mut bounds: Vec<Vec<Option<[f32; 4]>>> = grids
-        .iter()
-        .map(|g| vec![None; (g.xs.len() - 1) * (g.ys.len() - 1)])
-        .collect();
-    let mut outside: Vec<TextLine> = Vec::new();
-    for line in lines {
-        let chars: Vec<char> = line.text.chars().collect();
-        let whole = line.spans.len() != chars.len();
-        let places = places(line, grids);
-        // Spaces take the place of what is next to them.
-        let mut pieces: Vec<((usize, usize), String)> = Vec::new();
-        let mut rest = String::new();
-        let mut rest_spans = Vec::new();
-        for (k, c) in chars.iter().enumerate() {
-            if let (Some((g, cell)), false) = (places[k], c.is_whitespace()) {
-                let (x0, x1) = if whole {
-                    (line.x, line.x + line.width)
-                } else {
-                    line.spans[k]
-                };
-                bounds[g][cell] = grow(bounds[g][cell], [x0, line.y, x1, line.y + line.height]);
-            }
-            match places[k] {
-                Some(place) => match pieces.last_mut() {
-                    Some((p, text)) if *p == place => text.push(*c),
-                    _ => pieces.push((place, c.to_string())),
-                },
-                None => {
-                    rest.push(*c);
-                    if !whole {
-                        rest_spans.push(line.spans[k]);
-                    }
-                }
+    glyphs: &[PositionedGlyph],
+    drawn: &[Drawn],
+) -> Vec<PageItem> {
+    // A page set sideways is read as it is read: turned level first. Its
+    // tables then have no place on the page as shown.
+    if let Some(turn) = Turn::of(glyphs, drawn) {
+        let glyphs: Vec<PositionedGlyph> = glyphs.iter().map(|g| turn.glyph(g)).collect();
+        let drawn: Vec<Drawn> = drawn.iter().map(|r| turn.rule(r)).collect();
+        let lines = warraq_text::reconstruct_lines(&glyphs);
+        let mut items = level_items(&lines, &glyphs, &drawn);
+        let mut tables = 0usize;
+        for item in &mut items {
+            if let PageItem::Table(table) = item {
+                table.placed = false;
+                tables += 1;
             }
         }
-        for ((g, cell), text) in pieces {
-            let text = text.trim();
-            if !text.is_empty() {
-                texts[g][cell].push(text.to_string());
-            }
-        }
-        if !rest.trim().is_empty() {
-            if rest.chars().count() == chars.len() {
-                outside.push(line.clone());
-            } else {
-                // What is left of a line a table cut through keeps its places.
-                let (x0, x1) = rest_spans
-                    .iter()
-                    .fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s.0), b.max(s.1)));
-                outside.push(TextLine {
-                    text: rest,
-                    x: x0,
-                    width: (x1 - x0).max(0.0),
-                    spans: rest_spans,
-                    ..line.clone()
-                });
-            }
+        // Without one, its lines stay as the page's own reading has them.
+        if tables > 0 {
+            return items;
         }
     }
-    (texts, bounds, outside)
+    level_items(lines, glyphs, drawn)
 }
 
-fn finish_items(
-    grids: Vec<Grid>,
-    texts: Vec<Vec<Vec<String>>>,
-    bounds: Vec<Vec<Option<[f32; 4]>>>,
-    outside: Vec<TextLine>,
-) -> Vec<PageItem> {
-    let mut items: Vec<PageItem> = grids
-        .iter()
-        .zip(texts)
-        .zip(bounds)
-        .map(|((grid, texts), bounds)| PageItem::Table(fill_grid(grid, texts, bounds)))
-        .collect();
-    // Outside the rules: runs of lines of several cells, close together, are
-    // tables; everything else is a line.
-    let mut run: Vec<(f32, Vec<LineCell>, TextLine)> = Vec::new();
-    let flush = |run: &mut Vec<(f32, Vec<LineCell>, TextLine)>, items: &mut Vec<PageItem>| {
-        let rows: Vec<(f32, Vec<LineCell>, f32)> = run
+/// What is on a page: its items, and what they were found by.
+pub(crate) struct PageTables {
+    pub drawing: warraq_render::Drawing,
+    pub items: Vec<PageItem>,
+    /// Of each item, whether it is a table of rows of text: neither columns
+    /// of running text nor two texts side by side.
+    rows: Vec<bool>,
+}
+
+impl PageTables {
+    fn of(document: &Document, index: usize) -> Result<PageTables, CoreError> {
+        let (lines, glyphs) = document.lines_and_glyphs(index)?;
+        let drawing = document.drawing(index)?;
+        let items = page_items(&lines, &glyphs, &drawing.rules);
+        let letters = std::cell::OnceCell::new();
+        let in_rows = |item: &PageItem| match item {
+            PageItem::Table(table) => {
+                let level = || table.is_level(letters.get_or_init(|| prose::Letters::of(&glyphs)));
+                table.ruled || (!table.is_prose() && table.has_rows() && level())
+            }
+            PageItem::Line { .. } => false,
+        };
+        Ok(PageTables {
+            rows: items.iter().map(in_rows).collect(),
+            drawing,
+            items,
+        })
+    }
+
+    /// Its tables, each with whether it is one of rows of text.
+    pub fn tables(&self) -> impl Iterator<Item = (&FoundTable, bool)> {
+        let items = self.items.iter().zip(&self.rows);
+        items.filter_map(|(item, in_rows)| match item {
+            PageItem::Table(table) => Some((table, *in_rows)),
+            PageItem::Line { .. } => None,
+        })
+    }
+}
+
+impl Document {
+    /// The tables of the page last asked for.
+    pub(crate) fn known_tables(&self, index: usize) -> Option<Rc<PageTables>> {
+        let known = self.tables.borrow();
+        let (page, found) = known.as_ref()?;
+        (*page == index).then(|| found.clone())
+    }
+
+    /// The tables of a page. Kept for the page last asked for: the export
+    /// asks twice, and so does who corrects one word after another.
+    pub(crate) fn page_tables(&self, index: usize) -> Result<Rc<PageTables>, CoreError> {
+        if let Some(known) = self.known_tables(index) {
+            return Ok(known);
+        }
+        let found = Rc::new(PageTables::of(self, index)?);
+        *self.tables.borrow_mut() = Some((index, found.clone()));
+        Ok(found)
+    }
+}
+
+/// How a page whose text runs sideways or upside down is turned level.
+#[derive(Clone, Copy)]
+struct Turn {
+    /// In quarters, as `PositionedGlyph::angle` counts them.
+    quarters: i32,
+    width: f32,
+    height: f32,
+}
+
+impl Turn {
+    /// The turn most of a page's text is set at; `None` when it is level.
+    fn of(glyphs: &[PositionedGlyph], drawn: &[Drawn]) -> Option<Turn> {
+        let mut counts = [0usize; 4];
+        let mut all = 0usize;
+        for g in glyphs
             .iter()
-            .map(|(y, c, line)| (*y, c.clone(), line.height))
-            .collect();
-        match aligned_table(&rows) {
-            Some(table) => items.push(PageItem::Table(table)),
-            None => {
-                for (y, cells, line) in run.drain(..) {
-                    items.push(PageItem::Line {
-                        y,
-                        text: line.text.trim().to_string(),
-                        direction: line.direction,
-                        cells,
-                    });
-                }
+            .filter(|g| g.size > 0.0 && g.angle.is_finite())
+        {
+            all += 1;
+            let quarters = g.angle / std::f32::consts::FRAC_PI_2;
+            if (quarters - quarters.round()).abs() < 0.01 {
+                counts[(quarters.round() as i32).rem_euclid(4) as usize] += 1;
             }
         }
-        run.clear();
-    };
-    for line in outside {
-        let cells = line_cells(&line);
-        let near = run.last().is_none_or(|(_, _, last)| {
-            line.y - (last.y + last.height) <= ROW_GAP * line.height.max(last.height)
-        });
-        if cells.len() >= 2 && near {
-            run.push((line.y, cells, line));
-            continue;
-        }
-        flush(&mut run, &mut items);
-        if cells.len() >= 2 {
-            run.push((line.y, cells, line));
-        } else {
-            items.push(PageItem::Line {
-                y: line.y,
-                text: line.text.trim().to_string(),
-                direction: line.direction,
-                cells,
-            });
+        let quarters = (1..4).find(|q| counts[*q] * 10 > all * 9)?;
+        let far = |values: &mut dyn Iterator<Item = f32>| {
+            values.filter(|v| v.is_finite()).fold(0.0f32, f32::max)
+        };
+        let ends = |across: bool| {
+            drawn
+                .iter()
+                .map(move |r| if r.horizontal == across { r.to } else { r.at })
+        };
+        Some(Turn {
+            quarters: quarters as i32,
+            width: far(&mut glyphs.iter().map(|g| g.x).chain(ends(true))),
+            height: far(&mut glyphs.iter().map(|g| g.y).chain(ends(false))),
+        })
+    }
+
+    fn point(&self, x: f32, y: f32) -> (f32, f32) {
+        match self.quarters {
+            // Text climbing the page: its left end is at the foot.
+            1 => (self.height - y, x),
+            2 => (self.width - x, self.height - y),
+            _ => (y, self.width - x),
         }
     }
-    flush(&mut run, &mut items);
+
+    fn glyph(&self, g: &PositionedGlyph) -> PositionedGlyph {
+        let (x, y) = self.point(g.x, g.y);
+        let own = self.quarters as f32 * std::f32::consts::FRAC_PI_2;
+        let turned = (g.angle - own).rem_euclid(std::f32::consts::TAU);
+        PositionedGlyph {
+            x,
+            y,
+            angle: if turned > std::f32::consts::PI {
+                turned - std::f32::consts::TAU
+            } else {
+                turned
+            },
+            ..g.clone()
+        }
+    }
+
+    fn rule(&self, r: &Drawn) -> Drawn {
+        let (a, b) = if r.horizontal {
+            (self.point(r.from, r.at), self.point(r.to, r.at))
+        } else {
+            (self.point(r.at, r.from), self.point(r.at, r.to))
+        };
+        let horizontal = r.horizontal == (self.quarters == 2);
+        let (at, p, q) = if horizontal {
+            (a.1, a.0, b.0)
+        } else {
+            (a.0, a.1, b.1)
+        };
+        Drawn {
+            horizontal,
+            at,
+            from: p.min(q),
+            to: p.max(q),
+        }
+    }
+}
+
+fn level_items(lines: &[TextLine], glyphs: &[PositionedGlyph], drawn: &[Drawn]) -> Vec<PageItem> {
+    // Text a little off level (a crooked scan's) has no places of its own
+    // on the page: its lines are taken whole.
+    let crooked = lines
+        .iter()
+        .any(|l| l.turned.as_ref().is_some_and(|t| ink::is_level(t.angle)));
+    let stretches = if crooked {
+        Vec::new()
+    } else {
+        ink::stretches(glyphs)
+    };
+    let mut items: Vec<PageItem> = Vec::new();
+    // What is in a table's cells: glyphs, and lines set at a turn.
+    let mut taken = vec![false; glyphs.len()];
+    let mut turned: Vec<usize> = Vec::new();
+    let grids = stripes::joined(grids(drawn), &stretches);
+    let tops: Vec<f32> = grids.iter().map(|g| g.ys[0]).collect();
+    for grid in grids {
+        // Down to the next grid at most.
+        let foot = grid.ys[grid.ys.len() - 1];
+        let end = tops.iter().copied().filter(|y| *y >= foot);
+        let end = end.fold(f32::MAX, f32::min);
+        let found = ruled::hung(&grid, &stretches, &taken, end)
+            .and_then(|grid| ruled::fitted(grid, &stretches, &taken, lines))
+            .or_else(|| ruled::fitted(grid, &stretches, &taken, lines));
+        let Some((grid, inside)) = found else {
+            continue;
+        };
+        items.push(PageItem::Table(ruled::fill(&grid, &inside, glyphs, lines)));
+        for k in inside.pieces.iter().flat_map(|p| p.stretch.glyphs()) {
+            taken[k] = true;
+        }
+        turned.extend(inside.turned.iter().map(|t| t.0));
+    }
+    let free: Vec<&ink::Stretch> = stretches
+        .iter()
+        .filter(|s| !s.marks.iter().any(|m| taken[m.index]))
+        .collect();
+    let outside = ruled::outside(lines, glyphs, &taken, &turned);
+    items.extend(columns::items(outside, &free, glyphs, &ladders(drawn)));
     items.sort_by(|a, b| a.top().total_cmp(&b.top()));
     items
 }
 
 #[cfg(test)]
+mod drawn;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `page_items` for lines made here, each char its own glyph.
+    fn page_items(lines: &[TextLine], drawn: &[Drawn]) -> Vec<PageItem> {
+        let glyphs: Vec<PositionedGlyph> = lines
+            .iter()
+            .flat_map(|l| {
+                l.text
+                    .chars()
+                    .zip(&l.spans)
+                    .map(|(c, (x0, x1))| PositionedGlyph {
+                        x: *x0,
+                        y: l.y + l.height / 1.2,
+                        angle: 0.0,
+                        size: l.height / 1.2,
+                        advance: x1 - x0,
+                        text: Some(c.to_string()),
+                        gid: 0,
+                        font: 0,
+                        typed: false,
+                    })
+            })
+            .collect();
+        super::page_items(lines, &glyphs, drawn)
+    }
 
     /// A left-to-right line of `text`, each char 5 points wide, with `gaps`
     /// extra points before the chars at those positions.
@@ -859,6 +1043,106 @@ mod tests {
 
     fn texts(cells: &[LineCell]) -> Vec<&str> {
         cells.iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_row_read_as_one_line_is_cut_at_its_cells() {
+        // "Desk 450 new" with narrow gaps, and a table whose cells hold its words.
+        let l = line("Desk 450 new", Direction::Ltr, &[]);
+        let cell = |x0: f32, x1: f32| {
+            Some(TableCell {
+                text: String::new(),
+                rows: 1,
+                columns: 1,
+                bounds: Some([x0, 50.0, x1, 62.0]),
+            })
+        };
+        let mut table = FoundTable {
+            top: 48.0,
+            left: 98.0,
+            widths: vec![24.0, 20.0, 20.0],
+            heights: vec![16.0],
+            grid: vec![vec![
+                cell(100.0, 120.0),
+                cell(125.0, 140.0),
+                cell(145.0, 160.0),
+            ]],
+            direction: Direction::Ltr,
+            ruled: true,
+            placed: true,
+        };
+        let cut = |table: &FoundTable, l: &TextLine| -> Vec<(String, f32, f32)> {
+            let pieces = cut_at_cells(vec![l.clone()], &[table]);
+            let said = pieces.into_iter().map(|p| {
+                assert_eq!(p.spans.len(), p.text.chars().count());
+                (p.text, p.x, p.width)
+            });
+            said.collect()
+        };
+        let pieces = [
+            ("Desk", 100.0, 20.0),
+            ("450", 125.0, 15.0),
+            ("new", 145.0, 15.0),
+        ];
+        assert_eq!(
+            cut(&table, &l),
+            pieces.map(|(text, x, width)| (text.to_string(), x, width))
+        );
+        // Another line of the page, a line of unknown letters, a table with no place.
+        let mut far = l.clone();
+        far.y = 90.0;
+        assert_eq!(cut(&table, &far).len(), 1);
+        let mut unknown = l.clone();
+        unknown.spans.clear();
+        assert_eq!(cut_at_cells(vec![unknown], &[&table]).len(), 1);
+        table.placed = false;
+        assert_eq!(cut(&table, &l).len(), 1);
+    }
+
+    #[test]
+    fn a_form_line_is_cut_at_its_blanks_and_a_list_line_is_not() {
+        let pieces = |l: TextLine| -> Vec<(String, f32)> {
+            let cut = cut_at_cells(vec![l], &[]);
+            cut.into_iter().map(|p| (p.text, p.x)).collect()
+        };
+        // "Date: ____ Place: ____", the blanks drawn, not typed: as one text
+        // "Place:" was set right after "Date:", on top of the first blank.
+        assert_eq!(
+            pieces(line("Date: Place: x", Direction::Ltr, &[(6, 49.0)])),
+            [
+                ("Date:".to_string(), 100.0),
+                ("Place: x".to_string(), 179.0)
+            ]
+        );
+        // A number or a sign with its item is one text, however far apart.
+        for item in [
+            "12. First item",
+            "12 First",
+            "a) First item",
+            "• First item",
+        ] {
+            let at = item.find(' ').unwrap();
+            let at = item[..at].chars().count() + 1;
+            assert_eq!(pieces(line(item, Direction::Ltr, &[(at, 40.0)])).len(), 1);
+        }
+        // Words with nothing between them but spaces.
+        assert_eq!(pieces(line("one two", Direction::Ltr, &[])).len(), 1);
+    }
+
+    #[test]
+    fn two_form_lines_that_line_up_in_nothing_are_no_table() {
+        // "Employee name: ____ ID:" over "Date: ____ Place:": one came out
+        // as two cells and the other as one, its blank closed up.
+        let upper = line("Employee name: ID:", Direction::Ltr, &[(15, 80.0)]);
+        let mut lower = line("Date: Place:", Direction::Ltr, &[(6, 30.0)]);
+        lower.y = 74.0;
+        let items = page_items(&[upper, lower], &[]);
+        assert!(
+            items
+                .iter()
+                .all(|item| matches!(item, PageItem::Line { .. })),
+            "{items:?}"
+        );
     }
 
     #[test]

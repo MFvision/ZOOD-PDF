@@ -159,8 +159,10 @@ public final class MainActivity extends WebHostActivity {
             file.delete();
             return false;
         }
-        // A PDF that came without its extension still opens as one.
-        if (type.equals("application/pdf") && !name.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf")) name = name + ".pdf";
+        // A PDF that came without its extension still opens as one, and so does
+        // a Word, Excel or PowerPoint file: the page knows a file by its name.
+        String ending = Files.endingOf(type);
+        if (ending != null && !name.toLowerCase(java.util.Locale.ROOT).endsWith(ending)) name = name + ending;
         bridge.arrive(new Bridge.Incoming(id, name, type, file));
         return true;
     }

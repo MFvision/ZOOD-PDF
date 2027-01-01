@@ -8,6 +8,8 @@
  * (`ai.ts`). Nothing here touches a file: the window does what is chosen.
  */
 
+import type { CreateReport } from '../create/createPdf';
+
 export type FileKind =
   | 'pdf'
   | 'images'
@@ -315,6 +317,14 @@ export function suggest(
   const rename = renameSuggestion(files, looks, topics, word);
   const folders = folderSuggestion(files, topics);
   return [...merges, ...splits, ...(rename ? [rename] : []), ...(folders ? [folders] : [])];
+}
+
+/**
+ * Whether one PDF made of several files holds all of every one of them. The
+ * files are put away once they are one, so none may be missing from it.
+ */
+export function wholeInOne(report: Pick<CreateReport, 'unreadable' | 'tooLarge' | 'truncated'>): boolean {
+  return report.unreadable.length === 0 && report.tooLarge.length === 0 && !report.truncated;
 }
 
 /** The files a suggestion works on, for counting and the voice. */

@@ -52,6 +52,8 @@ export interface SettingEntry {
   desktop?: boolean;
   /** Its label is not one of its names (it is also a menu command's: "Earlier versions"). */
   unnamed?: boolean;
+  /** It resets, deletes or clears: what it does, in Settings' own words. Only ever shown (`losing.ts`). */
+  empties?: TKey;
   /** Kept by the host, not in the page's state: Settings opens afresh after a change, to show it. */
   host?: boolean;
 }
@@ -104,16 +106,16 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     kind: 'choice',
     choices: [
       { value: 'home', label: 'prefs.startWith.home', words: ['home', 'home screen', 'رئيسيه', 'شاشه رئيسيه'] },
-      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات'] },
+      { value: 'reopen', label: 'prefs.startWith.reopen', words: ['reopen', 'ابدا بملفاتي', 'ابدا باخر ملف', 'ابدا باخر الملفات', 'last files', 'last documents', 'اخر الملفات', 'اخر المستندات', 'اخر ملف', 'رجع الملفات'] },
     ],
-    names: ['open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at launch', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'البدايه'],
+    names: ['where i left off', 'ابدا بملفاتي', 'ابدا باخر ملفاتي', 'ابدا بالرئيسيه', 'كان مفتوح', 'كانت مفتوحه', 'open with the last files', 'reopen the last files', 'when the app opens', 'when it opens', 'start with', 'startup', 'on start', 'at start', 'at launch', 'when zood starts', 'when zood opens', 'reopen my last files', 'open my last files', 'عند فتح التطبيق', 'عند فتح البرنامج', 'عند التشغيل', 'عند الفتح', 'عند البدء', 'البدايه'],
   },
   {
     id: 'quitAsks',
     section: 'general',
     label: 'prefs.quitAsks',
     kind: 'toggle',
-    names: ['ask before quitting', 'confirm quit', 'ask before quit', 'quit confirmation', 'اسال قبل الانهاء', 'تاكيد الانهاء', 'السؤال قبل الانهاء', 'اسال قبل الخروج', 'تاكيد الخروج'],
+    names: ['ask me before quitting', 'ask before quitting', 'تسالني قبل الخروج', 'السؤال قبل الخروج', 'ask before quitting', 'confirm quit', 'ask before quit', 'quit confirmation', 'اسال قبل الانهاء', 'تاكيد الانهاء', 'السؤال قبل الانهاء', 'اسال قبل الخروج', 'تاكيد الخروج'],
     desktop: true,
     host: true,
   },
@@ -122,7 +124,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'updates.auto',
     kind: 'toggle',
-    names: ['automatic updates', 'auto update', 'auto updates', 'update automatically', 'تحديث تلقائي', 'تحديثات تلقائيه', 'التحديث التلقائي'],
+    names: ['turn off updates', 'turn updates off', 'stop updates', 'turn on updates', 'stop checking for updates', 'طف التحديثات', 'وقف التحديثات', 'شغل التحديثات', 'automatic updates', 'auto update', 'auto updates', 'update automatically', 'تحديث تلقائي', 'تحديثات تلقائيه', 'التحديث التلقائي'],
     desktop: true,
   },
   // Appearance
@@ -138,7 +140,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     ],
     on: 'dark',
     off: 'light',
-    names: ['theme', 'appearance', 'dark mode', 'light mode', 'night mode', 'colour mode', 'color mode', 'ثيم', 'وضع داكن', 'وضع ليلي', 'وضع فاتح', 'وضع نهاري', 'وضع مظلم'],
+    names: ['light look', 'dark look', 'theme', 'appearance', 'dark mode', 'light mode', 'night mode', 'colour mode', 'color mode', 'ثيم', 'وضع داكن', 'وضع ليلي', 'وضع فاتح', 'وضع نهاري', 'وضع مظلم'],
     bare: true,
   },
   {
@@ -171,7 +173,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.iconSize',
     kind: 'choice',
     choices: SIZES,
-    names: ['icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات'],
+    names: ['button size', 'bigger buttons', 'buttons bigger', 'smaller buttons', 'buttons smaller', 'icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات'],
   },
   {
     id: 'menuBar',
@@ -183,7 +185,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
       { value: 'all', label: 'prefs.menu.all', words: ['all', 'all commands', 'every command', 'everything', 'all buttons', 'الكل', 'كل الاوامر', 'كل الازرار', 'كلها'] },
       { value: 'custom', label: 'prefs.menu.custom', words: ['custom', 'my own', 'my buttons', 'choose', 'مخصصه', 'مخصص', 'اختار بنفسي', 'ازراري'] },
     ],
-    names: ['menu', 'menus', 'menu bar', 'menu style', 'the menu', 'top menu', 'menu at the top', 'app menu', 'قائمه', 'قايمه', 'القوائم', 'شريط القوائم', 'شكل القائمه', 'شكل القوائم', 'نوع القائمه', 'القائمه العلويه', 'المنيو', 'منيو'],
+    names: ['commands as buttons', 'menu', 'menus', 'menu bar', 'menu style', 'the menu', 'top menu', 'menu at the top', 'app menu', 'قائمه', 'قايمه', 'القوائم', 'شريط القوائم', 'شكل القائمه', 'شكل القوائم', 'نوع القائمه', 'القائمه العلويه', 'المنيو', 'منيو'],
   },
   {
     id: 'menuBarItems',
@@ -274,10 +276,10 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.openIn',
     kind: 'choice',
     choices: [
-      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'تبويبات', 'تبويب'] },
-      { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
+      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نفس النافذه'] },
+      { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'own window', 'separate window', 'نافذه لحاله', 'نافذه لحالها', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
     ],
-    names: ['open documents in', 'open files in', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
+    names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
     desktop: true,
   },
   {
@@ -326,14 +328,14 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'home',
     label: 'prefs.greeting',
     kind: 'toggle',
-    names: ['greeting', 'welcome message', 'التحيه', 'الترحيب', 'رساله الترحيب'],
+    names: ['greeting', 'greeting me', 'greet me', 'welcome message', 'التحيه', 'الترحيب', 'رساله الترحيب'],
   },
   {
     id: 'userName',
     section: 'home',
     label: 'prefs.userName',
     kind: 'show',
-    names: ['my name', 'your name for me', 'what you call me', 'اسمي', 'الاسم'],
+    names: ['my name', 'your name for me', 'what you call me', 'call me', 'نادني', 'سمني', 'اسمي', 'الاسم'],
   },
   {
     id: 'sidebarTools',
@@ -370,6 +372,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'home',
     label: 'prefs.clearRecent',
     kind: 'show',
+    empties: 'prefs.clearRecentHint',
     names: ['clear recent files', 'clear the recent files', 'delete recent files', 'clear recents', 'clear history of files', 'مسح الملفات الاخيره', 'امسح الملفات الاخيره', 'احذف الملفات الاخيره', 'حذف الملفات الاخيره'],
   },
   // Quick tools
@@ -390,11 +393,23 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     desktop: true,
   },
   {
+    id: 'quickView',
+    section: 'quick',
+    label: 'quick.settings.quickView',
+    kind: 'toggle',
+    names: [
+      'quick view', 'quick look', 'preview with space', 'space preview', 'space bar preview', 'preview files with space', 'show a file with space', 'file preview', 'peek',
+      'العرض السريع', 'معاينه سريعه', 'المعاينه السريعه', 'معاينه الملفات', 'معاينه بالمسافه', 'عرض الملف بالمسافه', 'مفتاح المسافه',
+    ],
+    desktop: true,
+  },
+  {
     id: 'background',
     section: 'quick',
     label: 'quick.settings.background',
     kind: 'toggle',
     names: [
+      'stop running in the background',
       'keep the quick tools ready',
       'keep zood ready',
       'start at login',
@@ -523,7 +538,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'ask.settings.tapKey',
     kind: 'show',
-    names: ['tap key', 'the key i tap', 'right ctrl', 'right control', 'right command', 'مفتاح الضغط', 'المفتاح اللي اضغطه', 'كنترول اليمين'],
+    names: ['tap key', 'menu key', 'key to call you', 'المفتاح اللي اناديك فيه', 'the key i tap', 'right ctrl', 'right control', 'right command', 'مفتاح الضغط', 'المفتاح اللي اضغطه', 'كنترول اليمين'],
     desktop: true,
     unnamed: true,
   },
@@ -586,12 +601,12 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     choices: [
       { value: 'spoken', label: 'ask.settings.talkBack.spoken', words: ['when i speak', 'when i talk', 'only when i speak', 'عندما اتكلم', 'لما اتكلم', 'لما اكلمك'] },
       { value: 'always', label: 'ask.settings.talkBack.always', words: ['always', 'دائما', 'دايم', 'دايما'] },
-      { value: 'never', label: 'ask.settings.talkBack.never', words: ['never', 'ابدا'] },
+      { value: 'never', label: 'ask.settings.talkBack.never', words: ['never', 'صوت ابدا', 'صوتي ابدا', 'تتكلم ابدا', 'كلام ابدا'] },
     ],
     on: 'always',
     off: 'never',
     host: true,
-    names: ['talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
+    names: ['تقرا الجواب', 'تقرا الاجوبه', 'reading the answers', 'speak the answers', 'speak your answers', 'talk back', 'talking back', 'speak answers', 'spoken answers', 'voice answers', 'read answers aloud', 'answer out loud', 'الرد بالصوت', 'الرد الصوتي', 'رد بالصوت', 'ترد بالصوت', 'ترد علي بالصوت', 'تكلم', 'تتكلم', 'الكلام'],
     desktop: true,
   },
   {
@@ -600,7 +615,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'ask.settings.doForMe',
     kind: 'toggle',
     host: true,
-    names: ['let ask zood do it for me', 'do it for me setting', 'do it for me', 'clicking for me', 'التنفيذ عني', 'التنفيذ عنك', 'التنفيذ بدالي'],
+    names: ['طف سوها عني', 'شغل سوها عني', 'let ask zood do it for me', 'do it for me setting', 'do it for me', 'clicking for me', 'التنفيذ عني', 'التنفيذ عنك', 'التنفيذ بدالي'],
     desktop: true,
   },
   {
@@ -609,7 +624,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'ask.settings.web',
     kind: 'toggle',
     host: true,
-    names: ['search the internet setting', 'ask zood internet search', 'web search', 'internet search', 'البحث في الانترنت', 'البحث في النت'],
+    names: ['search the internet setting', 'ask zood internet search', 'web search', 'internet search', 'بحث الانترنت', 'بحث النت', 'البحث في الانترنت', 'البحث في النت'],
     desktop: true,
   },
   {
@@ -658,7 +673,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'settings.speech',
     kind: 'show',
-    names: ['voice', 'voices', 'reading voice', 'read aloud voice', 'read aloud settings', 'speaking voice', 'reading speed', 'الصوت', 'الاصوات', 'صوت القراءه', 'سرعه القراءه', 'اعدادات القراءه بصوت'],
+    names: ['your voice', 'صوتك', 'voice', 'voices', 'reading voice', 'read aloud voice', 'read aloud settings', 'speaking voice', 'reading speed', 'الصوت', 'الاصوات', 'صوت القراءه', 'سرعه القراءه', 'اعدادات القراءه بصوت'],
     unnamed: true,
   },
   {
@@ -707,6 +722,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'ai',
     label: 'prefs.forgetChats',
     kind: 'show',
+    empties: 'prefs.forgetChatsHint',
     names: ['delete chat history', 'delete all chats', 'clear chats', 'clear chat history', 'forget chats', 'حذف المحادثات', 'احذف المحادثات', 'مسح المحادثات', 'امسح المحادثات', 'حذف سجل المحادثات'],
   },
   // My details
@@ -749,7 +765,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     ],
     on: '5',
     off: '0',
-    names: ['versions to keep', 'how many versions', 'keep versions', 'keep 5 versions', 'keep 20 versions', 'keep no versions', '5 versions', '20 versions', 'احفظ 5 نسخ', 'احفظ 20 نسخه', 'عدد النسخ', 'حفظ النسخ'],
+    names: ['keeping versions', 'versions to keep', 'how many versions', 'keep versions', 'keep 5 versions', 'keep 20 versions', 'keep no versions', '5 versions', '20 versions', 'احفظ 5 نسخ', 'احفظ 20 نسخه', 'عدد النسخ', 'حفظ النسخ'],
     unnamed: true,
   },
   {
@@ -776,6 +792,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.resetAll',
     kind: 'show',
+    empties: 'prefs.resetAllHint',
     names: ['reset all settings', 'reset settings', 'factory reset', 'default settings', 'اعاده الاعدادات', 'اعاده كل الاعدادات', 'رجع الاعدادات', 'الاعدادات الافتراضيه'],
   },
   {
@@ -783,7 +800,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.defaultApp',
     kind: 'show',
-    names: ['default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
+    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
     desktop: true,
   },
   {
@@ -791,7 +808,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'about',
     label: 'updates.check',
     kind: 'show',
-    names: ['check for updates', 'look for updates', 'updates', 'what version', 'which version', 'my version', 'update the app', 'new version', 'any updates', 'تحديثات', 'التحديثات', 'تحديث التطبيق', 'نسخه جديده', 'اصدار جديد'],
+    names: ['شيك علي التحديثات', 'شيك التحديثات', 'شوف التحديثات', 'check for updates', 'look for updates', 'updates', 'what version', 'which version', 'my version', 'update the app', 'new version', 'any updates', 'تحديثات', 'التحديثات', 'تحديث التطبيق', 'نسخه جديده', 'اصدار جديد'],
     desktop: true,
   },
   // Pages of their own
@@ -824,7 +841,7 @@ function says(said: string, name: string): boolean {
 const ON =
   /\b(?:turn(?:ed)? (?:it )?on|switch(?:ed)? (?:it )?on|enable|enabled|activate|show|start|allow|let|bring back|put back|add|put)\b|(?:^| )on$|(?:^| )(?:شغل|شغلي|تشغيل|فعل|فعلي|تفعيل|اظهر|اظهار|ابدا|اسمح|رجع)(?= |$)/;
 const OFF =
-  /\b(?:turn(?:ed)? (?:it )?off|switch(?:ed)? (?:it )?off|disable|disabled|deactivate|hide|stop|remove|get rid of|no more|don'?t|do not|without)\b|(?:^| )off$|(?:^| )(?:طفي|اطفي|طف|اطف|وقف|اوقف|ايقاف|الغ|الغي|الغاء|عطل|تعطيل|اخف|اخفي|اخفاء|بدون|شيل|امسح|لا تخلي|ما ابي|ما ابغي|ما ابغى|لا)(?= |$)/;
+  /\b(?:turn(?:ed)? (?:it )?off|switch(?:ed)? (?:it )?off|disable|disabled|deactivate|hide|stop|remove|get rid of|no more|don'?t|do not|without|put (?:\S+ ){1,4}away|(?:keep|stay|stays|leave) (?:\S+ ){0,4}(?:closed|hidden|shut))\b|(?:^| )off$|(?:^| )(?:طفي|اطفي|طف|اطف|وقف|اوقف|ايقاف|الغ|الغي|الغاء|عطل|تعطيل|اخف|اخفي|اخفاء|بدون|شيل|امسح|لا تخلي|ما ابي|ما ابغي|ما ابغى|لا)(?= |$)/;
 
 /** What a verb on its own asks of a switch: "on", "off", or nothing said. */
 export function switchOf(words: string): 'on' | 'off' | null {
@@ -906,13 +923,25 @@ const BARE_VERB =
   /^(?:please |can you |could you )?(?:switch(?: it| the app)? to|change(?: it| the app)? to|set(?: it| the app)? to|make (?:it|the app)|use|go|turn (?:it|the app)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
 
 /**
+ * All of the settings as they first were, however it is put: "put all
+ * settings back", "start over with the settings". Taken for "show me the
+ * settings", it was ticked with nothing said about what had not been done.
+ */
+const ALL_BACK =
+  /\b(?:put|bring|get|set|turn|change|return|take) (?:back )?(?:all |the |my |zood |of |every )*settings? (?:back|to (?:the |their |its )*(?:default|original|factory|first)|as (?:they|it) (?:were|was))\b|\b(?:undo|revert|restore|reset|wipe|clear|erase|start over(?: with)?|start again(?: with)?) (?:all |the |my |zood |of |default |original )*settings\b|\bsettings? from scratch\b|(?:^| )(?:رجع|رجعي|ارجع|اعد|صفر|استرجع|استعد|امسح|ابدا) (?:لي |لنا )?(?:كل |جميع )?(?:ال)?اعدادات(?: (?:كلها|زي|مثل|من|كما|الافتراضيه|الاصليه|الاولي).*)?$/;
+
+/**
  * The setting `words` ask about, and the choice they name; null when they
  * name no setting. `desktop`: the desktop app's settings count too.
  */
 export function settingAsked(words: string, desktop = true): SettingAsk | null {
   const said = plain(words);
   if (!said || said.split(' ').length > 14) return null;
-  let found: { entry: SettingEntry; invert: boolean; length: number } | null = null;
+  if (ALL_BACK.test(normalize(words))) {
+    const all = SETTINGS_BOOK.find((entry) => entry.id === 'resetAll');
+    if (all) return { entry: all, value: null };
+  }
+  let found: { entry: SettingEntry; invert: boolean; name: string } | null = null;
   for (const entry of SETTINGS_BOOK) {
     if (entry.desktop && !desktop) continue;
     const names = entry.unnamed ? entry.names : [...entry.names, translate('en', entry.label), translate('ar', entry.label)];
@@ -920,16 +949,18 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
       const invert = raw.startsWith('!');
       const name = invert ? raw.slice(1) : raw;
       if (!name || !says(said, name)) continue;
-      const length = plain(name).length;
-      if (!found || length > found.length) found = { entry, invert, length };
+      if (!found || plain(name).length > found.name.length) found = { entry, invert, name: plain(name) };
     }
   }
+  if (!found && asksItsOwn(said)) return null;
   if (!found) return bareChoice(words, said, desktop) ?? choiceAlone(words, said, desktop);
   const { entry, invert } = found;
   if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
   const named = entry.kind === 'choice' ? choiceSaid(entry, said) : null;
   // A setting only named in passing ("print my name in bold") is not asked about.
-  if (!named && !asksAboutSetting(words) && found.length / Math.max(1, said.length) < 0.5) return null;
+  // Nor one whose name is also its choice's, in words about something else: «القوائم المالية جاهزة», the accounts are ready.
+  const twice = named !== null && (entry.choices ?? []).some((choice) => choice.value === named && choiceNames(choice).some((name) => plain(name) === found.name));
+  if ((!named || twice) && !asksAboutSetting(words) && found.name.length / Math.max(1, said.length) < 0.5) return null;
   if (entry.kind === 'show') return { entry, value: null };
   const asked = switchOf(words);
   // "Turn off dark mode" names the choice it turns off.
@@ -954,6 +985,14 @@ function bareChoice(words: string, said: string, desktop: boolean): SettingAsk |
   }
   return null;
 }
+
+/** Names of choices that are a request of their own when nothing else is said: files to open or bring back, a person choosing. */
+const ITS_OWN_ASK = ['open documents', 'all open', 'رجع الملفات', 'اختار بنفسي'];
+/** `said` as `plain` leaves it. */
+export const asksItsOwn = (said: string) => {
+  const bare = said.replace(/^please | (?:please|لو سمحت)$/g, '');
+  return ITS_OWN_ASK.some((name) => plain(name) === bare);
+};
 
 /**
  * A choice so plainly one setting's that it names the setting too: "read
@@ -1046,6 +1085,10 @@ export async function settingNow(entry: SettingEntry, setters: SettingSetters): 
       const ring = await ringSettings().catch(() => null);
       return ring ? (ring[entry.id] ? 'on' : 'off') : null;
     }
+    case 'quickView': {
+      const ring = await ringSettings().catch(() => null);
+      return ring ? (ring.quickView !== false ? 'on' : 'off') : null;
+    }
     case 'ringSize':
       return settings.ringSize;
     case 'quitAsks':
@@ -1109,6 +1152,7 @@ export async function applySetting(entry: SettingEntry, value: string, setters: 
     case 'ring':
     case 'background':
     case 'dropZone':
+    case 'quickView':
     case 'ringSize': {
       const ring = await ringSettings().catch(() => null);
       if (!ring) return false;

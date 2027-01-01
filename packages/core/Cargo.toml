@@ -29,10 +29,12 @@ log = "0.4"
 # hayro-syntax 0.7.2 and hayro-interpret 0.7.0 with hardening for hostile
 # files (vendor/*/ZOOD-PATCHES.md): nesting, decoded-size, picture-size and
 # work limits, and bounded CID width ranges. Apache-2.0 OR MIT, as upstream.
+# lopdf 0.45.0 (MIT) with limits on what a hostile index makes it read.
 # Drop each patch once the release it moves to carries the same limits.
 [patch.crates-io]
 hayro-syntax = { path = "vendor/hayro-syntax" }
 hayro-interpret = { path = "vendor/hayro-interpret" }
+lopdf = { path = "vendor/lopdf" }
 
 [profile.release]
 opt-level = 3

@@ -76,6 +76,18 @@ enum PDFMaker {
                 if parts.count == before { throw error }
             }
         }
+        if parts.count == 1 {
+            // Joining opens every part, and one alone was handed back unopened:
+            // a damaged PDF beside a picture that could not be read came out as
+            // the combined file. A protected one chosen by itself stays as it is.
+            var checked = made
+            let kept = await readable(parts, into: &checked)
+            let aloneAndLocked = files.count == 1 && unreadable.isEmpty && checked.locked.count > made.locked.count
+            if kept.isEmpty, !aloneAndLocked {
+                made = checked
+                parts = []
+            }
+        }
         guard let first = parts.first else { throw NothingToAdd(note: made.note) }
         made.bytes = parts.count == 1 ? first.bytes : try await joined(parts.map(\.bytes))
         return made
@@ -107,5 +119,11 @@ enum PDFMaker {
     /// lets a reader look in the first 1,024 bytes).
     private static func isPDF(_ bytes: Data) -> Bool {
         bytes.prefix(1024).range(of: Data("%PDF-".utf8)) != nil
+    }
+
+    /// The picture bounded in size and upright, as JPEG; nil for what is not
+    /// a picture.
+    static func prepare(_ bytes: Data) -> Data? {
+        PicturePages.read(bytes, maxPixels: maxPixels, room: .app)?.pages.first
     }
 }

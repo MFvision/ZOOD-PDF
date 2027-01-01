@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRuntime, handleRequest } from '../core/handlers';
 import type { CoreRequest } from '../core/protocol';
 import type { CoreModule, TextLineData } from '../core/types';
@@ -89,9 +89,11 @@ const keep = (name: string, bytes: Uint8Array) => {
 
 let module: CoreModule;
 
-async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number }> {
-  const name = path.split('/').pop()!;
-  const source = readFileSync(path);
+async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number; leftOut: number }> {
+  return bytesToPdf(readFileSync(path), path.split('/').pop()!);
+}
+
+async function bytesToPdf(source: Uint8Array, name: string): Promise<{ bytes: Uint8Array; missingGlyphs: number; pages: number; leftOut: number }> {
   const result = await createPdf(
     [{ name, bytes: source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer }],
     DEFAULT_CREATE_OPTIONS,
@@ -99,16 +101,16 @@ async function toPdf(path: string): Promise<{ bytes: Uint8Array; missingGlyphs: 
   );
   const bytes = new Uint8Array(result.bytes);
   keep(`${name}.pdf`, bytes);
-  return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages };
+  return { bytes, missingGlyphs: result.report.missingGlyphs, pages: result.report.pages, leftOut: result.report.picturesLeftOut };
 }
 
-async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx'): Promise<Record<string, string>> {
+async function fromPdf(bytes: Uint8Array, name: string, format: 'docx' | 'xlsx' | 'pptx', how: Partial<ExportRequest> = {}): Promise<Record<string, string>> {
   const doc = openDoc(module, bytes);
   try {
-    const request: ExportRequest = { format, dpi: 72, name, pageLabel: (p) => `Page ${p}`, tableLabel: (t) => `Table ${t}`, pagesWord: 'pages' };
+    const request: ExportRequest = { format, dpi: 72, name, pageLabel: (p) => `Page ${p}`, tableLabel: (t) => `Table ${t}`, pagesWord: 'pages', ...how };
     const result = await exportDocument(doc, request);
     expect(result, `${name} as ${format}`).not.toBeNull();
-    keep(`${name}.${format}`, result!.bytes);
+    keep(`${name}${how.words || how.slides ? '.text' : ''}.${format}`, result!.bytes);
     const parts: Record<string, string> = {};
     for (const [path, data] of Object.entries(unzipSync(result!.bytes))) if (/\.(xml|rels)$/.test(path)) parts[path] = strFromU8(data);
     return parts;
@@ -152,6 +154,14 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       if (format) await fromPdf(new Uint8Array(readFileSync(path)), path.split('/').pop()!, format);
       else await toPdf(path);
     }
+  });
+
+  it('writes a table row once in flowing Word, in its table (row H28)', { timeout: 120_000 }, async () => {
+    const pdf = new Uint8Array(readFileSync(new URL('../../../../tests/corpus/arabic/realworld/A_arwikibooks_mediawiki_guide_word2007.pdf', import.meta.url)));
+    const xml = (await fromPdf(pdf, 'guide.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+    const said = xml.replace(/<\/w:p>/g, '\n').replace(/<[^>]*>/g, '');
+    // The page says each once; the table has all but the last, which no cell holds.
+    for (const colour of ['#FFFF00', '#FFFF33', '#FFFFCC', '#FFFFFF', 'a_{i,j}']) expect(said.split(colour).length - 1, colour).toBe(1);
   });
 
   describe('PowerPoint to PDF', () => {
@@ -203,6 +213,76 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(arabic!.rows).toHaveLength(3);
       // Left to right as drawn: the first column, الفرع, is the right one.
       expect(arabic!.rows[0]!.map((c) => c?.text)).toEqual(['المبيعات', 'الموظفون', 'الفرع']);
+    });
+  });
+
+  describe('charts on slides to PDF', () => {
+    let made: Awaited<ReturnType<typeof toPdf>>;
+    let pdf: Awaited<ReturnType<typeof readPdf>>;
+    let doc: Open;
+    beforeAll(async () => {
+      made = await toPdf(`${root}tests/fixtures/create/charts.pptx`);
+      pdf = await readPdf(made.bytes);
+      doc = openDoc(module, made.bytes);
+    }, 120_000);
+    afterAll(() => doc?.free());
+    const words = (slide: number) => pdf.lines.filter((l) => l.page === slide - 1).map((l) => l.text);
+    const all = (slide: number) => words(slide).join(' | ');
+    /** How many dots of the slide are of each colour: what a bar or a slice covers. */
+    const dots = async (slide: number, ...colors: string[]): Promise<number[]> => {
+      const image = await doc.render_page(slide - 1, 1);
+      const data = image.rgba;
+      return colors.map((color) => {
+        const [r, g, b] = [0, 2, 4].map((k) => parseInt(color.slice(k, k + 2), 16)) as [number, number, number];
+        let count = 0;
+        for (let k = 0; k < data.length; k += 4) if (Math.abs(data[k]! - r) + Math.abs(data[k + 1]! - g) + Math.abs(data[k + 2]! - b) < 12) count += 1;
+        return count;
+      });
+    };
+    /** The first four accents of the slides' theme. */
+    const [BLUE, RED, GREEN, PURPLE] = ['4f81bd', 'c0504d', '9bbb59', '8064a2'] as const;
+
+    it('leaves none out, and draws every letter', () => {
+      expect(made).toMatchObject({ pages: 8, leftOut: 0, missingGlyphs: 0 });
+    });
+
+    it('still makes the PDF when an axis has limits that leave no room: one such chart lost the whole presentation', async () => {
+      const parts = unzipSync(readFileSync(`${root}tests/fixtures/create/charts.pptx`));
+      for (const name of Object.keys(parts).filter((n) => /^ppt\/charts\/chart\d+\.xml$/.test(n))) {
+        parts[name] = strToU8(strFromU8(parts[name]!).replace(/(<c:valAx>.*?<c:scaling>).*?(<\/c:scaling>)/s, '$1<c:max val="5"/><c:min val="5"/>$2'));
+      }
+      expect(await bytesToPdf(zipSync(parts), 'damaged.pptx')).toMatchObject({ pages: 8, leftOut: 0 });
+    }, 120_000);
+
+    it('writes a chart’s own words: its title, its axes and their names, its series and its numbers', () => {
+      for (const said of ['Sales by quarter', 'Thousand riyals', 'Quarter of 2026', 'Riyadh', 'Jeddah', 'Q1', 'Q4', '1,850', '2,400', '1,300', '3,000']) expect(all(1)).toContain(said);
+      for (const said of ['Retail', 'Leasing', 'Projects', 'Income', 'Costs', '-40', '60']) expect(all(2)).toContain(said);
+      for (const said of ['Jan', 'Jun', 'Visitors', 'Orders', '7.0']) expect(all(3)).toContain(said);
+      for (const said of ['Residential', 'Land', '45%', '25%', '20%', '10%']) expect(all(4)).toContain(said);
+      for (const said of ['Done', 'Left', 'Owned', 'Rented', '2023', '2026', '40']) expect(all(5)).toContain(said);
+      for (const said of ['Villas', 'Flats', '350']) expect(all(6)).toContain(said);
+      for (const said of ['Yes', 'No', 'North', 'South', '100%', 'Units', 'Margin', '35%', '160']) expect(all(8)).toContain(said);
+    });
+
+    it('draws bars and slices as large as their numbers', async () => {
+      const [riyadh, jeddah] = await dots(1, BLUE, RED);
+      expect(riyadh! / jeddah!).toBeCloseTo(6350 / 4150, 1);
+      const [income, costs] = await dots(2, '0b7a75', 'c1440e');
+      expect(income! / costs!).toBeCloseTo(135 / 85, 1);
+      const slices = await dots(4, BLUE, RED, GREEN, PURPLE);
+      const whole = slices.reduce((sum, n) => sum + n, 0);
+      expect(whole).toBeGreaterThan(20_000);
+      [0.45, 0.25, 0.2, 0.1].forEach((share, k) => expect(slices[k]! / whole).toBeCloseTo(share, 1));
+    });
+
+    it('keeps an Arabic chart right to left: the first month at the right', () => {
+      const at = (word: string) => pdf.lines.find((l) => l.page === 6 && l.text.includes(word))!.x;
+      expect(all(7)).toContain('المبيعات بآلاف الريالات');
+      for (const said of ['الرياض', 'جدة', '400']) expect(all(7)).toContain(said);
+      expect(at('يناير')).toBeGreaterThan(at('فبراير'));
+      expect(at('فبراير')).toBeGreaterThan(at('مارس'));
+      // The axis of the numbers starts where the months do.
+      expect(at('400')).toBeGreaterThan(at('يناير'));
     });
   });
 
@@ -322,6 +402,233 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     }, 120_000);
   });
 
+  describe('underlined and crossed-out words', () => {
+    const made: Record<string, string> = {};
+    let doc: Open;
+    beforeAll(async () => {
+      const bytes = fixture('lined-words.pdf');
+      doc = openDoc(module, bytes);
+      made.word = (await fromPdf(bytes, 'lined-words.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lined-words.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lined-words.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lined-words.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+    afterAll(() => doc?.free());
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      const word = name === 'word' || name === 'flowing';
+      /** The lines through and under the run of exactly these words. */
+      const lines = (words: string) => {
+        const found = new RegExp(word ? `<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?${words}\\s?</w:t>` : `<a:rPr ([^>]*)>(?:(?!</a:rPr>).)*</a:rPr><a:t>\\s?${words}\\s?</a:t>`).exec(made[name]!);
+        expect(found, words).not.toBeNull();
+        const has = found![1] ?? '';
+        return `${/<w:u w:val="single"\/>| u="sng"/.test(has) ? 'under' : ''}${/<w:strike\/>| strike="sngStrike"/.test(has) ? 'through' : ''}`;
+      };
+
+      it(`${name}: keep their lines, in English and in Arabic, and the words beside them have none`, () => {
+        expect(lines('Terms of the visit')).toBe('under');
+        expect(lines('Thursday noon')).toBe('under');
+        expect(lines('and not on')).toBe('');
+        expect(lines('Friday')).toBe('through');
+        expect(lines('signed and stamped by the landlord')).toBe('under');
+        expect(lines('before the end.')).toBe('');
+        expect(lines('الخميس ظهرا')).toBe('under');
+        expect(lines('وليس')).toBe('');
+        expect(lines('الجمعة')).toBe('through');
+      });
+
+      it(`${name}: a table’s rules and a line to write on are no underline`, () => {
+        expect(lines('Name: Ahmed')).toBe('');
+        for (const plain of ['Riyals', 'Old fee', 'New fee']) expect(lines(plain)).toBe('');
+        expect([lines('Fee'), lines('900'), lines('750')]).toEqual(['under', 'through', 'under']);
+      });
+    }
+
+    it('takes the lines out of the page’s picture behind text that has them, and no other line', async () => {
+      const dark = async (wordLines: boolean) => {
+        const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines });
+        const rgba = new Uint8Array(blobs[0]!);
+        // A dot at x, y points from the top-left corner, or just over or under it.
+        return (x: number, y: number) => [-1, 0, 1].some((d) => rgba[((Math.round(y * 2) + d) * result.width + Math.round(x * 2)) * 4]! < 128);
+      };
+      const line = async (words: string) => (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result.lines.find((l) => l.text.includes(words))!;
+      const [kept, taken] = [await dark(true), await dark(false)];
+      const title = await line('Terms');
+      const under: [number, number] = [title.x + 30, title.y + title.height / 1.2 + 1.3];
+      expect([kept(...under), taken(...under)]).toEqual([true, false]);
+      const name = await line('Ahmed');
+      const rule = Array.from({ length: 10 }, (_, k): [number, number] => [name.x + 300, name.y + name.height / 1.2 + k]);
+      expect(rule.some((at) => kept(...at))).toBe(true);
+      expect(rule.map((at) => taken(...at))).toEqual(rule.map((at) => kept(...at)));
+    });
+  });
+
+  describe('lines that are not all words’ own', () => {
+    const made: Record<string, string> = {};
+    let doc: Open;
+    beforeAll(async () => {
+      const bytes = fixture('lined-form.pdf');
+      doc = openDoc(module, bytes);
+      made.word = (await fromPdf(bytes, 'lined-form.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lined-form.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lined-form.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lined-form.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+    afterAll(() => doc?.free());
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      it(`${name}: the words of a table’s last column keep their look, in a wide table and in a tight one`, () => {
+        const word = name === 'word' || name === 'flowing';
+        const looks = (words: string) =>
+          [...made[name]!.matchAll(new RegExp(word ? `<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?<w:t[^>]*>${words}</w:t>` : `<a:rPr ((?:(?!</a:rPr>).)*)</a:rPr><a:t>${words}</a:t>`, 'g'))].map((m) => m[1] ?? '');
+        const under = word ? /<w:u w:val="single"\/>/ : /u="sng"/;
+        const through = word ? /<w:strike\/>/ : /strike="sngStrike"/;
+        for (const [words, ...wanted] of [['new', under], ['120', through], ['urgent', word ? /<w:b\/>/ : /b="1"/, /C00000/]] as const) {
+          expect(looks(words), words).toHaveLength(2);
+          for (const look of looks(words)) for (const one of wanted) expect(look, words).toMatch(one);
+        }
+        for (const plain of ['Desk', '450', 'Chair']) for (const look of looks(plain)) expect(look, plain).not.toMatch(under);
+      });
+    }
+
+    it('leaves in the page’s picture what no text says: a line to sign on, and half an Arabic word’s', async () => {
+      const { result, blobs } = await doc.call<{ width: number; height: number }>('export.picture', { page: 0, scale: 2, wordLines: false });
+      const rgba = new Uint8Array(blobs[0]!);
+      const { lines } = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result;
+      /** How many points along the foot of the line of these words the picture is dark, to `more` points past them. */
+      const inked = (words: string, more = 0) => {
+        const line = lines.find((l) => l.text.includes(words))!;
+        let count = 0;
+        for (let x = Math.round(line.x * 2); x < (line.x + line.width + more) * 2; x += 1) {
+          const rows = Array.from({ length: 16 }, (_, k) => Math.round((line.y + line.height / 1.2 - 1) * 2) + k);
+          if (rows.some((y) => rgba[(y * result.width + x) * 4]! < 128)) count += 0.5;
+        }
+        return count;
+      };
+      // Four tabs, from the end of "Signature: " on. What stands after them
+      // is a text of its own: in one with it, it closed up over the blank.
+      const after = lines.find((l) => l.text === '(sign above)')!;
+      expect(after.x).toBeGreaterThan(lines.find((l) => l.text === 'Signature:')!.x + 140);
+      expect(inked('Signature', 140)).toBeGreaterThan(80);
+      expect(inked('يوم')).toBeGreaterThan(5);
+    });
+  });
+
+  describe('a lowered 2 beside a raised one, a large word, and blanks on two lines of a form', () => {
+    const made: Record<string, string> = {};
+    let lines: TextLineData[] = [];
+    beforeAll(async () => {
+      const bytes = fixture('lowered.pdf');
+      const doc = openDoc(module, bytes);
+      lines = (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: 0 })).result.lines;
+      doc.free();
+      made.word = (await fromPdf(bytes, 'lowered.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'lowered.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'lowered.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'lowered.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+
+    for (const name of ['word', 'flowing', 'slide', 'bare'] as const) {
+      it(`${name}: H₂O is one word with its 2 lowered, and the form’s lines are no table`, () => {
+        const xml = made[name]!;
+        const paragraph = xml.match(/<(w|a):p>.*?<\/\1:p>/g)!.find((p) => p.includes('water'))!;
+        expect(paragraph.replace(/<[^>]*>/g, '')).toContain('350 m2 and water is H2O. A LARGE word.');
+        expect(paragraph).toMatch(/water is H<.*?(?:<w:vertAlign w:val="subscript"\/>|baseline="-\d+")(?:(?!<[wa]:t[ >]).)*<[wa]:t[^>]*>2<.*?>O\. A/);
+        expect(xml).not.toMatch(/<(w|a):tbl>/);
+      });
+    }
+
+    it('stands a line with a larger word on the slide where it stands on the page', () => {
+      const { baseline } = lines.find((l) => l.text.includes('water'))!;
+      const top = (words: string) => {
+        const box = made.slide!.match(/<p:sp>.*?<\/p:sp>/g)!.find((b) => b.includes(words))!;
+        return Number(/<a:off x="\d+" y="(\d+)"/.exec(box)![1]) / 12_700;
+      };
+      // The first line of a box stands as far under its top as its largest letters are high.
+      expect(top('LARGE') + 20).toBeCloseTo(baseline!, 0);
+      const plain = lines.find((l) => l.text.startsWith('A plain'))!;
+      expect(top('A plain') + 11).toBeCloseTo(plain.baseline!, 0);
+      // So on Word's page; and the line is high enough, or Word cuts the large word's top off.
+      const frame = made.word!.split('<wp:anchor').find((part) => part.includes('LARGE'))!;
+      const down = Number(/<wp:positionV[^>]*><wp:posOffset>(\d+)</.exec(frame)![1]) / 12_700;
+      expect(down + 20).toBeCloseTo(baseline!, 0);
+      expect(Number(/<w:spacing [^>]*w:line="(\d+)" w:lineRule="exact"/.exec(frame)![1])).toBe(20 * 1.2 * 20);
+    });
+
+    it('leaves each word of a form where it stands, a blank before it', () => {
+      const at = (words: string) => lines.find((l) => l.text === words)!.x;
+      expect(at('ID:') - at('Employee name:')).toBeGreaterThan(100);
+      expect(at('Place:') - at('Date:')).toBeGreaterThan(50);
+    });
+  });
+
+  describe('words of another look inside a paragraph, and a coloured table', () => {
+    const made: Record<string, string> = {};
+    beforeAll(async () => {
+      const bytes = fixture('mixed-looks.pdf');
+      made.word = (await fromPdf(bytes, 'mixed-looks.pdf', 'docx'))['word/document.xml']!;
+      made.flowing = (await fromPdf(bytes, 'mixed-looks.pdf', 'docx', { words: 'text' }))['word/document.xml']!;
+      made.slide = (await fromPdf(bytes, 'mixed-looks.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      made.bare = (await fromPdf(bytes, 'mixed-looks.pdf', 'pptx', { slides: 'text' }))['ppt/slides/slide1.xml']!;
+    }, 120_000);
+
+    /** What the run holding exactly `words` (or `words` and a space) is set in. */
+    const wordLook = (xml: string, words: string) => {
+      const look = new RegExp(`<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?${words}\\s?</w:t>`).exec(xml);
+      expect(look, words).not.toBeNull();
+      const has = look![1] ?? '';
+      return { bold: has.includes('<w:b/>'), italic: has.includes('<w:i/>'), color: /<w:color w:val="(\w+)"/.exec(has)?.[1], size: Number(/<w:sz w:val="(\d+)"/.exec(has)?.[1] ?? 0) / 2, family: /w:ascii="([^"]+)"/.exec(has)?.[1] };
+    };
+    const slideLook = (xml: string, words: string) => {
+      const look = new RegExp(`<a:rPr ([^>]*)>((?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?${words}\\s?</a:t>`).exec(xml);
+      expect(look, words).not.toBeNull();
+      return { bold: look![1]!.includes('b="1"'), italic: look![1]!.includes('i="1"'), color: /srgbClr val="(\w+)"/.exec(look![2]!)?.[1], size: Number(/sz="(\d+)"/.exec(look![1]!)?.[1]) / 100, family: /latin typeface="([^"]+)"/.exec(look![2]!)?.[1] };
+    };
+
+    for (const [name, look] of [['word', wordLook], ['flowing', wordLook], ['slide', slideLook], ['bare', slideLook]] as const) {
+      it(`${name}: a bold, a leaning, a red, a larger and a typewriter word stay so, and the rest stays plain`, () => {
+        const xml = made[name]!;
+        expect(look(xml, 'heavy words')).toMatchObject({ bold: true, italic: false, size: 12, family: 'Liberation Sans' });
+        expect(look(xml, 'leaning words')).toMatchObject({ bold: false, italic: true });
+        // Broken over two lines on the page: joined where the text flows.
+        expect(look(xml, name === 'flowing' ? 'crimson words' : 'crimson').color).toBe('C00000');
+        expect(look(xml, 'larger words')).toMatchObject({ size: 16, bold: false });
+        expect(look(xml, 'typewriter words').family).toBe('Liberation Mono');
+        expect(look(xml, 'The plain words come first, then')).toMatchObject({ bold: false, italic: false, size: 12, family: 'Liberation Sans' });
+        expect(look(xml, 'كلام عريض')).toMatchObject({ bold: true });
+        expect(look(xml, 'كلام أحمر').color).toBe('C00000');
+        expect(look(xml, 'كلام أحمر').bold).toBe(false);
+        // The raised 2 of m²: up, and the line it is in no smaller for it.
+        expect(look(xml, 'The hall is 120 m').size).toBe(12);
+        expect(xml).toMatch(/<w:vertAlign w:val="superscript"\/><\/w:rPr><w:t[^>]*>2<|<a:rPr [^>]*sz="1200" baseline="30000"(?:(?!<a:t>).)*<a:t>2</);
+      });
+
+      it(`${name}: a table keeps its header’s weight, its red loss, its bold total and the side of its numbers`, () => {
+        const xml = made[name]!;
+        const table = /<(w|a):tbl>.*?<\/\1:tbl>/.exec(xml)![0];
+        expect(look(table, 'Amount').bold).toBe(true);
+        expect(look(table, 'paid').bold).toBe(false);
+        expect(look(table, 'Total').bold).toBe(true);
+        expect(look(table, '\\(3,400.00\\)').color).toBe('C00000');
+        const paragraph = new RegExp(`<(w|a):p>(?:(?!</\\1:p>).)*12,000.00`).exec(table)![0];
+        expect(paragraph).toMatch(/<w:jc w:val="right"\/>|algn="r"/);
+        for (const path of ['word', 'flowing']) expect(validate(made[path]!, WORDPROCESSING), path).toEqual([]);
+        for (const path of ['slide', 'bare']) expect(validate(made[path]!, PRESENTATION), path).toEqual([]);
+      });
+    }
+
+    it('text alone, with no picture behind it: the table draws its own shades, and white words only on a dark one', () => {
+      for (const [xml, cell] of [[made.flowing!, /<w:tc>.*?<\/w:tc>/g], [made.bare!, /<a:tc>.*?<\/a:tc>/g]] as const) {
+        const cells = xml.match(cell)!;
+        const holding = (words: string) => cells.find((c) => c.includes(`>${words}<`))!;
+        expect(holding('Item')).toMatch(/w:fill="1F4E79"|<\/a:lnB><a:solidFill><a:srgbClr val="1F4E79"\/>/);
+        expect(holding('Item')).toMatch(/<w:color w:val="FFFFFF"\/>|<a:rPr[^>]*><a:solidFill><a:srgbClr val="FFFFFF"\/>/);
+        expect(holding('late')).toMatch(/w:fill="DDEBF7"|<\/a:lnB><a:solidFill><a:srgbClr val="DDEBF7"\/>/);
+        expect(holding('paid')).not.toMatch(/w:fill="|<\/a:lnB><a:solidFill>/);
+      }
+    });
+  });
+
   describe('a PDF’s tables to Word and Excel', () => {
     let word: string;
     let sheets: Record<string, string>;
@@ -373,6 +680,17 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(second).toContain('<v>8235</v>');
       expect(sheets['xl/worksheets/sheet3.xml']).toBeUndefined();
     });
+  });
+
+  // The riyal's own sign (U+20C1, of 2025) was lost on the way to the PDF, and kept its amount from being a number on the way back (2026-12-31).
+  it.each(['ltr', 'rtl'])('an amount with the new riyal sign keeps it in the PDF, and is a number in Excel (%s)', async (dir) => {
+    const rows = [['Item', 'Amount'], ['Pen', '\u20C1 500'], ['Desk', '\u20C1 1,250.50'], ['Chair', '75 \u20C1']];
+    const html = `<html dir="${dir}"><body><table border="1">${rows.map((row) => `<tr>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table></body></html>`;
+    const made = await createPdf([{ name: 'riyal.html', bytes: strToU8(html).slice().buffer as ArrayBuffer }], DEFAULT_CREATE_OPTIONS, environment(module));
+    expect(made.report.missingGlyphs).toBe(0);
+    if (OUT) writeFileSync(`${OUT}/riyal-${dir}.pdf`, new Uint8Array(made.bytes));
+    const sheet = (await fromPdf(new Uint8Array(made.bytes), 'riyal.pdf', 'xlsx'))['xl/worksheets/sheet1.xml']!;
+    for (const value of ['500', '1250.5', '75']) expect(sheet).toContain(`<v>${value}</v>`);
   });
 
   describe('Excel to PDF', () => {

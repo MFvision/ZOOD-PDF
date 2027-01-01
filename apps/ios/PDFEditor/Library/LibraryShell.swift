@@ -1,4 +1,5 @@
 import CoreSpotlight
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -110,7 +111,7 @@ struct LibraryShell: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var library: LibraryModel
-    @State private var lock = AppLock()
+    private let lock = AppLock.shared
     @Namespace private var zoom
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
@@ -253,11 +254,6 @@ struct LibraryShell: View {
             if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
             width = measured
         }
-        .overlay {
-            if lock.state != .unlocked {
-                LockScreen(lock: lock)
-            }
-        }
         .sheet(isPresented: $showingSettings) {
             SettingsView(library: library)
         }
@@ -281,6 +277,9 @@ struct LibraryShell: View {
         // "Added to My documents", for a moment.
         .overlay(alignment: .top) {
             LibraryNoticeBanner(library: library)
+        }
+        .overlay(alignment: .bottom) {
+            KeptCopiesBanner(library: library)
         }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: { library.sendToComputer = [] }) {
             // A PDF sent from the computer joins the Library and opens.
@@ -326,11 +325,13 @@ struct LibraryShell: View {
             }
             .appEnvironment()
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf] + OtherFiles.types) { result in
             if case let .success(url) = result {
                 library.open(url: url)
             }
         }
+        // A file that is not a PDF, shown as it is by the system's previewer.
+        .quickLookPreview(Binding(get: { library.previewing }, set: { if $0 == nil { library.endPreview() } }))
         .fileImporter(isPresented: $showingCombiner, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result {
                 library.combine(urls: urls)
@@ -386,10 +387,8 @@ struct LibraryShell: View {
                         library.indexNow()
                     }
                 }
-                Task { await lock.unlock() }
             case .background:
                 library.keepUnsavedCopies()
-                lock.lock()
             default:
                 break
             }
@@ -401,9 +400,10 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
-        .onChange(of: library.opened?.id) {
+        .onChange(of: library.opened?.url) {
             if sizeClass == .compact { columnVisibility = columns(for: width) }
-            // The scene remembers the open document by a bookmark.
+            // The scene remembers the open document by a bookmark: another
+            // one when the work goes on in a copy.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
         .task {
@@ -415,7 +415,6 @@ struct LibraryShell: View {
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
-            lock.lock()
             restoreScene()
         }
     }
@@ -801,8 +800,13 @@ struct LibraryShell: View {
             library.closeDocument()
             restoredBookmark = nil
             sectionID = LibrarySection.home.rawValue
+            // The iPhone comes back to the tab an earlier test left it on.
+            tabID = AppTab.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
+            // What an earlier test left unsaved came back as "… (recovered)".
+            try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
+            library.keptCopies = []
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
@@ -838,6 +842,8 @@ struct LibraryShell: View {
             return
         }
         if let path = UserDefaults.standard.string(forKey: "warraqOpen"), !path.isEmpty {
+            // What an earlier test left has no place over this one's screen.
+            library.keptCopies = []
             library.open(url: URL(filePath: path))
             return
         }

@@ -519,6 +519,26 @@ pub fn doc_page_size(
     })
 }
 
+/// Every page's size, in one answer: what opening a file needs. The interface
+/// asked page by page, one trip between the window and the core for each, so
+/// a 2,000-page file made 2,000 of them before its first page showed.
+#[tauri::command(async)]
+pub fn doc_page_sizes(bridge: State<'_, CoreBridge>, handle: u32) -> Result<Vec<[f32; 2]>, String> {
+    bridge.with_document(handle, page_sizes)
+}
+
+/// [`doc_page_sizes`], without the bridge.
+pub fn page_sizes(document: &Document) -> Result<Vec<[f32; 2]>, String> {
+    (0..document.page_count())
+        .map(|index| {
+            document
+                .page_size(index)
+                .map(|(w, h)| [w, h])
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
 /// RGBA8 page bitmap as a raw IPC body: see [`encode_bitmap`].
 #[tauri::command(async)]
 pub fn doc_render_page(
@@ -776,6 +796,9 @@ pub struct ParagraphDto {
     pub movable: bool,
     pub added: bool,
     pub run: Option<f32>,
+    /// How far outside the box its letters and marks are drawn from: past
+    /// the left, top, right and bottom edge. See `paragraph_reach`.
+    pub reach: [f32; 4],
 }
 
 #[tauri::command(async)]
@@ -791,11 +814,14 @@ pub fn doc_paragraphs(
         let fonts = document
             .paragraph_fonts(index as usize)
             .map_err(|e| e.to_string())?;
+        let reach = document
+            .paragraph_reach(index as usize)
+            .map_err(|e| e.to_string())?;
         Ok(paragraphs
             .into_iter()
-            .zip(fonts)
+            .zip(fonts.into_iter().zip(reach))
             .enumerate()
-            .map(|(i, (p, font))| ParagraphDto {
+            .map(|(i, (p, (font, reach)))| ParagraphDto {
                 index: i,
                 text: p.text,
                 x: p.bbox.0,
@@ -827,6 +853,7 @@ pub fn doc_paragraphs(
                 movable: font.movable,
                 added: font.added,
                 run: font.run,
+                reach,
             })
             .collect())
     })

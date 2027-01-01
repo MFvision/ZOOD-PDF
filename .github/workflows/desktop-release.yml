@@ -49,8 +49,26 @@ env:
   DOWNLOADS_REPO: MFvision/ZOOD-PDF-downloads
 
 jobs:
+  # Before two long builds: the commit has everything already merged into `app`,
+  # so an update never takes away what the last one gave.
+  base:
+    name: nothing merged is missing
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git fetch --no-tags origin +refs/heads/app:refs/remotes/origin/app
+          scripts/ci/release-base.sh HEAD origin/app
+      # The models and voices people download after installing: a maker can
+      # replace a file at its address, and the app then refuses it (2026-11-21).
+      - name: every model and voice is still the file the app expects
+        run: node scripts/ci/model-addresses.mjs
+
   build:
     name: build (${{ matrix.platform }})
+    needs: base
     strategy:
       fail-fast: true
       matrix:

@@ -116,7 +116,7 @@ export function AddTextEditor({ at, others, size, sheet, scale, layer, settled, 
   };
 
   return (
-    <div ref={root} className="add-text-editor" onKeyDown={onKeyDown}>
+    <div ref={root} className="add-text-editor" data-unapplied={(!settled && text.trim() !== '') || undefined} onKeyDown={onKeyDown}>
       <TypingBox
         ref={typed}
         className="add-text-input"

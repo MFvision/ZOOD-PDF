@@ -119,16 +119,74 @@ struct PartBApp {
         return button
     }
 
+    /// A button of a tool's own bar. The bar's tools scroll inside it (Apply
+    /// and Done stay beside it), so the button is dragged into the bar by as
+    /// much as it is away: a swipe carries on by itself and went past it.
+    func tapBar(_ identifier: String, in barIdentifier: String) {
+        let button = app.buttons[identifier]
+        let bar = app.descendants(matching: .any).matching(identifier: barIdentifier).firstMatch
+        XCTAssertTrue(poll(timeout: 20) { button.exists }, "\(identifier) is in the bar: \(tree)")
+        var moves: [String] = []
+        for _ in 0..<8 {
+            guard bar.exists else { break }
+            let (at, room) = (button.frame, bar.frame)
+            if at.minX >= room.minX + 2, at.maxX <= room.maxX - 2 { break }
+            var away = at.midX - room.midX
+            if abs(away) < 40 { away = away < 0 ? -40 : 40 }
+            let part = min(max(away / max(room.width, 1), -0.7), 0.7) / 2
+            moves.append("\(Int(at.minX))")
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5 + part, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5 - part, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        let ready = poll(timeout: 10) { button.exists && button.isHittable }
+        if !ready {
+            // What lies over it, line by line: a log keeps one line of a failure.
+            for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(220))") }
+        }
+        XCTAssertTrue(ready, "\(identifier) can be pressed; it was at \(moves.joined(separator: ", ")), now \(button.exists ? "\(button.frame)" : "gone"), bar \(bar.exists ? "\(bar.frame)" : "gone"), page \(page.exists ? "\(page.frame)" : "gone"), sheets \(app.sheets.count), alerts \(app.alerts.count), menu \(app.menuItems.allElementsBoundByIndex.map(\.label)): \(tree)")
+        button.tap()
+    }
+
     /// "Edited" in the status or on the page element, in either language.
     func waitForEdited(timeout: TimeInterval = 30) {
         let words = ["Edited", "مُعدَّل"]
         let found = poll(timeout: timeout) {
-            let state = self.status
-            if state.exists, words.contains(where: { state.label.contains($0) }) { return true }
+            // Asked in one question: the line can be made anew between asking
+            // whether it is there and what it says (iOS 26.2, 2026-12-31).
+            let says = NSPredicate(format: "identifier == 'document.status' AND (label CONTAINS %@ OR label CONTAINS %@)", words[0], words[1])
+            if self.app.staticTexts.matching(says).firstMatch.exists { return true }
             let page = self.page
             return page.exists && words.contains(where: { page.label.contains($0) })
         }
-        XCTAssertTrue(found, "the document says edited: \(status.exists ? status.label : "no status") \(found ? "" : tree)")
+        // What the screen said instead, first: a run's log keeps one line.
+        let said = found ? [] : app.alerts.allElementsBoundByIndex.flatMap { $0.staticTexts.allElementsBoundByIndex.map(\.label) }
+        if !found, let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty {
+            try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+            try? XCUIScreen.main.screenshot().pngRepresentation
+                .write(to: URL(filePath: directory).appending(path: "not-edited-\(Int(Date().timeIntervalSince1970)).png"))
+        }
+        XCTAssertTrue(found, "the document says edited: \(status.exists ? status.label : "no status") alerts: \(said) \(found ? "" : tree)")
+    }
+
+    /// Waits for the app's safety copy, after it was left: iOS gives an app
+    /// about thirty seconds to finish then, and a busy Mac used more than the
+    /// four a test gave it (2027-01-01). The app's folder lies beside the
+    /// tests' own on a simulator. Answers how long it took, nil for never.
+    func waitForSafetyCopy(timeout: TimeInterval = 25) -> TimeInterval? {
+        let left = Date()
+        let homes = URL(filePath: NSHomeDirectory()).deletingLastPathComponent()
+        func there() -> Bool {
+            let apps = (try? FileManager.default.contentsOfDirectory(at: homes, includingPropertiesForKeys: nil)) ?? []
+            return apps.contains { home in
+                let walker = FileManager.default.enumerator(at: home.appending(path: "Library/Application Support/Unsaved"), includingPropertiesForKeys: nil)
+                return (walker?.allObjects as? [URL] ?? []).contains { $0.pathExtension == "pdf" }
+            }
+        }
+        let found = poll(timeout: timeout, there)
+        let took = Date().timeIntervalSince(left)
+        print("TYPED safety copy after leaving: \(found ? "kept in \(String(format: "%.1f", took)) s" : "none in \(Int(timeout)) s")")
+        return found ? took : nil
     }
 
     /// Runs `condition` every few hundred milliseconds until it holds.
@@ -240,11 +298,29 @@ struct PartBApp {
         start.press(forDuration: duration, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
+    /// A new phone covers the keys with a tip the first time its keyboard is
+    /// up: they are there to be found, and a finger on them types nothing.
+    /// (Looked for since a box "lost" the first words typed on a new phone,
+    /// run 53050040904.)
+    @discardableResult
+    static func passKeyboardTip(_ app: XCUIApplication) -> Bool {
+        let tip = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "متابعة"])).firstMatch
+        guard tip.waitForExistence(timeout: 2), tip.isHittable else { return false }
+        tip.tap()
+        return true
+    }
+
     /// The text that a field takes; the keyboard follows the app's language.
     func type(_ text: String, into identifier: String) {
         let field = app.textFields[identifier].exists ? app.textFields[identifier] : (app.secureTextFields[identifier].exists ? app.secureTextFields[identifier] : app.textViews[identifier])
         XCTAssertTrue(field.waitForExistence(timeout: 10), "field \(identifier)")
-        field.tap()
+        // A field that took the keyboard by itself needs no tap, and the
+        // keyboard on its way in can lie over it for a moment.
+        let ready = { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
+        if !poll(timeout: 1, ready) {
+            _ = poll(timeout: 10) { field.isHittable }
+            field.tap()
+        }
         field.typeText(text)
     }
 

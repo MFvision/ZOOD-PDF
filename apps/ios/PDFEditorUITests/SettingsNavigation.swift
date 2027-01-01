@@ -18,7 +18,11 @@ extension XCUIApplication {
         }
         let field = searchFields.firstMatch
         for _ in 0..<8 {
-            if card.exists, !field.exists || card.frame.maxY < field.frame.minY - 8 { break }
+            // The field is in the way only at the foot of the screen: on an
+            // iPad it is at the top, over everything.
+            let window = windows.firstMatch.frame
+            let foot = field.exists && field.frame.minY > window.midY ? field.frame.minY : window.maxY - 24
+            if card.exists, card.frame.maxY < foot - 8 { break }
             // A short drag in the middle of the screen: a full swipe would
             // carry a card past the top as easily as bring it up.
             // In the home's own column: on iPad the middle of the screen is
@@ -26,7 +30,6 @@ extension XCUIApplication {
             // nothing of the home. The Open card is always made, so its
             // column is where the home is.
             let anchor = buttons["home.open"]
-            let window = windows.firstMatch.frame
             let x = anchor.exists ? anchor.frame.midX : window.midX
             let origin = coordinate(withNormalizedOffset: .zero)
             let from = origin.withOffset(CGVector(dx: x, dy: window.height * 0.62))

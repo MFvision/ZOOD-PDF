@@ -1,3 +1,4 @@
+import { joinTwoPartLetters } from '../i18n/arabicLetters';
 import { refusal } from './negation';
 
 /**
@@ -36,7 +37,7 @@ export function sayChoices(question: string, names: readonly string[], lang: 'ar
 
 /** Letters only, the forms of alef and yaa as one, so «الأولى» meets «الاولى». */
 function plain(text: string): string {
-  return text
+  return joinTwoPartLetters(text)
     .toLowerCase()
     .replace(/[ً-ْـ]/g, '')
     .replace(/[أإآ]/g, 'ا')

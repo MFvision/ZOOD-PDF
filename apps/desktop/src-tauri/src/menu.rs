@@ -89,6 +89,8 @@ pub struct Labels {
     pub quit_now: String,
     #[serde(default)]
     pub quit_never: String,
+    #[serde(default)]
+    pub quit_unsure: String,
 }
 
 /// One item of the model.
@@ -168,6 +170,8 @@ pub struct QuitWords {
     /// "Don't ask again" (only when documents are open, nothing unsaved).
     pub never: String,
     pub cancel: String,
+    /// Said instead of `message` when a window was too busy to say whether it has unsaved changes.
+    pub unsure: String,
 }
 
 /// Quit's question for `count` documents: unsaved ones when `unsaved`,
@@ -199,6 +203,10 @@ pub fn quit_words(count: u32, unsaved: bool) -> QuitWords {
             quit: pick(l.map(|l| &l.quit_anyway), "Quit Anyway"),
             never: String::new(),
             cancel,
+            unsure: pick(
+                l.map(|l| &l.quit_unsure),
+                "ZOOD PDF is still working and could not check for unsaved changes. Quitting now may lose what was just changed.",
+            ),
         }
     } else {
         QuitWords {
@@ -211,6 +219,7 @@ pub fn quit_words(count: u32, unsaved: bool) -> QuitWords {
             quit: pick(l.map(|l| &l.quit_now), "Quit"),
             never: pick(l.map(|l| &l.quit_never), "Quit, Don't Ask Again"),
             cancel,
+            unsure: String::new(),
         }
     }
 }

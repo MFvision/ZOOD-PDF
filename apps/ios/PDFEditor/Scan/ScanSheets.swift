@@ -115,6 +115,10 @@ struct HoldToCompareButton: View {
                     .onChanged { _ in if !isHeld { isHeld = true } }
                     .onEnded { _ in isHeld = false }
             )
+            // One control: the eye beside the words was a second button of
+            // its own, called "Show", for whoever has the screen read out.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isHeld ? Text("Showing the original") : Text("Hold to compare with the original"))
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(Text("Hold to see the photo before enhancement"))
             .accessibilityIdentifier("enhance.original")
@@ -142,6 +146,14 @@ struct ScanTextSheet: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Space.x5)
                             .accessibilityIdentifier("text.body")
+                        if session.unreadPages > 0 {
+                            Text("Pages whose text could not be read: \(session.unreadPages).")
+                                .font(TextStyle.caption)
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, Space.x5)
+                                .accessibilityIdentifier("text.unread")
+                        }
                     }
                     .safeAreaInset(edge: .bottom) {
                         HStack(spacing: Space.x4) {
@@ -168,6 +180,17 @@ struct ScanTextSheet: View {
                 } else if reading || session.isBusy {
                     ProgressView("Reading the text…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if session.unreadPages > 0 {
+                    // Not "no text": the reading itself failed.
+                    ContentUnavailableView {
+                        Label("The text could not be read", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text("Pages whose text could not be read: \(session.unreadPages).")
+                    } actions: {
+                        Button("Try again", action: read)
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityIdentifier("text.again")
+                    }
                 } else if session.recognizedText != nil {
                     EmptyState(symbol: "text.page.slash", title: "No text was read", message: "Nothing on these pages was recognised as text.")
                 } else {
@@ -176,13 +199,7 @@ struct ScanTextSheet: View {
                     } description: {
                         Text("Vision reads the words on every page. The PDF gets them as a searchable layer when it is saved.")
                     } actions: {
-                        Button("Read text") {
-                            reading = true
-                            Task {
-                                _ = await session.recognize()
-                                reading = false
-                            }
-                        }
+                        Button("Read text", action: read)
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("text.read")
                     }
@@ -198,6 +215,14 @@ struct ScanTextSheet: View {
             Text(savedNote?.lastPathComponent ?? "")
         }
         .sensoryFeedback(.success, trigger: copied)
+    }
+
+    private func read() {
+        reading = true
+        Task {
+            await session.recognize()
+            reading = false
+        }
     }
 
     private var languagesLine: some View {
@@ -227,6 +252,8 @@ struct SaveScanSheet: View {
     @State private var name = ""
     @State private var saving = false
     @State private var failure: LocalizedStringKey?
+    /// The PDF is written, but not every page's words are in it.
+    @State private var savedUnread: URL?
 
     var body: some View {
         AppSheet(title: "Save as PDF") {
@@ -268,7 +295,7 @@ struct SaveScanSheet: View {
                 }
                 Section {
                     LabeledContent("Pages") {
-                        Text(session.mode.composesOnePage ? 1 : session.pages.count, format: .number)
+                        Text(session.outputCount, format: .number)
                             .tabularNumbers()
                     }
                     LabeledContent("Paper", value: "A4")
@@ -285,6 +312,18 @@ struct SaveScanSheet: View {
         } message: {
             Text(failure ?? "")
         }
+        .alert("The scan is saved, but not all its words", isPresented: Binding(get: { savedUnread != nil }, set: { if !$0 { leave() } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Its pages are all there. Pages whose text could not be read: \(session.unreadPages). Searching will not find their words.")
+        }
+    }
+
+    /// The message was read: on to the saved file.
+    private func leave() {
+        guard let url = savedUnread else { return }
+        savedUnread = nil
+        onSaved(url)
     }
 
     private func save() {
@@ -293,7 +332,11 @@ struct SaveScanSheet: View {
             do {
                 let url = try await session.savePDF(named: name, locale: locale)
                 saving = false
-                onSaved(url)
+                if session.ocrEnabled, session.unreadPages > 0 {
+                    savedUnread = url
+                } else {
+                    onSaved(url)
+                }
             } catch {
                 saving = false
                 failure = (error as? ScanError)?.message ?? LocalizedStringKey(error.localizedDescription)

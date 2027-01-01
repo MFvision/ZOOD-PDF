@@ -47,6 +47,8 @@ export const FAILURE_KINDS = [
   'signaturesRead',
   'signaturesSave',
   'quitGuard',
+  'radioJoin',
+  'phonePageOld',
 ] as const;
 
 export type FailureKind = (typeof FAILURE_KINDS)[number];

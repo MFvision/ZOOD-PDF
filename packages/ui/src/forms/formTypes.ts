@@ -23,12 +23,20 @@ export interface Proposal {
   rtl: boolean;
   source: string;
   pattern: string | null;
+  /** False when no words stand beside it: its name is only a number. */
+  named?: boolean;
+  /** The label was read with a letter wrong and put right by guess (`blankNames.ts`), or was read in two ways. */
+  guessed?: boolean;
+  /** A row of letter boxes: how many it has, one letter to each. */
+  comb?: number | null;
 }
 
 export interface DetectedPage {
   index: number;
   width: number;
   height: number;
+  /** The scan that covers the page, or null: how far it is turned, and whose words named the places. */
+  picture?: { angle: number; words: 'page' | 'given' | 'none' } | null;
   fields: Omit<Proposal, 'id' | 'page'>[];
 }
 
@@ -78,6 +86,10 @@ export interface FormFieldInfo {
   options?: string[];
   /** …and what each shows, in the same order (the same words where the form stores no other). */
   optionLabels?: string[];
+  /** A check box or radio button's on states, as its widgets name them, in their order. */
+  states?: string[];
+  /** A drop-down that takes words of the person's own too. */
+  editable?: boolean;
 }
 
 /** A script in the file that Warraq does not run. */
@@ -127,7 +139,7 @@ export function proposalsOf(pages: readonly DetectedPage[]): Proposal[] {
 
 /** What `forms.create` takes for the proposals a person kept. */
 export function toCreate(proposals: readonly Proposal[]) {
-  return proposals.map(({ page, kind, name, tooltip, rect, rtl, pattern }) => ({
+  return proposals.map(({ page, kind, name, tooltip, rect, rtl, pattern, comb }) => ({
     page,
     kind,
     name: name.trim(),
@@ -135,6 +147,7 @@ export function toCreate(proposals: readonly Proposal[]) {
     rect,
     rtl,
     pattern,
+    ...(comb ? { comb } : {}),
   }));
 }
 

@@ -88,8 +88,8 @@ struct ZipWriter {
     }
 }
 
-/// Reads a stored entry back out of an archive this writer made (tests,
-/// and the Word export's own check): the local headers are walked in order.
+/// Reads an entry back out of an archive the app made (the tests do): the
+/// local headers are walked in order.
 enum ZipReader {
     static func entry(named wanted: String, in archive: Data) -> Data? {
         var offset = 0
@@ -105,11 +105,19 @@ enum ZipReader {
             guard nameStart + nameLength + extraLength + size <= bytes.count else { return nil }
             let name = String(decoding: bytes[nameStart..<nameStart + nameLength], as: UTF8.self)
             let dataStart = nameStart + nameLength + extraLength
-            if name == wanted, method == 0 {
-                return Data(bytes[dataStart..<dataStart + size])
+            if name == wanted {
+                let data = Data(bytes[dataStart..<dataStart + size])
+                // Stored, or deflated: Apple's "zlib" is the bare stream a zip holds.
+                if method == 0 { return data }
+                return method == 8 ? inflated(data) : nil
             }
             offset = dataStart + size
         }
         return nil
+    }
+
+    private static func inflated(_ data: Data) -> Data? {
+        guard let whole = try? (data as NSData).decompressed(using: .zlib) else { return nil }
+        return whole as Data
     }
 }

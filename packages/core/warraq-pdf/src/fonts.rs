@@ -1,15 +1,22 @@
 //! Font embedding: subset (glyphs actually used), CIDFontType2 with Identity-H,
 //! widths, descriptor and a correct multi-character ToUnicode map.
+use crate::letters::{add_letters, letters_of, needs_own_glyph, Letter};
 use crate::{Error, Result};
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use warraq_text::{ShapedGlyph, Shaper};
 
 pub struct FontSubset {
     pub data: Vec<u8>,
     pub remap: subsetter::GlyphRemapper,
+    /// Each glyph's advance as the file states it, in whole thousandths of
+    /// an em: PDFium reads no fraction, and a line of Arabic, one run since
+    /// its letters have glyphs of their own, came out half a point off.
     pub widths: Vec<f32>,
     pub tounicode: BTreeMap<u16, String>,
+    /// The letters given glyphs of their own (letters.rs), left to right.
+    letters: HashMap<Letter, Vec<u16>>,
+    units_per_em: f32,
 }
 
 impl FontSubset {
@@ -41,14 +48,75 @@ impl FontSubset {
             .map_err(|e| Error::Font(format!("subset: {e:?}")))?;
         let mut widths = vec![0.0; remap.num_gids() as usize];
         for g in &gids {
-            widths[remap.get(*g).unwrap_or(0) as usize] = shaper.advance(*g);
+            widths[remap.get(*g).unwrap_or(0) as usize] = shaper.advance(*g).round();
         }
-        Ok(Self {
+        let mut subset = Self {
             data,
             remap,
             widths,
             tounicode,
-        })
+            letters: HashMap::new(),
+            units_per_em: shaper.units_per_em(),
+        };
+        let own: Vec<Letter> = letters_of(glyphs)
+            .into_iter()
+            .filter_map(|r| subset.letter(shaper, &glyphs[r]))
+            .collect();
+        subset.give_glyphs(&own);
+        Ok(subset)
+    }
+
+    /// The letter `glyphs` draw, when other readers would not read it off
+    /// them as they are.
+    fn letter(&self, shaper: &Shaper, glyphs: &[ShapedGlyph]) -> Option<Letter> {
+        needs_own_glyph(
+            glyphs,
+            self.units_per_em,
+            |gid| shaper.advance(gid),
+            |g| self.tounicode.get(&self.cid(g.gid)) == Some(&g.text),
+        )
+    }
+
+    fn give_glyphs(&mut self, own: &[Letter]) {
+        if own.is_empty() {
+            return;
+        }
+        let Some(added) = add_letters(&self.data, own, |gid| self.remap.get(gid)) else {
+            return;
+        };
+        let scale = 1000.0 / self.units_per_em;
+        let known = self.widths.len();
+        self.widths.extend(
+            added
+                .advances
+                .iter()
+                .skip(known)
+                .map(|a| (f32::from(*a) * scale).round()),
+        );
+        self.tounicode.extend(added.texts);
+        self.letters = added.cids;
+        self.data = added.data;
+    }
+
+    /// How far a glyph moves the pen, as the file states it.
+    pub(crate) fn width(&self, cid: u16) -> f32 {
+        self.widths.get(usize::from(cid)).copied().unwrap_or(0.0)
+    }
+
+    /// The glyphs to show for a letter instead of its own, left to right:
+    /// the first is its drawing, the rest are blank. With them, how far
+    /// before the pen they start (thousandths of an em).
+    pub(crate) fn letter_cids(
+        &self,
+        shaper: &Shaper,
+        glyphs: &[ShapedGlyph],
+    ) -> Option<(&[u16], f32)> {
+        if self.letters.is_empty() {
+            return None;
+        }
+        let letter = self.letter(shaper, glyphs)?;
+        let lead = f32::from(letter.lead()) * 1000.0 / self.units_per_em;
+        Some((self.letters.get(&letter)?, lead))
     }
 
     /// CID (= new glyph id) for a glyph of the original font.
@@ -93,7 +161,11 @@ pub fn embed_subset_font(
         "ItalicAngle" => 0, "Ascent" => Object::Real(m.ascent), "Descent" => Object::Real(m.descent),
         "CapHeight" => 700, "StemV" => 80, "FontFile2" => ff,
     });
-    let widths: Vec<Object> = subset.widths.iter().map(|w| Object::Real(*w)).collect();
+    let widths: Vec<Object> = subset
+        .widths
+        .iter()
+        .map(|w| Object::Integer(*w as i64))
+        .collect();
     let cid = doc.add_object(dictionary! {
         "Type" => "Font", "Subtype" => "CIDFontType2", "BaseFont" => name.clone(),
         "CIDSystemInfo" => dictionary! { "Registry" => Object::string_literal("Adobe"), "Ordering" => Object::string_literal("Identity"), "Supplement" => 0 },

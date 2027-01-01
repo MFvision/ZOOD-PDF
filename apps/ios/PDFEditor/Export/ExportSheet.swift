@@ -27,6 +27,8 @@ struct ExportSheet: View {
         let format: Exporter.Format
         let files: [URL]
         let note: LocalizedStringKey?
+        /// The document asked for a password when this was made of it, and this opens without one.
+        var opensBare = false
     }
 
     var body: some View {
@@ -51,9 +53,15 @@ struct ExportSheet: View {
                     } header: {
                         Text("Ready to share")
                     } footer: {
-                        if let note = result.note {
-                            Text(note)
-                                .accessibilityIdentifier("export.note")
+                        VStack(alignment: .leading, spacing: Space.x2) {
+                            if let note = result.note {
+                                Text(note)
+                                    .accessibilityIdentifier("export.note")
+                            }
+                            if result.opensBare {
+                                Text(Protect.opensBare(takenFrom: model.name))
+                                    .accessibilityIdentifier("export.opensWithout")
+                            }
                         }
                     }
                 }
@@ -182,6 +190,9 @@ struct ExportSheet: View {
                     let files = try await Exporter.pictures(model, format: format == .jpg ? "jpeg" : "webp")
                     result = ExportResult(format: format, files: files, note: "\(files.count) pictures.")
                 }
+                // The PDF as it stands keeps its password, and a protected file
+                // is not compressed. Everything else is a new file without one.
+                result?.opensBare = format != .pdf && format != .compressed && Protect.asks(model.password)
                 #if DEBUG
                 // A UI test asks for the files where it can read them.
                 if let dir = UserDefaults.standard.string(forKey: "warraqExportDir"), !dir.isEmpty, let result {

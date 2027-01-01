@@ -170,7 +170,7 @@ export function CloudBrowser({
 
       {!walks && <p className="cloud-note">{t('cloud.browse.googleNote')}</p>}
 
-      <form className="cloud-search" role="search" onSubmit={search}>
+      <form noValidate className="cloud-search" role="search" onSubmit={search}>
         <Icon of={Search} size={15} />
         <input
           type="search"

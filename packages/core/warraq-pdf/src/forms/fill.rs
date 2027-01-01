@@ -114,8 +114,9 @@ impl PdfDocument {
                 }
             }
         }
+        let filled: BTreeSet<String> = values.iter().map(|(name, _)| name.clone()).collect();
         let changed = self
-            .recalculate_values()
+            .recalculate_filled(&filled)
             .map_err(|e| Error::Edit(format!("E_FIELD: {e:?}")))?;
         redraw.extend(changed.iter().filter_map(|n| self.field_id(n)));
         Ok(redraw)

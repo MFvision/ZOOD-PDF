@@ -36,7 +36,7 @@ let pixels = 0;
 for (let page = 0; page < pages; page += 1) {
   time('export.lines', () => doc.call('export.lines', JSON.stringify({ page }), []));
   time('paragraphs', () => doc.paragraphs(page));
-  time('export.picture', () => doc.call('export.picture', JSON.stringify({ page, scale: SCALE }), []));
+  time('export.picture', () => doc.call('export.picture', JSON.stringify({ page, scale: SCALE, wordLines: false }), []));
   time('export.tables', () => doc.call('export.tables', JSON.stringify({ page }), []));
   const drawn = time('render_page', () => doc.render_page(page, SCALE));
   pixels += drawn.width * drawn.height;

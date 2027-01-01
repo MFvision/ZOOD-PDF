@@ -29,6 +29,17 @@ struct Password {
     password: Option<String>,
 }
 
+/// What `forms.fix_appearances` is told.
+#[derive(Deserialize, Default)]
+struct Drawn {
+    #[serde(default)]
+    password: Option<String>,
+    /// The bytes come from the page view, which marks what it did to a form.
+    /// In any other file such a mark came with it and says nothing.
+    #[serde(default)]
+    view: bool,
+}
+
 /// Distinguishes a key set to `null` (`Some(None)`) from one left out (`None`).
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     d: D,
@@ -539,9 +550,10 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
     match name {
         // blobs: the PDF, then the face to draw with (a bundled one), then —
         // optionally — the file as it was opened: when that is signed, only
-        // what changed since is redrawn.
+        // what changed since is redrawn. Any after that (the third may be
+        // empty) are faces for letters and signs the first one lacks.
         "fix_appearances" => {
-            let a: Password = args(json)?;
+            let a: Drawn = args(json)?;
             let (Some(pdf), Some(font)) = (blobs.next(), blobs.next()) else {
                 return Err(CoreError::Args(
                     "forms.fix_appearances takes the PDF and a font".into(),
@@ -551,25 +563,46 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .next()
                 .filter(|b| !b.is_empty())
                 .and_then(|b| warraq_pdf::PdfDocument::open(b, a.password.as_deref()).ok());
+            // Shared, not copied: most files need nothing redrawn and go back as they came.
+            let pdf = std::sync::Arc::new(pdf);
             let mut doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
-            let report = match &opened {
-                Some(opened) => doc.fix_arabic_appearances_since(&font, opened)?,
-                None => doc.fix_arabic_appearances(&font)?,
+            let more: Vec<Vec<u8>> = blobs.filter(|b| !b.is_empty()).collect();
+            let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
+                .chain(more.iter().map(Vec::as_slice))
+                .collect();
+            // Fields the view set aside or linked: carried out before anything
+            // reads the form (`warraq_pdf::forms`, `settle.rs`).
+            let settled = if a.view {
+                doc.settle_fields(opened.as_ref())
+            } else {
+                0
             };
+            let report = doc.fix_appearances_with(&faces, opened.as_ref())?;
             let answer = |fixed: bool| {
                 serde_json::json!({
                     "fields": if fixed { report.fields } else { 0 },
                     "comments": if fixed { report.comments } else { 0 },
+                    "settled": if fixed { settled } else { 0 },
                 })
             };
-            if report.fields + report.comments == 0 {
+            if report.fields + report.comments + settled == 0 {
+                drop(doc);
+                let pdf = std::sync::Arc::try_unwrap(pdf).unwrap_or_else(|pdf| pdf.to_vec());
                 return Ok(Reply::of(&answer(false))?.with_blob(pdf));
             }
-            let bytes = match doc.save_incremental() {
+            // A field that was deleted is not to be found in an earlier part of
+            // the file either: this is the view's own whole rewrite, so it is
+            // written whole again. (Protected, it can only be added to.)
+            let written = if settled > 0 && !doc.was_encrypted() {
+                doc.save_to_vec()
+            } else {
+                doc.save_incremental()
+            };
+            let bytes = match written {
                 Ok(bytes) => bytes,
                 // Never trade a file's protection for its appearances.
                 Err(_) if doc.was_encrypted() => {
-                    return Ok(Reply::of(&answer(false))?.with_blob(pdf));
+                    return Ok(Reply::of(&answer(false))?.with_blob(pdf.to_vec()));
                 }
                 Err(_) => doc.save_to_vec()?,
             };
@@ -636,7 +669,12 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
             let values: Vec<(String, String)> =
                 a.values.into_iter().map(|v| (v.name, v.value)).collect();
             let redraw = doc.fill_fields(&values)?;
-            let drawn = doc.redraw_appearances(&font, &redraw)?;
+            // Any after the font are faces for signs and letters it lacks.
+            let more: Vec<Vec<u8>> = blobs.filter(|b| !b.is_empty()).collect();
+            let faces: Vec<&[u8]> = std::iter::once(font.as_slice())
+                .chain(more.iter().map(Vec::as_slice))
+                .collect();
+            let drawn = doc.redraw_appearances_with(&faces, &redraw)?;
             let bytes = saved(&mut doc)?;
             Ok(
                 Reply::of(&json!({ "filled": values.len(), "drawn": drawn.fields }))?

@@ -29,6 +29,24 @@ final class AnnotateUITests: XCTestCase {
         return value
     }
 
+    /// The device cannot keep a signature safely: it still signs this page.
+    func testASignatureThatCannotBeKeptStillGoesOnThePage() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.invoice, arguments: ["-warraqFresh", "1", "-warraqNoKeychain", "1"])
+        ui.waitForPage(containing: "فاتورة")
+        ui.app.buttons["document.markup"].tap()
+        let canvas = ui.openSignatureCanvas()
+        XCTAssertTrue(canvas.waitForExistence(timeout: 30), "the signature canvas: \(ui.tree)")
+        let from = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.6))
+        from.press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.3)), withVelocity: .slow, thenHoldForDuration: 0.05)
+        let place = ui.app.buttons["signature.place"]
+        XCTAssertTrue(waitFor { place.isEnabled }, "strokes landed on the canvas")
+        place.tap()
+        let once = ui.app.buttons["signature.placeOnce"].firstMatch
+        XCTAssertTrue(once.waitForExistence(timeout: 10), "it says so, and offers to go on: \(ui.tree)")
+        once.tap()
+        XCTAssertTrue(ui.app.buttons["signature.confirm"].waitForExistence(timeout: 15), "the signature is over the page: \(ui.tree)")
+    }
+
     func testHighlightNoteStampAndSignatureSurviveSaveAndReopen() throws {
         var ui = try PartBApp.launch(language: PartBApp.arabic, fixture: PartBApp.invoice)
         ui.waitForPage(containing: "فاتورة")
@@ -143,6 +161,80 @@ final class AnnotateUITests: XCTestCase {
             ui.tapMarkup("markup.undo")
             XCTAssertTrue(waitFor { self.marks(ui) == 0 }, "undone")
         }
+    }
+
+    /// With a tool in hand two fingers still zoom; the tool put away, the
+    /// page scrolls, zooms and selects its words as before. (A tool puts
+    /// PDFKit in its markup mode, and that must not stay behind.)
+    func testThePageScrollsZoomsAndSelectsAfterATool() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.threePages)
+        ui.waitForPage(containing: "الفصل")
+        func looks() -> Data {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+            return ui.page.screenshot().pngRepresentation
+        }
+        /// How wide the page's words are drawn, which is how far it is
+        /// zoomed; -1 where PDFKit does not say.
+        func width() -> CGFloat {
+            let words = ui.app.textViews.firstMatch
+            return words.exists ? words.frame.width : -1
+        }
+        // The scroll view the pages stand in, not the tool bar's.
+        func scroller() -> XCUIElement? { ui.app.scrollViews.allElementsBoundByIndex.first { $0.frame.height > 300 } }
+        func pinch(_ element: XCUIElement?, _ scale: CGFloat, _ speed: CGFloat = 1.5) {
+            guard let element, element.exists else { return print("TOUCH two fingers: nothing there to pinch") }
+            element.pinch(withScale: scale, velocity: scale > 1 ? speed : -speed)
+        }
+        // On an iPad's simulator the first of these moved nothing even with
+        // no tool, so what works there is found first, and then used in every
+        // state: the question is whether a tool takes the zoom away.
+        let ways: [(name: String, pinch: (CGFloat) -> Void)] = [
+            ("the page", { pinch(ui.page, $0) }),
+            ("the page, fast", { pinch(ui.page, $0, 4) }),
+            ("its scroll view", { pinch(scroller(), $0) }),
+            ("the words", { pinch(ui.app.textViews.firstMatch, $0) }),
+            ("the whole app", { pinch(ui.app, $0) }),
+        ]
+        var way = 0
+        /// Whether two fingers zoom, said in the log for each state.
+        func zooms(_ when: String) -> Bool {
+            let seen = looks(), before = width()
+            ways[way].pinch(2)
+            let changed = looks() != seen
+            print("TOUCH two fingers on \(ways[way].name) zoom \(when): \(changed), words \(before) wide, then \(width()), page \(ui.page.frame)")
+            ways[way].pinch(0.4)
+            return changed
+        }
+        while !zooms("with no tool"), way < ways.count - 1 { way += 1 }
+        let first = zooms("with no tool")
+        if !first {
+            for line in ui.app.debugDescription.split(separator: "\n").prefix(120) { print("TOUCH | \(line.prefix(200))") }
+        }
+        ui.app.buttons["document.markup"].tap()
+        ui.tapMarkup("markup.highlight")
+        let marking = zooms("with the highlighter")
+        ui.tapMarkup("markup.ink")
+        let drawing = zooms("with the pen")
+        ui.tapMarkup("markup.ink")
+        let resting = zooms("with the bar open and no tool")
+        XCTAssertTrue(first && marking && drawing && resting, "two fingers zoom: with no tool \(first), the highlighter \(marking), the pen \(drawing), the bar alone \(resting)")
+        ui.app.buttons["markup.done"].tap()
+        XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
+
+        // A press on a word selects it: the menu over it says so.
+        var selected = false
+        for y in [0.2, 0.26, 0.32, 0.38, 0.44, 0.5] where !selected {
+            ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y)).press(forDuration: 1.2)
+            selected = ui.app.menuItems.firstMatch.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(selected, "a word is selected: \(ui.tree)")
+        ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.6)).tap()
+
+        XCTAssertTrue(zooms("after the tool"), "and the page zooms")
+        // On a tall iPad the last page never comes to the middle, so page 2
+        // is enough.
+        for _ in 0..<6 where ui.status.label.contains("Page 1 of") { ui.page.swipeUp() }
+        XCTAssertTrue(waitFor { !ui.status.label.contains("Page 1 of") && ui.status.label.contains("of 3") }, "and scrolls: \(ui.status.label)")
     }
 
     private func waitFor(timeout: TimeInterval = 15, _ condition: () -> Bool) -> Bool {

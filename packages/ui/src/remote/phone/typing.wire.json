@@ -1,0 +1,11 @@
+{
+  "about": "What the phone page sends for some typing, and what the PC must do with it. typing.test.ts checks the page sends exactly this; the PC's test (letters_from_the_phone_are_typed, apps/desktop/src-tauri/src/remote/mod.rs) checks it does exactly that.",
+  "sent": [
+    { "t": "pc", "k": "text", "text": "Hello مرحبا 😀", "from": "run", "n": 1 },
+    { "t": "pc", "k": "erase", "times": 2, "from": "run", "n": 2 },
+    { "t": "pc", "k": "key", "key": "enter", "from": "run", "n": 3 },
+    { "t": "pc", "k": "key", "key": "left", "from": "run", "n": 4 },
+    { "t": "pc", "k": "shortcut", "key": "paste", "from": "run", "n": 5 }
+  ],
+  "done": [{ "text": "Hello مرحبا 😀" }, { "erase": 2 }, { "key": "Enter" }, { "key": "Left" }, { "other": "Shortcut(Paste)" }]
+}

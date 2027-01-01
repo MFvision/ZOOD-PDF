@@ -2,7 +2,34 @@ import { Info, TriangleAlert, X } from 'lucide-react';
 import { Icon } from '../components/Icon';
 import { IconButton } from '../components/IconButton';
 import { useT } from '../i18n/useT';
+import type { FontUsed } from './fontMatch';
 import { useAppDispatch, useAppState } from '../state/AppContext';
+
+// A face's name is Latin whatever the interface's language: isolated, so
+// it cannot reorder the Arabic sentence around it.
+const isolate = (name: string) => `\u2068${name}\u2069`;
+
+/** What is said of the face the words were drawn in; null when it is the one they were meant for. */
+function words(used: FontUsed | null, t: ReturnType<typeof useT>): string | null {
+  if (used === null) return t('edit.fontSubstituted');
+  const name = isolate(used.name);
+  const wanted = used.wanted ? isolate(used.wanted) : null;
+  switch (used.source) {
+    case 'new':
+      return null;
+    case 'installed':
+    case 'downloaded':
+      return t(`edit.fontUsed.${used.source}`, { name });
+    case 'chosen':
+      return t('edit.fontUsed.chosen', { name });
+    default:
+      if (wanted === null) return t('edit.fontUsed.bundledUnknown', { name });
+      if (used.source === 'instead') return t('edit.fontUsed.instead', { name, wanted });
+      return used.wanted?.toLowerCase() === used.name.toLowerCase()
+        ? t('edit.fontUsed.bundledSame', { name })
+        : t('edit.fontUsed.bundled', { name, wanted });
+  }
+}
 
 /**
  * Brief §15.5: when the paragraph's own font cannot draw the new text, the
@@ -18,25 +45,10 @@ export function FontNotice() {
   if (!edit.fontSubstituted && !edit.textShrunk) return null;
 
   const used = edit.fontUsed;
-  // A face's name is Latin whatever the interface's language: isolated, so
-  // it cannot reorder the Arabic sentence around it.
-  const isolate = (name: string) => `\u2068${name}\u2069`;
   // The paragraph's own family, found on the device or in the open library:
   // the text matches the page, and the notice only says where it came from.
   const matched = edit.fontSubstituted && (used?.source === 'installed' || used?.source === 'downloaded') && !edit.textShrunk;
-  const said = !edit.fontSubstituted
-    ? null
-    : used === null
-      ? t('edit.fontSubstituted')
-      : used.source === 'installed' || used.source === 'downloaded'
-        ? t(`edit.fontUsed.${used.source}`, { name: isolate(used.name) })
-        : used.source === 'chosen'
-          ? t('edit.fontUsed.chosen', { name: isolate(used.name) })
-          : used.wanted?.toLowerCase() === used.name.toLowerCase()
-            ? t('edit.fontUsed.bundledSame', { name: isolate(used.name) })
-            : used.wanted
-              ? t('edit.fontUsed.bundled', { name: isolate(used.name), wanted: isolate(used.wanted) })
-              : t('edit.fontUsed.bundledUnknown', { name: isolate(used.name) });
+  const said = edit.fontSubstituted ? words(used, t) : null;
 
   return (
     <div className={matched ? 'banner banner-matched' : 'banner banner-warning'} role="status">
@@ -47,6 +59,7 @@ export function FontNotice() {
             <strong>{t(used?.source === 'installed' || used?.source === 'downloaded' ? 'edit.fontMatchedTitle' : 'edit.fontSubstitutedTitle')}</strong> {said}{' '}
           </>
         )}
+        {edit.fontSubstituted && used?.missing && <>{t('edit.lettersMissing')} </>}
         {edit.textShrunk && t('edit.fontShrunk')}
       </span>
       <IconButton

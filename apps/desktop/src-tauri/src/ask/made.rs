@@ -69,11 +69,10 @@ pub fn record_in(list: &Path, file: &Path) {
     if made.len() > KEPT {
         made.drain(..made.len() - KEPT);
     }
-    if let Some(dir) = list.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(text) = serde_json::to_vec(&made) {
-        let _ = std::fs::write(list, text);
+        if let Err(e) = crate::save::keep(list, &text) {
+            crate::core_bridge::debug_log(format!("made: {}: {e}", list.display()));
+        }
     }
 }
 

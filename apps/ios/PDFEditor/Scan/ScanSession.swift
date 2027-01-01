@@ -143,7 +143,12 @@ final class ScanSession {
             refreshComposedPage()
         }
     }
-    var selectedID: UUID?
+    var selectedID: UUID? {
+        didSet {
+            // Another card chosen on the strip: the stage shows that one.
+            if selectedID != oldValue, idKind != nil { refreshComposedPage() }
+        }
+    }
     /// While the compare button is held: the stage shows the page cut out
     /// but not enhanced.
     var previewOriginal = false
@@ -159,14 +164,59 @@ final class ScanSession {
     /// Something that went wrong, shown once: one of the app's own messages
     /// (a key of the String Catalog), or the system's.
     var error: LocalizedStringKey?
-    /// Said when pages were added without some of what was chosen.
-    var note: LocalizedStringKey?
+    /// The message is about pages that did not come in, not a failed scan.
+    private(set) var isErrorAboutPagesLeftOut = false
     /// The PDF just written, and the text just read.
     private(set) var savedURL: URL?
-    private(set) var recognizedText: String?
-    /// ID and passport modes: the sides composed on one page.
+    ///
+    /// The text belongs to the pages it was read from, in their order: after a
+    /// page is added, moved, removed or cut anew it is no longer theirs, and
+    /// the sheet asks to read again. It went on showing the old words, with no
+    /// way to read the new page (2027-01-01).
+    var recognizedText: String? { reading?.pages == pagesAsTheyAre ? reading?.text : nil }
+    /// Pages that could not be read at all, which is not the same as a page
+    /// with no words on it. Said, never passed over.
+    var unreadPages: Int { reading?.pages == pagesAsTheyAre ? reading?.failed ?? 0 : 0 }
+
+    /// What was read, and the pages it was read from.
+    private struct Reading {
+        let pages: [String]
+        let text: String
+        let failed: Int
+    }
+    private var reading: Reading?
+
+    /// Every page in its order, as it is now: `version` goes up with each change.
+    private var pagesAsTheyAre: [String] {
+        pages.map { "\($0.id) \($0.version)" } + [idKind.map { "\($0)" } ?? "pages"]
+    }
+
+    /// Reads the words of a picture: Vision, or a test's stand-in.
+    @ObservationIgnored var reader: @Sendable (CGImage, [String]) throws -> Recognition = { try TextRecognizer.recognize($0, languages: $1) }
+    /// ID and passport modes: the page of the PDF the chosen picture is on,
+    /// as the stage shows it. Only that one is kept drawn (each is some 35 MB);
+    /// the others are drawn as the PDF is made (`outputs`).
     private(set) var composedPage: CGImage?
+    /// The latest drawing asked for; an earlier one that ends after it is dropped.
+    @ObservationIgnored private var composition = 0
     let documentsFolder: URL
+    /// The pictures the scanner was opened with were asked for already. Kept
+    /// here and not in the view: SwiftUI can build the scanner's view a second
+    /// time around the same session, with the view's own flags new again, and
+    /// every picture then came in twice (a book's spread gave four pages, one
+    /// ID card two: GitHub's iPad, 2026-12-31).
+    @ObservationIgnored private(set) var tookStart = false
+
+    /// True the first time only.
+    func takesStart() -> Bool {
+        guard !tookStart else { return false }
+        tookStart = true
+        return true
+    }
+
+    /// Pictures are on their way in from outside, so the camera is not opened
+    /// over them. Here for the same reason.
+    @ObservationIgnored var expectsPictures = false
 
     init(mode: ScanMode = .document,
          documentsFolder: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
@@ -216,9 +266,15 @@ final class ScanSession {
     /// the document camera is already the page, so nothing is looked for in it
     /// and nothing is corrected — the corners start on the whole picture, where
     /// they can still be moved by hand.
-    func add(images: [CGImage], origin: ScanOrigin = .picture, detect: Bool = true) async {
+    ///
+    /// What does not come in is said, never dropped in silence: the pages past
+    /// `maxPages` (a book's picture is two), and those the caller had to leave
+    /// out before this — `beyond` more than it handed over, `unreadable` that
+    /// were no picture.
+    func add(images: [CGImage], origin: ScanOrigin = .picture, detect: Bool = true, beyond: Int = 0, unreadable: Int = 0) async {
         let find = detect && origin == .picture
-        for image in images.prefix(Self.maxPages - pages.count) {
+        var left = images.count + beyond
+        for image in images {
             let placeholder = UUID()
             let mode = mode
             let detected = await Task.detached(priority: .userInitiated) { () -> (quad: Quad?, halves: (CGImage, CGImage)?) in
@@ -228,6 +284,9 @@ final class ScanSession {
                 let split = BookSplitter.split(spread)
                 return (quad, (split.left, split.right))
             }.value
+            // Counted here, after the wait: pages may have come in meanwhile.
+            guard pages.count + (detected.halves == nil ? 1 : 2) <= Self.maxPages else { break }
+            left -= 1
             if let halves = detected.halves {
                 append(ScanPage(id: placeholder, original: halves.0, quad: .whole(CGSize(width: halves.0.width, height: halves.0.height)),
                                 origin: origin, enhancement: pageEnhancement(), side: .left))
@@ -239,6 +298,26 @@ final class ScanSession {
                                 origin: origin, enhancement: pageEnhancement()))
             }
         }
+        sayLeftOut(full: left, unreadable: unreadable)
+    }
+
+    /// Says how many of the pictures did not come in, and why.
+    private func sayLeftOut(full: Int, unreadable: Int) {
+        guard full > 0 || unreadable > 0 else { return }
+        isErrorAboutPagesLeftOut = true
+        if full > 0, unreadable > 0 {
+            error = "A scan holds \(Self.maxPages) pages. Pictures left out: \(full), and \(unreadable) more could not be read. Save this scan, then scan the rest as a new one."
+        } else if full > 0 {
+            error = "A scan holds \(Self.maxPages) pages. Pictures left out: \(full). Save this scan, then scan the rest as a new one."
+        } else {
+            error = "Pictures that could not be read, and were left out: \(unreadable)."
+        }
+    }
+
+    /// The message was read.
+    func clearError() {
+        error = nil
+        isErrorAboutPagesLeftOut = false
     }
 
     /// The corners Vision finds in a page's own picture, or the whole picture
@@ -282,9 +361,10 @@ final class ScanSession {
     private func assignSides() {
         switch mode {
         case .idCard where !passport:
-            for index in pages.indices { pages[index].side = index == 0 ? .front : (index == 1 ? .back : nil) }
+            // Card after card: front, back, front, back.
+            for index in pages.indices { pages[index].side = index.isMultiple(of: 2) ? .front : .back }
         case .idCard:
-            for index in pages.indices { pages[index].side = index == 0 ? .front : nil }
+            for index in pages.indices { pages[index].side = .front }
         case .book:
             for index in pages.indices where pages[index].side == nil {
                 pages[index].side = index.isMultiple(of: 2) ? .left : .right
@@ -402,62 +482,124 @@ final class ScanSession {
         pages.contains { $0.isProcessing }
     }
 
-    /// ID and passport modes: the composed page follows the sides.
+    /// ID and passport modes: the composed page follows the sides, and the
+    /// picture chosen on the strip.
     private func refreshComposedPage() {
-        guard let kind = idKind else {
+        composition += 1
+        guard idKind != nil, let index = selectedOutput else {
             composedPage = nil
             return
         }
-        let sides = pages.prefix(kind.sides).map(\.display)
-        guard !sides.isEmpty else {
-            composedPage = nil
-            return
-        }
+        let output = outputs()[index]
+        let turn = composition
         Task.detached(priority: .userInitiated) {
-            let composed = IDPageComposer.compose(sides: sides, kind: kind)
-            await MainActor.run { self.composedPage = composed }
+            let composed = output.picture()
+            await self.show(composed, turn: turn)
         }
+    }
+
+    private func show(_ composed: CGImage?, turn: Int) {
+        if turn == composition { composedPage = composed }
     }
 
     // MARK: - Reading and saving
 
-    /// The pictures that become the PDF's pages: the composed page in ID
-    /// and passport modes, else every page as enhanced.
-    func outputPictures() -> [CGImage] {
-        if mode.composesOnePage, let composedPage {
-            return [composedPage]
+    /// One page of the PDF: a page as enhanced, or the sides of one card
+    /// (one passport) that are drawn on a page together.
+    struct Output: Sendable {
+        let sides: [CGImage]
+        let kind: IDPageComposer.Kind?
+
+        /// The page's picture; a card's is drawn here, so not on the main thread.
+        func picture() -> CGImage? {
+            guard let kind else { return sides.first }
+            return IDPageComposer.compose(sides: sides, kind: kind)
         }
-        return pages.map(\.display)
     }
 
-    /// Reads every output page with Vision, straightened first when its
+    /// The PDF's pages: in ID and passport modes one for each card, else one
+    /// for each page.
+    func outputs() -> [Output] {
+        let pictures = pages.map(\.display)
+        guard let kind = idKind else { return pictures.map { Output(sides: [$0], kind: nil) } }
+        return stride(from: 0, to: pictures.count, by: kind.sides).map { start in
+            Output(sides: Array(pictures[start..<min(start + kind.sides, pictures.count)]), kind: kind)
+        }
+    }
+
+    /// How many pages the PDF will have.
+    var outputCount: Int {
+        guard let sides = idKind?.sides else { return pages.count }
+        return (pages.count + sides - 1) / sides
+    }
+
+    /// Which of the PDF's pages the chosen picture is on.
+    var selectedOutput: Int? {
+        selectedIndex.map { $0 / (idKind?.sides ?? 1) }
+    }
+
+    /// The pictures of the PDF's pages, all at once: for a few pages only.
+    func outputPictures() -> [CGImage] {
+        outputs().compactMap { $0.picture() }
+    }
+
+    /// What one page of the PDF gave. `recognition` is nil when it could not be read.
+    private struct PageRead: Sendable {
+        let recognition: Recognition?
+        let angle: Double
+    }
+
+    /// Reads one page of the PDF with Vision, straightened first when its
     /// lines still slant.
-    func recognize() async -> [(recognition: Recognition, angle: Double)] {
+    nonisolated private static func read(_ picture: CGImage, languages: [String],
+                                         with reader: @Sendable (CGImage, [String]) throws -> Recognition) -> PageRead {
+        var angle = ScanPipeline.skewAngle(of: picture)
+        var target = picture
+        if abs(angle) >= 0.4, let level = ScanPipeline.render(ScanPipeline.rotated(CIImage(cgImage: picture), counterClockwiseDegrees: -angle)) {
+            target = level
+        } else {
+            angle = 0
+        }
+        return PageRead(recognition: try? reader(target, languages), angle: angle)
+    }
+
+    /// The pipeline has finished on every page.
+    private func settled() async throws {
+        while isProcessing {
+            try await Task.sleep(for: .milliseconds(60))
+        }
+    }
+
+    /// Reads every page of the PDF, for the text alone.
+    func recognize() async {
+        try? await settled()
         let languages = readingLanguages
-        let pictures = outputPictures()
-        var results: [(Recognition, Double)] = []
-        for picture in pictures {
-            let read = await Task.detached(priority: .userInitiated) { () -> (Recognition, Double) in
-                var angle = ScanPipeline.skewAngle(of: picture)
-                var target = picture
-                if abs(angle) >= 0.4, let level = ScanPipeline.render(ScanPipeline.rotated(CIImage(cgImage: picture), counterClockwiseDegrees: -angle)) {
-                    target = level
-                } else {
-                    angle = 0
-                }
-                let recognition = (try? TextRecognizer.recognize(target, languages: languages)) ?? .empty
-                return (recognition, angle)
+        let reader = reader
+        let before = pagesAsTheyAre
+        var results: [PageRead] = []
+        for output in outputs() {
+            let read = await Task.detached(priority: .userInitiated) { () -> PageRead in
+                guard let picture = output.picture() else { return PageRead(recognition: nil, angle: 0) }
+                return ScanSession.read(picture, languages: languages, with: reader)
             }.value
             results.append(read)
         }
+        keep(results, of: before)
+    }
+
+    /// Keeps what was read from the pages as they were in `before`; changed
+    /// since then, it is nobody's.
+    private func keep(_ results: [PageRead], of before: [String]) {
+        guard before == pagesAsTheyAre else { return }
         if !mode.composesOnePage {
             for (index, result) in results.enumerated() where index < pages.count {
-                pages[index].recognition = result.0
-                pages[index].recognitionAngle = result.1
+                pages[index].recognition = result.recognition
+                pages[index].recognitionAngle = result.angle
             }
         }
-        recognizedText = results.map(\.0.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return results.map { (recognition: $0.0, angle: $0.1) }
+        reading = Reading(pages: before,
+                          text: results.compactMap { $0.recognition?.text }.filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                          failed: results.filter { $0.recognition == nil }.count)
     }
 
     /// Writes the pages as a PDF into the Documents folder, with the text
@@ -471,16 +613,24 @@ final class ScanSession {
             busyMessage = nil
         }
         // Let the pipeline finish on every page first.
-        while isProcessing {
-            try await Task.sleep(for: .milliseconds(60))
+        try await settled()
+        let languages = ocrEnabled ? readingLanguages : nil
+        let reader = reader
+        let before = pagesAsTheyAre
+        var sheets: [ScanExporter.Sheet] = []
+        // One page at a time, so only one card's drawing is held at once.
+        for output in outputs() {
+            let sheet = try await Task.detached(priority: .userInitiated) { () throws -> ScanExporter.Sheet in
+                guard let picture = output.picture() else { throw ScanError.noPicture }
+                let read = languages.map { ScanSession.read(picture, languages: $0, with: reader) }
+                return try ScanExporter.sheet(picture, recognition: read?.recognition, angle: read?.angle ?? 0)
+            }.value
+            sheets.append(sheet)
         }
-        let pictures = outputPictures()
-        let recognitions = ocrEnabled ? await recognize() : []
+        if languages != nil { keep(sheets.map { PageRead(recognition: $0.recognition, angle: $0.angle) }, of: before) }
         busyMessage = "Making the PDF…"
         let title = name.isEmpty ? Self.defaultName(locale: locale) : name
-        let made = try await ScanExporter.makePDF(pictures: pictures,
-                                                   recognitions: recognitions.map { $0.recognition },
-                                                   angles: recognitions.map { $0.angle }, title: title)
+        let made = try await ScanExporter.makePDF(sheets: sheets, title: title)
         try FileManager.default.createDirectory(at: documentsFolder, withIntermediateDirectories: true)
         let url = ScanExporter.freeURL(for: "\(Self.safeFileName(title)).pdf", in: documentsFolder)
         try made.bytes.write(to: url, options: .atomic)
@@ -617,28 +767,45 @@ enum ScanExporter {
         let modified: String
     }
 
+    /// One page of the PDF, packed: its picture, what was read on it, and the
+    /// angle that was read at.
+    struct Sheet: Sendable {
+        let jpeg: Data
+        let pixels: CGSize
+        let recognition: Recognition?
+        let angle: Double
+    }
+
+    static func sheet(_ picture: CGImage, recognition: Recognition?, angle: Double) throws -> Sheet {
+        guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.noPicture }
+        return Sheet(jpeg: jpeg, pixels: CGSize(width: picture.width, height: picture.height), recognition: recognition, angle: angle)
+    }
+
     /// A PDF of the pictures, one to a page, with a text layer of the
     /// recognitions (one per picture, `nil` or empty for a page with no
     /// text) written at each page's angle.
     static func makePDF(pictures: [CGImage], recognitions: [Recognition?], angles: [Double], title: String, now: Date = .now) async throws -> Made {
-        guard !pictures.isEmpty else { throw ScanError.noPages }
-        var jpegs: [Data] = []
-        for picture in pictures {
-            guard let jpeg = ScanPipeline.jpegData(picture) else { throw ScanError.noPicture }
-            jpegs.append(jpeg)
+        let sheets = try pictures.enumerated().map { index, picture in
+            try sheet(picture, recognition: index < recognitions.count ? recognitions[index] : nil,
+                      angle: index < angles.count ? angles[index] : 0)
         }
+        return try await makePDF(sheets: sheets, title: title, now: now)
+    }
+
+    static func makePDF(sheets: [Sheet], title: String, now: Date = .now) async throws -> Made {
+        guard !sheets.isEmpty else { throw ScanError.noPages }
         let createArgs = CreateArgs(paper: PaperArgs(width: Float(paper.width), height: Float(paper.height)),
                                     orientation: "auto", margin: 0, title: title, created: pdfDate(now))
-        let created = try await Core.callStatic(op: "create.images", args: createArgs, blobs: jpegs)
+        let created = try await Core.callStatic(op: "create.images", args: createArgs, blobs: sheets.map(\.jpeg))
         guard var bytes = created.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("create.images answered no file") }
-        let pageCount = created.object["pages"] as? Int ?? pictures.count
+        let pageCount = created.object["pages"] as? Int ?? sheets.count
 
         var layerPages: [LayerPage] = []
-        for (index, picture) in pictures.enumerated() where index < recognitions.count {
-            guard let recognition = recognitions[index], !recognition.words.isEmpty else { continue }
-            let placement = placement(of: CGSize(width: picture.width, height: picture.height))
+        for (index, sheet) in sheets.enumerated() {
+            guard let recognition = sheet.recognition, !recognition.words.isEmpty else { continue }
+            let placement = placement(of: sheet.pixels)
             let words = recognition.words.map { LayerWord(text: $0.text, bbox: placement.points($0.box)) }
-            layerPages.append(LayerPage(index: index, words: words, angle: Float(index < angles.count ? angles[index] : 0)))
+            layerPages.append(LayerPage(index: index, words: words, angle: Float(sheet.angle)))
         }
         var words = 0
         if !layerPages.isEmpty {

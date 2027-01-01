@@ -4,6 +4,7 @@ import { IconButton } from '../components/IconButton';
 import { useToolbarKeyboard } from '../components/useToolbarKeyboard';
 import { useI18n } from '../i18n/useT';
 import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
+import { useToolInHand } from '../tools/useToolInHand';
 import { PageInput } from './PageInput';
 import { ZoomControl } from './ZoomControl';
 
@@ -77,15 +78,18 @@ export function QuickBar() {
   const { runEmbedCommand } = useServices();
   const { t, dir } = useI18n();
   const onKeyDown = useToolbarKeyboard(dir);
+  // The one in the hand is shown as on here too: this bar stands alone when no
+  // tool's panel is open, and nothing else said it (2026-12-31).
+  const inHand = useToolInHand();
   const annotate = (command: string) => {
     runEmbedCommand('mode:annotate');
     runEmbedCommand(command);
   };
   return (
     <div className="quick-bar" role="toolbar" aria-label={t('workbench.quickBar')} onKeyDown={onKeyDown}>
-      <IconButton label={t('action.highlight')} icon={<Icon of={Highlighter} />} onClick={() => annotate('annotation:add-highlight')} />
-      <IconButton label={t('action.note')} icon={<Icon of={MessageSquarePlus} />} onClick={() => annotate('annotation:add-comment')} />
-      <IconButton label={t('action.textBox')} icon={<Icon of={Type} />} onClick={() => annotate('annotation:add-text')} />
+      <IconButton label={t('action.highlight')} icon={<Icon of={Highlighter} />} pressed={inHand === 'highlight'} onClick={() => annotate('annotation:add-highlight')} />
+      <IconButton label={t('action.note')} icon={<Icon of={MessageSquarePlus} />} pressed={inHand === 'textComment'} onClick={() => annotate('annotation:add-comment')} />
+      <IconButton label={t('action.textBox')} icon={<Icon of={Type} />} pressed={inHand === 'freeText'} onClick={() => annotate('annotation:add-text')} />
       <IconButton label={t('workbench.sign')} icon={<Icon of={PenLine} />} onClick={() => dispatch({ type: 'SET_ACTIVE_TOOL', tool: 'fillSign' })} />
     </div>
   );

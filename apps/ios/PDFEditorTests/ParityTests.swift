@@ -3,8 +3,7 @@ import WarraqCore
 import XCTest
 
 /// The iPhone's catch-up with the desktop: the command book, the deck
-/// reader, Sort's rules, numbers for Excel, the Office files' zips and the
-/// model's lenient JSON. All of it runs without a model or a network.
+/// reader, Sort's rules and the model's lenient JSON. All of it runs without a model or a network.
 @MainActor
 final class ParityTests: XCTestCase {
     func testCommandBookRunsToolsAndLeavesQuestionsToTheModel() {
@@ -61,6 +60,14 @@ final class ParityTests: XCTestCase {
         try XCTUnwrap(Bundle(path: XCTUnwrap(Bundle.main.path(forResource: "ar", ofType: "lproj"))))
     }
 
+    /// A file can store ؤ and ئ as the bare letter and a hamza after it.
+    func testALetterStoredAsTwoCharactersIsTheSameLetter() {
+        for (one, two) in [("شؤون", "شو\u{0654}ون"), ("رئيس", "رى\u{0654}يس"), ("شاطئ", "شاطي\u{0654}"), ("شاطئ", "شاطی\u{0654}"), ("أحمد", "ا\u{0654}حمد")] {
+            XCTAssertEqual(CommandBook.normalize(two), CommandBook.normalize(one), one)
+            XCTAssertEqual(FormLabel.labelKey(two), FormLabel.labelKey(one), one)
+        }
+    }
+
     func testDeckIsAskedAndReadLeniently() {
         XCTAssertTrue(DeckMaker.asked("سوي لي عرض تقديمي عن المبيعات"))
         XCTAssertFalse(DeckMaker.asked("convert this PDF to PowerPoint"))
@@ -112,16 +119,6 @@ final class ParityTests: XCTestCase {
         XCTAssertTrue(suggestions.contains(.merge(files: [files[0].url, files[1].url], name: "scan")))
         XCTAssertTrue(suggestions.contains(.folder(file: files[2].url, folder: SortPlan.Topic.invoices.folder)))
         XCTAssertTrue(suggestions.contains { if case .rename(files[2].url, _) = $0 { true } else { false } })
-    }
-
-    func testNumbersForExcel() {
-        XCTAssertEqual(OfficeExport.number("1,250.50")?.value, 1250.5)
-        XCTAssertEqual(OfficeExport.number("١٢٣")?.value, 123)
-        XCTAssertEqual(OfficeExport.number("15%")?.percent, true)
-        XCTAssertNil(OfficeExport.number("0551234567"))
-        XCTAssertNil(OfficeExport.number("12 boxes"))
-        let book = OfficeExport.xlsx([OfficeExport.Sheet(name: "Page 1", rows: [[OfficeExport.Cell(text: "Total"), OfficeExport.Cell(text: "100")]])])
-        XCTAssertEqual(book.prefix(2), Data("PK".utf8))
     }
 
     func testModelAssignmentsAreReadLeniently() {

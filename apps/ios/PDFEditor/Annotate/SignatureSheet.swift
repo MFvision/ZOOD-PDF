@@ -11,7 +11,9 @@ struct SignatureSheet: View {
     @State private var drawing = PKDrawing()
     @State private var kept: UIImage?
     @State private var drawingNew = false
-    @State private var error: String?
+    /// Drawn, and not to be kept on this device: placed this once if the
+    /// person says so.
+    @State private var notKept: UIImage?
 
     var body: some View {
         NavigationStack {
@@ -88,10 +90,15 @@ struct SignatureSheet: View {
                         .accessibilityIdentifier("signature.place")
                 }
             }
-            .alert("Could not keep the signature", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(error ?? "")
+            .alert("Could not keep the signature", isPresented: Binding(get: { notKept != nil }, set: { if !$0 { notKept = nil } }), presenting: notKept) { image in
+                Button("Place") {
+                    place(image)
+                    dismiss()
+                }
+                .accessibilityIdentifier("signature.placeOnce")
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("It can still go on this page, but you will have to draw it again next time.")
             }
         }
         .presentationDetents([.medium, .large])
@@ -112,17 +119,25 @@ struct SignatureSheet: View {
         do {
             try store.save(image)
         } catch {
-            self.error = error.localizedDescription
+            // Not remembered is no reason not to sign: the drawing was lost,
+            // and all that was said was a number.
+            notKept = image
             return
         }
         place(image)
         dismiss()
     }
 
-    /// The strokes as a transparent picture, cut to their bounds.
+    /// The strokes as a transparent picture, cut to their bounds. In light
+    /// mode always: PencilKit turns black ink white in dark mode, and a white
+    /// signature on a white page is a page that looks unsigned.
     static func image(of drawing: PKDrawing) -> UIImage {
         let bounds = drawing.bounds.insetBy(dx: -8, dy: -8)
-        return drawing.image(from: bounds, scale: 3)
+        var image = UIImage()
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            image = drawing.image(from: bounds, scale: 3)
+        }
+        return image
     }
 }
 
@@ -132,6 +147,8 @@ struct SignatureCanvas: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PKCanvasView {
         let canvas = PKCanvasView()
+        // The paper under it is white in dark mode too: so is the ink there.
+        canvas.overrideUserInterfaceStyle = .light
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = .anyInput

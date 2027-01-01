@@ -67,6 +67,32 @@ export interface TableCell {
   color?: string;
   font?: string;
   face?: number;
+  /**
+   * What the cell holds when one text cannot say it (a picture, a list's
+   * markers, a link, a table inside it): drawn in place of `text`, which
+   * still says its words. Text, pictures, rules and tables only.
+   */
+  blocks?: Block[];
+  /** Room a row leaves before or after its cells: no box is drawn. */
+  bare?: boolean;
+  /** Its borders, in a table with `ownBorders`. */
+  borders?: CellBorders;
+  /** Where its words stand in a row taller than they are; the top when absent. */
+  anchor?: 'middle' | 'bottom';
+}
+
+/** A border: `#rrggbb`, and points. */
+export interface BorderLine {
+  color: string;
+  width: number;
+}
+
+/** The borders round a cell; start and end follow the table's direction. */
+export interface CellBorders {
+  top?: BorderLine;
+  bottom?: BorderLine;
+  start?: BorderLine;
+  end?: BorderLine;
 }
 
 export interface TableBlock {
@@ -81,6 +107,13 @@ export interface TableBlock {
   spaceAfter?: number;
   font?: string;
   face?: number;
+  /**
+   * Only the borders its cells list are drawn, and no shade behind its header
+   * rows (a Word table); otherwise every cell has a thin grey box.
+   */
+  ownBorders?: boolean;
+  /** Points each row is at least tall. */
+  heights?: number[];
 }
 
 export interface ImageBlock {
@@ -108,8 +141,27 @@ export interface FrameBlock {
   /** Left, top, right, bottom. */
   inset?: [number, number, number, number];
   anchor?: 'top' | 'middle' | 'bottom';
-  /** Text, tables, pictures and rules only. */
+  /** Degrees it is turned about its middle, clockwise. */
+  turn?: number;
+  /** Text, tables, pictures, drawings and rules only. */
   blocks: Block[];
+}
+
+/** One shape of a drawing: `steps` how it goes (`M`, `L`, `C`, `Z`), `at` its places, `x, y` after `x, y`, y down. */
+export interface Shape {
+  steps: string;
+  at: number[];
+  /** `#rrggbb`. */
+  fill?: string;
+  line?: { color: string; width: number; dash?: number[] };
+}
+
+/** Shapes from the top-left corner of the frame they are in (a chart's columns, lines and slices). */
+export interface DrawingBlock {
+  type: 'drawing';
+  shapes: Shape[];
+  /** Nothing is drawn outside it: x, y, width, height. */
+  clip?: [number, number, number, number];
 }
 
 /** A page of its own size from here on (a slide, a landscape section). */
@@ -124,7 +176,26 @@ export interface PageBlock {
   background?: string;
 }
 
-export type Block = TextBlock | TableBlock | ImageBlock | FrameBlock | PageBlock | { type: 'pageBreak' } | { type: 'rule' };
+/** A header and a footer. */
+export interface Furniture {
+  header?: Block[];
+  footer?: Block[];
+}
+
+/** Other headers and footers from this page on (a section of a Word file). */
+export interface SectionBlock extends Furniture {
+  type: 'section';
+  /** In place of the others on its first page, even where it is empty. */
+  first?: Furniture;
+  /** In place of the others on pages of an even number. */
+  even?: Furniture;
+  /** Its first page's number; otherwise they count on. */
+  start?: number;
+  /** The numerals its page numbers are in; decimal when absent. */
+  numbers?: 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter' | 'arabicIndic';
+}
+
+export type Block = TextBlock | TableBlock | ImageBlock | DrawingBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
 
 /** In a header or footer's text: the page's number, and the number of pages. */
 export const PAGE_NUMBER = '\uE000';
@@ -158,6 +229,12 @@ export interface ReadDocument {
   page?: SourcePage;
   /** Pictures the source refers to and does not carry, or in a form no browser draws (EMF, WMF). */
   picturesLeftOut: number;
+  /** A workbook's formulas saved without a result: their cells are blank. */
+  formulasLeftOut?: number;
+  /** A Word file's comments, which are not drawn. */
+  commentsLeftOut?: number;
+  /** Files embedded whole in a Word file (`w:altChunk`), which are not read. */
+  embeddedLeftOut?: number;
   /** Parts of the source left out because they were too large (a sheet's far rows). */
   truncated: boolean;
 }
@@ -165,6 +242,24 @@ export interface ReadDocument {
 /** The text of a text block, runs or not. */
 export function blockText(block: TextBlock): string {
   return block.runs ? block.runs.map((run) => run.text).join('') : block.text;
+}
+
+/** `blocks` with `change` made to each list of blocks they hold: a cell's, a frame's, a section's headers and footers. */
+export function mapInside(blocks: readonly Block[], change: (list: Block[]) => Block[]): Block[] {
+  const pair = (f: Furniture): Furniture => ({
+    ...(f.header ? { header: change(f.header) } : {}),
+    ...(f.footer ? { footer: change(f.footer) } : {}),
+  });
+  return blocks.map((block): Block => {
+    if (block.type === 'frame') return { ...block, blocks: change(block.blocks) };
+    if (block.type === 'section') {
+      return { ...block, ...pair(block), ...(block.first ? { first: pair(block.first) } : {}), ...(block.even ? { even: pair(block.even) } : {}) };
+    }
+    if (block.type === 'table' && block.rows.some((row) => row.some((cell) => cell.blocks))) {
+      return { ...block, rows: block.rows.map((row) => row.map((cell) => (cell.blocks ? { ...cell, blocks: change(cell.blocks) } : cell))) };
+    }
+    return block;
+  });
 }
 
 /** The direction most of the blocks' letters run in. */

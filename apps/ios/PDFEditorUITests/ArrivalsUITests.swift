@@ -51,7 +51,11 @@ final class ArrivalsUITests: XCTestCase {
 
     /// What the screen says, for a failure read in a log.
     private func onScreen(_ app: XCUIApplication) -> String {
-        app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label).joined(separator: " | ")
+        // Both ends of the list: an iPad's side bar alone filled the first 25,
+        // and a failure there did not say what was open beside it.
+        let said = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        let shown = said.count > 50 ? Array(said.prefix(25) + said.suffix(25)) : said
+        return shown.joined(separator: " | ")
     }
 
     /// In the window and drawn there. Not `isHittable`: a sidebar row answers

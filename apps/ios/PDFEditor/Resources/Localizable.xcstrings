@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "“%@” takes %lld characters at most. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%@» يتسع لـ %lld حرفًا على الأكثر. لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "“%@” is not a value “%@” takes. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@»، فلم تُحفظ."
+          }
+        }
+      }
+    },
+    "“%@” takes %lld characters at most. It was not kept.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حقل «%1$@» لا يتسع لأكثر من %2$lld حرفًا، فلم تُحفظ القيمة."
+          }
+        }
+      }
+    },
+    "Could not keep what you filled in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ ما كتبته"
+          }
+        }
+      }
+    },
+    "“%@” is not a value “%@” takes. Nothing was filled in.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "القيمة «%1$@» لا يقبلها حقل «%2$@». لم يُعبَّأ شيء."
+          }
+        }
+      }
+    },
+    "This box may be about somebody else. Turn it on if this is right.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد تخص هذه الخانة شخصًا آخر. فعّلها إن كانت القيمة صحيحة."
+          }
+        }
+      }
+    },
+    "This form does not take this value. Change it, or press Fill to leave it out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يقبل هذا النموذج هذه القيمة. غيّرها، أو اضغط تعبئة لتركها."
+          }
+        }
+      }
+    },
+    "Too long for this field, which takes %lld characters: it is not filled, so nothing is cut.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أطول مما يتسع له هذا الحقل (الحد %lld حرفًا): لن يُعبَّأ حتى لا تُقطع القيمة."
+          }
+        }
+      }
+    },
     "Autofill": {
       "localizations": {
         "ar": {
@@ -2897,16 +2977,6 @@
         }
       }
     },
-    "Deletes every document kept by the app, its index and its settings.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يحذف كل مستند يحتفظ به التطبيق، وفهرسه وإعداداته."
-          }
-        }
-      }
-    },
     "Deleting…": {
       "localizations": {
         "ar": {
@@ -3163,16 +3233,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "إزالة الظلال والبقع"
-          }
-        }
-      }
-    },
-    "Every document in My documents, the index, the recents, the thumbnails and the settings will be deleted from this device. Documents in your own folder are not touched.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، والفهرس، والمستندات الأخيرة، والصور المصغرة، والإعدادات. المستندات في مجلدك الخاص لا تُمَس."
           }
         }
       }
@@ -13255,6 +13315,66 @@
         }
       }
     },
+    "This file was changed somewhere else": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر هذا الملف في مكان آخر"
+          }
+        }
+      }
+    },
+    "Save mine as a copy": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "احفظ عملي كنسخة"
+          }
+        }
+      }
+    },
+    "Replace the file": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استبدل الملف"
+          }
+        }
+      }
+    },
+    "Another app or another person saved it after you opened it here. Replacing it removes their changes.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظه تطبيق آخر أو شخص آخر بعد أن فتحته هنا. إذا استبدلته فستضيع تغييراتهم."
+          }
+        }
+      }
+    },
+    "The page could not take what you typed. It is copied, so you can paste it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم تقبل الصفحة ما كتبته. نُسخ لك النص، ويمكنك لصقه حيث تريد."
+          }
+        }
+      }
+    },
+    "The file was changed somewhere else, so yours was saved as a copy in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر الملف في مكان آخر، فحُفظ عملك كنسخة في مستنداتي"
+          }
+        }
+      }
+    },
     "Saved as a copy in My documents": {
       "localizations": {
         "ar": {
@@ -15567,12 +15687,292 @@
         }
       }
     },
-    "A scan holds up to %lld pages, so the rest were not added.": {
+    "Could not be read, so not added: %@": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يتسع المسح الواحد لـ %lld صفحة، فلم تُضف البقية."
+            "value": "لم يُضف لتعذّر قراءته: %@"
+          }
+        }
+      }
+    },
+    "Not kept: %lld. The device may be full.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُحفظ: %lld. قد يكون الجهاز ممتلئًا."
+          }
+        }
+      }
+    },
+    "Leave it out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطّي هذا الملف"
+          }
+        }
+      }
+    },
+    "Sorted, except these, which are as they were: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الترتيب، ما عدا هذه الملفات فبقيت كما كانت: %@"
+          }
+        }
+      }
+    },
+    "Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور أو رسوم بيانية تُركت، لأنها على الإنترنت أو تالفة أو بصيغة لا يمكن رسمها: %lld."
+          }
+        }
+      }
+    },
+    "Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محارف ليس لها شكل في خطوط محرر زود PDF فظهرت مربعات فارغة: %lld."
+          }
+        }
+      }
+    },
+    "Some words of this file look right, but a search will not find them and they cannot be copied.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض كلمات هذا الملف تظهر صحيحة، لكن البحث لا يجدها ولا يمكن نسخها."
+          }
+        }
+      }
+    },
+    "This is an older Excel file: every sheet is in the PDF, without its colors.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا ملف إكسل قديم: كل أوراقه موجودة في ملف PDF لكن دون ألوانها."
+          }
+        }
+      }
+    },
+    "Only the first sheet of this file is in the PDF.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الورقة الأولى فقط من هذا الملف موجودة في ملف PDF."
+          }
+        }
+      }
+    },
+    "The file was too large to take whole: its last rows, slides or pages were left out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف أكبر من أن يؤخذ كاملًا، فتُركت صفوفه أو شرائحه أو صفحاته الأخيرة."
+          }
+        }
+      }
+    },
+    "Deletes every document kept by the app, your signatures and details, and its settings.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحذف كل مستند يحتفظ به التطبيق، وتواقيعك وبياناتك، وإعداداته."
+          }
+        }
+      }
+    },
+    "Every document in My documents, the copies of cloud files, your signatures, certificates and details, the recents and the settings will be deleted from this device, and you will be signed out of cloud drives. Files in the cloud and in your own folder are not touched.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيُحذف من هذا الجهاز كل مستند في «مستنداتي»، ونُسخ ملفات السحابة، وتواقيعك وشهاداتك وبياناتك، والمستندات الأخيرة، والإعدادات، وسيُسجَّل خروجك من الخدمات السحابية. الملفات في السحابة وفي مجلدك الخاص لا تُمَس."
+          }
+        }
+      }
+    },
+    "Some pages were left out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض الصفحات لم تُضَف"
+          }
+        }
+      }
+    },
+    "A scan holds %lld pages. Pictures left out: %lld. Save this scan, then scan the rest as a new one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحد الأعلى للمسح الواحد: %1$lld صفحة. الصور التي لم تُضَف: %2$lld. احفظ هذا المسح، ثم امسح الباقي في مسح جديد."
+          }
+        }
+      }
+    },
+    "A scan holds %lld pages. Pictures left out: %lld, and %lld more could not be read. Save this scan, then scan the rest as a new one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحد الأعلى للمسح الواحد: %1$lld صفحة. الصور التي لم تُضَف: %2$lld، والصور التي تعذّرت قراءتها: %3$lld. احفظ هذا المسح، ثم امسح الباقي في مسح جديد."
+          }
+        }
+      }
+    },
+    "Pages whose text could not be read: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحات التي تعذّرت قراءة نصها: %lld."
+          }
+        }
+      }
+    },
+    "The text could not be read": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة النص"
+          }
+        }
+      }
+    },
+    "The scan is saved, but not all its words": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حُفظ المسح، لكن ليس كل كلماته"
+          }
+        }
+      }
+    },
+    "Its pages are all there. Pages whose text could not be read: %lld. Searching will not find their words.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحات كلها محفوظة. الصفحات التي تعذّرت قراءة نصها: %lld. لن يجد البحث كلماتها."
+          }
+        }
+      }
+    },
+    "Pictures that could not be read, and were left out: %lld.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصور التي تعذّرت قراءتها ولم تُضَف: %lld."
+          }
+        }
+      }
+    },
+    "Your last changes to this file are on this device and could not be sent yet. Check the internet and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آخر تعديلاتك على هذا الملف محفوظة على هذا الجهاز ولم تُرسَل بعد. تحقق من الإنترنت ثم حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "Someone changed this file in %@, and your version could not be put beside it yet. It is kept on this device.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدّل شخص آخر هذا الملف في %@، ولم نتمكن بعد من وضع نسختك بجانبه. نسختك محفوظة على هذا الجهاز."
+          }
+        }
+      }
+    },
+    "No connection. Your changes are kept on this device and go to %@ when you next open ZOOD PDF online.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يوجد اتصال. تعديلاتك محفوظة على هذا الجهاز، وستُرسَل إلى %@ عندما تفتح محرر زود PDF والإنترنت متصل."
+          }
+        }
+      }
+    },
+    "“%@” asks for a password. What was taken from it opens without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يطلب «%@» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها."
+          }
+        }
+      }
+    },
+    "“%@” asks for a password. Its pages in “%@” open without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يطلب «%1$@» كلمة مرور، أما صفحاته في «%2$@» فتُفتح من دونها."
+          }
+        }
+      }
+    },
+    "%@ ask for a password. What was taken from them opens without one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه الملفات تطلب كلمة مرور: %@. أما ما أُخذ منها فيُفتح من دونها."
+          }
+        }
+      }
+    },
+    "It opens without a password.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُفتح من دون كلمة مرور."
+          }
+        }
+      }
+    },
+    "recovered": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسترجع"
+          }
+        }
+      }
+    },
+    "It can still go on this page, but you will have to draw it again next time.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ما زال بإمكانك وضعه على هذه الصفحة، لكن عليك رسمه من جديد في المرة القادمة."
           }
         }
       }

@@ -2,23 +2,32 @@
 use std::rc::Rc;
 
 use serde::Serialize;
+use std::sync::Arc;
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    find_in_lines, reconstruct_lines, with_actual_text_and_homes, PositionedGlyph,
+    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, PositionedGlyph,
     SearchNormalization, TextLine,
 };
 
 pub mod blanks;
+mod carry;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod ground;
+mod in_picture;
+mod indents;
+mod line_ends;
+mod line_looks;
 mod room;
 pub mod tables;
 mod text;
 pub mod tools;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+mod word_lines;
+mod word_looks;
 
 pub use text::{ParagraphFont, ParagraphReplacement};
 pub use tools::{call_static, Reply};
@@ -92,6 +101,18 @@ enum Reading {
 }
 
 /// The glyphs a reading takes.
+/// What one letter of a line paints, and where it stands.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LetterInk {
+    /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
+    pub ink: [f32; 4],
+    /// The middle of the room the line gives it, on the baseline; none for a
+    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
+    /// under the ل before it.
+    pub place: Option<(f32, f32)>,
+}
+
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
@@ -109,11 +130,38 @@ struct PageGlyphs {
     /// Whether any is in one of Warraq's marks.
     marked: bool,
     /// Each block of text of its own, by its number, in the page's order.
-    blocks: Vec<(u32, Vec<PositionedGlyph>)>,
+    blocks: Vec<(u32, GlyphSet)>,
     /// The operator that drew each glyph of the page's content, and where
     /// the pen stood as each operator began.
     drawn_by: Vec<u32>,
     shows: Vec<(f32, f32)>,
+    /// Each glyph of the page's content, as `drawn_by` lists them.
+    starts: Vec<Start>,
+    /// Glyphs left out as second copies of others (`second_copies`): where
+    /// the middle of the one that is read is, and the copy.
+    copies: Vec<((f32, f32), PositionedGlyph)>,
+}
+
+/// Where a glyph is drawn from.
+struct Start {
+    /// The block it is in.
+    block: Option<u32>,
+    /// Where the pen stood; none for a space.
+    at: Option<(f32, f32)>,
+}
+
+/// The corners of the box a letter stands in: as far as it moves the pen, and
+/// as high as `reconstruct_lines` gives a line.
+pub(crate) fn glyph_corners(g: &PositionedGlyph) -> [(f32, f32); 4] {
+    let (s, c) = g.angle.sin_cos();
+    let at = |on: f32, down: f32| (g.x + on * c + down * s, g.y + down * c - on * s);
+    let (end, top, foot) = (g.advance.max(0.0), -g.size, 0.2 * g.size);
+    [at(0.0, top), at(end, top), at(end, foot), at(0.0, foot)]
+}
+
+pub(crate) fn glyph_middle(g: &PositionedGlyph) -> (f32, f32) {
+    let [(ax, ay), _, (bx, by), _] = glyph_corners(g);
+    ((ax + bx) / 2.0, (ay + by) / 2.0)
 }
 
 /// The document drawn without its text (`export.picture`), made once when
@@ -129,26 +177,37 @@ type Seen = ((usize, bool), Rc<Bitmap>);
 /// (`PdfDocument::for_rasterizer`).
 pub(crate) fn open_renderer(
     pdf: &PdfDocument,
-    bytes: Vec<u8>,
+    bytes: impl Into<Arc<Vec<u8>>>,
     password: Option<&str>,
 ) -> Result<Box<dyn RenderDoc>, CoreError> {
-    if let Some(safe) = pdf.for_rasterizer()? {
-        // `bytes` can differ from `pdf` (a copy with its text taken out):
-        // tame that copy when it opens, else draw from `pdf` itself.
-        let safe = match PdfDocument::open(bytes, password) {
-            Ok(copy) => copy.for_rasterizer()?.unwrap_or(safe),
-            Err(_) => safe,
-        };
-        return Ok(warraq_render::open(safe, None)?);
-    }
-    Ok(warraq_render::open(bytes, password)?)
+    let bytes = bytes.into();
+    let Some(safe) = pdf.for_rasterizer()? else {
+        return Ok(warraq_render::open(bytes, password)?);
+    };
+    // `bytes` can differ from `pdf` (a copy with its text taken out), and are
+    // what is to be drawn: as they are when written whole made them safe, as
+    // it does a file with a wrong index, else tamed themselves. Only bytes
+    // that do not open are drawn from `pdf`: with its text in, a page turned
+    // into Word had its words in the picture behind the words (2027-01-01).
+    Ok(match PdfDocument::open(bytes.clone(), password) {
+        Ok(copy) => match copy.for_rasterizer()? {
+            Some(tamed) => warraq_render::open(tamed, None)?,
+            None => warraq_render::open(bytes, password)?,
+        },
+        Err(_) => warraq_render::open(safe, None)?,
+    })
 }
 
 pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
     lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    /// Where the letters stand that a page read so far draws twice, and a
+    /// reading has once (`second_copies`); nothing for a page with none.
+    twice: std::cell::RefCell<std::collections::HashMap<usize, Vec<(f32, f32)>>>,
     edit_cache: edit_view::Cache,
+    /// The page last looked at for tables, and what was found on it.
+    tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
     textless: std::cell::RefCell<Option<Textless>>,
     /// The page last looked at for an edit, as it is drawn (`page_seen`),
     /// with its text and without.
@@ -161,19 +220,22 @@ impl Document {
         // handler, the rasterizers do not. So decrypt first and hand the renderer
         // plaintext, otherwise every encrypted file would fail to render even
         // though we can read it perfectly well.
-        let pdf = PdfDocument::open(bytes.clone(), password)?;
+        // One copy of the file, read by both.
+        let pdf = PdfDocument::open(bytes, password)?;
         let (render_bytes, render_password) = if pdf.was_encrypted() {
-            let mut plain = PdfDocument::open(bytes, password)?;
-            (plain.save_to_vec()?, None)
+            let mut plain = PdfDocument::open(pdf.shared_bytes(), password)?;
+            (Arc::new(plain.save_to_vec()?), None)
         } else {
-            (bytes, password)
+            (pdf.shared_bytes(), password)
         };
         let render = open_renderer(&pdf, render_bytes, render_password)?;
         Ok(Self {
             pdf,
             render,
             lines_cache: Default::default(),
+            twice: Default::default(),
             edit_cache: Default::default(),
+            tables: Default::default(),
             textless: Default::default(),
             seen: Default::default(),
         })
@@ -240,10 +302,50 @@ impl Document {
         self.read_glyphs(index, Reading::Content)
     }
 
+    /// `text_lines` and the glyphs they were read from, from one reading of
+    /// the page when its lines are not kept yet.
+    #[allow(clippy::type_complexity)]
+    pub fn lines_and_glyphs(
+        &self,
+        index: usize,
+    ) -> Result<(Vec<TextLine>, Vec<warraq_text::PositionedGlyph>), CoreError> {
+        let kept = self
+            .lines_cache
+            .borrow()
+            .get(&(index, Reading::Content))
+            .cloned();
+        match kept {
+            Some(lines) => Ok((lines, self.glyphs(index)?)),
+            None => self.read_lines(index, Reading::Content),
+        }
+    }
+
+    /// `mark_lines`, and the glyphs of the page that no reading takes, as
+    /// they are second copies of others (a title's shadow), from one reading
+    /// of the page. Each comes with the middle of the one that is read, from
+    /// the top of the page down by those: what is found in the text is there
+    /// as well.
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn mark_lines_and_copies(
+        &self,
+        index: usize,
+    ) -> Result<(Vec<TextLine>, Vec<((f32, f32), PositionedGlyph)>), CoreError> {
+        let mut page = self.read_glyph_sets(index, &[Reading::Marks])?;
+        let marks = page.sets.pop().unwrap_or_default();
+        page.copies
+            .sort_by(|((_, a), _), ((_, b), _)| a.total_cmp(b));
+        Ok((reconstruct_lines(&marks.glyphs), page.copies))
+    }
+
     /// What the page draws besides text: its lines along the axes (table
     /// rules, form boxes) and its pictures, in the same space as `text_lines`.
     pub fn drawing(&self, index: usize) -> Result<warraq_render::Drawing, CoreError> {
         Ok(self.render.drawing(index)?)
+    }
+
+    /// What each glyph of the page is set in, in the same space as `text_lines`.
+    pub(crate) fn looks(&self, index: usize) -> Result<warraq_render::Looks, CoreError> {
+        Ok(self.render.looks(index)?)
     }
 
     /// The text of Warraq's page marks on the page only, which
@@ -252,10 +354,65 @@ impl Document {
         Ok(reconstruct_lines(&self.read_glyphs(index, Reading::Marks)?))
     }
 
+    /// What the page's letters paint, line by line: for each of `text_lines`
+    /// and then each of `mark_lines`, the boxes of its letters' ink, in page
+    /// space, `[x0, top, x1, bottom]`. None at all where the renderer cannot
+    /// say. Two letters drawn for one text (`/ActualText`) are two boxes.
+    pub fn line_inks(&self, index: usize) -> Result<Vec<Vec<LetterInk>>, CoreError> {
+        let (glyphs, marked, inks) = self.render.inked_glyphs(index)?;
+        if inks.is_empty() {
+            return Ok(vec![]);
+        }
+        let places: Vec<Option<(f32, f32)>> = glyphs
+            .iter()
+            .map(|g| {
+                let half = g.advance / 2.0;
+                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
+                // of its size.
+                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
+                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            })
+            .collect();
+        let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
+        let mut out = vec![];
+        for set in page.sets {
+            // Each glyph's line, by its place in the set.
+            let mut line_of: Vec<Option<usize>> = vec![None; set.glyphs.len()];
+            let lines = warraq_text::lines_and_glyphs(&set.glyphs);
+            for (k, (_, members)) in lines.iter().enumerate() {
+                for g in members {
+                    line_of[*g] = Some(out.len() + k);
+                }
+            }
+            out.resize(out.len() + lines.len(), vec![]);
+            for (drawn, home) in set.from {
+                let line = home.and_then(|h| line_of.get(h).copied().flatten());
+                if let (Some(line), Some(Some(ink))) = (line, inks.get(drawn)) {
+                    out[line].push(LetterInk {
+                        ink: *ink,
+                        place: places.get(drawn).copied().flatten(),
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
         if let Some(l) = self.lines_cache.borrow().get(&(index, reading)) {
             return Ok(l.clone());
         }
+        Ok(self.read_lines(index, reading)?.0)
+    }
+
+    /// Reads the page's lines, keeps them, and gives those `reading` takes
+    /// with their glyphs.
+    #[allow(clippy::type_complexity)]
+    fn read_lines(
+        &self,
+        index: usize,
+        reading: Reading,
+    ) -> Result<(Vec<TextLine>, Vec<warraq_text::PositionedGlyph>), CoreError> {
         // The page's text and all of it come from one reading of the page,
         // and are kept together: search after Export or Compare reads no page
         // twice. On a page without Warraq's marks they are the same lines.
@@ -264,6 +421,10 @@ impl Document {
             _ => std::slice::from_ref(&reading),
         };
         let page = self.read_glyph_sets(index, readings)?;
+        if !page.copies.is_empty() {
+            let places = page.copies.iter().map(|(place, _)| *place).collect();
+            self.twice.borrow_mut().insert(index, places);
+        }
         let mut wanted = None;
         let mut first: Option<Vec<TextLine>> = None;
         for (r, set) in readings.iter().zip(page.sets) {
@@ -272,7 +433,7 @@ impl Document {
                 _ => reconstruct_lines(&set.glyphs),
             };
             if *r == reading {
-                wanted = Some(lines.clone());
+                wanted = Some((lines.clone(), set.glyphs));
             }
             first.get_or_insert_with(|| lines.clone());
             self.lines_cache.borrow_mut().insert((index, *r), lines);
@@ -309,6 +470,17 @@ impl Document {
     /// and footers, say — are the page's text like the rest.
     fn read_glyph_sets(&self, index: usize, readings: &[Reading]) -> Result<PageGlyphs, CoreError> {
         let (glyphs, marked) = self.render.marked_glyphs(index)?;
+        self.glyph_sets(index, glyphs, marked, readings)
+    }
+
+    /// `read_glyph_sets`, of a page already read.
+    fn glyph_sets(
+        &self,
+        index: usize,
+        glyphs: Vec<PositionedGlyph>,
+        marked: warraq_render::MarkedGlyphs,
+        readings: &[Reading],
+    ) -> Result<PageGlyphs, CoreError> {
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
@@ -350,12 +522,17 @@ impl Document {
             })
             .collect();
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
+        // Words drawn twice, for a shadow or to look bold, are read once.
+        let copies = second_copies(&glyphs, &marked.unseen, |n| {
+            let block = held[n].map_or(0, |id| u64::from(id) + 1);
+            block << 2 | u64::from(is_mark[n]) << 1 | u64::from(n < page_glyphs)
+        });
         // Glyphs inside `/ActualText` read as that text — when the sequences
         // pair; otherwise as they are.
         let texts: Option<Vec<Option<String>>> =
             sequences.map(|s| s.into_iter().map(|s| s.actual_text).collect());
         let take = |wanted: &mut dyn Iterator<Item = usize>| {
-            let members: Vec<usize> = wanted.collect();
+            let members: Vec<usize> = wanted.filter(|&n| copies[n].is_none()).collect();
             let (glyphs, inside): (Vec<_>, Vec<_>) = members
                 .iter()
                 .map(|&n| (glyphs[n].clone(), inside[n].clone()))
@@ -399,7 +576,29 @@ impl Document {
         }
         let blocks = members
             .into_iter()
-            .map(|(id, members)| (id, take(&mut members.into_iter()).glyphs))
+            .map(|(id, members)| (id, take(&mut members.into_iter())))
+            .collect();
+        // Where the pen stood, not where a glyph is read: the dots of a letter
+        // can be a glyph of their own, with no text but the `/ActualText`
+        // round it and its letter. A space says nothing (the one after the
+        // last word of a line may hang over the edge), nor does a glyph with
+        // no text at all.
+        let says = |n: usize| {
+            let round = texts.iter().flat_map(|texts| {
+                (inside[n].iter()).find_map(|k| texts.get(*k as usize)?.as_ref())
+            });
+            (round.chain(&glyphs[n].text).next()).is_some_and(|text| !text.trim().is_empty())
+        };
+        let starts = (marked.pens.iter().zip(&held).take(page_glyphs))
+            .enumerate()
+            .map(|(n, (pen, block))| Start {
+                block: *block,
+                at: says(n).then_some(*pen),
+            })
+            .collect();
+        let copies = (copies.iter().enumerate())
+            .filter_map(|(n, twin)| Some((glyph_middle(&glyphs[(*twin)?]), glyphs[n].clone())))
+            .filter(|(_, copy)| copy.text.as_ref().is_none_or(|t| !t.trim().is_empty()))
             .collect();
         let (mut drawn_by, mut shows) = (marked.drawn_by, marked.shows);
         drawn_by.truncate(page_glyphs);
@@ -410,6 +609,8 @@ impl Document {
             blocks,
             drawn_by,
             shows,
+            starts,
+            copies,
         })
     }
 
@@ -522,9 +723,13 @@ impl Document {
         Ok(self.pdf.save_to_vec()?)
     }
 
+    /// The document, to change it. Everything read or prepared from it so far
+    /// is forgotten, so what only reads uses `self.pdf` (row J28).
     pub fn pdf_mut(&mut self) -> &mut PdfDocument {
         self.lines_cache.borrow_mut().clear();
+        self.twice.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
+        self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
         &mut self.pdf
@@ -556,13 +761,21 @@ impl Document {
     /// document as it was opened. Every mutating operation must call this, or the
     /// user would edit a page and see no change until they saved and reopened.
     pub fn refresh_after_edit(&mut self) -> Result<(), CoreError> {
+        self.show_anew().map(drop)
+    }
+
+    /// The same, giving back the renderer there was, which shows the document
+    /// as it was before.
+    pub(crate) fn show_anew(&mut self) -> Result<Box<dyn RenderDoc>, CoreError> {
         let bytes = self.pdf.save_to_vec()?;
-        self.render = open_renderer(&self.pdf, bytes, None)?;
+        let render = open_renderer(&self.pdf, bytes, None)?;
         self.lines_cache.borrow_mut().clear();
+        self.twice.borrow_mut().clear();
         self.edit_cache.borrow_mut().clear();
+        self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
-        Ok(())
+        Ok(std::mem::replace(&mut self.render, render))
     }
 }
 
@@ -570,6 +783,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::text::size_matching_width;
+    use warraq_pdf::said::{Face, Outline, Said};
 
     fn cairo() -> Vec<u8> {
         std::fs::read(format!(
@@ -577,19 +791,6 @@ mod tests {
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
-    }
-
-    fn line(text: &str, width: f32) -> TextLine {
-        TextLine {
-            text: text.into(),
-            x: 0.0,
-            y: 0.0,
-            width,
-            height: 12.0,
-            direction: warraq_text::Direction::Rtl,
-            spans: vec![],
-            turned: None,
-        }
     }
 
     #[test]
@@ -604,35 +805,17 @@ mod tests {
             .sum::<f32>()
             / 1000.0
             * 10.0;
+        let said = Said::plain(text, Face::given(&font).unwrap(), Outline::None);
+        let matched = |width: f32| size_matching_width(&[width], &said, 10.0);
         // The original face set the words in 85% of Cairo's width: Cairo comes down to match.
-        let narrower = line(text, natural * 0.85);
-        let size = size_matching_width(&font, &[&narrower], 10.0, warraq_text::Direction::Rtl);
+        let size = matched(natural * 0.85);
         assert!((size - 8.5).abs() < 0.05, "{size}");
         // Never larger than the original size, never below three quarters of it.
-        let wider = line(text, natural * 1.3);
-        assert_eq!(
-            size_matching_width(&font, &[&wider], 10.0, warraq_text::Direction::Rtl),
-            10.0
-        );
-        let tiny = line(text, natural * 0.3);
-        assert_eq!(
-            size_matching_width(&font, &[&tiny], 10.0, warraq_text::Direction::Rtl),
-            7.5
-        );
+        assert_eq!(matched(natural * 1.3), 10.0);
+        assert_eq!(matched(natural * 0.3), 7.5);
         // Nothing to measure: the size as it was.
-        assert_eq!(
-            size_matching_width(&font, &[], 10.0, warraq_text::Direction::Rtl),
-            10.0
-        );
-        assert_eq!(
-            size_matching_width(
-                b"not a font",
-                &[&narrower],
-                10.0,
-                warraq_text::Direction::Rtl
-            ),
-            10.0
-        );
+        assert_eq!(size_matching_width(&[], &said, 10.0), 10.0);
+        assert!(Face::given(b"not a font").is_err());
     }
 
     fn corpus(name: &str) -> Vec<u8> {

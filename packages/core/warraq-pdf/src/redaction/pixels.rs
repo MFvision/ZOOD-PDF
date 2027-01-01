@@ -3,258 +3,70 @@
 //! A picture is drawn into the unit square, which the transform in force
 //! takes onto the page; each mark is taken back through that transform into
 //! the picture's own rows and columns, and every sample there is set to
-//! zero. The copy is written uncompressed-then-Flate, with the picture's own
-//! colour space, depth and decode array; a JPEG is decoded to its samples
-//! first and stays decoded. A soft mask is blanked in the same place, or
-//! the shape of what was under the mark would still be in it.
+//! zero. The copy is packed without loss, with the picture's own colour
+//! space, depth and decode array; only a photo that was a JPEG or JPEG 2000
+//! is saved as a JPEG again, when that is much smaller. Its samples are kept
+//! as the file means them, in printing inks where it has those: turned into
+//! red, green and blue they came back black, and a whole brochure page with
+//! them (2027-01-01). A soft mask is blanked in the same place, or the shape
+//! of what was under the mark would still be in it.
 //!
-//! What cannot be decoded here — JBIG2, JPEG 2000, CCITT fax, a filter
-//! chain ending in one, a colour space whose components are not known — is
-//! answered `None`, and the walker does not draw that picture at all: a
-//! picture that cannot be read cannot be shown to be clear.
+//! What cannot be decoded (`samples`) — a damaged picture, one larger than
+//! any scan, a colour space whose components are not known — is answered
+//! `None`, and the walker does not draw that picture at all: a picture that
+//! cannot be read cannot be shown to be clear.
 use std::io::Write;
 
-use lopdf::{Dictionary, Document, Object, Stream};
+use lopdf::content::{Content, Operation};
+use lopdf::{dictionary, Dictionary, Document, Object, Stream};
 
+use super::samples::{decode, int, resolve, Samples};
 use super::walk::Rect;
-use crate::lex::{Op, Operand};
+use crate::lex::Op;
 use crate::text_walk::Matrix;
-
-/// Pictures larger than this are not decoded (as `tiff`'s limit).
-const MAX_PIXELS: u64 = 64_000_000;
-const MAX_SIDE: i64 = 30_000;
-
-fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
-    match o {
-        Object::Reference(id) => doc.get_object(*id).unwrap_or(o),
-        _ => o,
-    }
-}
-
-/// How many components a colour space has, or `None` if it is not known.
-fn components(doc: &Document, space: &Object, depth: usize) -> Option<usize> {
-    if depth > 8 {
-        return None;
-    }
-    match resolve(doc, space) {
-        Object::Name(n) => match n.as_slice() {
-            b"DeviceGray" | b"CalGray" | b"G" | b"Indexed" | b"I" | b"Separation" => Some(1),
-            b"DeviceRGB" | b"CalRGB" | b"RGB" | b"Lab" => Some(3),
-            b"DeviceCMYK" | b"CMYK" => Some(4),
-            _ => None,
-        },
-        Object::Array(a) => {
-            let family = a.first().and_then(|f| f.as_name().ok())?;
-            match family {
-                b"ICCBased" => {
-                    let profile = resolve(doc, a.get(1)?).as_stream().ok()?;
-                    profile
-                        .dict
-                        .get(b"N")
-                        .ok()
-                        .and_then(|n| n.as_i64().ok())
-                        .filter(|n| matches!(n, 1 | 3 | 4))
-                        .map(|n| n as usize)
-                }
-                b"Indexed" | b"I" | b"Separation" | b"CalGray" | b"DeviceGray" => Some(1),
-                b"CalRGB" | b"Lab" | b"DeviceRGB" => Some(3),
-                b"DeviceCMYK" => Some(4),
-                b"DeviceN" => resolve(doc, a.get(1)?)
-                    .as_array()
-                    .ok()
-                    .map(Vec::len)
-                    .filter(|n| (1..=32).contains(n)),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<i64> {
-    d.get(key)
-        .ok()
-        .map(|v| resolve(doc, v))
-        .and_then(|v| v.as_i64().ok())
-}
-
-/// The filters of a stream, by name.
-fn filters(doc: &Document, d: &Dictionary) -> Vec<Vec<u8>> {
-    match d.get(b"Filter").ok().map(|f| resolve(doc, f)) {
-        Some(Object::Name(n)) => vec![n.clone()],
-        Some(Object::Array(a)) => a
-            .iter()
-            .filter_map(|f| f.as_name().ok().map(<[u8]>::to_vec))
-            .collect(),
-        _ => vec![],
-    }
-}
-
-/// A picture's samples: width, height, components, bits, the rows (each
-/// padded to a byte), and whether they came out of a JPEG decoded here.
-struct Samples {
-    width: usize,
-    height: usize,
-    comps: usize,
-    bits: usize,
-    rows: Vec<u8>,
-    /// Decoded from a JPEG to this many components (the colour space may
-    /// then have to say so).
-    from_jpeg: bool,
-}
-
-impl Samples {
-    fn row_bytes(&self) -> usize {
-        (self.width * self.comps * self.bits).div_ceil(8)
-    }
-
-    /// Every sample of the pixels in columns `c0..c1` and rows `r0..r1` set
-    /// to zero.
-    fn blank(&mut self, (c0, c1): (usize, usize), (r0, r1): (usize, usize)) {
-        let row_bytes = self.row_bytes();
-        let bits_per_pixel = self.comps * self.bits;
-        for r in r0..r1.min(self.height) {
-            let row = &mut self.rows[r * row_bytes..(r + 1) * row_bytes];
-            if bits_per_pixel.is_multiple_of(8) {
-                let p = bits_per_pixel / 8;
-                let len = row.len();
-                let (a, b) = ((c0 * p).min(len), (c1.min(self.width) * p).min(len));
-                if a < b {
-                    row[a..b].fill(0);
-                }
-            } else {
-                for c in c0..c1.min(self.width) {
-                    for bit in c * bits_per_pixel..(c + 1) * bits_per_pixel {
-                        row[bit / 8] &= !(0x80 >> (bit % 8));
-                    }
-                }
-            }
-        }
-    }
-
-    /// Blanks what each mark covers, the picture drawn under `ctm`.
-    fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect]) {
-        let Some(inverse) = ctm.invert() else {
-            return;
-        };
-        let (w, h) = (self.width as f32, self.height as f32);
-        for m in marks {
-            let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])]
-                .map(|(x, y)| inverse.apply(x, y));
-            let (u0, u1) = (
-                corners.iter().map(|p| p.0).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.0).fold(f32::MIN, f32::max),
-            );
-            let (v0, v1) = (
-                corners.iter().map(|p| p.1).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.1).fold(f32::MIN, f32::max),
-            );
-            if u1 <= 0.0 || u0 >= 1.0 || v1 <= 0.0 || v0 >= 1.0 {
-                continue;
-            }
-            // Row 0 is the top of the picture, where v is 1.
-            let cols = (
-                (u0.max(0.0) * w).floor() as usize,
-                (u1.min(1.0) * w).ceil() as usize,
-            );
-            let rows = (
-                ((1.0 - v1.min(1.0)) * h).floor() as usize,
-                ((1.0 - v0.max(0.0)) * h).ceil() as usize,
-            );
-            self.blank(cols, rows);
-        }
-    }
-}
-
-fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
-    let d = &stream.dict;
-    let width = int(doc, d, b"Width").filter(|w| (1..=MAX_SIDE).contains(w))? as usize;
-    let height = int(doc, d, b"Height").filter(|h| (1..=MAX_SIDE).contains(h))? as usize;
-    if (width as u64) * (height as u64) > MAX_PIXELS {
-        return None;
-    }
-    let mask = d
-        .get(b"ImageMask")
-        .ok()
-        .map(|m| resolve(doc, m))
-        .and_then(|m| m.as_bool().ok())
-        .unwrap_or(false);
-    let names = filters(doc, d);
-    if names
-        .last()
-        .is_some_and(|f| f == b"DCTDecode" || f == b"DCT")
-    {
-        if names.len() != 1 || mask {
-            return None;
-        }
-        let image =
-            image::load_from_memory_with_format(&stream.content, image::ImageFormat::Jpeg).ok()?;
-        let (comps, rows) = match image.color().channel_count() {
-            1 => (1, image.to_luma8().into_raw()),
-            _ => (3, image.to_rgb8().into_raw()),
-        };
-        if image.width() as usize != width || image.height() as usize != height {
-            return None;
-        }
-        return Some(Samples {
-            width,
-            height,
-            comps,
-            bits: 8,
-            rows,
-            from_jpeg: true,
-        });
-    }
-    if names.iter().any(|f| {
-        !matches!(
-            f.as_slice(),
-            b"FlateDecode"
-                | b"Fl"
-                | b"LZWDecode"
-                | b"LZW"
-                | b"ASCII85Decode"
-                | b"A85"
-                | b"ASCIIHexDecode"
-                | b"AHx"
-                | b"RunLengthDecode"
-                | b"RL"
-        )
-    }) {
-        return None;
-    }
-    let (comps, bits) = if mask {
-        (1, 1)
-    } else {
-        let comps = components(doc, d.get(b"ColorSpace").ok()?, 0)?;
-        let bits =
-            int(doc, d, b"BitsPerComponent").filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16))? as usize;
-        (comps, bits)
-    };
-    let row_bytes = (width * comps * bits).div_ceil(8);
-    let expected = row_bytes.checked_mul(height)?;
-    let mut rows = if names.is_empty() {
-        stream.content.clone()
-    } else {
-        stream
-            .decompressed_content_with_limit(expected + 1024)
-            .ok()?
-    };
-    // A short stream is drawn padded; a long one, cut.
-    rows.resize(expected, 0);
-    Some(Samples {
-        width,
-        height,
-        comps,
-        bits,
-        rows,
-        from_jpeg: false,
-    })
-}
 
 fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     e.write_all(bytes).ok()?;
     e.finish().ok()
+}
+
+/// How near a photo saved again stays to what it was: a hundred is the most.
+/// At this, no point of a scanned page moved by more than a few of 255.
+const PHOTO_QUALITY: u8 = 95;
+
+/// Bytes of a photo's samples past which it is not packed both ways to see
+/// which is smaller: both would be held at once, and a phone ends an app that
+/// holds too much. An A4 page in colour at 600 dots an inch has 104 million.
+const MAX_EXACT: usize = 110_000_000;
+
+/// Grey, or three colours, as a JPEG. The samples under the marks are blank
+/// already, so nothing of them is in it.
+fn photo(samples: &Samples) -> Option<Vec<u8>> {
+    let colours = match (samples.photo, samples.comps) {
+        (true, 1) => image::ExtendedColorType::L8,
+        (true, 3) => image::ExtendedColorType::Rgb8,
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, PHOTO_QUALITY)
+        .encode(
+            &samples.rows,
+            samples.width as u32,
+            samples.height as u32,
+            colours,
+        )
+        .ok()?;
+    Some(out)
+}
+
+/// The colour space of samples whose own is not used.
+fn plain_space(samples: &Samples) -> &'static str {
+    match samples.comps {
+        1 => "DeviceGray",
+        3 => "DeviceRGB",
+        _ => "DeviceCMYK",
+    }
 }
 
 /// The picture with its samples written back, Flate-compressed.
@@ -266,23 +78,38 @@ fn rewritten(original: &Dictionary, samples: &Samples) -> Option<Stream> {
         b"Length",
         b"SMask",
         b"Metadata",
+        // Other pictures to show in this one's place, and where the picture
+        // was placed from: both are the picture as it was.
+        b"Alternates",
+        b"OPI",
+        b"SMaskInData",
     ] {
         dict.remove(key);
     }
-    if samples.from_jpeg {
-        dict.set("BitsPerComponent", Object::Integer(8));
-        dict.set(
-            "ColorSpace",
-            Object::Name(if samples.comps == 1 {
-                b"DeviceGray".to_vec()
-            } else {
-                b"DeviceRGB".to_vec()
-            }),
-        );
+    dict.set("Width", samples.width as i64);
+    dict.set("Height", samples.height as i64);
+    dict.set("BitsPerComponent", samples.bits as i64);
+    if samples.plain {
+        dict.set("ColorSpace", plain_space(samples));
+    }
+    if !samples.mapped {
         dict.remove(b"Decode");
     }
-    dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
-    Some(Stream::new(dict, deflate(&samples.rows)?))
+    // Exact where that costs little, as it does for a drawing. A scan's paper
+    // is never flat, and exact it came out eight times as large (1.7 MB
+    // became 13 MB, 2027-01-01).
+    let photo = photo(samples);
+    let exact = match &photo {
+        Some(_) if samples.rows.len() > MAX_EXACT => None,
+        _ => Some(deflate(&samples.rows)?),
+    };
+    let (filter, data) = match (photo, exact) {
+        (Some(photo), Some(exact)) if photo.len() >= exact.len() / 2 => ("FlateDecode", exact),
+        (Some(photo), _) => ("DCTDecode", photo),
+        (None, exact) => ("FlateDecode", exact?),
+    };
+    dict.set("Filter", filter);
+    Some(Stream::new(dict, data))
 }
 
 /// A picture blanked under the marks: the copy, and copies of its soft mask
@@ -303,16 +130,46 @@ pub(super) fn paint_image(
     marks: &[Rect],
 ) -> Option<Painted> {
     let mut samples = decode(doc, image)?;
-    samples.blank_marks(ctm, marks);
+    // A few large points of colour under a fine mask, as scanning programs
+    // pack the ink of a page: the letters are in the mask, and a point that
+    // reaches past the mark is seen there. One redacted word turned such a
+    // page black (bug L92, 2027-01-01).
+    let points = (samples.width * samples.height) as i64;
+    let coarse = [b"SMask".as_slice(), b"Mask"].iter().any(|key| {
+        let mask = image.dict.get(key).ok().map(|m| resolve(doc, m));
+        let Some(Object::Stream(mask)) = mask else {
+            return false;
+        };
+        let side = |key| int(doc, &mask.dict, key).unwrap_or(0).clamp(0, 1 << 30);
+        side(b"Width") * side(b"Height") / 4 >= points
+    });
+    samples.blank_marks(ctm, marks, coarse);
+    // Colours given by number to be left out must stay those numbers.
+    let held = image.dict.get(b"Mask").ok().map(|m| resolve(doc, m));
+    samples.photo &= !matches!(held, Some(Object::Array(_)));
     let mut copy = rewritten(&image.dict, &samples)?;
     copy.dict.remove(b"Mask");
     let soft_mask = match image.dict.get(b"SMask").ok().map(|m| resolve(doc, m)) {
         Some(Object::Stream(soft)) => {
             let mut alpha = decode(doc, soft)?;
-            alpha.blank_marks(ctm, marks);
+            alpha.blank_marks(ctm, marks, false);
             Some(rewritten(&soft.dict, &alpha)?)
         }
-        _ => None,
+        _ => match samples.alpha.take() {
+            Some(rows) => {
+                let mut alpha = Samples {
+                    rows,
+                    comps: 1,
+                    plain: true,
+                    alpha: None,
+                    ..samples
+                };
+                alpha.blank_marks(ctm, marks, false);
+                let soft = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
+                Some(rewritten(&soft, &alpha)?)
+            }
+            None => None,
+        },
     };
     // `/Mask` is a stencil (a picture of its own, blanked like the rest) or
     // colour-key ranges, kept as they are.
@@ -320,7 +177,7 @@ pub(super) fn paint_image(
         Some(held) => match resolve(doc, held) {
             Object::Stream(stencil) => {
                 let mut bits = decode(doc, stencil)?;
-                bits.blank_marks(ctm, marks);
+                bits.blank_marks(ctm, marks, false);
                 Some(rewritten(&stencil.dict, &bits)?)
             }
             ranges => {
@@ -339,72 +196,96 @@ pub(super) fn paint_image(
 
 /// An inline image (`BI … ID … EI`, `op` with its ranges relative to the
 /// stream, `bytes` the operation's own) with what the marks cover blanked,
-/// written back unfiltered; `None` when it is filtered or not understood.
+/// written back unpacked; `None` when it cannot be read.
 pub(super) fn paint_inline(
+    doc: &Document,
+    resources: &Dictionary,
     bytes: &[u8],
     op: &Op,
     start: usize,
     ctm: Matrix,
     marks: &[Rect],
 ) -> Option<Vec<u8>> {
-    let entries = &op.operands;
-    let value = |short: &[u8], long: &[u8]| -> Option<&(Operand, std::ops::Range<usize>)> {
-        entries.windows(2).find_map(|w| match &w[0].0 {
-            Operand::Name(k) if k == short || k == long => Some(&w[1]),
-            _ => None,
-        })
+    let from = op.operands.first()?.1.start.checked_sub(start)?;
+    let to = op.operands.last()?.1.end.checked_sub(start)?;
+    let entries = [b"<<", bytes.get(from..to)?, b">>"].concat();
+    let mut written = crate::lex::dictionary(&entries)?;
+    // The data: one white-space byte after `ID`, then the samples, then
+    // white space and `EI`.
+    let id_at = to + bytes.get(to..)?.windows(2).position(|w| w == b"ID")?;
+    let data = bytes.get(id_at + 3..)?;
+    let data = data.strip_suffix(b"EI").unwrap_or(data);
+    let data = match data.split_last() {
+        Some((last, rest)) if last.is_ascii_whitespace() => rest,
+        _ => data,
     };
-    if value(b"F", b"Filter").is_some() || value(b"DP", b"DecodeParms").is_some() {
-        return None;
-    }
-    let number = |short: &[u8], long: &[u8]| match value(short, long) {
-        Some((Operand::Number(n), _)) if n.is_finite() && *n >= 1.0 && *n <= MAX_SIDE as f32 => {
-            Some(*n as usize)
+
+    // As a picture of its own would be written, for the same reader.
+    let mut picture = Dictionary::new();
+    for (short, long) in [
+        ("W", "Width"),
+        ("H", "Height"),
+        ("BPC", "BitsPerComponent"),
+        ("CS", "ColorSpace"),
+        ("IM", "ImageMask"),
+        ("F", "Filter"),
+        ("DP", "DecodeParms"),
+    ] {
+        if let Ok(value) = written
+            .get(long.as_bytes())
+            .or(written.get(short.as_bytes()))
+        {
+            picture.set(long, value.clone());
         }
-        _ => None,
-    };
-    let width = number(b"W", b"Width")?;
-    let height = number(b"H", b"Height")?;
-    if (width as u64) * (height as u64) > MAX_PIXELS {
-        return None;
     }
-    let mask = matches!(value(b"IM", b"ImageMask"), Some((Operand::Other, r)) if bytes.get(r.start - start..r.end - start) == Some(b"true".as_slice()));
-    let (comps, bits) = if mask {
-        (1, 1)
-    } else {
-        let comps = match value(b"CS", b"ColorSpace")? {
-            (Operand::Name(n), _) => match n.as_slice() {
-                b"G" | b"DeviceGray" => 1,
-                b"RGB" | b"DeviceRGB" => 3,
-                b"CMYK" | b"DeviceCMYK" => 4,
-                _ => return None,
-            },
-            _ => return None,
+    // A colour space may be named here and written in the page's resources.
+    let named = picture
+        .get(b"ColorSpace")
+        .and_then(Object::as_name)
+        .ok()
+        .and_then(|name| {
+            let spaces = resolve(doc, resources.get(b"ColorSpace").ok()?);
+            spaces.as_dict().ok()?.get(name).ok()
+        });
+    if let Some(space) = named {
+        picture.set("ColorSpace", space.clone());
+    }
+    let mut samples = decode(doc, &Stream::new(picture, data.to_vec()))?;
+    samples.blank_marks(ctm, marks, false);
+
+    let (mut gone, mut now) = (
+        vec!["F", "Filter", "DP", "DecodeParms", "L", "Length"],
+        vec![
+            ("W", Object::from(samples.width as i64)),
+            ("H", Object::from(samples.height as i64)),
+            ("BPC", Object::from(samples.bits as i64)),
+        ],
+    );
+    if samples.plain {
+        now.push(("CS", plain_space(&samples).into()));
+        gone.extend(["CS", "ColorSpace"]);
+    }
+    if !samples.mapped {
+        gone.extend(["D", "Decode"]);
+    }
+    gone.extend(["W", "Width", "H", "Height", "BPC", "BitsPerComponent"]);
+    for key in gone {
+        written.remove(key.as_bytes());
+    }
+    for (key, value) in now {
+        written.set(key, value);
+    }
+    let mut out = b"BI".to_vec();
+    for (key, value) in written {
+        // Written as the operands of an operation with no name.
+        let operands = vec![Object::Name(key), value];
+        let pair = Content {
+            operations: vec![Operation::new("", operands)],
         };
-        let bits =
-            number(b"BPC", b"BitsPerComponent").filter(|b| matches!(b, 1 | 2 | 4 | 8 | 16))?;
-        (comps, bits)
-    };
-    // The data: one white-space byte after `ID`, then the rows.
-    let dict_end = entries.last().map(|(_, r)| r.end - start).unwrap_or(2);
-    let id_at = dict_end + bytes.get(dict_end..)?.windows(2).position(|w| w == b"ID")?;
-    let data_start = id_at + 3;
-    let row_bytes = (width * comps * bits).div_ceil(8);
-    let expected = row_bytes.checked_mul(height)?;
-    let mut rows = bytes.get(data_start..)?.to_vec();
-    rows.truncate(expected);
-    rows.resize(expected, 0);
-    let mut samples = Samples {
-        width,
-        height,
-        comps,
-        bits,
-        rows,
-        from_jpeg: false,
-    };
-    samples.blank_marks(ctm, marks);
-    let mut out = bytes[..id_at].to_vec();
-    out.extend_from_slice(b"ID ");
+        out.push(b' ');
+        out.extend(pair.encode().ok()?);
+    }
+    out.extend_from_slice(b"\nID ");
     out.extend_from_slice(&samples.rows);
     out.extend_from_slice(b"\nEI");
     Some(out)
@@ -461,6 +342,41 @@ mod tests {
         );
     }
 
+    /// Scanning programs pack a page so: its ink as a picture of a point or a
+    /// few, and the letters as a fine mask over it. One word redacted turned
+    /// the whole page black (bug L92, 2027-01-01).
+    #[test]
+    fn a_coarse_picture_under_a_fine_mask_keeps_its_colours_round_the_mark() {
+        let ctm = Matrix([100.0, 0.0, 0.0, 100.0, 0.0, 0.0]);
+        for key in ["SMask", "Mask"] {
+            let mut doc = Document::with_version("1.7");
+            let mut fine = gray(100, 100, 255);
+            if key == "Mask" {
+                fine.dict.remove(b"ColorSpace");
+                fine.dict.set("BitsPerComponent", 1);
+                fine.dict.set("ImageMask", true);
+                fine.content = vec![0xFF; 13 * 100];
+            }
+            let mask = doc.add_object(fine);
+            for (side, mark, want) in [
+                // One point: what the mark covers is seen beside it too.
+                (1, [0.0, 0.0, 30.0, 30.0], vec![200]),
+                // Two by two, the first wholly under the mark, one in part.
+                (2, [0.0, 50.0, 70.0, 100.0], vec![0, 200, 200, 200]),
+            ] {
+                let mut picture = gray(side, side, 200);
+                picture.dict.set(key, Object::Reference(mask));
+                let painted = paint_image(&doc, &picture, ctm, &[mark]).unwrap();
+                assert_eq!(painted.image.decompressed_content().unwrap(), want, "{key}");
+                // The letters go with the mask whatever becomes of the ink.
+                let mask = painted.soft_mask.or(painted.stencil).unwrap();
+                let rows = mask.decompressed_content().unwrap();
+                let gone = rows.iter().filter(|b| **b == 0).count();
+                assert!(gone > 0 && gone < rows.len(), "{key}");
+            }
+        }
+    }
+
     #[test]
     fn a_soft_mask_is_blanked_too_and_an_unreadable_picture_is_refused() {
         let mut doc = Document::with_version("1.7");
@@ -476,10 +392,10 @@ mod tests {
             .unwrap()
             .iter()
             .all(|a| *a == 0));
-        let mut jbig2 = gray(4, 4, 9);
-        jbig2
+        let mut unknown = gray(4, 4, 9);
+        unknown
             .dict
-            .set("Filter", Object::Name(b"JBIG2Decode".to_vec()));
-        assert!(paint_image(&doc, &jbig2, ctm, &[[0.0, 0.0, 4.0, 4.0]]).is_none());
+            .set("Filter", Object::Name(b"Unheard".to_vec()));
+        assert!(paint_image(&doc, &unknown, ctm, &[[0.0, 0.0, 4.0, 4.0]]).is_none());
     }
 }

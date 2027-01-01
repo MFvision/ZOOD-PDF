@@ -11,6 +11,7 @@ import { clampZoom, nextZoomStep, previousZoomStep } from './zoom';
 import { NO_SELECTION, clampSelection, select, selectAll } from '../organize/selection';
 import type { SelectHow, Selection } from '../organize/selection';
 import type { ZoomMode } from './zoom';
+import type { OpenCopy } from './openCopy';
 
 export interface DocumentInfo {
   id: number;
@@ -85,6 +86,8 @@ export interface AppState {
   /** The file an error is about, named in its message ({name}). */
   errorName: string | null;
   toast: { key: TKey; params?: TParams; nonce: number } | null;
+  /** What was just made from a file that asks for a password, and opens without it: said until it is closed. */
+  openCopy: OpenCopy | null;
   /** 1-based. */
   currentPage: number;
   zoom: number;
@@ -113,7 +116,8 @@ export interface AppState {
 export type AppAction =
   /** `keepError`: going back to a tab already open, which says nothing about the error on screen. */
   | { type: 'DOCUMENT_LOADING'; name: string; keepError?: boolean }
-  | { type: 'DOCUMENT_OPENED'; document: DocumentInfo; keepError?: boolean }
+  /** `stack`: the same document, opened again by the other engine, with its undo history. */
+  | { type: 'DOCUMENT_OPENED'; document: DocumentInfo; keepError?: boolean; stack?: EditStack }
   | { type: 'DOCUMENT_FAILED'; error: TKey; name?: string }
   | { type: 'DOCUMENT_CLOSED' }
   | { type: 'PASSWORD_NEEDED'; name: string; wrong: boolean }
@@ -128,13 +132,15 @@ export type AppAction =
       pageCount: number;
       pageSizes: readonly PageSize[];
       selection: number[];
-      /** The change left every page's text as it was (an attachment): Edit text's undo history stays. */
-      keepEditHistory?: boolean;
+      /** The undo history with this change on it. Without it the change cannot be undone, and nothing before it either. */
+      stack?: EditStack;
     }
   | { type: 'PASSWORD_CANCELLED' }
   | { type: 'ERROR_DISMISSED' }
   | { type: 'TOAST'; key: TKey; params?: TParams }
   | { type: 'TOAST_CLEARED' }
+  | { type: 'OPEN_COPY'; copy: OpenCopy }
+  | { type: 'OPEN_COPY_READ' }
   | { type: 'CORE_STATUS'; status: CoreStatus }
   | { type: 'SET_CURRENT_PAGE'; page: number }
   | { type: 'SCROLL_TO_PAGE'; page: number }
@@ -188,7 +194,13 @@ export type AppAction =
       chosen?: ChosenAround;
       /** Where the new line that this change put on the page was typed: that box closes, and no other. */
       added?: NewTextPlace | null;
+      /** What a new line was drawn in, when the person is to be told. */
+      fontUsed?: FontUsed;
     }
+  /**
+   * An undo or a redo. `shape`: the pages of the file put back, whichever tool
+   * the step was made in. `chosen`: the block of text it leaves chosen.
+   */
   | {
       type: 'EDIT_STEPPED';
       stack: EditStack;
@@ -197,7 +209,10 @@ export type AppAction =
       fontUsed?: FontUsed;
       shrunk?: boolean;
       chosen?: BlockRef | null;
+      shape?: { pageCount: number; pageSizes: readonly PageSize[] };
     }
+  /** What can be undone changed, and the document did not. */
+  | { type: 'HISTORY_SET'; stack: EditStack }
   | { type: 'EDIT_NOTICE_DISMISSED' }
   | { type: 'DOCUMENT_SAVED' }
   /** The file now has another name: saved under it in a cloud drive. */
@@ -280,6 +295,7 @@ export function createInitialState(prefs: Preferences = {}): AppState {
     error: null,
     errorName: null,
     toast: null,
+    openCopy: null,
     currentPage: 1,
     zoom: 1,
     zoomMode: 'fit-width',
@@ -377,7 +393,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         currentPage: 1,
         scrollRequest: null,
         find: { ...state.find, matches: [], cursor: 0, searched: false },
-        edit: { ...createEditState(), active: state.edit.active },
+        edit: { ...createEditState(), active: state.edit.active, stack: action.stack ?? EMPTY_EDIT_STACK },
         // Pages chosen in one file mean nothing in another: page 10 of the
         // file closed stayed chosen in the next one, with Delete one key away
         // (First Five, Abu Fahad).
@@ -411,6 +427,10 @@ function reduce(state: AppState, action: AppAction): AppState {
       return { ...state, toast: { key: action.key, params: action.params, nonce: (state.toast?.nonce ?? 0) + 1 } };
     case 'TOAST_CLEARED':
       return { ...state, toast: null };
+    case 'OPEN_COPY':
+      return { ...state, openCopy: action.copy };
+    case 'OPEN_COPY_READ':
+      return state.openCopy === null ? state : { ...state, openCopy: null };
     case 'CORE_STATUS':
       return { ...state, core: action.status };
     case 'SET_CURRENT_PAGE':
@@ -484,13 +504,13 @@ function reduce(state: AppState, action: AppAction): AppState {
         document: { ...state.document, pageCount: action.pageCount, pageSizes: action.pageSizes },
         currentPage: Math.min(state.currentPage, Math.max(1, action.pageCount)),
         organize: { selection, revision: state.organize.revision + 1, busy: false },
-        // A page change is an edit: the file must be handed back and saved. The
-        // text-edit history goes, unless the change left the text alone; then
-        // the app records the change itself on the stack (`replaceCurrentFile`),
-        // so an undo past it takes it back first rather than losing it.
+        // A page change is an edit: the file must be handed back and saved.
+        // The undo history holds whole files, so it stays only with this
+        // change on it: undoing an earlier step past a change it does not
+        // know of would lose that change without a word.
         edit: {
           ...state.edit,
-          stack: action.keepEditHistory ? state.edit.stack : EMPTY_EDIT_STACK,
+          stack: action.stack ?? EMPTY_EDIT_STACK,
           editing: null,
           chosen: null,
           revision: state.edit.revision + 1,
@@ -591,19 +611,32 @@ function reduce(state: AppState, action: AppAction): AppState {
       return {
         ...state,
         edit: {
-          ...bumpRevision({ ...state.edit, adding }, action.page, false, undefined, false, action.chosen?.after),
+          ...bumpRevision({ ...state.edit, adding }, action.page, action.fontUsed !== undefined, action.fontUsed, false, action.chosen?.after),
           stack: applyEdit(state.edit.stack, { page: action.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
     }
-    case 'EDIT_STEPPED':
+    case 'EDIT_STEPPED': {
+      const edit = {
+        ...bumpRevision(state.edit, action.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen),
+        stack: action.stack,
+      };
+      const { shape } = action;
+      if (!shape || !state.document) return { ...state, edit };
+      // The step may have been any tool's: every page may be another page now.
+      const pageRevisions = Object.fromEntries(
+        Array.from({ length: shape.pageCount }, (_, page) => [page, (state.edit.pageRevisions[page] ?? 0) + 1]),
+      );
       return {
         ...state,
-        edit: {
-          ...bumpRevision(state.edit, action.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen),
-          stack: action.stack,
-        },
+        document: { ...state.document, ...shape },
+        currentPage: Math.min(state.currentPage, Math.max(1, shape.pageCount)),
+        organize: { selection: NO_SELECTION, revision: state.organize.revision + 1, busy: false },
+        edit: { ...edit, pageRevisions },
       };
+    }
+    case 'HISTORY_SET':
+      return state.edit.stack === action.stack ? state : { ...state, edit: { ...state.edit, stack: action.stack } };
     case 'EDIT_NOTICE_DISMISSED':
       return { ...state, edit: { ...state.edit, fontSubstituted: false, fontUsed: null, textShrunk: false } };
     case 'DOCUMENT_SAVED':

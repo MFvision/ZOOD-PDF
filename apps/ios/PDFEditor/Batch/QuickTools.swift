@@ -106,7 +106,7 @@ enum QuickRunner {
     static func run(_ tool: QuickTool, _ input: Input) async throws -> QuickResult {
         let folder = try Exporter.folder()
         func write(_ data: Data, _ suffix: String, _ ext: String) throws -> URL {
-            let url = folder.appending(path: "\(input.name)\(suffix).\(ext)")
+            let url = folder.appending(path: FileNames.fitting(input.name, suffix: suffix, ext: ext))
             try data.write(to: url)
             return url
         }
@@ -115,11 +115,17 @@ enum QuickRunner {
         let context = BatchContext(name: input.name, openPassword: input.newPassword.isEmpty ? nil : input.newPassword,
                                    ownerPassword: nil, languages: PageOCR.languages, now: .now, locale: .current)
         let doc = BatchDoc(bytes: input.bytes, password: input.password)
+        /// What a tool says of its files, and that they open without the password the file asks for.
+        func bare(_ note: String? = nil) -> String? {
+            guard Protect.asks(input.password) else { return note }
+            let said = String(localized: "“\(input.name)” asks for a password. What was taken from it opens without one.")
+            return note.map { $0 + "\n" + said } ?? said
+        }
         func step(_ kind: BatchStep.Kind, _ configure: (inout BatchStep) -> Void = { _ in }) async throws -> QuickResult {
             var step = BatchStep(kind: kind)
             configure(&step)
             let out = try await BatchEngine.run(step, on: doc, context: context)
-            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], note: nil)
+            return QuickResult(tool: tool, files: [try write(out.bytes, suffixes[tool] ?? "", out.fileExtension)], note: out.opensBare ? bare() : nil)
         }
         switch tool {
         case .compress:
@@ -128,20 +134,21 @@ enum QuickRunner {
             let format = { (bytes: Int) in ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
             return QuickResult(tool: tool, files: result.files, note: "\(format(input.bytes.count)) → \(format(after))")
         case .word:
-            let data = DocxLayout.docx(pages: try await DocxLayout.pages(of: core), title: input.name)
-            return QuickResult(tool: tool, files: [try write(data, "", "docx")], note: nil)
+            let data = try await OfficeConverter.file(.word, of: core, name: input.name)
+            return QuickResult(tool: tool, files: [try write(data, "", "docx")], note: bare())
         case .excel:
-            let sheets = try await OfficeExport.sheets(core: core) { String(localized: "Page \($0)") }
-            return QuickResult(tool: tool, files: [try write(OfficeExport.xlsx(sheets), "", "xlsx")], note: nil)
+            let data = try await OfficeConverter.file(.excel, of: core, name: input.name)
+            return QuickResult(tool: tool, files: [try write(data, "", "xlsx")], note: bare())
         case .powerPoint:
-            return QuickResult(tool: tool, files: [try write(try await OfficeExport.powerPoint(core: core), "", "pptx")], note: nil)
+            let data = try await OfficeConverter.file(.powerPoint, of: core, name: input.name)
+            return QuickResult(tool: tool, files: [try write(data, "", "pptx")], note: bare())
         case .text:
             var out = ""
             for page in 0..<(await core.pageCount) {
                 if page > 0 { out += "\n\n" }
                 out += try await core.extractText(page: page)
             }
-            return QuickResult(tool: tool, files: [try write(Data(out.utf8), "", "txt")], note: nil)
+            return QuickResult(tool: tool, files: [try write(Data(out.utf8), "", "txt")], note: bare())
         case .jpg, .webp:
             let format = tool == .jpg ? "jpeg" : "webp"
             let pictures = try await OfficeExport.pictures(core: core, format: format)
@@ -149,17 +156,18 @@ enum QuickRunner {
             let files = try pictures.enumerated().map { index, data in
                 try write(data, " " + String(format: "%0\(digits)d", index + 1), tool == .jpg ? "jpg" : "webp")
             }
-            return QuickResult(tool: tool, files: files, note: String(localized: "\(files.count) pictures."))
+            return QuickResult(tool: tool, files: files, note: bare(String(localized: "\(files.count) pictures.")))
         case .split:
             let count = await core.pageCount
             var files: [URL] = []
-            for page in 0..<min(count, 300) {
+            // Every page, or an error: it stopped at 300 and said it was done.
+            for page in 0..<count {
+                try Task.checkCancellation()
                 let reply = try await core.call(op: "pages.extract", args: PagesArgs(pages: [page]))
-                if let bytes = reply.blobs.first {
-                    files.append(try write(bytes, " - " + String(localized: "page \(page + 1)"), "pdf"))
-                }
+                guard let bytes = reply.blobs.first else { throw CoreError.badReply("pages.extract answered no file") }
+                files.append(try write(bytes, " - " + String(localized: "page \(page + 1)"), "pdf"))
             }
-            return QuickResult(tool: tool, files: files, note: String(localized: "\(files.count) files, one for each page."))
+            return QuickResult(tool: tool, files: files, note: bare(String(localized: "\(files.count) files, one for each page.")))
         case .keepPages:
             return try await step(.extractPages) { $0.pages = input.pages }
         case .deletePages:
@@ -207,6 +215,8 @@ struct QuickToolsView: View {
     @State private var makingFrom = false
     @State private var making = false
     @State private var made: URL?
+    /// What of the file is not in the PDF made of it.
+    @State private var madeWithout: [LocalizedStringKey] = []
     @State private var working: QuickTool?
     @State private var asking: QuickTool?
     @State private var input = QuickRunner.Input(name: "", bytes: Data())
@@ -250,6 +260,8 @@ struct QuickToolsView: View {
                     imported = url
                     chosen = nil
                     result = nil
+                    // The last file's password is not this one's.
+                    input.password = nil
                 }
             }
             .fileImporter(isPresented: $makingFrom, allowedContentTypes: MakePDF.types) { picked in
@@ -343,6 +355,10 @@ struct QuickToolsView: View {
                     }
                 }
                 .padding(.horizontal, Space.x2)
+                ForEach(madeWithout.indices, id: \.self) { index in
+                    Text(madeWithout[index]).font(TextStyle.caption).foregroundStyle(Surface.secondaryLabel)
+                }
+                .padding(.horizontal, Space.x2)
             }
         }
     }
@@ -353,10 +369,17 @@ struct QuickToolsView: View {
         making = true
         defer { making = false }
         do {
-            let data = try await MakePDF.pdf(from: url)
-            let target = try Exporter.folder().appending(path: url.deletingPathExtension().lastPathComponent + ".pdf")
-            try data.write(to: target)
+            let file = try await MakePDF.made(from: url)
+            let target = try Exporter.folder().appending(path: FileNames.fitting(url.deletingPathExtension().lastPathComponent, ext: "pdf"))
+            try file.bytes.write(to: target)
             made = target
+            madeWithout = []
+            if file.pictures > 0 { madeWithout.append("Pictures or charts left out, because they are on the internet, damaged, or in a format that cannot be drawn: \(file.pictures).") }
+            if file.letters > 0 { madeWithout.append("Characters with no shape in ZOOD PDF’s fonts, shown as empty boxes: \(file.letters).") }
+            if file.truncated { madeWithout.append("The file was too large to take whole: its last rows, slides or pages were left out.") }
+            if file.unread > 0 { madeWithout.append("Some words of this file look right, but a search will not find them and they cannot be copied.") }
+            if file.plain { madeWithout.append("This is an older Excel file: every sheet is in the PDF, without its colors.") }
+            if file.firstSheetOnly { madeWithout.append("Only the first sheet of this file is in the PDF.") }
         } catch {
             self.error = "This file could not be turned into a PDF on this device."
         }
@@ -400,20 +423,7 @@ struct QuickToolsView: View {
             }
             let pdfs = result.files.filter { $0.pathExtension.lowercased() == "pdf" }
             if !pdfs.isEmpty {
-                Button {
-                    for url in pdfs {
-                        if let bytes = try? Data(contentsOf: url) {
-                            _ = try? library.adopt(bytes: bytes, name: url.deletingPathExtension().lastPathComponent, open: false)
-                        }
-                    }
-                    if pdfs.count == 1, let url = pdfs.first, let bytes = try? Data(contentsOf: url) {
-                        _ = bytes
-                        dismiss()
-                        if let saved = library.documents.first(where: { $0.name == url.deletingPathExtension().lastPathComponent }) {
-                            library.open(saved)
-                        }
-                    }
-                } label: {
+                Button { keep(pdfs) } label: {
                     Label(pdfs.count == 1 ? "Keep in My files and open" : "Keep \(pdfs.count) files in My files", systemImage: "tray.and.arrow.down")
                 }
                 .accessibilityIdentifier("quick.keep")
@@ -423,6 +433,25 @@ struct QuickToolsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Surface.groupedCell, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .accessibilityIdentifier("quick.result")
+    }
+
+    /// Keeps what was made among My files, and opens it when it is one file.
+    private func keep(_ pdfs: [URL]) {
+        var kept: [URL] = []
+        for url in pdfs {
+            if let bytes = try? Data(contentsOf: url),
+               let saved = try? library.adopt(bytes: bytes, name: url.deletingPathExtension().lastPathComponent, open: false) {
+                kept.append(saved)
+            }
+        }
+        guard kept.count == pdfs.count else {
+            error = "Not kept: \(pdfs.count - kept.count). The device may be full."
+            return
+        }
+        if kept.count == 1 {
+            dismiss()
+            library.open(url: kept[0])
+        }
     }
 
     private func run(_ tool: QuickTool, asked: Bool) async {

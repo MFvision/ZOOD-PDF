@@ -11,6 +11,7 @@
  */
 import { choosePages, parseList } from '../batch/pages';
 import type { EditFontId } from '../edit/editFont';
+import { faceFor } from '../edit/fontMatch';
 
 export type MarkKind = 'watermark' | 'header' | 'footer' | 'pageNumber' | 'bates';
 export type MarkSection = 'watermark' | 'band' | 'pageNumber' | 'bates';
@@ -219,6 +220,36 @@ export function specOf(form: MarkForm, context: { fileName: string; now: Date })
         size: form.size,
       };
   }
+}
+
+/** Every letter a mark may draw, in no order: what its font must have. */
+export function lettersOf(form: MarkForm, context: { fileName: string; now: Date }): string {
+  const digits = form.numerals === 'arabic' ? '٠١٢٣٤٥٦٧٨٩' : '0123456789';
+  switch (form.section) {
+    case 'watermark':
+      return form.watermarkSource === 'picture' ? '' : form.watermarkText;
+    case 'band': {
+      const spec = specOf(form, context);
+      return form.slots
+        .join(' ')
+        .replaceAll('{date}', String(spec.date))
+        .replaceAll('{file}', context.fileName)
+        .replaceAll(/\{pages?\}/g, digits);
+    }
+    case 'pageNumber':
+      return { plain: digits, ofTotal: `${digits}/`, pageOfEnglish: `Page of ${digits}`, pageOfArabic: `صفحة من ${digits}`, roman: 'ivxlcdm' }[form.numberFormat];
+    case 'bates':
+      return `${form.batesPrefix}0123456789${form.batesSuffix}`;
+  }
+}
+
+/**
+ * The font a mark is drawn in: the one chosen, unless it lacks the letters
+ * (`faceFor`). The mark keeps the one chosen, so that changing its words
+ * later goes back to it.
+ */
+export function markFont(form: MarkForm, context: { fileName: string; now: Date }): EditFontId {
+  return faceFor(form.font, lettersOf(form, context));
 }
 
 /** The form again, from a mark's saved settings — to change a mark and put it back. */

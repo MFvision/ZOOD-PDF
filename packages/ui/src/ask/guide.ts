@@ -166,8 +166,8 @@ export function readParts(text: string): { say: string; parts: Step[] } | null {
  * the step's words and the goal's.
  */
 const RISKY = [
-  /\b(send|sent|submit|post|publish|delete|remove|erase|trash|discard|pay|payment|purchase|buy|order|checkout|transfer|signature|sign(?!\s?(?:in|up)\b)|approve|confirm|overwrite|replace all|empty|format|uninstall|log ?out|sign ?out)\b/i,
-  /(أرسل|ارسل|إرسال|ارسال|يرسل|نشر|انشر|احذف|حذف|امسح|مسح|إزالة|ازالة|ادفع|دفع|سداد|اشتر|شراء|اطلب|تحويل|حوّل|حول المبلغ|وقّع|وقع|توقيع|اعتماد|اعتمد|تأكيد|أكّد|أكد|استبدال|إلغاء التثبيت|تسجيل الخروج)/,
+  /\b(send|sent|submit|post|publish|delete|remove|erase|trash|discard|pay|payment|purchase|buy|order|checkout|transfer|signature|sign(?!\s?(?:in|up)\b)|approve|confirm|overwrite|replace all|empty|reset|clear|restore|revert|forget|wipe|flatten|format|uninstall|log ?out|sign ?out)\b/i,
+  /(أرسل|ارسل|إرسال|ارسال|يرسل|نشر|انشر|احذف|حذف|امسح|مسح|إزالة|ازالة|أزل|(?<![\u0621-\u064a])شيل|تفريغ|فر[\u0651]?غ|استعادة|إعادة (?:كل |جميع )?(?:ال)?(?:إعدادات|ضبط|تعيين)|اعادة (?:كل |جميع )?(?:ال)?(?:اعدادات|ضبط|تعيين)|[أا]عد (?:ال)?(?:ضبط|تعيين)|(?<![\u0621-\u064a])[او]?نس[َ]? |تثبيت النموذج|ادفع|دفع|سداد|اشتر|شراء|اطلب|تحويل|حوّل|حول المبلغ|وقّع|وقع|توقيع|اعتماد|اعتمد|تأكيد|أكّد|أكد|استبدال|إلغاء التثبيت|تسجيل الخروج)/,
 ];
 
 export function risky(text: string): boolean {

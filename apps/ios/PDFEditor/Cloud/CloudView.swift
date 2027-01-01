@@ -385,6 +385,57 @@ struct LibraryNoticeBanner: View {
     }
 }
 
+/// Work an earlier run left unsaved is in My documents: said until it is put
+/// away, at the foot of the screen, where it covers no button of a document.
+struct KeptCopiesBanner: View {
+    let library: LibraryModel
+
+    var body: some View {
+        // Not a Group: an empty one hears no notification.
+        ZStack {
+            if !library.keptCopies.isEmpty {
+                HStack(spacing: Space.x4) {
+                    Label("Unsaved changes were kept as a copy in My documents", systemImage: "clock.arrow.circlepath")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("library.kept")
+                    if library.keptCopies.count == 1, let copy = library.keptCopies.first {
+                        Button("Open") {
+                            library.keptCopies = []
+                            library.open(url: copy)
+                        }
+                        .font(TextStyle.callout.weight(.semibold))
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("library.kept.open")
+                    }
+                    Button("Close", systemImage: "xmark") { library.keptCopies = [] }
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("library.kept.close")
+                }
+                .font(TextStyle.callout)
+                .foregroundStyle(Surface.label)
+                .padding(.leading, Space.x5)
+                .padding(.trailing, Space.x2)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .padding(.horizontal, Space.x5)
+                // Over the tab bar and a document's own bar.
+                .padding(.bottom, 72)
+                .frame(maxWidth: 560)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .animation(Motion.travel, value: library.keptCopies.isEmpty)
+        // An iPad window of its own was closed with changes not saved.
+        .onReceive(NotificationCenter.default.publisher(for: LibraryModel.keptFromAWindow)) { note in
+            guard let kept = note.object as? [URL] else { return }
+            library.keptCopies += kept
+            library.refresh()
+        }
+    }
+}
+
 /// "Saved to OneDrive", for a moment, over the Library after a save went back.
 struct CloudSaveBanner: View {
     @State private var center = CloudCenter.shared

@@ -207,8 +207,8 @@ final class BatchTests: XCTestCase {
         XCTAssertEqual(kept, 2)
         doc = try await BatchEngine.run(export, on: doc, context: context())
         XCTAssertEqual(doc.fileExtension, "txt")
-        let page2 = DocxWriter.clean(try await text(three, page: 1))
-        let page3 = DocxWriter.clean(try await text(three, page: 2))
+        let page2 = PlainText.clean(try await text(three, page: 1))
+        let page3 = PlainText.clean(try await text(three, page: 2))
         XCTAssertEqual(String(decoding: doc.bytes, as: UTF8.self), "Page 1\n\n\(page2)\n\nPage 2\n\n\(page3)")
     }
 

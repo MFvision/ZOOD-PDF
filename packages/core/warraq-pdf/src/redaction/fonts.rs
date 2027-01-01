@@ -69,6 +69,9 @@ pub(crate) struct Font {
     pub descent: f32,
     /// The advances are guesses: see the module's notes.
     pub unsure: bool,
+    /// ZOOD's own font: codes shown as one string draw one letter
+    /// (`crate::letters`), so they are cut together or not at all.
+    pub whole_strings: bool,
 }
 
 fn resolve<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -103,6 +106,7 @@ impl Font {
             ascent: 0.9,
             descent: -0.25,
             unsure: true,
+            whole_strings: false,
         }
     }
 
@@ -190,6 +194,7 @@ impl Font {
             ascent,
             descent,
             unsure,
+            whole_strings: false,
         }
     }
 
@@ -271,6 +276,10 @@ impl Font {
             ascent,
             descent,
             unsure,
+            whole_strings: d
+                .get(b"BaseFont")
+                .and_then(Object::as_name)
+                .is_ok_and(|name| name.starts_with(b"WARRAQ+")),
         }
     }
 
@@ -508,6 +517,13 @@ fn read_w(doc: &Document, w: &[Object], out: &mut BTreeMap<u32, (u32, f32)>) {
     }
 }
 
+/// A letter is taken to reach no further than this above and below its line.
+/// A Nastaliq font says two ems and one, for words that climb: a letter was
+/// then looked for far over where it is drawn, and the first ones of a redacted
+/// word stayed on the page (2027-01-01).
+const MAX_ASCENT: f32 = 1.0;
+const MAX_DESCENT: f32 = -0.4;
+
 /// How far a glyph reaches above and below the baseline, from the font's
 /// descriptor when it says something sensible; never less than a Latin
 /// face's, so a box is not smaller than the letters it holds.
@@ -524,7 +540,10 @@ fn extent(doc: &Document, descriptor: Option<&Dictionary>) -> (f32, f32) {
     let descent = read(b"Descent")
         .filter(|d| (-1.0..=0.0).contains(d))
         .unwrap_or(-0.25);
-    (ascent.max(0.75), descent.min(-0.2))
+    (
+        ascent.clamp(0.75, MAX_ASCENT),
+        descent.clamp(MAX_DESCENT, -0.2),
+    )
 }
 
 /// A Type 3 font's extent, from its `/FontBBox` through its matrix.
@@ -536,10 +555,21 @@ fn type3_extent(doc: &Document, d: &Dictionary, scale: f32) -> (f32, f32) {
         .and_then(|b| b.as_array().ok())
         .map(|b| b.iter().filter_map(|v| number(doc, v)).collect())
         .unwrap_or_default();
-    // The matrix's vertical scale is taken as its horizontal one: the
-    // fonts that differ are not worth a box of their own.
+    // Chrome draws its Type 3 fonts head down and turns them over with the
+    // matrix. Taken as they stood, their boxes hung below the line, and the
+    // dots of a redacted word stayed on the page (2027-01-01).
+    let up = d
+        .get(b"FontMatrix")
+        .ok()
+        .map(|m| resolve(doc, m))
+        .and_then(|m| m.as_array().ok())
+        .and_then(|m| m.get(3))
+        .and_then(|a| number(doc, a))
+        .filter(|a| a.abs() > 1e-6 && a.abs() < 10.0)
+        .unwrap_or(scale);
     if bbox.len() == 4 {
-        let (lo, hi) = (bbox[1].min(bbox[3]) * scale, bbox[1].max(bbox[3]) * scale);
+        let (a, b) = (bbox[1] * up, bbox[3] * up);
+        let (lo, hi) = (a.min(b), a.max(b));
         if hi > lo && (hi - lo) < 5.0 {
             return (hi.max(0.75), lo.min(-0.2));
         }

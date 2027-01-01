@@ -37,7 +37,8 @@ fn pdf(content: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// Two cards on a dark slide, in white: a heading over two lines, twice.
+/// Two cards on a dark slide, in white: a heading over two lines that their
+/// writer ended, twice.
 const CARDS: &str = "0.1 0.1 0.12 rg 0 0 595 842 re f\n\
 1 1 1 rg\n\
 BT /F1 14 Tf 60 700 Td (Personal Assistant) Tj ET\n\
@@ -63,8 +64,8 @@ fn each_column_is_a_paragraph_of_its_own() {
     assert_eq!(
         found,
         [
-            "Agenda and reminders Planning and notes",
-            "Capture and summaries Actions and follow-up",
+            "Agenda and reminders\nPlanning and notes",
+            "Capture and summaries\nActions and follow-up",
             "Meeting Intelligence",
             "Personal Assistant",
         ]
@@ -89,8 +90,8 @@ fn replacing_one_card_leaves_its_neighbour_and_keeps_the_colour() {
     assert_eq!(
         found,
         [
-            "Agenda and reminders Planning and notes",
-            "Capture and summaries Actions and follow-up",
+            "Agenda and reminders\nPlanning and notes",
+            "Capture and summaries\nActions and follow-up",
             "Family Assistant",
             "Meeting Intelligence",
         ]

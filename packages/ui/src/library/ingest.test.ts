@@ -21,8 +21,8 @@ const fixtureBytes = (name: string): ArrayBuffer => {
  * it, so the fake core can answer `extract_text` without a real engine. The
  * real thing is read by the core in the e2e.
  */
-function fakePdf(pages: readonly string[], password?: string): ArrayBuffer {
-  return new TextEncoder().encode(`%PDF-1.7\n${JSON.stringify({ pages, password })}`).buffer as ArrayBuffer;
+function fakePdf(pages: readonly string[], password?: string, scans?: boolean): ArrayBuffer {
+  return new TextEncoder().encode(`%PDF-1.7\n${JSON.stringify({ pages, password, scans })}`).buffer as ArrayBuffer;
 }
 
 interface CoreCall {
@@ -39,7 +39,7 @@ function fakeCore(options: { images?: number } = {}) {
   const client: Pick<CoreClient, 'open' | 'callStatic'> = {
     async open(bytes, password) {
       const text = new TextDecoder().decode(bytes instanceof ArrayBuffer ? bytes : bytes.buffer);
-      const body = JSON.parse(text.slice(text.indexOf('\n') + 1)) as { pages: string[]; password?: string };
+      const body = JSON.parse(text.slice(text.indexOf('\n') + 1)) as { pages: string[]; password?: string; scans?: boolean };
       if (body.password && body.password !== password) throw new CoreClientError('E_PASSWORD', 'a password is needed');
       opened.push({ password });
       handles += 1;
@@ -48,6 +48,9 @@ function fakeCore(options: { images?: number } = {}) {
         pageCount: body.pages.length,
         pageSizes: body.pages.map(() => [595, 842] as const),
         extract_text: (index: number) => Promise.resolve(body.pages[index] ?? ''),
+        text_lines: (index: number) => Promise.resolve([{ text: body.pages[index] ?? '', x: 20, y: 820, width: 100, height: 10, direction: 'ltr' }]),
+        // Pages said to be scans are one picture; the others have none.
+        call: () => Promise.resolve({ result: { images: body.scans ? [{ matrix: [595, 0, 0, -842, 0, 842] }] : [] }, blobs: [] }),
         render_page: (index: number) => {
           rendered.push(index);
           return Promise.resolve({ width: 8, height: 11, rgba: new Uint8ClampedArray(8 * 11 * 4) });
@@ -179,6 +182,15 @@ describe('each kind read into the text the index takes', () => {
     expect(add!.args.kind).toBe('scan');
     expect(add!.args.text).toEqual([]);
     expect(add!.args.pages).toBe(2);
+  });
+
+  it('calls a scan with only a scanning app\'s stamp on it a scan too, and keeps the stamp', async () => {
+    const stamp = 'Scanned with CamScanner';
+    const { core } = await ingest([file('stamped.pdf', fakePdf([stamp], undefined, true)), file('note.pdf', fakePdf([stamp]))]);
+    const [stamped, note] = core.added();
+    expect(stamped!.args.kind).toBe('scan');
+    expect(stamped!.args.text).toEqual([{ page: 1, text: stamp }]);
+    expect(note!.args.kind).toBe('pdf');
   });
 
   it('makes a picture a PDF through Create PDF, and indexes it as a picture', async () => {

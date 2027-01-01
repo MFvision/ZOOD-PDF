@@ -8,6 +8,7 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import type { OcrOutcome } from '../state/AppContext';
 import { CreateError, DEFAULT_CREATE_OPTIONS, createKind, createPdf } from './createPdf';
 import type { CreateKind, CreateOptions, CreateReport } from './createPdf';
+import { letGoOf } from '../library/sources';
 import { recognizeFile } from '../ocr/run';
 import { appCreateEnvironment } from './environment';
 
@@ -73,7 +74,7 @@ export function CreatePanel() {
   const busy = status.kind === 'working' || status.kind === 'reading';
 
   /** The files that can be made into a PDF, in order; the others are named as refused. */
-  const read = async (files: readonly { name: string; bytes: ArrayBuffer }[]): Promise<Entry[]> => {
+  const read = async (files: readonly { name: string; bytes: ArrayBuffer }[]): Promise<{ added: Entry[]; not: string[] }> => {
     const added: Entry[] = [];
     const not: string[] = [];
     const pdfs: { name: string; bytes: ArrayBuffer }[] = [];
@@ -87,11 +88,12 @@ export function CreatePanel() {
     setRefused(not);
     setOpened(pdfs.map((file) => file.name));
     for (const file of pdfs) await services.openFile(new File([file.bytes], file.name, { type: 'application/pdf' }));
-    return added;
+    return { added, not };
   };
 
-  const make = async (list: readonly Entry[], chosen: CreateOptions, thenRead: boolean) => {
-    if (list.length === 0) return;
+  /** Makes the PDF, and gives the names of the files that could not be read. */
+  const make = async (list: readonly Entry[], chosen: CreateOptions, thenRead: boolean, page?: number): Promise<string[]> => {
+    if (list.length === 0) return [];
     setStatus({ kind: 'working' });
     try {
       const result = await createPdf(
@@ -114,43 +116,41 @@ export function CreatePanel() {
         }
       }
       setStatus({ kind: 'done', name: result.name, report: result.report, read });
-      await services.openFiles([new File([bytes], result.name, { type: 'application/pdf' })], { unsaved: true });
+      await services.openFiles([new File([bytes], result.name, { type: 'application/pdf' })], { unsaved: true, ...(page !== undefined ? { page } : {}) });
+      return result.report.unreadable;
     } catch (error) {
       // Which files, and why: a file too large to read is not "unreadable".
       setStatus(error instanceof CreateError ? { kind: 'failed', unreadable: error.unreadable, tooLarge: error.tooLarge } : { kind: 'idle' });
       dispatch({ type: 'DOCUMENT_FAILED', error: 'create.failed' });
+      return error instanceof CreateError ? error.unreadable : [];
     }
   };
 
   const add = async (files: readonly { name: string; bytes: ArrayBuffer }[]) => {
-    const added = await read(files);
+    const { added } = await read(files);
     setEntries((list) => [...list, ...added]);
   };
 
-  // Files handed over when the panel opened — from the home screen or a
-  // drop — are made into a PDF at once.
+  // Files opened from elsewhere, before the panel was open or since, are made
+  // into a PDF at once. One that cannot be read is not kept for the next time.
+  const madeNow = async (files: readonly File[]) => {
+    const page = services.takeCreatePage();
+    if (files.length === 0) return;
+    const { added, not } = await read(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))));
+    setEntries(added);
+    const unread = [...not, ...(await make(added, DEFAULT_CREATE_OPTIONS, false, page))];
+    files.filter((file) => unread.includes(file.name)).forEach(letGoOf);
+  };
+
+  // Those handed over when the panel opened, from the home screen or a drop.
   const seeded = useRef(false);
   useEffect(() => {
     if (seeded.current) return;
     seeded.current = true;
-    const given = services.takeCreateFiles();
-    if (given.length === 0) return;
-    void (async () => {
-      const added = await read(await Promise.all(given.map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))));
-      setEntries(added);
-      await make(added, DEFAULT_CREATE_OPTIONS, false);
-    })();
+    void madeNow(services.takeCreateFiles());
     // Once, when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Files opened from elsewhere while the panel is open: made at once, as
-  // the files the panel opened with are.
-  const madeNow = async (files: readonly File[]) => {
-    const added = await read(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))));
-    setEntries(added);
-    await make(added, DEFAULT_CREATE_OPTIONS, false);
-  };
 
   // Files dropped on the window while the panel is open join the list.
   const takeDrop = useRef(add);
@@ -185,6 +185,9 @@ export function CreatePanel() {
   const report = status.kind === 'done' ? status.report : null;
   const unreadable = status.kind === 'done' ? status.report.unreadable : status.kind === 'failed' ? status.unreadable : [];
   const tooLarge = status.kind === 'done' ? status.report.tooLarge : status.kind === 'failed' ? status.tooLarge : [];
+  // What to do about it is another thing for a picture than for an Office file.
+  const documentsTooLarge = tooLarge.filter((name) => /\.(docx|xlsx|pptx)$/i.test(name));
+  const picturesTooLarge = tooLarge.filter((name) => !documentsTooLarge.includes(name));
   const listed = (names: readonly string[]) => [...new Set(names)].join(lang === 'ar' ? '، ' : ', ');
 
   return (
@@ -297,13 +300,26 @@ export function CreatePanel() {
           {t('create.unreadable', { names: listed([...refused, ...unreadable]) })}
         </p>
       )}
-      {tooLarge.length > 0 && (
+      {documentsTooLarge.length > 0 && (
         <p className="export-alert" role="alert">
-          {t('create.tooLarge', { names: listed(tooLarge) })}
+          {t('create.tooLarge', { names: listed(documentsTooLarge) })}
+        </p>
+      )}
+      {picturesTooLarge.length > 0 && (
+        <p className="export-alert" role="alert">
+          {t('create.pictureTooLarge', { names: listed(picturesTooLarge) })}
+        </p>
+      )}
+      {report && report.cutShort.length > 0 && (
+        <p className="export-alert" role="alert">
+          {t('create.cutShort', { names: listed(report.cutShort) })}
         </p>
       )}
       {report && report.missingGlyphs > 0 && <p className="export-alert">{t('create.missingGlyphs', { count: report.missingGlyphs })}</p>}
       {report && report.picturesLeftOut > 0 && <p className="export-alert">{t('create.picturesLeftOut', { count: report.picturesLeftOut })}</p>}
+      {report && report.formulasLeftOut > 0 && <p className="export-alert">{t('create.formulasLeftOut', { count: report.formulasLeftOut })}</p>}
+      {report && report.commentsLeftOut > 0 && <p className="export-alert">{t('create.commentsLeftOut', { count: report.commentsLeftOut })}</p>}
+      {report && report.embeddedLeftOut > 0 && <p className="export-alert">{t('create.embeddedLeftOut', { count: report.embeddedLeftOut })}</p>}
       {report?.truncated && <p className="export-alert">{t('create.truncated')}</p>}
       {status.kind === 'done' && status.read && (
         <p className="tool-panel-note" role="status">
