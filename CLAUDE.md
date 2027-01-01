@@ -204,8 +204,8 @@ cargo test --manifest-path packages/core/Cargo.toml
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --test tool_pages  # one suite
 cargo check --manifest-path packages/core/Cargo.toml --target wasm32-unknown-unknown -p warraq-core
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ffi ffi::  # iOS C ABI
-# the same tests as the Windows and Mac app is built, PDFium painting (pip install pypdfium2;
-# a target folder of its own). A run without it says nothing about those two (2027-01-01).
+# the same tests as the Mac app is built, PDFium painting (Windows has no PDFium; pip install pypdfium2;
+# a target folder of its own). A run without it says nothing about the Mac (2027-01-01).
 PDFIUM_LIB_DIR=$(python3 -c "import pypdfium2_raw,os;print(os.path.dirname(pypdfium2_raw.__file__))") \
   CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo test --manifest-path packages/core/Cargo.toml \
   --features warraq-core/pdfium,warraq-render/pdfium
