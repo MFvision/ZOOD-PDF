@@ -279,6 +279,19 @@ impl<'a> Said<'a> {
         self.widths().into_iter().fold(0.0, f32::max)
     }
 
+    /// How tall a letter of it is for a size of 1, when all of it is drawn in
+    /// the font that was given.
+    pub fn tall(&self, c: char) -> Option<f32> {
+        let mut shapers = self.looks.iter().map(|look| match &self.faces[look.face] {
+            Face::Given { shaper, .. } => Some(shaper),
+            Face::Own(_) => None,
+        });
+        let shaper = shapers.next()??;
+        (shapers.all(|other| other.is_some()))
+            .then(|| shaper.tall(c))?
+            .map(|tall| tall / 1000.0)
+    }
+
     /// How many lines it takes, wrapped at `width` for a size of 1, its blank
     /// ones among them.
     pub fn lines(&self, width: f32) -> usize {

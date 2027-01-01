@@ -1013,9 +1013,18 @@ a list or a table changed the lines round it. Not released.
   taken off (`word_links.rs`); a link on two lines has a place on each, and a button or a card stays
   where it is drawn. Sample: `tests/fixtures/edit/web-page.pdf`; tests: `edit_web_page.rs`, and in a
   browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
-  words of that family too, and not in an exported Word file; a typewriter web font, or a typewriter
-  word with a letter its font lacks, comes in the given font. Not tried on Windows, a Mac or the
-  iPhone.
+  words of that family too; a typewriter web font, or a typewriter word with a letter its font lacks,
+  comes in the given font. Not tried on Windows, a Mac or the iPhone.
+- **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
+  know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
+  guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now
+  (`made_bold`). And a corrected number took its size from the width of the old one, so 3,400.00
+  came at 10.9 in a column of 12, and 12 beside it at 12: a text of figures is now set as tall as
+  its figures were (`size_matching_figures` in `warraq-core/src/text.rs`), within 3% in Arial's and
+  Calibri's widths. It is never set larger than it was, so in a serif column, where Amiri has lower
+  figures, it still stands a little lower. Sample: `tests/fixtures/edit/web-table.pdf`; tests:
+  `edit_web_table.rs`, and in a browser `convert-quality.spec.ts`. The iPhone's Word and Excel ask the
+  same engine; not tried there, nor on Windows or a Mac.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours

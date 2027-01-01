@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use warraq_pdf::face::OriginalFace;
-use warraq_pdf::ownfont::PageFonts;
+use warraq_pdf::ownfont::{PageFonts, MADE_BOLD};
 use warraq_render::{Bitmap, GlyphLook, LookLine, Looks};
 use warraq_text::TextLine;
 
@@ -68,9 +68,16 @@ impl PageLooks {
         let faces = looks
             .fonts
             .iter()
-            .map(|name| match fonts {
-                Some(fonts) => fonts.face_called(name),
-                None => warraq_pdf::face::face_of_name(name),
+            .enumerate()
+            .map(|(k, name)| {
+                let Some(fonts) = fonts else {
+                    return warraq_pdf::face::face_of_name(name);
+                };
+                let mut face = fonts.face_called(name)?;
+                if looks.drawn.get(k) == Some(&true) && fonts.made_bold(name) {
+                    face.weight = face.weight.max(MADE_BOLD);
+                }
+                Some(face)
             })
             .collect();
         let largest = glyphs.iter().map(|g| g.size).fold(0.0, f32::max);

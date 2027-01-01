@@ -38,7 +38,7 @@ const MAX_TOUNICODE: usize = 4 << 20;
 /// Fonts of one page read at most; runs in others have no face.
 const MAX_PAGE_FONTS: usize = 512;
 /// The weight of letters a browser made bold.
-const MADE_BOLD: u16 = 700;
+pub const MADE_BOLD: u16 = 700;
 /// Signs that are narrow in every face but a typewriter's.
 const NARROW: &str = " .,:;'!|-()iIjl";
 /// The gap drawn for a space when the font has no code for one, in ems.
@@ -342,6 +342,14 @@ impl Codec {
     }
 }
 
+/// A font's name without the tag of a subset.
+fn bare(name: &str) -> &str {
+    match name.split_once('+') {
+        Some((tag, rest)) if tag.len() == 6 => rest,
+        _ => name,
+    }
+}
+
 fn code_bytes(code: u32, code_len: usize) -> Vec<u8> {
     if code_len == 1 {
         vec![code as u8]
@@ -557,6 +565,19 @@ impl<'a> PageFonts<'a> {
         tagged && self.embedded.get_or_init(names).contains(name)
     }
 
+    /// Whether the letters the page draws itself of the font called `base`
+    /// are bold that a browser made (`holds`): all of its fonts of that name.
+    pub fn made_bold(&self, base: &str) -> bool {
+        let fonts = self.fonts.iter().flat_map(|fonts| fonts.iter());
+        let mut drawn = fonts
+            .take(MAX_PAGE_FONTS)
+            .filter_map(|(_, f)| resolve(&self.pdf.doc, f).as_dict().ok())
+            .filter_map(|f| drawn_name(&self.pdf.doc, f))
+            .filter(|name| bare(&String::from_utf8_lossy(name)) == base)
+            .peekable();
+        drawn.peek().is_some() && drawn.all(|name| self.holds(name))
+    }
+
     /// The name of the font whose letters the page draws itself in this run,
     /// and how bold it says they are. One family takes many such fonts, each
     /// with some of its letters, and a word goes from one to the other.
@@ -573,10 +594,6 @@ impl<'a> PageFonts<'a> {
     /// tag aside); from the name alone when the page itself has no such font,
     /// as for one only a form it draws uses.
     pub fn face_called(&self, base: &str) -> Option<OriginalFace> {
-        let bare = |name: &str| match name.split_once('+') {
-            Some((tag, rest)) if tag.len() == 6 => rest.to_string(),
-            _ => name.to_string(),
-        };
         self.fonts
             .iter()
             .flat_map(|fonts| fonts.iter())
