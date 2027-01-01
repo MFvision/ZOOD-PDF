@@ -120,6 +120,28 @@ final class ArrivalsUITests: XCTestCase {
         }
     }
 
+    /// Started on its side, with the Library beside the document; turned
+    /// upright the document has the whole screen, turned back all is there.
+    func testTurningAnIPadStartedOnItsSide() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+        let page = element(app, "document.page")
+        XCTAssertTrue(page.waitForExistence(timeout: 120))
+        let sidebar = element(app, "sidebar.home")
+        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
+        XCTAssertTrue(sidebar.isHittable, "on its side the sidebar is in sight")
+        shot("columns-started-on-its-side")
+        XCUIDevice.shared.orientation = .portrait
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        XCTAssertGreaterThan(page.frame.width, app.windows.firstMatch.frame.width * 0.9, "upright the document has the whole screen")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 4))
+        XCTAssertTrue(sidebar.isHittable, "and the sidebar comes back with the room for it")
+        app.terminate()
+    }
+
     /// The Library's columns after the document is put away, the sidebar
     /// opened, and the iPad turned and turned back.
     func testTheLibraryComesBackAfterADocumentOnAnIPad() throws {

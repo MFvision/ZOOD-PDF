@@ -246,7 +246,11 @@ struct LibraryShell: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
-            if width == 0 { columnVisibility = columns(for: measured) }
+            // Also for a window that starts narrow, as on an iPhone, and is
+            // made wide: the columns are not built yet then.
+            if width == 0 || sizeClass == .compact || (width < Self.bookBreakpoint) != (measured < Self.bookBreakpoint) {
+                columnVisibility = columns(for: measured)
+            }
             width = measured
         }
         .overlay {
@@ -398,6 +402,7 @@ struct LibraryShell: View {
             columnPath = NavigationPath()
         }
         .onChange(of: library.opened?.id) {
+            if sizeClass == .compact { columnVisibility = columns(for: width) }
             // The scene remembers the open document by a bookmark.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
@@ -514,13 +519,6 @@ struct LibraryShell: View {
         // Another section starts from its own first screen.
         .onChange(of: sectionID) {
             columnPath = NavigationPath()
-        }
-        .onChange(of: bookWidth, initial: true) { wasBook, isBook in
-            if isBook {
-                arrangeBook()
-            } else if wasBook {
-                columnVisibility = .all
-            }
         }
         .onChange(of: halves) {
             arrangeBook()
