@@ -1,0 +1,25 @@
+The first judge's own tries on the joined version 1.0 at 00faca8d (PR 165), 2027-01-01 04:22 UTC
+Linux web build, engine built from 00faca8d (it differs from a0ffa70e's). Script /tmp/run-join3.sh; the judge's test files are in /mnt/project-files/judge-finds/ (pr173, pr173-own, l46).
+Not run: Windows, Mac.
+
+engine build 0
+tree 00faca8d, web build 0
+--- 1. the judge's own tries once: form Undo (judge-173, judge-l11), the other judge's (bt-judge173)
+  69 passed (7.6m)
+--- 2. timing tries 10 times each: quick Undo, linked-then-deleted, quick Delete
+  30 passed (5.3m)
+  40 passed (5.4m)
+--- 3. Escape (L46): the judge's tries 10 times each
+  50 passed (3.0m)
+--- 4. the builders' tests of what was joined: form-undo, browser-words, form-field-kinds, mark-keys
+  98 passed (11.3m)
+--- 5. saving and leaving: save-integrity, lifecycle
+  48 passed (6.0m)
+=== done 04:18
+
+1 = judge-173 (8 tries + 3 quick-Delete), judge-l11 (2 + 3 quick), the other judge's bt-judge173 (53): 69 of 69.
+2 = the timing tries, 10 times each: quick Undo 30 of 30; linked-then-deleted-then-Undo and quick Delete 40 of 40.
+    (On 02495a28 the linked-then-deleted try failed; on 9388d404 it failed 5 of 15: row L42.)
+3 = Escape right after a window shows (L46), 5 tries 10 times each: 50 of 50.
+4 = the builders' form-undo, browser-words, form-field-kinds, mark-keys: 98 of 98.
+5 = save-integrity and lifecycle: 48 of 48.
