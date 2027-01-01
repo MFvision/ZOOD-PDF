@@ -155,6 +155,24 @@ final class BreakUITests: XCTestCase {
         XCTAssertTrue(asked || text.contains("ZQX"), "the words typed are kept, or asked about")
     }
 
+    /// The box words are typed in keeps the size of the text it was opened
+    /// on. A heading of one line that gets one more word goes on to a second
+    /// line, the box shows only that one, and the words before it are out of
+    /// sight while the person types (seen in two pictures of run 53067641212:
+    /// "الفصل الأول: لماذا وراق؟" showed as "وراق؟ ZQX").
+    func testTheBoxGrowsWithWhatIsTypedInEdit() throws {
+        let ui = try PartBApp.launch(fixture: PartBApp.threePages, arguments: ["-warraqFresh", "1"])
+        ui.waitForPage(containing: "الفصل")
+        let field = try XCTUnwrap(openField(ui), "the field opens")
+        let before = field.frame
+        field.typeText(" and these are more words than the line this text stood on can hold")
+        XCTAssertTrue(ui.poll(timeout: 20) { (field.value as? String)?.contains("can hold") == true }, "typed")
+        let grew = ui.poll(timeout: 5) { field.frame.height > before.height * 1.4 || field.frame.width > before.width * 1.4 }
+        shot("edit-box-longer")
+        say("edit-box", "the box before \(before), after \(field.frame), the text '\(field.value as? String ?? "-")'")
+        XCTAssertTrue(grew, "the box grows with the words, so all of them can be read")
+    }
+
     /// The app started again after it was ended with work unsaved. First as a
     /// person starts it: it goes back to the document it had open, which is
     /// the original without the change, so something has to say that a copy
