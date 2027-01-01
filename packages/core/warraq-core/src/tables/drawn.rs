@@ -457,6 +457,35 @@ fn a_framed_row_of_cells_of_two_lines_stays_one() {
     }
 }
 
+/// A row whose cells were broken by hand looks the same as two rows when the
+/// text has no room round it. A program writes a cell whole before the next,
+/// so the order of the letters in the file says which it is (2027-01-01).
+#[test]
+fn what_is_drawn_cell_by_cell_is_one_row_and_line_by_line_is_two() {
+    let lines: [&[&str]; 2] = [&["Prepared", "Checked"], &["Ali Hassan", "Nora Saad"]];
+    // As wide as the widest text, so no line had room for another word.
+    let xs = edges(&[width("Ali Hassan") + 6.0, width("Nora Saad") + 6.0]);
+    let rows = |by_cell: bool, step: f32| {
+        let mut page = Page::default();
+        page.grid(&xs, &[100.0, 112.0]);
+        page.grid(&[xs[0], xs[2]], &[100.0, 112.0 + 2.0 * step]);
+        page.cell("Name", (xs[0], xs[1]), 109.0, Align::Left);
+        page.cell("State", (xs[1], xs[2]), 109.0, Align::Left);
+        for k in 0..4 {
+            let (c, l) = if by_cell {
+                (k / 2, k % 2)
+            } else {
+                (k % 2, k / 2)
+            };
+            let y = 121.0 + step * l as f32;
+            page.cell(lines[l][c], (xs[c], xs[c + 1]), y, Align::Left);
+        }
+        page.table().heights.len()
+    };
+    let both = |step: f32| (rows(false, step), rows(true, step));
+    assert_eq!((both(12.0), both(16.0)), ((3, 2), (3, 2)));
+}
+
 /// A shaded heading, and rules between the columns that run on under it.
 #[test]
 fn rules_down_under_a_shaded_heading_reach_to_their_ends() {
