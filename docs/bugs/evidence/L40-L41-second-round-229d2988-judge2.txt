@@ -78,3 +78,12 @@ does no new harm passes with its limit written in; the built-file leftover gets 
    01-01, Linux): 885 passed, 0 failed, 7 ignored, over 39 result lines (counted by a script). damaged_pages 15 of 15,
    hostile 8 of 8 (233 s).
    (At 46faa27b: 885 passed, 0 failed, 7 ignored. The fixer reports 885 passed at 229d2988.)
+
+Added 2027-01-01 05:46 UTC, after the fourth judge's row L75 (a side effect of this repair that this verdict missed).
+  node /mnt/project-files/judge4/pr174/pic.mjs <core-wasm dir> tests/corpus/arabic/realworld/C_lo_bug119606_seventeen_macos_arabic_fonts_lo7.5dev.pdf
+  on this judge's own builds:   46faa27b (before the repair): dark dots in the page without text 0
+                                229d2988 (the repair):        dark dots in the page without text 13322 (the whole page: 13322)
+  So the page "without its text" still holds its text since the repair, and Word with the layout kept and PowerPoint
+  put a picture of the page under the words. What my check lacked: "sound files unchanged" (j.same.test.ts) compared
+  the readings and the tools' saved files, and not the Office files; the sample above is a file the repair now mends.
+  The passes of L34, L35, L40, L41 stand for what those rows say; L75 needs its own repair.
