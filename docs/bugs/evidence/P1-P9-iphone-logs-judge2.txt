@@ -248,3 +248,33 @@ P5  BreakUITests.swift:155: picture iPad-break-typing-after.jpg (3 s after the p
     it as the Mac not answering for a minute. Inferred by the builder from times; not checked by me.
 Both rows: pass on the iPhone; on the iPad judged again from run 53087769517 (d2137d63), where the
 four tests must pass in both copies.
+
+================================================================================================
+Part 5. 2027-01-01 05:56 UTC. Run 53087769517 (workflow "iOS compile", started by hand) on d2137d63,
+job 164392034287 (macos-latest), log fetched by the judge (2,770,966 bytes, the same size as the
+copy /mnt/project-files/iphone-joined/run4/short3.log). Read from the log, nothing run by the judge.
+186 test results: 175 passed, 11 failed (counted by a script). The first block is the iPhone, the
+second the iPad (the error lines carry the device's name).
+
+                                                                      iPhone    iPad
+ BreakUITests        testASignatureMadeInDarkModeShowsOnThePage        passed    passed
+ UnsavedWorkUITests  testASignatureMadeInDarkModeShowsOnThePage        passed    passed
+ BreakUITests        testWordsTypedInEditAreNotDroppedByAnotherButton  FAILED    passed
+ UnsavedWorkUITests  testWordsTypedInEditAreNotDroppedByAnotherButton  passed    passed
+ UnsavedWorkUITests  testWordsTypedInEditSurviveTheAppClosing          passed    passed
+ (BreakUITests.testWordsTypedInEditSurviveTheAppClosing was not in this run; it passed on both at 8991b284.)
+ The iPhone failure: PartBSupport.swift:65 "Failed to get matching snapshots: Timed out while evaluating UI query."
+ (before the test's first step; the kind of row P34). Not an answer either way; it passed on the iPhone at 8991b284.
+
+P1, what the tester's copy printed:
+ BREAK dark-signature-app (iPhone): light mode: dark dots on the page before 5157, after signing and saving 5911
+ BREAK dark-signature-app (iPhone): dark mode:  dark dots on the page before 5157, after signing and saving 5909
+ BREAK dark-signature-app (iPad):   light mode: dark dots on the page before 5157, after signing and saving 5214
+ BREAK dark-signature-app (iPad):   dark mode:  dark dots on the page before 5157, after signing and saving 5215
+ So a signature made in dark mode puts the same ink on the page as one made in light mode, on both devices.
+ (The builder's number, lowered from 100 to 25 in e0e7415d, is met with 57 on the iPad.)
+Between 8991b284 and d2137d63 the app's Edit changed (5b04b8e8: the box grows with the words typed); the
+builder's two typed-words tests pass on both devices after it. Also failing in this run, not tests of P1 or P5:
+BreakUITests.testTheBoxGrowsWithWhatIsTypedInEdit (iPhone, its own row), BatchTests.testOldOfficeFilesMadePDFsReadBack,
+UnsavedWorkUITests.testAChangeSurvivesTheAppEndingInFront on the iPad (a UI query timeout; row P8's).
+Verdict: P1 passes on both devices. P5 passes on both, the tester's copy of the first test owed once more on the iPhone.
