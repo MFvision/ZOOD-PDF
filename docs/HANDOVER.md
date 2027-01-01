@@ -27,6 +27,13 @@ there no size fits.
 Tests: `edit_room.rs`, `ops.rs`, `edit-room.spec.ts`. What is under a text is never moved down to make room: that is
 left to the person, as before. Run on Linux only; the iPhone's words were changed and not built.
 
+**A table's cell ends at its line** (L128, same day). A line drawn within a third of the letters' size under the
+words was taken for the tails of their letters, so a cell made four words or more longer was set on it or under it
+and said to fit. A line that goes on past the words on both sides, whole, dashed or dotted, ends the room now
+(`line_under` in `room.rs`); one under the words alone is still their underline. The letters get smaller instead, or
+it is said that there is no room. Left: where two boxes of one column stand so close that Edit reads them as one
+text, they are one text; and words in a coloured box with no line round it may still run on to the paper.
+
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 
 One letter corrected in an item of a list moved its words against the number and its other rows to

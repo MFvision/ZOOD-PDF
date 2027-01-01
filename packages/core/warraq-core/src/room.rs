@@ -87,11 +87,36 @@ impl Seen {
 
     fn ink(&self, x: f32, y: f32) -> bool {
         let on = |(ox, oy, ow, oh): &Rect| x >= *ox && x <= ox + ow && y >= *oy && y <= oy + oh;
-        if self.own.iter().any(on) {
-            return false;
-        }
+        !self.own.iter().any(on) && self.drawn(x, y)
+    }
+
+    /// Whether anything is drawn there, its own letters too.
+    fn drawn(&self, x: f32, y: f32) -> bool {
         self.colour(x, y)
             .is_some_and(|c| self.free.iter().all(|free| apart(c, *free) > INK))
+    }
+
+    /// Where a line begins that is drawn under it, above `to`: one that goes
+    /// on past its words on both sides, as the foot of a table's cell does,
+    /// whole or in dashes. A line under the words alone is their own.
+    fn line_under(&self, (x, y, w, h): Rect, to: f32, size: f32, step: f32) -> Option<f32> {
+        let past = (0.1 * size).max(1.0);
+        let gap = 0.35 * size;
+        let met = |from: f32, y: f32| {
+            (0..=steps(gap, step)).any(|k| self.drawn(from + k as f32 * step, y))
+        };
+        // No way between two dashes is longer than `gap`.
+        let whole = |y: f32| {
+            let mut since = 0.0;
+            (0..=steps(w + 2.0 * past, step)).all(|k| {
+                let on = self.drawn(x - past + k as f32 * step, y);
+                since = if on { 0.0 } else { since + step };
+                since <= gap
+            })
+        };
+        (0..steps(to - (y + h), step))
+            .map(|down| y + h + (down as f32 + 0.5) * step)
+            .find(|y| met(x - past - gap, *y) && met(x + w + past, *y) && whole(*y))
     }
 
     /// What its words can run on over: what they stand on where they are
@@ -174,6 +199,12 @@ pub(crate) fn measure(doc: &Document, index: usize, asked: &Asked) -> Result<Roo
     }
     seen.free = seen.runs_over(asked.bbox, (x + dx, top, w, h), 0.35 * size);
     let step = 1.0 / seen.px;
+    // The line at the foot of its cell, drawn close under the words, is no
+    // tail of theirs: taken for one, a cell made longer was set over it.
+    let tails = y - 0.35 * size + foot;
+    if let Some(line) = seen.line_under(asked.bbox, tails, size, step) {
+        seen.own[0].3 = line - 0.5 * step - seen.own[0].1;
+    }
 
     // The page's edges, less its margins.
     let (mut limit_left, mut limit_right) = (page.0 + MARGIN.start(), page_right - MARGIN.start());
