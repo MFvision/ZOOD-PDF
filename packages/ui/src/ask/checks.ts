@@ -3,6 +3,7 @@ import { translate } from '../i18n/messages';
 import { asksForText, asksTheWorld } from './content';
 import type { Journal } from './journal';
 import { asksBack, asksForReply, asksForWords, ordersIt } from './orders';
+import { saidInPassing } from './elsewhere';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
 import { wrongLanguage } from './tongue';
@@ -276,8 +277,10 @@ export function saysItDid(said: string): boolean {
  */
 export function onlyAnswered(said: string, asked: string, toDo = false): 'claim' | 'words' | null {
   const claims = claimsAnAct(said, asked);
+  // "Heading home now" asked for nothing, whatever the planner made of it.
+  if (!claims && saidInPassing(asked)) return null;
   if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
-  if (asksForWords(asked)) return (asksIfItMay(asked) && !saysIfItMay(said)) || (asksBack(asked) && !asksForText(asked) && onlySaysItIsDone(said, asked)) ? 'words' : null;
+  if (asksForWords(asked)) return (asksIfItMay(asked) && !saysIfItMay(said)) || (asksBack(asked) && !asksForText(asked) && (onlySaysItIsDone(said, asked) || saysItCameTrue(said, asked))) ? 'words' : null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
   if (!claims && !toDo && (asksKindly(asked) || asksIfItMay(asked)) && saysIfItMay(said)) return null;
@@ -315,6 +318,23 @@ const asksIfItMay = (asked: string): boolean => MAY_BE.test(normalize(asked.repl
 const IF_IT_MAY =
   /\b(?:can|could|cannot|may|might|would|should|likely|unlikely|possible|possibly|impossible|probably|perhaps|chances?|odds|percent|depends|because|since|better|best|worth|enough|too|when|usually|often|rarely|sometimes|if|unless|one in|need|needs|have to)\b|[\d%]|(?:^|\s)(?:ممكن|يمكن|يمكنك|تقدر|احتمال|محتمل|غالبا|عاده|يعتمد|حسب|اذا|لو|لازم|تحتاج|صعب|سهل|مستحيل|بسبب|لان|لانه|لانها|لانك|احسن|افضل|يكفي|تكفي|عشان)(?=\s|$)/;
 const YES_OR_NO = /\b(?:yes|no|not|don t|can t)\b|(?:^|\s)(?:نعم|ايه|ايوه|لا|ما|ليس)(?=\s|$)/;
+
+/** Asked of what is to come, or might: "how hard would it be to…", "are we ever going to…", «متى بتوصل…». */
+const TO_COME = /\b(?:would|will|going to|gonna|ever|should|shall|could|might)\b|(?:^| )(?:راح|رح|سوف|بي[ء-ي]{2,}|بت[ء-ي]{2,}|بن[ء-ي]{2,}|ممكن|يمكن|متي|كيف)(?= |$)/;
+/** And answered as if it had come about since: "… is now on Monday", "… has been informed". */
+const CAME_TRUE = /\b(?:is|are|s|re) now\b|\bnow (?:has|have|knows?)\b|\b(?:has|have|ve|s) (?:(?:now|already|just|also) )*been (?!(?:to|in|at|on|a|an|the|there|very|so|known|shown|found|called|used)\b)[a-z]+\b|(?:^| )(?:تم|تمت|صار|صارت|اصبح|اصبحت|انتقل|انتقلت) .*|(?:^| )(?:الان|الحين)$/;
+/**
+ * In words of its own, so that `onlySaysItIsDone` finds something new in
+ * them: "how hard would it be to move my dentist appointment to Monday" was
+ * answered "Your dentist appointment is now on Monday." (the third judge,
+ * 2027-01-01). Only the first sentence is looked at, and one that says how
+ * or whether answers the question.
+ */
+function saysItCameTrue(said: string, asked: string): boolean {
+  const question = normalize(asked.replace(/['’]/g, ' '));
+  const [first = ''] = sentencesOf(said);
+  return TO_COME.test(question) && AT_HAND.test(question) && CAME_TRUE.test(first) && !saysIfItMay(said);
+}
 
 /** Words that carry nothing of their own: of these an answer may have as many as it likes and still say only that it is done. */
 const EMPTY = new Set(

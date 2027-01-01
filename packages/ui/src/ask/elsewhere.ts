@@ -93,11 +93,52 @@ const MY_FACT = /^(?:remember|save|keep) (?:my|that my) (?:\S+ )*(?:is|=)\b/;
 const AT_START =
   /\b(?:at|on|upon|after|every) (?:the )?(?:start|startup|start up|launch|opening|time)\b|\bwhen(?:ever)? (?:it|zood|zood pdf|the app|the program|i open (?:it|zood|the app)) ?(?:opens|starts|launches|is opened)?\b|(?:عند|مع|وقت) (?:ال)?(?:تشغيل|فتح|بدء|بدايه|اقلاع|افتتاح)(?= |$)|(?:لما|اذا|كل ما) (?:افتح|يفتح|يشتغل|اشغل)(?= |$)|^(?:re-?open|restore|bring back) (?:my |the |all )*(?:last|previous|recent) (?:files|documents|tabs)$/;
 
+/**
+ * Said in passing, and the whole of what was said: a greeting, coming and
+ * going, or that there is no hurry. "Good night" was offered night reading,
+ * "heading home now" the sections of Home, and "take your time" how results
+ * are saved (the third judge, 2027-01-01). "Good morning, make it dark" goes
+ * on to ask for something, and is not this.
+ */
+const AFTER_EN = String.raw`(?: (?:now|soon|then|all|everyone|everybody|guys|team|zood|friend|my friend|dear|there|to you|today|tonight|tomorrow|later|please|again|for now|for today|for the day|early|late|in a (?:bit|minute|while)|with (?:it|this|that)))*`;
+const PASSING_EN = new RegExp(
+  String.raw`^(?:(?:ok|okay|alright|well|so|right|thanks|thank you|hey|hi|hello|anyway|and|please) )*(?:${[
+    String.raw`good (?:morning|evening|night|afternoon|day)`,
+    String.raw`night night|(?:good ?)?bye(?: bye)?|see (?:you|ya)|take care|sleep well|sweet dreams|talk (?:to you )?(?:later|soon|tomorrow)`,
+    String.raw`have a (?:good|nice|great|lovely|safe|pleasant) \S+`,
+    String.raw`(?:(?:i m|i am|we re|we are|just|now|i ll be|i will be) )*(?:about to (?:go|leave|head)|gonna (?:go|leave|head)|going|heading|leaving|off|on (?:my|our|the) way|driving|walking|coming|getting|signing off)(?: (?:back|off|out|over|to|for|the|a|my|on))*(?: (?:home|bed|sleep|lunch|dinner|breakfast|work|office|airport|gym|mosque|meeting|prayers?|pray|class|school|break|coffee|holiday|vacation))?`,
+    String.raw`(?:i|we) (?:have|need|got|ve got|must|should|better) (?:to )?(?:go|leave|run|head)(?: (?:back|off|out|to|the))*(?: (?:home|bed|sleep|work|office))?`,
+    String.raw`(?:(?:i ll|i will|i m|i am) )?(?:be )?(?:right )?back`,
+    String.raw`time (?:to (?:go|leave|head|sleep)|for (?:bed|lunch|dinner|home|me to go))(?: home)?`,
+    String.raw`take (?:your|all the|as much)(?: own)? time(?: (?:you (?:need|want|like)|as you (?:need|want|like)))?|(?:there s |there is |i m in |i am in )?no (?:rush|hurry|pressure|stress)(?: at all)?|(?:not|i m not|i am not) in a (?:hurry|rush)|at your (?:own )?pace|when(?:ever)? you (?:can|like|want|are ready|re ready|have (?:the )?time|get (?:a|the) chance)`,
+  ].join('|')})${AFTER_EN}$`,
+);
+const PASSING_AR = new RegExp(
+  String.raw`^(?:(?:طيب|يلا|خلاص|شكرا|هلا|اوكي|حسنا|انا|احنا|نحن|الحين|الان|و) )*(?:${[
+    String.raw`(?:صباح|مساء) (?:الخير|النور|الورد)|تصبح(?:ي|ين|ون|وا)? علي خير|ليله سعيده|مع السلامه|في امان الله|الي اللقاء|(?:ا|ن)شوفك(?:م)?(?: علي خير)?|(?:الله )?يعطيك العافيه|الله يعافيك|السلام عليكم|(?:اهلا|هلا)(?: والله| وسهلا)?`,
+    String.raw`(?:رايح|رايحه|رايحين|طالع|طالعه|طالعين|ماشي|ماشيه|راجع|راجعه|راجعين|مروح|مروحه|بروح|بطلع|بمشي|برجع|بارجع|باروح|بنام|بانام|نازل|نازله|بنروح|بنطلع|بنمشي|بنرجع|في الطريق)(?: (?:الي|علي|ال|من))*(?: (?:ال|لل|ل)?(?:بيت|بيتي|دوام|شغل|عمل|مكتب|اجتماع|صلاه|غدا|عشا|فطور|نوم|سرير|مسجد|جيم|مطار|مدرسه|جامعه|سوق|قهوه|برا|انام|اصلي|اتغدا|اتعشا|ارتاح))?`,
+    String.raw`(?:خذ|خذي|خذو|خذوا) (?:راحتك|راحتكم|وقتك|وقتكم)|(?:علي|براحتك|ب)?(?: ?)(?:راحتك|راحتكم|مهلك|مهلكم)|(?:مو|مب|ما ني|ماني|لست|مانيب) مستعجل(?:ه)?|(?:ما (?:في|فيه|عندي)|بدون|من غير) (?:عجله|استعجال)|(?:متي|وقت) ما (?:قدرت|فضيت|تقدر|تفضي|تبي|تحب)`,
+  ].join('|')})(?: (?:الحين|الان|اليوم|بكره|بعدين|جميعا|للجميع|يا \S+|لو سمحت|بعد شوي|شوي|قريب|علي خير|مره))*$`,
+);
+/** Files by when they were: "the files I opened yesterday", «الملفات المفتوحة من أمس» was offered what ZOOD opens with. */
+const FILES_OF_A_TIME = new RegExp(
+  String.raw`^(?:(?:show|find|get|bring|list)(?: me| up)* )?(?:(?:the|my|all|those|open|opened|recent) )*${FILES_EN} (?:\S+ ){0,5}?(?:yesterday|last (?:week|month|night|year)|this morning|(?:sun|mon|tues|wednes|thurs|fri|satur)day|ago)$|` +
+    String.raw`^(?:(?:وريني|ورني|اعرض|طلع|جيب|هات|افتح)(?: لي)? )?(?:كل )?${FILES_AR} (?:\S+ ){0,4}?(?:امس|البارح|البارحه|الاسبوع (?:الماضي|اللي فات|السابق)|الشهر (?:الماضي|اللي فات)|(?:الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت))$`,
+);
+
+/** Whether `words` are said in passing and ask for nothing. */
+export function saidInPassing(words: string): boolean {
+  if (words.length > 120) return false;
+  const said = normalize(words.replace(/['’]/g, ' ')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // "Off" and "back" by themselves answer something, or ask for it.
+  return said.includes(' ') && (PASSING_EN.test(said) || PASSING_AR.test(said));
+}
+
 /** Whether `words` ask for something that no setting of ZOOD's does. */
 export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
-  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said)) return true;
+  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said) || FILES_OF_A_TIME.test(said)) return true;
   return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|wake me|alert me|don ?t forget|don ?t let me forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
 }
 
