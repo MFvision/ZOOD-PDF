@@ -35,6 +35,11 @@ fn deflate(bytes: &[u8]) -> Option<Vec<u8>> {
 /// At this, no point of a scanned page moved by more than a few of 255.
 const PHOTO_QUALITY: u8 = 95;
 
+/// Bytes of a photo's samples past which it is not packed both ways to see
+/// which is smaller: both would be held at once, and a phone ends an app that
+/// holds too much. An A4 page in colour at 600 dots an inch has 104 million.
+const MAX_EXACT: usize = 110_000_000;
+
 /// Grey, or three colours, as a JPEG. The samples under the marks are blank
 /// already, so nothing of them is in it.
 fn photo(samples: &Samples) -> Option<Vec<u8>> {
@@ -93,10 +98,15 @@ fn rewritten(original: &Dictionary, samples: &Samples) -> Option<Stream> {
     // Exact where that costs little, as it does for a drawing. A scan's paper
     // is never flat, and exact it came out eight times as large (1.7 MB
     // became 13 MB, 2027-01-01).
-    let exact = deflate(&samples.rows)?;
-    let (filter, data) = match photo(samples) {
-        Some(photo) if photo.len() < exact.len() / 2 => ("DCTDecode", photo),
-        _ => ("FlateDecode", exact),
+    let photo = photo(samples);
+    let exact = match &photo {
+        Some(_) if samples.rows.len() > MAX_EXACT => None,
+        _ => Some(deflate(&samples.rows)?),
+    };
+    let (filter, data) = match (photo, exact) {
+        (Some(photo), Some(exact)) if photo.len() >= exact.len() / 2 => ("FlateDecode", exact),
+        (Some(photo), _) => ("DCTDecode", photo),
+        (None, exact) => ("FlateDecode", exact?),
     };
     dict.set("Filter", filter);
     Some(Stream::new(dict, data))
