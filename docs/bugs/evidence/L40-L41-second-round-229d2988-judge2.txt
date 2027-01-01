@@ -74,5 +74,7 @@ does no new harm passes with its limit written in; the built-file leftover gets 
    once; Undo takes back both), once, while the engine's suite ran beside it. Alone, eight times each: 8 of 8 on the
    build of 229d2988 and 8 of 8 on the build of 46faa27b. Not counted against the repair.
 
-7. The engine's whole suite at 229d2988: still running when this was written; added below when it ends.
+7. The engine's whole suite at 229d2988 (`cargo test --release --manifest-path packages/core/Cargo.toml`, ended 02:57 UTC
+   01-01, Linux): 885 passed, 0 failed, 7 ignored, over 39 result lines (counted by a script). damaged_pages 15 of 15,
+   hostile 8 of 8 (233 s).
    (At 46faa27b: 885 passed, 0 failed, 7 ignored. The fixer reports 885 passed at 229d2988.)

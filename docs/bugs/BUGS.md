@@ -594,6 +594,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 03:03 UTC: second judge, Linux only. The engine's whole suite at `229d2988` (PR 174) has ended: 885 passed, 0 failed, 7 ignored. The pass of L34, L35 (a, c), L40 and L41 stands as written (`evidence/L40-L41-second-round-229d2988-judge2.txt`, point 7).
 - 2027-01-01 02:59 UTC: **L27 and L45 pass at `2279a4d8`** (computer extra judge): quick Combine no longer calls an unprotected file protected, and no engine code shows in the window. New row **L50**, people will meet it: a file that only limits printing, combined with a protected one, is refused with "This password does not open the file". Count moved for the third judge (PR 168's second round at `76ef80cf`: K28, K29, K32, K33, K34 pass; L38 passes at `a0ffa70e`; new small rows K40, K41, L49).
 - 2027-01-01 02:58 UTC: **L31 passes at `bb4ec6e8`** (computer extra judge, third round): correcting one word no longer runs the lines of an address or a list together, and the paragraphs beside icons that the second repair cut are whole again (152 of 152); 16 of 554 fresh corrections still damage another line, 79 before, all L44's kind.
 - 2027-01-01 02:53 UTC: third judge: PR 176 at `a0ffa70e`: L38 PASS (fields that share a name stay apart, 0 of 48 joined, 40 before) and the marks that arrive with a file are right (15 of 15, 11 wrong before); Linux only. L37 was sent back at 02:14 UTC for the flag behind two references, repaired again at `43c9612f` and is with the fourth judge. New small row L49, made-up form only.
