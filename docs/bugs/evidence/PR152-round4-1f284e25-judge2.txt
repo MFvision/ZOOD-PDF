@@ -1,0 +1,66 @@
+PR 152, scan reading, fourth round. Second judge, 2027-01-01 04:28 UTC.
+Judged: 1f284e25 ("a 1 that was not read is put back where its stroke stands"; ef33a12d is under it). The change since
+round 3 is in packages/ui/src/ocr only (codes.ts, lines.ts, signs.ts, one line of engine.ts), its tests and the test page.
+Compared with: the scan reading version 1.0 holds now (the ocr code of 97042f1e, built on the same tree), called "1.0's".
+Linux for everything I ran; GitHub's Mac from its log. Not run on Windows. No real company scans: every page here is drawn.
+Pages, truth files, scorers and the reads of the fresh pages: /mnt/project-files/judge-finds/pr152-attack7/ (and -attack2 to -attack6).
+
+1. GitHub's Mac, read by me: run 53079085315, job 164364277890, macos-15-arm64, head 1f284e25:
+   "playwright test e2e/ocr.spec.ts --repeat-each=2": 36 passed (10.4 m), none failed.
+   (Round 3 failed here: run 53065314889.)
+
+2. Its own tests on Linux. Unit tests of src/ocr at 1f284e25: 113 passed, 2 skipped. With the round-3 code (codes.ts,
+   engine.ts, lines.ts, signs.ts of 905b32ad) under the new tests: 4 fail (the number alone in its cell; two readings
+   that differ by one of two 1s; a whole amount not given up for pieces of it; a 1 put back where two stand).
+   ocr.spec.ts, each test twice: 36 passed. Neighbours library-ingest, reading-pages, batch: 7 passed.
+   The browser test was made looser in two places this round, and I measured what that hides (point 5): the lengths of
+   the test's page 8 need no longer all be right if the page is named, and pages 8 and 10 may be named besides 3 and 9.
+
+3. Fresh pages the fixer had not seen (attack7: 8 pages, grey, black and white, and moved by a pixel or two: 32 pages,
+   384 values), aimed at the new rule from both sides:
+   - pairs that differ only by a doubled 1 (100 and 1100, 1/11/2026 and 11/11/2026, 21.10 and 211.10 ...), in Inter,
+     Cairo and Noto Sans, plain and in a ruled table: neither ever became the other. On the five pair pages of the four files
+     (240 values) the misses are 11,100.00 saved as 11,700.00 (twice) and the time 1:10 (once): 3. 1.0's reading misses
+     18 there, among them 11.5 saved as 1.5 and 1101 as 101.
+   - amounts in brackets, (120), (1,250.00): no bracket was read as a 1. The digits are right; what goes wrong is old
+     and the same in 1.0's: a comma or a bracket lost, "(1,100)" saved as ")1100(".
+   - numbers with no 1 in them: nothing added, 48 of 48 in all four files.
+   Right: 361 of 384, against 346 for 1.0's. No page worse than in 1.0's.
+
+4. Every earlier set again, in the app (attack2 to attack6, the first judge's and mine; 158 pages), and the fixer's table
+   columns.pdf moved nine ways (C20, C21):
+                                  1.0's reading     1f284e25
+   attack2 (2 files)              256 of 328        288
+   attack3 (2 files)              270 of 336        329
+   attack4 (2 files)              128 of 192        170
+   attack5 (6 files)              372 of 648        429
+   attack6 (4 files, ones)        292 of 384        352
+   attack7 (4 files, fresh)       346 of 384        361
+   the fixer's signs.pdf as it is
+   and moved nine ways (10 files) 778 of 1140       1080
+   all: 300 pages                 2442 of 3412      3009
+   Pages better 178, the same 111, worse 1: attack5s3 page 3, Roman numerals alone in a cell of an Arabic table, 1 of 12
+   before and 0 of 12 now, and the page is named.
+   Pages with a wrong or missing value that the app does NOT name: 118 in 1.0's reading, 12 now.
+   columns.pdf moved nine ways (18 pages, 540 numbers): none missing (1.0's: 5 missing). col01.pdf holds 11/11/2026
+   (C20), col11.pdf holds 49,810.11 on both pages (C21).
+   Read with PDFium, the screen's own reader. One thing about that reader, not about the saved page: a code such as A4
+   or B12 in a right-to-left line comes out of PDFium as 4A and 12B, while poppler and MuPDF read A4 and B12 from the
+   same saved page. The table counts such a code as right.
+
+5. What is still wrong and not named at 1f284e25, all of it wrong in 1.0's reading too (row C22):
+   - 11,100.00 saved as 11,700.00: black-and-white copy of a ruled table in Inter (attack7b page 6). On the grey copy
+     the same misread is on a named page.
+   - amounts in brackets on four pages: "(11)" as "(11", "(1,100)" as ")1100(", "(45)" as ")45(" (digits right).
+   - a time 1:10 saved as «1آ10» (attack7b page 7).
+   - Arabic ١١ saved as ١ (attack5 page 1).
+   - V and 17 in one column run together as V17 (attack3 page 12, both copies); the name Ivy not read (attack4b page 7).
+   - the fixer's page of lengths it can read (signs.pdf page 8), moved: «12م» saved as p12 on one of ten copies and
+     «9م» not read on another, page not named; on two more copies a length is wrong and the page is named. In 1.0's
+     reading six to eight of the twelve lengths of that page are wrong on seven of the ten copies, never named.
+   Wrong but on a named page, so the person is told: codes A4 kind are right, X and L not read; lengths «4م», «40م»,
+   «7كغ», «2كم»; "12m" as 1200 in an English table; dates and numbers made mostly of ones in Inter (32 of 384).
+
+Verdict by the order of 02:36 UTC: the repair is right on ordinary pages and does no new harm (one page of 300 is worse,
+and named), the Mac run and the Linux check have both passed: C13 to C18, C20, C21 pass with their limits; what is
+left and silent is old and has its own row, C22; C19 (small, old, named) stays open for what is left of it.
