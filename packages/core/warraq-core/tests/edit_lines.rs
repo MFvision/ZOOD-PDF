@@ -10,7 +10,8 @@
 //! `browser-lists.pdf` lists whose bullets are shapes and no letters, as a
 //! browser prints them; `beside-a-text.pdf` shapes beside a text that are none;
 //! `headings-over-tables.pdf` headings close over tables without rules;
-//! `cv.pdf` paragraphs beside the side column of a CV.
+//! `cv.pdf` paragraphs beside the side column of a CV; `small-letters.pdf`
+//! forms and answers whose cells all begin with a small letter.
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
@@ -166,6 +167,37 @@ fn the_sentences_of_a_column_are_not_one_text() {
             .filter(|text| !alone(text))
             .collect();
         assert_eq!(shared, Vec::<&String>::new(), "page {}", page + 1);
+    }
+}
+
+/// The cells of a form or of questions and answers in which nothing is drawn,
+/// each beginning with a small letter: read as one text, the next word of the
+/// place of work moved up beside the name when that place was corrected. Where
+/// a label leaves hardly any room before its answer the two were one text.
+#[test]
+fn a_cell_that_begins_with_a_small_letter_is_a_text_of_its_own() {
+    let doc = open(&fixture("edit/small-letters.pdf"));
+    for (page, typed) in typed("small-letters").into_iter().enumerate() {
+        let found = texts(&doc, page).into_iter().map(|text| text.join("\n"));
+        assert_eq!(sorted(found), sorted(typed), "page {}", page + 1);
+    }
+    for page in [2, 3] {
+        each_line_corrected("small-letters", page);
+    }
+    // The longest label has no room for another word, and takes a second line.
+    let bytes = fixture("edit/small-letters.pdf");
+    for page in [0, 1] {
+        for cell in &typed("small-letters")[page] {
+            let mut should = typed("small-letters").swap_remove(page);
+            let place = should.iter().position(|own| own == cell).unwrap();
+            should[place] = with_a_word_twice(cell);
+            let mut doc = open(&bytes);
+            let was = texts(&doc, page);
+            let (text, at) = find(&was, cell).unwrap();
+            correct(&mut doc, page, text, at, &should[place]);
+            let is = texts(&doc, page).into_iter().map(|text| text.join(" "));
+            assert_eq!(sorted(is), sorted(should), "page {}", page + 1);
+        }
     }
 }
 
