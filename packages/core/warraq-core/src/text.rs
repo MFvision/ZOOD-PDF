@@ -132,7 +132,7 @@ fn asked_about(
         size: how.first().0,
         rtl: para.direction == Direction::Rtl,
         loose,
-        lines: lines.boxes.clone(),
+        lines: [lines.boxes.as_slice(), &how.on].concat(),
         by: (0.0, 0.0),
         across: right - left,
         text: around.text,

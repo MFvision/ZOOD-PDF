@@ -325,9 +325,25 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   between what was drawn before and after stays a gap between two words. On the judge's 390 filled
   forms all 3,000 values are read, 456 before. Of 375 PDFs four read differently: 190 words of a UN
   document that were broken in two are whole. "Whole word" in search looks past the line.
-- **Left:** corrected in Edit, a line of underscores or dots is written again as the text says it,
-  with no signs under the words, so it ends a little sooner. An English label beside an Arabic value
-  on a right-to-left form ("Name: سارة") still reads in the wrong order (row L78's work).
+- **In Edit what is filled in is a text of its own** (rows L93 and L121). A name corrected on a line of
+  underscores, dots or dashes took the line with it: the label, the line and the field below were set
+  again in the font of the correction, with no line under the name and an end that came too soon.
+  Words written over such a row are told from it by what draws them (`filled_in.rs` in
+  `warraq-core`), and are corrected, moved or deleted alone. A longer one runs on over the rest of its
+  line in its own size, and over large dots too (Amiri's stopped it, and it came back in small print).
+  On the judge's filled forms all 1,800 values on such lines were corrected one by one: each alone,
+  and nothing else on the page changed. 375 sample PDFs read in Edit as before. Words drawn in one
+  piece with their label stay one text with it, and a value on underlined spaces is corrected with
+  its label, whose line stays whole as it did.
+- **A vowel sign that leans out of its word** (row L114): the tanween of «كِتَابٍ» stands a thirtieth of
+  its size past the word, was taken for the next one's, and stayed in the file when the word was
+  redacted on the computer. A sign has the place of the letter it is drawn for now
+  (`signs_with_their_letters` in `warraq-core/src/lib.rs`). Of 6,078 marks on 75 files 7 changed.
+  When only part of a word is redacted, a sign that stands right between a letter that goes and one that
+  stays goes too (`goes` in `redaction/walk.rs`): none is left behind.
+- **Left:** an English label beside an Arabic value on a right-to-left form ("Name: سارة") still reads
+  in the wrong order (row L78's work). A number in such a form grows towards its label and wraps
+  when it meets it.
 - **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
   then corrected lost their own line. Lines that lie over each other are told apart now by where
   their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the

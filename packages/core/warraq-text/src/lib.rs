@@ -18,7 +18,7 @@ pub mod shape;
 pub use bidi::{base_direction, is_rtl_char, visual_runs, visual_runs_in, Direction, VisualRun};
 pub use copies::second_copies;
 pub use extract::{
-    clusters_to_logical, clusters_to_logical_mapped, lines_and_glyphs, reconstruct_lines,
+    clusters_to_logical, clusters_to_logical_mapped, is_rule, lines_and_glyphs, reconstruct_lines,
     with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine, Turned,
 };
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
