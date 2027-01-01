@@ -5,7 +5,9 @@
 //! the picture's own rows and columns, and every sample there is set to
 //! zero. The copy is written uncompressed-then-Flate, with the picture's own
 //! colour space, depth and decode array; a JPEG is decoded to its samples
-//! first and stays decoded. A soft mask is blanked in the same place, or
+//! first and stays decoded. Its samples are kept as the file means them, in
+//! printing inks where it has those: turned into red, green and blue they came
+//! back black, and a whole brochure page with them (2027-01-01). A soft mask is blanked in the same place, or
 //! the shape of what was under the mark would still be in it.
 //!
 //! What cannot be decoded here — JBIG2, JPEG 2000, CCITT fax, a filter
@@ -13,8 +15,13 @@
 //! answered `None`, and the walker does not draw that picture at all: a
 //! picture that cannot be read cannot be shown to be clear.
 use std::io::Write;
+use std::num::NonZeroU32;
 
 use lopdf::{Dictionary, Document, Object, Stream};
+use zune_jpeg::zune_core::bytestream::ZCursor;
+use zune_jpeg::zune_core::colorspace::ColorSpace;
+use zune_jpeg::zune_core::options::DecoderOptions;
+use zune_jpeg::JpegDecoder;
 
 use super::walk::Rect;
 use crate::lex::{Op, Operand};
@@ -98,9 +105,11 @@ struct Samples {
     comps: usize,
     bits: usize,
     rows: Vec<u8>,
-    /// Decoded from a JPEG to this many components (the colour space may
-    /// then have to say so).
+    /// Decoded from a JPEG.
     from_jpeg: bool,
+    /// The dictionary's colour space is not one of `comps` components: the
+    /// samples are then plain grey, RGB or CMYK.
+    plain: bool,
 }
 
 impl Samples {
@@ -166,6 +175,100 @@ impl Samples {
     }
 }
 
+/// The samples of a JPEG, in the components it was saved with.
+fn jpeg(doc: &Document, stream: &Stream, width: usize, height: usize) -> Option<Samples> {
+    let d = &stream.dict;
+    // A decoder that writes too little or too much is not believed below.
+    let options = DecoderOptions::default()
+        .set_strict_mode(false)
+        .set_max_width(MAX_SIDE as usize)
+        .set_max_height(MAX_SIDE as usize);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(&stream.content), options);
+    decoder.decode_headers().ok()?;
+    // Before the pixels are decoded: the size the JPEG itself claims is what
+    // is taken for them.
+    if decoder.dimensions()? != (width, height) {
+        return None;
+    }
+    let comps = usize::from(decoder.info()?.components);
+    let saved = decoder.input_colorspace()?;
+    // Red, green and blue saved as they are say so in the file's dictionary,
+    // unless the JPEG itself says how it was saved.
+    let untouched = || {
+        let parms = match resolve(doc, d.get(b"DecodeParms").ok()?) {
+            Object::Array(all) => resolve(doc, all.first()?),
+            one => one,
+        };
+        int(doc, parms.as_dict().ok()?, b"ColorTransform")
+    };
+    let wanted = match (comps, saved) {
+        (1, _) => ColorSpace::Luma,
+        (3, ColorSpace::YCbCr)
+            if untouched() == Some(0) && !says_how_it_was_saved(&stream.content) =>
+        {
+            ColorSpace::YCbCr
+        }
+        (3, _) => ColorSpace::RGB,
+        (4, ColorSpace::YCCK) => ColorSpace::YCCK,
+        (4, _) => ColorSpace::CMYK,
+        (n, _) => ColorSpace::MultiBand(NonZeroU32::new(n as u32)?),
+    };
+    decoder.set_options(options.jpeg_set_out_colorspace(wanted));
+    let mut rows = decoder.decode().ok()?;
+    if rows.len() != width * height * comps {
+        return None;
+    }
+    if wanted == ColorSpace::YCCK {
+        // Three of the inks are saved as brightness and two differences, the
+        // way red, green and blue are, and an ink is what its light leaves
+        // over; black is saved as it is.
+        for pixel in rows.chunks_exact_mut(4) {
+            let [y, cb, cr] = [pixel[0], pixel[1], pixel[2]].map(f32::from);
+            let (cb, cr) = (cb - 128.0, cr - 128.0);
+            let light = [
+                y + 1.402 * cr,
+                y - 0.344_136 * cb - 0.714_136 * cr,
+                y + 1.772 * cb,
+            ];
+            for (ink, light) in pixel.iter_mut().zip(light) {
+                *ink = 255 - light.round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    let own = d
+        .get(b"ColorSpace")
+        .ok()
+        .and_then(|space| components(doc, space, 0));
+    if own != Some(comps) && !matches!(comps, 1 | 3 | 4) {
+        return None;
+    }
+    Some(Samples {
+        width,
+        height,
+        comps,
+        bits: 8,
+        rows,
+        from_jpeg: true,
+        plain: own != Some(comps),
+    })
+}
+
+/// A JPEG with Adobe's own segment in it, which tells how the colours were
+/// saved and is believed before the file round it.
+fn says_how_it_was_saved(jpeg: &[u8]) -> bool {
+    let mut at = 2;
+    // Every segment moves `at` on by at least two bytes, so this ends.
+    while let Some(&[0xFF, marker, high, low]) = jpeg.get(at..at + 4) {
+        match marker {
+            0xEE if jpeg[at + 4..].starts_with(b"Adobe") => return true,
+            // The picture itself.
+            0xDA => return false,
+            _ => at += 2 + usize::from(u16::from_be_bytes([high, low])),
+        }
+    }
+    false
+}
+
 fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
     let d = &stream.dict;
     let width = int(doc, d, b"Width").filter(|w| (1..=MAX_SIDE).contains(w))? as usize;
@@ -187,23 +290,7 @@ fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
         if names.len() != 1 || mask {
             return None;
         }
-        let image =
-            image::load_from_memory_with_format(&stream.content, image::ImageFormat::Jpeg).ok()?;
-        let (comps, rows) = match image.color().channel_count() {
-            1 => (1, image.to_luma8().into_raw()),
-            _ => (3, image.to_rgb8().into_raw()),
-        };
-        if image.width() as usize != width || image.height() as usize != height {
-            return None;
-        }
-        return Some(Samples {
-            width,
-            height,
-            comps,
-            bits: 8,
-            rows,
-            from_jpeg: true,
-        });
+        return jpeg(doc, stream, width, height);
     }
     if names.iter().any(|f| {
         !matches!(
@@ -248,6 +335,7 @@ fn decode(doc: &Document, stream: &Stream) -> Option<Samples> {
         bits,
         rows,
         from_jpeg: false,
+        plain: false,
     })
 }
 
@@ -266,19 +354,24 @@ fn rewritten(original: &Dictionary, samples: &Samples) -> Option<Stream> {
         b"Length",
         b"SMask",
         b"Metadata",
+        // Other pictures to show in this one's place, and where the picture
+        // was placed from: both are the picture as it was.
+        b"Alternates",
+        b"OPI",
     ] {
         dict.remove(key);
     }
     if samples.from_jpeg {
         dict.set("BitsPerComponent", Object::Integer(8));
-        dict.set(
-            "ColorSpace",
-            Object::Name(if samples.comps == 1 {
-                b"DeviceGray".to_vec()
-            } else {
-                b"DeviceRGB".to_vec()
-            }),
-        );
+    }
+    if samples.plain {
+        let space = match samples.comps {
+            1 => "DeviceGray",
+            3 => "DeviceRGB",
+            _ => "DeviceCMYK",
+        };
+        dict.set("ColorSpace", space);
+        // Written for the colour space that is not used.
         dict.remove(b"Decode");
     }
     dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
@@ -401,6 +494,7 @@ pub(super) fn paint_inline(
         bits,
         rows,
         from_jpeg: false,
+        plain: false,
     };
     samples.blank_marks(ctm, marks);
     let mut out = bytes[..id_at].to_vec();

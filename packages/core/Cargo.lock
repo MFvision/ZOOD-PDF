@@ -2103,6 +2103,7 @@ dependencies = [
  "thiserror",
  "warraq-text",
  "weezl 0.2.1",
+ "zune-jpeg",
 ]
 
 [[package]]
