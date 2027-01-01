@@ -549,12 +549,18 @@ const CLOSEST: f32 = 1.15;
 /// smaller. Counted as if it always had, a text that was said to fit stood on
 /// the one under it. And lines with air between them come closer before the
 /// letters get smaller still.
-pub fn fit(
+pub fn fit(said: &Said<'_>, size: f32, leading: f32, width: f32, down: (f32, f32, f32)) -> Fitted {
+    fit_from(said, (size, leading), width, down, true)
+}
+
+/// The same; where its first line may not go up, what stands beside it on that
+/// line keeps it there.
+pub fn fit_from(
     said: &Said<'_>,
-    size: f32,
-    leading: f32,
+    (size, leading): (f32, f32),
     width: f32,
     (first, had, height): (f32, f32, f32),
+    goes_up: bool,
 ) -> Fitted {
     // Never `clamp`: it ends the program on a number a broken file made none.
     let first = first.min(size).max(0.0);
@@ -564,7 +570,7 @@ pub fn fit(
         // What is there for the way from the first baseline to the last.
         let foot = had.max(height - clear * size) + 0.5;
         let way = foot - first - TAILS * at;
-        let up = first * (1.0 - times);
+        let up = if goes_up { first * (1.0 - times) } else { 0.0 };
         let lead = leading * times;
         let closest = lead.min(CLOSEST * at);
         let closer = if gaps > 0.0 {

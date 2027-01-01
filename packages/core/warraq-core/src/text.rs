@@ -8,7 +8,7 @@
 //! changed or moved stay a block of their own.
 use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Layout, NewText};
-use warraq_pdf::ops::{Fitted, Words};
+use warraq_pdf::ops::{fit_from, Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
 use warraq_pdf::said::{Face, Outline, Said};
 use warraq_pdf::word_lines::WordLines;
@@ -375,7 +375,10 @@ impl Document {
             } else {
                 let down = measured(self, across)?.height.max(height);
                 let first = baseline - how.bbox.1;
-                warraq_pdf::ops::fit(&said, size, leading, across, (first, height, down))
+                let down = (first, height, down);
+                // A cell stays on the line of its row: a little higher it looked
+                // wrong, and the page's table was no longer read as one.
+                fit_from(&said, (size, leading), across, down, !around.beside)
             }
         };
 

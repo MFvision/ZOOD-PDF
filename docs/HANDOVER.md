@@ -23,6 +23,9 @@ Correcting one cell moved words of the next row up into it, because several cell
   where there is more room than between the rows above, if each part is a table alone (`told_apart`).
 - **A cell made longer** ran up to a blank's width before the next one, and the two were one text from
   then on. It keeps 0.7 of its letters' size free (`BESIDE` in `room.rs`), and takes a second line sooner.
+- **And it stays on the line of its row.** With L109 a longer text may go up into the room its smaller letters
+  leave. A cell that did stood a point off its neighbour, and the table was no longer seen: it gets a little
+  smaller instead (`beside` in `edit_view.rs`, `fit_from` in `ops.rs`).
 
 **Measured on Linux, before and after, on version 1.0 at `f9b1a677`.** A judge's 450 pages of forms and
 tables: 291 cells joined to others, now 21; 18 cut, now none. 240 pages with two or three tables close
