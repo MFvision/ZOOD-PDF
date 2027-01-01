@@ -203,8 +203,9 @@ desktop bug can be fixed and come back in a later update without any test notici
 | Feature | Where | Proven by | Gap | Risk |
 |---|---|---|---|---|
 | Mark text and apply: text gone from the file | Redact | **click spec**: tools.spec:89 | none found | low |
-| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (13); engine: turned_pages.rs, redact_whole_words.rs | letters that stand inside each other go together | low |
+| Find and redact: words, patterns, e-mail; rotated pages | Redact | **click spec**: redact-search.spec (14); engine: turned_pages.rs, redact_whole_words.rs | letters that stand inside each other go together | low |
 | Redact an area | Redact | **click spec**: tools.spec | none found | medium |
+| A photo, scan or plan under a mark: only the marked part is painted out (iPhone, batch) | Redact | engine: redact_pictures.rs, hostile.rs | the iPhone's own screen not tried | medium |
 | Clear all marks | Redact | **click spec**: stamp-and-signature-kinds.spec | English and Arabic | low |
 
 ### Export

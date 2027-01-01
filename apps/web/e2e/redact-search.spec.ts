@@ -21,6 +21,8 @@ const LOCKED = fixture('redact/locked.pdf');
 /** Four layers, one named in Arabic (tests/fixtures/layers/make.py); "Always shown" is in none. */
 const LAYERS = fixture('layers/layers.pdf');
 
+/** Names after ال, printed by Chrome in Amiri. */
+const AMIRI_NAMES = fixture('redact/names-after-al-amiri.pdf');
 const corpus = (path: string) => fileURLToPath(new URL(`../../../tests/corpus/arabic/${path}`, import.meta.url));
 
 /**
@@ -148,6 +150,32 @@ test.describe('Redact: find and redact', () => {
       expect(sorted(lost.map((letter) => letter.char))).toBe(sorted([...word.repeat(times)]));
     });
   }
+
+  // Amiri draws the ح of «الحداد» under the ل before it: the mark was drawn
+  // in off it, and «الح» stayed on the page (L73, 2027-01-01).
+  test('a name looked for without its ال leaves none of its letters, in Amiri', async ({ page, stayLocal: _ }, info) => {
+    await page.goto('/');
+    await openPdf(page, AMIRI_NAMES);
+    await chooseTool(page, 'Redact');
+    await find(page, 'حداد');
+    await panel(page).getByRole('button', { name: /^Mark selected/ }).click();
+    await expect.poll(() => pendingRedactions(page)).toBeGreaterThan(0);
+    await panel(page).getByRole('button', { name: 'Apply redactions', exact: true }).click();
+    await expect.poll(() => pendingRedactions(page)).toBe(0);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+    ]);
+    const saved = info.outputPath('saved.pdf');
+    await download.saveAs(saved);
+
+    const count = async (path: string, letter: string) => (await lettersOf(path)).filter(({ char }) => char === letter).length;
+    for (const [letter, times] of [['ح', 1], ['د', 2]] as const) {
+      expect(await count(saved, letter), letter).toBe((await count(AMIRI_NAMES, letter)) - times);
+    }
+    // And the names beside it are whole.
+    expect(await count(saved, 'خ')).toBe(await count(AMIRI_NAMES, 'خ'));
+  });
 
   test('a word whose hamza the file stores apart is found, redacted and gone', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
