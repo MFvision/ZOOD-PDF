@@ -71,6 +71,18 @@ const MAX_COLUMNS: usize = 200;
 /// item's words it stands at most, in their size.
 const BULLET: (f32, f32) = (0.1, 1.2);
 const BEFORE: f32 = 2.5;
+/// Shapes whose middles are this close to one another are pieces of one thing,
+/// such as an icon and the tile it is on: the lines of a text are further
+/// apart, and so are the bullets of its items. And how large that thing is at
+/// most; the dots of a frame go on past it.
+const PIECES: f32 = 0.6;
+const WHOLE: f32 = 2.0;
+/// How much the bullets of a list differ at most, each item of which may have
+/// an icon of its own: how far before the words and how high over their line
+/// they stand, in the size of the line, and how many times as large as another
+/// one of them is. Two that are the same are as large as each other, nearly.
+const ALIKE: (f32, f32, f32) = (0.3, 0.12, 1.6);
+const SAME: f32 = 1.05;
 /// Letters of a line as long as a paragraph's, and as short as a name's.
 const LONG: usize = 40;
 const SHORT: usize = 24;
@@ -163,6 +175,32 @@ impl Cells {
     fn rows_of(&self, line: &TextLine) -> Vec<(usize, usize)> {
         let rows = self.of(line).map(|k| self.of_rows.boxes[k].1);
         rows.take(MAX_CELLS).collect()
+    }
+}
+
+/// A shape or a picture close before the words of a line.
+#[derive(Clone, Copy)]
+struct Mark {
+    at: Bounds,
+    /// From its far side to the words.
+    off: f32,
+    /// In the size of the line: from its near side to the words, how high its
+    /// middle is over the line the letters stand on, and how large it is.
+    gap: f32,
+    over: f32,
+    large: f32,
+}
+
+impl Mark {
+    fn is_like(&self, other: &Mark) -> bool {
+        (self.gap - other.gap).abs() <= ALIKE.0
+            && (self.over - other.over).abs() <= ALIKE.1
+            && self.large.max(other.large) <= ALIKE.2 * self.large.min(other.large)
+    }
+
+    /// Whether something stands over or under it, or is a piece of it.
+    fn is_in_line_with(&self, other: &Bounds) -> bool {
+        self.at[0] < other[2] && self.at[2] > other[0]
     }
 }
 
@@ -424,11 +462,12 @@ impl Sheet {
             return vec![End::Full; lines.len().saturating_sub(1)];
         }
         let mut ends = vec![End::Full; lines.len() - 1];
-        self.part(lines, page, &mut ends);
+        let bullets = self.bullets(lines, page);
+        self.part(lines, &bullets, &mut ends);
         let mut from = 0;
         for k in 0..lines.len() {
             if ends.get(k).is_none_or(|end| *end == End::Apart) {
-                self.tell(&lines[from..=k], page, &mut ends[from..k]);
+                self.tell(&lines[from..=k], bullets[from], page, &mut ends[from..k]);
                 from = k + 1;
             }
         }
@@ -438,15 +477,12 @@ impl Sheet {
     /// Marks where a text of its own begins: in another cell of a table, at
     /// a list's next item, under a heading and over one, and past more space
     /// than there is between the lines of the text.
-    fn part(&self, lines: &[TextLine], page: &Beside, ends: &mut [End]) {
+    fn part(&self, lines: &[TextLine], bullets: &[Option<f32>], ends: &mut [End]) {
         let rows: Vec<Vec<(usize, usize)>> = lines.iter().map(|l| self.cells.rows_of(l)).collect();
         let looks: Vec<Option<Look>> = lines.iter().map(|l| self.look(l)).collect();
-        let rtl = whole_paragraph(lines).is_some_and(|text| text.direction == Direction::Rtl);
-        let marker = |line: &TextLine| {
-            let drawn = || self.bullet_of(line, rtl, page).map(|_| Marker::Bullet);
-            list_marker(&line.text).or_else(drawn)
-        };
-        let markers: Vec<Option<Marker>> = lines.iter().map(marker).collect();
+        let markers: Vec<Option<Marker>> = (lines.iter().zip(bullets))
+            .map(|(line, bullet)| list_marker(&line.text).or(bullet.map(|_| Marker::Bullet)))
+            .collect();
         // A number or a dash may begin a line by chance, but not two.
         let known: Vec<Marker> = [Marker::Bullet, Marker::Dash, Marker::Count]
             .into_iter()
@@ -489,23 +525,120 @@ impl Sheet {
         }
     }
 
-    /// Where the bullet of an item begins that is a shape or a picture beside
-    /// this line, and no letter of it: how far before its words.
-    fn bullet_of(&self, line: &TextLine, rtl: bool, page: &Beside) -> Option<f32> {
+    /// The bullets of these lines that are shapes or pictures and no letters:
+    /// how far before the words of its line each of them begins.
+    ///
+    /// Not all that stands beside a text is one. An icon or a box to tick may
+    /// stand beside its middle or its last line, and dots all along it. The
+    /// bullets of a list are alike, and nothing else is among them. Where the
+    /// first of the lines has none, as on a page that a list goes on from, its
+    /// items show by the lines before them, which ended there.
+    fn bullets(&self, lines: &[TextLine], page: &Beside) -> Vec<Option<f32>> {
+        let none = vec![None; lines.len()];
+        let rtl = whole_paragraph(lines).is_some_and(|text| text.direction == Direction::Rtl);
+        let mut marks: Vec<Option<Mark>> = (lines.iter())
+            .map(|line| self.mark_before(line, rtl, page))
+            .collect();
+        let Some(first) = marks.iter().flatten().next().copied() else {
+            return none;
+        };
+        for mark in &mut marks {
+            *mark = mark.filter(|mark| mark.is_like(&first));
+        }
+        if self.is_among_others(&marks, lines) || self.is_among_words(&first, lines) {
+            return none;
+        }
+
+        let edges = lines.iter().map(|l| (l.x, l.x + l.width));
+        let (left, right) = edges.fold((f32::MAX, f32::MIN), |(l, r), (x0, x1)| {
+            (l.min(x0), r.max(x1))
+        });
+        // One that stands in the text may be a sign between its words that a
+        // line begins with by chance.
+        let middle = (first.at[0] + first.at[2]) / 2.0;
+        let inside = (left..=right).contains(&middle);
+        let ended = |k: usize| {
+            let (above, line) = (&lines[k - 1], &lines[k]);
+            let free = if rtl {
+                above.x - left
+            } else {
+                right - above.x - above.width
+            };
+            let sign = marks[k].filter(|_| inside).map_or(0.0, |mark| mark.off);
+            free >= takes(line) + sign || (marks[k - 1].is_some() && length(above) < LONG)
+        };
+        let items = (1..lines.len()).filter(|k| marks[*k].is_some());
+        let (ended, items) = (items.clone().filter(|k| ended(*k)).count(), items.count());
+        let is_list = match marks[0] {
+            Some(_) if !inside => true,
+            Some(_) => 2 * ended >= items,
+            None => items > 1 && 2 * ended >= items,
+        };
+        if is_list {
+            marks.iter().map(|mark| mark.map(|m| m.off)).collect()
+        } else {
+            none
+        }
+    }
+
+    /// Whether other small shapes stand over, between or under these marks.
+    fn is_among_others(&self, marks: &[Option<Mark>], lines: &[TextLine]) -> bool {
+        let (Some(first), Some(last)) = (lines.first(), lines.last()) else {
+            return false;
+        };
+        let small = WHOLE * first.height / 1.2;
+        // Those of a list that has another in it stand further in.
+        let mut columns: Vec<Mark> = vec![];
+        for mark in marks.iter().flatten() {
+            if !columns.iter().any(|own| own.is_in_line_with(&mark.at)) {
+                columns.push(*mark);
+            }
+        }
+        columns.truncate(MAX_CELLS);
+        let within = |piece: &Bounds| {
+            let middle = (piece[1] + piece[3]) / 2.0;
+            let own = |mark: &Mark| (mark.at[1]..=mark.at[3]).contains(&middle);
+            marks.iter().flatten().any(own)
+        };
+        (self.marks.between(first.y, last.y + last.height))
+            .map(|(_, (piece, _))| piece)
+            .filter(|b| b[2] - b[0] <= small && b[3] - b[1] <= small)
+            .filter(|piece| columns.iter().any(|own| own.is_in_line_with(piece)))
+            .any(|piece| !within(piece))
+    }
+
+    /// Whether the same shape stands between the words of these lines too, as
+    /// the sign of a currency does that no font has.
+    fn is_among_words(&self, mark: &Mark, lines: &[TextLine]) -> bool {
+        lines.iter().any(|line| {
+            let size = line.height / 1.2;
+            let middle = baseline(line) - mark.over * size;
+            let (top, foot) = (middle - ALIKE.1 * size, middle + ALIKE.1 * size);
+            self.marks.between(top, foot).any(|(_, (b, _))| {
+                let large = (b[2] - b[0]).max(b[3] - b[1]) / size;
+                (top..=foot).contains(&((b[1] + b[3]) / 2.0))
+                    && (line.x..=line.x + line.width).contains(&((b[0] + b[2]) / 2.0))
+                    && large.max(mark.large) <= SAME * large.min(mark.large)
+            })
+        })
+    }
+
+    /// What stands close before the words of a line and is no letter of it.
+    fn mark_before(&self, line: &TextLine, rtl: bool, page: &Beside) -> Option<Mark> {
         let size = line.height / 1.2;
         let (x0, x1) = (line.x, line.x + line.width);
         // Level with the letters, and not with what hangs under them.
         let (top, foot) = (baseline(line) - 0.85 * size, baseline(line) + 0.1 * size);
-        let shapes = self.marks.between(top, foot).filter_map(|(_, (b, _))| {
-            let [left, over, right, under] = *b;
-            let large = (right - left).max(under - over) / size;
-            let off = if rtl { left - x1 } else { x0 - right };
-            ((top..=foot).contains(&((over + under) / 2.0))
-                && (BULLET.0..=BULLET.1).contains(&large)
-                && (-0.1 * size..=BEFORE * size).contains(&off))
-            .then_some(if rtl { right - x1 } else { x0 - left })
-        });
-        let off = shapes.min_by(f32::total_cmp)?;
+        let level = |b: &Bounds| (top..=foot).contains(&((b[1] + b[3]) / 2.0));
+        let large = |b: &Bounds| (b[2] - b[0]).max(b[3] - b[1]) / size;
+        let gap = |b: &Bounds| if rtl { b[0] - x1 } else { x0 - b[2] } / size;
+        let near = (self.marks.between(top, foot))
+            .map(|(_, (b, _))| *b)
+            .filter(|b| level(b) && (BULLET.0..=BULLET.1).contains(&large(b)))
+            .filter(|b| (-0.1..=BEFORE).contains(&gap(b)))
+            .min_by(|a, b| gap(a).total_cmp(&gap(b)))?;
+        let at = self.whole(near, size).filter(level)?;
+        let off = if rtl { at[2] - x1 } else { x0 - at[0] };
         // Other words between the two have it for their own.
         let between = |(from, to): (f32, f32)| {
             if rtl {
@@ -514,7 +647,45 @@ impl Sheet {
                 to < x0 + 0.5 && to > x0 - off
             }
         };
-        (!page.level_with(line).any(between)).then_some(off)
+        (!page.level_with(line).any(between)).then_some(Mark {
+            at,
+            off,
+            gap: gap(&at),
+            over: (baseline(line) - (at[1] + at[3]) / 2.0) / size,
+            large: large(&at),
+        })
+    }
+
+    /// All of the thing a shape is a piece of, or nothing where that goes on
+    /// for longer than a bullet is large. What is larger by itself, such as a
+    /// picture behind the whole page, is no piece of it.
+    fn whole(&self, piece: Bounds, size: f32) -> Option<Bounds> {
+        let (close, most) = (PIECES * size, WHOLE * size);
+        let mut all = piece;
+        loop {
+            let beside = |(_, (b, _)): &(usize, &(Bounds, ()))| {
+                let (x, y) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
+                (b[2] - b[0]).max(b[3] - b[1]) <= most
+                    && (all[0] - close..=all[2] + close).contains(&x)
+                    && (all[1] - close..=all[3] + close).contains(&y)
+            };
+            let pieces = self.marks.between(all[1] - close, all[3] + close);
+            let grown = pieces.filter(beside).fold(all, |all, (_, (b, _))| {
+                [
+                    all[0].min(b[0]),
+                    all[1].min(b[1]),
+                    all[2].max(b[2]),
+                    all[3].max(b[3]),
+                ]
+            });
+            if (grown[2] - grown[0]).max(grown[3] - grown[1]) > most {
+                return None;
+            }
+            if grown == all {
+                return Some(all);
+            }
+            all = grown;
+        }
     }
 
     fn look(&self, line: &TextLine) -> Option<Look> {
@@ -532,7 +703,7 @@ impl Sheet {
 
     /// Tells, between the lines of one text, which ended and which ran out
     /// of room.
-    fn tell(&self, lines: &[TextLine], page: &Beside, ends: &mut [End]) {
+    fn tell(&self, lines: &[TextLine], bullet: Option<f32>, page: &Beside, ends: &mut [End]) {
         let Some(text) = whole_paragraph(lines).filter(|_| lines.len() > 1) else {
             return;
         };
@@ -587,7 +758,7 @@ impl Sheet {
         let full = ends.len() - open.len() - count(ends, End::Ended);
         let item = match list_marker(&lines[0].text) {
             Some(_) => Some(None),
-            None => self.bullet_of(&lines[0], rtl, page).map(Some),
+            None => bullet.map(Some),
         };
         let hangs = |line: &TextLine| item.map(|bullet| hangs(&lines[0], bullet, line, rtl));
         // What is told of one line tells of the next: twice is enough.
