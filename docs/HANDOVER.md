@@ -104,20 +104,22 @@ PDF to Word and Excel joined the two rows of a small table that has a shaded hea
 with no line between its rows: where no rule parts rows, `row_starts` (`tables/ruled.rs`) asks a
 column of figures over three rows or more, and two rows, or rows of words alone, had nothing to go
 by. `even_rows` is asked where that finds nothing: every line fills every column, all stand evenly,
-they take up the frame from end to end, and a column of figures, lines well apart or room left where
-a line ends says that they are rows.
+and they take up the frame from end to end. What tells two rows from one row whose cells were broken
+by hand, which look the same, is the order the letters were drawn in: programs write a cell whole
+before the next one (`in_turn`). Where the order says neither, a column of figures, lines well apart
+or room left where a line ends says that they are rows.
 
-Measured: of 48 pages made here with two rows in a frame, 0 were right before and 39 are now; of 32
-with three or four rows, 15 before and 29 now; the 16 with one row of wrapped text stay right. The
-4 of the finder's pages looked at have their rows. Of 1,941 other PDFs, 4,619 pages, none changed.
-Tests: `a_framed_table_of_two_rows_keeps_them_apart` and
-`a_framed_row_of_cells_of_two_lines_stays_one` (`tables/drawn.rs`).
+Measured: 80 pages made here with two to four rows in a frame, 15 right before and 80 now; 96 with
+one row of wrapped or hand-broken cells, 93 before and now (the other three are Arabic and older);
+48 tables in Word files printed by LibreOffice, 24 before and 48 now. The finder's four example
+pages are right. Of 1,941 other PDFs, 4,619 pages, none changed, so few real files try the rule.
+Tests in `tables/drawn.rs`: `a_framed_table_of_two_rows_keeps_them_apart`,
+`a_framed_row_of_cells_of_two_lines_stays_one` and
+`what_is_drawn_cell_by_cell_is_one_row_and_line_by_line_is_two`.
 
-**Known.** Rows of words alone that stand as close as the lines of one text, in columns no wider than
-their words, are still joined. One row whose every cell was broken by hand into as many lines, with
-no room round them, looks the same as rows and is now parted (8 of 48 such pages made here, right
-before). A table with a shaded heading and no frame is not helped. Run on Linux only; no result was
-opened in Word or Excel.
+**Known.** A program that writes a page line by line and not cell by cell would have a row of
+hand-broken cells parted. A table with a shaded heading and no frame is not helped. Run on Linux
+only, with no file printed by Word itself; no result was opened in Word or Excel.
 
 ## Two Word tables in a frame each stay two (2027-01-01, L116 of `docs/bugs/BUGS.md`)
 
