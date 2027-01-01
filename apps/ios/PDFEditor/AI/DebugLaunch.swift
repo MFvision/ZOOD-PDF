@@ -50,6 +50,22 @@ enum DebugLaunch {
 
     private static var listening = false
 
+    /// `-warraqBusy after` keeps the screen's own thread busy for 0.4 seconds
+    /// each time a finger comes down, `-warraqBusy throughout` for most of
+    /// every second: a press must count all the same. On a busy Mac one press
+    /// on Close and one on Summarize did nothing (2027-01-01).
+    fileprivate static let busy = UserDefaults.standard.string(forKey: "warraqBusy") ?? ""
+
+    fileprivate static func fingerCameDown() {
+        guard busy == "after" else { return }
+        DispatchQueue.main.async { usleep(400_000) }
+    }
+
+    private static func stayBusy() {
+        guard busy == "throughout" else { return }
+        Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { _ in usleep(800_000) }
+    }
+
     /// Each finger that reaches the app, where and on what: a press a screen
     /// test made that did nothing (Close, a switch; iPad, 2027-01-01) either
     /// never came or was not answered, and nothing told which.
@@ -97,6 +113,7 @@ enum DebugLaunch {
         listening = true
         countAsks()
         noteTouches()
+        stayBusy()
         Thread.detachNewThread {
             func computed() -> Double {
                 var usage = rusage()
@@ -150,7 +167,10 @@ private final class TouchNotes: UIGestureRecognizer, UIGestureRecognizerDelegate
         DebugLaunch.note("finger \(word) at \(Int(point.x)), \(Int(point.y)) on \(kind.prefix(60))")
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { note("down", touches, event) }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        note("down", touches, event)
+        DebugLaunch.fingerCameDown()
+    }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         note("up", touches, event)

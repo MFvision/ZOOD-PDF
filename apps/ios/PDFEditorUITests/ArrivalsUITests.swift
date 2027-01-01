@@ -14,7 +14,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String) throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String, busy: String = "") throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -34,6 +34,7 @@ final class ArrivalsUITests: XCTestCase {
             "-arrivalNoticeOffered", language == "ar" ? "NO" : "YES",
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
+            "-warraqBusy", busy,
         ]
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
@@ -238,6 +239,60 @@ final class ArrivalsUITests: XCTestCase {
         shot("columns-upright-again")
         app.terminate()
         try assertSettled()
+    }
+
+    /// One press counts, however busy the app is as the finger comes down: a
+    /// quick option in the strip, and Close in the bar. Each pressed once and
+    /// never again, so that a press that did nothing is seen.
+    func testAPressCountsWhileTheAppIsBusy() throws {
+        continueAfterFailure = true
+        for busy in ["after", "throughout"] {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en", busy: busy)
+            XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 120))
+            let ask = app.buttons["quick.ask"].firstMatch
+            XCTAssertTrue(ask.waitForExistence(timeout: 30))
+            var missed = [String]()
+            for time in 1...8 {
+                ask.tap()
+                let done = app.buttons["sheet.done"].firstMatch
+                guard done.waitForExistence(timeout: 15) else {
+                    missed.append("Ask AI \(time), \(fingers())")
+                    continue
+                }
+                // Let the sheet come to rest: this is not the press measured.
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+                done.tap()
+                if !done.waitForNonExistence(timeout: 15) {
+                    missed.append("Done \(time), \(fingers())")
+                    done.tap()
+                    _ = done.waitForNonExistence(timeout: 15)
+                }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+            }
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                let close = app.buttons["document.close"].firstMatch
+                let again = element(app, "pickUp.Leave request form")
+                for time in 1...8 {
+                    close.tap()
+                    guard again.waitForExistence(timeout: 15) else {
+                        missed.append("Close \(time), \(fingers())")
+                        continue
+                    }
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+                    again.tap()
+                    if !close.waitForExistence(timeout: 15) {
+                        missed.append("the document to go back to \(time), \(fingers())")
+                        again.tap()
+                        XCTAssertTrue(close.waitForExistence(timeout: 30))
+                    }
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.5))
+                }
+            }
+            for miss in missed { print("HOLDUPS missed, busy \(busy): \(miss)") }
+            print("HOLDUPS busy \(busy): \(missed.count) missed")
+            XCTAssertEqual(missed.count, 0, "busy \(busy): \(missed.first ?? "")")
+            app.terminate()
+        }
     }
 
     func testSeveralSharedFilesAreAtTheTopOfHome() throws {
