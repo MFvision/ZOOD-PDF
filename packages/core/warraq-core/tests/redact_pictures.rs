@@ -3,7 +3,8 @@
 //! batch tool a photo saved in printing inks, as InDesign saves them, was
 //! written back as black, so one redaction turned a whole brochure page black
 //! (2027-01-01). Photos whose values mean anything but plain grey or red,
-//! green and blue lost their colours the same way.
+//! green and blue lost their colours the same way, and a page scanned by an
+//! office machine (fax, JBIG2, JPEG 2000) lost its whole scan to one mark.
 use lopdf::{dictionary, Dictionary, Document as Lopdf, Object, Stream};
 use serde_json::json;
 use warraq_core::{call_static, Document};
@@ -77,18 +78,39 @@ fn page_with(
         "Type" => "XObject", "Subtype" => "Image", "BitsPerComponent" => 8,
         "Filter" => "DCTDecode",
     };
-    dict.extend(&picture);
+    for (key, value) in picture.iter() {
+        dict.set(key.clone(), value.clone());
+    }
     more(&mut doc, &mut dict);
     let picture = doc.add_object(Stream::new(dict, jpeg).with_compression(false));
-    let content = doc.add_object(Stream::new(
-        dictionary! {},
+    finished(
+        doc,
         b"q 160 0 0 160 20 20 cm /P Do Q".to_vec(),
-    ));
+        dictionary! { "XObject" => dictionary! { "P" => picture } },
+    )
+}
+
+/// The same page with the picture written in the page's own content.
+fn page_with_inline(entries: &str, data: &[u8]) -> Vec<u8> {
+    let mut content = format!("q 160 0 0 160 20 20 cm\nBI /W 64 /H 64 {entries}\nID ").into_bytes();
+    content.extend_from_slice(data);
+    content.extend_from_slice(b"\nEI Q");
+    let mut doc = Lopdf::with_version("1.7");
+    let four = doc.add_object(four_colours());
+    finished(
+        doc,
+        content,
+        dictionary! { "ColorSpace" => dictionary! { "Four" => four } },
+    )
+}
+
+fn finished(mut doc: Lopdf, content: Vec<u8>, resources: Dictionary) -> Vec<u8> {
+    let content = doc.add_object(Stream::new(dictionary! {}, content));
     let pages = doc.new_object_id();
     let page = doc.add_object(dictionary! {
         "Type" => "Page", "Parent" => pages, "Contents" => content,
         "MediaBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
-        "Resources" => dictionary! { "XObject" => dictionary! { "P" => picture } },
+        "Resources" => resources,
     });
     doc.objects.insert(
         pages,
@@ -221,15 +243,18 @@ fn a_photo_keeps_its_colours_beside_the_mark() {
             }),
         ),
     ];
+    assert_kept(pages);
+}
+
+/// Each page, one mark in the middle of its picture: the mark is black, and
+/// everything else as it was.
+fn assert_kept(pages: impl IntoIterator<Item = (&'static str, Vec<u8>)>) {
     let mut wrong = vec![];
     for (name, file) in pages {
         let before = drawn(&file);
-        let quarters = [(40, 40), (160, 40), (40, 160), (160, 160)].map(|(x, y)| at(&before, x, y));
+        let quarters = [(40, 60), (160, 60), (40, 160), (160, 160)].map(|(x, y)| at(&before, x, y));
         assert!(
-            quarters
-                .iter()
-                .enumerate()
-                .all(|(i, a)| !quarters[..i].contains(a)),
+            quarters[0] != quarters[1] && quarters[0] != quarters[2],
             "{name}: the picture is on the page to begin with: {quarters:?}"
         );
         let mark = [80, 80, 40, 40];
@@ -266,4 +291,268 @@ fn a_pictures_stand_in_goes_with_what_was_redacted() {
         !out.windows(other.len()).any(|w| w == other),
         "the whole picture is still in the file"
     );
+}
+
+/// Numbers 0 to 3, each a colour.
+fn four_colours() -> Vec<Object> {
+    vec![
+        Object::Name(b"Indexed".to_vec()),
+        Object::Name(b"DeviceRGB".to_vec()),
+        3.into(),
+        Object::string_literal(vec![200u8, 40, 40, 40, 200, 40, 40, 40, 200, 230, 220, 90]),
+    ]
+}
+
+fn deflated(bytes: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut e = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::default());
+    e.write_all(bytes).unwrap();
+    e.finish().unwrap()
+}
+
+/// A fax, as JBIG2 may hold one: the page's size, then its one region.
+fn jbig2(fax: &[u8]) -> Vec<u8> {
+    let size = [0, 0, 0, 64, 0, 0, 0, 64];
+    let mut out = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+    out.extend(size);
+    out.extend([0; 11]);
+    out.extend([0, 0, 0, 1, 38, 0, 1]);
+    out.extend((18 + fax.len() as u32).to_be_bytes());
+    out.extend(size);
+    out.extend([0; 9]);
+    out.push(1);
+    out.extend(fax);
+    out
+}
+
+const G4: &[u8] = include_bytes!("redacted_pictures/lines.g4");
+const G3: &[u8] = include_bytes!("redacted_pictures/lines.g3");
+
+fn scan(filter: &str, parms: Option<Dictionary>) -> Dictionary {
+    let mut out = sized("DeviceGray");
+    out.set("BitsPerComponent", 1);
+    out.set("Filter", filter);
+    if let Some(parms) = parms {
+        out.set("DecodeParms", parms);
+    }
+    out
+}
+
+fn group4() -> Dictionary {
+    dictionary! { "K" => -1, "Columns" => 64, "Rows" => 64 }
+}
+
+/// Office machines save a scanned page in these ways. One redacted word took
+/// the whole scan off the page.
+#[test]
+fn a_scan_stays_on_the_page_beside_the_mark() {
+    let nothing = |_: &mut Lopdf, _: &mut Dictionary| {};
+    let fax = "CCITTFaxDecode";
+    let with = |key: &str, value: Object| {
+        let mut parms = group4();
+        parms.set(key, value);
+        parms
+    };
+    assert_kept([
+        (
+            "fax",
+            page_with(scan(fax, Some(group4())), G4.to_vec(), nothing),
+        ),
+        (
+            "fax, black as 1",
+            page_with(
+                scan(fax, Some(with("BlackIs1", true.into()))),
+                G4.to_vec(),
+                nothing,
+            ),
+        ),
+        (
+            "older fax",
+            page_with(
+                scan(fax, Some(dictionary! { "K" => 0, "Columns" => 64 })),
+                G3.to_vec(),
+                nothing,
+            ),
+        ),
+        // Painted through, in the colour in force.
+        (
+            "fax as a stencil",
+            page_with(scan(fax, Some(group4())), G4.to_vec(), |_, picture| {
+                picture.remove(b"ColorSpace");
+                picture.set("ImageMask", true);
+            }),
+        ),
+        (
+            "fax, its settings in a list",
+            page_with(scan(fax, None), deflated(G4), |_, picture| {
+                picture.set(
+                    "Filter",
+                    vec![
+                        Object::Name(b"FlateDecode".to_vec()),
+                        Object::Name(b"CCITTFaxDecode".to_vec()),
+                    ],
+                );
+                picture.set("DecodeParms", vec![Object::Null, group4().into()]);
+            }),
+        ),
+        (
+            "JBIG2",
+            page_with(scan("JBIG2Decode", None), jbig2(G4), nothing),
+        ),
+        // What the pages of one file share is kept apart.
+        (
+            "JBIG2 in two parts",
+            page_with(
+                scan("JBIG2Decode", None),
+                jbig2(G4)[30..].to_vec(),
+                |doc, picture| {
+                    let shared =
+                        doc.add_object(Stream::new(dictionary! {}, jbig2(G4)[..30].to_vec()));
+                    picture.set("DecodeParms", dictionary! { "JBIG2Globals" => shared });
+                },
+            ),
+        ),
+    ]);
+}
+
+#[test]
+fn a_jpeg_2000_picture_stays_on_the_page_beside_the_mark() {
+    let nothing = |_: &mut Lopdf, _: &mut Dictionary| {};
+    let colours = include_bytes!("redacted_pictures/colours.jp2").to_vec();
+    let see_through = include_bytes!("redacted_pictures/see-through.jp2").to_vec();
+    let numbers = include_bytes!("redacted_pictures/four-numbers.jp2").to_vec();
+    let jpx = |mut picture: Dictionary| {
+        picture.set("Filter", "JPXDecode");
+        picture
+    };
+    assert_kept([
+        (
+            "colours",
+            page_with(jpx(sized("DeviceRGB")), colours.clone(), nothing),
+        ),
+        // It may leave all this to the picture itself.
+        (
+            "nothing said of its colours",
+            page_with(jpx(sized("DeviceRGB")), colours, |_, picture| {
+                picture.remove(b"ColorSpace");
+                picture.remove(b"BitsPerComponent");
+            }),
+        ),
+        (
+            "see-through",
+            page_with(jpx(sized("DeviceRGB")), see_through, |_, picture| {
+                picture.set("SMaskInData", 1);
+            }),
+        ),
+        (
+            "numbered colours",
+            page_with(jpx(sized(four_colours())), numbers, nothing),
+        ),
+    ]);
+}
+
+/// Ways to pack a picture that were unpacked wrongly, or not at all.
+#[test]
+fn a_picture_packed_twice_or_by_differences_stays_as_it_was() {
+    let hex = |bytes: &[u8]| -> Vec<u8> {
+        let mut out: Vec<u8> = bytes
+            .iter()
+            .flat_map(|b| format!("{b:02x}").into_bytes())
+            .collect();
+        out.push(b'>');
+        out
+    };
+    // Every row written as the difference from the one above, as PNG does.
+    let rows = |height: usize| -> Vec<u8> {
+        let value = |y: usize, x: usize| [[30u8, 100], [170, 240]][y * 2 / height][x / 32];
+        let mut out = vec![];
+        for y in 0..height {
+            out.push(2);
+            for x in 0..64 {
+                let above = if y == 0 { 0 } else { value(y - 1, x) };
+                out.push(value(y, x).wrapping_sub(above));
+            }
+        }
+        deflated(&out)
+    };
+    let differences = || dictionary! { "Predictor" => 15, "Columns" => 64 };
+    assert_kept([
+        (
+            "a photo written as letters",
+            page_with(sized("DeviceRGB"), hex(&coloured()), |_, picture| {
+                picture.set(
+                    "Filter",
+                    vec![
+                        Object::Name(b"ASCIIHexDecode".to_vec()),
+                        Object::Name(b"DCTDecode".to_vec()),
+                    ],
+                );
+            }),
+        ),
+        (
+            "differences, said in a list",
+            page_with(sized("DeviceGray"), rows(64), |_, picture| {
+                picture.set("Filter", vec![Object::Name(b"FlateDecode".to_vec())]);
+                picture.set("DecodeParms", vec![differences().into()]);
+            }),
+        ),
+        (
+            "differences, said elsewhere",
+            page_with(sized("DeviceGray"), rows(64), |doc, picture| {
+                let elsewhere = doc.add_object(differences());
+                picture.set("Filter", "FlateDecode");
+                picture.set("DecodeParms", elsewhere);
+            }),
+        ),
+        // As tall as a screenshot.
+        (
+            "differences, a tall picture",
+            page_with(sized("DeviceGray"), rows(3000), |_, picture| {
+                picture.set("Height", 3000);
+                picture.set("Filter", "FlateDecode");
+                picture.set("DecodeParms", differences());
+            }),
+        ),
+    ]);
+}
+
+/// A small picture is often written in the page's own content, packed.
+#[test]
+fn a_packed_picture_in_the_content_stays_on_the_page_beside_the_mark() {
+    let numbers: Vec<u8> = (0..64 * 64)
+        .map(|i| (i / 2048 * 2 + i % 64 / 32) as u8)
+        .collect();
+    assert_kept([
+        (
+            "fax",
+            page_with_inline("/CS /G /BPC 1 /F /CCF /DP <</K -1 /Columns 64>>", G4),
+        ),
+        (
+            "fax as a stencil",
+            page_with_inline("/IM true /F [/CCF] /DP [<</K -1 /Columns 64>>]", G4),
+        ),
+        (
+            "photo",
+            page_with_inline("/CS /RGB /BPC 8 /F /DCT", &coloured()),
+        ),
+        (
+            "packed",
+            page_with_inline("/CS /Four /BPC 8 /F /Fl", &deflated(&numbers)),
+        ),
+        (
+            "packed, its colours in the content",
+            page_with_inline(
+                "/CS [/I /RGB 3 <C82828 28C828 2828C8 E6DC5A>] /BPC 8 /F [/AHx /Fl]",
+                &[
+                    deflated(&numbers)
+                        .iter()
+                        .flat_map(|b| format!("{b:02X}").into_bytes())
+                        .collect::<Vec<u8>>(),
+                    b">".to_vec(),
+                ]
+                .concat(),
+            ),
+        ),
+        ("not packed", page_with_inline("/CS /Four /BPC 8", &numbers)),
+    ]);
 }
