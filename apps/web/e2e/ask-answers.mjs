@@ -203,7 +203,7 @@ Object.assign(cases, {
     }
   },
   ...Object.fromEntries(
-    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره'].map((words) => [
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا'].map((words) => [
       `"${words}" is for a tool, not for the ring's size`,
       async () => {
         const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });

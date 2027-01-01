@@ -316,6 +316,9 @@ const WANTED_SMALLER = new RegExp(
     String.raw`^(?:this|the|my) (?:file|pdf|document)(?: is| s)? (?:way |much |far |a bit )?too (?:big|large|heavy)(?: (?:to|for) (?:the )?(?:e-?mail|send|upload|attach|share|whatsapp|teams|outlook|attachment)\b.*)?$`,
     String.raw`^(?:(?:ابي|ابغي|ابغا|اريد|ودي|احتاج|خل|خلي) )?(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:يصير |يكون )?(?:حجمه )?(?:اصغر|اخف)(?: (?:شوي|بكثير))?(?: (?:عشان|علشان|لل|ل)\S*.*)?$`,
     String.raw`^(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:حجمه )?(?:مره |جدا |واجد |وايد )?(?:كبير|ثقيل|ضخم)(?: (?:مره|جدا|واجد|وايد|شوي))?(?: (?:على|علي) (?:الايميل|البريد|الواتساب|الارسال|الرفع))?(?: و?(?:ابي|ابغي|ابغا|ودي|ممكن|تقدر))?(?: [اتن]?(?:صغر|خفف|ضغط|قلل)(?:ه|وه|ها|لي|لي اياه)?(?: شوي)?)?$`,
+    // To a size: "get this pdf under 5 MB" (the computer extra judge, 2027-01-01). "The file is under 5 MB" says it is.
+    String.raw`^(?:(?:i |we )?(?:(?:can|could) (?:you|we|i) )?(?:get|make|need|want|keep|bring|take|squeeze|shrink|cut|push|have) )?(?:this|the|my|a) (?:file|pdf|document)(?: size)? (?:(?:has|needs|have|must|should|to|be|stay|get|down|a bit) )*(?:to|under|below|less than|smaller than|lighter than|no more than|at most|within|around|about) (?:\d+(?:[. ]\d+)?|an?|one|two|three|five|ten) ?(?:mb|kb|megs?|mega|megabytes?|kilobytes?)(?= |$).*$`,
+    String.raw`^(?:(?:ابي|ابغي|ابغا|اريد|ودي|احتاج|خل|خلي|لازم|نزل|قلل|صغر|ضغط|ضغطه) )?(?:هذا |حجم )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:(?:يصير|يكون|ينزل|حجمه|لازم) )*(?:الي |ل ?|اقل من |تحت |اصغر من |ما يزيد عن |ما يتعدي |في حدود |حدود )[\d٠-٩]+(?:[. ][\d٠-٩]+)? ?(?:ميجا|ميقا|ميغا|ميجابايت|ميغابايت|كيلو|كيلوبايت|mb|kb)(?= |$).*$`,
   ].join('|'),
   'u',
 );
