@@ -558,6 +558,7 @@ final class IPadDocumentUITests: XCTestCase {
         key("protect", "l", [.command, .shift], opens: "protect.password") { press(ui, "protect.cancel") }
         key("redact", "r", [.command, .shift], opens: "redact.find") { press(ui, "redact.done") }
         key("prepare-form", "p", [.command, .shift], opens: "form.detect") { press(ui, "form.done") }
+        key("signatures", "d", [.command, .shift], opens: "signatures.none") { press(ui, "sheet.done") }
         key("reader-mode", "r", [.command, .option], opens: "document.reader") { ui.app.typeKey("r", modifierFlags: [.command, .option]) }
         XCTAssertTrue(wrong.isEmpty, "these shortcuts do not do what the menu says: \(wrong)")
     }
