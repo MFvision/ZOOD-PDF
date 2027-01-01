@@ -223,6 +223,10 @@ scripts/ci/dry-run/open-checks.sh
 pnpm build:core && pnpm --filter @warraq/web build
 pnpm --filter @warraq/web exec playwright test e2e/compress.spec.ts   # one spec
 pnpm --filter @warraq/web e2e                                         # all of them (long)
+# Browser tests, the Mac app's way: native engine, PDFium painting (Windows paints as a browser does)
+CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo build --profile ios --manifest-path packages/core/Cargo.toml \
+  -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium --example computer_core
+pnpm --filter @warraq/web exec playwright test -c playwright.computer.config.ts e2e/export-office.spec.ts
 ```
 
 Everything CI runs, with one verdict (the Mac; the script is zsh):
