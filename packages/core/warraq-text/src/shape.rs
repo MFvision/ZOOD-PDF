@@ -70,6 +70,18 @@ impl<'a> Shaper<'a> {
             / self.upem
     }
 
+    /// How tall the letter of a character is, from its foot to its top, in
+    /// 1/1000 em. None when the font has none, or does not say.
+    pub fn tall(&self, c: char) -> Option<f32> {
+        let glyph = self.sk.charmap().map(c)?;
+        let bounds = self
+            .sk
+            .glyph_metrics(Size::unscaled(), LocationRef::default())
+            .bounds(glyph)?;
+        let tall = (bounds.y_max - bounds.y_min) * 1000.0 / self.upem;
+        (tall > 0.0).then_some(tall)
+    }
+
     /// True when the font's cmap covers every non-mark, non-control character.
     pub fn covers(&self, text: &str) -> bool {
         let cmap = self.sk.charmap();

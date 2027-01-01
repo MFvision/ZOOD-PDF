@@ -151,6 +151,18 @@ test.describe('Fonts and tables survive a conversion', () => {
     expect(files['xl/worksheets/sheet3.xml']).toBeUndefined();
   });
 
+  for (const choice of ['Keep the layout', 'Text only, flowing']) {
+    test(`a PDF saved from a website to Word, “${choice}”: a heading the browser made bold itself stays bold`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/edit/web-table.pdf', import.meta.url)));
+      const xml = strFromU8((await exportAs(page, 'Word (.docx)', choice))['word/document.xml']!);
+      const bold = (words: string) => new RegExp(`<w:r><w:rPr>((?:(?!</w:rPr>).)*)</w:rPr><w:t[^>]*>${words}</w:t>`).exec(xml)?.[1]?.includes('<w:b/>');
+      expect(['Price', 'السعر', 'الصنف', 'طاولات', '12'].map((words) => [words, bold(words)])).toEqual([
+        ['Price', true], ['السعر', true], ['الصنف', true], ['طاولات', false], ['12', false],
+      ]);
+    });
+  }
+
   for (const [format, choice, part, schema] of [
     ['Word (.docx)', 'Keep the layout', 'word/document.xml', WORDPROCESSING],
     ['Word (.docx)', 'Text only, flowing', 'word/document.xml', WORDPROCESSING],

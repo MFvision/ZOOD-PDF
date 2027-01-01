@@ -424,6 +424,17 @@ pub fn face_of_name(base: &str) -> Option<OriginalFace> {
     })
 }
 
+/// What a browser calls a font whose letters it draws itself (a Type 3
+/// font): the name of the font they are of, with the tag it gave it.
+pub(crate) fn drawn_name<'a>(doc: &'a Document, font: &'a Dictionary) -> Option<&'a [u8]> {
+    if font.get(b"Subtype").and_then(|s| s.as_name()).ok()? != b"Type3" {
+        return None;
+    }
+    let descriptor = resolve(doc, font.get(b"FontDescriptor").ok()?);
+    let name = resolve(doc, descriptor.as_dict().ok()?.get(b"FontName").ok()?);
+    name.as_name().ok().filter(|name| !name.is_empty())
+}
+
 /// The face a font dictionary describes; `None` when it names none (most
 /// Type 3 fonts, a dictionary that is not a font).
 pub fn face_of(doc: &Document, font: &Dictionary) -> Option<OriginalFace> {
