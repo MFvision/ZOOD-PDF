@@ -97,6 +97,18 @@ it('a range is written from its beginning where the line is read from the right'
   expect(read('من', '5-7', 'أيام')).toBe('من 5-7 أيام');
 });
 
+it('a telephone number is written from the group that begins with 0, where print set that on the right', () => {
+  const read = (...texts: string[]) => rangesInOrder(texts.map((text) => ({ text, box: [0, 0, 10, 10], confidence: 90, line: 0 }))).map((w) => w.text).join(' ');
+  expect(read('٣٣٤٤-٢٢٢-٠١١')).toBe('٠١١-٢٢٢-٣٣٤٤');
+  expect(read('هاتف', '١٢٣٤٥٦٧-٠٥٠')).toBe('هاتف ٠٥٠-١٢٣٤٥٦٧');
+  expect(read('هاتف', '3344-222-011')).toBe('هاتف 011-222-3344');
+  // Already from its beginning, nothing to tell by, or in an English line.
+  for (const text of ['٠١١-٢٢٢-٣٣٤٤', '٠٥٠-١٢٣٤٥٦٧', '٦٠٨-٠١٠١-٦٧٥١٩', '٠١١-٢٢٢-٠٣٣', '3344-222-011']) expect(read(text)).toBe(text);
+  // A date in the digits of Arabic has its day first; one in the others may be written either way.
+  expect(read('٢٠٢٧-٠٢-٠١')).toBe('٠١-٠٢-٢٠٢٧');
+  expect(read('بتاريخ', '2027-02-01')).toBe('بتاريخ 2027-02-01');
+});
+
 it('a 1 that was read for two is put back where two stand', () => {
   /** Digits 20 high, each `wide` or thin (a 1), and the signs after them. */
   const drawn = (print: string, rule: boolean | 'corner' = false): GreyLine => {
