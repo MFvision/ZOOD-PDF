@@ -22,6 +22,8 @@ enum Align {
 struct Page {
     glyphs: Vec<PositionedGlyph>,
     drawn: Vec<Drawn>,
+    /// The font the next text is set in.
+    font: u32,
 }
 
 fn wide(c: char) -> f32 {
@@ -53,7 +55,7 @@ impl Page {
                 advance: wide(c),
                 text: Some(c.to_string()),
                 gid: 0,
-                font: 0,
+                font: self.font,
             });
         }
     }
@@ -942,4 +944,137 @@ fn a_tall_row_between_rules_does_not_part_its_table() {
         }
         assert_eq!(page.table().grid.len(), 5, "{tall:?}");
     }
+}
+
+/// `rows` one under the other from `y` on, 20 points each and a rule under
+/// each, the first set in bold; a row of one text is the title of a part,
+/// with `over` more points over it and no rule under it unless `ruled`.
+/// Gives where they end.
+fn ruled_rows(page: &mut Page, rows: &[&[&str]], mut y: f32, over: f32, ruled: bool) -> f32 {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    for (r, row) in rows.iter().enumerate() {
+        let title = row.len() == 1;
+        y += if title { over } else { 0.0 };
+        page.font = u32::from(r == 0 || title);
+        for (c, text) in row.iter().enumerate() {
+            page.cell(text, (xs[c], xs[c + 1]), y + 13.5, Align::Left);
+        }
+        y += 20.0;
+        if ruled || !title {
+            page.rule(true, y, xs[0], xs[3]);
+        }
+    }
+    page.font = 0;
+    y
+}
+
+const STATEMENT: [&[&str]; 9] = [
+    &["Item", "2026", "2025"],
+    &["Current assets"],
+    &["Cash and bank", "12,400", "9,300"],
+    &["Receivables", "45,250", "41,070"],
+    &["Fixed assets"],
+    &["Buildings", "310,000", "318,500"],
+    &["Vehicles", "22,400", "27,900"],
+    &["Liabilities"],
+    &["Loans", "120,000", "140,000"],
+];
+
+#[test]
+fn room_over_the_titles_of_its_parts_does_not_cut_a_table_apart() {
+    let want: Vec<Vec<String>> = STATEMENT
+        .iter()
+        .map(|row| row.iter().map(|t| t.to_string()).collect())
+        .collect();
+    for (over, ruled) in [
+        (0.0, true),
+        (12.0, true),
+        (18.0, true),
+        (6.0, false),
+        (18.0, false),
+    ] {
+        let mut page = Page::default();
+        ruled_rows(&mut page, &STATEMENT, 100.0, over, ruled);
+        let table = page.table();
+        let found: Vec<Vec<String>> = read(&table)
+            .into_iter()
+            .map(|row| row.into_iter().filter(|t| !t.is_empty() && *t != "·"))
+            .map(|row| row.map(String::from).collect())
+            .collect();
+        assert_eq!(
+            found, want,
+            "{over} points over a title, a rule under it: {ruled}"
+        );
+    }
+}
+
+#[test]
+fn a_table_close_under_another_is_one_of_its_own() {
+    let second: [&[&str]; 4] = [
+        &["Item", "2024", "2023"],
+        &["Travel", "8,237", "9,375"],
+        &["Training", "1,879", "8,375"],
+        &["Repairs", "3,410", "8,474"],
+    ];
+    let first = [STATEMENT[0], STATEMENT[2], STATEMENT[3], STATEMENT[5]];
+    // What stands between: a heading six points under the first table, or
+    // nothing, with a rule over the second as well.
+    for heading in [Some("Last years"), None] {
+        let mut page = Page::default();
+        let mut y = ruled_rows(&mut page, &first, 100.0, 0.0, true);
+        match heading {
+            Some(heading) => {
+                page.font = 2;
+                page.text(heading, 50.0, y + 16.0);
+                y += 18.0;
+            }
+            None => {
+                y += 10.0;
+                page.rule(true, y, 50.0, 470.0);
+            }
+        }
+        ruled_rows(&mut page, &second, y, 0.0, true);
+        let found = said(&page);
+        let tables: Vec<usize> = found.iter().map(Vec::len).filter(|n| *n > 1).collect();
+        assert_eq!(tables, [4, 4], "{heading:?}: {found:#?}");
+        assert_eq!(found[found.len() - 1][0], second[0], "{heading:?}");
+        if let Some(heading) = heading {
+            assert_eq!(found[1], [[heading]]);
+        }
+    }
+}
+
+#[test]
+fn a_cell_that_begins_with_a_line_in_bold_is_no_title_over_its_row() {
+    let xs = [50.0, 190.0, 330.0, 470.0];
+    let mut page = Page::default();
+    let mut y = ruled_rows(&mut page, &[PEOPLE[0].as_slice()], 100.0, 0.0, true);
+    for name in ["Lamp", "Chair", "Shelf", "Clock"] {
+        page.font = 1;
+        page.cell(name, (xs[0], xs[1]), y + 13.5, Align::Left);
+        page.font = 0;
+        for (c, text) in ["for the office", "Riyadh", "120"].iter().enumerate() {
+            page.cell(text, (xs[c], xs[c + 1]), y + 26.0, Align::Left);
+        }
+        y += 32.5;
+        page.rule(true, y, xs[0], xs[3]);
+    }
+    let table = page.table();
+    assert_eq!(table.grid.len(), 5);
+    assert_eq!(read(&table)[2], ["Chair for the office", "Riyadh", "120"]);
+}
+
+#[test]
+fn two_tables_without_rules_and_nothing_but_room_between_are_two() {
+    let xs = [50.0, 190.0, 330.0];
+    let mut page = Page::default();
+    for top in [100.0, 205.0] {
+        for (r, row) in PEOPLE.iter().enumerate() {
+            for (c, text) in row.iter().enumerate() {
+                page.text(text, xs[c], top + 20.0 * r as f32);
+            }
+        }
+    }
+    let found = said(&page);
+    assert_eq!(found.iter().map(Vec::len).collect::<Vec<_>>(), [4, 4]);
 }
