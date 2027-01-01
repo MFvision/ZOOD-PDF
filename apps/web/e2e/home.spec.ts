@@ -16,6 +16,8 @@ import type { Reply } from './helpers';
 
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const OTHER = corpus('realworld/A_arwikibooks_mediawiki_guide_word2007.pdf');
+/** Three pages; its password is warraq. */
+const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
 const KEY = 'sk-ant-api03-e2e-not-a-real-key-0000';
 const ANTHROPIC = 'https://api.anthropic.com/';
@@ -222,6 +224,79 @@ test.describe('the home screen', () => {
     await page.getByRole('tab', { name: /chrome-notonaskh-justified-3pages/ }).click();
     await expect(documentStatus(page)).toContainText('Page 3 of 3');
     await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+  });
+
+  test.describe('the file picked for a hit', () => {
+    /** The Library open beside a file, and the picker a hit at page 3 asks with. */
+    const pickFor = async (page: Page) => {
+      await home(page);
+      const library = await indexFiles(page, [INVOICE, THREE]);
+      await page.reload();
+      await openPdf(page, INVOICE);
+      await chooseTool(page, 'Library');
+      await library.getByRole('searchbox', { name: 'Search the library' }).fill('الثالث');
+      const hit = library.locator('.library-hit-open').first();
+      await expect(hit).toBeVisible({ timeout: 60_000 });
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), hit.click()]);
+      return chooser;
+    };
+    /** Another file, opened the usual way, is at its start and stays there. */
+    const opensAtItsStart = async (page: Page) => {
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+      await chooser.setFiles(OTHER);
+      await expect(page.getByRole('tab', { name: /mediawiki/ })).toBeVisible();
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      // Long enough for the view to have been sent somewhere.
+      await page.waitForTimeout(6000);
+      expect(await pagesTop(page)).toBeLessThan(400);
+      await expect(documentStatus(page)).toContainText('Page 1 of');
+    };
+
+    test('is damaged: the next file opened does not go to the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      await chooser.setFiles({ name: 'chrome-notonaskh-justified-3pages.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 nothing') });
+      await expect(page.getByText(/could not be opened|damaged/i).first()).toBeVisible();
+      await opensAtItsStart(page);
+    });
+
+    test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
+      await (await pickFor(page)).setFiles({ name: 'long.txt', mimeType: 'text/plain', buffer: Buffer.from(lines) });
+      await expect(page.getByRole('tab', { name: /long/ })).toBeVisible();
+      await expect(documentStatus(page)).toContainText('Page 3 of');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
+
+    test('is one no PDF can be made of: the next file opened is at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles({ name: 'broken.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK nothing') });
+      await expect(page.getByText(/could not be (read|made)/i).first()).toBeVisible();
+      await opensAtItsStart(page);
+    });
+
+    test('asks for a password: without it the next file opens at its start', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(LOCKED);
+      const ask = page.getByRole('dialog').filter({ has: page.locator('input[type="password"]') });
+      await expect(ask).toBeVisible();
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await opensAtItsStart(page);
+    });
+
+    test('asks for a password: with it the file opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      await (await pickFor(page)).setFiles(LOCKED);
+      const box = page.getByRole('dialog').locator('input[type="password"]');
+      await box.fill('not-it');
+      await box.press('Enter');
+      await expect(page.getByRole('dialog').getByRole('alert')).toBeVisible();
+      await box.fill('warraq');
+      await box.press('Enter');
+      await expect(documentStatus(page)).toContainText('Page 3 of 3');
+      await expect.poll(() => pagesTop(page)).toBeGreaterThan(1000);
+    });
   });
 
   test('files added with New folder open from their folder with one click; a Word file becomes a PDF', async ({ page, stayLocal: _ }) => {

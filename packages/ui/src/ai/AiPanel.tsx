@@ -240,8 +240,7 @@ export function AiPanel() {
           return;
         }
         // The answer is in the Library's chat, which stays where it is.
-        await services.openFile(opened);
-        requestPage(page);
+        await services.openFile(opened, undefined, { page });
       })();
     },
     [dispatch],
