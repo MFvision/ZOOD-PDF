@@ -112,6 +112,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
 - **Word and PowerPoint from a file with a wrong index (L75):** each page came as a picture with its
   words in it and the live words hidden over it, since the damaged files were mended. The picture
   is now drawn from the copy without its words (`open_renderer`).
+- **A Library result on the desktop opened an old copy:** a file added in this session was opened
+  from the copy in memory, so pages deleted and saved came back in the tab, and the next Save would
+  have written them over the work. A file with a path is now read from it each time
+  (`library-desktop.spec.ts`, with a stand-in host on Linux; not tried on Windows or a Mac).
 - **iPhone and iPad builds come from this branch only:** #154 and #159 alone carry an engine that
   can blank a page after a text edit.
 - **Before a release,** `scripts/ci/model-addresses.mjs` asks for every model and voice the app
