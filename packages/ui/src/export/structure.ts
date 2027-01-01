@@ -142,33 +142,44 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
     // Row by row, so a line read across several cells of a row is found too.
     held: table.rows.map((row) => row.map((cell) => (cell ? squeeze(cell.text) : '')).join('')).join('\u0000'),
     // Each cell's words, taken as the page's lines say them.
-    cells: cellBoxes(table).flatMap((row, r) => row.flatMap((box, c) => (box ? [{ box, words: wordsOf(table.rows[r]![c]!.text) }] : []))),
+    cells: cellBoxes(table).flatMap((row, r) =>
+      row.flatMap((box, c) => {
+        const cell = table.rows[r]![c];
+        if (!box || !cell) return [];
+        // Its words may run out over its edges, or hang below its foot.
+        const [x, y, width, height] = cell.box ?? [0, 0, -1, -1];
+        return [{ row: r, box, drawn: { x, y, width, height }, words: wordsOf(cell.text) }];
+      }),
+    ),
   }));
   type Grid = (typeof grids)[number];
+  type Cells = readonly Grid['cells'][number][];
   /** The cells a line runs through. */
-  const through = (line: L, grid: Grid) => {
+  const through = (line: L, grid: Grid): Cells => {
     const middle = line.y + line.height / 2;
+    const level = (box: Box) => box.x < line.x + line.width && box.x + box.width > line.x && middle >= box.y - 1 && middle <= box.y + box.height + 1;
     return grid.cells.filter(
-      ({ box }) =>
-        box.x < line.x + line.width &&
-        box.x + box.width > line.x &&
+      ({ box, drawn }) =>
+        level(box) ||
+        level(drawn) ||
         // A row between two lines drawn close together is thinner than its own text.
-        ((middle >= box.y - 1 && middle <= box.y + box.height + 1) || (box.height < line.height / 2 && box.y >= line.y && box.y + box.height <= line.y + line.height)),
+        (box.x < line.x + line.width && box.x + box.width > line.x && box.height < line.height / 2 && box.y >= line.y && box.y + box.height <= line.y + line.height),
     );
   };
   /**
-   * Whether a line's words are all in the cells it runs through, taking
-   * them. A line through several cells of a right-to-left row is read in its
+   * Whether a line's words are all in `held`, the cells it runs through,
+   * taking them. A line through several cells of a right-to-left row is read in its
    * own order, not the row's, and was written again under its table (row
    * H28). Only those cells: a chart's label beside its bars says what a bar
    * level with it says, and is no cell of theirs.
    */
-  const take = (line: L, grid: Grid): boolean => {
-    const cells = through(line, grid).map((cell) => ({ cell, words: [...cell.words] }));
+  const take = (line: L, held: Cells): boolean => {
+    const cells = held.map((cell) => ({ cell, words: [...cell.words] }));
     const words = wordsOf(line.text ?? '');
     for (const word of words) {
       const from = cells.find((c) => c.words.includes(word));
-      if (!from) return takeLetters(line, cells.map(({ cell }) => cell));
+      // Two rows, where it stands on the line between them: one of them is its own (row H33).
+      if (!from) return takeLetters(line, held) || [...new Set(held.map(({ row }) => row))].some((row) => takeLetters(line, held.filter((cell) => cell.row === row)));
       from.words.splice(from.words.indexOf(word), 1);
     }
     for (const { cell, words: left } of cells) cell.words = left;
@@ -179,9 +190,9 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
    * parts elsewhere than its cells do (`noeditsection'` beside `''`): held
    * when the cells still say its very letters, no more and no fewer.
    */
-  const takeLetters = (line: L, cells: readonly Grid['cells'][number][]): boolean => {
+  const takeLetters = (line: L, cells: Cells): boolean => {
     const letters = (texts: readonly string[]) => [...texts.join('')].sort().join('');
-    if (letters([squeeze(line.text ?? '')]) !== letters(cells.flatMap((cell) => cell.words))) return false;
+    if (cells.length === 0 || letters([squeeze(line.text ?? '')]) !== letters(cells.flatMap((cell) => cell.words))) return false;
     for (const cell of cells) cell.words = [];
     return true;
   };
@@ -189,31 +200,47 @@ export function outsideTables<L extends Pick<TextLineData, 'x' | 'y' | 'width' |
     if (line.text === undefined) return true;
     const own = squeeze(line.text);
     const whole = own.length === 0 || grid.held.includes(own);
-    return take(line, grid) || whole;
+    return take(line, through(line, grid)) || whole;
   };
-  /** A line as the page's own pieces of it, or none when they do not say all of it. */
+  /** Whether a piece of a line is a cell's: inside its table, or words of a cell that run out over the edge. */
+  const isCells = (piece: L, grid: Grid): boolean =>
+    inside(piece, grid.box) ? isHeld(piece, grid) : take(piece, grid.cells.filter(({ drawn }) => drawn.width > 0 && inside(piece, drawn)));
+  /**
+   * A line as the page's own pieces of it, or none when they do not say all
+   * of it. Words that stand lower than the rest are read into it too, and
+   * their middle can be past its edge (row H33): looked for second, since the
+   * lines above and below are near it as well.
+   */
   const piecesOf = (line: L): L[] => {
-    const middle = line.y + line.height / 2;
-    const pieces = cut.filter((piece) => {
-      const across = piece.x + piece.width / 2;
-      return Math.abs(piece.y + piece.height / 2 - middle) <= line.height / 2 && across >= line.x && across <= line.x + line.width;
-    });
-    const said = pieces.map((piece) => squeeze(piece.text ?? ''));
     const own = squeeze(line.text ?? '');
-    return pieces.length > 1 && said.every((text) => own.includes(text)) && said.join('').length === own.length ? pieces : [];
+    const along = cut.filter((piece) => {
+      const across = piece.x + piece.width / 2;
+      return across >= line.x && across <= line.x + line.width;
+    });
+    const middle = line.y + line.height / 2;
+    const level = along.filter((piece) => Math.abs(piece.y + piece.height / 2 - middle) <= line.height / 2);
+    const touching = along.filter((piece) => piece.y < line.y + line.height && piece.y + piece.height > line.y);
+    return (
+      [level, touching].find((pieces) => {
+        const said = pieces.map((piece) => squeeze(piece.text ?? ''));
+        return pieces.length > 1 && said.every((text) => own.includes(text)) && said.join('').length === own.length;
+      }) ?? []
+    );
   };
   return lines.flatMap((line) => {
     // The tables it runs into: it may be in one, or beside it and read on into its row.
     const met = grids.filter((grid) => through(line, grid).length > 0);
     const round = grids.filter(({ box }) => inside(line, box));
     if (met.length === 0 && round.length === 0) return [line];
+    // Words the core gave to a cell from beside or below its table.
+    if (round.length === 0 && met.some((grid) => isCells(line, grid))) return [];
     const out = met.some(({ box }) => line.x < box.x - line.height || line.x + line.width > box.x + box.width + line.height);
     if (!out && round.some((grid) => isHeld(line, grid))) return [];
     // The words of a thin last row hang out of the table's foot.
-    if (!out && round.length === 0) return met.some((grid) => take(line, grid)) ? [] : [line];
+    if (!out && round.length === 0) return met.some((grid) => take(line, through(line, grid))) ? [] : [line];
     const pieces = piecesOf(line);
     if (pieces.length === 0) return out && round.some((grid) => isHeld(line, grid)) ? [] : [line];
-    return pieces.filter((piece) => !grids.some((grid) => inside(piece, grid.box) && isHeld(piece, grid)));
+    return pieces.filter((piece) => !grids.some((grid) => isCells(piece, grid)));
   });
 }
 
