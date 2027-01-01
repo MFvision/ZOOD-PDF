@@ -125,10 +125,11 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   over by Files or Mail, had no lock. `AppLock.shared` now puts a window of its own over each of the
   app's windows, above alerts; VoiceOver and the keyboard stop at it. It locks when the whole app is
   left, not when one of two windows is closed. `-warraqLockHolds 1` (Debug) keeps it shut in tests: a
-  simulator without a passcode turns the lock off by itself. Not run on a Mac yet.
+  simulator without a passcode turns the lock off by itself. Seen on the iPad simulator: an open sheet
+  (run 53095007260) and a second window (run 53067641212) are both covered.
 - **The page being worked on stays when the view gets another width** (an iPad turned, a list opened
   beside the pages): `DocumentPDFView` puts the same place back in the middle (`remember`,
-  `putBack`). In Edit PDF a turn went from page 3 to page 2. Not run on a Mac yet.
+  `putBack`). In Edit PDF a turn went from page 3 to page 2.
 - **A screen that stops answering in a test run** is written down as it happens: the Debug app beats
   once a second (`App/MainPulse.swift`) and `scripts/ios/watch-stuck.sh` samples it when it stops.
 - **What is made of a protected file opens without its password** (L26 in the bug list), and nothing
@@ -165,7 +166,8 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
   Passes on both (run 53087769517).
 - **A test that leaves a second window on the iPad spoils every test after it:** iPadOS brings the window back
   with the app, in front, with its own document. 35 tests of run 53067641212 failed for that. The one
-  test that opens a window is a suite of its own now, `WindowUITests`, and runs last. Written, not run yet.
+  test that opens a window is a suite of its own now, `WindowUITests`, and runs last: in run 53095007260 the others passed again,
+  but for three with causes of their own.
 - **A row under the keyboard may still be called hittable** in a screen test, and the press types a letter:
   the likely cause of a page mark that "was not removed" on the iPhone twice. `bringUp` keeps clear of the
   keys now. The list of marks also no longer shows an answer older than the file. The mark is taken off on both
