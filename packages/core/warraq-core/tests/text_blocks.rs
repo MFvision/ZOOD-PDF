@@ -2647,7 +2647,7 @@ mod word_lines {
         let bitmap = doc.render_page(0, 4.0).unwrap();
         let width = bitmap.width as usize;
         let row = (y * 4.0).round() as usize * width * 4;
-        let dots = bitmap.rgba[row..row + width * 4].chunks_exact(4);
+        let (dots, _) = bitmap.rgba[row..row + width * 4].as_chunks::<4>();
         let mut out = vec![];
         let mut on = false;
         for dot in dots {
