@@ -93,3 +93,25 @@ fn a_heading_the_browser_made_bold_is_bold_in_word() {
     bold.sort_unstable();
     assert_eq!(bold, ["Cost", "Price", "السعر", "الصنف"]);
 }
+
+/// A browser writes the edge of outlined letters over them, in a font of its
+/// own that has their font's name: no letter is bold or red for it.
+#[test]
+fn a_word_that_is_outlined_is_set_as_its_letters_are() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
+    let bytes = std::fs::read(format!("{root}/edit/outlined-text.pdf")).unwrap();
+    let mut doc = Document::open(bytes, None).unwrap();
+    let reply = doc.call("export.lines", r#"{"page":0}"#, vec![]).unwrap();
+    let said: Value = serde_json::from_str(&reply.json).unwrap();
+    let lines = said["lines"].as_array().unwrap();
+    assert_eq!(lines.len(), 9);
+    for line in lines {
+        let runs = line["runs"].as_array().unwrap();
+        // Plain and outlined, bold, outlined.
+        let weights: Vec<_> = (runs.iter())
+            .map(|r| r["font"]["weight"].as_u64().unwrap())
+            .collect();
+        assert_eq!(weights, [400, 700, 400], "{line}");
+        assert!(runs.iter().all(|r| r["color"] == "000000"), "{line}");
+    }
+}

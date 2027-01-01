@@ -38,6 +38,15 @@ another font, or from a program that measures blanks otherwise; the first two wo
 not. A centred text whose rows are nearly as wide as each other may still be set from its edge, as
 before. An item made longer than the room under it has its letters made smaller, as any text.
 Not run on Windows, a Mac or the iPhone.
+## Outlined website text is set in Word as its letters are (2027-01-01, L120 of `docs/bugs/BUGS.md`)
+
+A browser writes the edge of outlined letters (`-webkit-text-stroke`) over them, in a font of its own
+with their font's name. Now and then the edge was read in the letter's place: one or two letters of a
+word had its colour in Word, and since L110 were bold. Such edges are left out (`without_outlines` in
+`line_looks.rs`). Of 2,400 pages of 924 PDFs three change, all three outlined. In a web font both the
+letters and their edges are the browser's own, and nothing tells them apart: no letter is bold for it
+there, and the colour can be the edge's, as before. Letters with an edge and no filling take no
+colour in Word. Test: `edit_web_table.rs`. Run on Linux only; no result was opened in Word.
 
 ## Edit: a CV beside its side column, and underlines at one height (2027-01-01, L54 and L59 of `docs/bugs/BUGS.md`)
 

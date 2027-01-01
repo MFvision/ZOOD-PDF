@@ -1,7 +1,7 @@
 //! The stretches of a line that are set alike (`export.lines`): a bold word, a
 //! red one, a raised 2. The line keeps saying what most of it is set in; this
 //! says where that is not so.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use warraq_pdf::face::OriginalFace;
 use warraq_pdf::ownfont::{PageFonts, MADE_BOLD};
@@ -61,9 +61,46 @@ pub struct PageLooks {
     lines: Vec<LookLine>,
 }
 
+/// A page's glyphs without those that only outline another: a browser draws
+/// the edge of outlined letters in a font of its own (Type 3), over the
+/// letters in the font itself and under its name. Taken for letters, one or
+/// two of a word had the outline's colour, and were bold as letters the
+/// browser draws are (row L120).
+fn without_outlines(
+    mut glyphs: Vec<GlyphLook>,
+    fonts: &[String],
+    drawn: &[bool],
+) -> Vec<GlyphLook> {
+    let is_drawn = |g: &GlyphLook| drawn.get(g.font as usize) == Some(&true);
+    if !drawn.contains(&true) {
+        return glyphs;
+    }
+    // By where they stand, in steps small beside a letter; and the steps
+    // beside it, as two in one place may fall on either side of an edge.
+    let step = |v: f32| (v / 0.25).round() as i64;
+    let mut letters: HashMap<(i64, i64), Vec<(u32, f32)>> = HashMap::new();
+    for g in glyphs.iter().filter(|g| !is_drawn(g)) {
+        let here = letters.entry((step(g.x), step(g.y))).or_default();
+        if here.len() < NEAR {
+            here.push((g.font, g.size));
+        }
+    }
+    let name = |font: u32| fonts.get(font as usize).filter(|name| !name.is_empty());
+    glyphs.retain(|g| {
+        let (x, y) = (step(g.x), step(g.y));
+        let beside = || (-1..=1).flat_map(|a| (-1..=1).map(move |b| (x + a, y + b)));
+        let over = |(font, size): &(u32, f32)| {
+            (size - g.size).abs() <= 0.01 * g.size
+                && name(*font).is_some_and(|n| name(g.font) == Some(n))
+        };
+        !is_drawn(g) || !beside().any(|at| letters.get(&at).is_some_and(|l| l.iter().any(over)))
+    });
+    glyphs
+}
+
 impl PageLooks {
     pub fn new(looks: Looks, fonts: Option<&PageFonts<'_>>) -> Self {
-        let mut glyphs = looks.glyphs;
+        let mut glyphs = without_outlines(looks.glyphs, &looks.fonts, &looks.drawn);
         glyphs.sort_by(|a, b| a.y.total_cmp(&b.y));
         let faces = looks
             .fonts
