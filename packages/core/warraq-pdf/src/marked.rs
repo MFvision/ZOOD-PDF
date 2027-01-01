@@ -34,9 +34,11 @@ pub struct MarkedSequence {
 const MAX_DEPTH: u32 = 24;
 const MAX_FORMS: u32 = 10_000;
 
+/// Through one reference and no further, as the renderer and PDFium read: what
+/// stands behind two is not drawn, so its marks are not to be counted.
 fn resolve<'a>(doc: &'a Document, object: &'a Object) -> &'a Object {
     match object {
-        Object::Reference(id) => doc.get_object(*id).unwrap_or(object),
+        Object::Reference(id) => doc.objects.get(id).unwrap_or(object),
         other => other,
     }
 }

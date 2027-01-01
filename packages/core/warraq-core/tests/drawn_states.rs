@@ -243,3 +243,18 @@ fn a_picture_behind_two_references_does_not_cost_the_page_its_words() {
         assert_eq!(doc.extract_text(0).unwrap().trim(), "Total", "{said}");
     }
 }
+
+/// The same where the file packs its objects together, as Word and Acrobat do.
+#[test]
+fn flags_behind_two_references_say_nothing_in_a_packed_file_either() {
+    for (flags, shown) in [("10 0 R", false), ("35 0 R", true), ("36 0 R", true)] {
+        let mut plain = lopdf::Document::load_mem(&page_flagged(flags, "/AS /Yes")).unwrap();
+        let mut packed = Vec::new();
+        plain.save_modern(&mut packed).unwrap();
+        assert!(
+            packed.windows(6).any(|w| w == b"ObjStm"),
+            "the file is packed"
+        );
+        assert_eq!(ink_of(packed) > 300, shown, "/F {flags}");
+    }
+}
