@@ -1724,7 +1724,10 @@ impl<'a> Walker<'a> {
         } else {
             self.around.window
         };
+        // What the page's own marks left of a mask says nothing here.
+        let masks = std::mem::take(&mut self.masks);
         let walked = self.behind(tiling.id, stream, resources, tiling.matrix, window, depth);
+        self.masks = masks;
         self.marks = outer;
         let copy = walked?;
         if let (Some(id), Some(own)) = (copy, own) {
