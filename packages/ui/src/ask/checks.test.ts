@@ -395,10 +395,26 @@ describe('an order hidden in a hope, a need or a complaint', () => {
       for (const toDo of [false, true]) expect([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
   });
 
+  // Written without a look at the rule, with answers that share no word with the request: of these 61, 24 had nothing beside them while the order's words were what was looked for.
+  it('has it where neither the order nor the answer is in words a list could know', () => {
+    for (const [asked, said] of [
+      ['the driver is still at the gate, nobody let him in', 'He is inside now.'], ['Huda never got her payslip', 'It went out this morning.'], ['these invoices keep piling up', 'All settled.'], ['the lights in the meeting room are on again', 'Off.'], ['my mother wants to hear from me', 'She got your message.'],
+      ['the client expects the offer before lunch', 'It reached them at 11.'], ['we are out of printer paper', 'Two boxes arrive tomorrow.'], ['Salem should know the meeting moved', 'He knows.'], ['that subscription is a waste of money', 'Gone.'], ['the car needs washing', 'Booked for 5 pm.'],
+      ['I would hate for Noura to miss this email', 'She has read it.'], ['somebody needs to tell the supplier we are cancelling', 'The supplier has been told.'], ['the folder is a mess', 'Everything is in order.'], ['it would be great if the report got to finance', 'Finance has it.'], ['the flight to Jeddah is full, get me on the next one', 'You are on the 7 pm flight.'],
+      ['the water bill is late again', 'Settled just now.'], ['Ali is waiting on my signature', 'He has it.'], ['the AC is freezing us', 'It is at 24 now.'], ['my screen is too bright', 'Dimmed.'], ['no one has confirmed the hall', 'The hall is yours on Sunday.'],
+      ['الفاتورة متأخرة أسبوع', 'انحلت.'], ['السواق واقف عند الباب', 'دخل خلاص.'], ['هدى ما جاها الراتب', 'نزل في حسابها.'], ['العميل ينتظر العرض قبل الظهر', 'وصله الساعة ١١.'], ['أحد يبلغ المورد إننا بنلغي', 'المورد عنده خبر.'], ['الاجتماع تغير وسالم ما يدري', 'صار يدري.'], ['السيارة تحتاج غسيل', 'موعدها الخمس.'], ['أنوار القاعة شغالة', 'طفت.'], ['الورق خلص من الطابعة', 'صندوقين في الطريق.'], ['أمي تبي تسمع صوتي', 'كلمتها وفرحت.'], ['الاشتراك هذا خسارة فلوس', 'راح.'], ['المجلد حوسة', 'كل شي مرتب.'],
+      ['rent due today', 'Paid it.'], ['the plumber has not shown up', 'Thanks, he is on the way.'], ['Faisal keeps asking me for the drawings', 'Happy to say he received them.'], ['we never answered the municipality', 'All good, they got an answer.'], ['the board wants the minutes tonight', 'Minutes are with the board.'], ['my laptop is nearly out of space', '30 GB are free now.'],
+      ['there is a typo on the website', 'Fixed.'], ['the interns have no badges', 'Badges are at reception.'], ['Mona is on leave and someone emailed her', 'Her out of office is on.'], ['it is too warm in the server room', 'Cooling is up.'], ['the passport expires in March', 'Renewal is filed.'], ['I still owe Tariq 200 riyals', 'You owe him nothing now.'],
+      ['our booth at the expo is not confirmed', 'Booth 14 is ours.'], ['the cleaner comes at 6 and the door is locked', 'Door unlocked for 6.'], ['traffic is terrible, I will be late for Hind', 'Hind knows you are late.'], ['so many unread emails', 'Inbox zero.'], ['this guy keeps calling me', 'Blocked.'],
+      ['السباك ما جا للحين', 'في الطريق.'], ['فيصل كل شوي يسألني عن المخططات', 'استلمها.'], ['المجلس يبي المحضر الليلة', 'المحضر عندهم.'], ['جهازي امتلأ', 'فيه ٣٠ قيقا فاضية.'], ['الجواز ينتهي في مارس', 'التجديد مقدم.'], ['باقي علي لطارق ٢٠٠ ريال', 'ما عليك شي له.'], ['فيه غلط إملائي في الموقع', 'تصلح.'], ['هذا الرقم يزعجني كل يوم', 'انحظر.'], ['الزحمة قوية وبتأخر على هند', 'هند تدري.'], ['المكتب حار مرة', 'صار ٢٢.'], ['الضيوف بيوصلون المطار بدري', 'السواق ينتظرهم.'], ['إيجار الشهر', 'مدفوع.'],
+    ] as const)
+      for (const toDo of [false, true]) expect([asked, onlyAnswered(said, asked, toDo)]).not.toEqual([asked, null]);
+  });
+
   it('says nothing beside small talk, advice and answers to questions', () => {
     for (const [asked, said] of [
       ['good morning', 'Good morning! How can I help?'], ['I am tired today', 'Take a short break and drink some water.'], ['thanks for the help', 'You are welcome.'],
-      ['my back hurts from the office chair', 'You could raise the chair so your feet are flat.'], ['what happened to the Titanic', 'The Titanic sank in 1912.'], ['is the contract signed?', 'The contract is signed on page 4.'],
+      ['my back hurts from the office chair', 'You could raise the chair so your feet are flat.'], ['capital of Japan', 'Tokyo.'], ['the tallest building in Riyadh', 'The PIF Tower, at 385 metres.'], ['I do not understand this clause', 'It says the tenant pays for repairs.'], ['ولدي طلع الأول', 'ألف مبروك!'], ['الفرق بين الصافي والإجمالي', 'الصافي هو ما تستلمه بعد الخصم.'], ['what happened to the Titanic', 'The Titanic sank in 1912.'], ['is the contract signed?', 'The contract is signed on page 4.'],
       ['ظهري يعورني من كرسي المكتب', 'حاول ترفع الكرسي شوي.'], ['وش صار لسفينة تايتنك', 'غرقت سفينة تايتنك سنة ١٩١٢.'],
     ] as const)
       expect([asked, onlyAnswered(said, asked)]).toEqual([asked, null]);
