@@ -13,11 +13,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 4. **The PDFium gate, for the Mac app, is passed at the join** (the coordinator's word 01-01 11:00 UTC, changed 12:24 UTC at the checker's proposal). The Mac app draws with PDFium; the browser build our checks use, the Windows app and the iPhone do not. A row judged with our own drawing counts as passed. Each time rows are joined on top of L145's repair the joining thread runs the whole engine suite with PDFium, the checker reruns that run as judge, and a row whose test fails there goes back. For Redact rows the judge's own tries are run once with PDFium on the joined version too, because a leak is the worst kind. **No installer counts as final until the last join has passed this gate.**
 
-## Count (updated 12:19 UTC, 01-01; 464 rows; recounted row by row at 12:19)
+## Count (updated 12:25 UTC, 01-01; 470 rows; recounted row by row at 12:25)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 376 | 8 (L78, L85, L96, L97, L103, L113, L124, L141) | 27 | 35 | 1 (L164) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 385 | 8 (L78, L96, L97, L103, L113, L124, L141, L147) | 23 | 33 | 4 (L164, L165, L166, L167) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -40,7 +40,7 @@ Read from the rows below; right to within two, because some cells hold several v
 12. **L134 to L138: five more places where Redact left the covered word in the saved file** (an XFA form's second copy; tags that describe a removed link, comment or field; the spoken text of a title drawn as shapes; a tagged table's summary; a form the page lists and never draws). Found by a builder by reading the code after L126, each shown by a test; all repaired at `73288200`, with the judge "Break-test opening, saving and converting" since 10:51 UTC. L139 holds nine rarer places of the same kind. L140: after Apply nobody is told that a bookmark still says the redacted heading (open, being built). **11:11 UTC: L134 to L139 pass with our own drawing at `73288200` (their judge); the run with PDFium is owed, then they count. New small row L148: 14 rarer kinds still keep the word.** **11:38 UTC: L134 to L139 PASS with PDFium too.**
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (42)
+## Open faults people will meet, in order of harm (49)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -48,54 +48,61 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 
 1. L129: Edit text: a date, phone or account number written with hyphens in Arabic text is turned round when another word of its paragraph is corrected. *being fixed*
 2. L145: Mac app only: the first half of the repair passed (words, looks, Redact marks read as in the browser). Left for the Mac: ticks in form boxes and some scans in page pictures, 8 rows; their repair is built and with the judge. *fix built, waiting for a judge*
-3. P62: iPhone and iPad Redact: a kept mark moves to other words when an earlier page is deleted or moved; Undo after Save brings the words back; search and the Library keep them (built, not compiled on a Mac yet). *being fixed*
-4. P63: iPhone and iPad Redact: a word marked by a tap, or an area drawn, can leave letters at its edge (repaired, not built on a Mac yet). *being fixed*
-5. K59: Ask ZOOD: asked what a file chosen in the file window says, it makes the answer up (5 of 8 questions; old in every version). *fix built, waiting for a judge*
-6. L154: A number set left to right beside an Arabic name is read with its sign at the other end: -7 as 7-, .5 as 5. (old; proven on ordinary PDFs; with its builder). *being fixed*
-7. L155: Redact on the computer: a recovery copy made before the redaction stays, with the words, and is offered as unsaved work (being repaired). *being fixed*
-8. C23: Scans: lengths, areas and weights saved wrong, sometimes with no warning, ten of twelve lengths on one page (built, going to its judge). *fix built, waiting for a judge*
+3. L147: A file given a password is still found in search by its words, computer and iPhone (built, with its judges). *sent back*
+4. P62: iPhone and iPad Redact: a kept mark moves to other words when an earlier page is deleted or moved; Undo after Save brings the words back; search and the Library keep them (built, not compiled on a Mac yet). *being fixed*
+5. P63: iPhone and iPad Redact: a word marked by a tap, or an area drawn, can leave letters at its edge (repaired, not built on a Mac yet). *being fixed*
+6. K59: Ask ZOOD: asked what a file chosen in the file window says, it makes the answer up (5 of 8 questions; old in every version). *fix built, waiting for a judge*
+7. L154: A number set left to right beside an Arabic name is read with its sign at the other end: -7 as 7-, .5 as 5. (old; proven on ordinary PDFs; with its builder). *being fixed*
+8. L155: Redact on the computer: a recovery copy made before the redaction stays, with the words, and is offered as unsaved work (being repaired). *being fixed*
+9. C23: Scans: lengths, areas and weights saved wrong, sometimes with no warning, ten of twelve lengths on one page (built, going to its judge). *fix built, waiting for a judge*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-9. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *sent back*
-10. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *sent back*
-11. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *fix built, waiting for a judge*
-12. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *sent back*
-13. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *fix built, waiting for a judge*
-14. L133: Edit text and PDF to Word are slower than in 0.4.45: finding a page of texts takes about 4 times as long (being repaired). *being fixed*
-15. L141: Arabic pages: what is copied, found and shown in Edit is in another order than what is seen; came with an unjoined repair, being mended. *sent back*
-16. L149: Mac app only: the blanks of a scanned form are not found (they are in the browser build and on iPhone); built, waits for its judge. *fix built, waiting for a judge*
-17. P64: iPhone and iPad: Arabic typed in the font Inter comes out as empty boxes (repaired, not built on a Mac yet). *being fixed*
-18. P65: iPhone and iPad: Copy on a page takes the old reading order for Arabic (repaired, not built on a Mac yet). *being fixed*
-19. P66: iPhone and iPad: Make searchable in a batch says nothing of pages on which nothing was read (repaired, not built on a Mac yet). *being fixed*
-20. P68: iPhone and iPad: how well scans of numbers, dates and codes are read was never measured (not a proven fault; measured at the next Mac run). *being fixed*
-21. L151: Arabic letterheads and forms: a phone number after its label on one line is read with its groups turned round (old; with its builder, not started). *being fixed*
-22. K60: Ask ZOOD: make the title black, or English, turns ZOOD itself dark or English at once. *being fixed*
-23. L157: Browser app: two different files of one name share their kept versions, so clearing one can clear the other (being repaired). *being fixed*
-24. L158: Redact says nothing of an AI conversation kept about the file, which can still hold the words (being repaired). *being fixed*
-25. L159: Browser version and iPhone: a comment or a filled form value from another program can be missing from page pictures (measured in the engine, not tried in the app). *being fixed*
-26. L162: Settings, My details: a name typed and not saved is lost when another page of Settings is opened, and nothing is said (old, in 0.4.45 too; built, waits for its judge). *fix built, waiting for a judge*
-27. L163: Not reproduced yet: brackets in headers, watermarks and filled form values made by ZOOD may be copied turned in Chrome and Edge. *being fixed*
+10. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *sent back*
+11. L97: Arabic lines with a percentage: 15% is read %15, and Edit moves the sign to the other side of the figure. *sent back*
+12. L100: Edit text: in English tables and forms without drawn lines, correcting a cell moves words into the next row (has a builder). *fix built, waiting for a judge*
+13. L103: Edit text: the English column of a page with English beside Arabic is cut into single lines, with commas at the wrong end. *sent back*
+14. L104: Edit text: an Arabic column of a table without lines is one text, and a correction moves a word up a row. *fix built, waiting for a judge*
+15. L114: Redact: a vowel sign of a redacted Arabic word can stay in the file (repair built, not handed over). *fix built, waiting for a judge*
+16. L133: Edit text and PDF to Word are slower than in 0.4.45: finding a page of texts takes about 4 times as long (being repaired). *being fixed*
+17. L141: Arabic pages: what is copied, found and shown in Edit is in another order than what is seen; came with an unjoined repair, being mended. *sent back*
+18. L149: Mac app only: the blanks of a scanned form are not found (they are in the browser build and on iPhone); built, waits for its judge. *fix built, waiting for a judge*
+19. P64: iPhone and iPad: Arabic typed in the font Inter comes out as empty boxes (repaired, not built on a Mac yet). *being fixed*
+20. P65: iPhone and iPad: Copy on a page takes the old reading order for Arabic (repaired, not built on a Mac yet). *being fixed*
+21. P66: iPhone and iPad: Make searchable in a batch says nothing of pages on which nothing was read (repaired, not built on a Mac yet). *being fixed*
+22. P68: iPhone and iPad: how well scans of numbers, dates and codes are read was never measured (not a proven fault; measured at the next Mac run). *being fixed*
+23. L151: Arabic letterheads and forms: a phone number after its label on one line is read with its groups turned round (old; with its builder, not started). *being fixed*
+24. K60: Ask ZOOD: make the title black, or English, turns ZOOD itself dark or English at once. *being fixed*
+25. L157: Browser app: two different files of one name share their kept versions, so clearing one can clear the other (being repaired). *being fixed*
+26. L158: Redact says nothing of an AI conversation kept about the file, which can still hold the words (being repaired). *being fixed*
+27. L159: Browser version and iPhone: a comment or a filled form value from another program can be missing from page pictures (measured in the engine, not tried in the app). *being fixed*
+28. L162: Settings, My details: a name typed and not saved is lost when another page of Settings is opened, and nothing is said (old, in 0.4.45 too; built, waits for its judge). *fix built, waiting for a judge*
+29. L163: Not reproduced yet: brackets in headers, watermarks and filled form values made by ZOOD may be copied turned in Chrome and Edge. *being fixed*
+30. L170: PDF to PowerPoint, and to Word with the layout kept: small black words come out grey, and a dark paragraph with white words in it comes out all white (being repaired). *being fixed*
 
 **Small**
 
-28. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *fix built, waiting for a judge*
-29. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *sent back*
-30. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *fix built, waiting for a judge*
-31. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
-32. L142: Edit text: a dollar, euro or number sign beside its figure in an Arabic line (nobody has it yet). *being fixed*
-33. L143: Edit text takes separate lines of nearly the same width, such as verses, for one paragraph. *being fixed*
-34. K58: Ask ZOOD: four Arabic wordings for making ZOOD the default PDF program now only get words (the price of a repair). *being fixed*
-35. L152: An Arabic line ending in a short English word on a page set from the left is read with that word first (rare). *being fixed*
-36. L153: Coming back to a tab goes to the top of its page, not to the place inside it (with its builder). *being fixed*
-37. L156: Redact: a second ZOOD window with the Library open can write its older index back, with the word in it (rare; being repaired). *being fixed*
-38. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (nobody has it yet). *nobody on it*
-39. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
-40. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-41. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-42. L6: 54 help guide PDFs name the website's old address. *being fixed*
+31. P58: iPad, Autofill: the switch misses some presses as it is turned on (the form is still filled after another press); cause not known. *fix built, waiting for a judge*
+32. L96: Arabic pages printed by Chrome: the closing quotation mark after an English word is read turned. *sent back*
+33. L121: Edit text: a corrected form line of underscores or dots ends a little sooner. *fix built, waiting for a judge*
+34. C24: Scans: a value loses its sign with no warning, 15% saved as 15 (rare: 3 pages of 507). *fix built, waiting for a judge*
+35. L127: One page at a time: an arrow key sometimes turns two pages or none on a busy computer (2 of 31 runs). *fix built, waiting for a judge*
+36. L132: Redact: when part of a vowelled Arabic word is redacted, a sign of the part that stays goes too. *fix built, waiting for a judge*
+37. L142: Edit text: a dollar, euro or number sign beside its figure in an Arabic line (nobody has it yet). *being fixed*
+38. L143: Edit text takes separate lines of nearly the same width, such as verses, for one paragraph. *being fixed*
+39. K58: Ask ZOOD: four Arabic wordings for making ZOOD the default PDF program now only get words (the price of a repair). *being fixed*
+40. L152: An Arabic line ending in a short English word on a page set from the left is read with that word first (rare). *being fixed*
+41. L153: Coming back to a tab goes to the top of its page, not to the place inside it (with its builder). *being fixed*
+42. L156: Redact: a second ZOOD window with the Library open can write its older index back, with the word in it (rare; being repaired). *being fixed*
+43. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (nobody has it yet). *nobody on it*
+44. L168: The notice after Redact misses a bookmark or title where the word stands joined to other letters (with its builder). *being fixed*
+45. L169: PDF to Word and Excel: in an Arabic sheet without grid lines whose names take two lines, the line over the table can run into the titles (2 of 1,472; came with a repair). *being fixed*
+46. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
+47. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+48. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+49. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
-## Open faults seen only in a made-up file or on a test machine (7)
+## Open faults seen only in a made-up file or on a test machine (8)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
@@ -104,6 +111,7 @@ Seen only in a file built to break ZOOD, or only in the tests. They stay on the 
 - L144: Scan and OCR: brackets turned in a made-up line (left of L113). *being fixed*
 - L125: A stream whose written length is a few bytes too long (left after L67). *fix built, waiting for a judge*
 - L113: A word tight between two empty brackets on a scan-read page is read with its brackets swapped. *sent back*
+- L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *fix built, waiting for a judge*
 - L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
 - G19: Test machine only: the first page turn is taken back 1 time in 20 on a badly overloaded machine. *being fixed*
 <!-- meet:end -->
