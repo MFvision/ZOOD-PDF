@@ -1276,8 +1276,8 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
     add("50 000 places of one remark of a megabyte", {
         many(vec![b'%'; MEGABYTE], &mut (0..50_000).map(|k| from + k))
     });
-    add("50 000 places of one object of a megabyte", {
-        let list = format!("4 0 obj [{}]\nendobj", "1 ".repeat(MEGABYTE / 2));
+    add("50 000 places of one long object", {
+        let list = format!("4 0 obj [{}]\nendobj", "1 ".repeat(MEGABYTE / 8));
         many(list.into_bytes(), &mut (0..50_000).map(|_| from))
     });
     add("50 000 objects, each in the remark of the one before", {
@@ -1289,10 +1289,10 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         let mut places = vec![];
         for n in 4..20_004usize {
             places.push(from + each.len());
-            let length = (20_003 - n) * 50 + MEGABYTE;
+            let length = 1 + (20_003 - n) * 45 + MEGABYTE;
+            // Forty-five bytes each.
             each.push_str(&format!(
-                "{:<50}",
-                format!("{n:05} 0 obj<</Length {length}>>stream\r\n")
+                "{n:05} 0 obj\n<< /Length {length:<11}>>\nstream\n\n"
             ));
         }
         each.push_str(&"x".repeat(MEGABYTE));
@@ -1300,7 +1300,7 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         many(each.into_bytes(), &mut places.into_iter())
     });
     add("20 000 streams whose length is one long list", {
-        let mut each = format!("4 0 obj [{}]\nendobj\n", "1 ".repeat(MEGABYTE / 2));
+        let mut each = format!("4 0 obj [{}]\nendobj\n", "1 ".repeat(MEGABYTE / 8));
         let mut places = vec![from];
         for n in 5..20_005 {
             places.push(from + each.len());

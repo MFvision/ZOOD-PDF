@@ -14,7 +14,8 @@ use crate::{Error, Result};
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SIDE: u32 = 16_384;
 /// An A3 page at 600 dpi has 70 million and a phone's largest photo 50: both
-/// were refused past 40. Decoded in colour, this many take 290 MB at most.
+/// were refused past 40. Measured in the web engine, an A3 page at 600 dpi takes
+/// 75 MB as a grey JPEG, 407 MB as a colour PNG and 603 MB as one with transparency.
 pub(crate) const MAX_PIXELS: u64 = 72_000_000;
 /// What a picture past these limits is refused with: it is not damaged, and
 /// the person is told so.

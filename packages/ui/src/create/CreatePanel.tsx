@@ -185,6 +185,9 @@ export function CreatePanel() {
   const report = status.kind === 'done' ? status.report : null;
   const unreadable = status.kind === 'done' ? status.report.unreadable : status.kind === 'failed' ? status.unreadable : [];
   const tooLarge = status.kind === 'done' ? status.report.tooLarge : status.kind === 'failed' ? status.tooLarge : [];
+  // What to do about it is another thing for a picture than for an Office file.
+  const documentsTooLarge = tooLarge.filter((name) => /\.(docx|xlsx|pptx)$/i.test(name));
+  const picturesTooLarge = tooLarge.filter((name) => !documentsTooLarge.includes(name));
   const listed = (names: readonly string[]) => [...new Set(names)].join(lang === 'ar' ? '، ' : ', ');
 
   return (
@@ -297,9 +300,14 @@ export function CreatePanel() {
           {t('create.unreadable', { names: listed([...refused, ...unreadable]) })}
         </p>
       )}
-      {tooLarge.length > 0 && (
+      {documentsTooLarge.length > 0 && (
         <p className="export-alert" role="alert">
-          {t('create.tooLarge', { names: listed(tooLarge) })}
+          {t('create.tooLarge', { names: listed(documentsTooLarge) })}
+        </p>
+      )}
+      {picturesTooLarge.length > 0 && (
+        <p className="export-alert" role="alert">
+          {t('create.pictureTooLarge', { names: listed(picturesTooLarge) })}
         </p>
       )}
       {report && report.cutShort.length > 0 && (

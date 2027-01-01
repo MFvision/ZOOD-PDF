@@ -179,8 +179,7 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
     };
     // Alone: it was only said that no PDF could be made.
     await choose([poster]);
-    await expect(panel(page)).toContainText('Too large to read here', { timeout: 60_000 });
-    await expect(panel(page)).toContainText('poster.jpg');
+    await expect(panel(page)).toContainText('Too large to read here, so left out: poster.jpg. Make a smaller copy', { timeout: 60_000 });
     await choose([scan]);
     await expect(status(page)).toHaveText(/^Made “.+\.pdf”\.$/, { timeout: 60_000 });
     expect(await pageCount(page)).toBe(1);

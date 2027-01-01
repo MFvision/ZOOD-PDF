@@ -349,35 +349,31 @@ fn a_file_inside() -> Vec<(&'static str, Vec<u8>)> {
             "in a string in a dictionary",
             far(&with(around("<< /A [ 1 (", ") ] >>"))),
         ),
-        ("in a string between objects", {
-            let sound = file(&objects());
-            let at = sound.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
-            let mut out = sound[..at].to_vec();
-            out.extend_from_slice(&around("(", ")\n"));
-            out.extend_from_slice(&sound[at..]);
-            far(&out)
-        }),
+        (
+            "in a string between objects",
+            far(&before_the_table(&file(&objects()), &around("(", ")\n"))),
+        ),
         ("the catalogue's place wrong, and a page's an older one", {
             // An update gave the page's content anew; the table was not told.
             let mut o = objects();
             o[content_of - 1] = stream(&format!("/Length {}", other.len()), other);
-            let old = file(&o);
-            let at = old.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
-            let mut out = old[..at].to_vec();
-            out.extend_from_slice(format!("{content_of} 0 obj\n").as_bytes());
             let words = content(HURT);
-            out.extend_from_slice(&stream(&format!("/Length {}", words.len()), &words));
-            out.extend_from_slice(b"\nendobj\n");
-            let table = out.len();
-            out.extend_from_slice(&old[at..]);
-            let out = replaced(
-                &out,
-                &format!("startxref\n{at}\n"),
-                &format!("startxref\n{table}\n"),
-            );
-            misplaced(&out, |n, at| at + 7 * usize::from(n == 1))
+            let mut newer = format!("{content_of} 0 obj\n").into_bytes();
+            newer.extend_from_slice(&stream(&format!("/Length {}", words.len()), &words));
+            newer.extend_from_slice(b"\nendobj\n");
+            misplaced(&before_the_table(&file(&o), &newer), |n, at| {
+                at + 7 * usize::from(n == 1)
+            })
         }),
     ]
+}
+
+/// `file` with `more` put in before its table, which is still found.
+fn before_the_table(file: &[u8], more: &[u8]) -> Vec<u8> {
+    let at = file.windows(6).rposition(|w| w == b"\nxref\n").unwrap() + 1;
+    let out = [&file[..at], more, &file[at..]].concat();
+    let said = |at: usize| format!("startxref\n{at}\n");
+    replaced(&out, &said(at), &said(at + more.len()))
 }
 
 /// `file` saying that its index is where there is none.

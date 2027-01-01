@@ -43,8 +43,9 @@ const MAX_TREE_DEPTH: usize = 256;
 /// How far from its place in the index an object's `12 0 obj` may end. An
 /// index can name a million places in the same long stretch of spaces.
 const MAX_HEADER: usize = 256;
-/// The most of a stream's dictionary that is read to see if it is an index.
-const MAX_INDEX_DICT: usize = 4096;
+/// The most blanks between a stream's data and its `endstream`. Each of many
+/// streams can have its length end in the same long stretch of them.
+const MAX_PADDING: usize = 1024;
 /// Objects numbered past this are not looked for: a file may claim any number,
 /// and the index is as long as the highest one.
 const MAX_LOST_NUMBER: u32 = 8_388_607;
@@ -74,9 +75,12 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
         _ => false,
     };
     let root = doc.and_then(|d| d.trailer.get(b"Root").and_then(Object::as_reference).ok());
+    // `lopdf` found no index either, and made one by looking for itself.
+    let made = doc.is_some_and(|d| d.xref_start == 0);
     // PDFium goes through the whole file when the index does not lead to the
-    // catalogue. An object said to be free is one deleted, unless that is it.
-    let whole = !root.is_some_and(|root| known(root.0));
+    // catalogue, and then goes by no place the index has. An object said to
+    // be free is one deleted, unless that is it.
+    let whole = made || !root.is_some_and(|root| known(root.0));
     let misplaced = |(number, entry): (&u32, &XrefEntry)| {
         matches!(entry, XrefEntry::Normal { .. }) && !known(*number)
     };
@@ -84,12 +88,25 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
         return None;
     }
     let standing = standing(bytes);
+    let right = |(number, &(_, at)): (&u32, &(u16, usize))| match entries.get(number) {
+        Some(XrefEntry::Normal { offset, .. }) if whole => *offset as usize == at,
+        Some(XrefEntry::Normal { .. }) => known(*number),
+        // Not in the index, or free: looked for only when none of it counts.
+        entry => !whole || matches!(entry, Some(XrefEntry::Compressed { .. })),
+    };
+    let from = match doc {
+        Some(doc) if !made => doc.trailer.clone(),
+        _ => standing
+            .trailer
+            .or_else(|| doc.map(|d| d.trailer.clone()))?,
+    };
+    let same_root = from.get(b"Root").and_then(Object::as_reference).ok() == root;
+    let all_right = same_root && standing.objects.iter().all(right);
     let lost: Vec<Place> = standing
+        .objects
         .iter()
-        .filter(|(number, _)| {
-            !known(**number)
-                && (whole || matches!(entries.get(number), Some(XrefEntry::Normal { .. })))
-        })
+        // Nothing stands behind the index written here when there was none.
+        .filter(|object| made && !all_right || !right(*object))
         .map(|(&number, &(generation, at))| Place {
             number,
             generation,
@@ -100,10 +117,6 @@ pub(crate) fn find_lost(doc: Option<&Document>, file: &[u8]) -> Option<(Vec<Plac
         return None;
     }
     let mut trailer = Dictionary::new();
-    let from = match doc {
-        Some(doc) => doc.trailer.clone(),
-        None => trailer_of_streams(bytes, &standing)?,
-    };
     for key in [b"Root".as_slice(), b"Info", b"ID", b"Encrypt", b"encrypt"] {
         if let Ok(value) = from.get(key) {
             trailer.set(key, value.clone());
@@ -137,72 +150,79 @@ fn header_at(file: &[u8]) -> usize {
     file.windows(5).position(|w| w == b"%PDF-").unwrap_or(0)
 }
 
-/// Every object that stands in the file at the start of a line, by number: its
-/// generation and place. Of two with one number the later is the newer. What
-/// is inside a stream is passed over, or a file kept in it would be taken for
-/// this one.
-fn standing(bytes: &[u8]) -> BTreeMap<u32, (u16, usize)> {
-    let mut found = BTreeMap::new();
-    let mut line = true;
-    // Once no `endstream` is left, the rest is not searched for one again.
-    let mut ends = true;
-    let mut at = 0;
-    while let Some(&b) = bytes.get(at) {
-        if b == b's' && bytes[at..].starts_with(b"stream") && !bytes[..at].ends_with(b"end") {
-            let data = at + b"stream".len();
-            let mut end = None;
-            if ends && matches!(bytes.get(data), Some(b'\r' | b'\n')) {
-                end = bytes[data..].windows(9).position(|w| w == b"endstream");
-                ends = end.is_some();
-            }
-            // With no end, what follows is looked at like the rest.
-            at = end.map_or(data, |n| data + n + b"endstream".len());
-            line = end.is_none();
-            continue;
-        }
-        if line && b.is_ascii_digit() {
-            if let Some((id, body)) = object_header(bytes, at) {
-                if (1..=MAX_LOST_NUMBER).contains(&id.0) {
-                    found.insert(id.0, (id.1, at));
-                }
-                at = body;
-                line = false;
-                continue;
-            }
-        }
-        // The header may follow the word before it on the same line.
-        line = is_space(b) && (line || b == b'\n' || b == b'\r')
-            || bytes[..=at].ends_with(b"endobj")
-            || bytes[..=at].ends_with(b"endstream");
-        at += 1;
-    }
-    found
+/// What a look through the whole file finds.
+#[derive(Default)]
+struct Standing {
+    /// Each object by number: its generation and place. Of two with one number
+    /// the later is the newer.
+    objects: BTreeMap<u32, (u16, usize)>,
+    /// The last trailer, or index kept in a stream, that names a catalogue.
+    trailer: Option<Dictionary>,
 }
 
-/// The trailer of a file that keeps its index in a stream, when nothing leads
-/// to it: that of the last such stream which names a catalogue.
-fn trailer_of_streams(bytes: &[u8], standing: &BTreeMap<u32, (u16, usize)>) -> Option<Dictionary> {
-    let mut places: Vec<usize> = standing.values().map(|(_, at)| *at).collect();
-    places.sort_unstable();
-    let mut end = bytes.len();
-    for at in places.into_iter().rev() {
-        // Read to where the next one starts, so no byte is read for two.
-        let object = object_header(bytes, at).and_then(|(_, body)| bytes.get(body..end));
-        end = at;
-        let Some(object) = object else { continue };
-        // Its kind stands near its start; no other object is read.
-        let start = &object[..object.len().min(MAX_INDEX_DICT)];
-        if !start.windows(5).any(|w| w == b"/XRef") {
-            continue;
-        }
-        if let Some(Object::Dictionary(dict)) = Reader::new(start).object() {
-            // Protected, the file could only be saved without its password.
-            if dict.has_type(b"XRef") && dict.has(b"Root") && !dict.has(b"encrypt") {
-                return Some(dict);
+/// Goes through the file as PDFium does when its index is no use: word by word,
+/// and each object as a whole. What is inside an object is not looked at: a file
+/// kept in a stream, or words in a string, would be taken for this file's own,
+/// and page 2 written with what they say (L40). It reads on from where an object
+/// ends, or where it could not be read further, so each byte once.
+fn standing(bytes: &[u8]) -> Standing {
+    let mut found = Standing::default();
+    let mut ends = Ends::new(bytes);
+    let mut reader = Reader::new(bytes);
+    loop {
+        reader.skip_space();
+        let at = reader.at;
+        let Some(b) = reader.peek() else { break };
+        if b.is_ascii_digit() {
+            let Some((id, body)) = object_header(bytes, at) else {
+                reader.take_while(is_regular);
+                continue;
+            };
+            if (1..=MAX_LOST_NUMBER).contains(&id.0) {
+                found.objects.insert(id.0, (id.1, at));
             }
+            reader = Reader::new(bytes);
+            reader.at = body;
+            let Some(Object::Dictionary(dict)) = reader.object() else {
+                continue;
+            };
+            let after = reader.at;
+            let Some(start) = reader.stream_data() else {
+                reader.at = after;
+                continue;
+            };
+            // Only a length written here is believed, as PDFium does: one in an
+            // object of its own could not be found yet.
+            let length = dict.get(b"Length").and_then(Object::as_i64).ok();
+            let length = length.and_then(|n| usize::try_from(n).ok());
+            if let Some(data) = ends.data(start, length) {
+                reader.at = start + data.len();
+            }
+            if dict.has_type(b"XRef") && dict.has(b"Root") {
+                // Protected, the file could only be saved without its password.
+                found.trailer = (!dict.has(b"encrypt")).then_some(dict);
+            }
+        } else if b == b'(' {
+            // A string outside every object, and what it says.
+            reader.at += 1;
+            reader.text();
+        } else if is_regular(b) {
+            let word = reader.take_while(is_regular);
+            if word == b"trailer" {
+                if let Some(Object::Dictionary(dict)) = reader.object() {
+                    if dict.has(b"Root") {
+                        found.trailer = Some(dict);
+                    }
+                }
+            } else if word.starts_with(b"endobj") {
+                // The next object may follow with nothing between.
+                reader.at = at + b"endobj".len();
+            }
+        } else {
+            reader.at += 1;
         }
     }
-    None
+    found
 }
 
 /// Puts back what `lopdf` dropped of `file`, the bytes `doc` was loaded from.
@@ -231,13 +251,14 @@ impl<'a> Ends<'a> {
     }
 
     /// The data of the stream starting at `start`: `length` bytes when the
-    /// word `endstream` stands after them, else up to where it does stand.
+    /// word `endstream` comes next after them, else up to where it does stand.
     fn data(&mut self, start: usize, length: Option<usize>) -> Option<&'a [u8]> {
         let bytes = self.bytes;
         if let Some(data) = length.and_then(|n| bytes.get(start..start.checked_add(n)?)) {
             let after = &bytes[start + data.len()..];
-            let after = &after[line_end(after)..];
-            if after.starts_with(b"endstream") {
+            let near = &after[..after.len().min(MAX_PADDING)];
+            let blanks = near.iter().take_while(|b| is_space(**b)).count();
+            if after[blanks..].starts_with(b"endstream") {
                 return Some(data);
             }
         }

@@ -122,7 +122,7 @@ One engine, one interface, thin hosts:
 packages/core/            the Rust engine (its own cargo workspace)
   warraq-core/src/tools/  one module per tool; every tool operation is added here
   warraq-core/tests/      tool tests, golden renders, robustness and hostile-input suites
-  vendor/                 hayro crates patched with hard limits (ZOOD-PATCHES.md in each)
+  vendor/                 hayro crates and lopdf, patched with hard limits (ZOOD-PATCHES.md in each)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
