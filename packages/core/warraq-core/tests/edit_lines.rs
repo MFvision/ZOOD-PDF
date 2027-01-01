@@ -149,6 +149,26 @@ fn the_cells_of_a_table_of_sentences_stay_apart() {
     assert_eq!(found.len(), 10, "{found:?}");
 }
 
+/// Sentences under one another in a column of a table that draws nothing, all
+/// nearly as long as the longest: one in Arabic, or in small letters, looks as
+/// if it went on from the one over it. Taken for one text, all the rows were
+/// written again as running words when a cell was corrected.
+#[test]
+fn the_sentences_of_a_column_are_not_one_text() {
+    let doc = open(&fixture("edit/tables-of-sentences.pdf"));
+    for (page, typed) in typed("tables-of-sentences").into_iter().enumerate() {
+        let found = texts(&doc, page);
+        // Of names at the middle of taller cells nothing tells that they are
+        // no lines of one text.
+        let asked = |text: &&String| page < 4 || text.split(' ').count() > 1;
+        let alone = |text: &&String| found.contains(&vec![text.to_string()]);
+        let shared: Vec<&String> = (typed.iter().filter(asked))
+            .filter(|text| !alone(text))
+            .collect();
+        assert_eq!(shared, Vec::<&String>::new(), "page {}", page + 1);
+    }
+}
+
 /// A browser draws the bullet of an item as a shape beside its first line.
 #[test]
 fn an_item_with_a_drawn_bullet_is_a_text_of_its_own() {
