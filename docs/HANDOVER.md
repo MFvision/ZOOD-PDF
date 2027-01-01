@@ -232,6 +232,10 @@ so a word added there is also somebody else's with a number or a letter after it
   The words beside a tick box are no heading there either.
 - «مقدم الطلب المشارك», «مقدم الطلب 2» are somebody else beside the one who applies (A38), as
   "Co-applicant" was. «المشارك» alone, or «الموظف المشارك», is who takes part: the person.
+- «المشترك» after another name is the second of two (A39): «مقدم الطلب المشترك», and «صاحب الحساب المشترك»
+  where the account's first holder is on the form too (`maybeAnother`). By itself it is a subscriber,
+  the person. So is "Event participant" or «المشارك في الدورة» (`TAKES_PART`); under "Event" alone
+  "Name" is the event's, and is asked.
 - Under "Employer" or «جهة العمل» the company's own details stay ticked and the rest is asked.
 - On a scan a misread word is not an unknown person. One reading's good heading stands for another's
   nonsense at the same spot (the English reader makes "la] Lb" of «طلب إجازة»), a title may have a letter

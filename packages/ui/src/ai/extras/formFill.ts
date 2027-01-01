@@ -5,7 +5,7 @@ import type { TextLineData } from '../../core/types';
 import type { FormModel, PageRect } from '../../forms/formTypes';
 import type { Prompt } from '../providers';
 import type { Box } from '../profile/fit';
-import { fieldTarget } from '../profile/wallet';
+import { fieldTarget, maybeAnother } from '../profile/wallet';
 import { fields, jsonIn, list, str } from './json';
 
 /**
@@ -210,7 +210,7 @@ export function fillableFields(model: FormModel, linesOf: (page: number) => read
     return target && who ? [{ field, who, asks: target === 'nameAr' ? 'nameEn' : target }] : [];
   });
   for (const { field, who, asks } of ticked) {
-    if (!who.includes('you') && ticked.some((other) => other.asks === asks && !other.who.some((one) => who.includes(one)))) field.asked = true;
+    if (ticked.some((other) => other.asks === asks && maybeAnother(who, other.who))) field.asked = true;
   }
   return fields;
 }
