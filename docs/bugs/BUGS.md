@@ -12,11 +12,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 2. **The faults people will meet come first**, in order of harm: the numbered list under "Open faults people will meet" below. Made-up-file rows stay on the list and are fixed, after the others.
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before.
 
-## Count (updated 06:28 UTC, 01-01; 355 rows; recounted row by row at 06:28)
+## Count (updated 06:33 UTC, 01-01; 359 rows; recounted row by row at 06:33)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 286 | 6 (H34, J17, K20, L54, P33, P51) | 11 | 32 | 5 (G23, K46, K47, K48, L79) | 8 (B5, H2, H3, H4, H5, H6, H18, P45) | 7 (D6, H14, J13, L18, P29, P46, P56) |
+| 287 | 6 (H34, J17, K20, L54, P33, P51) | 10 | 32 | 9 (G23, K46, K47, K48, L79, L80, L81, L82, L83) | 8 (B5, H2, H3, H4, H5, H6, H18, P45) | 7 (D6, H14, J13, L18, P29, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -27,11 +27,11 @@ Read from the rows below; right to within two, because some cells hold several v
 3. **C22: scans, what is left.** The fourth repair of scan reading passes since 04:28 UTC on Linux and on GitHub's Mac (C13 to C18, C20, C21: 3,009 of 3,412 values right against 2,442 before, unnamed wrong pages 12 against 118). Left, all old and worse before: a few values saved wrong with no page named (11,100.00 as 11,700.00 in a black-and-white ruled table, amounts in brackets, the time 1:10, Arabic ١١). No fix yet.
 4. **L56: Find and Redact on a page turned sideways** (Chrome's Arabic): the boxes lie beside the word, so a redaction can cover the wrong letters (118 of 3,507 boxes in 45 files). Repair built (PR 176 at `62bd9efc`) and with a judge since 05:45 UTC, together with L72 to L74 (a redacted word leaving its dots or first letter on the iPhone, or taking a neighbour's letters along on the computer).
 5. **H34: two tables read as one in Word and Excel** when they have only lines under their rows; the second heading goes into a cell (112 of 112 such pages). Its repair was sent back at 06:13 UTC: two tables are told apart now, but one table with section titles (a Word financial statement) is cut into three. Back with its builder. (G21, Ctrl+F in a form, passes since 04:47 UTC.)
-6. **L60 and L33, Edit text:** in a PDF from Google Docs with slanted words a corrected line disappears from the page (L60, found 04:14 UTC, older than tonight's work; no fix yet), and correcting one word takes the bold and the colour off the rest of its line (L33, built, comes next). L43 (a phone number's spaces) passes since 04:14 UTC.
+6. **L60 and L33, Edit text:** in a PDF from Google Docs with slanted words a corrected line disappears from the page (L60, found 04:14 UTC, older than tonight's work; no fix yet), and correcting one word takes the bold and the colour off the rest of its line (L33, built, comes next). L43 (a phone number's spaces) passes since 04:14 UTC. **06:33 UTC:** L33 passes at `83357312`; L60 is built (`d8f57663`) and goes to the third judge.
 7. **L78: lines of Arabic with English words in them are read in the wrong order** (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. Proven 06:00 UTC; its builder is on it. (K35, Ask ZOOD's false "I am deleting", passes since 06:18 UTC with the real lighter model.)
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (45)
+## Open faults people will meet, in order of harm (48)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -41,53 +41,56 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 2. L60: Edit text in a Google Docs PDF with slanted words: a corrected line disappears from the page. *being fixed*
 3. L56: On a page turned sideways with Chrome's Arabic, Find and Redact put their boxes beside the word: a redaction can cover the wrong letters. *fix built, waiting for a judge*
 4. P34: iPad: the app stops answering after a signature is placed, in Redact, and on a shared file. *being fixed*
-5. L33: Edit text: correcting one word takes bold and colour off the rest of the paragraph. *fix built, waiting for a judge*
-6. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
-7. L68: Redact: words in a title with running colours (as web pages print them) are covered in black but stay inside the saved file, where another reader prints them (computer and iPhone). *being fixed*
-8. L72: iPhone and batch Redact: a redacted Arabic word leaves its dots, and in one common web font its first letter (repair built, with a judge). *fix built, waiting for a judge*
-9. L76: Redact on the computer: one redacted word can turn the rest of the page black or lose its shadows and gradients (InDesign files, web pages). *being fixed*
+5. L26: iPhone and iPad: a file made from a protected one is not protected and nothing says so. *being fixed*
+6. L68: Redact: words in a title with running colours (as web pages print them) are covered in black but stay inside the saved file, where another reader prints them (computer and iPhone). *being fixed*
+7. L72: iPhone and batch Redact: a redacted Arabic word leaves its dots, and in one common web font its first letter (repair built, with a judge). *fix built, waiting for a judge*
+8. L76: Redact on the computer: one redacted word can turn the rest of the page black or lose its shadows and gradients (InDesign files, web pages). *being fixed*
 
 **A feature fails, or its result is wrong where the person can see it**
 
-10. P33: iPhone: a PDF made from an old Office file reads an Arabic comma as a letter when copied or searched (mend built, waits for a Mac run). *sent back*
-11. P55: iPad Edit: adding a word to a heading hides the start of the line while typing. *being fixed*
-12. L61: Edit text: correcting a word of a numbered or bulleted list item moves its words against the number. *being fixed*
-13. H34: PDF to Word and Excel: two tables with only lines under their rows are read as one, the second heading in its first cell. *sent back*
-14. L64: Arabic quotation marks « » are read inside out: copied text and Word files have them turned. *being fixed*
-15. L65: A title with a soft shadow is read with every letter twice (reported, not proven yet). *being fixed*
-16. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
-17. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
-18. J14: iPhone and iPad, PDF to Excel: Arabic tables come out back to front, deductions like (100) are left as text, codes lose their zeros (mended on the iPhone branch by the converter the computer uses; waits for a Mac run). *fix built, waiting for a judge*
-19. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
-20. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
-21. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
-22. L73: Redact on the computer takes letters of the line above or beside along (Google Docs, Word); repair built, 6 of 256 still do. *fix built, waiting for a judge*
-23. L74: iPhone and batch Redact: the first letters of a redacted Nastaliq word stay (repair built). *fix built, waiting for a judge*
-24. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
-25. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
-26. K46: Ask ZOOD (lighter model): an apology asked for in Arabic is a lone dash, pasted and called the draft. *nobody on it*
-27. K47: Ask ZOOD: «صغر حجم الملف» (make the file smaller) offers ring and icon sizes, never Compress. *nobody on it*
-28. L70: Arabic quotation marks and brackets beside Latin words are read facing the wrong way (found, copied, read aloud). *being fixed*
-29. L71: iPhone and batch Redact: on a page printed by Chrome the black box is small and in the wrong place, over other words. *being fixed*
+9. P33: iPhone: a PDF made from an old Office file reads an Arabic comma as a letter when copied or searched (mend built, waits for a Mac run). *sent back*
+10. P55: iPad Edit: adding a word to a heading hides the start of the line while typing. *being fixed*
+11. L61: Edit text: correcting a word of a numbered or bulleted list item moves its words against the number. *being fixed*
+12. H34: PDF to Word and Excel: two tables with only lines under their rows are read as one, the second heading in its first cell. *sent back*
+13. L64: Arabic quotation marks « » are read inside out: copied text and Word files have them turned. *being fixed*
+14. L65: A title with a soft shadow is read with every letter twice (reported, not proven yet). *being fixed*
+15. P38: iPad: the app lock leaves a sheet that was open usable. *fix built, waiting for a judge*
+16. K20: Ask ZOOD: everyday requests taken for a setting (6 of 34). *sent back*
+17. J14: iPhone and iPad, PDF to Excel: Arabic tables come out back to front, deductions like (100) are left as text, codes lose their zeros (mended on the iPhone branch by the converter the computer uses; waits for a Mac run). *fix built, waiting for a judge*
+18. P50: iPhone: taking an Arabic header off failed once in the screen test (app or test not settled). *being fixed*
+19. P37: iPad: the app closed by itself once in Settings after many files were added. *being fixed*
+20. P8: iPhone and iPad, suspected: a crash loses the last changes. *being fixed*
+21. L73: Redact on the computer takes letters of the line above or beside along (Google Docs, Word); repair built, 6 of 256 still do. *fix built, waiting for a judge*
+22. L74: iPhone and batch Redact: the first letters of a redacted Nastaliq word stay (repair built). *fix built, waiting for a judge*
+23. L78: Lines of Arabic with English words in them are read in the wrong order (copy, Find, read aloud, Word, Edit): 77 of 218 such lines in a test file. *being fixed*
+24. P57: iPhone and iPad, PDF to Word: tables are boxes of text over a picture, not real tables (by reading only). *being fixed*
+25. K46: Ask ZOOD (lighter model): an apology asked for in Arabic is a lone dash, pasted and called the draft. *nobody on it*
+26. K47: Ask ZOOD: «صغر حجم الملف» (make the file smaller) offers ring and icon sizes, never Compress. *nobody on it*
+27. L70: Arabic quotation marks and brackets beside Latin words are read facing the wrong way (found, copied, read aloud). *being fixed*
+28. L71: iPhone and batch Redact: on a page printed by Chrome the black box is small and in the wrong place, over other words. *being fixed*
 
 **Small**
 
-30. L59: Edit text: an underline is lost when its words are moved to the height of another underline close by and then corrected. *fix built, waiting for a judge*
-31. H35: Two tables still read as one in Word and Excel when a heading stands very close under the first, or two boxed tables touch (left after the repair of the larger fault). *being fixed*
-32. L75: A file with a wrong index in places converts to Word and PowerPoint as a picture with hidden words (came with a repair, rare). *being fixed*
-33. L77: With a slow or busy engine, a file being opened never opens if another tab is clicked before it has opened, and nothing is said. *being fixed*
-34. K44: Ask ZOOD: an order it cannot carry out, worded as a question, is shown as done with no "nothing was sent" beside it (5 of 20 wordings). *being fixed*
-35. K45: Ask ZOOD: small misreads of rare wordings ("open documents from yesterday" changes a setting, and others). *being fixed*
-36. L79: Library in the web app: a file picked for a hit and then saved again by another program does not open from that hit. *nobody on it*
-37. K48: Ask ZOOD (lighter model): a feeling is answered by repeating it. *nobody on it*
-38. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *nobody on it*
-39. G22: Search: on a second search the old words sometimes stay in the box, so nothing is found until it is cleared. *fix built, waiting for a judge*
-40. L63: Library: a hit whose file has become shorter sends the next file opened to the hit's page. *being fixed*
-41. L54: Edit: in a CV with a side column a paragraph is cut into several texts. *sent back*
-42. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-43. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *sent back*
-44. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-45. L6: 54 help guide PDFs name the website's old address. *being fixed*
+29. L59: Edit text: an underline is lost when its words are moved to the height of another underline close by and then corrected. *fix built, waiting for a judge*
+30. H35: Two tables still read as one in Word and Excel when a heading stands very close under the first, or two boxed tables touch (left after the repair of the larger fault). *being fixed*
+31. L75: A file with a wrong index in places converts to Word and PowerPoint as a picture with hidden words (came with a repair, rare). *being fixed*
+32. L77: With a slow or busy engine, a file being opened never opens if another tab is clicked before it has opened, and nothing is said. *being fixed*
+33. K44: Ask ZOOD: an order it cannot carry out, worded as a question, is shown as done with no "nothing was sent" beside it (5 of 20 wordings). *being fixed*
+34. K45: Ask ZOOD: small misreads of rare wordings ("open documents from yesterday" changes a setting, and others). *being fixed*
+35. L79: Library in the web app: a file picked for a hit and then saved again by another program does not open from that hit. *nobody on it*
+36. K48: Ask ZOOD (lighter model): a feeling is answered by repeating it. *nobody on it*
+37. G23: A tab clicked within a third of a second of a page key: the first file comes back a page behind, and the other tab shows the wrong page number. *nobody on it*
+38. L80: Edit text: bold Arabic that a browser drew by thickening turns plain when corrected (web-printed PDFs from a computer with no bold Arabic font). *nobody on it*
+39. L81: Edit text on web-font pages: a new word takes its neighbour’s colour. *nobody on it*
+40. L82: Edit text on web-font pages: a typewriter-style word loses its face; a number replaced in a cell can come out smaller. *nobody on it*
+41. L83: Edit text: when a correction moves a linked word, the place one clicks stays where the word was. *nobody on it*
+42. G22: Search: on a second search the old words sometimes stay in the box, so nothing is found until it is cleared. *fix built, waiting for a judge*
+43. L63: Library: a hit whose file has become shorter sends the next file opened to the hit's page. *being fixed*
+44. L54: Edit: in a CV with a side column a paragraph is cut into several texts. *sent back*
+45. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+46. P51: iPhone and iPad: a PDF made from an old .doc joins the headings of a table into one word. *sent back*
+47. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+48. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (9)
 
@@ -638,6 +641,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 06:33 UTC: the count holds the fourth judge's **L33 PASS at `83357312`** (with limits) and its four small rows L80 to L83 (Edit text; no builder named yet; the judge suggests L33's builder).
 - 01-01 06:33 UTC, fourth judge: G22 PASSES at `f6cb40fb` (one commit on the passed `ec5ceae8`): its test fails before and passes 30 of 30, my four lists clean (24 of 24, 80 of 80, 12, 8), 89 neighbours pass.
 
 - 01-01 06:30 UTC, fourth judge: L33 PASSES at `83357312` with limits (2,051 corrections on 13 new pages: 140 kept every look before, 2,017 now); never `98b17b21` alone. Four small rows for what is left: L80, L81, L82, L83. For the computer extra judge: `83357312` against `d2334d3c` changes what `export.lines` tells the converter on 213 of 413 uncorrected pages (runs and a baseline where there were none); with L33 alone only 3 pages differ, so it comes with L44's side; the Word files of 156 PDFs keep the same words.
