@@ -1,6 +1,6 @@
 import { namesOf, stepFor } from './book';
 import type { BookEntry, BookStep } from './book';
-import { choiceNames, choiceSaid, plain, SETTINGS_BOOK, switchOf } from './settingsBook';
+import { choiceNames, choiceSaid, ITS_OWN_ASK, plain, SETTINGS_BOOK, switchOf } from './settingsBook';
 import type { SettingAsk, SettingEntry } from './settingsBook';
 import { translate } from '../i18n/messages';
 import { normalize } from '../ai/chat/commands';
@@ -82,6 +82,7 @@ const TELLS_OF = /\b(?:i|he|she|we|they|my|his|her|our|their|an?|is|are|was|were
  */
 function choiceAskedFor(one: Candidate, words: string, said: readonly string[]): boolean {
   if (one.kind === 'book') return true;
+  if (ITS_OWN_ASK.test(plain(words))) return false;
   const entry = one.entry as SettingEntry;
   // "Light" is in "light mode", and is a choice all the same.
   const choices = new Set((entry.choices ?? []).flatMap(choiceNames).flatMap(wordsOf));

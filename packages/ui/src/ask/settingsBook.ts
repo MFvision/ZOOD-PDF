@@ -985,12 +985,16 @@ function bareChoice(words: string, said: string, desktop: boolean): SettingAsk |
   return null;
 }
 
+/** Names of choices that are a request of their own when nothing else is said: files to open or bring back, a person choosing. */
+export const ITS_OWN_ASK = /^(?:please )?(?:open documents|all open|رجع الملفات|اختار بنفسي)(?: please| لو سمحت)?$/;
+
 /**
  * A choice so plainly one setting's that it names the setting too: "read
  * right to left", "save results next to the original". Only a choice of
  * two words or more, of one setting alone, and asked about.
  */
 function choiceAlone(words: string, said: string, desktop: boolean): SettingAsk | null {
+  if (ITS_OWN_ASK.test(said)) return null;
   if (!asksAboutSetting(words) && !/^(?:read|reading|اقرا|القراءه)(?= |$)/.test(said)) return null;
   const found: SettingAsk[] = [];
   for (const entry of SETTINGS_BOOK) {
