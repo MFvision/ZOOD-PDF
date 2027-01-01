@@ -729,7 +729,12 @@ holds the test of each fix.
   by ZOOD's own reader with every sheet (the viewer gave the first alone), without its colours, which
   the card says. **Tried:** the engine and the reader on Linux, with real PDFs of Apple's writer
   whose names were taken out; the app's half is written and waits for a run on GitHub's Mac.
-- **The rest of that (2027-01-01), written and tried on Linux, not yet run on a Mac.** A page break or a
+- **The rest of that (2027-01-01).** GitHub's Mac has run it: every word reads right on both simulators
+  (run 53087769517), and one unreadable sign was left in the .doc and one in the .ppt. That was an empty
+  box the system draws, seen on the page too, where a page break and a slide's small bullet stood.
+  `MakePDF.swift` now takes the break out and writes the bullet as one the iPhone has (tried in Chromium
+  only), and the engine cuts a box left beside whole words from the page (tried on the two PDFs of that
+  run, kept in `tests/fixtures/legacy/iphone/`); a Mac has not run these two yet. Before that: a page break or a
   picture's place read back as an unreadable sign: it is a space now. A comma Apple left without a
   name could be taken for a letter ("حساب،" read "حسابة"): a word that is whole without the sign
   now speaks against that. The headings of an old Word table read as one word where their cells

@@ -277,6 +277,18 @@ fn read(bytes: Vec<u8>) -> Result<Vec<String>, CoreError> {
     Ok(out)
 }
 
+/// What stands between two spaces on the pages with an unreadable sign in it.
+fn with_signs(bytes: Vec<u8>) -> Result<BTreeMap<String, usize>, CoreError> {
+    let doc = Document::open(bytes, None)?;
+    let mut out = Vec::new();
+    for page in 0..doc.page_count().min(MAX_PAGES) {
+        let text = doc.extract_text(page)?;
+        let signs = text.split_whitespace().filter(|w| w.contains('\u{FFFD}'));
+        out.extend(signs.map(str::to_string));
+    }
+    Ok(counted(out))
+}
+
 /// The stand-ins that are on the pages, and only ever alone or at the edge of a
 /// word that is one of the file's without them.
 fn beside_words(
@@ -304,19 +316,60 @@ fn beside_words(
     beside
 }
 
+/// The PDF without the empty boxes its writer drew for signs the font has not
+/// (a page break, a slide's small bullet), and how many words have one still.
+/// They are cut only where the words they stand beside are whole without them:
+/// inside a word one may be a letter, and is to be seen.
+fn without_boxes(
+    pdf: Vec<u8>,
+    known: &BTreeMap<Vec<char>, usize>,
+) -> Result<(Vec<u8>, usize), CoreError> {
+    let mut doc = PdfDocument::open(pdf.clone(), None)?;
+    let pages = doc.without_boxes()?;
+    if pages.is_empty() {
+        return Ok((pdf, 0));
+    }
+    doc.cut_boxes(pages)?;
+    let clean = doc.save_to_vec()?;
+    let before = with_signs(pdf.clone())?;
+    let after = with_signs(clean.clone())?;
+    let broken = before
+        .iter()
+        .filter(|(word, times)| after.get(*word).copied().unwrap_or(0) < **times)
+        .filter(|(word, _)| {
+            words(&word.replace('\u{FFFD}', ""))
+                .any(|rest| !known.contains_key(&rest.chars().collect::<Vec<_>>()))
+        })
+        .count();
+    Ok(if broken == 0 {
+        (clean, 0)
+    } else {
+        (pdf, broken)
+    })
+}
+
 /// The PDF with its letters named, how many were, and how many words on its
 /// pages still have one that is not.
 pub fn mend(pdf: Vec<u8>, text: &str) -> Result<(Vec<u8>, usize, usize), CoreError> {
-    let original = PdfDocument::open(pdf.clone(), None)?;
-    let mut open: Vec<Gap> = original.unnamed_codes();
-    if open.is_empty() {
-        return Ok((pdf, 0, 0));
-    }
     let known: BTreeMap<Vec<char>, usize> = counted(words(text))
         .into_iter()
         .take(MAX_WORDS)
         .map(|(word, times)| (word.chars().collect(), times))
         .collect();
+    let (bytes, named, unread) = letters_named(pdf, &known)?;
+    let (bytes, boxed) = without_boxes(bytes, &known)?;
+    Ok((bytes, named, unread + boxed))
+}
+
+fn letters_named(
+    pdf: Vec<u8>,
+    known: &BTreeMap<Vec<char>, usize>,
+) -> Result<(Vec<u8>, usize, usize), CoreError> {
+    let original = PdfDocument::open(pdf.clone(), None)?;
+    let mut open: Vec<Gap> = original.unnamed_codes();
+    if open.is_empty() {
+        return Ok((pdf, 0, 0));
+    }
     let mut names: BTreeMap<Gap, String> = BTreeMap::new();
     let mut steps = MAX_STEPS;
     let mut readings = 0;
@@ -337,7 +390,7 @@ pub fn mend(pdf: Vec<u8>, text: &str) -> Result<(Vec<u8>, usize, usize), CoreErr
             trial.name_codes(&with)?;
             let shown = counted(read(trial.save_to_vec()?)?);
             let ours: HashSet<char> = letters.iter().copied().collect();
-            let learnt = learn(&shown, &known, &ours, &mut steps);
+            let learnt = learn(&shown, known, &ours, &mut steps);
             for (gap, c) in part.iter().zip(&letters) {
                 if let Some(is) = learnt.get(c).filter(|is| !is.is_empty()) {
                     names.insert(*gap, is.clone());
@@ -366,7 +419,7 @@ pub fn mend(pdf: Vec<u8>, text: &str) -> Result<(Vec<u8>, usize, usize), CoreErr
                 .map(|(gap, c)| (*gap, c.to_string())),
         );
         trial.name_codes(&with)?;
-        let beside = beside_words(&read(trial.save_to_vec()?)?, &letters, &known);
+        let beside = beside_words(&read(trial.save_to_vec()?)?, &letters, known);
         spaces.extend(
             part.iter()
                 .zip(&letters)
