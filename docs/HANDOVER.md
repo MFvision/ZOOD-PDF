@@ -117,6 +117,14 @@ fixed, each with a test that fails on the commit before its fix.
   questions it passes over are not marked: nothing in "Yes, see you then" says which it answers.
 - **Words everyone says all day** ("say it again", "never", "none of them", «دايما») picked a
   setting's choice by themselves and changed it with a tick (`WEAK` in `ask/fuzzy.ts`).
+- **A choice's own word, said of something else** ("my flight was long", "my car is red",
+  "orange juice", «القوائم المالية جاهزة») changed the sidebar, the accent colour or the theme, with a
+  tick. A setting known only by a word of one of its choices now has to be asked for ("make it
+  green", «ابي الزجاج»), or be all that was said ("purple"): `choiceAskedFor` in `ask/fuzzy.ts`.
+- **An order worded as whether it may be** ("what are the odds of cancelling my membership today",
+  «هل ممكن يتحول المبلغ») and answered as if it were done has the truth beside it: the answer has
+  to say how likely, how, or yes or no (`saysIfItMay` in `ask/checks.ts`). The weather remarked on
+  ("it is hot today") is not looked up on the web.
 - **A reply with a phone or other long number, a web, email or street address, a date (Hijri too),
   or a flight, parcel, office or P.O. box number found in nothing it was given** waits for the person before it is pasted, as an amount did (`unprovenDetails`).
 - **Downloads** of the models and the voices are held by one owner outside the screen that shows
