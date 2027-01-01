@@ -42,3 +42,22 @@ web build exit 0
   76 passed (8.3m)
 
    The builder found the same on its side and sent d457a53b for it (in a0ffa70e); judged next, with this test run many times.
+
+4. The newest joined head, PR 165 at 5b1549f5 (A38, A39, A40, H28, H30, H31, H32 joined by hand as new commits), 2027-01-01 03:07 UTC, unit side:
+##### joined: 5b1549f5
+--- the builder's tests (extras, profile)
+ Test Files  11 passed (11)
+      Tests  840 passed (840)
+--- the judge's files
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 752 passed (753)
+TOTAL things ticked 0 of 21; own lost 1 of 29; others ticked 0 of 7; pairs wrong 0 of 5
+TOTAL pairs wrong 0 of 20; turned wrong 0 of 5; own lost 0 of 25; events ticked 0 of 9; others ticked 0 of 3
+TOTAL row wrong 0 of 23; beyond wrong 0 of 12; own lost 0 of 22; English wrong 0 of 5
+--- judge's failing lines that differ, before and after:
+--- all unit tests of the interface at 5b1549f5
+ Test Files  244 passed | 7 skipped (251)
+      Tests  3712 passed | 91 skipped (3803)
+=== done 03:07
+   The judge's three tables (A38, A39, A40) are line for line the same as on PR 175's own head 74322c02 (no line differs).

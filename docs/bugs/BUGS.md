@@ -98,12 +98,11 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 54. L6: 54 help guide PDFs name the website's old address. *being fixed*
 55. K18: Phone control and Ask ZOOD: three suspicions, only read, not proven. *being fixed*
 
-## Open faults seen only in a made-up file or on a test machine (9)
+## Open faults seen only in a made-up file or on a test machine (8)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
 - L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
-- L49: A tick box and a text box that share one name (no form writer makes one): renamed, Undo, Save draws the tick box again. *being fixed*
 - L47: A file with a wrong index and page objects inside a badly made stream: page 2 differs from the screen in 9 of 31 files. *being fixed*
 - L48: Three files made to waste time take one to three minutes to open. *being fixed*
 - L37: A box whose flag is written in five ways no program writes. *fix built, waiting for a judge*
@@ -592,6 +591,7 @@ been written down as tests yet; rows are added when it names them.
 
 ## Log
 
+- 2027-01-01 03:08 UTC: the checker's My details cases on the newest joined 1.0 code `5b1549f5` (A38, A39, A40 joined by hand): 752 of 753, and the three tables are line for line those of PR 175's own head; all 3,712 unit tests pass there (`evidence/JOIN-02495a28-own-tries-judge1.txt`, part 4). PR 176's passes (`a0ffa70e`, `6fd4e061`) are not joined yet.
 - 2027-01-01 03:06 UTC: **L19, L39 and L42 pass at `a0ffa70e`, and L46 at `6fd4e061`** (draft PR 176; the checker): Undo of a first choice works for every radio button, drop-down and list; Undo pressed while an answer or a link is still being written takes back the right step (timing tests 180 of 180, the checker's quick tries 90 of 90); a field linked or renamed and deleted at once comes back with Undo; Escape closes a viewer's window from the moment it shows. Each fix's tests fail with that fix taken out. New row **G21** from PR 158's builder (Ctrl+F in a form types the search words over the first field), with its fix already built; with the fourth judge.
 - 2027-01-01 03:03 UTC: second judge, Linux only. The engine's whole suite at `229d2988` (PR 174) has ended: 885 passed, 0 failed, 7 ignored. The pass of L34, L35 (a, c), L40 and L41 stands as written (`evidence/L40-L41-second-round-229d2988-judge2.txt`, point 7).
 - 2027-01-01 02:59 UTC: **L27 and L45 pass at `2279a4d8`** (computer extra judge): quick Combine no longer calls an unprotected file protected, and no engine code shows in the window. New row **L50**, people will meet it: a file that only limits printing, combined with a protected one, is refused with "This password does not open the file". Count moved for the third judge (PR 168's second round at `76ef80cf`: K28, K29, K32, K33, K34 pass; L38 passes at `a0ffa70e`; new small rows K40, K41, L49).
