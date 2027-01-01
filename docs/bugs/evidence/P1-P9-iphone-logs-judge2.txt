@@ -156,7 +156,7 @@ Not done: nothing was run by the judge; no real iPhone or iPad; no run that has 
 0c9a9f0b (run 53050106708 on b9896024 was still going at 23:25 UTC).
 
 ================================================================================================
-Part 2. 2027-01-01 03:25 UTC. Run 53067641212 on 8991b284 (branch claude/project-thread-6pyqzp,
+Part 2. 2027-01-01 03:18 UTC. Run 53067641212 on 8991b284 (branch claude/project-thread-6pyqzp,
 the join of the iPhone fixes), GitHub's Mac, simulators. Read from the job logs (copies in
 /mnt/project-files/iphone-joined/run4/). Nothing was run by the judge. Counts made by a script
 over the "Test Case ... passed/failed" lines.
