@@ -1,0 +1,88 @@
+L145, the picture side: 4f4e4411 (its tests d911b7cc) on 022db412, by "Fix opening and saving faults"
+Second judge, 2027-01-01. Everything here ran on Linux, with the engine built as the MAC app has it (feature pdfium)
+and PDFium 161 from pypdfium2 (the Mac app carries 155). Nothing ran on a Mac. Windows, iPhone and the browser never
+paint with PDFium, so nothing here changes what they show, except one new operation (part 8).
+Tools, lists and results: /mnt/project-files/judge-finds/pdfium-judge2/ (README.md; results/p3/ for this commit).
+"Before" = the engine at 587d3124 with PDFium (022db412 adds only tests and an example to it); "plain" = the same
+tree built without PDFium, which is what a browser and Windows have.
+
+1. The repair's own tests (measured)
+- The three new tests on the commit before the repair (d911b7cc) with PDFium: all three FAIL
+  (a_box_is_drawn_the_same_in_a_form_and_in_none, an_empty_drop_down_has_no_arrow_on_the_page,
+  a_scan_is_read_from_the_picture_our_own_reader_draws), beside the 8 of drawn_states that failed already.
+- At 4f4e4411 with PDFium: 652 passed, 0 failed (4 left out by their authors). Plain: 650 passed, 0 failed (the two
+  more are the tests that need PDFium, and both found it). All 12 tests that failed with PDFium at 022db412 pass:
+  drawn_states 8, redact_pictures 2, turned_pictures 1, golden 1.
+  (My slip: 18 seconds before the PDFium run ended I switched that folder to another commit. Its programs were built
+  long before, and the two commits differ in no file a test reads except source; the plain run was started again.)
+
+2. Fresh forms of my own, painted by the plain engine and by PDFium (mkforms.py; 12-point squares that differ)
+- 32 forms (4 forms, each whole and damaged 7 ways: no form list, no names, no kinds, both, no pictures, kept off the
+  screen, for paper only): before, 8 of 32 pages differ (with no form list PDFium painted no tick, no name, no value;
+  looked at). After: 32 of 32 the same in every square.
+- The same forms turned 90, 180, 270, cropped, cropped and turned, and with a page unit of 2 (96 files): before 48
+  differ, after 96 of 96 the same.
+
+3. 940 pages of 746 PDFs painted both ways (pic.py; the repository's samples and the judges' pages; 5 more files
+ask for a password)
+                         the same   differ   of another size
+  before                   835        21          84
+  after                    920        20           0
+  90 pages better, none worse. (The other size was PDFium's picture 1 to 4 dots off in height.)
+What still differs after, all looked at:
+- forms/choices-plain.pdf (39 squares) and forms/choices-list-ar.pdf (35): lists and fields that have no picture of
+  their own. PDFium paints their values, our own drawing paints none (row L159). A drop-down that HAS a value still
+  shows PDFium's value and grey arrow ("Jeddah ▾"); only an empty one lost its arrow. And see part 9.
+- variant-arabic-metadata-outlines-annots.pdf (78), redact/hidden-words.pdf (13), hidden/everything.pdf (4): comments
+  and a field word PDFium makes a picture for and ours leaves out (L159).
+- B_wmf_welcome... (19) and 14 pages with 1 to 3 squares: edges of letters.
+
+4. The reading side still holds at this commit
+- My 1,152 redaction tries: every saved file is the same with PDFium, without, and as at 022db412.
+- 480 paragraphs corrected, moved and deleted: 480, 480 and 480 saved files the same with PDFium and without.
+- 752 PDFs, 19,161 answers of the engine (words, lines, tables, form boxes, the page's picture, redaction, Edit):
+  8 differ, all in the one file with a password, which differs on every run with one engine too. The page's picture
+  answers the same in 944 of 944 (87 differed by a dot of height before).
+
+5. The three tests the builder changed to ask our own drawing (its own request to look hard)
+- golden.rs: the references are pictures our own engine drew, so asking our own drawing is the comparison the test
+  always meant. Right.
+- redact_pictures.rs: before and after a redaction are now compared as our reader draws them, AND the test still asks
+  that what a person is shown after (PDFium, in the Mac app) is like it: inside the mark and elsewhere. It passes
+  with PDFium. What it no longer asks: that PDFium's picture BEFORE the redaction equals the one after. By the two
+  failures at 022db412 that is PDFium painting two rare pictures otherwise to begin with (a JPEG 2000 picture with a
+  see-through layer of its own, 11,742 points; a JBIG2 scan cut in two parts by the test, shown white), not the
+  redaction changing them. Not measured by me outside the test; among my 940 pages no scan is shown otherwise.
+- turned_pictures.rs, the corner scan (row L118): the row is about what is READ, and the reader's picture is sharp
+  (the test passes with PDFium, 0.25 allowed). What PDFium itself paints for that page I made again outside the test
+  (results/p3/corner-mk.py, corner-cmp.py): the page that shows only a corner of the large JPEG 2000 picture is
+  softer than the same corner of the whole picture (sharpness 2.17 against 3.98; MuPDF 3.87 and 3.87; 1.95 grey
+  steps apart on average). So on the Mac's screen such a page looks a little soft, as it did before; a look only,
+  and only where most of a JPEG 2000 picture lies off the page. Picture: corner-pdfium-cut_pdfium-whole_mupdf-cut.png.
+
+6. Speed of painting a page with PDFium, before and after (time-paint.py; the quicker of two goes, the two builds in
+turn): 32 forms 0.09 s and 0.11 s in all (the slowest form 3 ms to 8 ms); 150 PDFs 1.39 s and 1.38 s.
+
+7. Browser tests at this commit (our own engine; the new operation ocr.look is what the scan reader now asks):
+ocr.spec.ts, scan-fill.spec.ts, turned-scan.spec.ts, library-ingest.spec.ts, print.spec.ts: 35 passed, 0 failed
+(13.7 minutes; results/p3/browser-specs-4f4e4411.log).
+
+8. The picture a scan is read from (ocr.look; ocrlook.py): asked of the engine with PDFium and without, at twice the
+size, on the first and last page of the 752 PDFs: 944 pictures, every one the same byte for byte (5 files ask for a
+password). In our own reader "look" and "render" are one function (read in hayro_backend.rs), so a browser and
+Windows read a scan from the same picture as before.
+
+9. Found on the way, old, the Mac app only: row L174
+tests/fixtures/forms/choices-list-ar.pdf holds two lists with Arabic options and no picture of their own. PDFium's
+painter writes the options BACKWARDS, letter by letter («الرياض» as «ضايرلا»), in the engine's picture of the page.
+MuPDF writes them right; our own drawing leaves them out (L159). Picture of the four painters:
+results/p3/arabic-list-four-painters.png. The same before this repair. On the app's screen the lists are right (they
+are shown by the form's own controls: form-fill.spec.ts clicks them), and a file ZOOD saved carries ZOOD's own
+picture of the list. Where the engine's picture is used in the Mac app: printing, Export to pictures, Compare, the
+phone's pictures, the small pictures of Home (read in the code: render_page in print/printPages.ts,
+export/runExport.ts, compare/ComparePanel.tsx, remote/pageQueue.ts, home/recentPicture.ts). NOT tried in the app.
+
+10. Left, and not done
+- L159 (our own drawing leaves out comments and values with no picture) is untouched, as its builder says.
+- The JPEG 2000 picture with a see-through layer of its own, paler in PDFium: the builder's word, not measured by me.
+- No Mac run. The Mac app carries PDFium 155, these runs used 161.
