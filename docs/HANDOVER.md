@@ -180,6 +180,21 @@ fixed, each with a test that fails on the commit before its fix.
   how it will go, no longer has the line (`saysHowItWillBe`). It is still a rule about words: a new
   wording can slip by.
 - **Esc just after a guided click** still took one more look at the screen. It does not now.
+- **Asked of one thing on the page, and ZOOD itself turned** (2027-01-01): «خل العنوان أسود» made the app
+  dark, «خل العنوان بالإنجليزي» made it English, "make the amount bigger" zoomed. What is asked of a title,
+  a word, a name, a date or the signature is now read as that (`ask/parts.ts`, two lists of things: a
+  missing one is one word there), and no setting, zoom or Compress answers it. Every thing with every
+  change is tried in `coverage.test.ts`. Of 57 requests written after the rule 4 still touched a setting
+  and 3 of those were repaired; «خل الكلام بالإنجليزي» still shows the spoken answers' setting. ZOOD has
+  no command that makes a title black by itself, so the model answers such a request.
+- **ZOOD as the program for PDFs**, asked for in any order of words, in both languages (`opensPdfs`,
+  `ask/settingsBook.ts`). It was known by whole phrases, and 8 of 20 wordings got only words. Another
+  thing said after it ("on page five") is not this.
+- **A reply that is the sender's own question** was pasted when the picture of their window was read
+  a little otherwise, as GitHub's machine did. The question is now held beside theirs word by word
+  (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of seven, and two run together
+  or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A short
+  question from which the picture lost a whole word is still not noticed.
 - **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
   now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
