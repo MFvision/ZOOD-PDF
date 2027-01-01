@@ -118,16 +118,6 @@ export async function runQuick(run: QuickRun): Promise<void> {
   if (tool.id === 'topdf') return convertAll(run, out);
 }
 
-/** Whether the file asks for a password: tried without one. */
-async function asksOnItsOwn(client: CoreClient, path: string): Promise<boolean> {
-  try {
-    void (await client.open(await readBatchFile(path))).free();
-    return false;
-  } catch (error) {
-    return asksPassword(error);
-  }
-}
-
 /** What keeps a file from being read, by itself and with the password given; null when nothing does. */
 async function whyClosed(client: CoreClient, path: string, password?: string | null): Promise<FileState | null> {
   let phase: FailedPhase = 'read';
@@ -163,13 +153,18 @@ async function notCombined({ files, client, signal }: QuickRun, passwords: reado
   });
 }
 
-/** Which of the passwords given opens each file: the last one, or one given before for another file. */
+/**
+ * What opens each file: nothing, for most, then the last password given, or one
+ * given before for another file. Nothing first: a PDF that only limits
+ * printing or copying opens for everybody, and refused the password typed for
+ * the file beside it (L50, 2027-01-01).
+ */
 async function passwordsOf({ files, client, password, earlier = [], signal }: QuickRun): Promise<(string | null)[]> {
   const last = password || null;
   const found = files.map(() => last);
-  if (!last || earlier.length === 0) return found;
+  if (!last) return found;
   for (const [key, file] of files.entries()) {
-    for (const tried of [last, ...earlier]) {
+    for (const tried of [null, last, ...earlier]) {
       if (signal.aborted) return found;
       if (await whyClosed(client, file.path, tried)) continue;
       found[key] = tried;
@@ -181,7 +176,7 @@ async function passwordsOf({ files, client, password, earlier = [], signal }: Qu
 
 /** Every file into one, in the order given, beside the first. */
 async function combineAll(run: QuickRun, suffix: string, out: Output) {
-  const { files, client, password, signal, onState, onOutput } = run;
+  const { files, client, signal, onState, onOutput } = run;
   files.forEach((_, key) => onState(key, { state: 'working', step: 0 }));
   const passwords = await passwordsOf(run);
   let made = false;
@@ -196,9 +191,8 @@ async function combineAll(run: QuickRun, suffix: string, out: Output) {
     const written = await writeBatchResult(new Uint8Array(bytes), out.name(first.name, suffix, 'pdf'), out.target(first.path));
     onOutput(0, written);
     for (const [key, file] of files.entries()) {
-      // One password was typed for them all: which of them ask for it is found out, and said of those alone.
-      const asks = password !== undefined && password !== '' && (await asksOnItsOwn(client, file.path));
-      onState(key, { state: 'done', output: baseName(written), ...(asks && { leftOut: [{ key: 'openCopy.combined' as const, params: { name: file.name } }] }) });
+      // Said of those alone that did not open without one.
+      onState(key, { state: 'done', output: baseName(written), ...(passwords[key] !== null && { leftOut: [{ key: 'openCopy.combined' as const, params: { name: file.name } }] }) });
     }
   } catch (error) {
     const states = made ? files.map(() => failure(error)) : await notCombined(run, passwords, error);

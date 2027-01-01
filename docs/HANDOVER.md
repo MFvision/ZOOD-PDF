@@ -54,6 +54,9 @@ one "not a PDF" beside a damaged one.
   would lack every other file, and say "done".
 - **Two files with a password each** are combined once both were typed: the passwords given in the
   window are kept until it closes, in memory only.
+- **No file is given a password it does not ask for (L50).** A PDF that only limits printing or
+  copying opens for everybody, and refused the password typed for the file beside it: nothing was
+  combined. Each file is tried without one first (`passwordsOf`), as the other quick tools do.
 - **The engine's own line ("E_PASSWORD: …") is no longer shown on hover**, in the quick window, Batch
   and the Library. It is in the log.
 - **Tried:** `e2e/quick-combine.spec.ts` in a browser on Linux, with the real engine and a stand-in
