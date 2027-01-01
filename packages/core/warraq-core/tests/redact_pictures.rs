@@ -556,3 +556,99 @@ fn a_packed_picture_in_the_content_stays_on_the_page_beside_the_mark() {
         ("not packed", page_with_inline("/CS /Four /BPC 8", &numbers)),
     ]);
 }
+
+/// Printing houses' own inks, by number, by name and mixed; and the exact
+/// samples of a scanner.
+#[test]
+fn a_picture_in_named_inks_stays_as_it_was() {
+    let name = |name: &str| Object::Name(name.as_bytes().to_vec());
+    // Red, green and blue of each amount of `inks` inks, from none to all.
+    let tint = |doc: &mut Lopdf, inks: i64| {
+        let mut dict = dictionary! {
+            "FunctionType" => 4,
+            "Range" => Object::Array([0, 1, 0, 1, 0, 1].map(Object::from).to_vec()),
+        };
+        dict.set(
+            "Domain",
+            Object::Array((0..inks * 2).map(|i| (i % 2).into()).collect()),
+        );
+        let code: &[u8] = match inks {
+            1 => b"{ 1 exch sub dup 0.5 }",
+            _ => b"{ 1 exch sub exch 1 exch sub 0.7 }",
+        };
+        doc.add_object(Stream::new(dict, code.to_vec()))
+    };
+    let quarter = |i: usize, across: usize| i / across / 32 * 2 + i % across / 32;
+    let one: Vec<u8> = (0..64 * 64)
+        .map(|i| [20, 90, 160, 250][quarter(i, 64)])
+        .collect();
+    let two: Vec<u8> = (0..64 * 64)
+        .flat_map(|i| [[20u8, 200], [90, 10], [160, 250], [250, 90]][quarter(i, 64)])
+        .collect();
+    let numbers: Vec<u8> = (0..64 * 64).map(|i| quarter(i, 64) as u8).collect();
+    let deep: Vec<u8> = one.iter().flat_map(|v| [*v, 7]).collect();
+    let pages = [
+        (
+            "one ink",
+            page_with(sized("DeviceGray"), deflated(&one), |doc, picture| {
+                let tint = tint(doc, 1);
+                picture.set("Filter", "FlateDecode");
+                picture.set(
+                    "ColorSpace",
+                    vec![
+                        name("Separation"),
+                        name("Gold"),
+                        name("DeviceRGB"),
+                        tint.into(),
+                    ],
+                );
+            }),
+        ),
+        (
+            "two inks",
+            page_with(sized("DeviceGray"), deflated(&two), |doc, picture| {
+                let tint = tint(doc, 2);
+                picture.set("Filter", "FlateDecode");
+                picture.set(
+                    "ColorSpace",
+                    vec![
+                        name("DeviceN"),
+                        vec![name("Gold"), name("Navy")].into(),
+                        name("DeviceRGB"),
+                        tint.into(),
+                    ],
+                );
+            }),
+        ),
+        (
+            "numbers of one ink",
+            page_with(sized("DeviceGray"), deflated(&numbers), |doc, picture| {
+                let tint = tint(doc, 1);
+                let ink = doc.add_object(vec![
+                    name("Separation"),
+                    name("Gold"),
+                    name("DeviceRGB"),
+                    tint.into(),
+                ]);
+                picture.set("Filter", "FlateDecode");
+                picture.set(
+                    "ColorSpace",
+                    vec![
+                        name("Indexed"),
+                        ink.into(),
+                        3.into(),
+                        Object::string_literal(vec![20u8, 90, 160, 250]),
+                    ],
+                );
+            }),
+        ),
+        (
+            "two bytes a sample",
+            page_with(sized("DeviceGray"), deflated(&deep), |_, picture| {
+                picture.set("BitsPerComponent", 16);
+                picture.set("Filter", "FlateDecode");
+            }),
+        ),
+    ];
+    assert_kept(pages);
+}

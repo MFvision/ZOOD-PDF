@@ -38,6 +38,10 @@ zune-jpeg = "0.5"
 # already in the graph through hayro, MIT or Apache-2.0.
 hayro-ccitt = "0.3"
 weezl = "0.2"
+# Scans under a redaction mark (src/redaction/samples.rs). Both already in the
+# graph through hayro, without their `image` feature; Apache-2.0 OR MIT.
+hayro-jbig2 = { version = "0.3", default-features = false, features = ["std", "simd"] }
+hayro-jpeg2000 = { version = "0.3", default-features = false, features = ["std", "simd"] }
 # Standards (src/standards): reading embedded font programs' cmap, widths
 # and glyph counts. Already in the graph through warraq-text.
 skrifa.workspace = true
