@@ -4,7 +4,9 @@
 //! (feature `pdfium`, native; the reference rasterizer per ADR-0003).
 pub mod hayro_backend;
 mod looks;
+mod work;
 pub use looks::{GlyphLook, LookLine, Looks};
+pub use work::Work;
 #[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
@@ -163,6 +165,10 @@ pub trait RenderDoc {
     /// What each glyph of the page is set in; none where the backend cannot say.
     fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
         Ok(Looks::default())
+    }
+    /// How much work the page is to draw; none where the backend cannot say.
+    fn work(&self, _index: usize) -> Result<Work, RenderError> {
+        Ok(Work::default())
     }
 }
 

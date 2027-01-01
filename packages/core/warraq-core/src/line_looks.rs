@@ -18,6 +18,9 @@ const SAME_LINE: f32 = 0.55;
 /// be (the reader's measure too), and the most looked for on a line.
 const MOST_LOWERED: f32 = 0.5;
 const MAX_LOWERED: usize = 200;
+/// How many letters back along a line are asked whether they reach over a
+/// place on it: more than a line has, and few enough for a made-up one.
+const MAX_BEFORE: usize = 1000;
 /// The most figures after a letter that are over or under another.
 const MAX_FIGURES: usize = 4;
 /// Letters larger than this are not looked for under a smaller line's box.
@@ -179,7 +182,9 @@ impl PageLooks {
             .filter(|(k, x)| {
                 let (before, after) = at_one_place(line, *k, *x);
                 let needs = 1 + usize::from(before || after);
-                own.iter().filter(|g| over(g, *x)).take(needs).count() < needs
+                let upto = own.partition_point(|g| g.x <= *x);
+                let before = own[..upto].iter().rev().take(MAX_BEFORE);
+                before.filter(|g| over(g, *x)).take(needs).count() < needs
             })
             .map(|(_, x)| x)
             .take(MAX_LOWERED)

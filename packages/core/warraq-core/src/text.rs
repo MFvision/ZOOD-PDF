@@ -838,8 +838,8 @@ impl Document {
 
     /// Whether a box of the page looks the same without the page's text.
     fn unseen(&self, index: usize, (x, y, w, h): Rect) -> Option<bool> {
-        let shown = self.page_seen(index, true).ok()?;
-        let without = self.page_seen(index, false).ok()?;
+        let shown = self.page_seen(index, true).ok()??;
+        let without = self.page_seen(index, false).ok()??;
         let (width, height) = (shown.width as usize, shown.height as usize);
         let same_size = (without.width, without.height) == (shown.width, shown.height);
         if !same_size || width == 0 || height == 0 {

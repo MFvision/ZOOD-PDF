@@ -277,7 +277,15 @@ pub struct Document {
     /// The page last looked at for an edit, as it is drawn (`page_seen`),
     /// with its text and without.
     seen: std::cell::RefCell<Vec<Seen>>,
+    /// That page, and the scale it is drawn at for that; none for one that
+    /// takes too long to draw.
+    seen_at: std::cell::Cell<Option<(usize, Option<f32>)>>,
 }
+
+/// The longest one look at a page may take (`Document::page_seen`), in
+/// seconds: an edit takes two. A page that takes longer is drawn smaller, and
+/// one that still does is not looked at.
+const LONGEST_LOOK: f64 = 1.5;
 
 impl Document {
     pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self, CoreError> {
@@ -303,6 +311,7 @@ impl Document {
             tables: Default::default(),
             textless: Default::default(),
             seen: Default::default(),
+            seen_at: Default::default(),
         })
     }
 
@@ -330,13 +339,22 @@ impl Document {
     /// for the room there is and for what a picture under the words shows,
     /// and the interface asks for the room before that: the page is drawn
     /// once for all of them, with its `text` and without.
-    pub(crate) fn page_seen(&self, index: usize, text: bool) -> Result<Rc<Bitmap>, CoreError> {
+    ///
+    /// None for a page that is too much work to draw for that: fifteen hundred
+    /// pictures painted over each other through masks took two minutes each
+    /// time a word was put right (2027-01-01).
+    pub(crate) fn page_seen(
+        &self,
+        index: usize,
+        text: bool,
+    ) -> Result<Option<Rc<Bitmap>>, CoreError> {
         let key = (index, text);
         if let Some((_, bitmap)) = self.seen.borrow().iter().find(|(k, _)| *k == key) {
-            return Ok(bitmap.clone());
+            return Ok(Some(bitmap.clone()));
         }
-        let (width, height) = self.page_size(index)?;
-        let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
+        let Some(scale) = self.scale_to_look(index)? else {
+            return Ok(None);
+        };
         let bitmap = Rc::new(if text {
             self.render_page(index, scale)?
         } else {
@@ -345,7 +363,24 @@ impl Document {
         let mut seen = self.seen.borrow_mut();
         seen.retain(|((page, _), _)| *page == index);
         seen.push((key, bitmap.clone()));
-        Ok(bitmap)
+        Ok(Some(bitmap))
+    }
+
+    /// How large a page is drawn for that.
+    fn scale_to_look(&self, index: usize) -> Result<Option<f32>, CoreError> {
+        if let Some((page, scale)) = self.seen_at.get() {
+            if page == index {
+                return Ok(scale);
+            }
+        }
+        let (width, height) = self.page_size(index)?;
+        let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
+        let work = self.render.work(index)?;
+        let scale = [scale, scale.min(1.5), scale.min(1.0)]
+            .into_iter()
+            .find(|scale| work.seconds(*scale) <= LONGEST_LOOK);
+        self.seen_at.set(Some((index, scale)));
+        Ok(scale)
     }
 
     /// The page's text, without Warraq's own page marks: what Edit,
@@ -813,6 +848,7 @@ impl Document {
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
+        self.seen_at.take();
         &mut self.pdf
     }
 
@@ -856,6 +892,7 @@ impl Document {
         self.tables.borrow_mut().take();
         self.textless.borrow_mut().take();
         self.seen.borrow_mut().clear();
+        self.seen_at.take();
         Ok(std::mem::replace(&mut self.render, render))
     }
 }
@@ -1230,5 +1267,79 @@ mod tests {
         assert!(text.contains("رقم الفاتورة: INV-2026-0042"), "{text}");
         let m = d.metadata();
         assert_eq!(m.pages, 1);
+    }
+
+    /// A page of one line of words, over `count` pictures as large as itself,
+    /// each painted through a mask of its own.
+    fn through_masks(count: usize) -> Document {
+        let form = |dict: &str, content: &str| {
+            format!(
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 595 842] {dict} /Length {} >>\n\
+                 stream\n{content}\nendstream",
+                content.len()
+            )
+        };
+        let (mut states, mut painted, mut masks) = (String::new(), String::new(), vec![]);
+        for k in 0..count {
+            states += &format!("/M{k} {} 0 R ", 7 + 2 * k);
+            painted += &format!("q /M{k} gs 1 1 .9 rg 0 0 595 842 re f Q\n");
+            masks.push(form(
+                "/Group << /S /Transparency /CS /DeviceGray >>",
+                "1 g 20 20 300 300 re f",
+            ));
+            masks.push(format!(
+                "<< /Type /ExtGState /SMask << /S /Luminosity /G {} 0 R >> >>",
+                6 + 2 * k
+            ));
+        }
+        let content = format!("{painted}0 g BT /F1 12 Tf 72 700 Td (a few words) Tj ET");
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R \
+                 /Resources << /Font << /F1 5 0 R >> /ExtGState << {states} >> >> >>"
+            ),
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+        ];
+        objects.extend(masks);
+        let mut out = String::from("%PDF-1.7\n");
+        let mut places = String::new();
+        for (k, object) in objects.iter().enumerate() {
+            places += &format!("{:010} 00000 n \n", out.len());
+            out += &format!("{} 0 obj\n{object}\nendobj\n", k + 1);
+        }
+        let xref = out.len();
+        let size = objects.len() + 1;
+        out += &format!(
+            "xref\n0 {size}\n0000000000 65535 f \n{places}trailer\n\
+             << /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        );
+        Document::open(out.into_bytes(), None).unwrap()
+    }
+
+    /// An edit looks at the page round the words, which is drawn for that:
+    /// two minutes for a page of fifteen hundred pictures through masks (L85).
+    #[test]
+    fn a_page_that_takes_long_to_draw_is_looked_at_smaller_or_not_at_all() {
+        let scale = |count: usize| through_masks(count).scale_to_look(0).unwrap();
+        assert_eq!(scale(0), Some(2.0));
+        assert_eq!(scale(8), Some(2.0));
+        assert_eq!(scale(50), Some(1.5));
+        assert_eq!(scale(90), Some(1.0));
+        assert_eq!(scale(400), None);
+
+        // Its words are put right all the same.
+        let mut doc = through_masks(400);
+        assert!(doc.page_seen(0, true).unwrap().is_none());
+        let args = r#"{"page":0,"para":0,"text":"few words"}"#;
+        doc.call("text.replace", args, vec![]).unwrap();
+        assert_eq!(doc.paragraphs(0).unwrap()[0].text, "few words");
+        let room = doc.text_room(0, 0).unwrap();
+        assert!(room.width > 0.0 && room.height > 0.0);
     }
 }

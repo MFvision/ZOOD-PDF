@@ -855,12 +855,24 @@ impl Stream {
     }
 
     pub fn compress(&mut self) -> Result<()> {
+        /// ZOOD: past this many bytes a stream is packed at the usual level.
+        /// At the best one 20 MB of a page's drawing took 16 seconds in place
+        /// of one; the three files measured came out the same, 0.2% and
+        /// 0.9% larger.
+        const MAX_BEST: usize = 1 << 20;
+
         use flate2::Compression;
         use flate2::write::ZlibEncoder;
         use std::io::prelude::*;
 
         if self.dict.get(b"Filter").is_err() {
-            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+            // ZOOD: see MAX_BEST.
+            let level = if self.content.len() > MAX_BEST {
+                Compression::default()
+            } else {
+                Compression::best()
+            };
+            let mut encoder = ZlibEncoder::new(Vec::new(), level);
             encoder.write_all(self.content.as_slice())?;
             let compressed = encoder.finish()?;
             if compressed.len() + 19 < self.content.len() {
