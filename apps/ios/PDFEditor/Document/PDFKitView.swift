@@ -1,8 +1,6 @@
 import PDFKit
 import PencilKit
 import SwiftUI
-import os
-let gateTrace = Logger(subsystem: "app.warraq.gate", category: "view") // GATE-TRACE
 
 /// The PDFView on screen, reachable from SwiftUI views that need its
 /// geometry (placing a signature) or its navigation (Go to page).
@@ -109,7 +107,6 @@ struct PDFKitView: UIViewRepresentable {
         context.coordinator.lastReported = currentPage
         // Opened at a page (a search hit from the Library): go there once
         // the view has laid out its pages.
-        gateTrace.log("GATE make cur=\(currentPage) count=\(document.pageCount)") // GATE-TRACE
         if currentPage > 0, let page = document.page(at: min(currentPage, max(document.pageCount - 1, 0))) {
             DispatchQueue.main.async { view.go(to: page) }
         }
@@ -150,7 +147,6 @@ struct PDFKitView: UIViewRepresentable {
             let scroller = view.documentView?.superview as? UIScrollView
             let offset = scroller?.contentOffset
             let scale = view.scaleFactor
-            gateTrace.log("GATE swap old=\(view.document?.pageCount ?? -1) new=\(document.pageCount) cur=\(currentPage) last=\(coordinator.lastReported) moved=\(moved) offset=\(String(describing: offset)) auto=\(view.autoScales)") // GATE-TRACE
             coordinator.overlays.removeAll()
             view.document = document
             view.displaysRTL = displaysRTL
@@ -161,8 +157,6 @@ struct PDFKitView: UIViewRepresentable {
                 let inset = scroller.adjustedContentInset
                 let lowest = max(-inset.top, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
                 scroller.contentOffset = CGPoint(x: offset.x, y: min(max(offset.y, -inset.top), lowest))
-                gateTrace.log("GATE kept offset=\(String(describing: scroller.contentOffset))") // GATE-TRACE
-                DispatchQueue.main.async { gateTrace.log("GATE after offset=\(String(describing: scroller.contentOffset))") } // GATE-TRACE
             } else if let page = document.page(at: min(max(currentPage, 0), max(document.pageCount - 1, 0))) {
                 view.go(to: page)
             }
@@ -256,7 +250,6 @@ struct PDFKitView: UIViewRepresentable {
         if let document = view.document, let page = view.currentPage, document.index(for: page) != currentPage,
            currentPage >= 0, currentPage < document.pageCount, coordinator.lastReported != currentPage,
            let target = document.page(at: currentPage) {
-            gateTrace.log("GATE outside go \(currentPage) from \(document.index(for: page))") // GATE-TRACE
             view.go(to: target)
         }
     }
@@ -376,7 +369,6 @@ struct PDFKitView: UIViewRepresentable {
                   let page = view.currentPage,
                   let document = view.document else { return }
             let index = document.index(for: page)
-            gateTrace.log("GATE pageChanged \(index) parent=\(self.parent.currentPage)") // GATE-TRACE
             lastReported = index
             if parent.currentPage != index {
                 parent.currentPage = index

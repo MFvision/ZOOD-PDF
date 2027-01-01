@@ -91,6 +91,8 @@ and P25 in its list). All are fixed on one branch on top of #165, each with a te
 - **Turning an iPad** in Edit PDF could still go from page 3 to page 2: a turn is several new widths, and the
   place was taken anew for each. It is held until a second after the last one, or until a finger touches the
   page or another page is asked for. `DocumentPDFView.remember`. Written, not run yet.
+- **The box words are typed in** (Edit PDF) grows with them; it kept the height of the old text, so the start of
+  a heading went out of sight as a word was added. `EditPageLayer.fit`. Written, not run yet.
 - **Library search** kept its first answer while files were still being read: a scan read a moment later
   was not listed until the words were typed again. It asks again when the index changes. The test that a
   scan is found by its words looked for a word the page does not hold, and had been skipped on every run.
