@@ -8,7 +8,6 @@ import { chooseAgain, fileForKey, mustChooseAgain } from '../library/sources';
 import { snippet } from '../library/snippet';
 import { useServices } from '../state/AppContext';
 import type { LibraryIndex } from './useLibraryIndex';
-import { requestPage } from './pendingPage';
 import { isApplePlatform } from '../shell/menuModel';
 
 const LIMIT = 6;
@@ -82,8 +81,7 @@ export function HomeSearch({ index }: { index: LibraryIndex }) {
         const chosen = await chooseAgain(hit.key, hit.name);
         if (!chosen) return;
         setMissing(null);
-        await services.openFile(chosen);
-        requestPage(hit.page);
+        await services.openFile(chosen, undefined, { page: hit.page });
         return;
       }
       const file = await fileForKey(index.meta, hit.key).catch(() => null);
@@ -91,8 +89,7 @@ export function HomeSearch({ index }: { index: LibraryIndex }) {
         setMissing({ key: hit.key, note: t('library.missing', { name: hit.name }) });
         return;
       }
-      await services.openFile(file);
-      requestPage(hit.page);
+      await services.openFile(file, undefined, { page: hit.page });
     })();
   };
 

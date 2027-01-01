@@ -411,11 +411,20 @@ export function asksEnglish(line: readonly LineWord[]): boolean {
   return line.length === 0 || line.some((word) => doubtful(word) || !(sureArabic(word) || !/[\p{L}\p{N}]/u.test(word.text)));
 }
 
+/** A code of capitals and digits, short enough to be all there is in a cell. */
+export const CODE = /^[A-Z]{1,3}\d{0,4}$/;
+
+/** Whether two readings are one range from either end: the Arabic model, reading from the right, gives «5-7» as «7-5». */
+function turnedRound(one: string, other: string): boolean {
+  const range = /^(\d+)-(\d+)$/.exec(one);
+  return range !== null && other === `${range[2]}-${range[1]}`;
+}
+
 /**
  * A small quantity, as a cell of a table holds. The English model was sure of
  * those it read («75» at 97) where the Arabic one made «7/75» or nothing.
  */
-const SMALL = /^\d(?:[.,/]?\d){1,3}$/;
+const SMALL = /^\d(?:[.,/-]?\d){1,3}$/;
 
 /**
  * Whether `bare` is `whole` with the sign between its digits dropped: «7.5»
@@ -425,7 +434,7 @@ function lostSign(bare: string, whole: string): boolean {
   return /^\d+$/.test(bare) && /^\d+(?:[.,/:]\d+)+$/.test(whole) && whole.replace(/\D/g, '') === bare;
 }
 
-const digits = (text: string) => (text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g) ?? []).length;
+export const digits = (text: string) => (text.match(/[0-9\u0660-\u0669\u06F0-\u06F9]/g) ?? []).length;
 
 /** An amount whose commas and point stand where they can: «45,93718» has lost its point. */
 const AMOUNT = /^[^\d]*\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?[^\d.,]*[.,]?$/;
@@ -455,9 +464,9 @@ function sureOf(word: LineWord): number {
  * back as «9م221»), and as many stray digits are not worth more than one.
  */
 function betterNumber(word: LineWord, others: readonly LineWord[]): boolean {
-  if (word.confidence >= 85 && others.length === 1 && lostSign(others[0]!.text, word.text)) return true;
+  if (word.confidence >= 85 && others.length === 1 && (lostSign(others[0]!.text, word.text) || turnedRound(others[0]!.text, word.text))) return true;
   const count = digits(word.text);
-  if (word.confidence >= 90 && SMALL.test(word.text) && others.every((w) => SMALL.test(w.text) && w.confidence < word.confidence && !lostSign(word.text, w.text))) return true;
+  if (word.confidence >= 90 && SMALL.test(word.text) && others.every((w) => (SMALL.test(w.text) || /^\d$/.test(w.text)) && w.confidence < word.confidence && !lostSign(word.text, w.text))) return true;
   if (count < 3 || !ENGLISH.test(word.text) || !NUMBER.test(word.text) || others.some(sureArabic)) return false;
   const letter = (w: LineWord) => ARABIC_LETTER.test(w.text) && !(WHOLE.test(word.text) && /\d/.test(w.text) && !ARABIC_LETTERS.test(w.text));
   return (word.confidence >= 85 && others.every((w) => w.confidence <= word.confidence)) || (word.confidence >= 50 && !others.some(letter) && others.reduce((sum, w) => sum + digits(w.text), 0) < count + (WHOLE.test(word.text) ? 1 : 0));
@@ -485,6 +494,11 @@ export function betterReading(again: readonly LineWord[], before: readonly LineW
     const [whole, other] = WHOLE.test(a.text) ? [a, b] : [b, a];
     if (digits(whole.text) > digits(other.text)) return whole === a;
   }
+  // Nor for pieces of it: «48 1» at 70 for «49,810.11» at 60.
+  const pieces = (line: readonly LineWord[], whole: LineWord | null | undefined) =>
+    !!whole && WHOLE.test(whole.text) && line.length > 1 && line.every((w) => NUMBER.test(w.text)) && line.reduce((sum, w) => sum + digits(w.text), 0) < digits(whole.text);
+  if (pieces(again, b)) return false;
+  if (pieces(before, a)) return true;
   if (a && b && b.confidence >= 85 && lostSign(a.text, b.text)) return false;
   if (a && b && a.confidence >= 85 && lostSign(b.text, a.text)) return true;
   const ones = (text: string) => text.replace(/11/g, '1');
@@ -540,7 +554,12 @@ export function mergeEnglish(arabic: readonly LineWord[], english: readonly Line
   for (const word of english) at(word.line).english.push({ ...word, confidence: sureOf(word) });
   return [...byLine.entries()]
     .sort(([a], [b]) => a - b)
-    .flatMap(([, both]) => (englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+    .flatMap(([, both]) => (isYes(both.arabic, both.english) ? both.arabic : englishLine(both.arabic, both.english) ? both.english : mergeLine(both.arabic, both.english)));
+}
+
+/** A «نعم» alone in its cell, of which the English model makes «poi» and «pei», surer than the Arabic one is of it. */
+function isYes(arabic: readonly LineWord[], english: readonly LineWord[]): boolean {
+  return arabic.length === 1 && arabic[0]!.text.replace(/[\u200E\u200F]/g, '') === 'نعم' && english.length === 1 && /^[a-z]{1,4}$/.test(english[0]!.text);
 }
 
 /** Whether the other word is the figures of this one, its Latin letters lost: «CN-2026-0457» read as «01-2026-0457» or «2026-0457». */
@@ -550,6 +569,13 @@ function sameNumber(english: LineWord, other: LineWord): boolean {
 }
 
 function mergeLine(arabic: readonly LineWord[], english: readonly LineWord[]): LineWord[] {
+  // A code alone in a table's cell («A4», «M»), where the Arabic model made nothing of it, or «4م».
+  if (english.length === 1 && CODE.test(english[0]!.text) && english[0]!.confidence >= 80) {
+    const [code] = english;
+    // «4م» is what the Arabic model makes of A4, surer than the English one is of the code.
+    const swapped = arabic.length === 1 && /^\d[\u0621-\u064A]$/.test(arabic[0]!.text) && code!.text.endsWith(arabic[0]!.text[0]!) && /^[A-Z]\d$/.test(code!.text);
+    if (swapped || (code!.confidence >= 85 && !arabic.some(hasArabicWord) && arabic.every((w) => w.confidence < code!.confidence))) return [...english];
+  }
   // Nothing at all came of the line in Arabic: numbers alone in a table's cell do that.
   if (arabic.length === 0) return english.filter((word) => betterNumber(word, []));
   /** The English words that take the place of others, by the first of those they cover. */
@@ -664,6 +690,10 @@ export function sampleLines(boxes: readonly Box[], count = 6): Box[] {
 /** How sure the second reading of a line must be, and of a single digit, which any stroke can pass for. */
 const CLEAR_LINE = 80;
 const CLEAR_DIGIT = 90;
+/** «لا» fills a cell as often as «نعم» does, and in a small cell was read right at 67 and up. */
+const CLEAR_NO = 65;
+/** «نعم» in a cell, in Cairo, came at 31 to 79 and was right each time; the English model made «poi» of it at 85. */
+const CLEAR_YES = 30;
 
 /**
  * Of the lines Tesseract had dropped, read again, those that are print and
@@ -672,29 +702,44 @@ const CLEAR_DIGIT = 90;
  * the rest one letter, or two («با» at 91); the short names of a table came
  * back at 80 and over (2026-12-31). So a line of one sign or two, a «7» or a
  * «لا» in a cell, is taken only on a page with print on it: where a longer
- * line is clear too, or was `read` the first time.
+ * line is clear too, or was `read` the first time, or the page is known to
+ * have `print` (of seven «لا» in a column four were read at 91 to 94 when only
+ * the lines still in doubt were looked at, and thrown away as dirt). There a
+ * capital by itself, M or X, is print too; I, J and L any stroke can pass for.
  */
-export function clearAgain(lines: readonly LineWord[][], read: readonly LineWord[]): LineWord[][] {
+export function clearAgain(lines: readonly LineWord[][], read: readonly LineWord[], print = false): LineWord[][] {
   const signs = (line: readonly LineWord[]) => (line.map((word) => word.text).join('').match(/[\p{L}\p{N}]/gu) ?? []).length;
-  const clear = lines.map((line) => {
-    const digit = /^[0-9]$/.test(line.map((word) => word.text).join(' '));
-    return sureness(line) >= (digit ? CLEAR_DIGIT : CLEAR_LINE) && (digit || signs(line) >= 2);
-  });
-  const print = saysAnything(read) || lines.some((line, k) => clear[k] && signs(line) >= 3);
-  return lines.map((line, k) => (clear[k] && (print || signs(line) >= 3) ? [...line] : []));
+  const clearOf = (known: boolean) =>
+    lines.map((line) => {
+      const text = line.map((word) => word.text.replace(/[\u200E\u200F]/g, '')).join(' ');
+      if (known && text === 'لا') return sureness(line) >= CLEAR_NO;
+      if (known && text === 'نعم') return sureness(line) >= CLEAR_YES;
+      const digit = /^[0-9A-HKM-Z]$/.test(text);
+      return sureness(line) >= (digit ? CLEAR_DIGIT : CLEAR_LINE) && (digit || signs(line) >= 2);
+    });
+  const first = clearOf(print);
+  const printed = print || saysAnything(read) || lines.some((line, k) => first[k] && signs(line) >= 3);
+  const clear = printed && !print ? clearOf(true) : first;
+  return lines.map((line, k) => (clear[k] && (printed || signs(line) >= 3) ? [...line] : []));
 }
 
 /**
  * How many lines of print nothing at all came of: as tall as the lines that
  * were read, and no narrower than tall. A smudged amount is one, a speck, a
- * rule or a logo is not. None on 40 real pages, dirty ones among them.
+ * rule or a logo is not. None on 40 real pages, dirty ones among them. A
+ * narrower one is print where three cells about as narrow were read above and
+ * under it: a «لا» in a column of them.
  */
 export function unreadLines(boxes: readonly Box[], byLine: readonly (readonly LineWord[])[]): number {
   const tall = (box: Box) => box[3] - box[1];
   const read = boxes.filter((_, k) => (byLine[k]?.length ?? 0) > 0).map(tall).sort((a, b) => a - b);
   const usual = read[read.length >> 1];
   if (usual === undefined) return 0;
-  return boxes.filter((box, k) => !byLine[k]?.length && tall(box) >= 0.6 * usual && tall(box) <= 1.6 * usual && box[2] - box[0] >= tall(box)).length;
+  const across = (box: Box) => box[2] - box[0];
+  const inColumn = (box: Box) =>
+    across(box) >= 0.4 * tall(box) &&
+    boxes.filter((other, k) => (byLine[k]?.length ?? 0) > 0 && across(other) <= 2.5 * across(box) && Math.min(box[2], other[2]) - Math.max(box[0], other[0]) >= 0.7 * across(box)).length >= 3;
+  return boxes.filter((box, k) => !byLine[k]?.length && tall(box) >= 0.6 * usual && tall(box) <= 1.6 * usual && (across(box) >= tall(box) || inColumn(box))).length;
 }
 
 /** How sure a reading is, each word counted by its width: 0 when nothing was read. */
@@ -734,157 +779,4 @@ export const UPRIGHT = 60;
 /** Whether the other way up is the right one: read well there, and much better than here. */
 export function betterTurned(here: number, there: number): boolean {
   return there >= UPRIGHT && there >= here + 20;
-}
-
-/** Digits alone, thousands apart or not, or parted by a colon or a stroke: a number that may have lost its point or a stroke, or had its point doubled. */
-const POINTLESS = /^\d[\d,]*(?::\d+|(?:\/\d+)*)$/;
-/** Beside its digits' height, how large a point is, at least and at most, and how far from their feet it stands. */
-const POINT_LEAST = 0.05;
-const POINT_MOST = 0.3;
-const POINT_OFF = 0.12;
-/** A number's picture is a few thousand pixels. One far larger is not looked at. */
-const POINT_PIXELS = 400_000;
-
-/**
- * The number with the point that stands in the print between its digits.
- * Both models lose it beside a thin 1: of 144 amounts in a table's cells,
- * 91.1 came back as 911 and 7.11 as 711, 12 of them in all, sure of it at 80
- * to 91 (2026-12-31). The picture is asked instead: as many tall shapes as
- * digits, and among them one small one at their feet. A comma hangs below the
- * feet, a colon has a second dot above; both are left as read. The stroke of
- * «1/2» goes the same way («12»), and is a tall shape that leans.
- */
-export function withPoint(page: GreyLine, word: LineWord): LineWord {
-  if (!POINTLESS.test(word.text) || digits(word.text) < 2) return word;
-  const all = wordShapes(page, word);
-  const strokes = all.filter((s) => s.leans).sort((a, b) => a.x0 + a.x1 - b.x0 - b.x1);
-  const shapes = all.filter((s) => !s.leans);
-  const tallest = Math.max(0, ...shapes.map((s) => s.y1 - s.y0));
-  const tall = shapes.filter((s) => s.y1 - s.y0 >= 0.7 * tallest).sort((a, b) => a.x0 - b.x0);
-  const figures = asSeen(word.text, tall, strokes);
-  if (tall.length !== figures.length) return word;
-  if (strokes.length > 0) return { ...word, text: withStrokes(word.text, figures, tall, strokes) };
-  const foot = tall.map((s) => s.y1).sort((a, b) => a - b)[tall.length >> 1]!;
-  const small = shapes.filter((s) => {
-    const size = Math.max(s.x1 - s.x0, s.y1 - s.y0) / tallest;
-    return size >= POINT_LEAST && size <= POINT_MOST && s.x0 >= tall[0]!.x1 - 1 && s.x1 <= tall[tall.length - 1]!.x0 + 1;
-  });
-  const points = small.filter((s) => Math.abs(s.y1 - foot) <= POINT_OFF * tallest);
-  // The one point; a second small shape is a colon's, or dirt, and then nothing is changed.
-  if (points.length !== 1 || small.length !== 1) return word;
-  const before = tall.filter((s) => s.x1 <= points[0]!.x0 + 1).length;
-  let seen = 0;
-  let text = '';
-  const said = [...word.text.replace(':', '')];
-  for (const [k, c] of said.entries()) {
-    text += c;
-    if (c === ',' || (seen += 1) !== before) continue;
-    // The small shape was read already, as a comma: on a coarse scan the two look the same.
-    if (said[k + 1] === ',') return word;
-    text += '.';
-  }
-  return { ...word, text };
-}
-
-/** The pieces of ink a word is made of; none where the picture is too large to be a word's. */
-function wordShapes(page: GreyLine, word: LineWord): Shape[] {
-  const cut = cutLine(page, [word.box[0] - 2, word.box[1], word.box[2] + 2, word.box[3]], false);
-  return cut && cut.line.data.length <= POINT_PIXELS ? shapesOf(cut.line) : [];
-}
-
-/**
- * Whether more tall shapes stand in the print than the number has digits:
- * «147» read off a 1147. Nothing says which digit is gone, so the person is
- * told to look. On 48 real pages and 20 drawn ones it said so of the garbled
- * numbers of one photo, and of none read right.
- */
-export function missesDigit(page: GreyLine, word: LineWord): boolean {
-  if (!/^\d[\d.,/:-]*$/.test(word.text) || digits(word.text) < 2) return false;
-  const shapes = wordShapes(page, word).filter((s) => !s.leans);
-  const tallest = Math.max(0, ...shapes.map((s) => s.y1 - s.y0));
-  return shapes.filter((s) => s.y1 - s.y0 >= 0.7 * tallest).length > digits(word.text);
-}
-
-interface Shape {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  /** A thin line from low on the left to high on the right: a stroke, not a 1 or a 7. */
-  leans: boolean;
-}
-
-const middle = (s: Shape) => (s.x0 + s.x1) / 2;
-
-/** The digits of `text`, without a 1 or a 7 that was made of a stroke: «17/4» came back as «1714». */
-function asSeen(text: string, tall: readonly Shape[], strokes: readonly Shape[]): string {
-  const figures = text.replace(/\D/g, '');
-  if (strokes.length === 0 || figures.length !== tall.length + strokes.length) return figures;
-  // A 1 in italics leans too, but stands no taller than its neighbours.
-  const height = (s: Shape) => s.y1 - s.y0;
-  if (!strokes.every((s) => tall.every((t) => height(s) > 1.08 * height(t)))) return figures;
-  const at = new Set(strokes.map((s, k) => k + tall.filter((t) => middle(t) < middle(s)).length));
-  return [...at].every((k) => figures[k] === '1' || figures[k] === '7') ? [...figures].filter((_, k) => !at.has(k)).join('') : figures;
-}
-
-/** `figures` with each stroke seen between two of them written there; `text` as it was where the strokes make no number. */
-function withStrokes(text: string, figures: string, tall: readonly Shape[], strokes: readonly Shape[]): string {
-  const after = strokes.map((s) => tall.filter((t) => middle(t) < middle(s)).length);
-  if (text.includes(':') || strokes.length > 2 || new Set(after).size < after.length || after.some((n) => n === 0 || n === tall.length)) return text;
-  return [...figures].map((c, k) => (after.includes(k + 1) ? `${c}/` : c)).join('');
-}
-
-/** How far a stroke leans, how thin it is, and how straight, beside its height. */
-const LEAN = 0.2;
-const LEAN_THIN = 0.3;
-const LEAN_STRAIGHT = 0.08;
-
-/** The separate pieces of ink in a line's picture, and where each lies. */
-function shapesOf(line: GreyLine): Shape[] {
-  const { width, height, data } = line;
-  /** 1 for ink nothing has been made of yet, and from 2 on the piece it belongs to. */
-  const ink = new Uint32Array(data.length);
-  data.forEach((v, k) => (ink[k] = v < 128 ? 1 : 0));
-  const out: Shape[] = [];
-  const queue: number[] = [];
-  for (let start = 0; start < ink.length; start += 1) {
-    if (ink[start] !== 1) continue;
-    const mark = out.length + 2;
-    const shape: Shape = { x0: width, y0: height, x1: 0, y1: 0, leans: false };
-    ink[start] = mark;
-    queue.push(start);
-    while (queue.length > 0) {
-      const at = queue.pop()!;
-      const x = at % width;
-      const y = (at - x) / width;
-      shape.x0 = Math.min(shape.x0, x);
-      shape.x1 = Math.max(shape.x1, x + 1);
-      shape.y0 = Math.min(shape.y0, y);
-      shape.y1 = Math.max(shape.y1, y + 1);
-      for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
-        for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
-          const next = ny * width + nx;
-          if (ink[next] !== 1) continue;
-          ink[next] = mark;
-          queue.push(next);
-        }
-      }
-    }
-    const tall = shape.y1 - shape.y0;
-    /** From where to where the piece has ink, `part` of its way down. */
-    const row = (part: number): [number, number] => {
-      const y = shape.y0 + Math.round(part * (tall - 1));
-      let [from, to] = [shape.x1, shape.x0];
-      for (let x = shape.x0; x < shape.x1; x += 1) if (ink[y * width + x] === mark) [from, to] = [Math.min(from, x), Math.max(to, x + 1)];
-      return [from, to];
-    };
-    const rows = [0.05, 0.275, 0.5, 0.725, 0.95].map(row);
-    const [top, , , , foot] = rows.map(([from, to]) => (from + to) / 2);
-    shape.leans =
-      tall >= height / 4 &&
-      top! - foot! >= LEAN * tall &&
-      rows.every(([from, to], k) => to - from <= LEAN_THIN * tall && Math.abs((from + to) / 2 - (top! + ((foot! - top!) * k) / 4)) <= LEAN_STRAIGHT * tall);
-    out.push(shape);
-  }
-  return out;
 }

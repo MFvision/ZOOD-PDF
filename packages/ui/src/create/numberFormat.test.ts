@@ -1,6 +1,6 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import type { TableBlock } from './blocks';
+import type { TableBlock, TableCell } from './blocks';
 import { writeText } from './numberFormat';
 import { readXlsx, shapeOf, showNumber } from './xlsx';
 
@@ -168,7 +168,9 @@ describe('which side a cell stands on', () => {
   it('is the side of the other numbers for an amount in ر.س, its minus on the left', () => {
     expect(sheet(false)).toMatchObject([{ text: '1,500.00 ر.س', align: 'end', dir: 'ltr' }, { text: '-1,500.00 ر.س', align: 'end', dir: 'ltr' }, { text: '-1500', align: 'end' }]);
     // On a right-to-left sheet a mark keeps the minus from going to the right of its number.
-    expect(sheet(true)).toMatchObject([{ text: '1,500.00 ر.س', align: 'end', dir: 'rtl' }, { text: '\u200E-1,500.00 ر.س', align: 'end', dir: 'rtl' }, { text: '\u200E-1500', align: 'end' }]);
+    // Its start is the right: numbers stand there on either sheet (row A32).
+    expect(sheet(true).map((c) => [c.text, sideOf(c, true)])).toEqual([['1,500.00 ر.س', 'right'], ['\u200E-1,500.00 ر.س', 'right'], ['-1500', 'right']]);
+    expect(sheet(true).map((c) => c.dir)).toEqual(['rtl', 'rtl', 'ltr']);
   });
 
   it('is the side of the page the file says, for Arabic words too', () => {
@@ -181,6 +183,73 @@ describe('which side a cell stands on', () => {
     expect([right!.dir, right!.align ?? 'start']).toEqual(['rtl', 'start']);
     expect([left!.dir, left!.align]).toEqual(['rtl', 'end']);
     expect(number!.align ?? 'start').toBe('start');
+  });
+});
+
+/** The side of the page a cell's text stands on, as the core lays it out (`line_x` in create.rs). */
+function sideOf(cell: TableCell, sheetRtl: boolean): 'left' | 'center' | 'right' {
+  if (cell.align === 'center') return 'center';
+  const first = /\p{L}/u.exec(cell.text)?.[0];
+  const rtl = cell.dir === 'rtl' || (cell.dir !== 'ltr' && (first ? /[\u0590-\u08FF]/.test(first) : sheetRtl));
+  return (cell.align === 'end') === rtl ? 'left' : 'right';
+}
+
+/**
+ * The side Excel gives a cell that says none: ECMA-376 18.18.40, "Text data is
+ * left-aligned. Numbers, dates, and times are right-aligned. Boolean types are
+ * centered", with "even in Right-to-Left mode" for the cells that say a side,
+ * and Microsoft's rule that text reads, and stands, by its first strong
+ * letter. Measured beside LibreOffice, 2027-01-01 (row A32).
+ */
+describe.each([['a left-to-right', false], ['a right-to-left', true]] as const)('on %s sheet, with no side said', (_, rtl) => {
+  const AMOUNT = '"SAR" #,##0.00';
+  const codes = [AMOUNT, 'dd/mm/yyyy', 'd mmmm yyyy', '[$-2010000]d mmmm yyyy', 'hh:mm', '0%', '@'];
+  const text = (words: string, style = 0) => `t="inlineStr" s="${style}"><is><t>${words}</t></is>`;
+  const read = (cells: readonly string[], alignments: Record<number, string> = {}) => {
+    const file = unzipSync(workbook(cells.map((cell, k) => `<row r="${k + 1}"><c r="A${k + 1}" ${cell}</c></row>`).join(''), codes));
+    const path = 'xl/worksheets/sheet1.xml';
+    if (rtl) file[path] = strToU8(strFromU8(file[path]!).replace('<sheetData>', '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetData>'));
+    let n = 0;
+    file['xl/styles.xml'] = strToU8(strFromU8(file['xl/styles.xml']!).replace(/<xf numFmtId="\d+"[^>]*\/>/g, (xf) => (alignments[n++] ? xf.replace('/>', `>${alignments[n - 1]}</xf>`) : xf)));
+    return rowsOf(zipSync(file)).map((row) => row[0]!);
+  };
+  const sides = (cells: readonly string[], alignments?: Record<number, string>) => read(cells, alignments).map((cell) => [cell.text, sideOf(cell, rtl)]);
+
+  it('a number, an amount in SAR, a percentage, a date and a time stand at the right', () => {
+    expect(sides(['><v>1500</v>', '><v>-1500</v>', 's="1"><v>1500</v>', 's="1"><v>-1500</v>', 's="2"><v>46085</v>', 's="3"><v>46085</v>', 's="5"><v>0.5</v>', 's="6"><v>0.25</v>', 's="2" t="d"><v>2026-03-04</v>'])).toEqual(
+      ['1500', '-1500', 'SAR 1,500.00', '-SAR 1,500.00', '04/03/2026', '4 March 2026', '12:00', '25%', '04/03/2026'].map((shown) => [shown, 'right']),
+    );
+    expect(sides(['s="4"><v>46085</v>'])[0]![1]).toBe('right');
+  });
+
+  it('TRUE, FALSE and an error stand in the middle', () => {
+    expect(sides(['t="b"><v>1</v>', 't="b"><v>0</v>', 't="e"><v>#N/A</v>'])).toEqual([['TRUE', 'center'], ['FALSE', 'center'], ['#N/A', 'center']]);
+  });
+
+  it('words stand and read by their first letter', () => {
+    const cells = read([text('Invoice'), text('فاتورة'), text('INV 2231 فاتورة'), text('فاتورة INV 2231'), text('1- البند الأول'), text('(ملاحظة) note')]);
+    expect(cells.map((cell) => sideOf(cell, rtl))).toEqual(['left', 'right', 'left', 'right', 'right', 'right']);
+    expect(cells.map((cell) => cell.dir)).toEqual([undefined, 'rtl', 'ltr', 'rtl', 'rtl', 'rtl']);
+  });
+
+  it('a side or a way of reading the file says is the one it gets', () => {
+    const to = (side: string) => `<alignment horizontal="${side}"/>`;
+    expect(sides(['s="1"><v>1500</v>', 's="2"><v>46085</v>', text('فاتورة', 3), text('Invoice', 5)], { 1: to('left'), 2: to('left'), 3: to('left'), 5: to('right') }).map((c) => c[1])).toEqual(['left', 'left', 'left', 'right']);
+    expect(sides(['s="1"><v>1500</v>', text('فاتورة', 1), text('Invoice', 2)], { 1: to('right'), 2: to('left') }).map((c) => c[1])).toEqual(['right', 'right', 'left']);
+    const order = (n: number) => `<alignment readingOrder="${n}"/>`;
+    expect(read([text('INV 2231 فاتورة', 1), text('فاتورة INV 2231', 2), text('Invoice', 1)], { 1: order(2), 2: order(1) }).map((cell) => cell.dir)).toEqual(['rtl', 'ltr', 'rtl']);
+  });
+
+  it('a first row of months is still column titles, and one of figures is not', () => {
+    const row = (r: number, cells: string) => `<row r="${r}">${cells}</row>`;
+    const table = (top: string) => {
+      const file = unzipSync(workbook(row(1, top) + row(2, '<c r="A2"><v>1</v></c><c r="B2"><v>2</v></c>') + row(3, '<c r="A3"><v>3</v></c><c r="B3"><v>4</v></c>'), ['mmm yyyy', AMOUNT]));
+      file['xl/styles.xml'] = strToU8(strFromU8(file['xl/styles.xml']!).replace('<cellXfs>', '<fonts><font/><font><b/></font></fonts><cellXfs>').replace(/<xf numFmtId="16/g, '<xf fontId="1" numFmtId="16'));
+      if (rtl) file['xl/worksheets/sheet1.xml'] = strToU8(strFromU8(file['xl/worksheets/sheet1.xml']!).replace('<sheetData>', '<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><sheetData>'));
+      return readXlsx(zipSync(file)).blocks.find((b): b is TableBlock => b.type === 'table')!.headerRows;
+    };
+    expect(table('<c r="A1" s="1"><v>46023</v></c><c r="B1" s="1"><v>46054</v></c>')).toBe(1);
+    expect(table('<c r="A1" s="2"><v>46023</v></c><c r="B1" s="2"><v>46054</v></c>')).toBeUndefined();
   });
 });
 

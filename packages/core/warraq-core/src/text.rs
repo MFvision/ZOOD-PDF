@@ -10,11 +10,15 @@ use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Face, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
+use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
 use warraq_text::{Direction, Paragraph, TextLine};
 
 use crate::edit_view::{turned_box, HeldText, Rect};
+use crate::in_picture::PictureWords;
+use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
+use crate::word_lines::OwnLines;
 use crate::{CoreError, Document};
 
 /// The least and the most a block may be scaled by at once.
@@ -127,6 +131,7 @@ fn run_of(width: f32, size: f32) -> Result<f32, CoreError> {
 fn asked_about(
     how: &HeldText,
     para: &Paragraph,
+    lines: &OwnLines,
     hidden: bool,
     around: Option<Rect>,
 ) -> room::Asked {
@@ -138,20 +143,11 @@ fn asked_about(
         size: how.first().0,
         rtl: para.direction == Direction::Rtl,
         loose: hidden,
+        lines: lines.boxes.clone(),
         by: (0.0, 0.0),
         across: right - left,
         text: around,
     }
-}
-
-/// Whether a picture under a paragraph draws its words too.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum PictureWords {
-    None,
-    /// It does, on one colour: the box to paint in it.
-    Under(Cover),
-    /// It does, on something no one colour can cover.
-    Uncoverable,
 }
 
 impl Document {
@@ -278,6 +274,7 @@ impl Document {
         if hidden && by != (0.0, 0.0) {
             return Err(CoreError::Picture);
         }
+        let own = self.own_lines(index, &how)?;
         let (face, size) = if font.is_empty() {
             let own = Some(para.direction)
                 .filter(|d| *d == Direction::Ltr)
@@ -321,7 +318,7 @@ impl Document {
             if let Some(room) = room {
                 return Ok(room);
             }
-            let asked = asked_about(&how, &para, hidden, around);
+            let asked = asked_about(&how, &para, &own, hidden, around);
             let found = room::measure(
                 doc,
                 index,
@@ -389,11 +386,28 @@ impl Document {
             by,
         };
         let mut lines_drawn = 0;
-        let at = self.changed(index, |pdf| {
-            let (id, lines) = pdf.set_text(index, Some(&held), &new, cover.as_ref())?;
+        let mut set = |pdf: &mut PdfDocument, under: WordLines<'_>| {
+            let (id, lines) = pdf.set_text(index, Some(&held), &new, under, cover.as_ref())?;
             lines_drawn = lines;
             Ok((lines > 0).then_some(id))
-        })?;
+        };
+        // Where the lines under the words go is known once they stand there.
+        let under = if own.is_empty() {
+            vec![]
+        } else {
+            let mut under = own.under(&self.tried(index, |pdf| set(pdf, WordLines::default()))?);
+            for line in &mut under {
+                line.from -= by.0;
+                line.to -= by.0;
+                line.y -= by.1;
+            }
+            under
+        };
+        let under = WordLines {
+            gone: &own.drawn,
+            new: &under,
+        };
+        let at = self.changed(index, |pdf| set(pdf, under))?;
         Ok((
             at.unwrap_or(para_index),
             ParagraphReplacement {
@@ -473,6 +487,7 @@ impl Document {
         }
         drop(fonts);
         let cover = self.cover_for(index, para, how);
+        let lines = self.own_lines(index, how)?.drawn;
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -480,12 +495,20 @@ impl Document {
             leading: Some(para.leading),
             alignment: Some(para.alignment),
             direction: Some(para.direction),
-            breaks: vec![],
+            breaks: how.breaks.clone(),
         };
         let upright = how.upright;
         let at = self.changed(index, |pdf| {
-            pdf.move_text(index, &held, &layout, upright, change, cover.as_ref())
-                .map(Some)
+            pdf.move_text(
+                index,
+                &held,
+                &lines,
+                &layout,
+                upright,
+                change,
+                cover.as_ref(),
+            )
+            .map(Some)
         })?;
         Ok(at.unwrap_or_default())
     }
@@ -535,6 +558,52 @@ impl Document {
         made
     }
 
+    /// The lines of text `write` puts on a page, as they stand there: it is
+    /// done, read, and undone.
+    fn tried(
+        &mut self,
+        index: usize,
+        write: impl FnOnce(&mut PdfDocument) -> warraq_pdf::Result<Option<u32>>,
+    ) -> Result<Vec<TextLine>, CoreError> {
+        self.read_as_drawn(index)?;
+        let before = self.pdf_mut().page_before(index)?;
+        let written = write(self.pdf_mut()).map_err(CoreError::from);
+        let mut shown = None;
+        let read = written.and_then(|block| {
+            let Some(id) = block else {
+                return Ok(vec![]);
+            };
+            shown = Some(self.show_anew()?);
+            let at = self.paragraph_of_block(index, id)?;
+            Ok(self.edit_text(index)?.held.swap_remove(at).lines)
+        });
+        self.pdf_mut().put_back(before);
+        if let Some(shown) = shown {
+            self.render = shown;
+        }
+        read
+    }
+
+    /// The lines under a paragraph's words and through them that are its
+    /// own. None are looked for beside words that do not run level.
+    fn own_lines(&self, index: usize, how: &HeldText) -> Result<OwnLines, CoreError> {
+        if how.upright != Matrix::IDENTITY {
+            return Ok(OwnLines::default());
+        }
+        let ((x, y, w, h), pad) = (how.bbox, how.first().0);
+        let mut drawn = self.pdf.lines_beside(index, &how.held)?;
+        drawn.retain(|l| {
+            let across = l.from >= x - pad && l.to <= x + w + pad;
+            across && l.y >= y - pad && l.y <= y + h + pad
+        });
+        if drawn.is_empty() {
+            return Ok(OwnLines::default());
+        }
+        // Asked only now: the page has to be drawn once more for it.
+        let looks = PageLooks::new(self.looks(index)?, None);
+        Ok(OwnLines::of(&how.lines, &looks, &drawn))
+    }
+
     /// Takes a paragraph off the page. Words that are part of a picture are
     /// covered in the picture's own colour; where nothing can cover them the
     /// answer is `E_PICTURE`, and nothing is changed.
@@ -549,8 +618,9 @@ impl Document {
             _ => None,
         };
         drop(fonts);
+        let lines = self.own_lines(index, &how)?.drawn;
         self.changed(index, |pdf| {
-            pdf.delete_text(index, &how.held, cover.as_ref())
+            pdf.delete_text(index, &how.held, &lines, cover.as_ref())
                 .map(|_| None)
         })?;
         Ok(())
@@ -563,7 +633,9 @@ impl Document {
         let (para, how, around) = self.paragraph(index, para_index)?;
         let fonts = PageFonts::read(&self.pdf, index)?;
         let hidden = self.out_of_sight(index, &fonts, &para, &how);
-        room::measure(self, index, &asked_about(&how, &para, hidden, around))
+        let lines = self.own_lines(index, &how)?;
+        let asked = asked_about(&how, &para, &lines, hidden, around);
+        room::measure(self, index, &asked)
     }
 
     /// Whether all of a box is on the page, once it is moved `by`.
@@ -732,112 +804,13 @@ impl Document {
         }
     }
 
-    /// Whether a paragraph's words are also drawn by a picture under them, as
-    /// on pages that are one image with their words again as text on top; and
-    /// if so, the colour around them and the box to cover. Only where the
-    /// surround is one colour: over a photo nothing is covered, rather than
-    /// paint a box on it. A block's words are never a picture's.
+    /// Whether a paragraph's words are also drawn by a picture under them. A
+    /// block's are never a picture's.
     fn picture_words_of(&self, index: usize, para: &Paragraph, how: &HeldText) -> PictureWords {
         if how.block.is_some() {
             return PictureWords::None;
         }
         self.picture_words(index, para.bbox, how.first().0)
             .unwrap_or(PictureWords::None)
-    }
-
-    fn picture_words(
-        &self,
-        index: usize,
-        (x, y_top, w, h): Rect,
-        size: f32,
-    ) -> Option<PictureWords> {
-        let (page_width, page_height) = self.page_size(index).ok()?;
-        if !(page_width > 0.0 && page_height > 0.0 && w > 0.0 && h > 0.0) {
-            return None;
-        }
-        let bitmap = self.page_seen(index, false).ok()?;
-        let (bw, bh) = (bitmap.width as i64, bitmap.height as i64);
-        if bitmap.rgba.len() < (bw * bh * 4) as usize {
-            return None;
-        }
-        let px = bw as f32 / page_width;
-        let pixel = |cx: i64, cy: i64| -> [f32; 3] {
-            let i = ((cy.clamp(0, bh - 1) * bw + cx.clamp(0, bw - 1)) * 4) as usize;
-            let a = f32::from(bitmap.rgba[i + 3]) / 255.0;
-            // Over white, as the page is shown.
-            [0, 1, 2].map(|c| f32::from(bitmap.rgba[i + c]) * a + 255.0 * (1.0 - a))
-        };
-        let distance = |p: [f32; 3], q: [f32; 3]| (0..3).map(|c| (p[c] - q[c]).abs()).sum::<f32>();
-        let pad = (0.3 * size).max(2.0);
-        // Kept on the picture: a box from a hostile file can be 10^30 points
-        // wide, and walking its edge pixel by pixel filled gigabytes.
-        let on_x = |v: f32| (v * px).clamp(0.0, (bw - 1) as f32) as i64;
-        let on_y = |v: f32| (v * px).clamp(0.0, (bh - 1) as f32) as i64;
-        let (left, top) = (on_x(x - pad), on_y(y_top - pad));
-        let (right, bottom) = (on_x(x + w + pad), on_y(y_top + h + pad));
-        if right - left < 4 || bottom - top < 4 {
-            return None;
-        }
-        // The ring just outside the box: the colour the words sit on.
-        let mut ring = Vec::new();
-        for cx in (left..=right).step_by(2) {
-            ring.push(pixel(cx, top));
-            ring.push(pixel(cx, bottom));
-        }
-        for cy in (top..=bottom).step_by(2) {
-            ring.push(pixel(left, cy));
-            ring.push(pixel(right, cy));
-        }
-        let mut buckets: std::collections::HashMap<[u8; 3], (usize, [f32; 3])> = Default::default();
-        for p in &ring {
-            let key = p.map(|v| (v as u8) >> 4);
-            let entry = buckets.entry(key).or_insert((0, [0.0; 3]));
-            entry.0 += 1;
-            for (sum, v) in entry.1.iter_mut().zip(p) {
-                *sum += v;
-            }
-        }
-        let (count, sum) = buckets.values().max_by_key(|(n, _)| *n)?;
-        let around = sum.map(|v| v / *count as f32);
-        let even = ring
-            .iter()
-            .filter(|p| distance(**p, around) <= 48.0)
-            .count();
-        let one_colour = even * 4 >= ring.len() * 3;
-        // Ink inside: the words in the picture. Most of what the page shows
-        // there must be in the picture too, so an underline or a rule under
-        // ordinary text is not taken for words.
-        let shown = self.page_seen(index, true).ok()?;
-        if shown.width != bitmap.width || shown.rgba.len() < bitmap.rgba.len() {
-            return None;
-        }
-        let shown_pixel = |cx: i64, cy: i64| -> [f32; 3] {
-            let i = ((cy.clamp(0, bh - 1) * bw + cx.clamp(0, bw - 1)) * 4) as usize;
-            let a = f32::from(shown.rgba[i + 3]) / 255.0;
-            [0, 1, 2].map(|c| f32::from(shown.rgba[i + c]) * a + 255.0 * (1.0 - a))
-        };
-        let (mut ink, mut ink_shown, mut seen) = (0usize, 0usize, 0usize);
-        for cy in on_y(y_top)..=on_y(y_top + h) {
-            for cx in on_x(x)..=on_x(x + w) {
-                seen += 1;
-                if distance(pixel(cx, cy), around) > 96.0 {
-                    ink += 1;
-                }
-                if distance(shown_pixel(cx, cy), around) > 96.0 {
-                    ink_shown += 1;
-                }
-            }
-        }
-        if ink < 12 || ink * 50 < seen || ink * 2 < ink_shown {
-            return None;
-        }
-        if !one_colour {
-            return Some(PictureWords::Uncoverable);
-        }
-        let rgb = around.map(|v| v / 255.0);
-        Some(PictureWords::Under(Cover {
-            area: (x - pad, y_top - pad, w + 2.0 * pad, h + 2.0 * pad),
-            rgb,
-        }))
     }
 }

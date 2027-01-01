@@ -50,6 +50,9 @@ struct WordLine {
 /// A page's glyphs in order down it, and its fonts' faces.
 pub struct PageLooks {
     glyphs: Vec<GlyphLook>,
+    /// How far under a line's box a letter of it may stand at most: that of
+    /// the page's largest.
+    below: f32,
     faces: Vec<Option<OriginalFace>>,
     /// The page's level lines from the top down, without the sides of its
     /// boxes: those that end at an upright line.
@@ -68,11 +71,20 @@ impl PageLooks {
                 None => warraq_pdf::face::face_of_name(name),
             })
             .collect();
+        let largest = glyphs.iter().map(|g| g.size).fold(0.0, f32::max);
         Self {
+            below: SAME_LINE * largest.min(MOST_SIZE),
             glyphs,
             faces,
             lines: free(joined(looks.lines), looks.uprights),
         }
+    }
+
+    /// How many glyphs are looked at for those of a line.
+    pub fn level_with(&self, line: &TextLine) -> usize {
+        let foot = line.y + line.height + self.below;
+        let to = self.glyphs.partition_point(|g| g.y <= foot);
+        to - self.glyphs.partition_point(|g| g.y < line.y).min(to)
     }
 
     /// The glyphs of a level line, from left to right; none where its
@@ -92,7 +104,7 @@ impl PageLooks {
             .get(first..)
             .unwrap_or_default()
             .iter()
-            .take_while(|g| g.y <= end + SAME_LINE * MOST_SIZE)
+            .take_while(|g| g.y <= end + self.below)
             .filter(|g| g.y <= end || g.y - baseline <= SAME_LINE * g.size)
             .filter(|g| g.x >= line.x - g.size && g.x <= line.x + line.width + g.size)
             .collect();
@@ -188,8 +200,7 @@ impl PageLooks {
     /// Arabic word it is said of none of it or all.
     fn is_said(&self, word: &WordLine, line: &TextLine, runs: &[LineRun]) -> bool {
         let WordLine { line: l, through } = word;
-        let size = line.height / 1.2;
-        let (mut at, mut reach) = (0, l.from);
+        let mut at = 0;
         let mut under: Vec<(f32, f32)> = vec![];
         let mut arabic: Option<bool> = None;
         for (c, &(x0, x1)) in line.text.chars().zip(&line.spans) {
@@ -214,13 +225,25 @@ impl PageLooks {
             }
             under.push((x0, x1));
         }
-        under.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let near = under.iter().all(|(x0, x1)| {
-            let near = x0 - reach <= MOST_BLANK * size;
-            reach = reach.max(*x1);
-            near
-        });
-        !under.is_empty() && near && l.to - reach <= MOST_BLANK * size
+        unbroken(l, under, line)
+    }
+
+    /// The lines under a line's words and through them that are the words'
+    /// own, for whoever moves the words or changes them, each with whether it
+    /// goes through. One to write on is not, nor one that reaches further
+    /// than they do; one under half an Arabic word is.
+    pub fn own_lines(&self, line: &TextLine) -> Vec<(LookLine, bool)> {
+        let own = |word: &WordLine| {
+            let letters = line.text.chars().zip(&line.spans);
+            let over = letters
+                .filter(|(c, _)| !c.is_whitespace())
+                .map(|(_, span)| *span)
+                .filter(|(x0, x1)| (word.line.from..=word.line.to).contains(&((x0 + x1) / 2.0)));
+            unbroken(&word.line, over.collect(), line)
+        };
+        let mut words = self.word_lines(&self.own(line), line);
+        words.retain(own);
+        words.into_iter().map(|w| (w.line, w.through)).collect()
     }
 
     /// Takes the lines under and through the words of `lines` out of a
@@ -383,6 +406,20 @@ fn at_one_place(line: &TextLine, k: usize, x: f32) -> (bool, bool) {
             .spans
             .get(after..(after + MAX_FIGURES).min(line.spans.len()))),
     )
+}
+
+/// Whether a drawn line has a letter of `line` over it all along: those
+/// `over` it with no more than a few spaces between them, up to both its ends.
+fn unbroken(l: &LookLine, mut over: Vec<(f32, f32)>, line: &TextLine) -> bool {
+    let blank = MOST_BLANK * line.height / 1.2;
+    let mut reach = l.from;
+    over.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let near = over.iter().all(|(x0, x1)| {
+        let near = x0 - reach <= blank;
+        reach = reach.max(*x1);
+        near
+    });
+    !over.is_empty() && near && l.to - reach <= blank
 }
 
 /// A letter or a mark of an Arabic word, which the interface sets in one look.
@@ -636,6 +673,7 @@ mod tests {
                 })
                 .collect(),
             uprights: uprights.to_vec(),
+            ..Looks::default()
         };
         let runs = PageLooks::new(looks, None).runs(&line("a bc d", 10.0));
         runs.iter()
@@ -718,6 +756,7 @@ mod tests {
                 color: Some([0, 0, 0]),
             }],
             uprights: vec![],
+            ..Looks::default()
         };
         let mut own = line(text, 10.0);
         own.y = 10.0;

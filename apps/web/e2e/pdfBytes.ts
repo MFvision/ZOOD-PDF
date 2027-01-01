@@ -101,6 +101,54 @@ export async function textOf(path: string): Promise<string> {
   }
 }
 
+/** A word of a page, and what the page draws it like. */
+export interface SeenWord {
+  text: string;
+  bold: boolean;
+  leaning: boolean;
+  size: number;
+  /** As `RRGGBB`. */
+  color: string;
+  /** A line under it, and one through it. */
+  under: boolean;
+  through: boolean;
+}
+
+interface SeenRun {
+  from: number;
+  to: number;
+  size: number;
+  font?: { weight: number; italic: boolean };
+  color?: string;
+  underline?: boolean;
+  strike?: boolean;
+}
+
+/** Every word of a file's first page, in the order of its lines, as an export would tell them. */
+export async function wordsSeen(path: string): Promise<SeenWord[]> {
+  const { Document } = await core();
+  const doc = Document.open(new Uint8Array(readFileSync(path)));
+  try {
+    const { lines } = JSON.parse(doc.call('export.lines', JSON.stringify({ page: 0 }), []).json) as { lines: { text: string; runs?: SeenRun[] }[] };
+    return lines.flatMap(({ text, runs = [] }) =>
+      [...text.matchAll(/\S+/g)].map((word) => {
+        const run = runs.find(({ from, to }) => from <= word.index && word.index < to);
+        return {
+          text: word[0],
+          bold: (run?.font?.weight ?? 400) >= 600,
+          leaning: run?.font?.italic ?? false,
+          size: run?.size ?? 0,
+          color: run?.color ?? '',
+          under: run?.underline ?? false,
+          through: run?.strike ?? false,
+        };
+      }),
+    );
+  } finally {
+    doc.free();
+  }
+}
+
 /** A static core operation on a file, answered as JSON (and bytes). */
 export async function callOn<T>(op: string, path: string, args: object = {}): Promise<{ result: T; blobs: Uint8Array[] }> {
   const { call_static } = await core();

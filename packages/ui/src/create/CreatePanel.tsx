@@ -90,7 +90,7 @@ export function CreatePanel() {
     return added;
   };
 
-  const make = async (list: readonly Entry[], chosen: CreateOptions, thenRead: boolean) => {
+  const make = async (list: readonly Entry[], chosen: CreateOptions, thenRead: boolean, page?: number) => {
     if (list.length === 0) return;
     setStatus({ kind: 'working' });
     try {
@@ -114,7 +114,7 @@ export function CreatePanel() {
         }
       }
       setStatus({ kind: 'done', name: result.name, report: result.report, read });
-      await services.openFiles([new File([bytes], result.name, { type: 'application/pdf' })], { unsaved: true });
+      await services.openFiles([new File([bytes], result.name, { type: 'application/pdf' })], { unsaved: true, ...(page !== undefined ? { page } : {}) });
     } catch (error) {
       // Which files, and why: a file too large to read is not "unreadable".
       setStatus(error instanceof CreateError ? { kind: 'failed', unreadable: error.unreadable, tooLarge: error.tooLarge } : { kind: 'idle' });
@@ -134,11 +134,12 @@ export function CreatePanel() {
     if (seeded.current) return;
     seeded.current = true;
     const given = services.takeCreateFiles();
+    const page = services.takeCreatePage();
     if (given.length === 0) return;
     void (async () => {
       const added = await read(await Promise.all(given.map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))));
       setEntries(added);
-      await make(added, DEFAULT_CREATE_OPTIONS, false);
+      await make(added, DEFAULT_CREATE_OPTIONS, false, page);
     })();
     // Once, when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,9 +148,10 @@ export function CreatePanel() {
   // Files opened from elsewhere while the panel is open: made at once, as
   // the files the panel opened with are.
   const madeNow = async (files: readonly File[]) => {
+    const page = services.takeCreatePage();
     const added = await read(await Promise.all(files.map(async (f) => ({ name: f.name, bytes: await f.arrayBuffer() }))));
     setEntries(added);
-    await make(added, DEFAULT_CREATE_OPTIONS, false);
+    await make(added, DEFAULT_CREATE_OPTIONS, false, page);
   };
 
   // Files dropped on the window while the panel is open join the list.

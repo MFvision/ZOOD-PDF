@@ -25,6 +25,7 @@ use lopdf::{Dictionary, Object, ObjectId};
 use crate::blocks::{Held, Layout, TAG};
 use crate::lex::Op;
 use crate::text_walk::Matrix;
+use crate::word_lines::{Painted, Path, Paths, Rules};
 use crate::{Error, PdfDocument, Result};
 
 /// Forms nested inside one another at most: text deeper than this is not
@@ -70,6 +71,8 @@ pub(crate) struct At {
 pub(crate) struct Lexed {
     pub bytes: Vec<u8>,
     pub ops: Vec<Op>,
+    /// Its paths that may paint lines under words, in order.
+    pub paths: Vec<Path>,
 }
 
 /// A stream the page draws: its own content (the first), or a form's, once
@@ -210,6 +213,8 @@ pub(crate) struct PageText {
     pub runs: Vec<Run>,
     pub sequences: Vec<Sequence>,
     pub blocks: Vec<Block>,
+    /// The thin lines drawn beside the text.
+    pub rules: Rules,
     /// The pictures drawn: how many runs came before each, and the transform
     /// from the page's user space to the square it fills.
     pictures: Vec<(usize, Matrix)>,
@@ -296,8 +301,10 @@ fn matters(op: &Op) -> bool {
 
 /// `bytes` with its operations, `kept` counting what is kept of all.
 fn read(bytes: Vec<u8>, kept: &mut usize) -> Result<Lexed> {
-    let mut ops = vec![];
+    let mut ops: Vec<Op> = vec![];
+    let mut paths = Paths::default();
     for op in crate::lex::ops(&bytes) {
+        paths.read(&op, ops.len());
         if !matters(&op) {
             continue;
         }
@@ -307,7 +314,11 @@ fn read(bytes: Vec<u8>, kept: &mut usize) -> Result<Lexed> {
         }
         ops.push(op);
     }
-    Ok(Lexed { bytes, ops })
+    Ok(Lexed {
+        bytes,
+        ops,
+        paths: paths.found,
+    })
 }
 
 fn translate(x: f32, y: f32) -> Matrix {
@@ -357,6 +368,7 @@ impl PageText {
                 runs: vec![],
                 sequences: vec![],
                 blocks: vec![],
+                rules: Rules::default(),
                 pictures: vec![],
                 looped: false,
                 together: OnceCell::new(),
@@ -679,11 +691,15 @@ impl Walk<'_> {
         // The block being read (the page's own content only), and where in
         // `saved` it began.
         let mut block: Option<(usize, u32)> = None;
+        let mut paths = text.paths.iter().enumerate().peekable();
         for (n, op) in text.ops.iter().enumerate() {
             if self.steps_left == 0 {
                 return;
             }
             self.steps_left -= 1;
+            while let Some((number, path)) = paths.next_if(|(_, path)| path.before <= n) {
+                self.lines(stream, number, path, (ctm, &ink, block));
+            }
             let at = At { stream, op: n };
             let number = |k: usize| op.number(k).filter(|v| v.is_finite());
             match op.operator.as_slice() {
@@ -808,6 +824,26 @@ impl Walk<'_> {
                 _ => {}
             }
         }
+        for (number, path) in paths {
+            self.lines(stream, number, path, (ctm, &ink, block));
+        }
+    }
+
+    /// A path of the stream `stream` that may be lines, painted now.
+    fn lines(
+        &mut self,
+        stream: usize,
+        number: usize,
+        path: &Path,
+        (ctm, ink, block): (Matrix, &Rc<Ink>, Option<(usize, u32)>),
+    ) {
+        let painted = Painted {
+            ctm,
+            ink,
+            block: block.map(|(_, id)| id),
+            after: self.out.runs.len(),
+        };
+        self.out.rules.meet(stream, number, path, &painted);
     }
 
     /// A general graphics-state operator: it stands in for the one of its
@@ -940,12 +976,15 @@ impl Walk<'_> {
             base,
         });
         self.drawing.push(id);
-        let first = self.out.runs.len();
+        let first = (self.out.runs.len(), self.out.rules.all.len());
         self.stream(stream, base, inner, depth + 1, drawn.inside);
         self.drawing.pop();
         if drawn.block.is_some() {
-            for run in &mut self.out.runs[first..] {
+            for run in &mut self.out.runs[first.0..] {
                 run.block = drawn.block;
+            }
+            for rule in self.out.rules.all.iter_mut().skip(first.1) {
+                rule.block = drawn.block;
             }
         }
     }

@@ -1692,6 +1692,56 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
             page(&content, "", vec![]),
         );
     }
+
+    // --- where its lines end
+    {
+        // Each word is a column by itself, and all of them are level.
+        let mut content = String::from("BT /F1 .01 Tf\n");
+        for k in 0..30_000 {
+            let (x, y) = ((k / 2) as f32 * 0.039, 700.0 - (k % 2) as f32 * 0.012);
+            content += &format!("1 0 0 1 {x:.3} {y:.3} Tm (ab) Tj\n");
+        }
+        add(
+            "fifteen thousand texts of two lines side by side",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        let mut content = String::from("BT /F1 1 Tf\n");
+        for k in 0..20_000 {
+            let (x, y) = (k / 800 * 20, 840 - k % 800);
+            let marker = if k % 800 < 400 { "word" } else { "1. a" };
+            content += &format!("1 0 0 1 {x} {y} Tm ({marker}) Tj\n");
+        }
+        add(
+            "lists of four hundred items under as many lines",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        // Every cell has a word, and its next line goes on in the same one.
+        let (columns, rows) = (80, 100);
+        let (wide, high) = (7.1, 7.4);
+        let mut content = String::from(".1 w\n");
+        for k in 0..=columns {
+            let x = 10.0 + wide * k as f32;
+            content += &format!("{x:.1} 40 m {x:.1} 780 l S\n");
+        }
+        for k in 0..=rows {
+            let y = 40.0 + high * k as f32;
+            content += &format!("10 {y:.1} m 578 {y:.1} l S\n");
+        }
+        content += "BT /F1 2 Tf\n";
+        for k in 0..2 * columns * rows {
+            let (row, x) = (k / columns, 10.6 + wide * (k % columns) as f32);
+            let y = 777.4 - high * (row / 2) as f32 - 2.4 * (row % 2) as f32;
+            content += &format!("1 0 0 1 {x:.1} {y:.1} Tm (ab 1) Tj\n");
+        }
+        add(
+            "a table of eight thousand cells",
+            page(&content, "", vec![]),
+        );
+    }
     v
 }
 

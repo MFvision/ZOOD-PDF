@@ -37,12 +37,14 @@ const MARGIN = 36;
 /**
  * Whether a sheet's first row is column titles: two or more filled cells, all
  * words (no figures), each bold or shaded, over rows that are not the same.
+ * `figures` are the cells that hold a number: a title can stand at the right
+ * too, so the side says nothing.
  */
-export function looksLikeHeader(rows: readonly TableCell[][]): boolean {
+export function looksLikeHeader(rows: readonly TableCell[][], figures?: ReadonlySet<TableCell>): boolean {
   if (rows.length < 3) return false;
   const filled = rows[0]!.filter((cell) => cell.text.trim().length > 0);
   if (filled.length < 2) return false;
-  return filled.every((cell) => (cell.bold || cell.fill) && cell.align !== 'end' && !/^[\d\s.,%()+-]+$/.test(cell.text.trim()));
+  return filled.every((cell) => (cell.bold || cell.fill) && !figures?.has(cell) && !/^[\d\s.,%()+-]+$/.test(cell.text.trim()));
 }
 
 /** `A1`-style column letters as a zero-based index. */
@@ -163,7 +165,7 @@ function serialOf(iso: string, from1904: boolean): number | null {
 
 interface Styles {
   /** Per cell style index: its number format, alignment, weight, fill, text colour and font. */
-  cells: { shape: NumberShape; align?: string; bold: boolean; fill?: string; color?: string; font?: string }[];
+  cells: { shape: NumberShape; align?: string; reading?: 'ltr' | 'rtl'; bold: boolean; fill?: string; color?: string; font?: string }[];
   /** The workbook's default font size and family. */
   size: number;
   font?: string;
@@ -263,9 +265,11 @@ function readStyles(xml: string | null, theme: readonly string[] = []): Styles {
     const font = fonts[Number(attr(xf, 'fontId') ?? 0)];
     const shape = shapes.get(code) ?? shapeOf(code);
     shapes.set(code, shape);
+    const alignment = firstChild(xf, 'alignment');
     return {
       shape,
-      align: attr(firstChild(xf, 'alignment'), 'horizontal'),
+      align: attr(alignment, 'horizontal'),
+      reading: ({ '1': 'ltr', '2': 'rtl' } as const)[attr(alignment, 'readingOrder') ?? ''],
       bold: font?.bold ?? false,
       fill: fills[Number(attr(xf, 'fillId') ?? 0)],
       color: font?.color,
@@ -284,11 +288,15 @@ function stringOf(si: XmlElement): string {
     .join('');
 }
 
+/** What a cell holds: a file that says no side leaves it to this. */
+type Holds = 'words' | 'number' | 'date' | 'mark';
+
 interface SheetCell {
   text: string;
-  numeric: boolean;
+  holds: Holds;
   bold: boolean;
   align?: string;
+  reading?: 'ltr' | 'rtl';
   fill?: string;
   color?: string;
   font?: string;
@@ -297,24 +305,34 @@ interface SheetCell {
 /**
  * Which side a cell's text stands on and which way it reads.
  *
- * A file says left and right, and means the sides of the page; a table here
- * says start and end, which turn round with the text. A number reads the way
- * of its sheet, whatever letters its format adds: «1,500.00 ر.س» taken for
- * Arabic text stood at the left of its cell, away from the other amounts of
- * its column, with the minus after it.
+ * A file says left and right, and means the sides of the page, on a
+ * right-to-left sheet too; a table here says start and end, which turn round
+ * with the text. Where the file says nothing, Excel's rule holds (ECMA-376
+ * 18.18.40): numbers, dates and times at the right, TRUE and errors in the
+ * middle, and words by their first letter: an invoice number in front of
+ * Arabic words stands at the left. Dates stood with the words, and on a
+ * right-to-left sheet the numbers stood at the left (row A32).
+ *
+ * A number reads the way of its sheet, whatever letters its format adds:
+ * «1,500.00 ر.س» taken for Arabic text stood away from the other amounts of
+ * its column, with the minus after it. Text with no letters, a phone number,
+ * reads from left to right on any sheet.
  */
-function place(out: TableCell, cell: { text: string; numeric: boolean; align?: string }, sheetRtl: boolean): void {
-  const arabic = /[\u0600-\u06FF]/.test(cell.text);
-  const rtl = cell.numeric ? sheetRtl : arabic || (sheetRtl && !/\p{L}/u.test(cell.text));
-  if (arabic) out.dir = rtl ? 'rtl' : 'ltr';
-  // On a right-to-left sheet a minus is held at the left of its number.
-  if (cell.numeric && rtl && /^[-+]\d/.test(cell.text)) out.text = out.text && `\u200E${out.text}`;
-  if (cell.align === 'center' || cell.align === 'centerContinuous') {
-    out.align = 'center';
-    return;
-  }
-  const side = cell.align === 'left' || cell.align === 'right' ? cell.align : !cell.numeric ? null : sheetRtl ? 'left' : 'right';
-  if (side && (side === 'right') !== rtl) out.align = 'end';
+function place(out: TableCell, cell: Pick<SheetCell, 'text' | 'holds' | 'align' | 'reading'>, sheetRtl: boolean): void {
+  const first = /\p{L}/u.exec(cell.text)?.[0];
+  const arabic = first !== undefined && /\p{Script=Arabic}/u.test(cell.text);
+  const reads =
+    cell.reading ?? (!arabic ? 'ltr' : cell.holds === 'number' ? (sheetRtl ? 'rtl' : 'ltr') : cell.holds === 'date' || /\p{Script=Arabic}/u.test(first) ? 'rtl' : 'ltr');
+  const rtl = reads === 'rtl';
+  // Said only where the core would not find it: it takes other words by their
+  // first letter, and text with no letters the way of the sheet.
+  if (arabic || first === undefined || cell.reading) out.dir = reads;
+  // In text that reads from the right, a minus is held at the left of its number.
+  if (cell.holds === 'number' && rtl && /^[-+]\d/.test(cell.text)) out.text = `\u200E${out.text}`;
+  const said = cell.align === 'left' || cell.align === 'right' ? cell.align : cell.align === 'center' || cell.align === 'centerContinuous' ? 'center' : null;
+  const side = said ?? (cell.holds === 'mark' ? 'center' : cell.holds !== 'words' || (first === undefined ? sheetRtl : rtl) ? 'right' : 'left');
+  if (side === 'center') out.align = 'center';
+  else if ((side === 'right') !== rtl) out.align = 'end';
 }
 
 /**
@@ -379,7 +397,7 @@ function sheetBlocks(
       const saved = firstChild(c, 'v');
       const v = textOf(saved);
       let shown: Shown = { text: '' };
-      let numeric = false;
+      let holds: Holds = type === 'b' || type === 'e' ? 'mark' : 'words';
       if (type === 's') shown = writeText(strings[Number(v)] ?? '', shape);
       else if (type === 'inlineStr') shown = writeText(stringOf(firstChild(c, 'is') ?? c), shape);
       else if (type === 'e') shown = { text: v };
@@ -390,14 +408,16 @@ function sheetBlocks(
       else if (type === 'b') shown = writeText(v === '1' ? 'TRUE' : 'FALSE', shape);
       else {
         const value = type === 'd' ? serialOf(v, from1904) : Number(v);
-        numeric = type !== 'd' && shape.kind !== 'date' && shape.kind !== 'text';
-        shown = value !== null && Number.isFinite(value) ? shownNumber(value, shape, from1904) : { text: v };
+        const known = value !== null && Number.isFinite(value);
+        // A number in a cell kept as text stands with the words, as in Excel.
+        if (known && shape.kind !== 'text') holds = type === 'd' || shape.kind === 'date' ? 'date' : 'number';
+        shown = known ? shownNumber(value, shape, from1904) : { text: v };
       }
       const { text } = shown;
       const color = shown.colour === undefined ? style?.color : `#${INDEXED[shown.colour]}`;
       // An empty cell with a fill still shows its colour (a banded header).
       if (text === '' && !style?.fill) continue;
-      cells.set(ri * MAX_COLUMNS + ci, { text, numeric, bold: style?.bold ?? false, align: style?.align, fill: style?.fill, color, font: style?.font });
+      cells.set(ri * MAX_COLUMNS + ci, { text, holds, bold: style?.bold ?? false, align: style?.align, reading: style?.reading, fill: style?.fill, color, font: style?.font });
       // Only cells with something in them make the table larger: a whole row
       // coloured to the sheet's edge does not.
       if (text === '') continue;
@@ -443,6 +463,7 @@ function sheetBlocks(
   }
   const columns = Array.from({ length: lastColumn + 1 }, (_, k) => k).filter((k) => !hiddenColumns.has(k));
   const rows: TableCell[][] = [];
+  const figures = new Set<TableCell>();
   for (let r = 0; r <= lastRow; r += 1) {
     if (hiddenRows.has(r)) continue;
     const row: TableCell[] = [];
@@ -463,6 +484,7 @@ function sheetBlocks(
       if (cell?.color) out.color = cell.color;
       if (cell?.font && cell.font !== styles.font) out.font = cell.font;
       if (cell) place(out, cell, rtl);
+      if (cell?.holds === 'number') figures.add(out);
       row.push(out);
     }
     rows.push(row);
@@ -479,7 +501,7 @@ function sheetBlocks(
   // A first row that reads as column titles is printed again at the top of
   // every page, as Excel's "Print titles" does (First Five, 2026-10-31: page
   // two of a staff list had no column names).
-  if (looksLikeHeader(rows)) table.headerRows = 1;
+  if (looksLikeHeader(rows, figures)) table.headerRows = 1;
   return {
     blocks: [
       { type: 'text', text: name, size: 14, bold: true, keepWithNext: true, spaceAfter: 8, dir: rtl ? 'rtl' : 'auto', ...(styles.font ? { font: styles.font } : {}) },
