@@ -16,13 +16,20 @@ final class OpensWithoutUITests: XCTestCase {
         let field = ui.app.secureTextFields["document.password"]
         XCTAssertTrue(field.waitForExistence(timeout: 40), "it asks for its password: \(ui.tree)")
         field.tap()
-        field.typeText("warraq")
-        // A slow Mac lost letters of it, and the page never came.
-        let typed = (field.value as? String)?.count ?? 0
-        print("TYPED password: \(typed) of 6 letters")
-        if typed != 6 {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "warraq")
+        // In Arabic the keyboard that comes up is the Arabic one, which has no
+        // key for these letters: nothing was typed, and the page never came.
+        // A person goes to the next keyboard; so does this. An empty field's
+        // value is its placeholder's words, so the dots are counted.
+        func dots() -> Int { (field.value as? String ?? "").filter { "•●".contains($0) }.count }
+        for attempt in 0..<4 {
+            field.typeText("warraq")
+            if ui.poll(timeout: 3, { dots() == 6 }) { break }
+            print("TYPED password: \(dots()) of 6 letters, attempt \(attempt + 1)")
+            if dots() > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12)) }
+            let next = ui.app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "لوحة المفاتيح التالية"])).firstMatch
+            if next.exists { next.tap() }
         }
+        XCTAssertEqual(dots(), 6, "the password is typed: \(field.value ?? "")")
         ui.app.buttons["document.password.open"].tap()
         if !ui.page.waitForExistence(timeout: 30) {
             // What stands there instead, in one line: a log keeps no more.
