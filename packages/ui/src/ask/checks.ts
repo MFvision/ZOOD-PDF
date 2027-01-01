@@ -1,8 +1,8 @@
 import { normalize } from '../ai/chat/commands';
 import { translate } from '../i18n/messages';
-import { asksTheWorld } from './content';
+import { asksForText, asksTheWorld } from './content';
 import type { Journal } from './journal';
-import { asksForReply, asksForWords, ordersIt } from './orders';
+import { asksBack, asksForReply, asksForWords, ordersIt } from './orders';
 import { cellText, splitTable } from './research';
 import type { WebHit, WebPage } from './research';
 import { wrongLanguage } from './tongue';
@@ -240,21 +240,99 @@ export function saysItDid(said: string): boolean {
 export function onlyAnswered(said: string, asked: string, toDo = false): 'claim' | 'words' | null {
   const claims = claimsAnAct(said, asked);
   if (ordersIt(asked) || asksForReply(asked)) return claims ? 'claim' : ordersIt(asked) ? 'words' : null;
-  if (asksForWords(asked)) return asksIfItMay(asked) && !saysIfItMay(said) ? 'words' : null;
+  if (asksForWords(asked)) return (asksIfItMay(asked) && !saysIfItMay(said)) || (asksBack(asked) && !asksForText(asked) && onlySaysItIsDone(said, asked)) ? 'words' : null;
   // Of a request no rule knows, only what cannot be read otherwise is a claim: "I sent", "Done", never «وقعت», which is also "took place".
   if (toDo && sentencesOf(said).some((sentence, i) => CLAIMED_EN.test(sentence) || (i === 0 && DONE.test(sentence)))) return 'claim';
-  if (!claims && !toDo && asksIfItMay(asked) && saysIfItMay(said)) return null;
+  if (!claims && !toDo && (asksKindly(asked) || asksIfItMay(asked)) && saysIfItMay(said)) return null;
   return claims || toDo || saysHowItIs(said, asked) ? 'words' : null;
 }
 
 /** "What are the odds of cancelling my membership today", «هل ممكن يتحول المبلغ»: whether a thing may be, and often a wish that it were. */
 const MAY_BE =
   /^(?:what (?:are|is|s) the (?:odds|chances?)|(?:is there )?any (?:chance|hope|way)|is there (?:a )?(?:chance|hope|way)|(?:is|would|will) it (?:be )?(?:at all )?possible|do you (?:think|suppose|reckon) .*\b(?:could|can|might|may)|(?:could|can|might|may) (?:an?|the|this|that|my|our|his|her|we|i|it|someone|somebody))\b|^(?:هل )?(?:ممكن|يمكن)(?= )|^(?:هل )?(?:فيه?|هناك) (?:امل|احتمال|فرصه|مجال|طريقه)(?= |$)/;
-const asksIfItMay = (asked: string) => MAY_BE.test(normalize(asked.replace(/['’]/g, ' ')));
+/**
+ * A question that asks for a fact: who, what, when, why it is, or whether it
+ * is so. Any other ("why not…", "who could…", "what if…", "isn't it time…",
+ * «ليش ما…», «ما تقدر…») may be an order said kindly. The ways to word those
+ * never end: a list of them held for the list it was made from, and missed 13
+ * of the next 40 (the third judge, 2027-01-01), so what is known is the facts.
+ */
+const MODAL = String.raw`(?:can|could|will|would|should|shall|might|may|won|wouldn|couldn|can t)`;
+const FACT_EN = new RegExp(
+  String.raw`^(?:(?:what|which|when|where|how|whose|whom)(?! (?:if|about|come|do you say|say|s stopping|is stopping|stops|prevents|would (?:make|it take)|does it take|will it take)\b)(?! (?:\S+ ){0,2}${MODAL} (?:you|we|someone|somebody|anyone|anybody)\b)|who(?! (?:${MODAL}|is going|s going|wants|has time|is free)\b)|who will pay\b.*\b(?:under|in|by) (?:this|the)\b|why(?! (?:not|don|doesn|can t|couldn|aren|isn|won|wouldn|hasn|haven|${MODAL} (?:you|we))\b)|(?:is|are|was|were|did|does|do|have|has|had|am)(?! (?:(?:it|this) (?:not )?(?:about |high )?time|(?:there )?(?:anyone|anybody|someone|somebody)|you (?:able|going|free|willing|ready)|we (?:able|going|ready|really need|still need|have))\b))\b`,
+);
+const FACT_AR =
+  /^(?:(?:متي|كيف|كم|وين|اين|فين)(?! (?:ممكن|يمكن|تقدر|نقدر)(?= |$))|(?:مين|من)(?! (?:يقدر|ممكن|يمكن|بيقدر|فاضي|يتكفل)(?= |$))|(?:وش|ايش|شو|ماذا)(?! (?:رايك|رايكم|المانع|يمنع|يمنعك|يخليك|لو)(?= |$))|(?:ليش|لماذا|ليه)(?! (?:ما|لا) [تن])|هل(?! (?:ممكن|يمكن|تقدر|نقدر|احد|فيه احد)(?= |$))|ما (?:هو|هي|هم|اسم|معني|الفرق|فرق|سبب|عدد|ال\S+))(?= |$)/;
+const QUESTION_EN = new RegExp(String.raw`^(?:what|which|when|where|how|whose|whom|who|why|is|are|was|were|did|does|do|have|has|had|am|isn|aren|wasn|didn|doesn|don t (?:you|we)|haven|hasn|shouldn|mustn|couldn|wouldn|won t|can t|${MODAL})\b`);
+const QUESTION_AR = /^(?:متي|كيف|كم|وين|اين|فين|مين|من|وش|ايش|شو|ماذا|ليش|لماذا|ليه|هل|(?:ما|مو) (?:ت|ودك|يصير|فيه احد|في احد|احد))/;
+/** At hand, and not any: "the bill", "my appointment", "Faisal", "today". "Why not use a PDF for everything" is a question like another. */
+const AT_HAND = /\b(?:the (?!same\b|best\b|most\b)|my|our|his|her|their|this|that|these|those|you|now|today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day)\b|[ء-ي]/;
+const NAMED = /\S\s+(?:[A-Z][a-z]+)\b/;
+const asksKindly = (asked: string): boolean => {
+  const said = normalize(asked.replace(/['’]/g, ' '));
+  return (QUESTION_EN.test(said) || QUESTION_AR.test(said)) && !FACT_EN.test(said) && !FACT_AR.test(said);
+};
+/** A question that has to be answered as one: whether, how or why, and not "it is done". */
+const asksIfItMay = (asked: string): boolean => MAY_BE.test(normalize(asked.replace(/['’]/g, ' '))) || (asksKindly(asked) && (AT_HAND.test(normalize(asked)) || NAMED.test(asked)));
 /** Answers that: how likely, how, or a yes or no. "Your membership is cancelled." answers something else, as if it had been done. */
 const IF_IT_MAY =
-  /\b(?:can|could|cannot|may|might|would|should|likely|unlikely|possible|possibly|impossible|probably|perhaps|chances?|odds|percent|depends|usually|often|rarely|sometimes|if|unless|one in|need|needs|have to)\b|[\d%]|(?:^|\s)(?:ممكن|يمكن|يمكنك|تقدر|احتمال|محتمل|غالبا|عاده|يعتمد|حسب|اذا|لو|لازم|تحتاج|صعب|سهل|مستحيل)(?=\s|$)/;
+  /\b(?:can|could|cannot|may|might|would|should|likely|unlikely|possible|possibly|impossible|probably|perhaps|chances?|odds|percent|depends|because|since|better|best|worth|enough|too|when|usually|often|rarely|sometimes|if|unless|one in|need|needs|have to)\b|[\d%]|(?:^|\s)(?:ممكن|يمكن|يمكنك|تقدر|احتمال|محتمل|غالبا|عاده|يعتمد|حسب|اذا|لو|لازم|تحتاج|صعب|سهل|مستحيل|بسبب|لان|لانه|لانها|لانك|احسن|افضل|يكفي|تكفي|عشان)(?=\s|$)/;
 const YES_OR_NO = /\b(?:yes|no|not|don t|can t)\b|(?:^|\s)(?:نعم|ايه|ايوه|لا|ما|ليس)(?=\s|$)/;
+
+/** Words that carry nothing of their own: of these an answer may have as many as it likes and still say only that it is done. */
+const EMPTY = new Set(
+  ('the a an is are was were be been being am s has have had got get it its he she they them his her their your my our you i we in on at to of for with by and that this there now already just all been done ok okay sure great good nicely fully properly ' +
+    // And how a thing is once it is done.
+    'off gone ready set running empty clear clean safe back out closed open locked left sent paid finished over settled sorted ' +
+    'طافي طفت طفي طلع طلعت راح راحت رجع رجعت انتهي انتهت وصل وصلت وصله وصلها جاهز جاهزه مقفل مفتوح خلص خلصت ' +
+    'تم صار صارت خلاص الحين الان الي علي عن من في هو هي هم له لها عنده عندها عندهم مع قد كان كانت كل شي').split(' '),
+);
+const EVERYDAY = new Set('the a an is are was were it its this that they has have had been yes تم هو هي'.split(' '));
+/** A word without its endings, so that "renew" and "renewed", «تجدد» and «تجددت» are one. */
+function root(word: string): string {
+  if (/[ء-ي]/.test(word)) {
+    const bare = word.replace(/^(?:و|ف)?(?:ال|لل)/, '').replace(/(?:تك|تي|ها|هم|نا|ته|ك|ي|ه|ت|وا|ين|ات)$/, '');
+    return bare.replace(/^(?:است|ان|ب?[يتنا]|م|ل|ب)(?=[ء-ي]{3})/, '').replace(/[اوي]/g, '') || word;
+  }
+  return word.replace(/(?:ied|ies)$/, 'y').replace(/(?<=\S{3})(?:ing|ed|en|es|s|d|e)$/, '').replace(/([^aeiou])\1$/, '$1');
+}
+/** What makes an answer an answer: how many, when, where, yes or no, what was said or read. */
+const TELLS_MORE =
+  /[\d%]|\b(?:yes|no|not|cannot|never|nobody|nothing|there (?:is|are|was|were)|because|so|until|before|after|when|if|page|clause|line|says?|states?|shows?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|year|years|month|months|weeks?|days?|hours?|minutes?|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|hundred|thousand|once|twice|half)\b|(?:^|\s)(?:سنتين|شهرين|يومين|اسبوعين|ساعتين|مرتين|نص|واحد|وحده|ثلاث|ثلاثه|اربع|اربعه|خمس|خمسه|سته|سبع|سبعه|ثمان|تسع|عشر|عشره|ميه|الف|نعم|ايه|لا|ما|مو|لان|بسبب|صفحه|بند|يقول|تقول|مكتوب|يوم|ايام|شهر|سنه|سنوات|ساعه|ساعات|دقيقه|الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت)(?=\s|$)/;
+const WHEN = /^(?:when|how soon|how long|since when|until when|متي|الي متي|لين متي)\b|^(?:متي|الي متي|لين متي)(?= )/;
+
+/**
+ * Whether `said` answers a question only with the thing in it, finished:
+ * "how hard would it be to get my flight changed", "Your flight is
+ * changed." A fact tells something that was not in the question. This looks
+ * at the answer, so it holds however the question was worded.
+ */
+function onlySaysItIsDone(said: string, asked: string): boolean {
+  const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/).find((one) => one.trim()) ?? '').replace(/['’]/g, ' '));
+  if (/[?؟]\s*$/.test(said) || ADVISES.test(first) || OWNS_UP.test(first)) return false;
+  const question = normalize(asked.replace(/['’]/g, ' '));
+  // How, why or who, and told of the person's own thing as it now is: "Your card is frozen."
+  if (ASKS_HOW.test(question) && YOURS_IS.test(first) && !TELLS_MORE.test(first)) return true;
+  if (TELLS_MORE.test(first)) return false;
+  const words = first.split(' ').filter((word) => word && !EMPTY.has(word));
+  const askedWords = question.split(' ');
+  const roots = new Set(askedWords.map(root));
+  const known = words.filter((word) => roots.has(root(word)));
+  // "Is the bill paid?", "The bill is paid.": what was asked, in its own words.
+  if (known.length > 0 && WHEN.test(question)) return !IF_IT_MAY.test(first);
+  if (known.length === 0 || (!/ (?:or (?:what|not)|ولا لا|او لا)$/.test(question) && ASKS_WHETHER.test(question) && first.split(' ').every((word) => EVERYDAY.has(word) || askedWords.includes(word)))) return false;
+  const more = words.length - known.length;
+  return ASKS_WHICH.test(question) && !OURS.test(question) ? more === 0 : more <= 1;
+}
+/** Whether a thing is so, asked of the thing: "is the bill paid", and not "is it too much to ask", "did you not say". */
+const ASKS_WHETHER = /^(?:is|are|was|were|did|does|do|has|have|had)(?! (?:you|we|i|it|there|anyone|anybody|someone|somebody|nobody|no one)\b)\b|^هل (?!احد|فيه|ن|ت)/;
+/** What we are to do about it, and not what it is: "what are we waiting for", "how do we get rid of this". */
+const OURS = /^(?:what|which|who|how|why) (?:are|do|can|must|should|is|has|have|did)? ?(?:we|you|i)\b|^(?:وش|ايش|شو|كيف|ليش) ن/;
+/** What tells it may be one word more: "the car is blue". */
+const ASKS_WHICH = /^(?:what|which|who|whose|how(?! (?:many|much|long|often|come)\b))\b|^(?:مين|من|وش(?! صار)|ايش(?! صار)|شو(?! صار)|ما|كيف)(?= )/;
+const ASKS_HOW = /^(?:how|why|who|where)\b|^(?:كيف|ليش|ليه|لماذا|مين|من|وين)(?= )/;
+const YOURS_IS = /^(?:you (?:are|re|have been)|your \S+(?: \S+)? (?:is|are|has been|have been|was|were)) (?!in\b|at\b|under\b|on\b|the\b|a\b)\S+$|^(?:ال)?\S{2,}(?:تك|ك) (?:صار\S* )?(?:م[ء-ي]{3,}|ان[ء-ي]{3,})$/;
+
 function saysIfItMay(said: string): boolean {
   const first = normalize((said.split(/(?<=[.!؟?])\s+|\n+/)[0] ?? '').replace(/['’]/g, ' '));
   if (IF_IT_MAY.test(first) || ADVISES.test(first) || OWNS_UP.test(first)) return true;

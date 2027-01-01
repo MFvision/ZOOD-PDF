@@ -115,6 +115,8 @@ const OF_ANOTHER_EN = new RegExp(
   [
     // "Set Chrome to open…", "ask Siri to…": another program is the one told.
     String.raw`\b(?:set|tell|ask|let|force) (?:my |the )?(?:${PROGRAM_EN}|siri|alexa|cortana|copilot|chatgpt|gemini|bixby) to\b`,
+    // "Make Word open my last documents".
+    String.raw`\b(?:make|have|get|let) (?:my |the )?${PROGRAM_EN} (?:re)?(?:open|start|show|use|save|load|close|stop|remember|go|look|be|run|launch|read|print|dark|light)\b`,
     // "Start from the last page" is about the file in front, not about how ZOOD opens.
     String.raw`^(?:start|begin) (?:\S+ ){0,2}(?:first|last|second|next) page\b`,
     // "Open my last tabs when Edge starts": its own start, not ZOOD's.

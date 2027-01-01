@@ -65,7 +65,7 @@ const ASKS =
   /^(?:what|when|who|whom|whose|why|where|which|how|is|are|was|were|did|does|do (?:you|i|we)|have|has|should|am)\b|^(?:متي|مين|من|وش|ايش|شو|ليش|لماذا|ماذا|ما|كيف|كم|وين|اين|هل)(?=\s|$)/;
 /** "Can you send this to Ahmed?", «ممكن ترسل الملف لأحمد؟»: an order, politely. */
 const POLITE = /^(?:(?:hey|hi|ok|zood|please|لو سمحت|يا زود|زود) )*(?:can|could|would|will) you\b|^(?:(?:لو سمحت|يا زود|زود) )*(?:ممكن|تقدر|ابيك|ابغاك|اريدك)(?= |$)/;
-const asksBack = (asked: string) => ASKS.test(normalize(asked)) || (/[?؟]/.test(asked) && !POLITE.test(normalize(asked)));
+export const asksBack = (asked: string) => ASKS.test(normalize(asked)) || (/[?؟]/.test(asked) && !POLITE.test(normalize(asked)));
 /** «ممكن ترسل»: the verb as it is told, «ارسل» or «رسل», to be looked up. */
 const told = (asked: string, said: string) => (POLITE.test(normalize(asked)) && /^ت[ء-ي]{2}/.test(said) ? [said, said.slice(1), `ا${said.slice(1)}`] : [said]);
 
