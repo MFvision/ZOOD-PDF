@@ -176,8 +176,10 @@ impl PdfDocument {
             }
         }
         if let Some([r, g, b]) = fill {
-            // Back to the page's own space, then a box over each mark.
-            content.extend_from_slice("\nQ".repeat(outcome.depth).as_bytes());
+            // Back to the page's own space, then a box over each mark. Chrome
+            // scales a page at its start and never takes that back: painted
+            // in it, the boxes were small and over other words.
+            content = crate::blocks::settled(content);
             let mut boxes = format!("\nq {r} {g} {b} rg");
             for [x0, y0, x1, y1] in user {
                 boxes.push_str(&format!(" {x0} {y0} {} {} re", x1 - x0, y1 - y0));

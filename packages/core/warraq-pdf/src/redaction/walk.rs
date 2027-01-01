@@ -80,8 +80,6 @@ pub(super) struct Outcome {
     pub dropped: BTreeSet<Vec<u8>>,
     /// Marked-content ids round text that was cut.
     pub mcids: BTreeSet<i64>,
-    /// `q` left open at the end.
-    pub depth: usize,
 }
 
 fn smallest(a: &Rect, b: &Rect) -> Option<Rect> {
@@ -493,14 +491,12 @@ impl<'a> Walker<'a> {
         while let Some(open) = mc.pop() {
             close(open, &mut edits, &mut mcids);
         }
-        let depth_left = saved.len();
         if edits.is_empty() {
             return Ok(Outcome {
                 content: None,
                 names,
                 dropped,
                 mcids,
-                depth: depth_left,
             });
         }
         edits.sort_by_key(|(r, _)| r.start);
@@ -524,7 +520,6 @@ impl<'a> Walker<'a> {
             names,
             dropped,
             mcids,
-            depth: depth_left,
         })
     }
 

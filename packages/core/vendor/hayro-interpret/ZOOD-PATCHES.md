@@ -61,6 +61,12 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    than that for a "1" and nothing for a space, so a space that a browser left
    out could not be told from the white beside a letter (2027-01-01). Drawing
    is unchanged.
+12. **A `Q` too many does nothing.** A content stream whose `Q` had no `q` of its
+   own took back what the stream had set at its start, its transform among it
+   (`interpret_inner`, `src/interpret/mod.rs`). PDFium and ZOOD's own walks
+   over a page pass over it, so Find placed a word where the page does not show
+   it, and its redaction cut nothing (2027-01-01). Pages that balance their `q`
+   and `Q` are drawn as before.
 
-Tests: `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
+Tests: `redaction_boxes.rs` for 12, `packages/core/warraq-core/tests/hostile.rs`, `soft_masks.rs` for 5, and
 `drawn_states.rs` beside them for 6 and 7.
