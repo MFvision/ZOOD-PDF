@@ -89,8 +89,21 @@ final class AIAndReadAloudTests: XCTestCase {
         let emailSwitch = ui.app.switches["autofill.accept.البريد الإلكتروني"]
         XCTAssertEqual(nameSwitch.value as? String, "0")
         // The person replaces the name, keeps the email, leaves the ID.
-        if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
-        XCTAssertTrue(ui.poll(timeout: 5) { nameSwitch.value as? String == "1" })
+        // Tapped once the sheet stands still, and again only when it still
+        // says off: on a busy iPad one tap of two runs was not taken
+        // (run 53053946635). The log says when it was.
+        var place = CGRect.null
+        _ = ui.poll(timeout: 10) {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4))
+            defer { place = nameSwitch.frame }
+            return nameSwitch.frame == place
+        }
+        for attempt in 1...2 where nameSwitch.value as? String != "1" {
+            if nameSwitch.switches.firstMatch.exists { nameSwitch.switches.firstMatch.tap() } else { nameSwitch.tap() }
+            let on = ui.poll(timeout: 10) { nameSwitch.value as? String == "1" }
+            print("TOUCH the name's switch, tap \(attempt): \(on), at \(nameSwitch.frame), in reach \(nameSwitch.isHittable)")
+        }
+        XCTAssertEqual(nameSwitch.value as? String, "1", "the name is turned on: \(ui.tree)")
         let id = ui.app.textFields["autofill.value.رقم الهوية"]
         XCTAssertTrue(ui.bringUp(id), "the ID number is proposed: \(ui.tree)")
         XCTAssertEqual(id.value as? String, "1234567890")
