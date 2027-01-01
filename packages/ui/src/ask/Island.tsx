@@ -109,7 +109,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksOfAnother, asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { arabicShare, languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
@@ -2350,7 +2350,7 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words) && !asksOfAnother(words);
+    const setting = named && !about && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
     // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
     if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.

@@ -483,6 +483,12 @@ fixed, each with a test that fails on the commit before its fix.
   (`onlySaysItIsDone` in `ask/checks.ts`; cases in `ask/questions.cases.ts`). On sentences it had not
   seen it still missed about one in three, where the rule before missed nearly all; a few ordinary
   questions carry the line without need.
+- **Said in passing** ("good night", "heading home now", "take your time", «خذ راحتك»): nothing is asked
+  for, so no setting is offered and no line stands beside the answer (`saidInPassing` in
+  `ask/elsewhere.ts`). "Home", "night" and "time" name a setting only when asked for or when they are
+  all that was said (`LOOSE` in `ask/fuzzy.ts`); files by when they were («الملفات المفتوحة من أمس») are
+  files. A question of what is to come, answered as if it had come about in other words ("…is now on
+  Monday", "…has been informed"), has the truth beside it (`saysItCameTrue` in `ask/checks.ts`).
 - **From the real lighter model** (2027-01-01): a draft that was only "- " was pasted and called the
   draft; it is asked for again in a few plain lines (`letterPrompt`; with the long instructions the
   second letter wandered off), and said to have failed when it stays empty. A feeling said back, alone
