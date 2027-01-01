@@ -101,6 +101,18 @@ export function installJourneys(registry: PluginRegistry): () => void {
   let again = 0;
   /** The keys pressed and the wheel turned before the page asked for was on screen: done once it is. */
   let kept: (() => void)[] = [];
+  /**
+   * Those whose page is on screen now, done in a moment. A busy computer hears
+   * the next key before that moment comes: Page Down, kept at the last page, was
+   * done after Home had gone to the first, and Arrow Down then showed page 3
+   * (row L127, 2027-01-01). So what the person does next does these first.
+   */
+  let due: (() => void)[] = [];
+  const doDue = () => {
+    const moves = due;
+    due = [];
+    for (const move of moves) move();
+  };
   let rest: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     going = null;
@@ -175,6 +187,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
     if (kept.length < MOST_KEPT) kept.push(move);
   };
   const onItsWay = (move: () => void) => {
+    doDue();
     if (!movedOn()) return false;
     keep(move);
     return true;
@@ -186,6 +199,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
   const onWheelUnderWay = (event: WheelEvent) => {
     // Ctrl or Cmd with the wheel zooms.
     if (event.ctrlKey || event.metaKey) return;
+    doDue();
     const wasGoing = going !== null;
     const short = movedOn();
     if (!event.cancelable) return;
@@ -243,10 +257,10 @@ export function installJourneys(registry: PluginRegistry): () => void {
       if (going?.documentId !== event.documentId) return;
       restIn(REST_MS);
       if (kept.length === 0 || offScreen(metricsOf(event.documentId), going.to.pageNumber)) return;
-      const moves = kept;
+      due.push(...kept);
       kept = [];
       // Once EmbedPDF has told everyone of this scroll; a file closed by then has no pages to move.
-      setTimeout(() => moves.forEach((move) => move()));
+      setTimeout(doDue);
     }),
     zoom?.onZoomChange?.((event) => {
       if (going?.documentId !== event.documentId) return;
@@ -266,10 +280,13 @@ export function installJourneys(registry: PluginRegistry): () => void {
   ];
 
   const onKey = (event: KeyboardEvent) => {
+    // EmbedPDF's own keys too: the arrows to the side turn the page.
+    doDue();
     if (MOVING_KEYS.has(event.key)) movedOn();
   };
   // A press on the pages or their scroll bar; one on the toolbar leaves the journey be.
   const onPress = (event: Event) => {
+    doDue();
     if (event.target instanceof Element && event.target.localName === 'embedpdf-container') {
       // There at once, and no more after that: a drag of the scroll bar is not taken back.
       movedOn();
@@ -277,6 +294,7 @@ export function installJourneys(registry: PluginRegistry): () => void {
     }
   };
   const onWheel = () => {
+    doDue();
     if (!going) moved();
   };
   const listen = { capture: true, passive: true };

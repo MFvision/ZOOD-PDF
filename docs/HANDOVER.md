@@ -93,6 +93,18 @@ and said to fit. A line that goes on past the words on both sides, whole, dashed
 (`line_under` in `room.rs`); one under the words alone is still their underline. The letters get smaller instead, or
 it is said that there is no room. Left: where two boxes of one column stand so close that Edit reads them as one
 text, they are one text; and words in a coloured box with no line round it may still run on to the paper.
+## Keys pressed on a busy computer are done in the order they were pressed (2027-01-01, L127 of `docs/bugs/BUGS.md`)
+
+In "One page at a time" an arrow key now and then turned two pages or none on a busy computer. A key
+pressed while its page is still on its way is kept (`embed/journeys.ts`) and was done by a timer once
+the page was there. A busy computer hears the next key before a timer, so the order changed: Page
+Down kept at the last page was done after Home, page 2 came up, and Arrow Down showed page 3. What
+was kept is now done first when the next key, turn of the wheel or press comes (`doDue`).
+
+Seen on Linux, Chromium: 8 random keys up to 25 ms apart, the processor slowed 4 times and the
+machine busy: 9 of 57 runs ended on a wrong page before, 0 of 56 now. Tests, which fail without it:
+`reader-basics.spec.ts` "keys pressed on a busy computer are done in the order they were pressed"
+and one in `journeys.test.ts`. Built on G23's repair (25f05d85). Not run on Windows or a Mac.
 
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 
