@@ -67,7 +67,9 @@ licence, `assets/LICENSE_FOXIT`). Used through `[patch.crates-io]` in
    outline letter's already did, the name and the weight from the font or its
    descriptor. Chrome prints every variable font this way, and Edit could not
    tell a heading from the cell under it by their size, weight or colour
-   (2027-01-01). Drawing is unchanged.
+   (2027-01-01). `font_object` is the object its font is in: LibreOffice draws
+   every weight of a variable font in a font of its own, and calls them all by
+   one name (row L167). Drawing is unchanged.
 13. **A `Q` too many does nothing.** A content stream whose `Q` had no `q` of its
    own took back what the stream had set at its start, its transform among it
    (`interpret_inner`, `src/interpret/mod.rs`). PDFium and ZOOD's own walks

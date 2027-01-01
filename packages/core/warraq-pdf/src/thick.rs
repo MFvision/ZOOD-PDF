@@ -10,6 +10,9 @@
 //! which is the width of its strokes, in ems. Plain letters have 0.06 to
 //! 0.08, bold ones 0.08 to 0.13: too near each other between one family and
 //! the next, so the plain font of the same family is asked first.
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
 use lopdf::content::Content;
 use lopdf::{Dictionary, Document, Object};
 use skrifa::instance::{LocationRef, Size};
@@ -26,6 +29,13 @@ const MAX_LETTER: usize = 64 << 10;
 const MAX_PROGRAM: usize = 32 << 20;
 /// A `/ToUnicode` stream is read up to this many bytes.
 const MAX_TOUNICODE: usize = 1 << 20;
+/// Bytes of drawn letters read for one page at most, and of everything else
+/// (font programs, text maps), unpacked. A page of every weight of a few
+/// families has under a megabyte of letters; a made-up one can name thousands
+/// of fonts that share their letters, and each was measured anew. What is over
+/// is not taken for bold.
+const MAX_DRAWN: usize = 8 << 20;
+const MAX_READ: usize = 64 << 20;
 /// An outline shorter than this, in ems, is a dot or a comma: as thick as it
 /// is long, in any weight.
 const A_LETTER: f32 = 1.1;
@@ -166,94 +176,134 @@ fn drawn_letter(drawing: &[u8]) -> Option<(Outline, f32)> {
     Some((letter, large))
 }
 
-/// How thick the letters are that a page draws itself (a Type 3 font).
-fn of_drawn(doc: &Document, font: &Dictionary) -> Option<f32> {
-    let matrix = of(doc, font, b"FontMatrix")?.as_array().ok()?;
-    let matrix = matrix.iter().take(6);
-    let matrix: Vec<f32> = matrix
-        .filter_map(|n| resolve(doc, n).as_float().ok())
-        .collect();
-    let em = scale(&matrix)?;
-    let mut letters = Letters::default();
-    for (_, letter) in of(doc, font, b"CharProcs")?
-        .as_dict()
-        .ok()?
-        .iter()
-        .take(MAX_GLYPHS)
-    {
-        let Ok(stream) = resolve(doc, letter).as_stream() else {
-            continue;
+/// The fonts of one page measured: what is left to be read for it, and what
+/// its plain fonts came to, which every drawn font of a family is held against.
+pub(crate) struct Measured {
+    drawn: Cell<usize>,
+    left: Cell<usize>,
+    plain: RefCell<HashMap<*const Dictionary, Option<f32>>>,
+}
+
+/// What a stream holds, unpacked, out of what is `left` to be read.
+fn share(left: &Cell<usize>, stream: &lopdf::Stream, most: usize) -> Option<Vec<u8>> {
+    let read = bytes(stream, most.min(left.get()));
+    // One too long to be read has cost as much.
+    let cost = read.as_ref().map_or(most, Vec::len).max(1);
+    left.set(left.get().saturating_sub(cost));
+    read
+}
+
+impl Default for Measured {
+    fn default() -> Self {
+        Self {
+            drawn: Cell::new(MAX_DRAWN),
+            left: Cell::new(MAX_READ),
+            plain: RefCell::default(),
+        }
+    }
+}
+
+impl Measured {
+    /// How thick the letters are that a page draws itself (a Type 3 font).
+    fn of_drawn(&self, doc: &Document, font: &Dictionary) -> Option<f32> {
+        let matrix = of(doc, font, b"FontMatrix")?.as_array().ok()?;
+        let matrix = matrix.iter().take(6);
+        let matrix: Vec<f32> = matrix
+            .filter_map(|n| resolve(doc, n).as_float().ok())
+            .collect();
+        let em = scale(&matrix)?;
+        let mut letters = Letters::default();
+        for (_, letter) in of(doc, font, b"CharProcs")?
+            .as_dict()
+            .ok()?
+            .iter()
+            .take(MAX_GLYPHS)
+        {
+            let Ok(stream) = resolve(doc, letter).as_stream() else {
+                continue;
+            };
+            let (letter, large) = drawn_letter(&share(&self.drawn, stream, MAX_LETTER)?)?;
+            letters.add(&letter, large * em);
+            if letters.count == MAX_LETTERS {
+                break;
+            }
+        }
+        letters.thickness()
+    }
+
+    /// How thick the letters of a font are whose outlines are in the file.
+    fn of_program(&self, doc: &Document, font: &Dictionary) -> Option<f32> {
+        let under = (of(doc, font, b"DescendantFonts").and_then(|d| d.as_array().ok()))
+            .and_then(|d| resolve(doc, d.first()?).as_dict().ok());
+        let descriptor = of(doc, under.unwrap_or(font), b"FontDescriptor")?;
+        let descriptor = descriptor.as_dict().ok()?;
+        let program =
+            of(doc, descriptor, b"FontFile2").or_else(|| of(doc, descriptor, b"FontFile3"))?;
+        let program = share(&self.left, program.as_stream().ok()?, MAX_PROGRAM)?;
+        let face = skrifa::FontRef::new(&program).ok()?;
+        let units = f32::from(
+            face.metrics(Size::unscaled(), LocationRef::default())
+                .units_per_em,
+        );
+        let outlines = face.outline_glyphs();
+        let mut letters = Letters::default();
+        for id in 1..MAX_GLYPHS as u32 {
+            let Some(glyph) = outlines.get(GlyphId::new(id)) else {
+                break;
+            };
+            let mut letter = Outline::default();
+            let plain = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
+            if glyph.draw(plain, &mut letter).is_ok() {
+                letters.add(&letter, 1.0 / units.max(1.0));
+            }
+            if letters.count == MAX_LETTERS {
+                break;
+            }
+        }
+        letters.thickness()
+    }
+
+    /// Whether the letters a page draws itself of `font` are bold, by how
+    /// thick they are beside those of `plain`, the same font with its letters
+    /// in the file, where the page has it.
+    pub(crate) fn drawn_bold(
+        &self,
+        doc: &Document,
+        font: &Dictionary,
+        plain: Option<&Dictionary>,
+    ) -> bool {
+        let Some(thick) = self.of_drawn(doc, font) else {
+            return false;
         };
-        let (letter, large) = drawn_letter(&bytes(stream, MAX_LETTER)?)?;
-        letters.add(&letter, large * em);
-        if letters.count == MAX_LETTERS {
-            break;
+        let plain = plain.and_then(|plain| {
+            let mut known = self.plain.borrow_mut();
+            *known
+                .entry(std::ptr::from_ref(plain))
+                .or_insert_with(|| self.of_program(doc, plain))
+        });
+        match plain {
+            Some(plain) => thick >= BOLDER * plain,
+            None if self.is_arabic(doc, font) => thick >= BOLD_ARABIC,
+            None => thick >= BOLD,
         }
     }
-    letters.thickness()
-}
 
-/// How thick the letters of a font are whose outlines are in the file.
-fn of_program(doc: &Document, font: &Dictionary) -> Option<f32> {
-    let under = (of(doc, font, b"DescendantFonts").and_then(|d| d.as_array().ok()))
-        .and_then(|d| resolve(doc, d.first()?).as_dict().ok());
-    let descriptor = of(doc, under.unwrap_or(font), b"FontDescriptor")?;
-    let descriptor = descriptor.as_dict().ok()?;
-    let program =
-        of(doc, descriptor, b"FontFile2").or_else(|| of(doc, descriptor, b"FontFile3"))?;
-    let program = bytes(program.as_stream().ok()?, MAX_PROGRAM)?;
-    let face = skrifa::FontRef::new(&program).ok()?;
-    let units = f32::from(
-        face.metrics(Size::unscaled(), LocationRef::default())
-            .units_per_em,
-    );
-    let outlines = face.outline_glyphs();
-    let mut letters = Letters::default();
-    for id in 1..MAX_GLYPHS as u32 {
-        let Some(glyph) = outlines.get(GlyphId::new(id)) else {
-            break;
+    /// Whether most of a font's letters are Arabic, as its text map says.
+    fn is_arabic(&self, doc: &Document, font: &Dictionary) -> bool {
+        let map = of(doc, font, b"ToUnicode").and_then(|m| m.as_stream().ok());
+        let Some(map) = map.and_then(|m| share(&self.left, m, MAX_TOUNICODE)) else {
+            return false;
         };
-        let mut letter = Outline::default();
-        let plain = DrawSettings::unhinted(Size::unscaled(), LocationRef::default());
-        if glyph.draw(plain, &mut letter).is_ok() {
-            letters.add(&letter, 1.0 / units.max(1.0));
+        let arabic = |c: char| matches!(c as u32, 0x600..=0x6FF | 0x750..=0x77F | 0xFB50..=0xFDFF | 0xFE70..=0xFEFC);
+        let (mut its, mut others) = (0, 0);
+        for c in crate::tounicode::parse(&map)
+            .values()
+            .flat_map(|t| t.chars())
+        {
+            its += usize::from(arabic(c));
+            others += usize::from(c.is_alphanumeric() && !arabic(c));
         }
-        if letters.count == MAX_LETTERS {
-            break;
-        }
-    }
-    letters.thickness()
-}
-
-/// Whether most of a font's letters are Arabic, as its text map says.
-fn is_arabic(doc: &Document, font: &Dictionary) -> bool {
-    let map = of(doc, font, b"ToUnicode").and_then(|m| m.as_stream().ok());
-    let Some(map) = map.and_then(|m| bytes(m, MAX_TOUNICODE)) else {
-        return false;
-    };
-    let arabic = |c: char| matches!(c as u32, 0x600..=0x6FF | 0x750..=0x77F | 0xFB50..=0xFDFF | 0xFE70..=0xFEFC);
-    let (mut its, mut others) = (0, 0);
-    for c in crate::tounicode::parse(&map)
-        .values()
-        .flat_map(|t| t.chars())
-    {
-        its += usize::from(arabic(c));
-        others += usize::from(c.is_alphanumeric() && !arabic(c));
-    }
-    its > others
-}
-
-/// Whether the letters a page draws itself of `font` are bold, by how thick
-/// they are beside those of `plain`, the same font with its letters in the
-/// file, where the page has it.
-pub(crate) fn drawn_bold(doc: &Document, font: &Dictionary, plain: Option<&Dictionary>) -> bool {
-    let Some(thick) = of_drawn(doc, font) else {
-        return false;
-    };
-    match plain.and_then(|plain| of_program(doc, plain)) {
-        Some(plain) => thick >= BOLDER * plain,
-        None if is_arabic(doc, font) => thick >= BOLD_ARABIC,
-        None => thick >= BOLD,
+        its > others
     }
 }
 
@@ -282,7 +332,11 @@ mod tests {
         let mut doc = Document::new();
         for (wide, bold) in [(70.0, false), (90.0, false), (115.0, true), (150.0, true)] {
             let font = strokes(&mut doc, wide, "");
-            assert_eq!(drawn_bold(&doc, &font, None), bold, "{wide}");
+            assert_eq!(
+                Measured::default().drawn_bold(&doc, &font, None),
+                bold,
+                "{wide}"
+            );
         }
     }
 
@@ -291,9 +345,12 @@ mod tests {
         let mut doc = Document::new();
         for extra in ["/Im0 Do", "0 0 m 9 9 l S", "0.1 0 0 0.1 0 0 cm"] {
             let font = strokes(&mut doc, 150.0, extra);
-            assert!(!drawn_bold(&doc, &font, None), "{extra}");
+            assert!(
+                !Measured::default().drawn_bold(&doc, &font, None),
+                "{extra}"
+            );
         }
         // Nor what is no font at all.
-        assert!(!drawn_bold(&doc, &Dictionary::new(), None));
+        assert!(!Measured::default().drawn_bold(&doc, &Dictionary::new(), None));
     }
 }

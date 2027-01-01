@@ -117,7 +117,8 @@ impl PageLooks {
                     return warraq_pdf::face::face_of_name(name);
                 };
                 let mut face = fonts.face_called(name)?;
-                if looks.drawn.get(k) == Some(&true) && fonts.made_bold(name) {
+                let object = looks.objects.get(k).copied().flatten();
+                if looks.drawn.get(k) == Some(&true) && fonts.made_bold(name, object) {
                     face.weight = face.weight.max(MADE_BOLD);
                 }
                 Some(face)

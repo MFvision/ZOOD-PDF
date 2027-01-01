@@ -29,6 +29,7 @@ use crate::face::{drawn_name, face_of, OriginalFace};
 use crate::frame::Frame;
 use crate::page_text::{PageText, Run, MAX_LOOKED_AT};
 use crate::redaction::fonts::Font;
+use crate::thick::Measured;
 use crate::{PdfDocument, Result};
 use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId};
@@ -384,6 +385,8 @@ pub struct PageFonts<'a> {
     codecs: HashMap<FontKey, Option<Codec>>,
     /// What the fonts are called that the page names and the file holds.
     embedded: OnceCell<HashSet<&'a [u8]>>,
+    /// How thick their letters are.
+    measured: Measured,
 }
 
 /// What each kind of `keys` weighs in all, and the first of the heaviest: a
@@ -414,6 +417,7 @@ impl<'a> PageFonts<'a> {
             faces: HashMap::new(),
             codecs: HashMap::new(),
             embedded: OnceCell::new(),
+            measured: Measured::default(),
         })
     }
 
@@ -575,16 +579,27 @@ impl<'a> PageFonts<'a> {
     }
 
     /// Whether the letters the page draws itself of the font called `base`
-    /// are bold that the file calls plain (`drawn_bold`): all of its fonts of that name.
-    pub fn made_bold(&self, base: &str) -> bool {
+    /// are bold that the file calls plain (`drawn_bold`). `object` is the font
+    /// they are in: LibreOffice draws every weight in a font of its own and
+    /// calls them all by one name, and light words on a page made its bold
+    /// ones plain (row L167). Where it is not known, all the fonts of that
+    /// name have to be.
+    pub fn made_bold(&self, base: &str, object: Option<(u32, u16)>) -> bool {
+        let of_base = |font: &Dictionary| {
+            let name = drawn_name(&self.pdf.doc, font)?;
+            (bare(&String::from_utf8_lossy(name)) == base).then(|| self.drawn_bold(font, name))
+        };
+        let this = object.and_then(|id| self.pdf.doc.get_dictionary(id).ok());
+        if let Some(bold) = this.and_then(of_base) {
+            return bold;
+        }
         let fonts = self.fonts.iter().flat_map(|fonts| fonts.iter());
-        let mut drawn = fonts
+        let mut all = fonts
             .take(MAX_PAGE_FONTS)
             .filter_map(|(_, f)| resolve(&self.pdf.doc, f).as_dict().ok())
-            .filter_map(|f| Some((f, drawn_name(&self.pdf.doc, f)?)))
-            .filter(|(_, name)| bare(&String::from_utf8_lossy(name)) == base)
+            .filter_map(of_base)
             .peekable();
-        drawn.peek().is_some() && drawn.all(|(font, name)| self.drawn_bold(font, name))
+        all.peek().is_some() && all.all(|bold| bold)
     }
 
     /// Whether the letters the page draws itself of `font`, called `name`, are
@@ -614,7 +629,7 @@ impl<'a> PageFonts<'a> {
                 let base = f.get(b"BaseFont").and_then(Object::as_name);
                 base.is_ok_and(|base| called(base) == own)
             });
-        crate::thick::drawn_bold(doc, font, plain)
+        self.measured.drawn_bold(doc, font, plain)
     }
 
     /// The name of the font whose letters the page draws itself in this run,

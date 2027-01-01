@@ -242,6 +242,13 @@ impl<'a> Type3Glyph<'a> {
         self.font.weight()
     }
 
+    /// The number and generation of the object its font is in: fonts of one
+    /// name, each of another weight, are told apart by it.
+    pub fn font_object(&self) -> Option<(u32, u16)> {
+        let id = self.font.object()?;
+        Some((id.obj_number.try_into().ok()?, id.gen_number.try_into().ok()?))
+    }
+
     /// Which of its font's glyphs it is.
     pub fn glyph_id(&self) -> GlyphId {
         self.glyph_id

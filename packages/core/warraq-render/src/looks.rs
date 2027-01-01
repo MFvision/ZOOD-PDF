@@ -68,6 +68,9 @@ pub struct Looks {
     pub fonts: Vec<String>,
     /// Which of them are fonts whose letters the page draws itself (Type 3).
     pub drawn: Vec<bool>,
+    /// The object of the file each of those is, by number and generation;
+    /// `None` for the others. Their names do not tell them apart.
+    pub objects: Vec<Option<(u32, u16)>>,
     pub lines: Vec<LookLine>,
     /// Its upright lines, each its x, top and bottom: a level one that ends
     /// at one of them is the side of a box.
@@ -315,6 +318,10 @@ impl<'a> Device<'a> for LookDevice {
         let font = *self.keys.entry(key).or_insert_with(|| {
             looks.fonts.push(name.unwrap_or_default().to_string());
             looks.drawn.push(matches!(glyph, Glyph::Type3(_)));
+            looks.objects.push(match glyph {
+                Glyph::Type3(g) => g.font_object(),
+                Glyph::Outline(_) => None,
+            });
             (looks.fonts.len() - 1) as u32
         });
         let advance = advance

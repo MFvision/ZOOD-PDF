@@ -1989,6 +1989,11 @@ a list or a table changed the lines round it. Not released.
   not looked for there any more, and one that names its own face is what the name says. 15 of 15 plain
   lines wrong before, none after; 36,364 lines of about 2,000 real PDFs read as before. Sample: `tests/fixtures/edit/
   drawn-named.pdf`; test: `edit_drawn_bold.rs`. The measure of letters (`thick.rs`) has eleven cases in `hostile.rs`.
+- **Bold beside another weight of the same font is bold in Word export (L167).** LibreOffice draws each weight of a
+  variable font in a font of its own, under one name, and all of that name had to be bold for any to be: one light word
+  on the page made the bold ones plain. Each letter says now which font it is in (`Looks::objects`), and that one is
+  measured. What is measured for a page has an end (`MAX_DRAWN`, `MAX_READ` in `thick.rs`): three thousand made-up fonts
+  of long letters would have taken minutes. On the third judge's pages 144 bold words of 144 are bold that were plain.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours

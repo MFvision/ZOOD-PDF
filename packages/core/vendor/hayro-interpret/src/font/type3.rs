@@ -113,6 +113,10 @@ impl<'a> Type3<'a> {
         self.name.as_deref()
     }
 
+    pub(crate) fn object(&self) -> Option<hayro_syntax::object::ObjectIdentifier> {
+        self.dict.obj_id()
+    }
+
     pub(crate) fn weight(&self) -> Option<f32> {
         self.weight
     }
