@@ -619,9 +619,132 @@ pub fn recompose_dots(cluster: &str) -> String {
 struct Cluster {
     x: f32,
     adv: f32,
+    /// From where to where it is drawn, with what was attached to it: a
+    /// stretched letter's tatweel is read as a mark, and has a width.
+    from: f32,
+    to: f32,
+    size: f32,
     text: String,
     /// Index of its base glyph in content order.
     ci: usize,
+}
+
+fn is_space(c: &Cluster) -> bool {
+    !c.text.is_empty() && c.text.trim().is_empty()
+}
+
+/// A gap between two letters is a space that was left out when it is as wide
+/// as the page's spaces are, to this much of the letters' size. A font whose
+/// space is narrower than `NARROWEST` sets letters of one word as far apart
+/// as that (a Nastaliq).
+const AS_WIDE: f32 = 0.006;
+const NARROWEST: f32 = 0.15;
+/// More widths than this on one page, and its spaces say nothing: in a scan's
+/// text layer each is as wide as the paper between its two words.
+const MAX_WIDTHS: usize = 12;
+/// In a line that draws no space at all, letters this far apart have one
+/// between them (Cairo's is 0.22 and Arial's Arabic one 0.21), as long as the
+/// others follow each other no further apart than `TOGETHER`, all but one in
+/// `ONE_ASTRAY_IN`.
+const LEFT_OUT: f32 = 0.18;
+const TOGETHER: f32 = 0.05;
+const ONE_ASTRAY_IN: usize = 10;
+
+/// Each of these widths once, or none where they are too many to say how wide
+/// a space is.
+fn each_once(mut widths: Vec<f32>) -> Vec<f32> {
+    widths.retain(|w| *w > NARROWEST);
+    widths.sort_by(f32::total_cmp);
+    widths.dedup_by(|a, b| *a - *b < AS_WIDE / 2.0);
+    if widths.len() > MAX_WIDTHS {
+        widths.clear();
+    }
+    widths
+}
+
+/// How wide the spaces are that a page draws, in the size of their text.
+fn space_widths(glyphs: &[PositionedGlyph]) -> Vec<f32> {
+    let space = |g: &&PositionedGlyph| matches!(g.text.as_deref(), Some(" " | "\u{a0}"));
+    let spaces = glyphs.iter().filter(space).filter(|g| g.size > 0.0);
+    each_once(spaces.map(|g| g.advance / g.size).collect())
+}
+
+/// Before which letters of a line a space belongs that was never drawn.
+///
+/// What prints from Chrome and from Google Docs (Skia) leaves out a space that
+/// is a piece of its line of its own: between two numbers in Arabic, beside a
+/// bold word, and between most words of an Arabic page. Only the distance
+/// says that it is there, and it is a short one: letters set wide stand as far
+/// apart, and so do some of a file that gives its letters other widths than
+/// the font has. But they do not stand apart by exactly a space.
+fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
+    // How far the letter at `k` stands from the one before it; nothing where
+    // one of them is a space, or the width of the first is unknown.
+    let apart = |k: usize| {
+        let (a, b) = (line.get(k.checked_sub(1)?)?, line.get(k)?);
+        (a.adv > 0.0 && !is_space(a) && !is_space(b)).then(|| b.from - a.to)
+    };
+    // And how much further that is than the letters on either side of the two
+    // stand apart: those of a word that is set wide do as well, and a space is
+    // on one side of a letter at most.
+    let more = |k: usize| {
+        let gap = apart(k);
+        let beside = [apart(k - 1), apart(k + 1)].into_iter().flatten();
+        beside.filter_map(move |beside| Some(gap? - beside.max(0.0)))
+    };
+    let size = |k: usize| line[k - 1].size.min(line[k].size);
+    let is_one_of = |gap: f32, widths: &[f32]| {
+        gap > NARROWEST && widths.iter().any(|w| (gap - w).abs() <= AS_WIDE)
+    };
+    let mut found = vec![false; line.len()];
+
+    if !line.iter().any(|c| is_space(c)) {
+        let (mut pairs, mut astray) = (0, 0);
+        for k in 1..line.len() {
+            let Some(more) = more(k).max_by(f32::total_cmp) else {
+                continue;
+            };
+            pairs += 1;
+            found[k] = more > LEFT_OUT * size(k);
+            astray += usize::from(!found[k] && more > TOGETHER * size(k));
+        }
+        if astray * ONE_ASTRAY_IN > pairs {
+            found.fill(false);
+        }
+        // Single letters have a space on both sides ("dd / mm / y y y y"): as
+        // far apart as the words of their line.
+        let gaps = |k: usize| apart(k).map(|gap| gap / size(k));
+        let words = (1..line.len()).filter(|k| found[*k]).filter_map(gaps);
+        let words = each_once(words.collect());
+        for k in 1..line.len() {
+            found[k] |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
+        }
+        return found;
+    }
+
+    // Words set close or wide have it between them in place of a space's own
+    // width: as much as the spaces that were drawn.
+    let mut set: Vec<f32> = (1..line.len().saturating_sub(1))
+        .filter(|&k| is_space(line[k]) && !is_space(line[k - 1]) && !is_space(line[k + 1]))
+        .map(|k| (line[k + 1].from - line[k - 1].to) / line[k].size)
+        .collect();
+    set.sort_by(f32::total_cmp);
+    let mut widths = widths.to_vec();
+    if let (Some(least), Some(most)) = (set.first(), set.last()) {
+        widths.extend((most - least < 2.0 * AS_WIDE).then_some(*least));
+    }
+    let as_wide = |gap: f32, k: usize| {
+        let mut sizes = [line[k - 1].size, line[k].size].into_iter();
+        sizes.any(|size| is_one_of(gap / size, &widths))
+    };
+    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
+    for k in 1..line.len() {
+        // Single digits ("5 6 7") have a space on both sides.
+        let single = digit(line[k - 1]) && digit(line[k]);
+        found[k] = more(k).any(|more| as_wide(more, k))
+            || (single && apart(k).is_some_and(|gap| as_wide(gap, k)));
+    }
+    found
 }
 
 /// Group glyphs into lines, order clusters by position, attach marks, and
@@ -1052,20 +1175,32 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         }
     }
 
+    let widths = space_widths(glyphs);
     let mut out = vec![];
     for (li, ((y, size, bases), angle)) in lines.into_iter().zip(line_angles).enumerate() {
         let mut clusters: Vec<Cluster> = bases
             .iter()
-            .map(|(ci, g)| Cluster {
+            .map(|(ci, g)| {
                 // along the baseline, so word gaps are measured the way the run reads
-                x: frame(g, angle).0,
-                adv: g.advance,
-                text: glyph_text(g).to_string(),
-                ci: *ci,
+                let x = frame(g, angle).0;
+                Cluster {
+                    x,
+                    adv: g.advance,
+                    from: x,
+                    to: x + g.advance,
+                    size: g.size.max(1.0),
+                    text: glyph_text(g).to_string(),
+                    ci: *ci,
+                }
             })
             .collect();
         for (pos, m) in &attached[li] {
             if let Some(c) = clusters.get_mut(*pos) {
+                if m.advance > 0.0 {
+                    let x = frame(m, angle).0;
+                    c.from = c.from.min(x);
+                    c.to = c.to.max(x + m.advance);
+                }
                 let t = glyph_text(m);
                 let first = t.chars().next().unwrap_or('\0');
                 let dot =
@@ -1126,7 +1261,6 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         // before a space may overhang it by its kerning (Amiri's ك in the
         // editor's own text), and a later run may overlap it (a number set
         // in another font): neither moved the pen back, and the space stays.
-        let is_space = |c: &Cluster| !c.text.is_empty() && c.text.trim().is_empty();
         let at: std::collections::HashMap<usize, usize> = clusters
             .iter()
             .enumerate()
@@ -1149,13 +1283,15 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                     || ((o.x + o.adv) - (c.x + c.adv)).abs() <= same_place)
                 && (c.x + c.adv).min(o.x + o.adv) - c.x.max(o.x) >= 0.8 * c.adv
         };
-        for c in &clusters {
-            if is_space(c) && pen_stayed(c) {
-                continue;
-            }
+        let shown: Vec<&Cluster> = clusters
+            .iter()
+            .filter(|c| !(is_space(c) && pen_stayed(c)))
+            .collect();
+        let left_out = spaces_left_out(&shown, &widths);
+        for (c, left_out) in shown.into_iter().zip(left_out) {
             if let Some(pe) = prev_end {
                 let gap = c.x - pe;
-                if gap > gap_threshold
+                if (gap > gap_threshold || left_out)
                     && !visual.last().map(|t| t.ends_with(' ')).unwrap_or(true)
                     && !c.text.starts_with(' ')
                 {
