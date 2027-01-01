@@ -280,7 +280,8 @@ export async function openIsland(browser, base, scenario, { clock = false, local
   if (clock) await page.clock.install();
   await page.addInitScript(host, scenario);
   await page.goto(`${base}/index.html?ask=1`);
-  await page.waitForFunction(() => globalThis.__calls.filter((c) => c.cmd === 'plugin:event|listen').length >= 6);
+  // The tap is the last thing it listens for: sent before that, on a busy computer, it was lost and the test waited for nothing.
+  await page.waitForFunction(() => ['ask://listen', 'ask://tap'].every((event) => globalThis.__calls.some((c) => c.cmd === 'plugin:event|listen' && c.args.event === event)));
   return page;
 }
 

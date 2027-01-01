@@ -1116,8 +1116,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           keptBehind.current = true;
           return false;
         }
-        // Chosen twice, it has its tab already.
-        if (await tabHolding(file)) return false;
+        // Chosen twice, it has its tab already. Asked again when the tabs
+        // changed while that was looked up: two of the same file wake here
+        // together, and each made a tab before it saw the other's (L112).
+        let asked: typeof tabsRef.current;
+        do {
+          asked = tabsRef.current;
+          if (await tabHolding(file)) return false;
+        } while (tabsRef.current !== asked);
         if (tabsRef.current.length >= (options?.outside ? MAX_TABS_OUTSIDE : MAX_TABS)) {
           if (options?.outside && !asking) dispatch({ type: 'DOCUMENT_FAILED', error: 'error.outsideFull', name: file.name });
           else dispatch({ type: 'TOAST', key: 'tabs.full' });
@@ -2557,7 +2563,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       doc: RemoteDocument,
       { page, paragraphIndex, before, after }: EditEntry,
       { by, width }: WithWords,
-    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean } | null> => {
+    ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean; over: boolean } | null> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
       const replace = async (font: Uint8Array | null) =>
@@ -2572,7 +2578,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // The same words, only somewhere else: the letters are not drawn again at all.
         if (after === before && by && width === undefined) {
           const { result } = await doc.call<TextPlaced>('text.move', { page, para: paragraphIndex, by });
-          return { para: result.para, fontSubstituted: false, shrunk: false };
+          return { para: result.para, fontSubstituted: false, shrunk: false, over: false };
         }
         const choice = stateRef.current.edit.font;
         const paragraph = (await doc.paragraphs(page))[paragraphIndex];
@@ -2584,7 +2590,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           try {
             const result = await replace(null);
             const fontUsed: FontUsed = { source: 'own', name: face?.family ?? '', wanted: face?.family ?? null };
-            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+            return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true, over: result.overflowed === true };
           } catch (err) {
             // Only "its own font cannot draw this" falls through; nothing was changed.
             if (!(err instanceof Error) || !err.message.includes('E_OWN_FONT')) throw err;
@@ -2595,14 +2601,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           const result = await replace(await loadEditFont(drawn));
           const said = fontUsedFor(choice, drawn, after);
           const fontUsed: FontUsed = said.source === 'instead' ? said : { ...said, source: 'chosen', wanted: null };
-          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true };
+          return { para: result.para, fontSubstituted: result.fontSubstituted, fontUsed, shrunk: result.shrunk === true, over: result.overflowed === true };
         }
         // Automatic (`edit/fontMatch.ts`): one found for it.
         const { used, bytes } = await resolveFont(face, after, paragraph?.direction ?? 'ltr', hostFontProviders(client));
         const result = await replace(bytes);
         // Words added here, corrected in the very face they were added in: nothing was substituted.
         const same = paragraph?.added === true && used.source === 'bundled' && used.name.toLowerCase() === used.wanted?.toLowerCase();
-        return { para: result.para, fontSubstituted: result.fontSubstituted && (!same || used.missing === true), fontUsed: used, shrunk: result.shrunk === true };
+        return { para: result.para, fontSubstituted: result.fontSubstituted && (!same || used.missing === true), fontUsed: used, shrunk: result.shrunk === true, over: result.overflowed === true };
       } catch (error) {
         if (!stillOpen(doc)) return null;
         dispatch({ type: 'EDIT_BUSY', busy: false });

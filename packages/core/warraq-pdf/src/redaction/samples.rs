@@ -91,7 +91,7 @@ fn is_numbered(doc: &Document, space: &Object) -> bool {
         .is_some_and(|family| matches!(family.as_name(), Ok(b"Indexed" | b"I")))
 }
 
-pub(super) fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<i64> {
+fn int(doc: &Document, d: &Dictionary, key: &[u8]) -> Option<i64> {
     d.get(key)
         .ok()
         .map(|v| resolve(doc, v))
@@ -221,41 +221,137 @@ impl Samples {
         }
     }
 
-    /// Blanks what each mark covers, the picture drawn under `ctm`: every
-    /// point a mark touches, or only those `wholly` under it.
-    pub fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect], wholly: bool) {
+    /// Blanks what the marks cover, the picture drawn under `ctm`.
+    ///
+    /// A point that lies partly under a mark goes too, except one so large
+    /// that it is seen beside the marks as well: its one colour is no secret,
+    /// and blanked it took everything else it paints with it. Browsers write
+    /// a coloured shape as one point behind a mask and a fading background as
+    /// a strip one point wide, and one mark turned the whole of it black
+    /// (2027-01-01). Only what is `seen` of the picture on the page counts: a
+    /// point that goes on behind a cut shows its colour to nobody there.
+    pub fn blank_marks(&mut self, ctm: Matrix, marks: &[Rect], seen: &Rect) {
         let Some(inverse) = ctm.invert() else {
             return;
         };
         let (w, h) = (self.width as f32, self.height as f32);
-        for m in marks {
-            let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])]
-                .map(|(x, y)| inverse.apply(x, y));
-            let (u0, u1) = (
-                corners.iter().map(|p| p.0).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.0).fold(f32::MIN, f32::max),
-            );
-            let (v0, v1) = (
-                corners.iter().map(|p| p.1).fold(f32::MAX, f32::min),
-                corners.iter().map(|p| p.1).fold(f32::MIN, f32::max),
-            );
-            if u1 <= 0.0 || u0 >= 1.0 || v1 <= 0.0 || v0 >= 1.0 {
-                continue;
-            }
-            // Row 0 is the top of the picture, where v is 1.
-            let span = |from: f32, to: f32| {
-                let (from, to) = match wholly {
-                    // A point that a mark ends at is under it.
-                    true => ((from - 0.01).ceil(), (to + 0.01).floor()),
-                    false => (from.floor(), to.ceil()),
+        // A box of the page in the picture's own columns and rows. Row 0 is
+        // the top of the picture, where v is 1.
+        let own = |m: &Rect| -> Option<Rect> {
+            let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])].map(|(x, y)| {
+                let (u, v) = inverse.apply(x, y);
+                (u * w, (1.0 - v) * h)
+            });
+            let least =
+                |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MAX, f32::min);
+            let most = |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MIN, f32::max);
+            let (c0, c1) = (least(|p| p.0), most(|p| p.0));
+            let (r0, r1) = (least(|p| p.1), most(|p| p.1));
+            (c1 > 0.0 && c0 < w && r1 > 0.0 && r0 < h)
+                .then(|| [c0.max(0.0), r0.max(0.0), c1.min(w), r1.min(h)])
+        };
+        let marks: Vec<Rect> = marks.iter().filter_map(own).collect();
+        let window = (seen[0] < seen[2] && seen[1] < seen[3])
+            .then(|| own(seen))
+            .flatten()
+            .unwrap_or(NOWHERE);
+        // How much of a column, and of a row, has to show beside a mark.
+        let Matrix([a, b, c, d, ..]) = ctm;
+        let seen = (SEEN * w / a.hypot(b), SEEN * h / c.hypot(d));
+        let mut looks = MAX_LOOKS;
+        for m in &marks {
+            let (cols, whole_cols) = reach((m[0], m[2]), (window[0], window[2]), seen.0);
+            let (rows, whole_rows) = reach((m[1], m[3]), (window[1], window[3]), seen.1);
+            self.blank(whole_cols, whole_rows);
+            for r in rows.0..rows.1 {
+                // What the mark takes whole is blank already.
+                let whole = if (whole_rows.0..whole_rows.1).contains(&r) {
+                    whole_cols
+                } else {
+                    (cols.1, cols.1)
                 };
-                (from as usize, to as usize)
-            };
-            let cols = span(u0.max(0.0) * w, u1.min(1.0) * w);
-            let rows = span((1.0 - v1.min(1.0)) * h, (1.0 - v0.max(0.0)) * h);
-            self.blank(cols, rows);
+                for c in (cols.0..whole.0).chain(whole.1..cols.1) {
+                    if !shows(&marks, (c as f32, r as f32), &window, seen, &mut looks) {
+                        self.blank((c, c + 1), (r, r + 1));
+                    }
+                }
+            }
         }
     }
+}
+
+/// Points of the page a large picture point has to reach out from under the
+/// marks to be left as it is. A scan's points are smaller, so there every
+/// point a mark touches goes.
+const SEEN: f32 = 1.0;
+
+/// Steps spent on finding out which large points show. A page has a few
+/// hundred marks; a file made to keep this busy has its points blanked.
+const MAX_LOOKS: usize = 50_000_000;
+
+/// What is seen of a picture of which nothing is known to be.
+pub(super) const NOWHERE: Rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+
+/// The columns (or rows) a mark touches, and those it takes whole or leaves
+/// less than `seen` of in the `window` the picture is seen through.
+fn reach(mark: (f32, f32), window: (f32, f32), seen: f32) -> ((usize, usize), (usize, usize)) {
+    let (first, last) = (mark.0.floor(), mark.1.ceil());
+    let whole_first = first + f32::from(mark.0 - first.max(window.0) >= seen);
+    let whole_last = (last - f32::from(last.min(window.1) - mark.1 >= seen)).max(whole_first);
+    (
+        (first as usize, last as usize),
+        (whole_first as usize, whole_last as usize),
+    )
+}
+
+/// Whether a piece of the picture point at `(x, y)`, at least `seen` wide and
+/// tall, lies in the `window` under none of the marks.
+fn shows(
+    marks: &[Rect],
+    (x, y): (f32, f32),
+    window: &Rect,
+    seen: (f32, f32),
+    looks: &mut usize,
+) -> bool {
+    let mut spend = |steps: usize| {
+        *looks = looks.saturating_sub(steps);
+        *looks > 0
+    };
+    if !spend(marks.len()) {
+        return false;
+    }
+    let (left, right) = (x.max(window[0]), (x + 1.0).min(window[2]));
+    let (top, foot) = (y.max(window[1]), (y + 1.0).min(window[3]));
+    if right - left < seen.0 || foot - top < seen.1 {
+        return false;
+    }
+    let mut over: Vec<&Rect> = marks
+        .iter()
+        .filter(|m| m[0] < right && m[2] > left && m[1] < foot && m[3] > top)
+        .collect();
+    over.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut edges: Vec<f32> = over
+        .iter()
+        .flat_map(|m| [m[1], m[3]])
+        .map(|e| e.clamp(top, foot))
+        .chain([top, foot])
+        .collect();
+    edges.sort_by(f32::total_cmp);
+    // Between two edges the same marks lie across the point all the way.
+    edges.windows(2).any(|strip| {
+        if strip[1] - strip[0] < seen.1 || !spend(over.len()) {
+            return false;
+        }
+        let middle = (strip[0] + strip[1]) / 2.0;
+        let mut free = left;
+        for m in over.iter().filter(|m| m[1] < middle && m[3] > middle) {
+            if m[0] - free >= seen.0 {
+                return true;
+            }
+            free = free.max(m[2]);
+        }
+        right - free >= seen.0
+    })
 }
 
 /// A way a picture is saved of its own.

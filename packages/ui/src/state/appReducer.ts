@@ -46,6 +46,8 @@ export interface EditState {
   fontUsed: FontUsed | null;
   /** An edit's text had to be made smaller to fit its box; the user is told. */
   textShrunk: boolean;
+  /** The last edit found no room for all of its text, and the page shows it over something else or cut off. */
+  textOver: boolean;
   /** A core call is in flight; the editor and the undo buttons wait for it. */
   busy: boolean;
   /** Waiting for the click that says where new text should go. */
@@ -188,6 +190,8 @@ export type AppAction =
       fontSubstituted: boolean;
       fontUsed?: FontUsed;
       shrunk?: boolean;
+      /** There was no room for all of the text: it runs over what stands under it, or off the page. */
+      over?: boolean;
       chosen?: ChosenAround;
     }
   /** A picture or link changed, or a block of text added, moved, sized or deleted; the file before it kept as `snapshot` for undo. */
@@ -244,6 +248,7 @@ export function createEditState(): EditState {
     fontSubstituted: false,
     fontUsed: null,
     textShrunk: false,
+    textOver: false,
     busy: false,
     placing: false,
     adding: null,
@@ -288,6 +293,8 @@ function bumpRevision(
     // paragraph's own font leaves an earlier one standing.
     fontUsed: fontSubstituted ? (fontUsed ?? null) : edit.fontUsed,
     textShrunk: edit.textShrunk || shrunk,
+    // Only the last edit's: undone or made shorter, it is over nothing.
+    textOver: false,
   };
 }
 
@@ -613,6 +620,7 @@ function reduce(state: AppState, action: AppAction): AppState {
         ...state,
         edit: {
           ...bumpRevision(state.edit, action.entry.page, action.fontSubstituted, action.fontUsed, action.shrunk, action.chosen?.after),
+          textOver: action.over === true,
           stack: applyEdit(state.edit.stack, { page: action.entry.page, snapshot: action.snapshot, bytes: action.bytes, chosen: action.chosen }),
         },
       };
@@ -648,7 +656,7 @@ function reduce(state: AppState, action: AppAction): AppState {
     case 'HISTORY_SET':
       return state.edit.stack === action.stack ? state : { ...state, edit: { ...state.edit, stack: action.stack } };
     case 'EDIT_NOTICE_DISMISSED':
-      return { ...state, edit: { ...state.edit, fontSubstituted: false, fontUsed: null, textShrunk: false } };
+      return { ...state, edit: { ...state.edit, fontSubstituted: false, fontUsed: null, textShrunk: false, textOver: false } };
     case 'DOCUMENT_SAVED':
       return { ...state, edit: { ...state.edit, savedRevision: state.edit.revision } };
     case 'DOCUMENT_RENAMED':

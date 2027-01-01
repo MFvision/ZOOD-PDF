@@ -34,8 +34,9 @@ async function asks(words, { kind, answers = [], thinks = [], scenario = {}, loc
     [plan([{ words, kind }]), answers, thinks],
   );
   await type(page, words);
+  // A window is read letter by letter first, which takes a busy computer many seconds.
   await page
-    .waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-do, .ask-draft'), null, { timeout: 8000 })
+    .waitForFunction(() => /is-(?:done|failed|answered)/.test(globalThis.document.querySelector('.ask-steps > li')?.className ?? '') || globalThis.document.querySelector('.ask-do, .ask-draft'), null, { timeout: 60_000 })
     .catch(() => undefined);
   await page.waitForTimeout(400);
   return { page, told: await page.evaluate(() => globalThis.__told) };
@@ -123,11 +124,11 @@ const APOLOGY = 'اكتب رسالة اعتذار قصيرة عن التأخير
 const IN_ENGLISH = decided({ act: 'write', say: 'إليك نص رسالة اعتذار قصيرة عن التأخير.', text: 'Dear [Name],\n\nI am writing to apologize for the delay in [task/event].' });
 Object.assign(cases, {
   'an Arabic request written in English: asked again, and the Arabic is pasted': async () => {
-    const { page, told } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH, decided({ act: 'write', say: 'هذه رسالة الاعتذار.', text: 'أعتذر عن التأخير، وسأكمل العمل اليوم.' })], scenario: OUTLOOK, locale: 'ar' });
+    const { page, told } = await asks(APOLOGY, { kind: 'do', thinks: [IN_ENGLISH, 'أعتذر عن التأخير، وسأكمل العمل اليوم.'], scenario: OUTLOOK, locale: 'ar' });
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
     check(told.length === 2, `the model was asked ${told.length} times`);
-    check(/in Arabic/.test(told[1] ?? ''), 'it is not told the language again');
-    check(pasted.length === 1 && /أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
+    check(/You write a letter/.test(told[1] ?? '') && /in Arabic/.test(told[1] ?? ''), 'it is not told the language again');
+    check(pasted.length === 1 && /^أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
     await page.close();
   },
   'an Arabic request written in English twice: shown, and not pasted': async () => {
@@ -149,6 +150,77 @@ Object.assign(cases, {
   'asked for in the other language: written and pasted at once': async () => {
     const { page, told } = await asks('اكتب اعتذار قصير بالإنجليزي', { kind: 'do', thinks: [IN_ENGLISH], scenario: OUTLOOK, locale: 'ar' });
     check(told.length === 1 && (await called(page, 'ask_paste')).length === 1, `asked ${told.length} times: ${await card(page)}`);
+    await page.close();
+  },
+});
+
+/** «اكتب اعتذار للمدير عن الغياب»: the real model's whole letter was "- ", and it was pasted and called the draft (2027-01-01). */
+const ABSENT = 'اكتب اعتذار للمدير عن الغياب';
+const A_DASH = decided({ act: 'write', say: 'أكتب لك اعتذارًا احترافيًا عن غيابك.', text: '- ' });
+/** Gives the real model's words where a worry was answered with itself. */
+const AFRAID = 'خايف من المقابلة بكرة';
+Object.assign(cases, {
+  'a draft with no words in it: asked again, and the letter is pasted': async () => {
+    const { page, told } = await asks(ABSENT, { kind: 'do', thinks: [A_DASH, '- أعتذر عن غيابي أمس بسبب ظرف صحي.'], scenario: OUTLOOK, locale: 'ar' });
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && /You write a letter/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
+    check(pasted.length === 1 && /أعتذر/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'a draft with no words in it, twice: said so, and nothing pasted': async () => {
+    const { page } = await asks(ABSENT, { kind: 'do', thinks: [A_DASH, '- '], scenario: OUTLOOK, locale: 'ar' });
+    check((await called(page, 'ask_paste')).length === 0, 'the dash was pasted');
+    check(/ما كتبت شيئ/.test(await card(page)) && (await mark(page)) === 'failed', `${await mark(page)}: ${await card(page)}`);
+    await page.close();
+  },
+  'a worry answered with its own words: asked again': async () => {
+    const { page, told } = await asks(AFRAID, { kind: 'answer', answers: [`- ${AFRAID}.`, 'طبيعي تحس بهذا. راجع نقطتين عن خبرتك ونم بدري.'], locale: 'ar' });
+    check(told.length === 2 && /نم بدري/.test(await card(page)), `asked ${told.length} times: ${await card(page)}`);
+    await page.close();
+  },
+  'a draft about what is on the screen with no words in it: asked again with the screen': async () => {
+    const { page, told } = await asks('write a reply to this', { kind: 'do', thinks: [decided({ act: 'write', text: '- ' }), decided({ act: 'write', say: 'Here it is.', text: '- Dear Sara,\nplease find the contract attached.' })], scenario: { window: { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', 'Can you send the contract by Thursday?', 'Regards, Sara'] } } });
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && /had no text in it/.test(told[1]) && !/You write a letter/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
+    check(pasted.length === 1 && /^Dear Sara/.test(pasted[0]), `pasted: ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'a worry said back and then gone on from, or with a letter changed: asked again': async () => {
+    for (const [words, first] of [[AFRAID, `- ${AFRAID}.\n- هذا يعني أنه يجب التجهيز النفسي قبل يوم الجمعة.`], ['مبسوط اليوم خلصت التقرير', 'مبسط اليوم خلّصت التقرير.']]) {
+      const { page, told } = await asks(words, { kind: 'answer', answers: [first, 'كلام طيب يفيدك.'], locale: 'ar' });
+      check(told.length === 2 && /كلام طيب/.test(await card(page)) && /tells you how they feel/.test(told[1]), `"${words}" asked ${told.length} times: ${await card(page)}`);
+      await page.close();
+    }
+  },
+  // Said back in other words, no check of letters finds it: the lighter model is told what to do with a feeling from the start.
+  'a feeling, on a computer with the lighter model: asked once, as a feeling': async () => {
+    const light = { memoryGiB: 8, ready: ['qwen3.5-2b'] };
+    for (const [words, scenario, first] of [['متضايق من زحمة الشغل هالأسبوع', light, /tells you how they feel/], ["I'm excited, I start my new job on Sunday", light, /tells you how they feel/], ['I am tired, make a plan for my day', light, /You are Ask ZOOD, the assistant/], ['متضايق من زحمة الشغل هالأسبوع', {}, /You are Ask ZOOD, the assistant/]]) {
+      const { page, told } = await asks(words, { kind: 'answer', answers: ['كلام طيب يفيدك. A kind word.'], scenario, locale: /[a-z]/.test(words) ? 'en-US' : 'ar' });
+      check(told.length >= 1 && first.test(told[0]), `"${words}" first told: ${told[0]?.slice(0, 160)}`);
+      check((await mark(page)) === 'answered' || (await page.locator('.ask-steps > li').count()) === 0, `"${words}": ${await mark(page)}`);
+      await page.close();
+    }
+  },
+  ...Object.fromEntries(
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا'].map((words) => [
+      `"${words}" is for a tool, not for the ring's size`,
+      async () => {
+        const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });
+        const shown = await card(page);
+        check(!/الحلقة|الأيقونات/.test(shown), `settings are offered: ${shown}`);
+        check(/ضغط الحجم/.test(shown), `Compress is not there: ${shown}`);
+        await page.close();
+      },
+    ]),
+  ),
+});
+
+Object.assign(cases, {
+  'a kind answer with "today is" in it: kept, and not asked again': async () => {
+    const good = 'أهلاً بك، فخرك اليوم هو دليل رائع على قوة فريقك. شاركهم هذا الشعور.';
+    const { page, told } = await asks('انا فخور بفريقي اليوم', { kind: 'answer', answers: [good, '- اليوم هو الجمعة.\n- التاريخ هو 1 يناير 2027.'], scenario: { memoryGiB: 8, ready: ['qwen3.5-2b'] }, locale: 'ar' });
+    check(told.length === 1 && /دليل رائع/.test(await card(page)), `asked ${told.length} times: ${await card(page)}`);
     await page.close();
   },
 });
@@ -178,6 +250,9 @@ Object.assign(cases, {
 /** A double tap in an email that asks for a number, which the reply passes over: "I will call you today as promised" (K39). */
 const DROPPED = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nThank you for reaching out. I will call you today as promised.', ideas: [] });
 const KEPT = JSON.stringify({ kind: 'reply', say: 'A reply to Sara.', text: 'Dear Sara,\n\nMy number is [mobile number]. I look forward to your call.', ideas: [] });
+const THEIRS = 'كيف حالك؟ متى نجتمع بخصوص الميزانية؟';
+// The lighter model says its reply itself in `say`.
+const draftOf = (text) => JSON.stringify({ kind: 'reply', say: text, text, ideas: [] });
 async function taps(line, replies) {
   const page = await openIsland(browser, base, { window: { app: 'Outlook', title: 'RE: Contract', lines: ['Dear Mohammed,', line, 'Regards, Sara'] } }, { locale: 'en-US' });
   await page.evaluate(() => globalThis.__emit('ask://tap', { kind: 'draft', screen: false }));
@@ -204,6 +279,27 @@ Object.assign(cases, {
     const { page } = await taps('What is your mobile number? I will call you today.', [DROPPED, DROPPED]);
     check((await called(page, 'ask_paste')).length === 1, 'the draft was not pasted');
     check(/It does not answer this: “What is your mobile number\?”/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'a draft that sends their own words back: written again in a few lines, and that is pasted': async () => {
+    const { page, told } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), 'وعليكم السلام سارة، سأراجع مواعيدي وأعود إليك اليوم.']);
+    check(told.length === 2 && told[1].includes('<message>') && told[1].includes(THEIRS), `asked ${told.length} times: ${told[1]}`);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(pasted.length === 1 && /سأراجع مواعيدي/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
+    // What the first try said of itself was the wrong reply, and stood on the card beside the right one in the email.
+    check(!/متى نجتمع/.test(await card(page)), `the card shows what is not in the email: ${await card(page)}`);
+    await page.close();
+  },
+  'a draft that sends their own words back twice: shown, and not pasted': async () => {
+    const { page } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), THEIRS]);
+    check((await called(page, 'ask_paste')).length === 0, 'their own words were pasted');
+    check(/It mostly repeats what they wrote to you/.test(await card(page)), `it is not said: ${await card(page)}`);
+    await page.close();
+  },
+  'an Arabic email answered in English: written again in Arabic': async () => {
+    const { page, told } = await taps('نعتذر عن التأخير، نرسل لك الفاتورة بكرة', [draftOf('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.'), 'شكرًا لك سارة، بانتظار الفاتورة غدًا.']);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && pasted.length === 1 && /بانتظار الفاتورة/.test(pasted[0]), `asked ${told.length} times, pasted ${JSON.stringify(pasted)}`);
     await page.close();
   },
   'a draft with nothing left out: written once': async () => {

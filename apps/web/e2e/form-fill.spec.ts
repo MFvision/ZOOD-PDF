@@ -616,7 +616,9 @@ test.describe('choices and ticks that fill other fields in', () => {
     // (it used to bring the calculated value straight back, and stop there).
     await undo(page).click();
     await expect.poll(() => values(page)).toMatchObject({ 'extra.a': '10', extras: '10' });
-    expect((await values(page))['extra.b']).toBeUndefined();
+    // The sum goes back a few milliseconds before the tick does: a single look on a busy computer
+    // can fall between the two.
+    await expect.poll(async () => (await values(page))['extra.b']).toBeUndefined();
     await undo(page).click();
     await expect.poll(async () => (await values(page)).extras).toBe('0');
     // And a choice with what followed from it.

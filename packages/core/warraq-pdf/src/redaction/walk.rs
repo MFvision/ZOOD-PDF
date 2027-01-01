@@ -48,8 +48,9 @@ use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
 use super::fonts::Font;
-use super::patterns::{Clip, Outline, Places, Tiling, MAX_LOOKS};
+use super::patterns::{both, Clip, Outline, Places, Tiling, MAX_LOOKS};
 use super::pixels;
+use super::samples::NOWHERE;
 use super::shapes::{covered, Fate, Sketch};
 use crate::lex::{ops, Op, Operand};
 use crate::text_walk::Matrix;
@@ -365,6 +366,19 @@ struct Gs {
 struct Around {
     clip: Option<Rc<Clip>>,
     veiled: bool,
+    /// The box it is seen through where the clip does not tell: nowhere for
+    /// a pattern's cell that is cut off where it is painted.
+    window: Option<Rect>,
+}
+
+impl Around {
+    /// The box of the page a picture drawn here can be seen in.
+    fn seen(&self) -> Rect {
+        let all = self.window.unwrap_or([-1e6, -1e6, 1e6, 1e6]);
+        self.clip
+            .as_ref()
+            .map_or(all, |clip| both(&clip.seen, &all))
+    }
 }
 
 impl Gs {
@@ -373,6 +387,7 @@ impl Gs {
         Around {
             clip: self.around.clip.clone(),
             veiled: self.around.veiled || self.masked || self.thin,
+            window: self.around.window,
         }
     }
 }
@@ -537,6 +552,7 @@ impl<'a> Walker<'a> {
             around: Around {
                 clip: Some(Clip::rect(None, seen)),
                 veiled: false,
+                window: None,
             },
             layers: 0,
             looks_left: MAX_LOOKS,
@@ -985,7 +1001,7 @@ impl<'a> Walker<'a> {
                             &op,
                             op.range.start,
                             gs.ctm,
-                            &self.marks.boxes,
+                            (&self.marks.boxes, &gs.around.seen()),
                         ) {
                             Some(painted) => {
                                 self.counts.images += 1;
@@ -1459,7 +1475,13 @@ impl<'a> Walker<'a> {
                 if !self.marks.touch(&bounds(&quad)) {
                     return Ok(None);
                 }
-                match pixels::paint_image(&self.pdf.doc, &stream, ctm, &self.marks.boxes) {
+                match pixels::paint_image(
+                    &self.pdf.doc,
+                    &stream,
+                    ctm,
+                    &self.marks.boxes,
+                    &self.around.seen(),
+                ) {
                     Some(painted) => {
                         let mut image = painted.image;
                         if let Some(mask) = painted.soft_mask {
@@ -1657,7 +1679,10 @@ impl<'a> Walker<'a> {
                 let Object::Stream(stream) = self.resolve(held) else {
                     return Ok(None);
                 };
-                let group = self.behind(id, stream, resources, ctm, depth)?;
+                // What is painted through it is not known yet: it is taken to
+                // be seen wherever its surroundings are.
+                let window = self.around.window;
+                let group = self.behind(id, stream, resources, ctm, window, depth)?;
                 if let Some(at) = at {
                     self.masks.insert(at, group);
                 }
@@ -1694,7 +1719,15 @@ impl<'a> Walker<'a> {
         let mut stream = tiling.stream.clone();
         let own = stream.dict.remove(b"Matrix");
         let outer = std::mem::replace(&mut self.marks, Marks::over(places));
-        let walked = self.behind(tiling.id, stream, resources, tiling.matrix, depth);
+        let window = if tiling.cut {
+            Some(NOWHERE)
+        } else {
+            self.around.window
+        };
+        // What the page's own marks left of a mask says nothing here.
+        let masks = std::mem::take(&mut self.masks);
+        let walked = self.behind(tiling.id, stream, resources, tiling.matrix, window, depth);
+        self.masks = masks;
         self.marks = outer;
         let copy = walked?;
         if let (Some(id), Some(own)) = (copy, own) {
@@ -1723,6 +1756,7 @@ impl<'a> Walker<'a> {
         stream: Stream,
         resources: &Dictionary,
         ctm: Matrix,
+        window: Option<Rect>,
         depth: usize,
     ) -> Result<Option<ObjectId>> {
         let dict = stream.dict.clone();
@@ -1731,6 +1765,7 @@ impl<'a> Walker<'a> {
         let veiled = Around {
             clip: None,
             veiled: true,
+            window,
         };
         let outside = std::mem::replace(&mut self.around, veiled);
         let drawn = self.form(id, stream, resources, ctm, depth);

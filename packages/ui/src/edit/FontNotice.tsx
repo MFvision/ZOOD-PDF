@@ -36,18 +36,19 @@ function words(used: FontUsed | null, t: ReturnType<typeof useT>): string | null
  * replacement is drawn with another face — and the user is told which, and
  * why. Silently swapping a face looks like corruption the next time the file
  * is opened somewhere else, so the notice is inline and stays until it is
- * dismissed. The same goes for text made smaller to fit its box.
+ * dismissed. The same goes for text made smaller to fit its box,
+ * and for text that no size could make fit: it stands on what is under it.
  */
 export function FontNotice() {
   const { edit } = useAppState();
   const dispatch = useAppDispatch();
   const t = useT();
-  if (!edit.fontSubstituted && !edit.textShrunk) return null;
+  if (!edit.fontSubstituted && !edit.textShrunk && !edit.textOver) return null;
 
   const used = edit.fontUsed;
   // The paragraph's own family, found on the device or in the open library:
   // the text matches the page, and the notice only says where it came from.
-  const matched = edit.fontSubstituted && (used?.source === 'installed' || used?.source === 'downloaded') && !edit.textShrunk;
+  const matched = edit.fontSubstituted && (used?.source === 'installed' || used?.source === 'downloaded') && !edit.textShrunk && !edit.textOver;
   const said = edit.fontSubstituted ? words(used, t) : null;
 
   return (
@@ -60,7 +61,7 @@ export function FontNotice() {
           </>
         )}
         {edit.fontSubstituted && used?.missing && <>{t('edit.lettersMissing')} </>}
-        {edit.textShrunk && t('edit.fontShrunk')}
+        {edit.textOver ? t('edit.textOver') : edit.textShrunk && t('edit.fontShrunk')}
       </span>
       <IconButton
         label={t('error.dismiss')}

@@ -265,6 +265,21 @@ export function looser([x0, y0, x1, y1]: Box): Box {
   return [x0 - more, y0 - more, x1 + more, y1 + more];
 }
 
+/** A piece this small beside the line it lies in is one of its dots or marks. */
+const INNER_HIGH = 0.4;
+const INNER_WIDE = 0.5;
+
+/**
+ * The lines without those that are a dot of another: the finder gave the
+ * hamza of «أبيض» as a line of its own, which came out as «حِِ 0», an amount
+ * the page does not have (2027-01-01). The line round it is cut with it.
+ */
+export function withoutInner(boxes: readonly Box[]): Box[] {
+  const inside = ([x0, y0, x1, y1]: Box, [a0, b0, a1, b1]: Box) =>
+    x0 >= a0 && y0 >= b0 && x1 <= a1 && y1 <= b1 && y1 - y0 <= INNER_HIGH * (b1 - b0) && x1 - x0 <= INNER_WIDE * (b1 - b0);
+  return boxes.filter((box) => !boxes.some((other) => other !== box && inside(box, other)));
+}
+
 /** `box` in whole pixels within `page`, or `null` when nothing of it is left to cut out. */
 export function cutOf(page: GreyLine, box: Box): Box | null {
   const x0 = Math.max(0, Math.floor(box[0]));

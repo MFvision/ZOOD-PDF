@@ -70,6 +70,28 @@ test('two files chosen one after the other both open, and one chosen twice has o
   await expect(tabs(page)).toHaveCount(4);
 });
 
+// Both openings are overtaken and come to their tab at the same moment: each
+// asked whether the file had one already before the other had made it (L112).
+for (const then of ['another tab is clicked', 'another file is chosen'] as const)
+  test(`a file chosen twice has one tab when ${then} before it is ready`, async ({ page, stayLocal: _ }) => {
+    await twoOpen(page);
+    await choose(page, LONG);
+    await page.waitForTimeout(60);
+    await choose(page, LONG);
+    await page.waitForTimeout(60);
+    const other = then === 'another file is chosen';
+    if (other) await choose(page, CHOSEN);
+    else await tabs(page).nth(0).click();
+    const long = tabs(page).filter({ hasText: /perf-text-100/ });
+    await expect(long.first()).toBeVisible({ timeout: 20_000 });
+    // Long enough for a second one to have come.
+    await page.waitForTimeout(6 * LATE);
+    await expect(long).toHaveCount(1);
+    await expect(tabs(page)).toHaveCount(other ? 4 : 3);
+    await long.click();
+    await expect(documentStatus(page)).toContainText('of 100', { timeout: 20_000 });
+  });
+
 test('a file being opened opens when the only document is closed before it is ready', async ({ page, stayLocal: _ }) => {
   await page.goto('/');
   await openPdf(page, THREE_PAGES);

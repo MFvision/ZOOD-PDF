@@ -17,10 +17,34 @@ import {
   readPlan,
   settle,
   toolsNamed,
+  toolCommand,
 } from './agent';
 import type { Step } from './agent';
 
 const plan = (steps: unknown[]) => JSON.stringify({ steps });
+
+describe('a file wanted smaller', () => {
+  it('is Compress, however it is wanted', () => {
+    for (const words of [
+      'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابغى الملف أخف شوي', 'الملف كبير على الايميل', 'الملف ثقيل مرة', 'خل الملف أصغر عشان أرسله', 'المستند كبير ممكن تصغره',
+      'can you get this pdf under 5 MB', 'I need this document below 10 megabytes', 'the file must be under 5 MB', 'bring this pdf down to 3 MB', 'ابي الملف أقل من ٥ ميجا', 'خل الملف تحت 5 ميقا', 'نزل حجم الملف ل 5 ميجا',
+      'the file is too big to email', 'this PDF is too large', 'I need this pdf smaller', 'I want the file to be lighter',
+    ])
+      expect(toolCommand(words), words).toBe('compress');
+  });
+  it('stays Compress when the planner says so, and runs without being thought over again', () => {
+    for (const words of ['الملف كبير ابي اصغره', 'the file is too big to email'])
+      expect(settle([{ kind: 'tool', words, tool: 'compress' }]), words).toEqual([{ kind: 'tool', words, tool: 'compress' }]);
+  });
+  it('is not what is said of something else, or asked', () => {
+    for (const words of [
+      'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',
+      'is this file under 5 MB', 'the file is under 5 MB', 'how do I get this pdf under 5 MB', 'keep the pdf under 5 pages', 'get this file under the folder',
+      'the file is too big to read in one day', 'I want the icons smaller', 'why is the file too big', 'the file is too big, split it', 'this document is too long',
+    ])
+      expect(toolCommand(words), words).not.toBe('compress');
+  });
+});
 
 describe("Ask ZOOD's planner", () => {
   it('sees when a message may hold more than one thing', () => {

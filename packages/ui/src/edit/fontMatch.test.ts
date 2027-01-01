@@ -155,4 +155,16 @@ describe('the edit state', () => {
     expect(state.edit.fontUsed).toBeNull();
     expect(state.edit.textShrunk).toBe(false);
   });
+
+  it('says that a text had no room only as long as it is so', () => {
+    const entry = { page: 0, paragraphIndex: 0, before: 'a', after: 'b', snapshot: 1 };
+    const applied = { type: 'EDIT_APPLIED', entry, snapshot: 1, bytes: 10, fontSubstituted: false } as const;
+    const over = appReducer(createInitialState(), { ...applied, shrunk: true, over: true });
+    expect(over.edit.textOver).toBe(true);
+    // Written shorter, or taken back.
+    expect(appReducer(over, { ...applied, over: false }).edit.textOver).toBe(false);
+    const back = { type: 'EDIT_STEPPED', stack: over.edit.stack, page: 0, fontSubstituted: false } as const;
+    expect(appReducer(over, back).edit.textOver).toBe(false);
+    expect(appReducer(over, { type: 'EDIT_NOTICE_DISMISSED' }).edit.textOver).toBe(false);
+  });
 });

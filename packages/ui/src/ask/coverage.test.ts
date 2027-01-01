@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksOfAnother, asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -62,7 +62,7 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
-  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || asksOfAnother(words);
+  const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || saidInPassing(words) || asksOfAnother(words);
   if (!question && (about || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
@@ -138,6 +138,11 @@ describe('Ask ZOOD reach', () => {
         expect(got, `${lang}, ${list.length} commands`).not.toMatch(/setting:|page:/);
       }
     }
+  });
+
+  it('takes nothing that goes on to ask for something as said in passing', () => {
+    const asked = ['good morning, make it dark', 'good night mode', 'go home', 'take me home', 'off', 'back', 'night', 'start with the home screen', 'going dark', 'get a bigger text', 'coming back to where I left off', 'الوضع الليلي', 'صباح الخير خل الوضع داكن', 'افتح الرئيسية', 'رجع الإعدادات'];
+    expect(asked.filter(saidInPassing)).toEqual([]);
   });
 
   // "Open … files" with "at start" is about ZOOD opening, not about a file: the rule above took it away for a day.

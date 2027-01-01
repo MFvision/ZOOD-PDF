@@ -66,6 +66,9 @@ import {
   answersItNow,
   detailLeftOut,
   fitWindowText,
+  replyFault,
+  replyTurn,
+  languageToReplyIn,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
 import { recall } from './memory';
@@ -106,7 +109,7 @@ import type { WebHit, WebPage } from './research';
 import { LARGE_CONTEXT, SAFE_CHARS_PER_TOKEN, SMALL_CONTEXT, contextTokensFor, materialTokensFor, replyTokensFor } from '../ai/device/context';
 import type { AnswerFileKind } from './answerFile';
 import { asksAGeneralQuestion, asksForText, asksAboutWords, asksTheWorld, asksToReadOut, pointsHere } from './content';
-import { asksOfAnother, asksSomethingElse } from './elsewhere';
+import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
 import { asksForASetting, oneWithAReason, withoutReason } from './reason';
 import { arabicShare, languageAsked, translationAsked, writtenInAnother, wrongLanguage } from './tongue';
 import { asksForReply, asksToFind, asksToSayTo, notForATool, ordersIt } from './orders';
@@ -123,8 +126,8 @@ import type { Shortcut } from './shortcuts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import type { Picked } from './fuzzy';
 import { decisionGrammar, languageOf, readDecision, systemPrompt } from './plan';
-import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, planGrammar, plannerTurn, readPlan, settle } from './agent';
-import { ANSWER_PROMPT, FEELING_PROMPT, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
+import { PLANNER_PROMPT, arrange, asksToBeReminded, startsAsAReminder, factOf, mightHoldSeveral, toolCommand, planGrammar, plannerTurn, readPlan, settle } from './agent';
+import { ANSWER_PROMPT, FEELING_PROMPT, letterPrompt, onlyAFeeling, saysAFeeling, tellsTheDate, translatorPrompt, answerDecision, answerTurn, cleanAnswer, plainHistory, retryLine, summaryOfScreenOnly } from './answer';
 import type { Step as PlanStep } from './agent';
 import { addTurnFile, keepFact, keepTurn, memoryNotes, readJournal } from './journal';
 import {
@@ -137,6 +140,9 @@ import {
   factVerdict,
   fileVerdict,
   answered,
+  nothingWritten,
+  opensWithTheRequest,
+  withoutStrayDash,
   onlyAnswered,
   researchVerdict,
   rowNames,
@@ -193,7 +199,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, writerFor } from './settings';
+import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
 import { isolate } from '../signatures/model';
 import { readStyle } from './style';
 import { shouldTalk, stopSpeaking, talk } from './voice';
@@ -421,7 +427,7 @@ function baseName(path: string): string {
 }
 
 /** Why a draft waits, by what it waits for; the two with details in their words are said where they are shown. */
-const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder', notArabic: 'ask.heldNotArabic', notEnglish: 'ask.heldNotEnglish' } as const;
+const HELD_WORDS = { library: 'ask.heldLibrary', terminal: 'ask.heldTerminal', assistant: 'ask.heldAssistant', order: 'ask.heldOrder', notArabic: 'ask.heldNotArabic', notEnglish: 'ask.heldNotEnglish', echo: 'ask.heldEcho' } as const;
 
 type Phase =
   | { kind: 'idle' }
@@ -464,7 +470,7 @@ type Phase =
       say: string;
       text: string;
       app: string;
-      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish';
+      held?: 'library' | 'terminal' | 'figures' | 'details' | 'assistant' | 'order' | 'notArabic' | 'notEnglish' | 'echo';
       unsure?: string;
       /** What the window asks the person for and the reply leaves out (`detailLeftOut`). */
       missing?: string;
@@ -1193,13 +1199,13 @@ function Island() {
    * the window that it leaves out, said beside it. Written or shown, it is never a thing done: its
    * line gets no tick and says that nothing was sent.
    */
-  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | null = null, missing = '') => {
+  const place = async (mine: number, words: string, say: string, text: string, app: string, quotes = false, unsure: readonly string[] = [], reply = false, wrong: 'ar' | 'en' | 'echo' | null = null, missing = '') => {
     const placed = { kind: 'placed' as const, words, say, text, app, ...(missing ? { missing } : {}) };
     if (plan.current) verdict.current = answered(translate(languageOf(words), 'ask.check.wrote'));
     if (TERMINAL.test(app)) return setPhase({ ...placed, held: 'terminal' });
     if (quotes) return setPhase({ ...placed, held: 'library' });
     if (unsure.length > 0) return setPhase({ ...placed, held: unsure.every((one) => unprovenMoney(one, '').length > 0) ? 'figures' : 'details', unsure: unsure.join(' · ') });
-    if (wrong) return setPhase({ ...placed, held: wrong === 'ar' ? 'notArabic' : 'notEnglish' });
+    if (wrong) return setPhase({ ...placed, held: wrong === 'echo' ? wrong : wrong === 'ar' ? 'notArabic' : 'notEnglish' });
     if (reply && speaksAsAssistant(text)) return setPhase({ ...placed, held: 'assistant' });
     if (reply && ordersIt(words) && !asksForReply(words) && !asksToSayTo(words)) return setPhase({ ...placed, held: 'order' });
     await act(mine, 'ask_paste', { text });
@@ -1275,9 +1281,31 @@ function Island() {
             DECISION_MS,
           ),
         );
-        return readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+        const draft = readDraft(done.text, `${context.style.about}\n${context.style.examples}`);
+        return draft && { ...draft, text: withoutStrayDash(draft.text, '') };
       };
       let result = await write(id);
+      let fault = result?.kind === 'reply' ? replyFault(result.text, text, context.style) : null;
+      // In Arabic the lighter model takes the sender's part, and then it mostly asks: «هل يمكنني إرسال الفاتورة الآن؟» to
+      // the one who is to send it. Its reply that asks something is written again by the few lines, which answer.
+      const unsureSide = result?.kind === 'reply' && isLighter(brain) && /[?؟]/.test(result.text) && languageToReplyIn(text) === 'ar';
+      if (result && (fault || unsureSide)) {
+        // Their own words sent back, or the wrong language: asked once more with a few lines of its own, and never pasted unseen.
+        uiLog(`ask: the draft is no reply (${fault ?? 'whose side'}): writing it once more`);
+        const into = fault === 'notArabic' ? 'ar' : fault === 'notEnglish' ? 'en' : arabicShare(text) > 0.5 ? 'ar' : 'en';
+        const messages = replyTurn(text, into, context.style, previous);
+        const again = await still(mine, think(`${id.slice(0, -'-draft'.length)}-plain-draft`, { model: brain.id, messages, grammar: null, maxTokens: 400, contextTokens: 8192 }, DECISION_MS)).catch((error: unknown) => {
+          if (era.current !== mine) throw error;
+          uiLog(`ask: the second draft failed: ${String(error)}`);
+          return null;
+        });
+        const reply = again && !again.cutOff && !again.timedOut ? withoutStrayDash(cleanAnswer(again.text), '') : '';
+        if (reply && !reply.startsWith('{') && replyFault(reply, text, context.style) === null) {
+          // What the first try said of itself was mostly its own wrong reply: shown beside the better one, and read aloud.
+          result = { ...result, say: '', text: reply };
+          fault = null;
+        }
+      }
       let missing = result?.kind === 'reply' ? detailLeftOut(result.text, text) : null;
       if (missing) {
         // Asked for their number, and the reply passes over it: written once more with the question, or said beside it.
@@ -1294,9 +1322,9 @@ function Island() {
       }
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
       if (result.kind === 'reply') {
-        if (shouldTalk(prefs.talkBack, false)) void utter(result.say);
+        if (shouldTalk(prefs.talkBack, false)) void utter(result.say || translate(languageOf(result.text), 'ask.check.wrote'));
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));
-        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, null, missing?.question);
+        return await place(mine, '', result.say, result.text, moment.app, documents.length > 0, unsure, true, fault === null ? null : fault === 'echo' ? fault : fault === 'notArabic' ? 'ar' : 'en', missing?.question);
       }
       // The ideas are said with the question, so someone listening can answer one.
       if (shouldTalk(prefs.talkBack, false)) {
@@ -1952,9 +1980,12 @@ function Island() {
         stop();
       }
     };
+    // How someone feels is all they said: the lighter model is told only what to do with that (`FEELING_PROMPT`).
+    const feeling = { system: FEELING_PROMPT, words: `${whole}\n\n${language === 'ar' ? 'Reply in Arabic.' : 'Reply in English.'}` };
+    const felt = isLighter(model) && onlyAFeeling(whole);
     let got: Required<Thought>;
     try {
-      got = await write(true);
+      got = await write(true, '', felt ? feeling : null);
     } catch (error) {
       // More notes than this computer's window holds: the question alone still gets its answer.
       if (era.current !== mine || !String(error).includes('E_TOO_LONG')) throw error;
@@ -1971,13 +2002,13 @@ function Island() {
     // shorter, one in the wrong language told its language again.
     // Some are asked with a few lines of their own: with the whole instructions the lighter model strays again.
     const plainTry = (how: typeof again) => {
-      if (how === 'off' && saysAFeeling(whole)) return { system: FEELING_PROMPT, words: `${whole}\n\n${language === 'ar' ? 'Reply in Arabic.' : 'Reply in English.'}` };
+      if (how === 'off' && saysAFeeling(whole)) return felt ? null : feeling;
       const translation = translationAsked(whole);
       const source = translation && (translation.text || fitWindowText(text, roomy ? 2400 : 1200));
       return translation && source && (how === 'language' || how === 'off') ? { system: translatorPrompt(translation.into), words: source } : null;
     };
-    // Told how someone feels, the lighter model read today's date and the time out.
-    if (fault === null && saysAFeeling(whole) && tellsTheDate(got.text)) fault = 'example';
+    // Told how someone feels, the lighter model read today's date and the time out, or said the feeling back.
+    if (fault === null && saysAFeeling(whole) && (tellsTheDate(got.text) || opensWithTheRequest(got.text, whole))) fault = 'example';
     const again = secondTry(fault, got.timedOut);
     if (again && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog(`ask: the answer did not hold (${fault ?? ''}): writing it once more`);
@@ -1986,7 +2017,7 @@ function Island() {
         if (era.current !== mine) return;
         const nextFault = answerFault(cleanAnswer(next.text), whole, language, { ...next, before });
         const closer = wanting === 'ar' ? arabicShare(next.text) > arabicShare(got.text) : arabicShare(next.text) < arabicShare(got.text);
-        if (nextFault === null || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
+        if ((nextFault === null && !(felt && tellsTheDate(next.text))) || (fault === 'empty' && nextFault !== 'empty') || (fault === 'example' && nextFault !== 'empty' && withoutExamples(cleanAnswer(next.text), whole, before)) || (fault === 'language' && nextFault === 'language' && closer)) {
           got = next;
           fault = nextFault;
         }
@@ -2320,7 +2351,7 @@ function Island() {
     const readOut = !moment.ours && asksToReadOut(words);
     const about = readOut || asksAboutWords(words) || asksForText(words) || general;
     // "Send this file to Ahmed", «افتح آخر ملف»: nothing a setting does, whatever words they share (`elsewhere.ts`).
-    const setting = named && !about && !asksSomethingElse(words) && !asksOfAnother(words);
+    const setting = named && !about && !asksSomethingElse(words) && !saidInPassing(words) && !asksOfAnother(words);
     // "Ping me in ten minutes", «حط منبه»: kept as a note, and said that it is only that; never left for a model to write as if it were done.
     if (!chosen && !past && (startsAsAReminder(words) || (named && !about && asksToBeReminded(words)))) return await remember(words, spoken);
     // Another app's everyday command ("print", «اطبع», "new tab"): its own shortcut, no picture.
@@ -2342,7 +2373,9 @@ function Island() {
     // A setting, by its name, from anywhere: Settings opens at it.
     if (setting && (await still(mine, settingsLane(words, spoken)))) return;
     // Named by its words, not as a phrase: done when one is clearly meant, offered when a few could be.
-    if (setting && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
+    // «صغر حجم الملف» is Compress, and was offered the ring's size: a quick tool said of the file is no setting.
+    const ofTheFile = /\b(?:files?|pdfs?|documents?)\b|(?:ملف|مستند)/.test(words.toLowerCase()) && toolCommand(words) !== null;
+    if (setting && !ofTheFile && (await still(mine, fuzzyLane(words, spoken, moment.ours)))) return;
     // "Change the …" that names no setting we know: Settings, said plainly, never a tool guessed instead.
     if (setting && unknownSetting(words)) {
       uiLog(`ask: no setting matched "${words}"`);
@@ -2356,7 +2389,7 @@ function Island() {
     // No word rule took it. A question is answered in plain words, shown as
     // they are written (`answer.ts`), with the answer before it when it is a reply.
     const history = plainHistory(fresh ? last : null, Date.now());
-    if (!chosen && refused === null && (replying || asksAGeneralQuestion(words)))
+    if (!chosen && refused === null && (replying || asksAGeneralQuestion(words) || onlyAFeeling(words)))
       return await answerNow(words, spoken, moment, { general: true, history });
     // Anything else is read by the planner, when it has not been already: what
     // it finds to be a question is answered the same way, a quick tool the
@@ -2426,10 +2459,52 @@ function Island() {
       windowText.current ??= readWindow().catch(() => '');
       return writtenInAnother(one.text, words, language, await still(mine, windowText.current));
     };
+    const needsTheScreen = (text !== '' || screen) && (asksForReply(words) || pointsHere(words));
+    /** The letter alone, asked for in a few lines of their own (`letterPrompt`). */
+    const letter = async (call: string, into: 'ar' | 'en'): Promise<Decision | null> => {
+      const done = await think(
+        call,
+        {
+          model: model.id,
+          messages: [
+            { role: 'system', content: letterPrompt(into) },
+            { role: 'user', content: words },
+          ],
+          grammar: null,
+          maxTokens: 500,
+          contextTokens: 4096,
+          screen: false,
+        },
+        DECISION_MS,
+      );
+      wanted(mine);
+      const written = cleanAnswer(done.text);
+      // Should it answer in the shape of the first try all the same, its text is the letter.
+      const letterOf = written.startsWith('{') ? readDecision(written, context)?.text ?? '' : written;
+      return done.timedOut || done.cutOff || !letterOf ? null : { ...decision!, say: '', text: letterOf };
+    };
+    // Nothing in the draft to read: asked once more, and never pasted as if it were one.
+    if (decision.act === 'write' && nothingWritten(decision.text, words)) {
+      uiLog('ask: the draft had no words in it: asking once more');
+      const again =
+        skipping.current || timeLeft(stepClock(), Date.now()) <= RETRY_NEEDS_MS
+          ? null
+          : await (needsTheScreen ? decide(`${id}-blank-think`, retryLine('blank', languageOf(words))) : letter(`${id}-blank-think`, languageAsked(words) ?? languageOf(words))).catch((error: unknown) => {
+              if (era.current !== mine || skipping.current) throw error;
+              uiLog(`ask: the second writing failed: ${String(error)}`);
+              return null;
+            });
+      if (!again || again.act !== 'write' || nothingWritten(again.text, words)) {
+        verdict.current = answerVerdict('empty', languageOf(words));
+        return sayOnly(words, translate(languageOf(words), 'ask.answer.nothing'), spoken);
+      }
+      decision = again;
+    }
     let wrong = await wrongIn(decision);
     if (wrong && !skipping.current && timeLeft(stepClock(), Date.now()) > RETRY_NEEDS_MS) {
       uiLog('ask: written in another language than it was asked for in: asking once more');
-      const again = await decide(`${id}-again-think`, retryLine('language', wrong)).catch((error: unknown) => {
+      // A letter of its own is asked for in a few lines (`letterPrompt`): told the language again, the lighter model stayed in English.
+      const again = await (decision.act === 'write' && !needsTheScreen ? letter(`${id}-again-think`, wrong) : decide(`${id}-again-think`, retryLine('language', wrong))).catch((error: unknown) => {
         if (era.current !== mine || skipping.current) throw error;
         uiLog(`ask: the second writing failed: ${String(error)}`);
         return null;
@@ -2440,6 +2515,7 @@ function Island() {
         wrong = null;
       }
     }
+    if (decision.act === 'write') decision.text = withoutStrayDash(decision.text, words);
     if (decision.act === 'show' || decision.act === 'do' || decision.act === 'explain')
       return await guide(decision.act, words, decision, moment.ours, spoken, model.id);
     // What it writes beside something that is done or shown never says more than was done (`checks.ts`).
