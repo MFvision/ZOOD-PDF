@@ -301,43 +301,197 @@ fn an_answer_with_no_picture_is_found_and_taken_out_by_redact() {
     assert!(doc.text_lines(0).unwrap().is_empty());
 }
 
-/// Many are drawn in one go, and one with too many points, one that is its own
-/// parent, or one long answer for every field stops nothing.
+/// An answer kept in the PDF's own one-byte letters (PDFDocEncoding) says ’ – “ ” • €
+/// where Latin-1 has nothing: read as Latin-1, a right picture was taken for an old one
+/// and drawn again with an empty box for each sign, for good once flattened (2027-01-02).
 #[test]
-fn a_page_made_of_such_marks_is_drawn_in_time() {
-    let points = "10 10 ".repeat(40_000);
-    let ink_list = format!("/Subtype /Ink /C [0 0 1] /Rect [0 0 200 200] /InkList [[{points}]]");
-    let mut many = vec![
-        ink_list.as_str(),
-        "/Subtype /Widget /Parent 7 0 R /V (x) /Rect [0 0 9 9]",
-    ];
-    let field = "/Subtype /Widget /FT /Tx /T (a) /V (Khalid Saleh) /Rect [40 80 160 120]";
-    many.extend(std::iter::repeat_n(field, 15_000));
-    let text = "a long answer ".repeat(70_000);
-    let holder = format!("/Subtype /Link /FT /Tx /Ff 4096 /V ({text})");
-    let mut long = vec![holder.as_str()];
-    let kid = "/Subtype /Widget /Parent 6 0 R /Rect [40 80 160 120]";
-    long.extend(std::iter::repeat_n(kid, 5000));
-    let list = format!("[{points}]");
-    let lists = ["6 0 R"; 200].join(" ");
-    let lists = format!("/Subtype /Ink /C [0 0 1] /Rect [0 0 200 200] /InkList [{lists}]");
-    let mut scrawls = vec![list.as_str()];
-    scrawls.extend(std::iter::repeat_n(lists.as_str(), 400));
-    // As long as is still drawn, in as many boxes as are.
-    let text = "a long answer ".repeat(1400);
-    let holder = format!("/Subtype /Link /FT /Tx /Ff 4096 /V ({text})");
-    let mut longest = vec![holder.as_str()];
-    longest.extend(std::iter::repeat_n(kid, 5000));
-    for (name, marks) in [
-        ("many", many),
-        ("long", long),
-        ("longest", longest),
-        ("scrawls", scrawls),
+fn a_right_picture_stays_whatever_letters_the_answer_is_kept_in() {
+    const PLACE: &str = "/Rect [40 80 160 120]";
+    // The value's bytes, and the font's for the same words.
+    for (value, drawn) in [
+        (r"O\220Brien", r"O\222Brien"),
+        (r"2024 \205 2025", r"2024 \226 2025"),
+        (r"\215Main\216 office", r"\223Main\224 office"),
+        (r"\2401,500", r"\2001,500"),
+        (r"\200 first", r"\225 first"),
+        (r"Caf\351", r"Caf\351"),
+        (r"Plain", r"Plain"),
     ] {
-        let begun = std::time::Instant::now();
-        let _ = ink(page(&marks), BOX);
-        let took = begun.elapsed().as_secs();
-        println!("{name} {:?}", begun.elapsed());
-        assert!(took < 30, "{name}: {took} s");
+        let field =
+            |more: &str| format!("/Subtype /Widget /FT /Tx /T (a) /V ({value}) {PLACE} {more}");
+        let looks = looks(drawn);
+        let held = page(&[&field("/AP << /N 7 0 R >>"), &looks]);
+        let before = Document::open(held.clone(), None).unwrap();
+        let shown = before.render_page(0, 2.0).unwrap().rgba;
+        let asked_nothing = page_asking(&[&field("/AP << /N 7 0 R >>"), &looks], false);
+        let right = Document::open(asked_nothing, None).unwrap();
+        assert!(
+            shown == right.render_page(0, 2.0).unwrap().rgba,
+            "{value}: the right picture was drawn again"
+        );
+        // With none of its own, the same words are drawn: no sign is an empty box.
+        let bare = Document::open(page(&[&field("")]), None).unwrap();
+        let lines = bare.text_lines(0).unwrap();
+        let said: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(said, [value_of(value)], "{value}");
     }
+}
+
+/// The words of a PDF string as written in these tests.
+fn value_of(written: &str) -> String {
+    let signs = [
+        (r"\220", "’"),
+        (r"\205", "–"),
+        (r"\215", "“"),
+        (r"\216", "”"),
+        (r"\240", "€"),
+        (r"\200", "•"),
+        (r"\351", "é"),
+    ];
+    signs.iter().fold(written.to_string(), |words, (from, to)| {
+        words.replace(from, to)
+    })
+}
+
+/// A field's picture that says `words`, as Acrobat writes it.
+fn looks(words: &str) -> String {
+    let content = format!("/Tx BMC q BT 0 g /Helv 12 Tf 4 14 Td ({words}) Tj ET Q EMC");
+    format!("<< /Type /XObject /Subtype /Form /BBox [0 0 120 40] /Resources << /Font << /Helv 5 0 R >> >> /Length {} >>\nstream\n{content}\nendstream", content.len())
+}
+
+/// A barcode's bars, and a value shown by a script ZOOD does not run, are
+/// nothing it could draw itself: the picture the file came with stays.
+#[test]
+fn a_barcode_and_a_value_shown_by_an_unknown_script_keep_their_picture() {
+    let bars = "0 g 5 2 3 36 re f 11 2 2 36 re f 16 2 5 36 re f";
+    let bars = format!("<< /Type /XObject /Subtype /Form /BBox [0 0 120 40] /Resources << >> /Length {} >>\nstream\n{bars}\nendstream", bars.len());
+    let script = r#"event.value = util.printf\("%,1.0f SAR", event.value\);"#;
+    for (name, more, looks) in [
+        (
+            "barcode",
+            "/V (1234567890) /PMD << /Type /PaperMetaData /Symbology /QRCode >>".to_string(),
+            bars,
+        ),
+        (
+            "script",
+            format!("/V (1500) /AA << /F << /S /JavaScript /JS ({script}) >> >>"),
+            looks("1 500 SAR"),
+        ),
+    ] {
+        let field = format!(
+            "/Subtype /Widget /FT /Tx /T (a) /Rect [40 80 160 120] /AP << /N 7 0 R >> {more}"
+        );
+        let drawn = |asks| {
+            let pdf = page_asking(&[&field, &looks], asks);
+            Document::open(pdf, None)
+                .unwrap()
+                .render_page(0, 2.0)
+                .unwrap()
+                .rgba
+        };
+        assert!(drawn(true) == drawn(false), "{name}: drawn over");
+    }
+    // The picture of the empty form is none of a value: that one is drawn.
+    let field = format!("/Subtype /Widget /FT /Tx /T (a) /Rect [40 80 160 120] /AP << /N 7 0 R >> /V (1500) /AA << /F << /S /JavaScript /JS ({script}) >> >>");
+    let empty = looks("").replace("() Tj", "");
+    let (within, _) = ink(page(&[&field, &empty]), BOX);
+    assert!(within > 40, "{within}");
+}
+
+/// A value its format shows another way, and whose picture shows it so, was
+/// drawn again at every Save and Flatten, smaller and in an Arabic face.
+#[test]
+fn a_formatted_value_shown_right_keeps_its_picture() {
+    let format =
+        r#"/AA << /F << /S /JavaScript /JS (AFNumber_Format\(2, 0, 0, 0, "SAR ", true\);) >> >>"#;
+    let field = format!("/Subtype /Widget /FT /Tx /T (a) /V (1500) {format} /Rect [40 80 160 120] /AP << /N 7 0 R >>");
+    let drawn = |pdf: Vec<u8>| {
+        let doc = Document::open(pdf, None).unwrap();
+        doc.render_page(0, 2.0).unwrap().rgba
+    };
+    let after = |op: &str, words: &str| {
+        let pdf = page_asking(&[&field, &looks(words)], false);
+        let reply = warraq_core::call_static(op, "{}", vec![pdf, AMIRI.to_vec()]).unwrap();
+        drawn(reply.blobs.into_iter().next().unwrap())
+    };
+    let right = drawn(page_asking(&[&field, &looks("SAR 1,500.00")], false));
+    for op in ["forms.fix_appearances", "forms.flatten"] {
+        assert!(after(op, "SAR 1,500.00") == right, "{op}: drawn again");
+        // The bare number is not what the format shows.
+        assert!(
+            after(op, "1500") != drawn(page_asking(&[&field, &looks("1500")], false)),
+            "{op}"
+        );
+    }
+}
+
+/// An Arabic answer, or one its field's format shows another way, had a
+/// picture made for it before its frame was drawn: saved or flattened, it
+/// lost its frame and ground, and lay on its side in a turned field.
+#[test]
+fn an_arabic_answer_with_no_picture_keeps_its_frame_when_saved_and_flattened() {
+    let format =
+        r#"/AA << /F << /S /JavaScript /JS (AFNumber_Format\(2, 0, 0, 0, "", true\);) >> >>"#;
+    for (name, says) in [
+        ("arabic", "/V <FEFF062E06270644062F>".to_string()),
+        ("formatted", format!("/V (1500) {format}")),
+    ] {
+        for turn in [0, 90] {
+            let field = format!("/Subtype /Widget /FT /Tx /T (a) /MK << /BC [1 0 0] /R {turn} >> {says} /Rect [40 80 160 120]");
+            let doc = Document::open(page_asking(&[&field], false), None).unwrap();
+            let (words, frame, upright) = ink_of(&doc);
+            assert!(
+                words > 60 && frame > 250,
+                "{name}, {turn}: {words}, {frame}"
+            );
+            assert_eq!(upright, turn == 0, "{name}, {turn}: the way it lies");
+            // Only the face is another one (Amiri): the frame is the same to
+            // the dot, and the words are there and lie the same way.
+            let same = |doc: &Document, when: &str| {
+                let after = ink_of(doc);
+                assert!(
+                    after.0 > words / 2,
+                    "{name}, {turn}, {when}: the words, {after:?}"
+                );
+                assert_eq!(
+                    (after.1, after.2),
+                    (frame, upright),
+                    "{name}, {turn}, {when}"
+                );
+            };
+            let after = |op: &str, args: &str| {
+                let blobs = vec![page_asking(&[&field], false), AMIRI.to_vec()];
+                let reply = warraq_core::call_static(op, args, blobs).unwrap();
+                Document::open(reply.blobs.into_iter().next().unwrap(), None).unwrap()
+            };
+            let flat = after("forms.flatten", "{}");
+            same(&flat, "flattened");
+            let saved = after("forms.fix_appearances", "{}");
+            same(&saved, "saved");
+        }
+    }
+}
+
+/// Dark dots (the words) and red ones (the frame) of the page, and whether
+/// the words are wider than they are tall.
+fn ink_of(doc: &Document) -> (usize, usize, bool) {
+    let picture = doc.render_page(0, 2.0).unwrap();
+    let (mut dark, mut red) = (0, 0);
+    let (mut left, mut right, mut top, mut foot) = (400, 0, 400, 0);
+    for (i, dot) in picture.rgba.chunks(4).enumerate() {
+        match (dot[0], dot[1]) {
+            (0..=99, _) => {
+                dark += 1;
+                (left, right) = (left.min(i % 400), right.max(i % 400));
+                (top, foot) = (top.min(i / 400), foot.max(i / 400));
+            }
+            (200..=255, 0..=99) => red += 1,
+            _ => {}
+        }
+    }
+    (
+        dark,
+        red,
+        right.saturating_sub(left) > foot.saturating_sub(top),
+    )
 }

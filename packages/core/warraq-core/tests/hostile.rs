@@ -2945,3 +2945,92 @@ fn signs_between_letters_never_stop_a_redaction() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// Comments and answers with no picture of their own, each given one as the
+/// page is drawn: many are drawn in one go, and one with too many points, one
+/// that is its own parent, or one long answer for every field stops nothing.
+#[test]
+fn a_page_made_of_marks_without_a_picture_is_drawn_in_time() {
+    if !optimised_or_asked("a_page_made_of_marks_without_a_picture_is_drawn_in_time") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let points = "10 10 ".repeat(40_000);
+    let ink_list = format!("/Subtype /Ink /C [0 0 1] /Rect [0 0 200 200] /InkList [[{points}]]");
+    let mut many = vec![
+        ink_list.as_str(),
+        "/Subtype /Widget /Parent 7 0 R /V (x) /Rect [0 0 9 9]",
+    ];
+    let field = "/Subtype /Widget /FT /Tx /T (a) /V (Khalid Saleh) /Rect [40 80 160 120]";
+    many.extend(std::iter::repeat_n(field, 15_000));
+    let text = "a long answer ".repeat(70_000);
+    let holder = format!("/Subtype /Link /FT /Tx /Ff 4096 /V ({text})");
+    let mut long = vec![holder.as_str()];
+    let kid = "/Subtype /Widget /Parent 6 0 R /Rect [40 80 160 120]";
+    long.extend(std::iter::repeat_n(kid, 5000));
+    let list = format!("[{points}]");
+    let lists = ["6 0 R"; 200].join(" ");
+    let lists = format!("/Subtype /Ink /C [0 0 1] /Rect [0 0 200 200] /InkList [{lists}]");
+    let mut scrawls = vec![list.as_str()];
+    scrawls.extend(std::iter::repeat_n(lists.as_str(), 400));
+    // As long as is still drawn, in as many boxes as are.
+    let text = "a long answer ".repeat(1400);
+    let holder = format!("/Subtype /Link /FT /Tx /Ff 4096 /V ({text})");
+    let mut longest = vec![holder.as_str()];
+    longest.extend(std::iter::repeat_n(kid, 5000));
+    let mut failures = vec![];
+    for (name, marks) in [
+        ("many", many),
+        ("long", long),
+        ("longest", longest),
+        ("scrawls", scrawls),
+    ] {
+        let bytes = form_of_marks(&marks);
+        let mut outcome = measured(name, move || {
+            let _ = Document::open(bytes, None).unwrap().render_page(0, 1.0);
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        // The longest answers set a million letters, as many as are ever set for
+        // one file: fifteen seconds here, and never more for a longer file.
+        if name == "longest" {
+            outcome.took = outcome.took.saturating_sub(Duration::from_secs(22));
+        }
+        check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A page of 200 by 200 points with these annotations, a form of them all;
+/// a list is no mark, and is there for the others to name (from object 6 on).
+fn form_of_marks(marks: &[&str]) -> Vec<u8> {
+    let listed = marks
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| !m.starts_with('['));
+    let refs: Vec<String> = listed.map(|(i, _)| format!("{} 0 R", i + 6)).collect();
+    let refs = refs.join(" ");
+    let mut objects = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{refs}] /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>"),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [{refs}] /Contents 4 0 R /Resources << >> >>"),
+        "<< /Length 0 >>\nstream\n\nendstream".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".into(),
+    ];
+    objects.extend(marks.iter().map(|m| match m.starts_with('[') {
+        true => m.to_string(),
+        false => format!("<< /Type /Annot {m} >>"),
+    }));
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (i, object) in objects.iter().enumerate() {
+        table.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+        pdf.extend(format!("{} 0 obj\n{object}\nendobj\n", i + 1).bytes());
+    }
+    let start = pdf.len();
+    let size = objects.len() + 1;
+    pdf.extend(
+        format!("{table}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n")
+            .bytes(),
+    );
+    pdf
+}

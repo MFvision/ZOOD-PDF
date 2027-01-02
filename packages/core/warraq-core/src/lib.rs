@@ -516,7 +516,7 @@ impl Document {
     /// one and clear of the other: where the pen stood before the sign, and before its
     /// letter, in the same space as `text_lines`.
     pub(crate) fn signs_of(&self, index: usize) -> Result<Vec<[(f32, f32); 2]>, CoreError> {
-        let (glyphs, _, inks) = self.render.inked_glyphs(index)?;
+        let (glyphs, _, inks) = self.shown(index)?.1.inked_glyphs(index)?;
         let pen = |k: usize| (glyphs[k].x, glyphs[k].y);
         let own = letters_of_signs(&glyphs, &inks);
         let told = own.iter().enumerate().filter_map(|(k, own)| match own {
