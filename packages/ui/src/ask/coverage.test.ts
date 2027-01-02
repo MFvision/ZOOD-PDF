@@ -132,6 +132,11 @@ describe('Ask ZOOD reach', () => {
     (words) => expect(route(words, entries('en'))).not.toMatch(/setting:|page:/),
   );
 
+  it('runs no command that is named only as what is not wanted', () => {
+    expect(route('show me the shortcuts instead of the tour', entries('en'))).not.toContain('book:tour');
+    expect(route('undo instead of redo', entries('en'))).toBe('book:undo');
+  });
+
   // A place is on the page only when it is none of ZOOD's own (the computer extra judge, 2027-01-02).
   it('takes the text on its own buttons, screen or window for its own', () => {
     const own = ['make the text on the buttons bigger', 'make the text on my screen bigger', 'make the text in the interface bigger', 'make the text on the screen smaller', 'make the text in the window bigger', 'make the writing on the icons bigger', 'make the text in your answers bigger', 'خل الكتابة في الأزرار أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام في الواجهة أكبر'];
