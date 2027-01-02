@@ -40,6 +40,14 @@ const ASKED_AR = new RegExp(
   ].join('|'),
 );
 
+// Where on a page words stand. ZOOD's own are in its menus, its tools, its answers.
+const THERE_EN = String.raw`(?:up|down|over) (?:there|here)|(?:that is |that s |which is )?(?:at|on|in|under|below|above|over|near|beside|next to|inside) (?!(?:(?:the|this|that|each|every|my|your) )?(?:app|zood|tool|menu|tab|ring|home|island|panel|settings|side|bar|answer|arabic|english|${COLOUR_EN}))(?:(?:the|this|that|each|every|my) )?\S+`;
+const THERE_AR = `(?:اللي )?(?:فوق|تحت|(?:في |ب|علي |من )?(?:اعلي|اسفل|راس|ذيل|بدايه|نهايه|اول|اخر|وسط|يمين|يسار)|(?:في |علي |ب|جنب )(?:ال|هال|هذي ال|هذا ال)?(?:صفحه|ورقه|ملف|مستند|نموذج|خطاب|عقد|وسط|اعلي|اسفل|يمين|يسار|نص|${PART_AR}))(?: (?:ال|هال)(?!تطبيق|برنامج|قائمه|ادوات|حلقه|شاشه)\\S+)?`;
+const THE_WORDS_THERE = new RegExp(
+  String.raw`^${DO_EN} ${WHOSE_EN}${OF_IT_EN}${WHOSE_EN}(?:text|writing|letters|font|words|wording) (?:${THERE_EN})(?: \S+){0,4}? (?:to |into |in )?(?:${COLOUR_EN}|bigger|smaller|larger|bold|italic|arabic|english)(?= |$)|` +
+    `^${DO_AR} ${OF_IT_AR}(?:ال|هال|هذا ال)(?:نص|كتابه|حروف|كلام) ${THERE_AR}(?= |$)`,
+);
+
 // The text itself, in another colour or language; bigger, it may be ZOOD's own that is meant.
 const THE_TEXT = new RegExp(
   String.raw`^${DO_EN} (?:the |this |that |all the |my )?(?:text|writing|letters|font)(?: to be| to| into| in)? (?:${COLOUR_EN}|bold|italic|arabic|english)(?= |$)|` +
@@ -53,7 +61,7 @@ const bare = (words: string) => normalize(words).replace(/['’]/g, ' ').replace
 /** Whether `words`, with the courtesies off, ask for something of one thing on the page. */
 export function asksOfAPart(words: string): boolean {
   const said = bare(words);
-  return ASKED_EN.test(said) || ASKED_AR.test(said) || THE_TEXT.test(said);
+  return ASKED_EN.test(said) || ASKED_AR.test(said) || THE_TEXT.test(said) || THE_WORDS_THERE.test(said);
 }
 
 const CHANGED = new RegExp(
