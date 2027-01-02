@@ -322,7 +322,7 @@ jobs:
             bash scripts/ios/wait-calm.sh
             for tests in "${unit[*]}" "${screen[*]}"; do
               [ -n "$tests" ] || continue
-              TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
+              TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" TEST_RUNNER_WARRAQ_MEASURE=1 \
                 xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
                 -destination "id=$device" CODE_SIGNING_ALLOWED=NO $tests \
                 test-without-building > "only-$kind.log" 2>&1 || status=$?

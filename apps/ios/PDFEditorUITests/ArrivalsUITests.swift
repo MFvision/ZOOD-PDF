@@ -97,6 +97,9 @@ final class ArrivalsUITests: XCTestCase {
         XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
     }
 
+    /// Set where tests are asked for by name (`only` in ios-compile.yml).
+    private var measuring: Bool { ProcessInfo.processInfo.environment["WARRAQ_MEASURE"] == "1" }
+
     private func written() -> String { holdups.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
     /// The last fingers that reached the app, and its columns after a turn, as
@@ -214,6 +217,7 @@ final class ArrivalsUITests: XCTestCase {
     /// without it, turn about, and how often the window was laid out in each.
     /// Only the starts with it can fail.
     func testStartsWithAndWithoutTheLayoutRepair() throws {
+        try XCTSkipUnless(measuring, "a measure, for when it is asked for by name")
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = pad ? .portrait : .landscapeLeft
         addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
@@ -352,7 +356,7 @@ final class ArrivalsUITests: XCTestCase {
     func testTheFirstPressAfterAStartCounts() throws {
         continueAfterFailure = true
         var missed = [String]()
-        let starts = 40
+        let starts = measuring ? 40 : 4
         for start in 1...starts {
             let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
             XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 120))
