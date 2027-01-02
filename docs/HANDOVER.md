@@ -202,6 +202,17 @@ formula in an Arabic Wikibooks page is a text of its own now.
 **Known.** A column of three English lines that each fill it and begin with a small letter still reads
 as one text beside an Arabic column (24 of 448 made-up tables): nothing on the page tells it from a
 paragraph. Not run on Windows, a Mac or the iPhone.
+## Cells that stand close together are read apart (2027-01-02, L183 of `docs/bugs/BUGS.md`)
+
+- **The fault.** In a line that draws its blanks, a gap without one counted only when it was exactly a blank wide or
+  wider than 0.7 of the letters. The cells of a table without lines stand in between: a place, a telephone number and a
+  date were read «بالمقر011-456-78902026-05-14», "Copper wire" and its date as "Copper wire12/07/2026".
+- **Now.** Any gap wider than the page's blanks parts two words, when the line's other letters stand together
+  (`spaces_left_out` in `warraq-text/src/extract.rs`). Not between two Arabic letters (files with wrong widths would
+  have words cut), not on a line to write on, and not where more than one pair in six stands so (a scan's text layer).
+- **Measured** on 2,292 files: 12 read otherwise. Eleven are right now that were wrong (table cells, bullets, "23." of a
+  heading); one is a file that was broken already. Two Arabic cells this close together are still read as one word.
+  Linux only; no Windows, Mac or iPhone run.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 

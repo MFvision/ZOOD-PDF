@@ -1070,6 +1070,9 @@ const MAX_WIDTHS: usize = 12;
 const LEFT_OUT: f32 = 0.18;
 const TOGETHER: f32 = 0.05;
 const ONE_ASTRAY_IN: usize = 10;
+/// And no more than one pair of letters in this many is further apart than a
+/// space is wide: in a scan's text layer a whole number can be set so.
+const ONE_WIDER_IN: usize = 6;
 
 /// Each of these widths once, or none where they are too many to say how wide
 /// a space is.
@@ -1170,6 +1173,38 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let single = digit(line[k - 1]) && digit(line[k]);
         found[k] = more(k).any(|more| as_wide(more, k))
             || (single && apart(k).is_some_and(|gap| as_wide(gap, k)));
+    }
+
+    // Wider than a space is a gap too, where the line's other letters stand
+    // together: between the cells of a table, which stand as far apart as they
+    // like. Not between two Arabic letters: a file that gives a few of them
+    // other widths than the font has would have its words cut ("وي ك يبيديا").
+    // Nor beside a line to write on: what is filled in stands on it anywhere.
+    let arabic = |c: &Cluster| c.text.chars().any(|c| classify(c) == Class::Rtl);
+    let ruled = |k: usize| {
+        let beside = [k.checked_sub(1), Some(k + 1)].into_iter().flatten();
+        let mut beside = beside.filter_map(|k| line.get(k));
+        is_rule(&line[k].text) && beside.any(|c| c.text == line[k].text)
+    };
+    let Some(least) = widths.iter().copied().reduce(f32::min) else {
+        return found;
+    };
+    let (mut pairs, mut astray, mut wider) = (0, 0, vec![]);
+    for (k, found) in found.iter().enumerate().skip(1) {
+        let Some(more) = more(k).max_by(f32::total_cmp) else {
+            continue;
+        };
+        pairs += 1;
+        let (a, b) = (line[k - 1], line[k]);
+        let tells = !(arabic(a) && arabic(b) || ruled(k - 1) || ruled(k));
+        if more > (least + AS_WIDE) * size(k) && tells {
+            wider.push(k);
+        } else {
+            astray += usize::from(!found && more > TOGETHER * size(k));
+        }
+    }
+    if astray * ONE_ASTRAY_IN <= pairs && wider.len() * ONE_WIDER_IN <= pairs {
+        wider.into_iter().for_each(|k| found[k] = true);
     }
     found
 }
@@ -3735,6 +3770,47 @@ mod tests {
         // A Nastaliq's space is as narrow as the white inside its words.
         let narrow = [("wor", 0.0, 0.12), ("ds in", 0.0, 0.0)];
         assert_eq!(read(0.12, &narrow), "words in");
+    }
+
+    /// The cells of a table stand as far apart as they like: a little further
+    /// than words do, where a line of their own draws its blanks. A telephone
+    /// number and a date were read as one number (row L183).
+    #[test]
+    fn cells_a_little_further_apart_than_words_are_not_one_word() {
+        let row = [
+            ("2026-05-14", 0.0, 0.32),
+            ("011-456-7890", 0.0, 0.49),
+            ("رقملاب فتاه", 0.0, 0.0),
+        ];
+        let read = |blank, pieces: &[_]| texts(&spaced(9.0, blank, pieces)).join("|");
+        assert_eq!(read(0.29, &row), "هاتف بالمقر 011-456-7890 2026-05-14");
+        let names = [("Sara Ali", 0.0, 0.4), ("Riyadh", 0.0, 0.0)];
+        assert_eq!(read(0.29, &names), "Sara Ali Riyadh");
+        // The widths of these letters are wrong: what stands apart says nothing.
+        let astray = [
+            ("wo", 0.0, 0.32),
+            ("rds", 0.0, 0.2),
+            ("in a r", 0.0, 0.2),
+            ("ow", 0.0, 0.0),
+        ];
+        assert_eq!(read(0.29, &astray), "wordsin a row");
+        let word = [("ايديب", 0.0, 0.32), ("يكيو", 0.0, 0.0), (" •", 0.0, 0.0)];
+        assert_eq!(read(0.29, &word), "• ويكيبيديا");
+        // A number of a scan's text layer, each figure where the paper has it.
+        let scan = [
+            ("1", 0.0, 0.5),
+            ("1", 0.0, 0.1),
+            ("/", 0.0, 0.5),
+            ("1", 0.0, 0.1),
+            ("1", 0.0, 0.5),
+            (" خيرات", 0.0, 0.0),
+        ];
+        assert_eq!(read(0.29, &scan), "تاريخ 11/11");
+        let line = [("15/07", 0.0, 0.4), ("____", 0.0, 0.0), (" ok", 0.0, 0.0)];
+        assert_eq!(read(0.29, &line), "15/07____ ok");
+        // And so does a word that is set wide, whatever follows it.
+        let wide = [("NAMES:", 0.4, 0.4), (" John", 0.0, 0.0)];
+        assert_eq!(read(0.29, &wide), "NAMES: John");
     }
 
     /// The tatweel that stretches a letter is read as a mark on it, and there
