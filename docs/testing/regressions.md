@@ -137,7 +137,7 @@ to the first space (Tauri's installer registers it without quotes, in the folder
 and the last step waited for the saved file to be "opened in front", which the app says only
 of a file from outside. Corrected, the script passes with a correct stand-in and fails with
 one that does not bring a file to the front or cannot save. That run is kept as one command,
-`scripts/ci/dry-run/open-checks.sh` (both checks, three or four stand-in apps each, about
+`scripts/ci/dry-run/open-checks.sh` (both checks, three to five stand-in apps each, about
 three minutes), and GitHub runs it on Linux for every pull request: run it after any change to
 a check, or to the words the app writes to its log. Before a release, on the owner's PC with
 ZOOD PDF the default app for PDFs:
@@ -150,6 +150,12 @@ ZOOD PDF the default app for PDFs:
    PDF: the window appears with it.
 5. Settings > Viewing > Open documents in: New windows. Double-click two PDFs one after the
    other: the second opens in a window of its own.
+
+**The other window (2027-01-01, L176).** Several PDFs chosen together with ZOOD closed opened two main windows: one with
+every file, the other empty. Seen in the installed app on GitHub's Windows in 16 of 16 tries, with one process always, and
+in 0.4.45 too. Windows lets a message in while a window is being made, so the second start found no window yet and made
+another. Step 3 of the check had opened three at once only with ZOOD running, and never counted windows; it does both now.
+What comes during start waits, and the window is made by one caller at a time (`src-tauri/src/starting.rs`).
 
 ## 3. A PDF opened from Finder never reaches the app (macOS) (2026-12-21)
 
