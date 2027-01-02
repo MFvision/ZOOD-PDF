@@ -74,7 +74,7 @@ jobs:
           CI: 'true'
       - name: what was brought
         shell: bash
-        run: ls -l apps/desktop/src-tauri/resources/windows/runtime apps/desktop/src-tauri/target/release/*.dll apps/desktop/src-tauri/target/release/bundle/nsis
+        run: ls -l apps/desktop/src-tauri/resources/windows/runtime apps/desktop/src-tauri/target/release/bundle/nsis
       - name: without the C++ runtime
         if: ${{ !cancelled() }}
         shell: pwsh

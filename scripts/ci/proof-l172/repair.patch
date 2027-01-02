@@ -82,6 +82,32 @@ index 041e05b2..1e30e6e6 100644
  # Agent worktrees (Claude Code); each is its own checkout.
  .claude/worktrees/
  
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 13f2f99c..aa827f24 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -370,6 +370,9 @@ The desktop host (Rust, Tauri):
+   called only after `isTauriHost()`. The web app must still work without it.
+ - It ships on Windows and macOS: code under `#[cfg(target_os = …)]` must compile on both.
+ - Files are read and written only at paths the person picked or dropped.
++- **Windows is given no library from outside.** The program and what it needs come from its own folder or Windows'
++  (`build.rs` brings Microsoft's C++ runtime, L172); a library is loaded by its full path only. A new C++ part
++  that asks for another file is caught by `scripts/ci/alone-check.ps1`, never by a build machine as it is.
+ - The app's own small files go through `src/kept.rs` (or `save::keep`, which the settings
+   fixed in 0.4.45 write with): a missing file is "nothing yet", an unreadable one is an error
+   (never written over), a damaged one is set aside first, and a write is atomic and returns
+diff --git a/THIRD-PARTY-NOTICES.md b/THIRD-PARTY-NOTICES.md
+index d7a692bc..b3f6a5e3 100644
+--- a/THIRD-PARTY-NOTICES.md
++++ b/THIRD-PARTY-NOTICES.md
+@@ -37,6 +37,7 @@ licence text (`scripts/rust-licenses.mjs`).
+ | Handy (© CJ Pais, https://github.com/cjpais/Handy) — ideas only: its custom-word matching (edit distance with Soundex, one to three words at a time) and filler-word removal, rewritten in Rust for Arabic and English in `apps/desktop/src-tauri/src/ask/words.rs`; no code copied | MIT | Ask ZOOD's listening: the person's own words put right, "um" and "اممم" left out |
+ | `chrono` (the chrono authors) | MIT OR Apache-2.0 | The desktop's tidying: a file's day in local time, for sorting by month and renaming by date |
+ | ONNX Runtime (© Microsoft; prebuilt static library fetched at build time by `ort-sys` from pyke's CDN, checked against the hash in the crate), `ort` and `ort-sys` (pyke.io) | MIT; MIT OR Apache-2.0 | Read aloud's natural voices in the Windows and Mac apps (`apps/desktop/src-tauri/src/neural/`): runs the voice and diacritics models on the processor, on the device. The build also pulls `lzma-rust2` and `hmac-sha256` (Apache-2.0 / MIT, ISC) for that download, at build time only |
++| Microsoft's Visual C++ runtime: `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` (© Microsoft), copied unchanged from the redistributable folder of the Visual Studio that builds the app (`apps/desktop/src-tauri/build.rs`); **not in the repository** | Microsoft's licence for Visual Studio, which lets a program be given out with the files on its redistributable list | The Windows app only, in the app's own folder: ONNX Runtime and llama.cpp are C++ and need it, and Windows does not come with it |
+ | libtashkeel's diacritization model and its id maps (© Musharraf Omer, https://github.com/mush42/libtashkeel; copied into `apps/desktop/src-tauri/resources/tashkeel/`; `neural/tashkeel.rs` adapts its pre- and post-processing) | MIT OR Apache-2.0 | Puts the vowel marks back on Arabic text before the natural voice reads it (Windows) |
+ | Piper voice "kareem" (ar_JO, medium; the Piper project, rhasspy/piper-voices on Hugging Face; `apps/desktop/src-tauri/src/neural/voices.json` pins the revision, each file's size and SHA-256) | Piper's voice repository is MIT; this voice's model card points to its dataset (github.com/AliMokhammad/arabicttstrain), which states no licence | The Arabic natural voice for reading aloud in the Windows app. **Not shipped**: downloaded once from Piper's own repository on Hugging Face, on the person's click in the settings, verified against the checksum, and kept in the app's data directory; deleted from the settings. Spoken with the app's own Arabic rules (`neural/arabic.rs`), not espeak-ng (GPL), which is not used |
+ | Supertonic 3 (© Supertone Inc.; the four ONNX graphs, `tts.json`, `unicode_indexer.json` and the ten voice styles from Supertone/supertonic-3 on Hugging Face; `apps/desktop/src-tauri/src/neural/voices.json` pins the revision, each file's size and SHA-256), and the way it is run (text preparation, the flow-matching steps and the noise, ported to Rust in `neural/supertonic.rs` from Supertone's MIT sample code) | Model: BigScience OpenRAIL-M (use restrictions in its LICENSE, shown in the settings); sample code: MIT | ZOOD's natural voices (Arabic and English, ten voices) for reading aloud and Ask ZOOD's spoken answers, in the Windows and Mac apps. **Not shipped**: downloaded once from Supertone's repository on Hugging Face, on the person's click in the settings, verified against the checksum, and kept in the app's data directory; deleted from the settings |
 diff --git a/apps/desktop/README.md b/apps/desktop/README.md
 index 9ab1aba0..c8b6ccf5 100644
 --- a/apps/desktop/README.md
@@ -511,13 +537,45 @@ index 0b084d9f..339f8ede 100644
  fn the_reader_of_sources_leaves_out_comments_and_tests_only() {
      let text =
 diff --git a/docs/HANDOVER.md b/docs/HANDOVER.md
-index 0fd282d0..a16879aa 100644
+index 0fd282d0..8bdbddc1 100644
 --- a/docs/HANDOVER.md
 +++ b/docs/HANDOVER.md
-@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
+@@ -9,6 +9,56 @@ the GitHub releases and branches, and the project's notes; each line says which.
  kept as written and was not checked again: the builds, pull requests and "waiting" items it names
  are of those days.
  
++## The Windows app brings Microsoft's C++ files itself (2027-01-01, L172 of `docs/bugs/BUGS.md`)
++
++- **The fault.** ONNX Runtime and llama.cpp are C++, and the program asks for `MSVCP140.dll` and `MSVCP140_1.dll`
++  the moment it starts. Windows does not come with them and the installer did not bring them. Proved on
++  GitHub's Windows with the installer of 31 December and those files taken away: the app ends at once with
++  `0xC0000135` (library not found), and started in a folder where files of those names lie beside a PDF it loads
++  all four from there, before the first line of ours runs.
++- **Now.** The build copies the runtime's four files from the Visual Studio that builds the app
++  (`bring_the_cpp_runtime` in `build.rs`) and the installer puts them beside the program, where Windows looks
++  first. That also holds on a PC whose own runtime is too old for ONNX Runtime. A build that cannot find them
++  stops. They could not be linked in: ONNX Runtime comes ready built for the shared runtime (read, not tried).
++- **The second lock.** The program is linked with `/DEPENDENTLOADFLAG:0xA00`: what it asks for as it starts comes
++  from its own folder or from Windows' folder, and from nowhere else, for every library added later too.
++- **Held by** `scripts/ci/alone-check.ps1`, which takes the runtime away from a build machine and starts the
++  installed app beside planted files. `ci.yml`, `desktop-release.yml` and `desktop-windows.yml` run it, and
++  `windows_gets_the_cpp_runtime_with_the_app` in `tests/desktop_contract.rs` keeps all of it in place.
++- The Store package takes the same files (`make-store-package.ps1` reads the new list).
++- **Run on GitHub's Windows:** the installed app starts and opens a PDF without the runtime, takes none of 40 planted
++  files, and still does not when its own copies are gone as well; the usual opening check passes. Not tried on a
++  person's PC.
++
++## PDFium draws one page at a time in the whole app (2027-01-02)
++
++- PDFium is not made for two threads. Its binding locks each single call and leaves the lock out of a good part of
++  them: drawn from eight threads, page after page failed once two had met inside, and our own reader drew them
++  instead (3,212 of 4,260 pictures otherwise; with two threads, one run of three).
++- **The app never did this:** every document is opened, drawn, exported and redacted on one thread
++  (`CoreBridge` in `core_bridge.rs`); the places that open a PDF elsewhere (sorting, tidying, signing) only read it,
++  which our own reader does. So it showed in the tests, not to a person. Read in the code.
++- Now one lock is held from opening the file to closing it (`ONE_AT_A_TIME` in `pdfium_backend.rs`), for whoever
++  draws from a second thread one day. Test `pdfium_at_once.rs`, four of four runs failed without it. Linux only.
++
 +## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 +
 +- **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for
@@ -540,19 +598,28 @@ index 0fd282d0..a16879aa 100644
  
  More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
 diff --git a/packages/core/warraq-render/src/pdfium_backend.rs b/packages/core/warraq-render/src/pdfium_backend.rs
-index 05dae10b..b6b2d8ac 100644
+index 05dae10b..6566eced 100644
 --- a/packages/core/warraq-render/src/pdfium_backend.rs
 +++ b/packages/core/warraq-render/src/pdfium_backend.rs
-@@ -4,20 +4,26 @@
+@@ -4,20 +4,34 @@
  //! edited and redacted the same way on every system.
  use crate::{Bitmap, RenderDoc, RenderError};
  use pdfium_render::prelude::*;
+-use std::sync::{Arc, OnceLock};
 +use std::path::PathBuf;
- use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock};
  use warraq_text::PositionedGlyph;
  
  static PDFIUM: OnceLock<Option<Pdfium>> = OnceLock::new();
  
++/// PDFium draws one page at a time in the whole app, whatever document it is
++/// of: it is not made for two threads. The binding has a lock of its own, but
++/// around each single call, and it leaves it out of a good third of them
++/// (filling the sheet, reading a page's box). The app asks from one thread
++/// (`core_bridge.rs`), so this changes nothing there; it holds for whoever asks
++/// from a second one tomorrow, and for the tests, which do (2027-01-01).
++static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
++
 +/// The library, in the folder `PDFIUM_LIB_DIR` names (the app sets it to its
 +/// own), and from nowhere else. It used to be looked for in the folder the app
 +/// was started in, and then by its name: a PDF opened by a double click starts
@@ -577,6 +644,78 @@ index 05dae10b..b6b2d8ac 100644
          .as_ref()
  }
  
+@@ -60,6 +74,11 @@ impl PdfiumDoc {
+         let (width, height) = self.text.page_size(index)?;
+         // Refused before PDFium allocates anything (`MAX_PIXELS`).
+         crate::bitmap_size(width, height, scale)?;
++        // Held until the document is closed again. A panic while drawing
++        // leaves nothing of ours half done: the next page is drawn.
++        let _alone = ONE_AT_A_TIME
++            .lock()
++            .unwrap_or_else(|broken| broken.into_inner());
+         let d = self.doc()?;
+         if d.pages().len() as usize != self.text.page_count() {
+             return Err(RenderError::Page(index));
+diff --git a/packages/core/warraq-render/tests/pdfium_at_once.rs b/packages/core/warraq-render/tests/pdfium_at_once.rs
+new file mode 100644
+index 00000000..7c817b60
+--- /dev/null
++++ b/packages/core/warraq-render/tests/pdfium_at_once.rs
+@@ -0,0 +1,54 @@
++//! Documents drawn by PDFium from several threads at the same time: each
++//! picture is the one the page has when it is drawn alone. PDFium is not made
++//! for two threads, and the binding's own lock has holes: once two of them
++//! had met inside, page after page failed for the rest of the run and was
++//! drawn by our own reader instead, a slightly other picture (up to half of
++//! some thousands, 2027-01-02). Needs the library (`PDFIUM_LIB_DIR`).
++#![cfg(feature = "pdfium")]
++
++use warraq_render::{pdfium_backend::PdfiumDoc, RenderDoc};
++
++const THREADS: usize = 8;
++const ROUNDS: usize = 60;
++
++#[test]
++fn documents_drawn_at_the_same_time_look_as_they_do_alone() {
++    let drawn = |file: &[u8]| {
++        let doc = PdfiumDoc::open(file.to_vec(), None).ok()?;
++        Some(doc.render(0, 0.1).ok()?.rgba)
++    };
++    let tests = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/");
++    let mut files = Vec::new();
++    for folder in ["corpus/arabic/generated", "fixtures/edit", "fixtures/forms"] {
++        for entry in std::fs::read_dir(format!("{tests}{folder}")).unwrap() {
++            let path = entry.unwrap().path();
++            if path.extension().is_some_and(|end| end == "pdf") {
++                let bytes = std::fs::read(path).unwrap();
++                if let Some(alone) = drawn(&bytes) {
++                    files.push((bytes, alone));
++                }
++            }
++        }
++    }
++    let wrong: usize = std::thread::scope(|threads| {
++        let painters: Vec<_> = (0..THREADS)
++            .map(|one| {
++                let (files, drawn) = (&files, &drawn);
++                threads.spawn(move || {
++                    // Each thread goes through them in an order of its own.
++                    (0..files.len() * ROUNDS / THREADS)
++                        .map(|turn| &files[(one * 13 + turn * (2 * one + 1)) % files.len()])
++                        .filter(|(bytes, alone)| drawn(bytes).as_ref() != Some(alone))
++                        .count()
++                })
++            })
++            .collect();
++        painters.into_iter().map(|one| one.join().unwrap()).sum()
++    });
++    assert_eq!(
++        wrong,
++        0,
++        "pictures of {} that came out otherwise",
++        files.len() * ROUNDS
++    );
++}
 diff --git a/packages/core/warraq-render/tests/pdfium_library.rs b/packages/core/warraq-render/tests/pdfium_library.rs
 new file mode 100644
 index 00000000..ac186407
@@ -838,10 +977,10 @@ index 00000000..ce7cf50c
 +}
 +Write-Host 'ZOOD brings what it needs, and takes nothing from beside the PDF'
 diff --git a/scripts/windows/make-store-package.ps1 b/scripts/windows/make-store-package.ps1
-index be20b590..571ce92f 100644
+index be20b590..25983c6b 100644
 --- a/scripts/windows/make-store-package.ps1
 +++ b/scripts/windows/make-store-package.ps1
-@@ -54,10 +54,14 @@ $layout = "$work/layout"
+@@ -54,10 +54,15 @@ $layout = "$work/layout"
  New-Item -ItemType Directory $layout -Force | Out-Null
  Copy-Item "$release/warraq-desktop.exe", $dll $layout
  $config = Get-Content "$tauri/tauri.windows.conf.json" -Raw | ConvertFrom-Json
@@ -855,7 +994,8 @@ index be20b590..571ce92f 100644
 +  $files = @(Get-ChildItem (Join-Path $tauri $resource.Name) -File)
 +  if (-not $files) { throw "nothing to package for $($resource.Name)" }
 +  foreach ($file in $files) {
-+    $place = if ($resource.Name.Contains('*')) { Join-Path $resource.Value $file.Name } else { $resource.Value }
++    # Combine, as Join-Path refuses an empty folder ('': beside the program).
++    $place = if ($resource.Name.Contains('*')) { [IO.Path]::Combine($resource.Value, $file.Name) } else { $resource.Value }
 +    $target = Join-Path $layout $place
      New-Item -ItemType Directory (Split-Path $target) -Force | Out-Null
      Copy-Item $file.FullName $target
