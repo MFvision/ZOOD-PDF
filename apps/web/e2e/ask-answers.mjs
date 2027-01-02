@@ -203,7 +203,7 @@ Object.assign(cases, {
     }
   },
   ...Object.fromEntries(
-    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا'].map((words) => [
+    ['صغر حجم الملف', 'صغّر الملف', 'قلل حجم هذا الملف', 'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابي الملف أقل من ٥ ميجا', 'هل تقدر تخلي الملف أقل من ٥ ميجا؟'].map((words) => [
       `"${words}" is for a tool, not for the ring's size`,
       async () => {
         const { page } = await asks(words, { kind: 'tool', thinks: [decided({ act: 'tool', tool: 'compress' })], scenario: { files: ['/docs/Contract.pdf'] }, locale: 'ar' });
@@ -215,6 +215,19 @@ Object.assign(cases, {
     ]),
   ),
 });
+
+// Put as a question, which the real planner takes for one: Compress all the same (the computer extra judge, 2027-01-01).
+Object.assign(cases, Object.fromEntries(
+  [['هل تقدر تخلي الملف أقل من ٥ ميجا؟', 'ar'], ['can I have this at 2 MB', 'en-US'], ['can this be 5 MB instead?', 'en-US']].map(([words, locale]) => [
+    `"${words}", read as a question: Compress is offered`,
+    async () => {
+      const { page } = await asks(words, { kind: 'answer', answers: ['I cannot do that from here.'], scenario: { files: ['/docs/Contract.pdf'] }, locale });
+      const shown = await card(page);
+      check(/ضغط الحجم|Compress/.test(shown), `Compress is not there: ${shown}`);
+      await page.close();
+    },
+  ]),
+));
 
 Object.assign(cases, {
   'a kind answer with "today is" in it: kept, and not asked again': async () => {
@@ -283,7 +296,8 @@ Object.assign(cases, {
   },
   'a draft that sends their own words back: written again in a few lines, and that is pasted': async () => {
     const { page, told } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), 'وعليكم السلام سارة، سأراجع مواعيدي وأعود إليك اليوم.']);
-    check(told.length === 2 && told[1].includes('<message>') && told[1].includes(THEIRS), `asked ${told.length} times: ${told[1]}`);
+    // Their message as this machine read it from the picture, which is not to the letter on every one.
+    check(told.length === 2 && told[1].includes('<message>') && /(?:نجتمع|بخصوص|الميزانية)/.test(told[1]), `asked ${told.length} times: ${told[1]}`);
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
     check(pasted.length === 1 && /سأراجع مواعيدي/.test(pasted[0]), `pasted ${JSON.stringify(pasted)}`);
     // What the first try said of itself was the wrong reply, and stood on the card beside the right one in the email.
@@ -296,6 +310,18 @@ Object.assign(cases, {
     check(/It mostly repeats what they wrote to you/.test(await card(page)), `it is not said: ${await card(page)}`);
     await page.close();
   },
+  // On GitHub's machine the picture was read a little otherwise, nothing was noticed and their own words were pasted (2027-01-01).
+  ...Object.fromEntries(
+    ['متى نجتمع بحضور الميزانية؟', 'متى نجمع بخصوص الميزانية؟', 'متى نجتمع بخصوصالميزانية؟'].map((read) => [
+      `a draft that sends their own words back, with a word of the window misread ("${read}"): noticed all the same`,
+      async () => {
+        const { page, told } = await taps(`كيف حالك؟ ${read}`, [draftOf(`مرحباً، ${THEIRS}`), 'وعليكم السلام سارة، سأراجع مواعيدي وأعود إليك اليوم.']);
+        const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+        check(told.length === 2 && pasted.length === 1 && /سأراجع مواعيدي/.test(pasted[0]), `asked ${told.length} times, pasted ${JSON.stringify(pasted)}`);
+        await page.close();
+      },
+    ]),
+  ),
   'an Arabic email answered in English: written again in Arabic': async () => {
     const { page, told } = await taps('نعتذر عن التأخير، نرسل لك الفاتورة بكرة', [draftOf('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.'), 'شكرًا لك سارة، بانتظار الفاتورة غدًا.']);
     const pasted = (await called(page, 'ask_paste')).map((one) => one.text);

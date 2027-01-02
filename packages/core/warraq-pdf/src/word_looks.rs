@@ -115,6 +115,10 @@ impl Worded {
     fn covers(&self, text: &str) -> bool {
         self.own.as_ref().is_some_and(|own| own.covers(text))
     }
+
+    fn typewriter(&self) -> bool {
+        self.own.as_ref().is_some_and(OwnFont::even)
+    }
 }
 
 /// The looks of one text. That of most of its letters is number 0.
@@ -386,6 +390,10 @@ impl PageFonts<'_> {
             outline,
             lean,
         };
+        // Letters the page draws itself are in many fonts to one family: a
+        // word of two of them had two looks, and the word put in its place
+        // neither.
+        let drawn = self.drawn_font(drawn);
         let same = |known: &Manner| {
             let with = page.seen_in(&page.runs[known.run]);
             let outlined = match (known.outline, new.outline) {
@@ -402,7 +410,8 @@ impl PageFonts<'_> {
                 }
                 (known, new) => known == new,
             };
-            known.key == new.key
+            (known.key == new.key
+                || drawn.is_some() && drawn == self.drawn_font(&page.runs[known.run]))
                 && near(known.lean, new.lean, 0.02)
                 && outlined
                 && same_colour(page, with.fill, ink.fill)
@@ -534,7 +543,8 @@ impl WordLooks {
     /// those that lean are made to lean in one that is upright. A word keeps
     /// the document's font where the one that is given is its family's in
     /// another weight or slant, and where that one cannot draw it, as a list's
-    /// bullet, or is bold or leans while the word does neither. In the same
+    /// bullet, or is bold or leans while the word does neither, and where the
+    /// word is a typewriter's in a text that is not. In the same
     /// one it is written again like the others: a text changed ten times would
     /// carry ten pieces of one font.
     pub fn in_given<'f>(
@@ -553,6 +563,16 @@ impl WordLooks {
         let families: Vec<String> = (facts.iter().take(1))
             .flat_map(|facts| facts.families.iter().map(|name| family_key(name)))
             .collect();
+        let across = |c: &str| {
+            shaper
+                .shape_line(c)
+                .iter()
+                .map(|g| g.x_advance)
+                .sum::<f32>()
+        };
+        let even = (across("i") - across("m")).abs() < 2.0;
+        let typed: Vec<bool> = self.fonts.iter().map(Worded::typewriter).collect();
+        let mostly = self.worn.first().is_some_and(|worn| typed[worn.font]);
         let (own, number) = self.own_faces();
         // One font's bullet is twice another's, and the words beside it stay
         // where they are.
@@ -567,9 +587,10 @@ impl WordLooks {
             let unlike = (bold == Some(true) && !heavy) || (leans == Some(true) && !leaning);
             let kin = (its.family()).is_some_and(|name| families.contains(&family_key(name)))
                 && (bold != Some(its.bold()) || leans != Some(its.leans()));
+            let stands_out = typed[worn.font] && !mostly && !even;
             let kept = word.chars().all(needs_no_shaping)
                 && !word.trim().is_empty()
-                && (kin || unlike || !shaper.covers(word) || a_bullet(word));
+                && (kin || unlike || !shaper.covers(word) || a_bullet(word) || stands_out);
             let as_it_was = self.own_look(worn);
             if kept && its.covers(word) {
                 return Some(Look {

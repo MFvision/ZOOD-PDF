@@ -185,6 +185,9 @@ export function host(scenario) {
             readable: Boolean(scenario.window),
             ours: scenario.ours === true,
           };
+        case 'ask_file_sizes':
+          // `sizes`: how big each file chosen is, by its name; one that is not there cannot be read.
+          return (scenario.files ?? []).map((path) => path.split(/[\\/]/).pop()).map((name) => ({ name, bytes: (scenario.sizes ?? {})[name] ?? null }));
         case 'ask_window_png':
           return scenario.window ? await windowPicture() : null;
         case 'profile_get':

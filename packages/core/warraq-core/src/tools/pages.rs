@@ -94,7 +94,7 @@ fn white_margins(
     index: usize,
     padding: f32,
 ) -> Result<Option<warraq_pdf::Margins>, CoreError> {
-    let page = doc.render_page(index, TRIM_SCALE)?;
+    let page = doc.look_at_page(index, TRIM_SCALE)?;
     let (w, h) = (page.width as usize, page.height as usize);
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
     for y in 0..h {

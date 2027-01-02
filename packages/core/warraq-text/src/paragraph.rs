@@ -1,7 +1,7 @@
 //! Paragraph detection and line layout: what an editor needs before it can
 //! reflow Arabic text (brief §5, ADR-0005).
 use crate::bidi::Direction;
-use crate::extract::TextLine;
+use crate::extract::{classify, Class, TextLine};
 use crate::shape::{ShapedGlyph, Shaper};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +220,7 @@ pub fn edit_paragraphs(
             Piece { line, of, cut }
         }));
     }
+    run_their_own_way(&mut pieces);
     // What else stands on the line a piece was cut from: nearest before it and
     // after it, across the page.
     let room: Vec<(f32, f32)> = (pieces.iter().enumerate())
@@ -502,6 +503,10 @@ const FURTHER: f32 = 1.25;
 /// Lines looked at for the one under another, at most, and the distances kept
 /// that the lines of a page stand apart.
 const MAX_BELOW: usize = 200;
+/// Lines over one, and under it, whose edges are compared with its own.
+const EDGES: usize = 12;
+/// What they come to at least where they tell.
+const TELLS: f32 = 0.5;
 /// Pieces of one line looked at for what stands beside one of them, at most.
 const MAX_BESIDE: usize = 64;
 const MAX_EVEN: usize = 50;
@@ -514,14 +519,149 @@ fn same_column(p: &TextLine, c: &TextLine) -> bool {
 
 /// The same for lines up to `most` times their size apart.
 fn in_column(p: &TextLine, c: &TextLine, most: f32) -> bool {
+    p.direction == c.direction && under(p, c, most)
+}
+
+/// Whether `c` stands right under `p`, up to `most` times their size, whichever
+/// way the two run.
+fn under(p: &TextLine, c: &TextLine, most: f32) -> bool {
     let size = p.height.max(c.height) / 1.2;
     let gap = c.y - p.y;
+    gap > 0.2 * size && gap < most * size && alike(p, c)
+}
+
+/// Whether two lines are of about one size, and the half of the narrower one at
+/// least stands over or under the other.
+fn alike(p: &TextLine, c: &TextLine) -> bool {
     let overlap = (p.x + p.width).min(c.x + c.width) - p.x.max(c.x);
-    p.direction == c.direction
-        && close(p.height, c.height, 0.3 * p.height.max(1.0))
-        && gap > 0.2 * size
-        && gap < most * size
-        && overlap >= 0.5 * p.width.min(c.width)
+    close(p.height, c.height, 0.3 * p.height.max(1.0)) && overlap >= 0.5 * p.width.min(c.width)
+}
+
+/// Lets each piece of a cut line run its own way. A row is read from one end of
+/// it, but a contract has its English beside its Arabic: the English half was
+/// taken to run from the right with the row, so Edit showed its full stops on
+/// the left, held its lines by their ragged end, and made two texts of one
+/// where a line of it stood alone (2027-01-01).
+///
+/// Where the letters of a piece stand tells its way, when one that ran the other
+/// way would show them in another order. Words of one script without a sign look
+/// the same in both. They go with the lines of their text over and under them,
+/// and the names in a column of a table with the edge they are set to.
+fn run_their_own_way(pieces: &mut [Piece]) {
+    let of_script: Vec<Option<Direction>> = pieces.iter().map(|p| script(&p.line.text)).collect();
+    let mut ways: Vec<Option<Direction>> = (pieces.iter().zip(&of_script))
+        .map(|(piece, script)| {
+            let row = piece.line.direction;
+            let settled = !piece.cut || *script == Some(row);
+            piece
+                .line
+                .way_seen()
+                .filter(|_| piece.cut)
+                .or(settled.then_some(row))
+        })
+        .collect();
+    if ways.iter().all(Option::is_some) {
+        return set_ways(pieces, &ways);
+    }
+    let below: Vec<Option<usize>> = (pieces.iter().enumerate())
+        .map(|(i, piece)| {
+            let after = pieces.iter().enumerate().skip(i + 1).take(MAX_BELOW);
+            let mut after = after.filter(|(_, other)| under(&piece.line, &other.line, CLOSE));
+            after.next().map(|(k, _)| k)
+        })
+        .collect();
+    let mut above: Vec<Option<usize>> = vec![None; pieces.len()];
+    for (i, k) in below
+        .iter()
+        .enumerate()
+        .filter_map(|(i, k)| Some((i, (*k)?)))
+    {
+        above[k] = Some(i);
+    }
+    // Whether both begin at the same place, as lines that run this way do.
+    let begin = |i: usize, k: usize, way: Direction| {
+        let (a, b) = (&pieces[i].line, &pieces[k].line);
+        let edge = |line: &TextLine| match way {
+            Direction::Rtl => line.x + line.width,
+            Direction::Ltr => line.x,
+        };
+        close(edge(a), edge(b), 0.5 * a.height.max(b.height))
+    };
+    // The last line of a text says most, its full stop: up the page first.
+    let down = 0..pieces.len();
+    for i in down.clone().rev().chain(down.clone()) {
+        let (None, Some(own)) = (ways[i], of_script[i]) else {
+            continue;
+        };
+        let row = pieces[i].line.direction;
+        let with = |k: Option<usize>, way: Direction| {
+            k.is_some_and(|k| ways[k] == Some(way) && begin(i, k, way))
+        };
+        if with(above[i], own) || with(below[i], own) {
+            ways[i] = Some(own);
+        } else if with(above[i], row) && with(below[i], row) {
+            ways[i] = Some(row);
+        }
+    }
+    for i in down.clone() {
+        if let (None, Some(own)) = (ways[i], of_script[i]) {
+            ways[i] = flush(pieces, i, own).then_some(own);
+        }
+    }
+    // A number alone goes with what stands over or under it.
+    for i in down.clone().rev().chain(down) {
+        if ways[i].is_none() && of_script[i].is_none() {
+            let mut near = [above[i], below[i]].into_iter().flatten();
+            let with = near.find(|k| ways[*k].is_some_and(|way| begin(i, *k, way)));
+            ways[i] = with.and_then(|k| ways[k]);
+        }
+    }
+    set_ways(pieces, &ways);
+}
+
+fn set_ways(pieces: &mut [Piece], ways: &[Option<Direction>]) {
+    for (piece, way) in pieces.iter_mut().zip(ways) {
+        piece.line.direction = way.unwrap_or(piece.line.direction);
+    }
+}
+
+/// The direction of the letters of a text, when all are of one script.
+fn script(text: &str) -> Option<Direction> {
+    let (mut rtl, mut ltr) = (false, false);
+    for class in text.chars().map(classify) {
+        rtl |= class == Class::Rtl;
+        ltr |= class == Class::Ltr;
+    }
+    match (rtl, ltr) {
+        (true, false) => Some(Direction::Rtl),
+        (false, true) => Some(Direction::Ltr),
+        _ => None,
+    }
+}
+
+/// Whether more of the pieces over and under the one at `i` begin where it
+/// begins, if it runs this way, than end where it ends. One that does so at the
+/// very place counts in full, one that is half a line's height off for nothing:
+/// the edges of another table come near to those of this one (L103).
+fn flush(pieces: &[Piece], i: usize, way: Direction) -> bool {
+    let line = &pieces[i].line;
+    let over = pieces[..i].iter().rev().take(MAX_BELOW);
+    let under = pieces[i + 1..].iter().take(MAX_BELOW);
+    let near = |other: &&Piece| alike(line, &other.line) && other.of != pieces[i].of;
+    let column = over
+        .filter(near)
+        .take(EDGES)
+        .chain(under.filter(near).take(EDGES));
+    let mut sum = 0.0;
+    for other in column.map(|piece| &piece.line) {
+        let most = 0.5 * line.height.max(other.height).max(1.0);
+        let near = |a: f32, b: f32| (1.0 - (a - b).abs() / most).max(0.0);
+        sum += near(line.x, other.x) - near(line.x + line.width, other.x + other.width);
+    }
+    match way {
+        Direction::Rtl => sum < -TELLS,
+        Direction::Ltr => sum > TELLS,
+    }
 }
 
 /// The paragraphs of one column, as ranges of its lines. `editing`, for whoever
@@ -1241,6 +1381,144 @@ mod tests {
             4,
             "too far"
         );
+    }
+
+    /// A text as it is seen in a row that is read from the right: where it
+    /// stands, which way it runs itself, and where its letters are then.
+    fn seen(text: &str, x: f32, y: f32, way: Direction) -> TextLine {
+        let at: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
+        let mut spans = vec![(0.0, 0.0); at.len()];
+        let mut next = x;
+        for run in crate::bidi::visual_runs_in(text, Some(way)) {
+            let mut of: Vec<usize> = (0..at.len())
+                .filter(|k| run.range.contains(&at[*k]))
+                .collect();
+            if run.direction == Direction::Rtl {
+                of.reverse();
+            }
+            for k in of {
+                spans[k] = (next, next + 5.0);
+                next += 5.0;
+            }
+        }
+        TextLine {
+            spans,
+            ..line(text, x, y, next - x, Direction::Rtl)
+        }
+    }
+
+    /// The texts of rows that are cut into these, and which way each runs.
+    fn ways_of(rows: &[Vec<TextLine>]) -> Vec<(String, Direction)> {
+        let lines: Vec<TextLine> = rows.iter().map(|row| row[0].clone()).collect();
+        let cut = |of: usize, _: Vec<TextLine>| {
+            rows[of].iter().map(|part| (part.clone(), None)).collect()
+        };
+        let (_, paragraphs) = edit_paragraphs(&lines, |_, _| None, cut);
+        paragraphs
+            .into_iter()
+            .map(|p| (p.text, p.direction))
+            .collect()
+    }
+
+    /// Set to begin at the right.
+    fn from_right(text: &str, right: f32, y: f32) -> TextLine {
+        seen(
+            text,
+            right - 5.0 * text.chars().count() as f32,
+            y,
+            Direction::Rtl,
+        )
+    }
+
+    /// A contract with its English beside its Arabic. Only the last line of the
+    /// English one has a sign that shows which way it runs; the one under it has
+    /// none, and begins where that does.
+    #[test]
+    fn each_half_of_a_row_in_two_languages_runs_its_own_way() {
+        let english = [
+            "The First Party shall pay",
+            "a salary at the end of",
+            "each month.",
+            "Term",
+        ];
+        let arabic = [
+            "يدفع الطرف الأول راتباً",
+            "شهرياً نظير العمل لديه",
+            "في نهاية كل شهر.",
+            "المدة",
+        ];
+        let rows: Vec<Vec<TextLine>> = (english.iter().zip(arabic).enumerate())
+            .map(|(k, (english, arabic))| {
+                let y = [100.0, 114.0, 128.0, 170.0][k];
+                vec![
+                    seen(english, 72.0, y, Direction::Ltr),
+                    from_right(arabic, 500.0, y),
+                ]
+            })
+            .collect();
+        let whole =
+            |lines: [&str; 4], way| [(lines[..3].join(" "), way), (lines[3].to_string(), way)];
+        let mut texts = ways_of(&rows);
+        texts.sort_by_key(|(_, way)| *way == Direction::Rtl);
+        let expected = [
+            whole(english, Direction::Ltr),
+            whole(arabic, Direction::Rtl),
+        ];
+        assert_eq!(texts, expected.concat());
+    }
+
+    /// Names in Latin letters in a column of an Arabic table begin at its right
+    /// edge, and run as the table does; those that begin at its left one do not.
+    /// A number alone goes with what stands over it.
+    #[test]
+    fn names_in_a_table_run_from_the_edge_they_begin_at() {
+        let names = ["HP LaserJet Pro", "Dell", "Microsoft Surface", "2027"];
+        let rows = |from: Direction| -> Vec<Vec<TextLine>> {
+            (names.iter().enumerate())
+                .map(|(k, name)| {
+                    let y = 100.0 + 40.0 * k as f32;
+                    let name = match from {
+                        Direction::Rtl => from_right(name, 300.0, y),
+                        Direction::Ltr => seen(name, 72.0, y, Direction::Ltr),
+                    };
+                    vec![name, from_right("طابعة ليزر", 500.0, y)]
+                })
+                .collect()
+        };
+        for from in [Direction::Rtl, Direction::Ltr] {
+            let texts = ways_of(&rows(from));
+            for name in &names[..3] {
+                let way = texts.iter().find(|(text, _)| text == name);
+                assert_eq!(way.map(|(_, way)| *way), Some(from), "{name}");
+            }
+        }
+    }
+
+    /// Another table over them, whose texts end near to where the names end, says
+    /// nothing of which way those run.
+    #[test]
+    fn a_table_with_other_edges_does_not_say_how_the_names_in_this_one_run() {
+        let others = [("HP LaserJet Pro", 98.0), ("Microsoft Surface", 97.0)];
+        let names = ["Abha", "Riyadh", "Taif"];
+        let other = (others.iter().enumerate()).map(|(k, (text, end))| {
+            let y = 100.0 + 30.0 * k as f32;
+            vec![
+                from_right(text, *end, y),
+                from_right("طابعة ليزر", 500.0, y),
+            ]
+        });
+        let own = (names.iter().enumerate()).map(|(k, name)| {
+            let y = 200.0 + 40.0 * k as f32;
+            vec![
+                seen(name, 72.0, y, Direction::Ltr),
+                from_right("مدينة", 500.0, y),
+            ]
+        });
+        let texts = ways_of(&other.chain(own).collect::<Vec<_>>());
+        for name in names {
+            let way = texts.iter().find(|(text, _)| text == name);
+            assert_eq!(way.map(|(_, way)| *way), Some(Direction::Ltr), "{name}");
+        }
     }
 
     /// A cell of two lines beside one of one: the second has nothing beside

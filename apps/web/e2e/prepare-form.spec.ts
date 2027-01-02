@@ -225,8 +225,9 @@ test.describe('a form that fills itself in with its own scripts', () => {
       .toEqual({ rate_1: '4', label_1: 'جيد جداً', score_1: '2.40', rate_2: '5', label_2: 'ممتاز', score_2: '2.00', total: '4.40', percent: '88%' });
     // A rating changed: everything that follows it changes too.
     await form.locator('select[name="rate_1"]').selectOption('2');
-    await expect.poll(async () => (await filled(page)).total).toBe('3.20');
-    expect(await filled(page)).toMatchObject({ label_1: 'مقبول', score_1: '1.20', percent: '64%' });
+    // Waited for together: the fields are written one after another, and a look at once after the
+    // total found the old percent on GitHub's machine.
+    await expect.poll(() => filled(page)).toMatchObject({ label_1: 'مقبول', score_1: '1.20', total: '3.20', percent: '64%' });
     await fillArea(page, 'notes', 'أداء ممتاز خلال عام 2026 مع فريق ZOOD');
 
     // Saved: the calculated Arabic is drawn in an embedded face, joined.

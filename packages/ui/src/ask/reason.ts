@@ -1,6 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { fuzzyPick } from './fuzzy';
-import { settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
+import { opensPdfs, settingAsked, settingFirst, settingsPageAsked } from './settingsBook';
 import { JUDGED, strangeWords } from './vocabulary';
 
 /**
@@ -79,6 +79,8 @@ export function acts(words: string): number {
 
 /** Whether `said` names a setting by itself, in words that are all of ZOOD's. */
 function stands(said: string): boolean {
+  // Another program is named in it («بدل إيدج»), and it is ZOOD's own setting all the same.
+  if (opensPdfs(said)) return true;
   if (strangeWords(said).length > 0) return false;
   const asked = settingAsked(said);
   return Boolean(asked && (asked.value !== null || settingFirst(said))) || Boolean(settingsPageAsked(said)) || fuzzyPick(said, []) !== null;
@@ -160,6 +162,8 @@ function asked(words: string): { whole: string; asked: string } {
     const at = said.search(new RegExp(why));
     if (at > 0 && said.slice(0, at).trim().includes(' ')) said = said.slice(0, at).trim();
   }
+  // «الصفحات مثل الكتاب»: what it is to be like is the choice itself, and no reason.
+  if (said !== whole && !stands(said) && stands(whole)) said = whole;
   said = arabic ? said.replace(FOR_TASK_AR, '') : said.replace(FOR_PEOPLE_EN, '').replace(FOR_TASK_EN, '');
   // "From now on", «من اليوم»: always so, which every setting is.
   said = said.replace(/ (?:from (?:now|today) on|from now|من اليوم|من الحين|من اليوم ورايح|من الحين ورايح|من الان)$/, '');

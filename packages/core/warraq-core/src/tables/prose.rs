@@ -383,6 +383,7 @@ mod tests {
                 gid: 0,
                 font: 0,
                 typed: false,
+                told: None,
             };
             Letters::of(&places.map(glyph).collect::<Vec<_>>())
         };

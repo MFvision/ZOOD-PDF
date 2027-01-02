@@ -51,7 +51,7 @@ fn digit(c: char) -> Option<u32> {
 
 /// Whether `text` is a year, as the headings of columns often are: of either
 /// calendar.
-fn is_year(text: &str) -> bool {
+pub(super) fn is_year(text: &str) -> bool {
     let digits: Option<Vec<u32>> = text.chars().map(digit).collect();
     let year = digits.filter(|d| d.len() == 4);
     let year = year.map(|d| d.iter().fold(0, |n, d| n * 10 + d));
@@ -59,7 +59,7 @@ fn is_year(text: &str) -> bool {
 }
 
 /// Whether a text is a number: with no letters to it.
-fn is_figure(text: &str) -> bool {
+pub(super) fn is_figure(text: &str) -> bool {
     text.chars().any(char::is_numeric) && !text.chars().any(char::is_alphabetic)
 }
 

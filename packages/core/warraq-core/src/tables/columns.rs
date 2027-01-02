@@ -11,6 +11,7 @@ use warraq_text::{PositionedGlyph, TextLine};
 
 use super::ink::{self, Spaces, Stretch};
 use super::stacked::{is_set_apart, part_headed, stand_on};
+use super::titled;
 use super::wraps::{
     broken_number, ends_in_hyphen, had_no_room, is_figures, rows_by_spacing, WIDEST_SPACING,
 };
@@ -45,7 +46,7 @@ pub(super) struct Row {
     pub cells: Vec<LineCell>,
     /// Its texts as the file draws them, left to right, and the text of each
     /// when they lie over one another and the line cannot tell them apart.
-    drawn: Vec<Stretch>,
+    pub drawn: Vec<Stretch>,
     /// Its narrow gaps: between two texts drawn apart, no space between them.
     narrow: Vec<(f32, f32)>,
     apart: Option<Vec<LineCell>>,
@@ -190,12 +191,27 @@ impl Row {
     }
 
     /// Its cells, cut at those of its narrow gaps that `parts` two columns.
-    fn cut(&self, parts: impl Fn((f32, f32)) -> bool) -> Vec<LineCell> {
+    pub fn cut(&self, parts: impl Fn((f32, f32)) -> bool) -> Vec<LineCell> {
         if let Some(apart) = &self.apart {
             return apart.clone();
         }
         let gaps: Vec<(f32, f32)> = self.narrow.iter().copied().filter(|g| parts(*g)).collect();
         self.cut_at(&gaps)
+    }
+
+    /// Its texts, parted at `gaps` and nowhere else.
+    pub fn parted_at(&self, gaps: &[(f32, f32)]) -> Vec<LineCell> {
+        let Some((first, last)) = self.cells.first().zip(self.cells.last()) else {
+            return Vec::new();
+        };
+        let mut from = first.x0;
+        let mut runs: Vec<(f32, f32)> = Vec::new();
+        for (a, b) in gaps {
+            runs.push((from, *a));
+            from = *b;
+        }
+        runs.push((from, last.x1));
+        cut_line(&self.line, &runs)
     }
 
     /// Its cells, cut at `gaps`, which go left to right.
@@ -427,9 +443,11 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
 }
 
 /// Which lines go on the cells above them in a table whose rows stand as
-/// close as its lines: those that fill few columns, each text set as the one
-/// over it is and wrapped there for want of room. All such lines must be, or
-/// none is taken for one.
+/// close as its lines. A line that fills few columns is the end of the row
+/// over it, or the beginning of the one under it where cells stand at the
+/// foot of their row, as Excel sets them: each text set as the one it goes on
+/// with and wrapped there for want of room. All such lines must be the one,
+/// or all the other, or none is taken for either.
 fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec<bool> {
     let none = vec![false; grid.len()];
     let filled = |r: usize| {
@@ -446,45 +464,110 @@ fn wrapped(rows: &[Row], grid: &[Vec<Option<TableCell>>], widest: &[f32]) -> Vec
     if most < 3 {
         return none;
     }
-    let mut out = none.clone();
-    for r in 1..grid.len() {
-        let count = filled(r).count();
-        if rows[r].step.is_some() || count * 2 > most {
-            continue;
-        }
-        // The title of a part of the table stands as far under a row as the
-        // next row does, or is set in other letters.
+    let few: Vec<usize> = (1..grid.len())
+        .filter(|r| rows[*r].step.is_none() && filled(*r).count() * 2 <= most)
+        .collect();
+    // One line alone is told by nothing, but for titles of several lines, and
+    // then it is a name: the title of a part stands so right under the titles,
+    // or about the middle of the table.
+    let titles = rows.windows(2).any(|w| w[1].goes_on(&w[0]));
+    let at_side = |r: usize| filled(r).all(|(c, ..)| c == 0 || c + 1 == grid[r].len());
+    match few.as_slice() {
+        [] => return none,
+        [one] if !titles || rows[one - 1].step.is_some() || !at_side(*one) => return none,
+        _ => {}
+    }
+    // The title of a part of the table stands as far under a row as the
+    // next row does, or is set in other letters.
+    let near = |r: usize| {
         let (over, own) = (&rows[r - 1], &rows[r]);
         let down = own.line.y - over.line.y + (own.line.height - over.line.height) / 1.2;
-        if is_set_apart(own, over)
-            || down > WIDEST_SPACING * own.line.height.max(over.line.height) / 1.2
-        {
-            return none;
-        }
-        let goes_on = filled(r).all(|(c, cell, b)| {
-            // The nearest line of the same cell above it.
-            let above = filled(r - 1).find(|(k, ..)| *k == c);
-            above.is_some_and(|(_, over, a)| {
+        !is_set_apart(own, over)
+            && down <= WIDEST_SPACING * own.line.height.max(over.line.height) / 1.2
+    };
+    // Whether each text of `few`, one of the lines `r - 1` and `r`, goes on
+    // in the other one.
+    let goes_on = |r: usize, few: usize| {
+        filled(few).all(|(c, ..)| {
+            let over = filled(r - 1).find(|t| t.0 == c);
+            let under = filled(r).find(|t| t.0 == c);
+            over.zip(under).is_some_and(|((_, over, a), (_, cell, b))| {
                 let set = (a[0] - b[0]).abs() <= 1.0
                     || (a[2] - b[2]).abs() <= 1.0
                     || (a[0] + a[2] - b[0] - b[2]).abs() <= 2.0;
-                let broken = if is_figures(&cell.text) && is_figures(&over.text) {
+                // Words do not go on a number, or the title of a part would.
+                let broken = if is_figures(&over.text) {
                     broken_number(&over.text, &cell.text, true).is_some()
                 } else {
                     had_no_room(a[2] - a[0], b[2] - b[0], &cell.text, widest[c])
                 };
                 cell.columns == 1 && over.columns == 1 && set && broken
             })
-        });
-        if !goes_on {
-            return none;
-        }
-        out[r] = true;
-    }
-    if out.iter().filter(|w| **w).count() < 2 {
-        return none;
+        })
+    };
+    let after = |r: usize| r + 1 < rows.len() && rows[r + 1].step.is_none() && near(r + 1);
+    let ends = few.iter().all(|r| near(*r) && goes_on(*r, *r));
+    let begins = few.iter().all(|r| after(*r) && goes_on(*r + 1, *r));
+    // A name stands a little nearer to the row it is of: cells at the foot of
+    // their row are nearer to the next one. Word sets its rows as close as the
+    // lines, or is off by a hair.
+    let nearer = nearer_side(rows, &few);
+    // Where that says nothing either, small letters do, and the title of a
+    // part from the beginning of a row: "Water" over "pumps", not over "Pumps",
+    // nor over "pumps" where every row begins so.
+    let small = |r: usize, of: usize| {
+        let mut own = filled(of).filter(|t| filled(r).any(|f| f.0 == t.0));
+        own.all(|(_, cell, _)| cell.text.chars().next().is_some_and(char::is_lowercase))
+    };
+    let of_few = |r: usize| few.binary_search(&r).is_ok();
+    let alone = |r: &usize| !of_few(*r) && !of_few(r - 1) && rows[*r].step.is_none();
+    let others = || (1..grid.len()).filter(alone);
+    let small_others = others().filter(|r| small(few[0], *r)).count();
+    let told =
+        begins && few.iter().all(|r| small(*r, *r + 1)) && small_others * 4 <= others().count();
+    let mut out = none;
+    match nearer {
+        Some(Side::Under) if begins => few.iter().for_each(|r| out[*r + 1] = true),
+        None if told => few.iter().for_each(|r| out[*r + 1] = true),
+        // As Word and web pages set it, where nothing tells.
+        None | Some(Side::Over) if ends => few.iter().for_each(|r| out[*r] = true),
+        _ => {}
     }
     out
+}
+
+/// Where the row is that a line goes on with.
+enum Side {
+    Over,
+    Under,
+}
+
+/// Which side the lines `few` are nearer to, by more than a hair: half of them
+/// at least, lines under each other counted once.
+fn nearer_side(rows: &[Row], few: &[usize]) -> Option<Side> {
+    /// In ems: LibreOffice rounds the lines of a Word table to 0.3 of a point.
+    const HAIR: f32 = 0.035;
+    let down = |r: usize| {
+        let baseline = |r: &Row| r.line.y + r.line.height / 1.2;
+        let (over, own) = (rows.get(r.checked_sub(1)?)?, rows.get(r)?);
+        let size = own.line.height.max(over.line.height) / 1.2;
+        let down = (baseline(own) - baseline(over)) / size;
+        (own.step.is_none() && down.is_finite()).then_some(down)
+    };
+    let is_few = |r: usize| few.binary_search(&r).is_ok();
+    let first = few.iter().copied().filter(|r| !is_few(r - 1));
+    let mut more: Vec<f32> = first
+        .filter_map(|r| {
+            let last = (r..).take_while(|r| is_few(*r)).last()?;
+            Some(down(r)? - down(last + 1)?)
+        })
+        .collect();
+    more.sort_by(f32::total_cmp);
+    match *more.get(more.len() / 2)? {
+        more if more > HAIR => Some(Side::Under),
+        more if more < -HAIR => Some(Side::Over),
+        _ => None,
+    }
 }
 
 /// Whether each text of `lower`, the next line of a row, goes on one cell of
@@ -625,7 +708,7 @@ fn part_touching(
 
 /// The columns: where the fuller lines write, parted by the room they leave.
 /// A few lines may write across that room (a total, a long name).
-fn bands(cells: &[Vec<LineCell>], from: f32, to: f32) -> Option<Vec<(f32, f32)>> {
+pub(super) fn bands(cells: &[Vec<LineCell>], from: f32, to: f32) -> Option<Vec<(f32, f32)>> {
     let most = cells.iter().map(Vec::len).max()?;
     let full: Vec<&Vec<LineCell>> = cells
         .iter()
@@ -920,14 +1003,45 @@ fn as_line(line: TextLine, cells: Vec<LineCell>) -> PageItem {
     }
 }
 
-/// Tells the lines no rules part which row they are of, where their spacing
-/// does, as steps of ladders numbered from `next` on.
-fn space_out(rows: &mut [Row], mut next: usize) {
+/// Makes one row of each run of lines that are the titles of columns, as
+/// steps of ladders numbered from `next` on. Gives the number after them.
+fn head(rows: &mut [Row], mut next: usize) -> usize {
     let mut from = 0;
     while from < rows.len() {
         let near = |a: &Row, b: &Row| {
             let gap = b.line.y - (a.line.y + a.line.height);
-            b.step.is_none()
+            a.step.is_none()
+                && b.step.is_none()
+                && !(a.between || b.between || b.begins)
+                && gap <= ROW_GAP * a.line.height.max(b.line.height)
+        };
+        let more = rows[from..].windows(2).take_while(|w| near(&w[0], &w[1]));
+        let to = from + 1 + more.count();
+        for titles in titled::titles(&rows[from..to]) {
+            let at = from + titles.lines.start..from + titles.lines.end;
+            for (row, cells) in rows[at.clone()].iter_mut().zip(titles.cells) {
+                row.cells = cells;
+                row.step = Some((next, 0));
+            }
+            rows[at.start].begins = at.start > from;
+            next += 1;
+        }
+        from = to;
+    }
+    next
+}
+
+/// Tells the lines no rules part which row they are of, where their spacing
+/// does, as steps of ladders numbered from the end of `titles` on, which are
+/// those of the rows of titles.
+fn space_out(rows: &mut [Row], titles: std::ops::Range<usize>) {
+    let mut next = titles.end;
+    let mut from = 0;
+    while from < rows.len() {
+        let near = |a: &Row, b: &Row| {
+            let gap = b.line.y - (a.line.y + a.line.height);
+            !a.step.is_some_and(|s| titles.contains(&s.0))
+                && b.step.is_none()
                 && !a.between
                 && !b.between
                 && !b.begins
@@ -1110,8 +1224,9 @@ pub(super) fn items(
         }
     }
     let next = stand_on(&mut rows, ladders);
+    let titles = next..head(&mut rows, next);
     part_headed(&mut rows);
-    space_out(&mut rows, next);
+    space_out(&mut rows, titles.clone());
     let mut rows = std::collections::VecDeque::from(rows);
     while let Some(mut row) = rows.pop_front() {
         if row.between {
@@ -1169,9 +1284,10 @@ pub(super) fn items(
                 });
             let more = more.count();
             let last = more.checked_sub(1).map_or(&row, |k| &rows[k]);
-            let goes_on = rows
-                .get(more)
-                .is_some_and(|next| next.wide() && !next.between && near(&last.line, &next.line));
+            let goes_on = rows.get(more).is_some_and(|next| {
+                let titles = next.begins && next.step.is_some_and(|s| titles.contains(&s.0));
+                next.wide() && !next.between && !titles && near(&last.line, &next.line)
+            });
             if goes_on {
                 let at = run.len()..run.len() + more + 1;
                 run.push(row);

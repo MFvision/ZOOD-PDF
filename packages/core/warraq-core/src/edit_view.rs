@@ -15,10 +15,11 @@ use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
 use warraq_pdf::word_looks::Seen;
 use warraq_pdf::Matrix;
 use warraq_text::{
-    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_and_glyphs, whole_paragraph, Paragraph,
+    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_beside, whole_paragraph, Paragraph,
     Piece, PositionedGlyph, TextLine,
 };
 
+use crate::filled_in::{filled_in, ruled, Ruled};
 use crate::line_ends::{Beside, Bounds, Cells, End, Sheet, Shelf};
 use crate::line_looks::{at_one_place, PageLooks};
 use crate::tables::{cell_pieces, FoundTable};
@@ -118,13 +119,23 @@ fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f3
     (2 * about(*kind) > all).then_some(*set_in)
 }
 
-/// The lines glyphs are read as, each as most of its letters are set, with
-/// those letters and where each is among the glyphs.
+/// The lines glyphs are read as, beside the words of the page that are `apart`
+/// from them, each as most of its letters are set, with those letters and where
+/// each is among the glyphs.
 fn lines_as_set(
+    glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
+    runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
+) -> Vec<(TextLine, Vec<Letter>)> {
+    as_set(lines_beside(glyphs, apart), glyphs, runs_of)
+}
+
+fn as_set(
+    lines: Vec<(TextLine, Vec<usize>)>,
     glyphs: &[PositionedGlyph],
     runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
 ) -> Vec<(TextLine, Vec<Letter>)> {
-    lines_and_glyphs(glyphs)
+    lines
         .into_iter()
         .map(|(line, members)| {
             let letters: Vec<Letter> = members
@@ -141,9 +152,52 @@ fn lines_as_set(
         .collect()
 }
 
+/// A line of a page with its letters.
+type Lettered = (TextLine, Vec<Letter>);
+
+/// The lines of a page to be edited, what is filled in on the ruled lines of
+/// a form told apart from them (`crate::filled_in`): those answers are the
+/// last of the lines, as many as is said. And the rows of signs to write on.
+fn lines_and_answers(
+    glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
+    runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
+) -> (Vec<Lettered>, usize, Vec<Ruled>) {
+    let lines = lines_beside(glyphs, apart);
+    let ruled = ruled(glyphs, &lines);
+    let run_of = |g: usize| match runs_of(g).as_slice() {
+        [Some((_, lead))] => Some(*lead),
+        _ => None,
+    };
+    // Some of the glyphs, read by themselves.
+    let read = |of: &[usize]| {
+        let own: Vec<PositionedGlyph> = of.iter().map(|g| glyphs[*g].clone()).collect();
+        lines_as_set(&own, apart, |k| runs_of(of[k]))
+    };
+    let mut answers = vec![];
+    let mut taken = vec![false; glyphs.len()];
+    for (_, own) in filled_in(glyphs, &lines, run_of) {
+        if let Ok([line]) = <[_; 1]>::try_from(read(&own)) {
+            own.iter().for_each(|g| taken[*g] = true);
+            answers.push(line);
+        }
+    }
+    if answers.is_empty() {
+        return (as_set(lines, glyphs, runs_of), 0, ruled);
+    }
+    let rest: Vec<usize> = (0..glyphs.len()).filter(|g| !taken[*g]).collect();
+    let (mut lines, count) = (read(&rest), answers.len());
+    lines.extend(answers);
+    (lines, count, ruled)
+}
+
 /// One reading of a page's text.
 pub(crate) struct PageText {
     lines: Vec<TextLine>,
+    /// How many of them, the last, are answers on a form's ruled lines.
+    answers: usize,
+    /// The rows of signs to write on.
+    ruled: Vec<Ruled>,
     /// The letters of each line.
     letters: Vec<Vec<Letter>>,
     /// Runs none of these lines is read from, and where each starts, from
@@ -223,6 +277,9 @@ pub(crate) struct HeldText {
     pub breaks: Vec<u32>,
     /// What draws it.
     pub held: Held,
+    /// The ink of the signs it is written on, a form's line of underscores or
+    /// dots, which is in nobody's way.
+    pub on: Vec<Rect>,
 }
 
 /// For each operator the renderer met that shows text, which of the page's
@@ -327,8 +384,23 @@ impl PageText {
             let within = |l: &&Letter| (x0 - 0.01..=x1 + 0.01).contains(&l.middle());
             most_shared(self.letters.get(line)?.iter().filter(within))
         };
-        let (pieces, paragraphs) =
-            edit_paragraphs(&self.lines, set_in, |of, parts| self.cut(of, parts));
+        let (form, answers) = self.lines.split_at(self.lines.len() - self.answers);
+        let (mut pieces, mut paragraphs) =
+            edit_paragraphs(form, set_in, |of, parts| self.cut(of, parts));
+        // Each answer is a text of its own, whatever stands over and under it:
+        // the last of the paragraphs, until they are put in their places.
+        for (k, line) in answers.iter().enumerate() {
+            let Some(mut para) = whole_paragraph(std::slice::from_ref(line)) else {
+                continue;
+            };
+            para.lines = vec![pieces.len()];
+            pieces.push(Piece {
+                line: line.clone(),
+                of: form.len() + k,
+                cut: false,
+            });
+            paragraphs.push(para);
+        }
         EditView {
             runs: self.runs_of(&pieces),
             of: pieces.iter().map(|piece| piece.of).collect(),
@@ -414,6 +486,22 @@ impl PageText {
             from = k + 1;
         }
         out
+    }
+
+    /// The rows of signs that level lines are written on.
+    fn written_on(&self, upright: Matrix, lines: &[TextLine]) -> Vec<Rect> {
+        if upright != Matrix::IDENTITY {
+            return vec![];
+        }
+        let under = |row: &&Ruled| {
+            let (left, _, width, _) = row.ink;
+            lines.iter().any(|line| {
+                let size = line.height / 1.2;
+                let level = (line.y + size - row.baseline).abs() <= 0.5 * size;
+                level && line.x < left + width && line.x + line.width > left
+            })
+        };
+        self.ruled.iter().filter(under).map(|row| row.ink).collect()
     }
 
     /// What draws a paragraph: the runs its lines are read from, and those
@@ -736,10 +824,30 @@ fn in_frame(glyphs: &[PositionedGlyph], upright: Matrix) -> Vec<PositionedGlyph>
 /// before the first below it. So a paragraph that is changed where it stands
 /// keeps its number, and someone who steps through the page meets the words
 /// where they see them.
+///
+/// One that stands on another, as an answer on its form's line does, comes
+/// after that one: the editor lays their boxes over each other in this
+/// order, and under the line's the answer's could not be pressed.
 fn place_in_reading(paragraphs: &[Paragraph], block: &Paragraph) -> usize {
-    let (x, y, w, _) = block.bbox;
+    let (x, y, w, h) = block.bbox;
     let size = block.font_size.max(1.0);
     let boxes = || paragraphs.iter().map(|p| p.bbox).enumerate();
+    let under = |(bx, by, bw, bh): Rect| {
+        let (middle, half) = (y + h / 2.0, 0.5 * size);
+        x >= bx - half && x + w <= bx + bw + half && bw > w && (by..=by + bh).contains(&middle)
+    };
+    if let Some((i, line)) = boxes().find(|(_, b)| under(*b)) {
+        // After the answers over it, and before it on the same line.
+        let from_right = paragraphs[i].direction == warraq_text::Direction::Rtl;
+        let earlier = |p: &&Paragraph| {
+            let (left, above, width, height) = p.bbox;
+            let level = (above + height / 2.0 - (y + h / 2.0)).abs() <= 0.5 * size;
+            let first = if from_right { left > x } else { left < x };
+            let over = above + height / 2.0 < y + h / 2.0;
+            width < line.2 && above >= line.1 - size && if level { first } else { over }
+        };
+        return i + 1 + paragraphs[i + 1..].iter().take_while(earlier).count();
+    }
     let beside = || boxes().filter(|(_, b)| (b.0 + b.2).min(x + w) > b.0.max(x));
     let above = beside()
         .filter(|(_, b)| b.1 < y - 0.3 * size)
@@ -886,8 +994,17 @@ impl Document {
             from
         };
         let from = drawn(&set);
-        let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) =
-            (lines_as_set(&set.glyphs, |g| from[g].clone()).into_iter()).unzip();
+        let runs_of = |g: usize| from[g].clone();
+        // What was written here is no part of these lines, but tells how a
+        // number beside it is read.
+        let apart = page.blocks.iter().filter(|_| reading == Reading::Own);
+        let apart = (apart.flat_map(|(_, set)| &set.glyphs).cloned()).collect::<Vec<_>>();
+        // What is exported is read across the page, answers in their lines.
+        let (lines, answers, ruled) = match reading {
+            Reading::Own => lines_and_answers(&set.glyphs, &apart, runs_of),
+            _ => (lines_as_set(&set.glyphs, &apart, runs_of), 0, vec![]),
+        };
+        let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) = lines.into_iter().unzip();
         let read: BTreeSet<usize> = (letters.iter().flatten())
             .filter_map(Letter::lead)
             .collect();
@@ -910,7 +1027,7 @@ impl Document {
                     turn_and_scale(info.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
                 let (glyphs, from) = (in_frame(&set.glyphs, upright), drawn(set));
                 let mut lines: Vec<(TextLine, Vec<Letter>)> =
-                    (lines_as_set(&glyphs, |g| from[g].clone()).into_iter())
+                    (lines_as_set(&glyphs, &[], |g| from[g].clone()).into_iter())
                         .map(|(line, letters)| (snug(line), letters))
                         .collect();
                 if lines.is_empty() {
@@ -943,6 +1060,8 @@ impl Document {
         let text = Rc::new(PageText {
             starts,
             lines,
+            answers,
+            ruled,
             letters,
             unread,
             blocks,
@@ -1063,6 +1182,7 @@ impl Document {
         let sheet = several.then(sheet).and_then(Option::as_ref);
         let sheet = sheet.map(|sheet| (sheet, Beside::new(&view.lines, &paragraphs)));
         let sheet = sheet.as_ref().map(|(sheet, beside)| (*sheet, beside));
+        let form = view.lines.len() - page.answers;
         let parted = paragraphs
             .into_iter()
             .flat_map(|para| page.parts(&view, sheet, para));
@@ -1082,15 +1202,23 @@ impl Document {
                 }
                 None => (lines, Matrix::IDENTITY, para.bbox),
             };
-            out.held.push(HeldText {
+            let answer = para.lines.first().is_some_and(|line| *line >= form);
+            let at = match answer {
+                true => place_in_reading(&out.paragraphs, &para),
+                false => out.paragraphs.len(),
+            };
+            let on = page.written_on(upright, &lines);
+            let how = HeldText {
                 block: None,
                 upright,
                 lines,
                 bbox,
                 breaks,
                 held,
-            });
-            out.paragraphs.push(para);
+                on,
+            };
+            out.held.insert(at, how);
+            out.paragraphs.insert(at, para);
         }
         let mut before = view.lines.len();
         for text in &page.blocks {
@@ -1120,6 +1248,7 @@ impl Document {
             before += lines.len();
             let at = place_in_reading(&out.paragraphs, &para);
             out.paragraphs.insert(at, para);
+            let on = page.written_on(upright, &lines);
             out.held.insert(
                 at,
                 HeldText {
@@ -1129,6 +1258,7 @@ impl Document {
                     bbox,
                     breaks: breaks.clone(),
                     held: Held::Block(block.id),
+                    on,
                 },
             );
         }

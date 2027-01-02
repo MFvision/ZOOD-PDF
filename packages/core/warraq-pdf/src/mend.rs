@@ -503,7 +503,10 @@ impl<'a> Ends<'a> {
                 let near = &rest[..rest.len().min(MAX_PADDING)];
                 let blanks = near.iter().take_while(|b| is_space(**b)).count();
                 let next = &rest[blanks..];
-                next.is_empty() || next.starts_with(b"endobj")
+                next.is_empty()
+                    || next
+                        .strip_prefix(b"endobj")
+                        .is_some_and(|rest| rest.first().is_none_or(|b| is_space(*b)))
             };
             let all = |word: &[u8], ends_data: bool| {
                 let places = bytes.windows(word.len()).enumerate();
@@ -564,7 +567,8 @@ fn mend_streams(doc: &mut Document, ends: &mut Ends) {
         let Some(start) = stream.start_position else {
             continue;
         };
-        let known = Some(stream.content.len()).filter(|n| *n > 0);
+        let whole = |n: &usize| !ends.in_blocks || n.is_multiple_of(AES_BLOCK);
+        let known = Some(stream.content.len()).filter(|n| *n > 0 && whole(n));
         let Some(data) = ends.data(start, known) else {
             continue;
         };
@@ -1427,6 +1431,21 @@ mod tests {
         // Without a password nothing tells, and it is read as it always was.
         assert_eq!(of(b"\r", "\n", false), Some(31));
         assert_eq!(of(b"x", "\r\n", false), Some(32));
+    }
+
+    #[test]
+    fn a_word_joined_to_letters_does_not_end_the_data() {
+        for (file, read) in [
+            (
+                "aendstream endobjb\nendstream\nendobj",
+                "aendstream endobjb",
+            ),
+            ("aendstream endobj b\nendstream", "a"),
+            ("a.endobj b\nendstream", "a.endobj b"),
+        ] {
+            let data = Ends::new(file.as_bytes()).data(0, None);
+            assert_eq!(data, Some(read.as_bytes()), "{file}");
+        }
     }
 
     /// What `lopdf` reads, this reads the same.

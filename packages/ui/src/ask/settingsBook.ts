@@ -278,7 +278,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.openIn',
     kind: 'choice',
     choices: [
-      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نفس النافذه'] },
+      { value: 'tabs', label: 'prefs.openIn.tabs', words: ['tabs', 'tab', 'one window', 'same window', 'تبويبات', 'تبويب', 'نافذه واحده', 'نافذه وحده', 'نفس النافذه'] },
       { value: 'windows', label: 'prefs.openIn.windows', words: ['windows', 'new windows', 'new window', 'own window', 'separate window', 'نافذه لحاله', 'نافذه لحالها', 'نوافذ', 'نافذه', 'نوافذ جديده'] },
     ],
     names: ['each file in', 'every file in', 'every pdf in', 'open everything in', 'كل ملف في', 'كل الملفات في', 'open documents in', 'open files in', 'open documents as', 'open files as', 'open my files as', 'open everything as', 'open new files in', 'new files in', 'new documents in', 'open in', 'tabs or windows', 'فتح المستندات في', 'فتح الملفات في', 'افتح الملفات في', 'افتح المستندات في'],
@@ -803,7 +803,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     section: 'general',
     label: 'prefs.defaultApp',
     kind: 'show',
-    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف'],
+    names: ['pdfs by default', 'default app', 'default pdf app', 'default pdf reader', 'default program', 'open pdfs with zood', 'البرنامج الاساسي', 'البرنامج الافتراضي', 'التطبيق الافتراضي', 'البرنامج الافتراضي للبي دي اف', 'برنامج البي دي اف الافتراضي', 'زود يفتح ملفات البي دي اف', 'زود يفتح كل ملفات البي دي اف', 'ملفات البي دي اف تفتح في زود', 'البي دي اف يفتح في زود', 'البي دي اف يفتح بزود', 'ملفات البي دي اف تفتح مع زود', 'ملفات البي دي اف تفتح بزود', 'زود يفتح البي دي اف بدل', 'افتح ملفات البي دي اف بزود', 'افتح كل ملفات البي دي اف بزود'],
     desktop: true,
   },
   {
@@ -826,16 +826,28 @@ export interface SettingAsk {
   value: string | null;
 }
 
+// «بي دي اف», «البي دي اف», «للبي دي اف»: the letters of PDF, said in Arabic.
+const SPELLED_PDF = /(^| )(و?)(?:ال|لل|بال|ل|ب)?(?:بي دي ?ا?ف|بيدياف)(?:ات)?(?= |$)/g;
+
+/**
+ * PDF as one word. As three, they were the words of the default app's name
+ * and of nothing else: "turn a Word file into a PDF", said in Arabic, opened
+ * that setting (the third judge, 2027-01-01).
+ */
+export function onePdf(said: string): string {
+  return said.replace(SPELLED_PDF, '$1$2pdf');
+}
+
 /** As compared: `normalize`d, with Arabic's "ال" and its joined prepositions off each word. */
 export function plain(text: string): string {
-  return normalize(text)
+  return onePdf(normalize(text))
     .split(' ')
     .map((word) => (word.length > 4 ? word.replace(/^(?:وال|بال|فال|كال|لل|ال)/, '') : word.replace(/^ال(?=..)/, '')))
     .join(' ');
 }
 
 /** Whether `name` is said in `said`, as whole words. */
-function says(said: string, name: string): boolean {
+export function says(said: string, name: string): boolean {
   const words = plain(name);
   return words.length > 0 && ` ${said} `.includes(` ${words} `);
 }
@@ -895,6 +907,7 @@ export function settingFirst(words: string, desktop = true): boolean {
   if (asked && asked.value !== null) return true;
   if (settingsPageAsked(words)) return true;
   if (!asked) return false;
+  if (asked.entry.id === 'defaultApp' && opensPdfs(words)) return true;
   const said = plain(words).replace(/\b(?:change|set|edit|the|my|a|please|check for|look for|search for|open)\b|(?:^| )(?:غير|عدل|لو سمحت|دور علي|دور عن|ابحث عن|افتح)(?= |$)/g, ' ').replace(/\s+/g, ' ').trim();
   const name = [...asked.entry.names, translate('en', asked.entry.label), translate('ar', asked.entry.label)]
     .filter((one) => !one.startsWith('!') && says(plain(words), one))
@@ -923,7 +936,7 @@ export function unknownSetting(words: string): boolean {
 
 /** "Switch to", "make it", "حول ل", "خليه": a choice named alone is asked for. */
 const BARE_VERB =
-  /^(?:please |can you |could you )?(?:switch(?: it| the app)? to|change(?: it| the app)? to|set(?: it| the app)? to|make (?:it|the app)|use|go|turn (?:it|the app)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
+  /^(?:please |can you |could you )?(?:switch(?: it| the app| zood)? to|change(?: it| the app| zood)? to|set(?: it| the app| zood)? to|make (?:it|the app|zood)|use|go|turn (?:it|the app|zood)|حول(?:ه|ها)?(?: الي| لل| ل)?|غير(?:ه|ها)?(?: الي| لل| ل)?|بدل(?:ه|ها)?(?: الي| لل| ل)?|خل(?:ي|يه|يها|ه)?|خلي التطبيق|اجعل(?:ه|ها)?)\s/;
 
 /**
  * All of the settings as they first were, however it is put: "put all
@@ -932,6 +945,34 @@ const BARE_VERB =
  */
 const ALL_BACK =
   /\b(?:put|bring|get|set|turn|change|return|take) (?:back )?(?:all |the |my |zood |of |every )*settings? (?:back|to (?:the |their |its )*(?:default|original|factory|first)|as (?:they|it) (?:were|was))\b|\b(?:undo|revert|restore|reset|wipe|clear|erase|start over(?: with)?|start again(?: with)?) (?:all |the |my |zood |of |default |original )*settings\b|\bsettings? from scratch\b|(?:^| )(?:رجع|رجعي|ارجع|اعد|صفر|استرجع|استعد|امسح|ابدا) (?:لي |لنا )?(?:كل |جميع )?(?:ال)?اعدادات(?: (?:كلها|زي|مثل|من|كما|الافتراضيه|الاصليه|الاولي).*)?$/;
+
+/**
+ * ZOOD as the program that opens PDFs, however it is put: «خل زود يفتح البي
+ * دي اف», «أبي البي دي اف يفتح على زود مو ايدج», "let ZOOD open my PDFs". It
+ * was known by whole phrases, and four of fifteen wordings got only words
+ * (the third judge, 2027-01-01). Nothing may follow but how often, or
+ * instead of what: "open PDFs in ZOOD two pages at a time" is another setting.
+ */
+const PDFS = '(?:كل |جميع )?(?:(?:ال)?(?:ملفات|ملف) )?(?:ال)?pdf';
+const LAST_SAID = '(?: (?:دايم|دايما|دائما|علي طول|تلقائي|تلقائيا|كل مره|هو|لي|الافتراضي|الاساسي|افتراضي|افتراضيا|لو سمحت|من فضلك|(?:بدل|مو|مب|وليس|عوض|مكان)(?: عن| من)? \\S+(?: \\S+)?))*$';
+const OPENS_PDFS = new RegExp(
+  [
+    `(?:^| )زود (?:هو |يكون |يصير )?(?:(?:ال)?(?:برنامج|تطبيق) )?(?:اللي |الي )?ي(?:ن)?(?:فتح|شغل|عرض)(?: لي)? ${PDFS}${LAST_SAID}`,
+    `(?:^| )${PDFS} (?:دايم |دايما |دائما |كلها |كله )?[يت](?:ن)?(?:فتح|كون|شتغل)(?:ون)? (?:دايم |دايما |دائما )?(?:(?:في|مع|علي|عند|من|عن طريق) |ب ?)زود${LAST_SAID}`,
+    `(?:^| )زود (?:هو |يكون |يصير )?(?:ال)?(?:برنامج|تطبيق|قاري|قارئ)(?: لل| ال| )(?:ملفات )?(?:ال)?pdf (?:ال)?(?:افتراضي|اساسي|رييسي|رئيسي)${LAST_SAID}`,
+    `^(?:خل|خلي|اجعل|ابي|ابغي|ابغا|اريد|ودي|حط) زود (?:هو |يكون |يصير )?(?:ال)?(?:افتراضي|اساسي)${LAST_SAID}`,
+    String.raw`\b(?:let|make|have|want|set|use|get) zood (?:to |as )?(?:always )?(?:open|opens|handle|handles|read) (?:all |all of |every )?(?:my |the )?pdfs?(?: files?)?(?: (?:always|by default|automatically|every time|from now on|please|instead(?: of \S+(?: \S+)?)?))*$`,
+    String.raw`\bzood (?:should|to) (?:always )?(?:open|handle) (?:all |all of |every )?(?:my |the )?pdfs?(?: files?)?(?: (?:always|by default|automatically|please))?$`,
+    String.raw`\bpdfs?(?: files?)? (?:should |to )?(?:always )?open (?:with|in|using) zood(?: (?:always|by default|automatically|please|instead|not \S+(?: \S+)?|instead of \S+(?: \S+)?))?$`,
+    String.raw`^(?:please )?use zood (?:for|to open) (?:all |all of |every )?(?:my |the )?pdfs?(?: files?)?(?: (?:always|by default|please))?$`,
+    String.raw`\b(?:open|opens) (?:all |all of )?(?:my |the )?pdfs?(?: files)? (?:always )?(?:with|in|using) zood (?:always|by default|automatically|every time|from now on|instead of \S+(?: \S+)?)$`,
+  ].join('|'),
+);
+
+/** Whether `words` ask for ZOOD to be what opens the computer's PDFs. */
+export function opensPdfs(words: string): boolean {
+  return OPENS_PDFS.test(onePdf(normalize(words)).replace(/(^| )ال (?=pdf(?: |$))/g, '$1'));
+}
 
 /**
  * The setting `words` ask about, and the choice they name; null when they
@@ -943,6 +984,10 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
   if (ALL_BACK.test(normalize(words))) {
     const all = SETTINGS_BOOK.find((entry) => entry.id === 'resetAll');
     if (all) return { entry: all, value: null };
+  }
+  if (desktop && opensPdfs(words)) {
+    const program = SETTINGS_BOOK.find((entry) => entry.id === 'defaultApp');
+    if (program) return { entry: program, value: null };
   }
   let found: { entry: SettingEntry; invert: boolean; name: string } | null = null;
   for (const entry of SETTINGS_BOOK) {

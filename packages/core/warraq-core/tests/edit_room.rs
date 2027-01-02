@@ -24,12 +24,21 @@ const LIST: [&str; 3] = [
 
 /// A page of one-row texts in Helvetica, 12 points, `apart` from each other.
 fn rows(said: &[&str], apart: f32) -> Vec<u8> {
-    let mut words = String::from("BT /F1 12 Tf ");
+    page(&words(said, 700.0, apart))
+}
+
+/// The same texts, as they are written on a page, the first at `top`.
+fn words(said: &[&str], top: f32, apart: f32) -> String {
+    let mut words = String::from("BT 0 g /F1 12 Tf ");
     for (k, row) in said.iter().enumerate() {
-        let y = 700.0 - k as f32 * apart;
+        let y = top - k as f32 * apart;
         words += &format!("1 0 0 1 72 {y} Tm ({row}) Tj ");
     }
-    words += "ET";
+    words + "ET "
+}
+
+/// A page on which `words` is drawn.
+fn page(words: &str) -> Vec<u8> {
     let parts = [
         "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
@@ -203,4 +212,85 @@ fn it_is_said_when_there_is_no_room_for_it() {
         .join(" ");
     let now = longer(&page, 0, 0, &more).unwrap();
     assert_eq!(now.said["overflowed"], true, "{}", now.said);
+}
+
+/// A table's cell of two rows, the line at its foot `edge` under the last
+/// baseline, over a cell of one row. Gives the page and where the line is.
+fn cell(edge: f32, dashes: &str) -> (Vec<u8>, f32) {
+    let foot = 686.0 - edge;
+    let at = |y: f32| format!("68 {y} m 258 {y} l S ", y = y + 0.375);
+    let (head, foot_at, end) = (at(716.0), at(foot), at(foot - 22.0));
+    let mut drawn = format!("0 G 0.75 w {dashes} 0 d {head}{foot_at}{end}[] 0 d ");
+    let two = ["Deliver the boxes to the main", "gate of the house"];
+    drawn += &words(&two, 700.0, 14.0);
+    drawn += &words(&["Ahmed Salem"], foot - 15.0, 14.0);
+    (page(&drawn), 842.0 - foot - 0.75)
+}
+
+/// The lowest baseline of the cell's first text once `more` is written after
+/// it, and what the edit answered.
+fn lowest(bytes: &[u8], more: &str) -> (f32, f32, Value) {
+    let mut doc = Document::open(bytes.to_vec(), None).unwrap();
+    let was = doc.paragraphs(0).unwrap();
+    let at = was
+        .iter()
+        .position(|text| text.text.starts_with("Deliver"))
+        .unwrap();
+    let text = format!("{} {more}", was[at].text);
+    let args = json!({"page": 0, "para": at, "text": text}).to_string();
+    let reply = doc.call("text.replace", &args, vec![]).unwrap();
+    let said: Value = serde_json::from_str(&reply.json).unwrap();
+    let size = said["fontSize"].as_f64().unwrap() as f32;
+    let rows = doc.text_lines(0).unwrap();
+    let low = rows
+        .iter()
+        .filter(|row| !row.text.contains("Ahmed"))
+        .map(|row| row.y + row.height / 1.2)
+        .fold(f32::MIN, f32::max);
+    (low, size, said)
+}
+
+#[test]
+fn a_cell_made_longer_ends_at_its_line() {
+    // Drawn close under the words, the line was taken for the tails of their
+    // letters, and the cell's last row was set on it or under it
+    // (the judge of the longer texts, 2027-01-01).
+    let more = "with great care and no haste because the glass inside may break";
+    let (mut smaller, mut wrong) = (0, vec![]);
+    let edges = [3.5, 4.5, 5.5, 6.5, 8.0, 12.0];
+    let lines = ["[]", "[2.25 1.5]", "[0.75 0.75]"];
+    for (edge, dashes) in edges.iter().flat_map(|e| lines.map(|l| (*e, l))) {
+        let (bytes, foot) = cell(edge, dashes);
+        for count in [1, 2, 4, 8, 12] {
+            let more: Vec<_> = more.split(' ').take(count).collect();
+            let (low, size, said) = lowest(&bytes, &more.join(" "));
+            smaller += usize::from(said["shrunk"] == true);
+            // The tails of its letters stand over the line too.
+            let past = low + 0.2 * size - foot;
+            if said["overflowed"] != true && past > 0.3 {
+                wrong.push(format!(
+                    "line {dashes} {edge} under, {count} words: {past:.1} past"
+                ));
+            }
+        }
+    }
+    assert!(smaller > 30, "made smaller only {smaller} times");
+    assert!(wrong.is_empty(), "{} {wrong:#?}", wrong.len());
+}
+
+#[test]
+fn a_line_under_the_words_alone_ends_nothing() {
+    // Drawn under the last row from its first letter to its last, as
+    // underlines are: the text goes on down as if it were not there.
+    let plain = words(
+        &["Deliver the boxes to the main", "gate of the house"],
+        700.0,
+        14.0,
+    );
+    let more = "with great care and no haste because the glass inside may break";
+    let (bare, _, _) = lowest(&page(&plain), more);
+    let under = format!("0 g 72 681.5 92 0.75 re f {plain}");
+    let (low, size, said) = lowest(&page(&under), more);
+    assert_eq!(said["shrunk"], false, "{said}");
+    assert!((low - bare).abs() < 0.1 && size > 11.9, "{low} {bare}");
 }

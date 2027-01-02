@@ -20,6 +20,14 @@
  *   loaded them. Nothing can have been done to bytes it has not loaded, so
  *   until then those bytes themselves are the view's side of the truth and a
  *   reader takes them, rather than wait for the view or ask it too early.
+ *   If something IS done in the view while it is behind, it was done to
+ *   another document than the one in front (`viewStrayed`): a reader then
+ *   waits until the view has the right one, and past the limit it refuses.
+ *   A PDF double-clicked while ZOOD was starting left last time's document on
+ *   the page under the new one's name, and Save wrote the new file without
+ *   the mark just made and called it saved (2027-01-01).
+ * - the view's document is named with the bytes it was loaded from
+ *   (`viewShows`): a reader never takes what another one in the view holds.
  * - a hand-over from one holder to the other is open from `handOver()` until
  *   its answer is called. While one is open neither copy may pass for the
  *   current one: readers wait for it, and past their limit they refuse
@@ -62,8 +70,16 @@ export interface DocTruth {
   changed(): number;
   /** The view was handed these bytes to open (`null`: there is no document). */
   viewGiven(bytes: object | null): void;
-  /** The view has loaded these bytes. */
-  viewLoaded(bytes: object): void;
+  /** The view has loaded these bytes, as the document it calls `id`. */
+  viewLoaded(bytes: object, id?: string): void;
+  /** Whether the document the view calls `id` is the one it was given: read from no other. */
+  viewShows(id: string | null): boolean;
+  /** Something was changed in the view: if it is behind, in a document that is not the one in front. */
+  viewChanged(): void;
+  /** Something was changed in the view while it was behind, and it still is. */
+  viewStrayed(): boolean;
+  /** Resolves once the view has loaded what it was given; past `limitMs`, rejects with `NotCurrentError`. */
+  whenViewCaughtUp(limitMs: number): Promise<void>;
   /**
    * The bytes the view was given and has not loaded yet, or `null` when it
    * has loaded what it was given: then the view itself is asked.
@@ -111,6 +127,18 @@ export function createDocTruth(): DocTruth {
   let generation = 0;
   let given: object | null = null;
   let loaded: object | null = null;
+  /** What the view calls the document it loaded last. */
+  let loadedId: string | null = null;
+  let strayed = false;
+  let catchingUp: (() => void)[] = [];
+  const caughtUp = () => given === null || given === loaded;
+  const wakeCaughtUp = () => {
+    if (!caughtUp()) return;
+    strayed = false;
+    const wake = catchingUp;
+    catchingUp = [];
+    wake.forEach((each) => each());
+  };
   const open = new Set<symbol>();
   let waiters: (() => void)[] = [];
   /** The documents let go so far: a hand-over is for the one it was asked under. */
@@ -139,10 +167,36 @@ export function createDocTruth(): DocTruth {
     },
     viewGiven(bytes) {
       given = bytes;
-      if (bytes === null) loaded = null;
+      strayed = false;
+      if (bytes === null) {
+        loaded = null;
+        loadedId = null;
+      }
+      wakeCaughtUp();
     },
-    viewLoaded(bytes) {
+    viewLoaded(bytes, id) {
       loaded = bytes;
+      loadedId = id ?? null;
+      wakeCaughtUp();
+    },
+    viewShows: (id) => id === null || loadedId === null || id === loadedId,
+    viewChanged() {
+      if (!caughtUp()) strayed = true;
+    },
+    viewStrayed: () => strayed,
+    whenViewCaughtUp(limitMs) {
+      if (caughtUp()) return Promise.resolve();
+      return new Promise<void>((resolve, reject) => {
+        const done = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          catchingUp = catchingUp.filter((each) => each !== done);
+          reject(new NotCurrentError());
+        }, Math.max(0, limitMs));
+        catchingUp.push(done);
+      });
     },
     viewBehind<T extends object>() {
       return given !== null && given !== loaded ? (given as T) : null;

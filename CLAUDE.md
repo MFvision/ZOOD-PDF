@@ -204,6 +204,11 @@ cargo test --manifest-path packages/core/Cargo.toml
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --test tool_pages  # one suite
 cargo check --manifest-path packages/core/Cargo.toml --target wasm32-unknown-unknown -p warraq-core
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ffi ffi::  # iOS C ABI
+# the same tests as the Mac app is built, PDFium painting (Windows has no PDFium; pip install pypdfium2;
+# a target folder of its own). A run without it says nothing about the Mac (2027-01-01).
+PDFIUM_LIB_DIR=$(python3 -c "import pypdfium2_raw,os;print(os.path.dirname(pypdfium2_raw.__file__))") \
+  CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo test --manifest-path packages/core/Cargo.toml \
+  --features warraq-core/pdfium,warraq-render/pdfium
 
 # Desktop host (a Mac or Windows; it does not compile in a Linux cloud session)
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
@@ -346,6 +351,9 @@ The engine (Rust):
 - **A tool's work is an op.** Add `"<tool>.<verb>"` in `warraq-core/src/tools/<tool>.rs`
   (arguments are camelCase JSON, bytes travel as blobs) and describe it in `API.md`. The
   bridges carry any op, so the WASM bindings, worker and desktop bridge need no change.
+- **Every question of `RenderDoc` is answered by both of its engines.** It has no default answers:
+  one of them told the computer app "nothing known" about bold, colour and ink while every browser
+  check passed. PDFium only paints what a person sees; what the engine looks at is `look`.
 - **No panic on anything read from a file:** no `unwrap`, `expect` or bare indexing on parsed
   data outside tests. In a browser a panic ends the engine for that tab.
 - **Limits are named constants** (`MAX_*`) beside the code they guard, with the reason. A new
@@ -568,7 +576,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. In the host the hands take the act they press for and look before each press (`ask/still.rs`), and `src-tauri/tests/one_way.rs` keeps every press in `ask/hands.rs`. A new kind of request gets a line in the first script |
 | Something called done that was not: a claim of the model's ticked, a cancelled Save (2026-12-31, and twice more with other wordings the same day, because the words were judged) | In the island a tick needs an act of the host (`acted`) or a lane's proof: a step with neither ends `answered`, with no mark. `e2e/ask-truth.mjs`; `e2e/ask-editor.spec.ts`. Never decide a tick from words again; `ask/orders.ts` decides only what is said beside an answer. A new command that ends later than it answers must return how it ended (`shell/askBridge.ts`): nothing stops one that does not |
 | An order worded as a question answered with a bare "it is done" (2027-01-01, three times, because the wordings were listed) | `checks.test.ts` over `ask/questions.cases.ts`: the answer is judged, not the wording (`onlySaysItIsDone`). It missed about one in three it had not seen: try new ones, and add them |
-| An everyday request taken for a setting, or a setting missed for one (2026-12-31) | `SOMETHING_ELSE` in `ask/coverage.cases.ts`, and "finds how ZOOD opens" and "takes none of its own settings for another program's" in `coverage.test.ts`: add the sentence that was misread. Both directions: a real setting with a reason or an odd word beside it goes in `OWN_WAY` |
+| An everyday request taken for a setting, or a setting missed for one (2026-12-31) | `SOMETHING_ELSE` in `ask/coverage.cases.ts`, and "finds how ZOOD opens" and "takes none of its own settings for another program's" in `coverage.test.ts`: add the sentence that was misread. Both directions: a real setting with a reason or an odd word beside it goes in `OWN_WAY`. Which way a file is turned (Word to PDF, PDF to Word): "a file wanted as a PDF" in `agent.test.ts`, and `e2e/ask-truth.mjs`, "no setting opens". Something done to the page or the file: `asksOfThePage` (`ask/elsewhere.ts`) and `OF_THE_DOCUMENT` (`ask/fuzzy.ts`), so add the kind of thing there and not one sentence. Of one thing on the page (its title, a word, the signature) to be black, bigger or English: `ask/parts.ts`, and the grid in `coverage.test.ts`, "turns nothing of its own" |
 | ZOOD's own settings reset, or something deleted or cleared, by a sentence misheard or misread (2026-12-31) | `ask/losing.test.ts`: a setting named for resetting, deleting or clearing is only shown, whatever is added next; `e2e/ask-truth.mjs`, "said first" and "only shown". A command that takes something away and whose name does not say so goes in `takesAway` (`ask/losing.ts`): nothing stops one that does not |
 | "Should I do it?" carried out by words that are not a yes: "why not?", "open it", «افتحه» (2026-12-31) | `followUp.test.ts`, "is a plain yes", and `e2e/ask-truth.mjs`, "the question stays". `isYes` is for offers only; before an act ask `isClearYes` |
 | Something promised that ZOOD cannot do: a reminder ticked "Done", which nothing would have given (2026-12-31) | `e2e/ask-truth.mjs`, "cannot remind". Another kind of promise: nothing |

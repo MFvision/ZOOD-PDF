@@ -1743,6 +1743,24 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
             page(&content, "", vec![]),
         );
     }
+    {
+        // Each answer on a form's line of signs is told from that line.
+        let (mut line, mut lines) = (String::from("BT /F1 1 Tf\n"), String::from("BT /F1 1 Tf\n"));
+        for k in 0..15_000 {
+            let x = k as f32 * 0.038;
+            line += &format!("1 0 0 1 {x:.3} 700 Tm (____) Tj 1 0 0 1 {x:.3} 700 Tm (a) Tj\n");
+            let (x, y) = (k / 800 * 30, 840 - k % 800);
+            lines += &format!("1 0 0 1 {x} {y} Tm (________) Tj 1 0 0 1 {x}.5 {y} Tm (a b) Tj\n");
+        }
+        add(
+            "fifteen thousand answers on one line",
+            page(&line, "", vec![]),
+        );
+        add(
+            "fifteen thousand lines with an answer",
+            page(&lines, "", vec![]),
+        );
+    }
     v
 }
 
@@ -2833,6 +2851,66 @@ fn large_points_under_many_marks_never_stop_a_redaction() {
         });
         eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
         check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Whose a sign between two letters is, is asked of a page when a redaction
+/// meets one (L132). Every letter of these pages meets one: side by side, all
+/// at one place, and with more signs at a place than a letter carries.
+#[test]
+fn signs_between_letters_never_stop_a_redaction() {
+    if !optimised_or_asked("signs_between_letters_never_stop_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let font = "<< /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+                /FirstChar 65 /LastChar 66 /Widths [500 0] >> >> >>";
+    let page = |show: String| {
+        let content = format!("BT /F 10 Tf 1 0 0 1 50 700 Tm {show} ET");
+        page_with(content.as_bytes(), font, &[])
+    };
+    let pairs = 40_000;
+    let cases = [
+        (
+            "side by side",
+            format!("0.2 Tz ({}) Tj", "AB".repeat(pairs)),
+        ),
+        (
+            "at one place",
+            format!("[{}] TJ", "(AB) 500 ".repeat(pairs)),
+        ),
+        (
+            "many at each place",
+            format!(
+                "0.2 Tz ({}) Tj",
+                format!("A{}", "B".repeat(99)).repeat(pairs / 50)
+            ),
+        ),
+    ];
+    // Every second stripe of the page goes.
+    let rects: Vec<String> = (0..200)
+        .map(|i| {
+            let x = 50.0 + i as f32 * 2.0;
+            format!(r#"{{"x":{x},"y":70,"width":1,"height":90}}"#)
+        })
+        .collect();
+    let marks = format!(
+        r#"{{"marks":[{{"page":0,"rects":[{}]}}]}}"#,
+        rects.join(",")
+    );
+    let mut failures = vec![];
+    for (name, show) in cases {
+        let bytes = page(show);
+        let len = bytes.len();
+        let marks = marks.clone();
+        let outcome = measured(name, move || {
+            let out = call_static("redact.apply", &marks, vec![bytes]).unwrap();
+            let report: serde_json::Value = serde_json::from_str(&out.json).unwrap();
+            assert!(report["glyphs"].as_u64().unwrap() > 10_000, "{report}");
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, len, &outcome, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

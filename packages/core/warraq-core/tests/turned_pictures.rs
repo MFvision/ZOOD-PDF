@@ -74,7 +74,10 @@ fn page_of(scan: Stream, media: [i64; 4], cm: &str, rotate: i64) -> Document {
 
 /// The first page in grey, half as large, its rows from the top.
 fn grey(doc: &Document) -> (usize, usize, Vec<i32>) {
-    let page = doc.render_page(0, 0.5).unwrap();
+    grey_of(doc.render_page(0, 0.5).unwrap())
+}
+
+fn grey_of(page: warraq_render::Bitmap) -> (usize, usize, Vec<i32>) {
     let grey = page.rgba.chunks(4).map(|p| i32::from(p[1])).collect();
     (page.width as usize, page.height as usize, grey)
 }
@@ -126,11 +129,14 @@ fn a_scan_in_jpeg_2000_is_as_sharp_however_it_is_turned() {
 #[test]
 fn a_scan_cut_by_the_pages_corner_is_as_sharp_as_one_shown_whole() {
     let cm = "1600 0 0 1600 -800 -124";
-    let (w, h, px) = grey(&drawn_in([-800, 0, WIDE, 1476], cm, 0));
+    // As the reader draws it, whose sharpness is asked, not what PDFium paints
+    // in the computer app.
+    let seen = |doc: &Document| grey_of(doc.look_at_page(0, 0.5).unwrap());
+    let (w, h, px) = seen(&drawn_in([-800, 0, WIDE, 1476], cm, 0));
     let (left, top) = (w - WIDE as usize / 2, h - HIGH as usize / 2);
     let rows = px.chunks(w).skip(top).flat_map(|row| &row[left..]);
     let want = (w - left, h - top, rows.copied().collect());
-    let off = apart(&grey(&drawn_by(cm, 0)), &want);
+    let off = apart(&seen(&drawn_by(cm, 0)), &want);
     assert!(off < 0.25, "{off}");
 }
 

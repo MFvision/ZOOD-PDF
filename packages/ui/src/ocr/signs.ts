@@ -145,12 +145,15 @@ export function withSigns(page: GreyLine, word: LineWord, cell: Box = word.box):
   const arabic = lone && /^[٠-٩]+$/.test(word.text);
   // An m is one piece of ink and wide: only strokes that stand apart, more of them than letters, are 1s.
   const least = !lone || NUMBER.test(bare) ? 0 : STROKES.test(word.text) ? word.text.length + 1 : BROKEN_ONES.test(word.text) ? 2 : 0;
+  // -11 with its minus in its print is no 11 (`edges.ts`).
+  const less = lone && /^-\d[\d.,]*$/.test(word.text);
   const broken = lone && !NUMBER.test(bare) && BROKEN.test(word.text);
   if (!NUMBER.test(bare) && !least && !broken && !arabic) return { word, unclear: false };
   const cut = cutLine(page, [cell[0] - 2, cell[1], cell[2] + 2, cell[3]], false);
   if (!cut || cut.line.data.length > MOST_PIXELS) return { word, unclear: false };
   const { shapes, opens, closes } = withoutBrackets(shapesOf(cut.line).filter((shape) => !isRule(shape, cut.line)));
   const seen = skeletonOf(shapes, bracketed ? 1 : 2);
+  if (less && seen?.digits === word.text.replace(/\D/g, '').length) return { word, unclear: false };
   if (arabic) {
     // Two strokes beside each other were read as one: «١١» came back as ١.
     if (!seen?.apart || seen.digits <= word.text.length) return { word, unclear: false };
@@ -247,16 +250,17 @@ function checked(word: LineWord, seen: Skeleton | null, shapes: readonly Shape[]
 }
 
 /** Whether a piece of ink is a line of the table, and none of the number's. */
-function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
+export function isRule(shape: Shape, { width, height: high }: GreyLine): boolean {
   const wide = shape.x1 - shape.x0;
   // Two lines that meet are one piece, as large as the cell: beside it the digits were too small to be any, and the 7 that came of 71 stood (2027-01-01).
   const atEdges = (shape.x0 === 0 || shape.x1 === width) && (shape.y0 === 0 || shape.y1 === high);
-  if (atEdges && wide >= CORNER_LONG * width && height(shape) >= CORNER_LONG * high && shape.ink <= CORNER_INK * wide * height(shape)) return true;
-  return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high));
+  // So are the four sides of a close cell, one piece around all that stands in it: «120كم» there was «0كم».
+  if ((atEdges || !shape.leans) && wide >= CORNER_LONG * width && height(shape) >= CORNER_LONG * high && shape.ink <= CORNER_INK * wide * height(shape)) return true;
+  return (height(shape) >= RULE_LONG * high && wide <= RULE_THIN * height(shape)) || (wide >= RULE_LONG * width && height(shape) <= RULE_THIN * wide && (shape.y0 === 0 || shape.y1 === high || (shape.x0 === 0 && shape.x1 === width)));
 }
 
 /** The pieces without a bracket at either end, and whether one stood there. */
-function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; opens: boolean; closes: boolean } {
+export function withoutBrackets(shapes: readonly Shape[]): { shapes: readonly Shape[]; opens: boolean; closes: boolean } {
   const inOrder = shapes.filter((s) => s.x1 > s.x0).sort((a, b) => a.x0 - b.x0);
   const [first, last] = [inOrder[0], inOrder[inOrder.length - 1]];
   const among = inOrder.slice(1, -1).filter((s) => !s.leans);
@@ -277,27 +281,52 @@ export function piecesIn(page: GreyLine, word: LineWord): number {
 }
 
 const RANGE = /^(?:(\d{1,3})-(\d{1,3})|([٠-٩]{1,3})-([٠-٩]{1,3}))$/;
+/** Groups of digits of one kind, the last of them beginning with a 0 and the first not. */
+const PHONE_TURNED = /^(?:[1-9]\d*(?:-\d+)*-0\d+|[١-٩][٠-٩]*(?:-[٠-٩]+)*-٠[٠-٩]+)$/;
+/** A date written from its year, 2027-02-01. */
+const YEAR_FIRST = /^\d{4}-\d\d-\d\d$/;
 const LETTERS = /[\u0621-\u064A]{2}/;
 
 /**
  * The words of a line with its ranges written from their beginning. Print sets
  * «من 5-7 أيام» with the 5 on the right, where the Arabic reader starts, and a
  * word is read from its left end: «7-5». Beside Arabic words, or in Arabic
- * digits, a range that falls is one that was turned. Longer numbers, phones
- * among them, stay as they stand.
+ * digits, a range that falls is one that was turned. So is a telephone number
+ * («٠١١-٢٢٢-٣٣٤٤») that ends in the group beginning with its 0: a search for
+ * it found nothing. Other long numbers stay as they stand. So does one in the
+ * digits 0 to 9 after a Latin word, which print sets from the left in an Arabic
+ * line too: «المرجع Ref 2026-045» was saved as 045-2026. The reader may name
+ * that word after the number, or read it as figures, so a long one is turned
+ * only right after an Arabic word, with no Latin one or bare figures on its left.
  */
 export function rangesInOrder(line: readonly LineWord[]): LineWord[] {
   const arabic = line.some((word) => LETTERS.test(word.text));
+  const isLatin = (text: string) => /\p{Script=Latin}\P{L}*$/u.test(text);
+  let latin = false;
+  let before = '';
   return line.map((word) => {
+    const last = before;
+    if (/[\p{L}\p{N}]/u.test(word.text)) before = word.text;
+    if (/\p{L}/u.test(word.text)) latin = isLatin(word.text);
+    const arabicDigits = /[٠-٩]/.test(word.text);
+    if (!arabicDigits && (!arabic || latin)) return word;
+    const onLeft = () => line.filter((other) => other.box[0] < word.box[0]).sort((a, b) => b.box[0] - a.box[0])[0]?.text ?? '';
+    const afterArabic = () => /\p{Script=Arabic}\P{L}*$/u.test(last) && !/[٠-٩\d]/.test(last) && !isLatin(onLeft()) && !/^\d+$/.test(onLeft());
+    const turned = PHONE_TURNED.test(word.text) && !YEAR_FIRST.test(word.text);
+    if (turned && (arabicDigits || afterArabic())) {
+      // The next one, beside it, is after the same word.
+      before = last;
+      return { ...word, text: word.text.split('-').reverse().join('-') };
+    }
     const [, a, b, c, d] = RANGE.exec(word.text) ?? [];
     const [from, to] = [a ?? c, b ?? d];
-    if (!from || !to || (a && !arabic)) return word;
+    if (!from || !to) return word;
     const value = (figures: string) => Number(figures.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x660)));
     return value(from) > value(to) ? { ...word, text: `${to}-${from}` } : word;
   });
 }
 
-interface Shape {
+export interface Shape {
   x0: number;
   y0: number;
   x1: number;
@@ -319,7 +348,7 @@ const LEAN_THIN = 0.3;
 const LEAN_STRAIGHT = 0.08;
 
 /** The separate pieces of ink in a line's picture, and where each lies. */
-function shapesOf(line: GreyLine): Shape[] {
+export function shapesOf(line: GreyLine): Shape[] {
   const { width, height, data } = line;
   /** 1 for ink nothing has been made of yet, and from 2 on the piece it belongs to. */
   const ink = new Uint32Array(data.length);

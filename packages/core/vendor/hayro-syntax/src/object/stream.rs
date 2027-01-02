@@ -328,15 +328,56 @@ fn parse_fallback<'a>(r: &mut Reader<'a>, dict: &Dict<'a>) -> Option<Stream<'a>>
         .or_else(|| r.forward_tag(b"\r"))?;
 
     let tail = r.tail()?;
-    let endstream_offset = find_needle(tail, b"endstream")?;
-    let data_end = trim_trailing_ascii_whitespace(&tail[..endstream_offset]);
+    // ZOOD PDF: up to the first `endstream` or `endobj` that is a word of its
+    // own, where PDFium ends it. It went on past an `endobj`, and the page said
+    // more than was on the screen (2027-01-01).
+    let end = first_end(tail)?;
+    let data_end = trim_trailing_ascii_whitespace(&tail[..end]);
     let data = tail.get(..data_end)?;
 
-    r.read_bytes(endstream_offset)?;
-    r.skip_white_spaces();
-    r.forward_tag(b"endstream")?;
+    r.read_bytes(end)?;
+    // An object may end with no `endstream`.
+    let _ = r.forward_tag(b"endstream");
 
     Some(Stream::new(data, dict.clone()))
+}
+
+/// How far past an `endstream` joined to other letters a word of its own is
+/// looked for. Twenty thousand streams that end so, in a file of 1.6 MB, each
+/// went through all of the rest and took six seconds.
+const MAX_PAST_JOINED: usize = 1 << 14;
+
+/// Where the first `endstream` or `endobj` of `data` is that stands as a word,
+/// or where the first `endstream` is when none does. One right at the data,
+/// with no line end, counts when the object ends after it.
+fn first_end(data: &[u8]) -> Option<usize> {
+    let blank = |at: usize| data.get(at).is_none_or(|b| is_white_space_character(*b));
+    let ends_object = |at: usize| {
+        let rest = data.get(at..).unwrap_or_default();
+        let next = rest.iter().position(|b| !is_white_space_character(*b));
+        next.is_none_or(|next| rest[next..].starts_with(b"endobj") && blank(at + next + 6))
+    };
+    let mut joined = None;
+    let (mut at, mut until) = (0, data.len());
+    while let Some(next) = find_needle(data.get(at..until).unwrap_or_default(), b"end") {
+        at += next;
+        let before = at.checked_sub(1).is_none_or(blank);
+        let rest = &data[at..];
+        if rest.starts_with(b"endobj") && before && blank(at + 6) {
+            return Some(at);
+        }
+        if rest.starts_with(b"endstream") {
+            if blank(at + 9) && (before || ends_object(at + 9)) {
+                return Some(at);
+            }
+            if joined.is_none() {
+                joined = Some(at);
+                until = until.min(at + MAX_PAST_JOINED);
+            }
+        }
+        at += 3;
+    }
+    joined
 }
 
 fn trim_trailing_ascii_whitespace(data: &[u8]) -> usize {
@@ -400,6 +441,28 @@ mod tests {
             .unwrap();
 
         assert_eq!(stream.data, b"abcdefghij");
+    }
+
+    #[test]
+    fn a_stream_with_a_wrong_length_ends_at_the_first_word_that_ends_one() {
+        for (data, read) in [
+            ("ab endobj cd\nendstream\nendobj", "ab"),
+            ("ab endstream cd\nendstream\nendobj", "ab"),
+            ("ab.endstream cd\nendstream\nendobj", "ab.endstream cd"),
+            ("ab.endobj cd\nendstream\nendobj", "ab.endobj cd"),
+            ("ab\nendobj", "ab"),
+            ("abendstream\nendobj", "ab"),
+            ("abendstream cd", "ab"),
+            ("ab\nendstreamendobj\n", "ab"),
+            ("abendstream endobjb\nendstream", "abendstream endobjb"),
+        ] {
+            for length in ["/Length 1", "/Length 999", ""] {
+                let data = format!("<< {length} >> stream\n{data}");
+                let mut r = Reader::new(data.as_bytes());
+                let stream = r.read_with_context::<Stream<'_>>(&ReaderContext::dummy());
+                assert_eq!(stream.unwrap().data, read.as_bytes(), "{data}");
+            }
+        }
     }
 
     #[test]

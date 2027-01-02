@@ -51,6 +51,7 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { keepPlace } from '../embed/samePlace';
 import { tookToo } from '../redact/tookToo';
+import type { RedactAnswer } from '../redact/tookToo';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { loadEditFont, loadFieldFaces } from '../edit/editFont';
@@ -73,6 +74,7 @@ import { changesUnderWay } from './underWay';
 import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
+import { glided } from '../embed/readingKeys';
 import { asksForPassword } from './openCopy';
 import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -357,7 +359,7 @@ export interface AppServices {
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
   embedOpened: () => void;
   /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
-  embedLoaded: (bytes: ArrayBuffer) => void;
+  embedLoaded: (bytes: ArrayBuffer, id: string) => void;
   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
   viewFailed: (firstOpen: boolean) => void;
   /** Runs one of the EmbedPDF viewer's registered commands (ADR-0007). */
@@ -834,6 +836,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [truth],
   );
+  /** The bytes of the file last brought on screen in another's place: until the view has loaded them it shows that other one. */
+  const comingRef = useRef<ArrayBuffer | null>(null);
   /** The files on the other side of each step of the undo history (`edit.stack`). */
   const [copies] = useState(createFileCopies);
   /** The histories of the documents in the background tabs. */
@@ -1293,6 +1297,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           own = await readChosenFile(nativePathOf(file)!).then((picked) => picked.bytes, () => null);
         }
         const opened = await client.open(bytes, password);
+        if (parked) await glided();
         if (sequence !== openSequence.current) return await openBehind(sequence, file, password, options, renewed, { opened });
         // The document being left was read a moment ago, and the other file
         // has been opened since. Changed meanwhile (a letter typed, a stroke
@@ -1310,6 +1315,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         let history: AppState['edit']['stack'] | undefined;
         // The page the file on screen is on, or was asked for: read again in place, it comes back there.
         const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        // And the tab being left the page it is on now: a page turned a moment
+        // before the other tab was clicked arrives while that file opens (row G23).
+        if (parked) parked = { ...parked, page: pageHere };
         // A page asked for in the file being left is kept with its tab, not gone to in this one.
         forgetWantedHere();
         // Held from here, not from when the view takes the file up: the page box shows first.
@@ -1362,6 +1370,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // At once: from here the view's side of the file is these bytes,
         // not the document it still shows (`docTruth.ts`).
         giveView(kept);
+        comingRef.current = kept;
         savedBytesRef.current = own;
         setOpenedFile(file);
         forgetLayerView();
@@ -2078,7 +2087,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * EmbedPDF has loaded the bytes it was given: from here its own copy is
    * the one to read. Until then the bytes themselves are (`docTruth.ts`).
    */
-  const embedLoaded = useCallback((bytes: ArrayBuffer) => truth.viewLoaded(bytes), [truth]);
+  const embedLoaded = useCallback((bytes: ArrayBuffer, id: string) => truth.viewLoaded(bytes, id), [truth]);
 
   /** EmbedPDF opened a file: a switch back to it is complete. */
   const embedOpened = useCallback(() => {
@@ -2111,10 +2120,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!embed) return;
     return watch(embed, {
       onPage: (page) => {
+        // The page of the file just left: it was told to the one coming, whose
+        // tab then kept it as its own (row G23, second judge, 2027-01-01).
+        const behind = truth.viewBehind<ArrayBuffer>();
+        if (behind !== null && behind === comingRef.current) return;
         if (!warraqOwnsDocument(stateRef.current)) dispatch({ type: 'SET_CURRENT_PAGE', page });
       },
       onHistory: setEmbedHistory,
       onChange: () => {
+        truth.viewChanged();
         truth.changed();
         // Something drawn or filled in: what had been undone before it can no
         // longer be redone, or the redo would put back a file without it.
@@ -2325,6 +2339,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // to bytes it has not loaded, so they are the file. This used to wait
     // for the view, up to 20 s, and then asked it anyway: on a 95-page file
     // Save wrote the page that had just been deleted (2026-12-21).
+    // Unless something was done there all the same: then the page showed
+    // another document than the one in front. Save waits until it shows the
+    // right one, or says it could not save; it never says "saved" of a file
+    // without what the person just did.
+    if (truth.viewStrayed()) await truth.whenViewCaughtUp(HANDOVER_LIMIT_MS);
     const behind = truth.viewBehind<ArrayBuffer>();
     // A copy: the caller may hand its bytes to the engine, which takes them over.
     if (behind) return { bytes: behind.slice(0), generation: truth.generation() };
@@ -2337,6 +2356,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // tool down before then discards them — a first attempt at this did exactly
     // that — so while a drawing tool is active, Save waits the strokes out.
     const id = provides<{ getActiveDocumentId(): string | null }>('document-manager')?.getActiveDocumentId();
+    // Another document on the page than the one in front: its bytes are never this file's.
+    if (!truth.viewShows(id ?? null)) throw new NotCurrentError();
     if (id) {
       const scope = provides<{
         forDocument(documentId: string): {
@@ -3020,7 +3041,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!own || generation === undefined) throw new NotCurrentError();
         return await underWay(
           (async () => {
-            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            const { result, blobs } = await client.callStatic<RedactAnswer>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
             // Pressed twice: the first press applied them.
             if (!blobs[0]) return true;
             if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();

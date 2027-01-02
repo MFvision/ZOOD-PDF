@@ -192,6 +192,17 @@ const moments = {
     if (await page.locator('.ask-island').isVisible()) throw new Error('the card came back');
     await page.close();
   },
+  // Found once in four runs on a busy computer (the thread that joins 1.0, 2027-01-01): nothing looked between the wait and the next look.
+  'Esc just after a guided click, while what it opened has time to show: the screen is not looked at again': async () => {
+    const page = await begin(requests['steps clicked in ZOOD PDF']);
+    await page.waitForFunction(() => globalThis.__calls.some((one) => one.cmd === 'ask_click'), null, { timeout: 20_000 });
+    await page.waitForTimeout(250);
+    await page.evaluate(() => globalThis.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape' })));
+    await page.waitForTimeout(1600);
+    const looks = await page.evaluate(() => globalThis.__calls.filter((one) => one.cmd === 'ask_look_again').length);
+    if (looks) throw new Error(`looked again ${looks} time(s) after Esc`);
+    await page.close();
+  },
   'Esc right after "Keep it as Word" was pressed: nothing is saved or opened': async () => {
     const page = await openIsland(browser, base, {});
     await page.evaluate(drive, { replies: { '-answer': longer } });
