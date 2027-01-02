@@ -29,11 +29,13 @@ Bundle: /mnt/project-files/fix-branches-1231/v1-five-dd8730ab.bundle. The builde
         17 number pages, 1,914 corrections (1,589 touch no number): a number changed by 534 before, 153 after (what is left: blanks PDFium reads otherwise, L183);
             381 cured, 24 better in part, 0 where the repair changes a number that the code before left alone
         20 hyphen pages, 3,475 corrections (3,140 touch no number): 398 before, 247 after; 151 cured, 35 better in part, 0 worse.
-            What is left there is the same before and after: codes broken at a line end (L124's, and "B-12" written back
-            as "-12B" on one page set, old), numbers the page broke at a line end (L182)
+            What is left there is the same before and after: codes broken at a line end (L124's), numbers the page broke
+            at a line end (L182), and "B-12" which PDFium READS as "-12B" after a correction on one page set while the
+            picture shows "B-12" as before (looked at: no fault)
         15 pages of numbered points beside Latin words ("1- PDF موقع 2- Excel محدث"), 1,139 corrections: 43 cured, 27 better
             in part, 0 worse (the point's number kept as seen where it turned before: "3-" for "-3" after the Latin word
-            behind it was deleted). Left, the same before and after: "A4" written back as "4A" (old)
+            behind it was deleted). Left, the same before and after: PDFium reads "A4" as "4A" after some corrections;
+            the picture shows "A4" unchanged (looked at: no fault)
         Together: 6,528 corrections, 661 better (575 wholly), none worse.
    d. cmpall (the same correction by both builds, picture against picture):
         in texts that both builds read the same, the very same picture: numbered points (4 pages) 892 of 892, browser pages
@@ -67,7 +69,9 @@ Bundle: /mnt/project-files/fix-branches-1231/v1-five-dd8730ab.bundle. The builde
      then run from the left and the plus stays behind "966" as it was seen ("966+ 11 456 7890 too"). 5 of 1,914 corrections,
      all of this shape; the code before set it "+966 11 456 7890 too". No digit is lost. On purpose by the builder's note
      (groups that only blanks part run as their sentence does).
-   - L182 (a number broken at a line end), L183 (two numbers with no blank), "B-12" written back as "-12B": old, unchanged.
+   - L182 (a number broken at a line end), L183 (two numbers with no blank): old, unchanged.
+   - Corrected 14:35 UTC: "B-12" as "-12B" and "A4" as "4A" are PDFium's reading of the saved page only; drawn, both are
+     as they were. Not faults.
    - Not judged here: the second half (PDF to Word, d8fdfda0: the third judge), the iPhone's own box (P69).
    - Not run by me: Windows, a real Mac, the iPhone.
 
