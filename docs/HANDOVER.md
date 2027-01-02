@@ -908,6 +908,10 @@ page is not marked; the lighter model still gets facts of history wrong, and not
   were taken for questions about the world, and the model said "no" or a name with the window unread. They are read from the
   window now (`asksOfAPaper`), with "this is from what shows on your screen, not from every page" beside the answer. With nothing in
   front to read, ZOOD says that it sees no paper. Not tried with the real model.
+- **A question taken for one about the world, with a paper open in front** (K62). "Are pets allowed?" got "yes" over a lease that says
+  no. Most of the judge's second list of wordings is known now, and under any other such answer stands "I did not look at your screen
+  for this. To ask about what is on it, add “on my screen”". Not beside "what is the capital of France?", a joke, or over a window
+  with nothing to read (Finder, settings). Not tried with the real model.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 

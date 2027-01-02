@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asksWhatItSays } from './chosenFile';
+import { asksOfAPaper, asksOfTheWorld, asksWhatItSays } from './chosenFile';
 
 const CONTRACT = ['Contract.pdf'];
 
@@ -194,5 +194,59 @@ describe('a question about what a chosen file says', () => {
   it('leaves "it" to the answer before, and not a file that is named', () => {
     expect(asksWhatItSays('when does it end?', CONTRACT, false)).toBe(false);
     expect(asksWhatItSays('when does this contract end?', CONTRACT, false)).toBe(true);
+  });
+});
+
+describe('the paper open in front, asked about in other words (K62)', () => {
+  it.each([
+    'is a deposit required?',
+    'how much notice do I need to give?',
+    'do I have to give notice before leaving?',
+    'are pets allowed?',
+    'which court handles disputes?',
+    'what currency is it in?',
+    'can they raise the rent?',
+    'how much tax did they add?',
+    "what's the account number?",
+    'did they give us a discount?',
+    'what items are on it?',
+    'is there anything about confidentiality?',
+    'give me a one line summary',
+    'هل لازم أعطيهم إشعار قبل ما أطلع؟',
+    'هل فيه فترة تجربة؟',
+    'هل الأسعار شاملة الضريبة؟',
+    'وش رقم الحساب؟',
+    'وش البنود المهمة؟',
+    'هل يغطي الأسنان؟',
+    'وش نطاق العمل؟',
+    'هل يحق لهم يرفعون الإيجار؟',
+  ])('%s is asked of the paper', (words) => {
+    expect(asksOfAPaper(words)).toBe(true);
+  });
+  it.each([
+    'how long is the warranty on a Toyota?',
+    'how many vacation days do Saudi employees get?',
+    'is a visa required for Turkey?',
+    'are dogs allowed on planes?',
+    'which party won the election?',
+    'which city is the largest in the world?',
+    'will they increase fuel prices?',
+    'did they win the match?',
+    'is there anything about football today?',
+    'how do I write a notice?',
+    'كم مدة الضمان على آيفون؟',
+    'متى تبدأ الدراسة؟',
+    'هل لازم فيزا لتركيا؟',
+    'هل ممنوع التصوير في المطار؟',
+    'هل لازم أشرب ماء كثير؟',
+    'وش رقم الإسعاف؟',
+  ])('%s is not', (words) => {
+    expect(asksOfAPaper(words)).toBe(false);
+  });
+  it.each(['what is a contract?', 'what is the capital of France?', 'who wrote Hamlet?', 'how do I boil an egg?', 'وش عاصمة فرنسا؟', 'كيف أكتب عقد؟'])('%s is plainly of the world', (words) => {
+    expect(asksOfTheWorld(words)).toBe(true);
+  });
+  it.each(['who keeps the deposit?', 'is parking free?', 'what percentage do I keep?', 'هل يسمحون بالحيوانات؟'])('%s may be of what is in front', (words) => {
+    expect(asksOfTheWorld(words)).toBe(false);
   });
 });

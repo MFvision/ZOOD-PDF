@@ -201,7 +201,7 @@ import {
 import type { QuickKey, TidyPreview } from './quick';
 import type { QuietWatch } from './listen';
 import { readWindow, warmUp } from './read';
-import { asksOfAPaper, asksWhatItSays } from './chosenFile';
+import { asksOfAPaper, asksOfTheWorld, asksWhatItSays } from './chosenFile';
 import { aboutSize, sizeAnswer, sizeAsked, withSizes } from './fileSize';
 import type { SizedFile } from './fileSize';
 import { chosenBrain, configureAsk, followStruck, onMac, readAskPreferences, readyBrain, readyEar, struckToTell, tapKeyLabel, upgradeBrain, isLighter, writerFor } from './settings';
@@ -426,6 +426,14 @@ function resultOf(phase: Phase): string {
   return [phase.decision.say, phase.decision.text].filter(Boolean).join('\n\n');
 }
 
+/** Apps whose windows hold nothing a question could be about: a list of files, settings, a song. */
+const NOTHING_TO_READ = /\b(?:finder|explorer|desktop|(?:system )?settings|calculator|spotify|music|program manager)\b/i;
+
+/** Whether something that can be read is open in front: a document, a page, an email. */
+function inFront(moment: HostMoment): boolean {
+  return (moment.app !== '' || moment.title !== '') && !NOTHING_TO_READ.test(moment.app || moment.title);
+}
+
 /** A file's name without its folders. */
 function baseName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -613,6 +621,8 @@ function Island() {
   const unreadSaid = useRef('');
   /** The names of the files chosen for this request that nobody has read: every answer written beside them says so. */
   const notRead = useRef<readonly string[]>([]);
+  /** A question was answered as the world's with something to read in front, which was not looked at. */
+  const notLooked = useRef(false);
   /** A request split into steps, done one after another (`agent.ts`). */
   const plan = useRef<PlanRun | null>(null);
   const [planView, setPlanView] = useState<PlanView | null>(null);
@@ -1945,11 +1955,14 @@ function Island() {
    * What stands under an answer: `note`, and that a chosen file was not read
    * for it. Wordings that ask what a file says will always be missed, and
    * the lighter model then says "12 months" of a warranty it never saw.
+   * The same of a paper open in front: "are pets allowed?" was taken for a
+   * question about the world and answered "yes" over a lease that says no (K62).
    */
   const besideAnswer = (note: string, language: 'ar' | 'en'): string => {
     const names = notRead.current;
     const unread = names.length === 0 ? '' : translate(language, names.length > 1 ? 'ask.unread.notFromMany' : 'ask.unread.notFrom', { name: names[0]!, count: names.length });
-    return [note, unread].filter(Boolean).join(' ');
+    const away = names.length === 0 && notLooked.current ? translate(language, 'ask.unread.screen') : '';
+    return [note, unread, away].filter(Boolean).join(' ');
   };
 
   /** "What is this contract about?" of a file that is only chosen: said that nobody has read it, no model asked. False when it asks something else. */
@@ -2006,6 +2019,7 @@ function Island() {
     const told = how.history?.length || plan.current?.done.length || readJournal().facts.length;
     const ofChosen = (await still(mine, linesOfChosen(question, moment))) ?? [];
     notRead.current = ofChosen.length || onlyAFeeling(whole) ? [] : moment.files.map(baseName);
+    notLooked.current = how.general && inFront(moment) && asksAGeneralQuestion(question) && !asksForText(question) && !asksOfTheWorld(question) && !onlyAFeeling(whole);
     const documents = ofChosen.length ? ofChosen : await still(mine, lookUp(how.general ? '' : moment.title, `${text}\n${question}`));
     if (ofPaper && !text && !screen && !told && !documents.length && !sized) return sayOnly(whole, translate(language, 'ask.unread.nothing'), spoken, true);
     // One window size for every answer on this computer: the kept instructions go back into it.
@@ -2439,6 +2453,7 @@ function Island() {
     const id = `ask-${Date.now()}-${asked}`;
     const moment = momentOf(await still(mine, invokeHost('ask_moment')));
     notRead.current = [];
+    notLooked.current = false;
     // "Is this file under 5 MB?": from the file itself, before anything that would guess.
     if (!chosen && !past && refused === null && !replying && (await still(mine, sizeLane(words, spoken, moment)))) return;
     // "What is this contract about?" of a file nobody has opened. With a tool named beside it, the planner reads it first.

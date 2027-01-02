@@ -597,6 +597,26 @@ for (const [words, planned, locale] of [
     check(/shows on your screen, not from every page|يظهر على شاشتك فقط/.test(note), `beside it: ${note}`);
     await page.close();
   };
+// No list of wordings is whole. Where such a question is answered as the world's with a lease in front, ZOOD says that it did
+// not look: "who keeps the deposit?" and "are pets allowed?" were answered against what the page says (the judge, 2027-01-01, K62).
+for (const [words, locale, window, line] of [
+  ['what percentage do I keep?', 'en-US', lease.window, true],
+  ['هل يسمحون بالحيوانات؟', 'ar', lease.window, true],
+  ['what is the capital of France?', 'en-US', lease.window, false],
+  ['tell me a joke', 'en-US', lease.window, false],
+  ['what percentage do I keep?', 'en-US', { app: 'Finder', title: 'Downloads', lines: ['Contract.pdf'] }, false],
+])
+  cases[`"${words}" over ${window.app}: ${line ? 'it is said that the screen was not looked at' : 'nothing is said of the screen'}`] = async () => {
+    const page = await openIsland(browser, base, { files: [], window }, { locale });
+    await type(page, words);
+    await page.waitForFunction(() => globalThis.__pending().some((id) => id.includes('-answer')), null, { timeout: 60_000 });
+    await reply(page, '-answer', locale === 'ar' ? 'نعم، يسمحون بها في أغلب الأماكن.' : 'You keep about half of it in most cases.');
+    await page.waitForFunction(() => !globalThis.__pending().length && /about half|أغلب الأماكن/.test(globalThis.document.body.innerText), null, { timeout: 8000 });
+    await page.waitForTimeout(400);
+    const shown = await card(page);
+    check(/did not look at your screen|لم أنظر إلى شاشتك/.test(shown) === line, `on the card: ${shown}`);
+    await page.close();
+  };
 cases['"how much is the rent?" with nothing chosen and nothing in front: said that there is no paper to see'] = async () => {
   const page = await openIsland(browser, base, { files: [] }, { locale: 'en-US' });
   await type(page, 'how much is the rent?');

@@ -102,9 +102,9 @@ const A_KIND = new RegExp(`^(?:${NOUN_EN}|(?:ال)?${NOUN_AR})$`);
 // What papers have in them, asked with no paper named: "is there a termination clause?", «متى موعد الدفع؟». Left to the
 // model, 23 of 82 such questions were, and it said "12 months" of a warranty nobody had read (the judge, 2027-01-01).
 const IN_PAPERS_EN =
-  '(?:rent|payments?|installments?|instalments?|invoice|penalt(?:y|ies)|late fees?|fees?|fine|deposit|down payment|warranty|guarantee|notice|notice period|termination|terms?|clauses?|landlord|tenant|lessor|lessee|supplier|vendor|contractor|buyer|seller|client|customer|employer|employee|part(?:y|ies)|first party|second party|salary|allowances?|bonus|probation(?: period)?|working hours|overtime|vat|tax|total|subtotal|amount|balance|discount|price|cost|delivery|delivery date|due date|duration|annual leave|sick leave|vacation|obligations?|responsibilit(?:y|ies)|liability|insurance|coverage|deductible|jurisdiction|governing law|signatures?|signatory|expiry|expiration|renewal|auto renewal|effective date|start date|end date|scope(?: of work)?|deliverables|milestones|arbitration|non compete|confidentiality|exclusivity|contract|agreement|lease|policy|invoice number|reference number|bank account|address|phone number|recommendations?|conclusions?|findings|results|results section)';
+  '(?:rent|payments?|installments?|instalments?|invoice|penalt(?:y|ies)|late fees?|fees?|fine|deposit|down payment|warranty|guarantee|notice|notice period|termination|terms?|clauses?|landlord|tenant|lessor|lessee|supplier|vendor|contractor|buyer|seller|client|customer|employer|employee|part(?:y|ies)|first party|second party|salary|allowances?|bonus|probation(?: period)?|working hours|overtime|vat|tax|total|subtotal|amount|balance|discount|price|cost|delivery|delivery date|due date|duration|annual leave|sick leave|vacation|obligations?|responsibilit(?:y|ies)|liability|insurance|coverage|deductible|jurisdiction|governing law|signatures?|signatory|expiry|expiration|renewal|auto renewal|effective date|start date|end date|scope(?: of work)?|deliverables|milestones|arbitration|non compete|confidentiality|exclusivity|contract|agreement|lease|policy|invoice number|reference number|account number|iban|currency|bank account|address|phone number|recommendations?|conclusions?|findings|results|results section)';
 /** Asked of the world and not of a paper: "what is the average salary", "the laws in Saudi". */
-const OF_THE_WORLD = /(?:^| )(?:average|typical|typically|usual|usually|normal|normally|generally|in general|best|minimum wage|laws?|legal|market|gold|oil|dollars?|euros?|riyals?|zakat|ramadan|eid|hajj|visa|iqama|country|world|mean|means|meaning|stand for|definition|example|examples|difference)(?= |$)|(?:^| )in (?!this|that|the (?:contract|agreement|lease|invoice|policy|file|document|report|letter)|it|my|our|total|advance|full|cash|case|writing|words|arabic|english)\S+(?: \S+)?$|(?:^| )(?:متوسط|عاده|غالبا|افضل|قانون|قوانين|الالكترونيه|القيمه المضافه|نظام العمل|يعني|معني|تعريف|الفرق|الذهب|الدولار|الزكاه|رمضان|العيد|الحج)(?= |$)|(?:^| )(?:في |ب)(?:ال)?(?:سعوديه|رياض|جده|عالم|امارات|مملكه)(?= |$)/;
+const OF_THE_WORLD = /(?:^| )(?:average|typical|typically|usual|usually|normal|normally|generally|in general|best|minimum wage|laws?|legal|market|gold|oil|dollars?|euros?|riyals?|zakat|ramadan|eid|hajj|visa|iqama|saudi|toyota|iphone|ipad|laptop|country|world|mean|means|meaning|stand for|definition|example|examples|difference)(?= |$)|(?:^| )in (?!this|that|the (?:contract|agreement|lease|invoice|policy|file|document|report|letter)|it|my|our|total|advance|full|cash|case|writing|words|arabic|english)\S+(?: \S+)?$|(?:^| )(?:متوسط|عاده|غالبا|افضل|قانون|قوانين|الالكترونيه|القيمه المضافه|نظام العمل|يعني|معني|تعريف|الفرق|الذهب|الدولار|الزكاه|رمضان|العيد|الحج|الدراس[هة]|ايفون|ايباد|تويوتا)(?= |$)|(?:^| )(?:في |ب)(?:ال)?(?:سعوديه|رياض|جده|عالم|امارات|مملكه)(?= |$)/;
 const PART_OF_ONE_EN = new RegExp(
   `^${POLITE_EN}(?!.*(?:^| )my (?:phone|mobile|address|email|bank|name|id)(?= |$))(?:${[
     `(?:is|are|was|were) there (?:an?|any|some) (?:\\S+ ){0,2}${IN_PAPERS_EN}(?: .*)?`,
@@ -123,6 +123,15 @@ const PART_OF_ONE_EN = new RegExp(
     `(?:is|are) (?:the )?\\S+ (?:included|refundable|covered)(?: .*)?`,
     `(?:do|did|will|when do|when will) (?:we|i) (?:get|have|receive) (?:an?|any|the|paid)(?: (?:\\S+ )?${IN_PAPERS_EN})?(?: .*)?`,
     `who (?:is|are) (?:it|they|we) (?:with|for|from|addressed to|between)`,
+    // Read by the model as the world's, each with the paper saying otherwise in front (the judge's second list, 2027-01-01).
+    `(?:is|are) (?:an? |the )?(?:${IN_PAPERS_EN} (?:required|needed)|(?:pets|guests|smoking|subletting|refunds|returns|extensions) (?:allowed|permitted))`,
+    `(?:do|must|should|how much|how many \\S+) (?:.*)?(?:^| )notice(?: .*)?`,
+    `(?:can|could|may|will|did|do) (?:they|the (?:landlord|tenant|owner|employer|supplier|company|client|buyer|seller)) (?:raise|increase|change|cancel|end|terminate|give|charge|add|include|agree to|keep|owe|promise|offer|refund)(?: \\S+){0,2} ${IN_PAPERS_EN}(?: early| us| me| first)?`,
+    `how much (?:tax|vat|discount|interest|deposit|rent|notice) (?:did|do|does|will|must|should) (?:they|we|i)(?: .*)?`,
+    `which (?:court|law|bank|currency|party) (?:applies|handles|governs|pays|signs|signed|is responsible|must|has to|can)(?: .*)?|what law (?:applies|governs)(?: .*)?`,
+    `is there anything about (?:the |our |my )?${IN_PAPERS_EN}`,
+    `(?:what|which|is|are|how) .* (?:in|on) it|what .* is it in`,
+    `(?:give|show|tell|write)(?: me| us)? (?:an? |the )?(?:one|two|three|\\d)[ -](?:line|sentence|point) summary`,
   ].join('|')})$`,
 );
 const IN_PAPERS_AR =
@@ -140,6 +149,12 @@ const PART_OF_ONE_AR = new RegExp(
     `(?:كم|وش) (?:باقي|بقي|المتبقي|المطلوب) (?:علي|علينا|مني|منا|لنا|لي)(?: .*)?`,
     `ال\\S+ (?:مشمول|مشموله|يشمل|تشمل|مدفوع|مدفوعه|مسترد|مسترده|ضمن)(?: .*)?`,
     `(?:كم|وش|ماهي|ما هي) (?:راتبي|اجازتي|اجازاتي|التزاماتي|التزاماتنا|حقوقي|حقوقنا|مسوولياتي|مسوولياتنا|مستحقاتي|مستحقاتنا)(?: .*)?`,
+    `(?:لازم|يلزم|يلزمني) .*(?:اشعار|كفيل|ضامن|عربون|تامين)(?: .*)?`,
+    `(?:يحق لهم|يقدرون) (?:ان )?\\S+ ${IN_PAPERS_AR}`,
+    `(?:وش|ايش|كم|ما|ماهو) (?:هو )?(?:رقم (?:ال)?(?:حساب|ايبان|فاتوره|عقد|مرجع)|نطاق العمل|ال(?:بنود|شروط|نقاط) (?:المهمه|الاساسيه|الرئيسيه))(?: .*)?`,
+    `(?:فيه|فيها|يوجد|هناك) (?:فتره|مهله|مده) \\S+`,
+    `(?:ال)?(?:اسعار|مبالغ|رسوم|ايجار|سعر|مبلغ) (?:شامله?|تشمل|يشمل)(?: .*)?`,
+    `(?:يغطي|تغطي) .*`,
     `(?:يتجدد|تتجدد|ينتهي|تنتهي|يشمل|تشمل|يتضمن|ساري|موقع|مدفوع|مدفوعه) ?.*`,
   ].join('|')})$`,
 );
@@ -185,12 +200,28 @@ export function asksOfAPaper(words: string): boolean {
   return ofAPaper(flat(words), words, true);
 }
 
+/**
+ * Plainly of the world, whatever is open in front: "what is a contract?",
+ * "who wrote Hamlet?", "the average rent in Riyadh". A paper in front cannot
+ * say otherwise of these.
+ */
+export function asksOfTheWorld(words: string): boolean {
+  const said = flat(words);
+  return (
+    OF_THE_WORLD.test(said) ||
+    /^(?:what|who) (?:is|are|was|were) (?:an? |(?:the )?(?:capital|population|president|king|ceo|currency|largest|biggest|tallest|smallest|fastest|time|weather)(?= ))|^who (?:wrote|invented|discovered|painted|founded|won)(?= )|^how (?:do|can|should) (?:i|we|you) /.test(said) ||
+    /^(?:وش|ايش|شو|ما|كم) (?:هي |هو )?(?:عاصمه|سكان|عدد سكان|الطقس|الساعه)(?= |$)|^(?:مين|من) (?:هو )?(?:كتب|كاتب|اخترع|مخترع|ملك|رييس|رئيس|فاز)(?= )|^كيف /.test(said)
+  );
+}
+
 /** `said`: the words as they are compared. */
 function ofAPaper(said: string, words: string, alone: boolean): boolean {
   if (words.length > 300 || GIVEN.test(words)) return false;
   if (toolCommand(words) !== null || (aboutSize(words) && !writtenInIt(words))) return false;
   const works = WORKS_EN.test(said) || GETS_EN.test(said) || REPLIES_EN.test(said) || WORKS_AR.test(said) || GETS_AR.test(said) || REPLIES_AR.test(said);
   if (NOT_EN.test(said) || NOT_AR.test(said)) return false;
+  // «متى تبدأ الدراسة؟»: school, not a study in a file.
+  if (/^متي \S+ (?:الدراسه|المدارس|الجامعه|المدرسه)$/.test(said)) return false;
   if (alone && (OF_ALL_OF_IT.test(said) || ((PART_OF_ONE_EN.test(said) || PART_OF_ONE_AR.test(said)) && !OF_THE_WORLD.test(said)))) return true;
   if (works || MAY_EN.test(said) || AT_A_PLACE.test(said)) return true;
   // "Can I add a password to this file?" is of what ZOOD does.
@@ -198,7 +229,7 @@ function ofAPaper(said: string, words: string, alone: boolean): boolean {
   const asked = ASKS_EN.test(said) || ASKS_AR.test(said) || /[?؟]\s*$/.test(words);
   if (!asked && !/^(?:give|show|tell) me the (?:\S+ )?\S+$/.test(said)) return false;
   if (new RegExp(FILE_EN).test(said) || new RegExp(FILE_AR).test(said)) return true;
-  if (!alone) return false;
+  if (!alone || OF_THE_WORLD.test(said)) return false;
   return (
     new RegExp(`(?:^| )${SAYS_EN}(?= |$)`).test(said) ||
     new RegExp(`^${POLITE_EN}(?:what|whats|who|when|how much|how long|which|give me|show me|tell me)?(?: ?(?:is|are|s|was|were))? ?(?:the )${PART_EN}$`).test(said) ||
