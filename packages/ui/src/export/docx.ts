@@ -1,7 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
 import type { PageSize, TextAlignment, TextLink } from '../core/types';
 import { joinedRuns, mainLook, readable, readableRuns, styledPieces } from './looks';
-import type { MainLook, OwnLook, OwnRun } from './looks';
+import type { MainLook, OwnLook, OwnRun, StyledPiece } from './looks';
+import { signed } from './numbers';
+import type { Stretch } from './numbers';
 import type { ExportFont } from './paragraphs';
 import { pageBlocks } from './structure';
 import type { ExportCell, ExportTable, LayoutTable } from './structure';
@@ -66,6 +68,8 @@ interface DocxParagraph {
   paper?: string;
   /** Words of another look. */
   runs?: readonly OwnRun[];
+  /** Its numbers that stand from the left. */
+  numbers?: readonly Stretch[];
   /** In a table's cell: no room above or below it, as the page's rows had none. */
   close?: boolean;
 }
@@ -101,28 +105,30 @@ export class DocxLinks {
  * Hyperlink style, blue and underlined); otherwise it keeps the look it
  * had, as on a page whose picture already draws it. Without `links` to
  * hold them, the text alone. `runs`: the words of another look, for which
- * `properties` is asked with it.
+ * `properties` is asked with it. `numbers`: those that stand from the left,
+ * asked for with `number`.
  */
 export function linkedRuns(
   text: string,
   textLinks: readonly TextLink[] | undefined,
-  properties: string | ((own?: OwnLook) => string),
+  properties: string | ((own?: OwnLook, number?: boolean) => string),
   links: DocxLinks | undefined,
   content: (text: string) => string,
   styled = true,
   runs?: readonly OwnRun[],
+  numbers?: readonly Stretch[],
 ): string {
-  const run = (piece: string, look?: OwnLook, style = '') => {
+  const run = ({ text: piece, look, number }: StyledPiece, style = '') => {
     // The style comes first in a run's properties.
-    const rPr = `${style}${typeof properties === 'string' ? properties : properties(look)}`;
+    const rPr = `${style}${typeof properties === 'string' ? properties : properties(look, number)}`;
     return `<w:r>${rPr ? `<w:rPr>${rPr}</w:rPr>` : ''}${content(piece)}</w:r>`;
   };
-  return styledPieces(text, links ? textLinks : undefined, runs)
+  return styledPieces(text, links ? textLinks : undefined, runs, numbers)
     .filter((piece) => piece.text.length > 0)
     .map((piece) =>
       piece.uri && links
-        ? `<w:hyperlink r:id="${links.id(piece.uri)}">${run(piece.text, piece.look, styled ? '<w:rStyle w:val="Hyperlink"/>' : '')}</w:hyperlink>`
-        : run(piece.text, piece.look),
+        ? `<w:hyperlink r:id="${links.id(piece.uri)}">${run(piece, styled ? '<w:rStyle w:val="Hyperlink"/>' : '')}</w:hyperlink>`
+        : run(piece),
     )
     .join('');
 }
@@ -149,7 +155,7 @@ function paragraphXml(p: DocxParagraph, links?: DocxLinks): string {
     p.alignment === 'end' ? '<w:jc w:val="right"/>' : '',
     p.alignment === 'justify' ? '<w:jc w:val="both"/>' : '',
   ].join('');
-  const runProperties = (own?: OwnLook) => {
+  const runProperties = (own?: OwnLook, number?: boolean) => {
     const font = own?.font ?? p.font;
     const points = own?.size ?? p.fontSize;
     const color = own?.color ?? p.color;
@@ -165,10 +171,13 @@ function paragraphXml(p: DocxParagraph, links?: DocxLinks): string {
       points === null ? '' : `<w:sz w:val="${halfPoints(points)}"/><w:szCs w:val="${halfPoints(points)}"/>`,
       own?.underline ? '<w:u w:val="single"/>' : '',
       own?.raised ? `<w:vertAlign w:val="${own.raised > 0 ? 'superscript' : 'subscript'}"/>` : '',
-      p.rtl ? '<w:rtl/>' : '',
+      // In a run from the right Word takes a number's hyphens for signs of that
+      // side too (ISO/IEC 29500-1, 17.3.2.30).
+      p.rtl && !number ? '<w:rtl/>' : '',
     ].join('');
   };
-  const runs = p.text.length > 0 ? linkedRuns(p.text, p.links, runProperties, links, runContent, true, p.runs) : '';
+  const shown = signed(p.text, p.numbers, p, p.links, p.runs);
+  const runs = p.text.length > 0 ? linkedRuns(shown.text, shown.links, runProperties, links, runContent, true, shown.runs, shown.numbers) : '';
   return `<w:p>${properties ? `<w:pPr>${properties}</w:pPr>` : ''}${runs}</w:p>`;
 }
 
@@ -260,6 +269,7 @@ export function tableXml(table: ExportTable | LayoutTable, width: number, links?
           color: look?.color,
           paper: fill,
           runs: text === grid.cell.text ? look?.runs : undefined,
+          numbers: text === grid.cell.text ? grid.cell.numbers : undefined,
           close: true,
         },
         links,
@@ -321,7 +331,7 @@ export function documentXml(pages: readonly ExportPage[], pageSize?: PageSize, l
       const main: MainLook = mainLook(p.lines ?? []);
       const runs = text === p.text && p.lines ? joinedRuns(p.lines, { ...main, font: p.font, size: p.fontSize ?? undefined }) : undefined;
       const look = { font: p.font, color: main.color, runs: runs && readableRuns(runs) };
-      return text.length > 0 ? [{ text, rtl: p.direction === 'rtl', alignment: p.alignment, fontSize: p.fontSize, pageBreakBefore: false, links: kept, ...look }] : [];
+      return text.length > 0 ? [{ text, rtl: p.direction === 'rtl', alignment: p.alignment, fontSize: p.fontSize, pageBreakBefore: false, links: kept, numbers: text === p.text ? p.numbers : undefined, ...look }] : [];
     });
     // A page without text, or opening with a table, still gets its Word page: an empty paragraph carries the break.
     const first = items[0];

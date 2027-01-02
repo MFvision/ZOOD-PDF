@@ -1,4 +1,5 @@
 import type { TextLineData, TextLink, TextRunData } from '../core/types';
+import type { Stretch } from './numbers';
 import { ownType, trimLine } from './paragraphs';
 import type { ExportFont } from './paragraphs';
 
@@ -202,12 +203,19 @@ export interface StyledPiece {
   text: string;
   uri?: string;
   look?: OwnLook;
+  /** A number that stands from the left (`numbers.ts`). */
+  number?: true;
 }
 
-/** `text` cut where its links and its own-looking stretches start and end. */
-export function styledPieces(text: string, links: readonly TextLink[] | undefined, runs: readonly OwnRun[] | undefined): StyledPiece[] {
+/** `text` cut where its links, its own-looking stretches and its numbers that stand from the left start and end. */
+export function styledPieces(
+  text: string,
+  links: readonly TextLink[] | undefined,
+  runs: readonly OwnRun[] | undefined,
+  numbers: readonly Stretch[] = [],
+): StyledPiece[] {
   const cuts = new Set([0, text.length]);
-  for (const { from, to } of [...(links ?? []), ...(runs ?? [])]) {
+  for (const { from, to } of [...(links ?? []), ...(runs ?? []), ...numbers.map(([from, to]) => ({ from, to }))]) {
     for (const cut of [from, to]) if (cut > 0 && cut < text.length) cuts.add(cut);
   }
   const at = [...cuts].sort((a, b) => a - b);
@@ -215,6 +223,7 @@ export function styledPieces(text: string, links: readonly TextLink[] | undefine
     const to = at[k + 1]!;
     const uri = links?.find((l) => l.from <= from && l.to >= to)?.uri;
     const look = runs?.find((r) => r.from <= from && r.to >= to)?.look;
-    return { text: text.slice(from, to), ...(uri ? { uri } : {}), ...(look ? { look } : {}) };
+    const number = numbers.some(([a, b]) => a <= from && b >= to);
+    return { text: text.slice(from, to), ...(uri ? { uri } : {}), ...(look ? { look } : {}), ...(number ? { number } : {}) };
   });
 }
