@@ -31,6 +31,16 @@ const WIDER: f32 = 1.25;
 const LEAST: f32 = 0.3;
 /// The page's width is looked at in at most this many steps.
 const STEPS: usize = 4_000;
+/// The least room between two columns, in the size of their letters, where one
+/// text fills its own.
+const CLOSE: f32 = 0.6;
+/// A table close over another has at least this many rows, and there is this
+/// many times the room between its rows under it, and so much more, in the
+/// height of a line.
+const APART: usize = 3;
+const MORE: (f32, f32) = (1.25, 0.15);
+/// Rows on either side of such a text that are asked where the columns are.
+const ASKED: usize = 8;
 
 /// A line that may be a row.
 #[derive(Clone)]
@@ -55,6 +65,8 @@ pub(super) struct Row {
     pub begins: bool,
     /// The fonts its letters are set in, each once.
     pub fonts: Vec<u32>,
+    /// Whether a narrow gap of it is where others have a column begin.
+    lined_up: bool,
 }
 
 /// A text of `line` read from its own glyphs.
@@ -120,6 +132,7 @@ impl Row {
             between: false,
             begins: false,
             fonts: Vec::new(),
+            lined_up: false,
         }
     }
 
@@ -166,7 +179,7 @@ impl Row {
         for cell in &self.cells {
             let mut from = cell.x0;
             for (a, b) in &self.narrow {
-                if cell.x0 < *a && cell.x1 > *b && b - a >= 0.6 * size {
+                if cell.x0 < *a && cell.x1 > *b && b - a >= CLOSE * size {
                     out.push((from, *a));
                     from = *b;
                 }
@@ -381,7 +394,7 @@ fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
     let most = cells[1..].iter().map(Vec::len).max().unwrap_or(0);
     if cells[0].len() < most {
         let size = (rows[0].line.height / 1.2).max(1.0);
-        let parted = rows[0].cut(|(a, b)| b - a >= 0.6 * size);
+        let parted = rows[0].cut(|(a, b)| b - a >= CLOSE * size);
         if parted.len() == most {
             cells[0] = parted;
         } else if let Some(parted) = rows[0].cut_into(most) {
@@ -1119,6 +1132,118 @@ fn space_out(rows: &mut [Row], titles: std::ops::Range<usize>) {
     }
 }
 
+/// Whether a row whose texts stand close to each other is one of the same table
+/// as those above or below it: its longest text leaves little room before the
+/// next column, and that begins, or the text before it ends, where theirs do.
+/// "direct manager" filled its column, and its row was read as one text.
+fn lines_up<'a>(row: &Row, others: impl Iterator<Item = &'a Row>) -> bool {
+    let size = (row.line.height / 1.2).max(1.0);
+    let own: Vec<(f32, f32)> = (row.narrow.iter().copied())
+        .filter(|(a, b)| b - a >= CLOSE * size)
+        .collect();
+    if own.is_empty() {
+        return false;
+    }
+    let (mut begins, mut ends): (Vec<f32>, Vec<f32>) = others.flat_map(Row::gaps).unzip();
+    begins.sort_by(f32::total_cmp);
+    ends.sort_by(f32::total_cmp);
+    (own.iter()).any(|(a, b)| ink::near(&begins, *a).max(ink::near(&ends, *b)) >= 2)
+}
+
+/// The table these rows are, if they are enough to tell: two with a line of one
+/// text between them are too few.
+fn told(run: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
+    let sure = |r: &Row| r.wide() || r.lined_up || r.step.is_some();
+    let enough = run.iter().all(sure) || run.iter().filter(|r| r.wide()).count() >= 3;
+    enough.then(|| table(run, glyphs)).flatten()
+}
+
+/// The table these rows are, or each as a line. With a row in it that only
+/// lines up it may be none, and what is over that row and what is under it
+/// each be one still.
+fn one_by_one(run: Vec<Row>, glyphs: &[PositionedGlyph]) -> Vec<PageItem> {
+    if let Some(table) = told(&run, glyphs) {
+        return vec![PageItem::Table(table)];
+    }
+    let mut items = Vec::new();
+    let mut part: Vec<Row> = Vec::new();
+    let some = run.iter().any(|r| r.lined_up);
+    let close = |part: &mut Vec<Row>, items: &mut Vec<PageItem>| {
+        match told(part, glyphs).filter(|_| some) {
+            Some(table) => items.push(PageItem::Table(table)),
+            None => items.extend(part.drain(..).map(|r| as_line(r.line, r.cells))),
+        }
+        part.clear();
+    };
+    for row in run {
+        if row.lined_up {
+            close(&mut part, &mut items);
+            items.push(as_line(row.line, row.cells));
+        } else {
+            part.push(row);
+        }
+    }
+    close(&mut part, &mut items);
+    items
+}
+
+/// What these rows are, near each other as they stand. Tables close under one
+/// another, each with columns of its own, make none together, or one in which
+/// rows are taken for the second lines of others: they are parted where there
+/// is more room than between the rows over it and each side is a table alone.
+/// Of a page with three of them, the words of every column were one text.
+fn told_apart(run: Vec<Row>, glyphs: &[PositionedGlyph]) -> Vec<PageItem> {
+    let parts = by_room(&run);
+    let whole = told(&run, glyphs);
+    let alone: Vec<Option<(usize, usize)>> = match parts.len() {
+        0..=1 => vec![],
+        _ => (parts.iter())
+            .map(|part| told(&run[part.clone()], glyphs))
+            .map(|table| table.map(|t| (t.grid.len(), t.widths.len())))
+            .collect(),
+    };
+    if let Some(whole) = whole {
+        // A row taken for the second line of another, or two columns for one.
+        let all: Option<Vec<(usize, usize)>> = alone.iter().copied().collect();
+        let lost = all.is_some_and(|parts| {
+            parts.iter().map(|p| p.0).sum::<usize>() > whole.grid.len()
+                || parts.iter().any(|p| p.1 > whole.widths.len())
+        });
+        if !lost {
+            return vec![PageItem::Table(whole)];
+        }
+    }
+    let mut items = Vec::new();
+    let mut rest = run;
+    for k in (1..alone.len()).rev() {
+        if alone[k - 1].is_some() && alone[k].is_some() {
+            items.push(one_by_one(rest.split_off(parts[k].start), glyphs));
+        }
+    }
+    items.push(one_by_one(rest, glyphs));
+    items.into_iter().rev().flatten().collect()
+}
+
+/// The rows parted where there is clearly more room than between those over it.
+fn by_room(rows: &[Row]) -> Vec<std::ops::Range<usize>> {
+    let mut parts = Vec::new();
+    let (mut from, mut most) = (0, 0.0f32);
+    for (k, pair) in rows.windows(2).enumerate() {
+        let (above, below) = (&pair[0].line, &pair[1].line);
+        let room = below.y - (above.y + above.height);
+        let of_one = pair[1].goes_on(&pair[0]);
+        let more = room > MORE.0 * most && room > most + MORE.1 * below.height;
+        if more && !of_one && k + 1 - from >= APART {
+            parts.push(from..k + 1);
+            (from, most) = (k + 1, 0.0);
+        } else {
+            most = most.max(room);
+        }
+    }
+    parts.push(from..rows.len());
+    parts
+}
+
 /// Lines outside every ruled table: runs of lines of several cells, close
 /// together, are tables; everything else is a line.
 pub(super) fn items(
@@ -1145,14 +1270,8 @@ pub(super) fn items(
     }
     let mut items: Vec<PageItem> = Vec::new();
     let flush = |run: &mut Vec<Row>, items: &mut Vec<PageItem>| {
-        // Two rows with a line of one text between them are too few to tell.
-        let told = run.iter().all(|r| r.wide() || r.step.is_some())
-            || run.iter().filter(|r| r.wide()).count() >= 3;
-        match table(run, glyphs).filter(|_| told) {
-            Some(table) => items.push(PageItem::Table(table)),
-            None => items.extend(run.drain(..).map(|r| as_line(r.line, r.cells))),
-        }
-        run.clear();
+        let found = told_apart(std::mem::take(run), glyphs);
+        items.extend(found);
     };
     let near =
         |a: &TextLine, b: &TextLine| b.y - (a.y + a.height) <= ROW_GAP * a.height.max(b.height);
@@ -1176,7 +1295,7 @@ pub(super) fn items(
     part_headed(&mut rows);
     space_out(&mut rows, titles.clone());
     let mut rows = std::collections::VecDeque::from(rows);
-    while let Some(row) = rows.pop_front() {
+    while let Some(mut row) = rows.pop_front() {
         if row.between {
             flush(&mut run, &mut items);
             items.push(as_line(row.line, row.cells));
@@ -1205,7 +1324,17 @@ pub(super) fn items(
         let most = run.iter().map(|r| r.cells.len()).max().unwrap_or(0);
         let close =
             run.len() >= 3 && row.narrow.len() >= 2 && (row.narrow.len() + 1) * 3 >= most * 2;
-        if row.wide() || close {
+        row.lined_up = !row.wide() && !close && {
+            let mut before = &row.line;
+            let below = rows.iter().take(ASKED).take_while(|next| {
+                let of_it = next.step.is_none() && !next.between && !next.begins;
+                let on = of_it && near(before, &next.line);
+                before = &next.line;
+                on
+            });
+            lines_up(&row, run.iter().rev().take(ASKED).chain(below))
+        };
+        if row.wide() || close || row.lined_up {
             run.push(row);
             continue;
         }

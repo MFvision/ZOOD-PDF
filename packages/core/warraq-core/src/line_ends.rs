@@ -410,7 +410,7 @@ fn labelled(text: &str) -> bool {
     (1..=4).contains(&label.split_whitespace().count()) && label.chars().count() <= 30
 }
 
-fn ends_sentence(text: &str) -> bool {
+pub(crate) fn ends_sentence(text: &str) -> bool {
     text.trim_end()
         .ends_with(['.', '؟', '?', '!', '۔', ':', '…'])
 }

@@ -725,6 +725,24 @@ impl EditText {
             .min_by(f32::total_cmp)
     }
 
+    /// Whether a text stands on the first line of text `at`, on either side of
+    /// it, as the cells of a row do.
+    fn beside(&self, at: usize) -> bool {
+        let Some(own) = self.held.get(at) else {
+            return false;
+        };
+        let (x, _, w, _) = own.bbox;
+        let (size, base) = own.first();
+        let others = self.held.iter().enumerate();
+        others
+            .filter(|(k, other)| *k != at && other.upright == own.upright)
+            .flat_map(|(_, other)| &other.lines)
+            .any(|line| {
+                let on = line.y + line.height / 1.2;
+                (on - base).abs() <= 0.05 * size && (line.x >= x + w || line.x + line.width <= x)
+            })
+    }
+
     /// How each letter of a text stands on the page.
     pub fn seen(&self, at: usize) -> Vec<SeenLine> {
         let (Some(para), Some(how)) = (self.paragraphs.get(at), self.held.get(at)) else {
@@ -752,6 +770,7 @@ impl EditText {
         let around = Around {
             text: self.level_text(),
             under: self.under(at),
+            beside: self.beside(at),
         };
         (
             self.paragraphs.swap_remove(at),
@@ -768,6 +787,8 @@ pub(crate) struct Around {
     pub text: Option<Rect>,
     /// Where the letters of the text close under it begin, in its frame.
     pub under: Option<f32>,
+    /// Whether another text stands on its first line, which it then keeps to.
+    pub beside: bool,
 }
 
 /// The box round a box that is turned.

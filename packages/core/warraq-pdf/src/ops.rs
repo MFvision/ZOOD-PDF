@@ -551,12 +551,20 @@ const CLOSEST: f32 = 1.15;
 /// smaller. Counted as if it always had, a text that was said to fit stood on
 /// the one under it. And lines with air between them come closer before the
 /// letters get smaller still.
-pub fn fit(
+pub fn fit(said: &Said<'_>, size: f32, leading: f32, width: f32, down: (f32, f32, f32)) -> Fitted {
+    fit_from(said, (size, leading), width, down, true)
+}
+
+/// The same; a text with others beside its first line keeps to that line
+/// (`goes_up` is false) as long as it fits so, clear of what is under it. One
+/// that does not goes up after all: a little higher than its row, and not on
+/// the words of the next.
+pub fn fit_from(
     said: &Said<'_>,
-    size: f32,
-    leading: f32,
+    (size, leading): (f32, f32),
     width: f32,
     (first, had, height): (f32, f32, f32),
+    goes_up: bool,
 ) -> Fitted {
     // Never `clamp`: it ends the program on a number a broken file made none.
     let first = first.min(size).max(0.0);
@@ -566,7 +574,7 @@ pub fn fit(
         // What is there for the way from the first baseline to the last.
         let foot = had.max(height - clear * size) + 0.5;
         let way = foot - first - TAILS * at;
-        let up = first * (1.0 - times);
+        let up = if goes_up { first * (1.0 - times) } else { 0.0 };
         let lead = leading * times;
         let closest = lead.min(CLOSEST * at);
         let closer = if gaps > 0.0 {
@@ -591,6 +599,9 @@ pub fn fit(
     while fitted.overflowed && times > 0.6 {
         times *= 0.95;
         fitted = set(times, CLEAR);
+    }
+    if fitted.overflowed && !goes_up {
+        return fit_from(said, (size, leading), width, (first, had, height), true);
     }
     // At the smallest there is, it stands close rather than over what is there.
     if fitted.overflowed {
@@ -636,6 +647,31 @@ mod tests {
         // No room asked for more than there was: nothing changes.
         let easy = fit(&said, 12.0, 15.0, 200.0, (12.0, 14.4, 400.0));
         assert_eq!((easy.size, easy.leading, easy.raised), (12.0, 15.0, 0.0));
+    }
+
+    /// A cell five words longer stood on the next row's words, where letters
+    /// no smaller had room with the first line a little higher (L100).
+    #[test]
+    fn a_text_keeps_to_its_row_as_long_as_it_fits_there() {
+        let text = "a line of words that goes on and on ".repeat(3);
+        let said = Said::plain(&text, Face::given(AMIRI).unwrap(), Outline::None);
+        let (mut kept, mut up) = (0, 0);
+        for height in (14..90).map(|h| h as f32) {
+            let down = (12.0, 14.4, height);
+            let free = fit(&said, 12.0, 15.0, 200.0, down);
+            let row = fit_from(&said, (12.0, 15.0), 200.0, down, false);
+            assert_eq!(row.overflowed, free.overflowed, "{height}: {row:?}");
+            if row.raised == 0.0 {
+                kept += usize::from(free.raised > 0.0);
+                let foot = last(&row, &said, 12.0, 200.0) + TAILS * row.size;
+                let clear = foot <= height - CLEAR * 12.0 + 0.52;
+                assert!(clear || row == free, "{height}: {row:?}");
+            } else {
+                assert_eq!(row, free, "{height}");
+                up += usize::from(!row.overflowed);
+            }
+        }
+        assert!(kept > 0 && up > 0, "{kept} kept to the row, {up} went up");
     }
 
     #[test]
