@@ -689,9 +689,9 @@ fixed, each with a test that fails on the commit before its fix.
   thing said after it ("on page five") is not this.
 - **A reply that is the sender's own question** was pasted when the picture of their window was read
   a little otherwise, as GitHub's machine did. The question is now held beside theirs word by word
-  (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of seven, and two run together
-  or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A short
-  question from which the picture lost a whole word is still not noticed.
+  (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of six, and two run together
+  or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A
+  question of four or five words from which the picture lost a whole one is still not noticed.
 - **A double tap written from the wrong side** (the real lighter model, 2027-01-01): «أهلاً بك يا محمد» to
   someone who wrote to Mohammed, and «سأرسلها لك» to the one who promised to send it. The person's own
   name is taken out of the greeting (`notToThemselves`, `ask/draft.ts`), unless someone of that name signs

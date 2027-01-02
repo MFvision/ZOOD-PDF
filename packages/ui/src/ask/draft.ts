@@ -528,7 +528,7 @@ const MAX_ASKED = 200;
  * held beside the window; a greeting that is in both is no echo. The window
  * was read from a picture, so a word of it may be misread («هل» was "Ja", and
  * on GitHub's machine a word in the middle of four): a question put back may
- * have one word of four otherwise, two of seven, and "Can we meet about the
+ * have one word of four otherwise, two of six, and "Can we meet about the
  * budget on Sunday?" adds its own. A statement has to be theirs to the letter, since "I
  * agree to move the delivery to Sunday" uses their words and answers, and
  * «أرسل» for «نرسل» is a letter and another person.
@@ -542,7 +542,8 @@ export function sendsItBack(reply: string, window: string): boolean {
     .filter(({ words }) => words.length >= 3);
   const back = sentences.filter(({ words, question }) => {
     if (theirs.includes(` ${words.join(' ')} `)) return true;
-    const most = Math.max(1, Math.floor(words.length * 0.3));
+    // A word the picture lost counts as two, and a question of six words may have lost one.
+    const most = words.length < 6 ? 1 : Math.max(2, Math.floor(words.length * 0.3));
     return question && words.length >= 4 && asked.some((one) => wordsOtherwise(words, one.slice(0, MAX_HELD)) <= most);
   });
   const count = (all: typeof sentences) => all.reduce((sum, { words }) => sum + words.length, 0);
@@ -572,7 +573,7 @@ export function replyFault(reply: string, window: string, style: WritingStyle): 
 
 const HAILED_EN = /^(\s*)(hi|hello|hey|dear|good (?:morning|afternoon|evening))(?: (?:mr|mrs|ms|dr|eng)\.?)? (\p{L}+)(?: \p{L}+){0,2}(?=\s*[,!\n])/iu;
 const HAILED_AR =
-  /^(\s*)((?:(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|وعليكم السلام|[أا]هل[اًا]{1,2}(?: وسهل[اًا]{1,2})?|هلا(?: والله)?|مرحب[اًا]{1,2}|حياك الله|(?:صباح|مساء) (?:الخير|النور))(?: بك| بكم)?[،,]? )+)(?:يا |[أا]خي |ال[أا]خ |[أا]ستاذ |ال[أا]ستاذ |[أا]\. ?)*((?:(?:[أا]بو|[أا]م|عبد) )?\p{L}[\p{L}\p{M}]*)(?=\s*[،,!.\n])/u;
+  /^(\s*)((?:(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|وعليكم السلام|[أا]هل(?:اً|ًا|ا)(?: وسهل(?:اً|ًا|ا))?|هلا(?: والله)?|مرحب(?:اً|ًا|ا)|حياك الله|(?:صباح|مساء) (?:الخير|النور))(?: بك| بكم)?[،,]? )+)(?:يا |[أا]خي |ال[أا]خ |[أا]ستاذ |ال[أا]ستاذ |[أا]\. ?)*((?:(?:[أا]بو|[أا]م|عبد) )?\p{L}[\p{L}\p{M}]*)(?=\s*[،,!.\n])/u;
 /** Whoever one writes to, by no name of their own: both sides may say it. */
 const NO_NAME = /^(?:there|all|everyone|everybody|team|both|sir|madam|folks|guys|again|الجميع|جميعا|الكل|اخوي|اخي|اختي|حبيبي|الغالي|الغاليه|عزيزي|عزيزتي|زميلي|دكتور|استاذ|استاذي|مدير|شباب|مره|بك|بكم)$/;
 /** How a line of a message begins that greets someone, with the letters as `normalize` leaves them. */
