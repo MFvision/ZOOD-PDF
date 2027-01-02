@@ -1,426 +1,3 @@
-diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index 8f829ec2..ef2cfcfa 100644
---- a/apps/desktop/src-tauri/src/lib.rs
-+++ b/apps/desktop/src-tauri/src/lib.rs
-@@ -52,6 +52,7 @@ pub mod signing;
- pub mod sort;
- pub mod speech;
- pub mod stall;
-+mod starting;
- pub mod system;
- pub mod updates;
- 
-@@ -122,6 +123,13 @@ fn files_in_args<R: Runtime>(
- /// files go to the window already open, which comes to the front, and the
- /// second process exits (tauri-plugin-single-instance).
- fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
-+    // Several PDFs chosen together with ZOOD closed: the other starts come
-+    // while this one is still making its window (src/starting.rs). `setup`
-+    // takes them when it is done.
-+    let Some((args, cwd)) = EARLY.keep((args, cwd)) else {
-+        core_bridge::debug_log("second launch: kept until this copy is ready");
-+        return;
-+    };
-     let cwd = PathBuf::from(cwd);
-     // A quick tool picked in the file manager: a small window of its own,
-     // not the editor (src/quick.rs).
-@@ -153,17 +161,17 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
-     // then opened nothing.
-     let app = app.clone();
-     std::thread::spawn(move || {
--        if quick::show_editor(&app).is_none() {
-+        if !quick::show_editor(&app) {
-             ring::log("second launch: the editor window could not open");
-         }
-         announce_open(&app);
-     });
- }
- 
--/// Set once `setup` has run: the editor window and the file scope are ready.
--/// A PDF opened from Finder that launches the app arrives before then
--/// (macOS sends it while the app is still starting), and must only wait.
--static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-+/// Starts that came before `setup` had run: until then the editor window and
-+/// the file scope are not ready, and a PDF opened from Finder that launches the
-+/// app (macOS sends it while the app is still starting) must only wait.
-+static EARLY: starting::Early<(Vec<String>, String)> = starting::Early::new();
- 
- /// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
- /// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
-@@ -181,11 +189,11 @@ fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
-     wait_for_editor(app, &files, None);
-     // Still starting: `setup` lets the file be read, shows the editor, and
-     // the page takes what waits when it boots.
--    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
-+    if !EARLY.is_ready() {
-         return;
-     }
-     allow_waiting(app, &files);
--    if quick::show_editor(app).is_none() {
-+    if !quick::show_editor(app) {
-         ring::log("finder opened: the editor window could not open");
-     }
-     announce_open(app);
-@@ -464,6 +472,8 @@ fn forget_the_start_folder() {
- #[cfg_attr(mobile, tauri::mobile_entry_point)]
- pub fn run() {
-     forget_the_start_folder();
-+    // Until this start is the app, or has handed its files to the one that is.
-+    let turn = starting::turn();
-     tauri::Builder::default()
-         // First, so a second launch hands its file over before anything else
-         // of it starts.
-@@ -520,7 +530,8 @@ pub fn run() {
-         })
-         // Points warraq-render at the bundled PDFium and starts the core thread
-         // before the window can invoke anything (see `core_bridge`).
--        .setup(|app| {
-+        .setup(move |app| {
-+            turn.over();
-             // First: what holds the main thread up is written down (src/stall.rs).
-             stall::start(app.handle());
-             // Before any model works in this run: whether the last one ended in
-@@ -608,7 +619,11 @@ pub fn run() {
-             if editor {
-                 quick::show_editor(app.handle());
-             }
--            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
-+            // The starts that came meanwhile, in their order: in the queue
-+            // before the new window's page first asks for it.
-+            for (args, cwd) in EARLY.ready() {
-+                second_launch(app.handle(), args, cwd);
-+            }
-             Ok(())
-         })
-         .invoke_handler(stall::timed(tauri::generate_handler![
-diff --git a/apps/desktop/src-tauri/src/quick.rs b/apps/desktop/src-tauri/src/quick.rs
-index 11408c9d..c1cbf211 100644
---- a/apps/desktop/src-tauri/src/quick.rs
-+++ b/apps/desktop/src-tauri/src/quick.rs
-@@ -33,6 +33,8 @@ use serde::Serialize;
- use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
- use tauri_plugin_fs::FsExt;
- 
-+use crate::starting::{Asked, Making};
-+
- pub const QUICK_FLAG: &str = "--quick";
- const TOOL_PREFIX: &str = "--tool=";
- /// The tools a menu entry may name; the window offers them all when none is named.
-@@ -655,29 +657,33 @@ pub fn quick_note<R: Runtime>(window: WebviewWindow<R>, note: String) {
- }
- 
- /// The editor, created now if this run started for a quick tool only, and
--/// brought to the front.
--pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
--    let window = match app.get_webview_window("main") {
--        Some(window) => window,
--        None => {
--            let config = app
--                .config()
--                .app
--                .windows
--                .iter()
--                .find(|w| w.label == "main")?
--                .clone();
-+/// brought to the front. True when it is there or on its way: its page asks
-+/// for what waits once it listens, so nothing else has to be done for it.
-+pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> bool {
-+    static MAKING: Making = Making::new();
-+    let asked = MAKING.once(
-+        || app.get_webview_window("main"),
-+        || {
-+            let windows = &app.config().app.windows;
-+            let config = windows.iter().find(|w| w.label == "main")?.clone();
-             WebviewWindowBuilder::from_config(app, &config)
-                 .and_then(|builder| builder.build())
-                 .map_err(|e| eprintln!("warraq: cannot open the editor window: {e}"))
--                .ok()?
--        }
-+                .ok()
-+        },
-+    );
-+    let window = match asked {
-+        Asked::There(window) => window,
-+        // Whoever makes it brings it to the front, and its page asks for the
-+        // files that wait.
-+        Asked::Coming => return true,
-+        Asked::Failed => return false,
-     };
-     // A run started in the background has no Dock icon until the editor comes.
-     #[cfg(target_os = "macos")]
-     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
-     raise(&window);
--    Some(window)
-+    true
- }
- 
- /// Shows `window` in front of the other programs' windows, with the keyboard.
-diff --git a/apps/desktop/src-tauri/src/starting.rs b/apps/desktop/src-tauri/src/starting.rs
-new file mode 100644
-index 00000000..1f1d4003
---- /dev/null
-+++ b/apps/desktop/src-tauri/src/starting.rs
-@@ -0,0 +1,234 @@
-+//! A start of ZOOD that arrives while this copy is still starting.
-+//!
-+//! Explorer starts the app once for each PDF chosen together. The first start
-+//! is the app; each of the others hands its file to it and ends
-+//! (tauri-plugin-single-instance). With ZOOD closed they come a few
-+//! milliseconds apart, while the first is still setting itself up, and its
-+//! window takes a few tenths of a second to make. Windows lets a message in
-+//! while it is being made, so the second file found no window yet and made
-+//! another one: two main windows, one with every file, the other empty or with
-+//! last time's tabs (the installed app on GitHub's Windows, 2027-01-01: the
-+//! second file was missing in 4 of 10 such starts).
-+//!
-+//! Three rules keep it to one window: what comes early waits (`Early`), a
-+//! window is made by one caller at a time (`Making`), and on Windows two starts
-+//! take turns until each is the app or has handed over (`turn`).
-+
-+use std::sync::atomic::{AtomicBool, Ordering};
-+use std::sync::{Mutex, MutexGuard, PoisonError};
-+
-+/// Most starts kept while this copy starts. Each names a file or a few, and
-+/// the queue they go to (`open_queue.rs`) keeps 64.
-+pub const MAX_EARLY: usize = 256;
-+
-+/// What arrived before the app was ready for it, oldest first.
-+pub struct Early<T>(Mutex<Option<Vec<T>>>);
-+
-+impl<T> Early<T> {
-+    pub const fn new() -> Self {
-+        Self(Mutex::new(Some(Vec::new())))
-+    }
-+
-+    fn kept(&self) -> MutexGuard<'_, Option<Vec<T>>> {
-+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-+    }
-+
-+    /// Gives `one` back when the app is ready for it; keeps it otherwise.
-+    pub fn keep(&self, one: T) -> Option<T> {
-+        match self.kept().as_mut() {
-+            None => Some(one),
-+            Some(early) => {
-+                if early.len() < MAX_EARLY {
-+                    early.push(one);
-+                }
-+                None
-+            }
-+        }
-+    }
-+
-+    /// The app is ready: what was kept, once. Nothing is kept from now on.
-+    pub fn ready(&self) -> Vec<T> {
-+        self.kept().take().unwrap_or_default()
-+    }
-+
-+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-+    pub fn is_ready(&self) -> bool {
-+        self.kept().is_none()
-+    }
-+}
-+
-+/// Held while a window is being made, so that nobody makes a second.
-+pub struct Making(AtomicBool);
-+
-+struct Busy<'a>(&'a AtomicBool);
-+
-+impl Drop for Busy<'_> {
-+    fn drop(&mut self) {
-+        self.0.store(false, Ordering::SeqCst);
-+    }
-+}
-+
-+/// What came of asking for a window.
-+#[derive(Debug, PartialEq, Eq)]
-+pub enum Asked<W> {
-+    /// It is there, from before or made just now.
-+    There(W),
-+    /// Another caller is making it.
-+    Coming,
-+    /// It could not be made.
-+    Failed,
-+}
-+
-+impl Making {
-+    pub const fn new() -> Self {
-+        Self(AtomicBool::new(false))
-+    }
-+
-+    /// The window `there` finds, or the one `make` makes. Tauri looks for a
-+    /// window of that name before it makes one and writes it down after, so
-+    /// two callers at once both made theirs. A caller that comes meanwhile is
-+    /// not made to wait: it may be on the thread the maker needs.
-+    pub fn once<W>(
-+        &self,
-+        there: impl Fn() -> Option<W>,
-+        make: impl FnOnce() -> Option<W>,
-+    ) -> Asked<W> {
-+        if let Some(window) = there() {
-+            return Asked::There(window);
-+        }
-+        if self.0.swap(true, Ordering::SeqCst) {
-+            return Asked::Coming;
-+        }
-+        let _busy = Busy(&self.0);
-+        // Again: it may have been finished between the two lines above.
-+        there().or_else(make).map_or(Asked::Failed, Asked::There)
-+    }
-+}
-+
-+/// This start's turn. A start that finds another one's mark but not yet the
-+/// window it listens with goes on as a second whole ZOOD (the plugin, 2.4.5):
-+/// with turns, the one before has made that window or is gone.
-+pub struct Turn(#[cfg(windows)] isize);
-+
-+/// Longest wait for the start before this one, in milliseconds. After it this
-+/// one goes on: a file opened late is better than one that never opens.
-+#[cfg(windows)]
-+const LONGEST: u32 = 10_000;
-+
-+#[cfg(windows)]
-+pub fn turn() -> Turn {
-+    use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
-+    let name: Vec<u16> = "app.warraq.desktop-turn\0".encode_utf16().collect();
-+    // SAFETY: `name` ends in a zero and outlives the call; the handle is
-+    // checked before it is used and closed once, in `over`.
-+    unsafe {
-+        let mark = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-+        if !mark.is_null() {
-+            // A start that ended in its turn leaves it to the next one.
-+            WaitForSingleObject(mark, LONGEST);
-+        }
-+        Turn(mark as isize)
-+    }
-+}
-+
-+#[cfg(not(windows))]
-+pub fn turn() -> Turn {
-+    Turn()
-+}
-+
-+impl Turn {
-+    /// The next start may go on. On the thread that took the turn.
-+    pub fn over(self) {
-+        #[cfg(windows)]
-+        {
-+            use windows_sys::Win32::Foundation::CloseHandle;
-+            use windows_sys::Win32::System::Threading::ReleaseMutex;
-+            if self.0 != 0 {
-+                // SAFETY: the handle `turn` was given, closed only here.
-+                unsafe {
-+                    ReleaseMutex(self.0 as _);
-+                    CloseHandle(self.0 as _);
-+                }
-+            }
-+        }
-+    }
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+    use std::sync::Barrier;
-+    use std::time::Duration;
-+
-+    #[test]
-+    fn what_comes_early_waits_and_comes_once_in_order() {
-+        let early = Early::new();
-+        assert_eq!(early.keep("one"), None);
-+        assert_eq!(early.keep("two"), None);
-+        assert!(!early.is_ready());
-+        assert_eq!(early.ready(), ["one", "two"]);
-+        assert!(early.is_ready());
-+        // From now on each is the caller's own to deal with.
-+        assert_eq!(early.keep("three"), Some("three"));
-+        assert!(early.ready().is_empty());
-+    }
-+
-+    #[test]
-+    fn what_comes_early_does_not_grow_without_end() {
-+        let early = Early::new();
-+        for n in 0..MAX_EARLY + 50 {
-+            assert_eq!(early.keep(n), None);
-+        }
-+        assert_eq!(early.ready().len(), MAX_EARLY);
-+    }
-+
-+    /// Explorer with three files while ZOOD waits by the clock: three callers
-+    /// on threads of their own, and no window yet.
-+    #[test]
-+    fn one_window_is_made_however_many_ask_at_once() {
-+        let windows = Mutex::new(Vec::new());
-+        let making = Making::new();
-+        let start = Barrier::new(8);
-+        std::thread::scope(|scope| {
-+            for n in 0..8 {
-+                let (windows, making, start) = (&windows, &making, &start);
-+                scope.spawn(move || {
-+                    start.wait();
-+                    let there = || windows.lock().unwrap().first().copied();
-+                    let asked = making.once(there, || {
-+                        // As Tauri does it: written down once it is made.
-+                        std::thread::sleep(Duration::from_millis(50));
-+                        windows.lock().unwrap().push(n);
-+                        Some(n)
-+                    });
-+                    assert_ne!(asked, Asked::Failed);
-+                });
-+            }
-+        });
-+        assert_eq!(windows.lock().unwrap().len(), 1);
-+    }
-+
-+    /// Windows lets a message in while the window is being made, on the same
-+    /// thread: the caller inside must come back at once.
-+    #[test]
-+    fn asking_from_inside_the_making_neither_waits_nor_makes_another() {
-+        let making = Making::new();
-+        let asked = making.once(
-+            || None,
-+            || {
-+                let inside = making.once(|| None, || Some("another"));
-+                assert_eq!(inside, Asked::Coming);
-+                Some("the window")
-+            },
-+        );
-+        assert_eq!(asked, Asked::There("the window"));
-+    }
-+
-+    #[test]
-+    fn a_window_that_failed_or_was_closed_can_be_made_again() {
-+        let making = Making::new();
-+        assert_eq!(making.once(|| None::<u8>, || None), Asked::Failed);
-+        assert_eq!(making.once(|| None, || Some(1)), Asked::There(1));
-+        assert_eq!(making.once(|| None, || Some(2)), Asked::There(2));
-+    }
-+}
-diff --git a/apps/desktop/src-tauri/tests/desktop_contract.rs b/apps/desktop/src-tauri/tests/desktop_contract.rs
-index e8327f21..7c5d05bb 100644
---- a/apps/desktop/src-tauri/tests/desktop_contract.rs
-+++ b/apps/desktop/src-tauri/tests/desktop_contract.rs
-@@ -678,9 +678,20 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
-     // Before setup the files only wait; setup lets them be read and shows
-     // the editor for them.
-     assert!(
--        lib.contains("if !SET_UP.load(") && lib.contains("queue.waiting_paths()"),
-+        lib.contains("if !EARLY.is_ready() {") && lib.contains("queue.waiting_paths()"),
-         "files macOS names before setup has run would be lost"
-     );
-+    // On Windows the other starts of several PDFs chosen together wait too,
-+    // and the main window has one maker: two were made (L176, 2027-01-01).
-+    assert!(
-+        lib.contains("= EARLY.keep((args, cwd)) else {")
-+            && lib.contains("in EARLY.ready() {")
-+            && lib.contains("let turn = starting::turn();")
-+            && lib.contains("turn.over();"),
-+        "a start that comes while this one is starting would make a window of its own"
-+    );
-+    let quick = repo_file("apps/desktop/src-tauri/src/quick.rs");
-+    assert!(quick.contains("MAKING.once("));
-     // A background launch with a file shows the editor.
-     assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
- 
 diff --git a/apps/web/e2e/desk.ts b/apps/web/e2e/desk.ts
 index 716ec900..1a823428 100644
 --- a/apps/web/e2e/desk.ts
@@ -465,227 +42,41 @@ index 716ec900..1a823428 100644
            case 'save_file': {
              let text = '';
              const bytes = args as Uint8Array;
-diff --git a/apps/web/e2e/form-auto-size.spec.ts b/apps/web/e2e/form-auto-size.spec.ts
-new file mode 100644
-index 00000000..43aad2ba
---- /dev/null
-+++ b/apps/web/e2e/form-auto-size.spec.ts
-@@ -0,0 +1,137 @@
-+import { readFileSync, writeFileSync } from 'node:fs';
-+import { expect } from '@playwright/test';
-+import type { Page, TestInfo } from '@playwright/test';
-+import { chooseTool, openPdf, showWholePage, test } from './helpers';
-+import { core } from './pdfBytes';
-+
-+/**
-+ * A form whose fields set the size of their letters by themselves (`0 Tf`),
-+ * which is what Acrobat gives a new field. Nothing could be typed into one,
-+ * and an Arabic answer in it was not to be seen (2027-01-02). The keys are
-+ * pressed here one by one: text put into the box by `fill()` did arrive, and
-+ * that is how every test before this one filled such a form.
-+ */
-+
-+/** Where each field stands, in points from the page's foot; the page is 300 by 400. */
-+const PLACES = {
-+  name: [20, 340, 280, 360],
-+  tall: [20, 280, 280, 330],
-+  narrow: [20, 250, 80, 270],
-+  lines: [20, 180, 280, 240],
-+  digits: [20, 150, 170, 170],
-+  secret: [20, 120, 280, 140],
-+  city: [20, 80, 280, 110],
-+  // Its size is the form's own: it stays as it is.
-+  fixed: [20, 50, 280, 70],
-+} as const;
-+type Name = keyof typeof PLACES;
-+const MORE: Partial<Record<Name, string>> = {
-+  lines: '/Ff 4096',
-+  digits: '/Ff 16777216 /MaxLen 10',
-+  secret: '/Ff 8192',
-+  city: `/V <FEFF${Buffer.from('مدينة الرياض', 'utf16le').swap16().toString('hex')}>`,
-+  fixed: '/DA (/Helv 9 Tf 0 g)',
-+};
-+
-+function form(testInfo: TestInfo): string {
-+  const names = Object.keys(PLACES) as Name[];
-+  const refs = names.map((_n, i) => `${i + 5} 0 R`).join(' ');
-+  const objects = [
-+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${refs}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>`,
-+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Annots [${refs}] >>`,
-+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-+    ...names.map(
-+      (name) =>
-+        `<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (${name}) /Rect [${PLACES[name].join(' ')}] ${/\/DA/.test(MORE[name] ?? '') ? '' : '/DA (/Helv 0 Tf 0 g)'} ${MORE[name] ?? ''} >>`,
-+    ),
-+  ];
-+  let file = '%PDF-1.7\n';
-+  const places = objects.map((object, i) => {
-+    const at = file.length;
-+    file += `${i + 1} 0 obj\n${object}\nendobj\n`;
-+    return `${String(at).padStart(10, '0')} 00000 n \n`;
-+  });
-+  const index = file.length;
-+  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${index}\n%%EOF\n`;
-+  const path = testInfo.outputPath('auto-size.pdf');
-+  writeFileSync(path, file, 'latin1');
-+  return path;
-+}
-+
-+const field = (page: Page, name: Name) => page.locator('embedpdf-container').locator(`input[name="${name}"], textarea[name="${name}"]`);
-+
-+/** Dark dots of a field as the screen shows it, its edge and the cursor left out. */
-+async function seen(page: Page, name: Name): Promise<number> {
-+  const box = (await field(page, name).boundingBox())!;
-+  const clip = { x: box.x + 3, y: box.y + 3, width: box.width - 6, height: box.height - 6 };
-+  const shot = (await page.screenshot({ clip, caret: 'hide' })).toString('base64');
-+  return page.evaluate(async (data) => {
-+    const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
-+    const pen = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!;
-+    pen.drawImage(picture, 0, 0);
-+    const dots = pen.getImageData(0, 0, picture.width, picture.height).data;
-+    let dark = 0;
-+    for (let i = 0; i < dots.length; i += 4) if (Math.max(dots[i]!, dots[i + 1]!, dots[i + 2]!) < 120) dark += 1;
-+    return dark;
-+  }, shot);
-+}
-+
-+/** The size of the letters in a field, in points of the page. */
-+const sizeOf = async (page: Page, name: Name) => {
-+  const { width } = (await field(page, name).boundingBox())!;
-+  const [x0, , x1] = PLACES[name];
-+  const px = await field(page, name).evaluate((box) => Number.parseFloat(getComputedStyle(box).fontSize));
-+  return (px * (x1 - x0)) / width;
-+};
-+
-+const TYPED: [Name, string][] = [
-+  ['name', 'Khalid Saleh'],
-+  ['tall', 'محمد'],
-+  ['narrow', 'Procurement department'],
-+  ['lines', 'First line\nالسطر الثاني'],
-+  ['digits', '1234567890'],
-+  ['secret', 'hunter2'],
-+  ['fixed', 'Riyadh'],
-+];
-+
-+const open = async (page: Page, testInfo: TestInfo) => {
-+  await page.addInitScript(() => localStorage.setItem('warraq.preferences', JSON.stringify({ lang: 'en', tourSeen: true })));
-+  await page.goto('/');
-+  await openPdf(page, form(testInfo));
-+  await showWholePage(page);
-+};
-+
-+test('an Arabic answer in a field that sizes its own letters is seen on the page', async ({ page, stayLocal: _ }, testInfo) => {
-+  await open(page, testInfo);
-+  await expect.poll(() => seen(page, 'city')).toBeGreaterThan(40);
-+});
-+
-+test('what is typed into fields that size their own letters is taken, seen, saved and there again', async ({ page, stayLocal: _ }, testInfo) => {
-+  await open(page, testInfo);
-+  await chooseTool(page, 'Fill & sign');
-+  for (const [name, words] of TYPED) {
-+    await field(page, name).click();
-+    await page.keyboard.type(words, { delay: 15 });
-+    await expect(field(page, name), name).toHaveValue(words);
-+    expect(await seen(page, name), `${name}, while it is typed`).toBeGreaterThan(20);
-+  }
-+  expect(await sizeOf(page, 'fixed')).toBeCloseTo(9, 0);
-+  // Long words are smaller, not cut off; a tall box of Arabic is the size it is saved in.
-+  expect(await sizeOf(page, 'narrow')).toBeLessThanOrEqual(6);
-+  expect(await sizeOf(page, 'tall')).toBeCloseTo(12, 0);
-+
-+  // Left: each is on the page still.
-+  await page.mouse.click(5, 500);
-+  for (const [name] of TYPED) await expect.poll(() => seen(page, name), name).toBeGreaterThan(20);
-+
-+  const save = page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true });
-+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
-+  const path = testInfo.outputPath('saved.pdf');
-+  await download.saveAs(path);
-+  const { call_static } = await core();
-+  const reply = call_static('forms.inspect', JSON.stringify({ password: null }), [new Uint8Array(readFileSync(path))]) as unknown as { json: string };
-+  const { fields } = JSON.parse(reply.json) as { fields: { name: string; value: string | null }[] };
-+  const kept = Object.fromEntries(fields.map((each) => [each.name, each.value]));
-+  for (const [name, words] of TYPED) expect(kept[name]?.replace(/\r\n?/g, '\n'), name).toBe(words);
-+});
-diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
-index a20d43e0..5c4da076 100644
---- a/apps/web/e2e/helpers.ts
-+++ b/apps/web/e2e/helpers.ts
-@@ -89,6 +89,18 @@ async function poseAsMac(page: Page): Promise<void> {
-   page.keyboard.press = (keys, options) => press(keys.replace('ControlOrMeta', 'Meta'), options);
- }
+diff --git a/apps/web/e2e/home.spec.ts b/apps/web/e2e/home.spec.ts
+index eea0c8e9..fda7040d 100644
+--- a/apps/web/e2e/home.spec.ts
++++ b/apps/web/e2e/home.spec.ts
+@@ -363,6 +363,30 @@ test.describe('the home screen', () => {
+       await expect(documentStatus(page)).toContainText('Page 1 of 2');
+     });
  
-+/**
-+ * Types an answer over what a form's box holds, key by key. `fill()` puts the
-+ * words into the box by script: it filled in forms in which no key a person
-+ * pressed arrived (2027-01-02).
-+ */
-+export async function typeAnswer(box: Locator, words: string): Promise<void> {
-+  await box.click();
-+  await box.press('ControlOrMeta+a');
-+  if (words) await box.page().keyboard.type(words, { delay: 5 });
-+  else await box.press('Delete');
-+}
++    // Chosen in the same instant, the next file is in front and this one waits in its tab: it was left at its last page there (row L227, 2027-01-02).
++    test('has fewer pages than the hit, and another file is opened at once: it is at its start in its tab', async ({ page, stayLocal: _ }) => {
++      test.setTimeout(240_000);
++      const chooser = await pickFor(page);
++      // Read slowly, as from a drive: the other file is there before it.
++      await page.evaluate(() => {
++        const read = File.prototype.arrayBuffer;
++        File.prototype.arrayBuffer = async function slowly(this: File) {
++          if (/worldbank/.test(this.name)) await new Promise((done) => setTimeout(done, 1500));
++          return read.call(this);
++        };
++      });
++      await chooser.setFiles(TWO);
++      const [next] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
++      await next.setFiles(OTHER);
++      await expect(page.getByRole('tab', { name: /mediawiki/, selected: true })).toBeVisible();
++      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
++      await page.getByRole('tab', { name: /worldbank/ }).click();
++      await expect(documentStatus(page)).toContainText('of 2');
++      // The view has gone wherever it was sent.
++      await page.waitForTimeout(3000);
++      await expect(documentStatus(page)).toContainText('Page 1 of 2');
++    });
 +
- /**
-  * Every test fails if anything leaves the app, or if the app asks for a file
-  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
-diff --git a/apps/web/e2e/learn-details.spec.ts b/apps/web/e2e/learn-details.spec.ts
-index 936361ee..a285a96e 100644
---- a/apps/web/e2e/learn-details.spec.ts
-+++ b/apps/web/e2e/learn-details.spec.ts
-@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
- import { join } from 'node:path';
- import { expect } from '@playwright/test';
- import type { Locator, Page } from '@playwright/test';
--import { chooseTool, embedTiles, fieldValues, pageBox, test } from './helpers';
-+import { chooseTool, embedTiles, fieldValues, pageBox, test, typeAnswer } from './helpers';
- import { installDeviceStub, stubRecord } from './deviceStub';
- 
- /**
-@@ -131,8 +131,7 @@ const box = (page: Page, name: string) => page.locator(`embedpdf-container input
- 
- async function type(page: Page, name: string, value: string): Promise<void> {
-   const input = box(page, name);
--  await input.click();
--  await input.fill(value);
-+  await typeAnswer(input, value);
-   await input.press('Tab');
- }
- 
-diff --git a/apps/web/e2e/prepare-form.spec.ts b/apps/web/e2e/prepare-form.spec.ts
-index 9f41e5de..acdfd1c8 100644
---- a/apps/web/e2e/prepare-form.spec.ts
-+++ b/apps/web/e2e/prepare-form.spec.ts
-@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
- import { fileURLToPath } from 'node:url';
- import { expect } from '@playwright/test';
- import type { Page } from '@playwright/test';
--import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test } from './helpers';
-+import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test, typeAnswer } from './helpers';
- 
- /** A flat Arabic invoice printed by Chrome: no fields at all (tests/fixtures/forms). */
- const fixture = (name: string): string =>
-@@ -27,16 +27,14 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
- /** Types into one of EmbedPDF's form inputs and commits it, as a person tabs on. */
- async function fill(page: Page, name: string, value: string): Promise<void> {
-   const input = page.locator(`embedpdf-container input[name="${name}"]`);
--  await input.click();
--  await input.fill(value);
-+  await typeAnswer(input, value);
-   await input.press('Tab');
- }
- 
- /** Types into one of EmbedPDF's multi-line form inputs and commits it. */
- async function fillArea(page: Page, name: string, value: string): Promise<void> {
-   const area = page.locator(`embedpdf-container textarea[name="${name}"]`);
--  await area.click();
--  await area.fill(value);
-+  await typeAnswer(area, value);
-   await area.press('Tab');
- }
- 
+     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
+       test.setTimeout(240_000);
+       const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
 diff --git a/apps/web/e2e/save-integrity.spec.ts b/apps/web/e2e/save-integrity.spec.ts
 index f197b092..f7218d5d 100644
 --- a/apps/web/e2e/save-integrity.spec.ts
@@ -745,14 +136,15 @@ index f197b092..f7218d5d 100644
      const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
 diff --git a/apps/web/e2e/save-once.spec.ts b/apps/web/e2e/save-once.spec.ts
 new file mode 100644
-index 00000000..c815bfc8
+index 00000000..e245a023
 --- /dev/null
 +++ b/apps/web/e2e/save-once.spec.ts
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,154 @@
 +import { expect } from '@playwright/test';
 +import type { Page } from '@playwright/test';
-+import { documentStatus, test } from './helpers';
++import { chooseTool, documentStatus, enterEditText, pageBox, test, useAction } from './helpers';
 +import { readSaved } from './bigFile';
++import { readable } from './pdfBytes';
 +import { base64, deletePage, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
 +
 +/**
@@ -861,269 +253,135 @@ index 00000000..c815bfc8
 +  await expect(inFront(page)).toContainText('other');
 +  await expect(tabsOf(page).filter({ hasText: 'report' })).toContainText('•');
 +});
-diff --git a/apps/web/e2e/talk-form.spec.ts b/apps/web/e2e/talk-form.spec.ts
-index b5b56598..ec804415 100644
---- a/apps/web/e2e/talk-form.spec.ts
-+++ b/apps/web/e2e/talk-form.spec.ts
-@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
- import { emptyWallet, newProfile } from '../../../packages/ui/src/ai/profile/wallet';
- import type { DetailKey } from '../../../packages/ui/src/ai/profile/wallet';
- import { installDeviceStub, stubRecord } from './deviceStub';
--import { INVOICE, embedTiles, test } from './helpers';
-+import { INVOICE, embedTiles, test, typeAnswer } from './helpers';
- import { callOn } from './pdfBytes';
- import { installTalkHost, talkRecord, tellPage } from './talkHost';
- import type { TalkHost } from './talkHost';
-@@ -303,8 +303,7 @@ test('a field filled in by hand meanwhile is left as it is', async ({ page, stay
-   await press(page, 'Fill this form by talking');
-   await expect(talk(page)).toContainText('Question 1 of 8');
-   const box = page.locator('embedpdf-container input[name="name"]');
--  await box.click();
--  await box.fill('Sara A.');
-+  await typeAnswer(box, 'Sara A.');
-   await box.press('Tab');
-   await expect.poll(async () => (await values(page)).name).toBe('Sara A.');
-   await talk(page).getByRole('button', { name: 'Yes', exact: true }).click();
-diff --git a/apps/web/e2e/tools.spec.ts b/apps/web/e2e/tools.spec.ts
-index 60020631..1e59a08b 100644
---- a/apps/web/e2e/tools.spec.ts
-+++ b/apps/web/e2e/tools.spec.ts
-@@ -15,6 +15,7 @@ import {
-   openPdf,
-   test,
-   useAction,
-+  typeAnswer,
- } from './helpers';
- 
- /** Clicks Save and returns the bytes of the file the person would get. */
-@@ -142,8 +143,7 @@ test.describe('each tool changes the file, not just the screen', () => {
-     // EmbedPDF draws each field as a real input named after it — not the first
-     // input in the viewer, which is its zoom box.
-     const field = page.locator('embedpdf-container input[name="Text2"]');
--    await field.click();
--    await field.fill('Warraq 123');
-+    await typeAnswer(field, 'Warraq 123');
-     await field.press('Tab');
-     const saved = await save(page);
-     await page.goto('/');
-@@ -175,9 +175,8 @@ test.describe('each tool changes the file, not just the screen', () => {
-     // It opens on filling the fields, and says so (owner's review, 2026-11-15).
-     await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
-     const field = page.locator('embedpdf-container input[name="Text3"]');
--    await field.click();
-     const value = 'مرحبا بالعالم';
--    await field.fill(value);
-+    await typeAnswer(field, value);
-     await field.press('Tab');
-     // Left, the field still shows its Arabic: PDFium's own picture of it,
-     // drawn in a font with no Arabic, used to show it empty until reopened.
-diff --git a/packages/ui/src/embed/EmbedViewer.tsx b/packages/ui/src/embed/EmbedViewer.tsx
-index 7eca3065..27a409cb 100644
---- a/packages/ui/src/embed/EmbedViewer.tsx
-+++ b/packages/ui/src/embed/EmbedViewer.tsx
-@@ -33,6 +33,7 @@ import { movedSince, onePageAtATime, watchMoves } from './readingKeys';
- import { installSinglePageTurns } from './singlePage';
- import { installJourneys } from './journeys';
- import { installSteadyZoom } from './steadyZoom';
-+import { installFieldText } from './fieldText';
- import { installTextTool } from './textTool';
- import { installUpright } from './turnSelected';
- import { Link2 } from 'lucide-react';
-@@ -514,6 +515,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
-           const forget = rememberSignatures(registry);
-           // And one placed on a page that is stored turned stands upright.
-           const lie = installUpright(registry);
-+          // A field that leaves the size of its letters to us is typed in and read (fieldText.ts).
-+          const fields = installFieldText();
-           // A page asked for is reached though the view is resized on the way (journeys.ts).
-           const journeys = installJourneys(registry);
-           // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
-@@ -554,6 +557,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
-           signaturesRef.current = () => {
-             forget();
-             lie();
-+            fields();
-             radios();
-             names();
-             journeys();
-diff --git a/packages/ui/src/embed/fieldText.test.ts b/packages/ui/src/embed/fieldText.test.ts
-new file mode 100644
-index 00000000..499ce14b
---- /dev/null
-+++ b/packages/ui/src/embed/fieldText.test.ts
-@@ -0,0 +1,47 @@
-+import { describe, expect, it } from 'vitest';
-+import { FIELD_SIZE_GLOBAL } from '../../vite/embedPatches';
-+import { FIELD_SIZE_HOOK, fieldTextSize, installFieldText } from './fieldText';
-+import type { FieldWidget } from './fieldText';
-+
-+const field = (width: number, height: number, more: Partial<FieldWidget> = {}): FieldWidget => ({ rect: { size: { width, height } }, fontSize: 0, fontFamily: 4, field: {}, ...more });
-+/** Every letter half as wide as it is tall. */
-+const half = (_face: unknown, words: string) => words.length / 2;
-+
-+describe('the size of the letters in a form field', () => {
-+  it("is the form's own where it gives one", () => {
-+    expect(fieldTextSize(field(100, 20, { fontSize: 9 }), 'Riyadh', half)).toBe(9);
-+  });
-+
-+  it('fills the box with English, and goes smaller for a long answer', () => {
-+    expect(fieldTextSize(field(260, 20), 'Khalid', half)).toBe(14);
-+    expect(fieldTextSize(field(60, 20), 'Procurement department', half)).toBe(4);
-+  });
-+
-+  it('is at most twelve for what the core draws, Arabic above all', () => {
-+    expect(fieldTextSize(field(260, 50), 'محمد', half)).toBe(12);
-+    expect(fieldTextSize(field(260, 12), 'محمد', half)).toBeCloseTo(6.9, 1);
-+    expect(fieldTextSize(field(260, 50, { field: { flag: 4096 } }), 'One\nTwo', half)).toBe(12);
-+  });
-+
-+  it('fits one letter in each box of a field that has boxes', () => {
-+    expect(fieldTextSize(field(100, 20, { field: { flag: 1 << 24, maxLen: 10 } }), '12', half)).toBe(10);
-+  });
-+
-+  // A browser takes no key in a box whose letters have no size.
-+  it('is never nothing, whatever a file says', () => {
-+    for (const size of [0, -3, Number.NaN, undefined]) {
-+      for (const [width, height] of [[0, 0], [1, 1], [Number.NaN, 20], [260, 20]] as const) {
-+        for (const words of ['', ' ', 'a', 'م', 'x'.repeat(100_000)]) expect(fieldTextSize(field(width, height, { fontSize: size }), words, half)).toBeGreaterThanOrEqual(4);
-+      }
-+    }
-+  });
-+
-+  it('is asked for under the name the viewer knows, and taken away with the viewer', () => {
-+    expect(FIELD_SIZE_HOOK).toBe(FIELD_SIZE_GLOBAL);
-+    const host = globalThis as Record<string, unknown>;
-+    const remove = installFieldText();
-+    expect((host[FIELD_SIZE_GLOBAL] as (widget: FieldWidget, value: unknown) => number)(field(0, 0), null)).toBe(4);
-+    remove();
-+    expect(host[FIELD_SIZE_GLOBAL]).toBeUndefined();
-+  });
-+});
-diff --git a/packages/ui/src/embed/fieldText.ts b/packages/ui/src/embed/fieldText.ts
-new file mode 100644
-index 00000000..b436568c
---- /dev/null
-+++ b/packages/ui/src/embed/fieldText.ts
-@@ -0,0 +1,73 @@
-+import { standardFontCssProperties } from '@embedpdf/models';
-+import { widthAtOne } from './textFace';
-+import type { FaceCss } from './textFace';
 +
 +/**
-+ * The size of the letters in a form's text box that sets it by itself.
-+ *
-+ * A form may leave the size to the reader (`/DA (/Helv 0 Tf …)`): it is what
-+ * Acrobat gives a new field. The viewer took the 0 as it stands. A browser
-+ * types nothing into a box whose letters have no size, so every key pressed in
-+ * such a field was lost, and an Arabic answer, which the box itself shows, was
-+ * not to be seen (2027-01-02). The tests before it filled fields in by script,
-+ * which a browser does take.
-+ *
-+ * The size is the one the answer has afterwards: PDFium's own steps for what
-+ * PDFium draws once the field is left, and the core's for the rest
-+ * (`warraq-pdf/src/appearance.rs`, `AUTO_MAX`).
++ * Opening Edit hands the file from the page to the engine as it is. That was
++ * counted as a change: the second press of a double-click, still waiting for
++ * the pen's stroke, asked again, and a Save answered after Edit had opened
++ * left "Edited" on a file that was saved (row L226, 2027-01-02).
 + */
++for (const presses of [1, 2]) {
++  test(`Edit opened while Save is under way, pressed ${presses === 1 ? 'once' : 'twice'}: asked once, and the file is saved`, async ({ page, stayLocal: _ }) => {
++    await openReport(page);
++    await chooseTool(page, 'Comment');
++    await useAction(page, 'Draw');
++    const sheet = await pageBox(page);
++    await page.mouse.move(sheet.x + sheet.width * 0.2, sheet.y + sheet.height * 0.3);
++    await page.mouse.down();
++    await page.mouse.move(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.31, { steps: 5 });
++    await page.mouse.up();
++    await hold(page);
++    await saveButton(page).click({ clickCount: presses });
++    await expect.poll(() => asked(page)).toBe(1);
++    const first = await enterEditText(page);
++    await expect(documentStatus(page)).toContainText('Edited');
++    await answer(page, '=');
++    await expect(documentStatus(page)).not.toContainText('Edited');
++    await settle(page);
++    expect(await asked(page)).toBe(1);
++    expect(await written(page)).toEqual([REPORT]);
 +
-+/** The sizes PDFium tries for a field of one line, largest last. */
-+const STEPS = [4, 6, 8, 9, 10, 12, 14, 18, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 144];
-+/** A line of Helvetica, for each point of its size. */
-+const LINE = 1.156;
-+/** What the core draws at most, and the room it leaves at each side. */
-+const MOST = 12;
-+const PADDING = 2;
-+const LEAST = 4;
-+/** No field shows more; measuring a book typed into one would take its time at every key. */
-+const MOST_MEASURED = 1000;
-+
-+/** PDF field flags (ISO 32000-2, table 228), as the viewer hands them on. */
-+const MULTILINE = 1 << 12;
-+const COMB = 1 << 24;
-+
-+/** A text field as the viewer has it. */
-+export interface FieldWidget {
-+  rect: { size: { width: number; height: number } };
-+  fontSize?: number;
-+  fontFamily?: number;
-+  strokeWidth?: number;
-+  field: { flag?: number; maxLen?: number };
++    // What is changed after it is not saved, and a Save of its own.
++    await first.locator('.edit-box').first().click();
++    await first.locator('.paragraph-editor-area').fill('Sheet one Beta');
++    await first.locator('.paragraph-editor-area').press('ControlOrMeta+Enter');
++    await expect(documentStatus(page)).toContainText('Edited');
++    await saveButton(page).click();
++    await expect(documentStatus(page)).not.toContainText('Edited');
++    expect(await asked(page)).toBe(2);
++    const file = Buffer.from(await onDesk(page, (desk, at) => desk.files[at]!, REPORT), 'base64');
++    expect(readable(file)).toContain('/InkList');
++    expect((await readSaved(file)).pages).toBe(5);
++  });
 +}
-+
-+/** The size, in points, of `value` in the field. `widthOf` is how wide words are at size 1. */
-+export function fieldTextSize(widget: FieldWidget, value: string, widthOf = widthAtOne): number {
-+  if (Number.isFinite(widget.fontSize) && widget.fontSize! > 0) return widget.fontSize!;
-+  const flag = widget.field.flag ?? 0;
-+  if (flag & MULTILINE) return MOST;
-+  const { width, height } = widget.rect.size;
-+  const pdfiums = /^[\u0020-\u00ff]+$/.test(value);
-+  const edge = pdfiums ? (widget.strokeWidth ?? 0) : PADDING;
-+  const tall = (height - 2 * edge) / LINE;
-+  const words = value.slice(0, MOST_MEASURED);
-+  const boxes = flag & COMB ? (widget.field.maxLen ?? 0) : 0;
-+  const face = standardFontCssProperties(widget.fontFamily ?? -1) as FaceCss;
-+  const wide = boxes > 0 ? width / boxes : (width - 2 * edge) / Math.max(0.001, words ? widthOf(face, words) : 0.001);
-+  const size = Math.min(tall, wide);
-+  if (!pdfiums) return Math.max(LEAST, Math.min(MOST, size)) || LEAST;
-+  return STEPS.filter((step) => step <= size).pop() ?? LEAST;
-+}
-+
-+/** The global the patched viewer asks (`FIELD_SIZE_GLOBAL` in `vite/embedPatches.ts`; a test holds the two together). */
-+export const FIELD_SIZE_HOOK = '__warraqEmbedFieldSize';
-+
-+/** Before a file is opened: the viewer asks as it draws a field. Returns the removal. */
-+export function installFieldText(): () => void {
-+  const host = globalThis as Record<string, unknown>;
-+  const hook = (widget: FieldWidget, value: unknown) => fieldTextSize(widget, typeof value === 'string' ? value : '');
-+  host[FIELD_SIZE_HOOK] = hook;
-+  return () => {
-+    if (host[FIELD_SIZE_HOOK] === hook) delete host[FIELD_SIZE_HOOK];
-+  };
-+}
-diff --git a/packages/ui/src/embed/textFace.ts b/packages/ui/src/embed/textFace.ts
-index adb43db8..24ea6ba9 100644
---- a/packages/ui/src/embed/textFace.ts
-+++ b/packages/ui/src/embed/textFace.ts
-@@ -26,7 +26,8 @@ const MOST_KEPT = 4000;
- 
- let pen: CanvasRenderingContext2D | null | undefined;
- 
--function measured(css: FaceCss, text: string): number {
-+/** How wide words are in a face, for each px of its size. */
-+export function widthAtOne(css: FaceCss, text: string): number {
-   pen ??= document.createElement('canvas').getContext('2d');
-   if (!pen) return text.length * 0.6;
-   pen.font = `${css.fontStyle} ${css.fontWeight} ${LARGE}px ${css.fontFamily}`;
-@@ -39,7 +40,7 @@ function letterWidth(css: FaceCss, letter: string): number {
-   const key = `${css.fontFamily}|${css.fontWeight}|${css.fontStyle}|${letter}`;
-   const known = letters.get(key);
-   if (known !== undefined) return known;
--  const width = measured(css, letter);
-+  const width = widthAtOne(css, letter);
-   if (letters.size < MOST_KEPT) letters.set(key, width);
-   return width;
- }
-@@ -72,7 +73,7 @@ const UNSURE = 1.07;
-  */
- export function widthsOf(text: string, font: number): WidthOf {
-   const css = cssFor(text, font);
--  if (css === AMIRI) return (words) => measured(css, words);
-+  if (css === AMIRI) return (words) => widthAtOne(css, words);
-   const telling = TELLING[font] ?? TELLING[4]!;
-   const same = [...'Wmi'].every((letter, index) => Math.abs(letterWidth(css, letter) * 1000 - telling[index]!) < 12);
-   const by = same ? 1 : UNSURE;
 diff --git a/packages/ui/src/state/AppContext.tsx b/packages/ui/src/state/AppContext.tsx
-index 913a28ef..585abb64 100644
+index 0da18e58..0fe2ee9a 100644
 --- a/packages/ui/src/state/AppContext.tsx
 +++ b/packages/ui/src/state/AppContext.tsx
-@@ -79,6 +79,8 @@ import { asksForPassword } from './openCopy';
+@@ -80,6 +80,8 @@ import { asksForPassword } from './openCopy';
  import type { OpenCopy } from './openCopy';
  import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
  import type { ReadAt } from './docTruth';
 +import { createSaveTurns } from './saveTurns';
 +import type { SaveTurn } from './saveTurns';
  import { getSettings, subscribeSettings } from './settings';
- import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
- import { drawPages, mountSheet } from '../print/printPages';
-@@ -4074,9 +4076,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
+ import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
+ import type { KeptFile } from '../history/versions';
+@@ -671,10 +673,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
+     },
+     [dispatch],
+   );
+-  /** A change to the document, or another in its place: counted the moment it is made. */
++  /**
++   * A change to the document, or another in its place: counted the moment it
++   * is made. `handed`: nothing changed, the engine took over the file as it
++   * was read at that generation.
++   */
+   const changeDocument = useCallback(
+-    (action: DocumentChange) => {
+-      truth.changed();
++    (action: DocumentChange, handed?: number) => {
++      if (handed === undefined) truth.changed();
++      else truth.handedOn(handed);
+       tellDocument(action);
+     },
+     [truth, tellDocument],
+@@ -1153,6 +1160,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
+           return false;
+         }
+         const live = tabsRef.current.find((tab) => tab.key === activeTabRef.current);
++        // A page the file does not have (a Library hit's, and the file is
++        // shorter now) is not gone to: it is at its start, as when it opens in
++        // front (`openFile`). It was at its last page here (row L227).
++        const wanted = Math.max(1, options?.page ?? 1);
+         commitTabs(
+           insertAfter(tabsRef.current, activeTabRef.current, {
+             ...(live?.group !== undefined ? { group: live.group } : {}),
+@@ -1163,7 +1174,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
+             parked: file,
+             // Asked for when the tab is shown, if it is still to be given.
+             password: needsPassword ? undefined : password,
+-            page: Math.min(Math.max(1, options?.page ?? 1), opened?.pageCount ?? Number.MAX_SAFE_INTEGER),
++            page: opened && wanted > opened.pageCount ? 1 : wanted,
+             edited: options?.unsaved === true,
+             save: null,
+           }),
+@@ -2508,13 +2519,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
+       if (warraqOwns) {
+         // Kept as an update of the file's own bytes, so Warraq's edits are
+         // appended after them too.
+-        const bytes = (await readView(true))?.bytes;
++        const read = await readView(true);
+         if (!current()) return;
+         const name = stateRef.current.document?.name;
+-        if (!bytes || !name) {
++        if (!read || !name) {
+           done();
+           return;
+         }
++        const { bytes, generation: handed } = read;
+         // EmbedPDF's copy keeps the file's protection, so it needs the password
+         // too; without it this open failed and the editor showed a stale copy.
+         const opened = await client.open(bytes, passwordRef.current);
+@@ -2548,7 +2560,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
+             pageSizes: opened.pageSizes,
+             metadata: opened.info,
+           },
+-        });
++        }, handed);
+         // DOCUMENT_OPENED starts the count of edits again.
+         syncedRevision.current = 0;
+         done();
+@@ -4101,7 +4113,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
+    */
+   const markSaved = useCallback(
+     (generation: number): boolean => {
+-      if (!writtenIsCurrent(truth, generation)) return false;
++      if (!truth.still(generation)) return false;
+       tellDocument({ type: 'DOCUMENT_SAVED' });
+       dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
+       markLiveSaved();
+@@ -4135,9 +4147,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
      [commitTabs],
    );
  
@@ -1136,24 +394,27 @@ index 913a28ef..585abb64 100644
        let name = stateRef.current.document?.name;
        if (!documentRef.current || !name) return false;
        // The value still in its box is checked as if the box had been left.
-@@ -4100,6 +4102,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
+@@ -4161,6 +4173,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
          if (!read) return false;
          const { bytes, generation } = read;
          refused = checks?.takeRefused() ?? null;
 +        turn.took(generation);
 +        // Pressed again while a Save was under way, and that one dealt with the
 +        // file as it still is: it is not asked where to save a second time.
-+        if (turn.before?.generation === generation && refused === null) {
++        if (turn.before && (turn.before.generation === generation || truth.still(turn.before.generation)) && refused === null) {
 +          backToBox?.();
 +          return turn.before.saved;
 +        }
          unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
          backToBox?.();
-         const target = toDevice ? null : saveTarget.current;
-@@ -4151,6 +4160,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
+         // The tab it was read from: another may be chosen while it is written.
+@@ -4216,7 +4235,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
+         return false;
+       }
      },
-     [readForSave, markSaved, afterSave, becomeFile],
-   );
+-    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt],
++    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt, truth],
++  );
 +  const [saveTurns] = useState(createSaveTurns);
 +  const save = useCallback(
 +    (toDevice: boolean): Promise<boolean> => {
@@ -1170,10 +431,113 @@ index 913a28ef..585abb64 100644
 +      });
 +    },
 +    [saveTurns, writeOut, truth],
-+  );
+   );
    useEffect(() => {
      saveForClose.current = () => save(false);
-   }, [save]);
+diff --git a/packages/ui/src/state/docTruth.test.ts b/packages/ui/src/state/docTruth.test.ts
+index 0fd76e3d..7110849d 100644
+--- a/packages/ui/src/state/docTruth.test.ts
++++ b/packages/ui/src/state/docTruth.test.ts
+@@ -174,7 +174,7 @@ describe('which copy of the document is the true one', () => {
+ async function save(truth: DocTruth, read: () => ReadAt<string>, write: (bytes: string) => Promise<void>, edited: { on: boolean }) {
+   const taken = read();
+   await write(taken.bytes);
+-  if (writtenIsCurrent(truth, taken.generation)) edited.on = false;
++  if (truth.still(taken.generation)) edited.on = false;
+   return taken.bytes;
+ }
+ 
+@@ -219,6 +219,33 @@ describe('"Edited" is only taken off for what was written', () => {
+     expect(edited.on).toBe(true);
+   });
+ 
++  it('goes when the other engine took the file over as it was while it was being written', async () => {
++    const truth = createDocTruth();
++    const at = truth.changed();
++    const edited = { on: true };
++    await save(truth, () => ({ bytes: 'v1', generation: at }), async () => void truth.handedOn(at), edited);
++    expect(edited.on).toBe(false);
++    // The engine's own copy is a new one all the same: who held on to the old one is told.
++    expect(writtenIsCurrent(truth, at)).toBe(false);
++    truth.changed();
++    expect(truth.still(at)).toBe(false);
++  });
++
++  it('stays when something was changed before or while the other engine took the file over', () => {
++    const truth = createDocTruth();
++    const at = truth.changed();
++    const later = truth.changed();
++    // Read at the later one, handed over, handed over again: the file of `at` was never that.
++    truth.handedOn(truth.handedOn(later));
++    expect(truth.still(at)).toBe(false);
++    expect(truth.still(later)).toBe(true);
++    // Read, then changed, and only then handed over: what arrived is neither.
++    const read = truth.generation();
++    const changed = truth.changed();
++    const arrived = truth.handedOn(read);
++    expect([read, changed, arrived].map((one) => truth.still(one))).toEqual([false, false, true]);
++  });
++
+   it('two saves pressed one after the other each answer for what they wrote', async () => {
+     const truth = createDocTruth();
+     truth.changed();
+diff --git a/packages/ui/src/state/docTruth.ts b/packages/ui/src/state/docTruth.ts
+index 9324da1b..c2e7cfb1 100644
+--- a/packages/ui/src/state/docTruth.ts
++++ b/packages/ui/src/state/docTruth.ts
+@@ -15,7 +15,9 @@
+  * - `generation` counts the document's changes, in either holder, and never
+  *   goes back: a new file on screen is a change too, so one number names one
+  *   state of one document. A reader notes it when it takes the bytes, and
+- *   "saved" is only said of the generation that was written.
++ *   "saved" is only said of the generation that was written. Handed over as
++ *   it was (`handedOn`), the file is the same one under a new number: a Save
++ *   that wrote it just before wrote what is on screen (`still`).
+  * - the view is behind from the moment it is given new bytes until it has
+  *   loaded them. Nothing can have been done to bytes it has not loaded, so
+  *   until then those bytes themselves are the view's side of the truth and a
+@@ -68,6 +70,14 @@ export interface DocTruth {
+   generation(): number;
+   /** The document was changed (or another took its place). */
+   changed(): number;
++  /**
++   * The other holder has the document now, exactly as it was read at
++   * generation `of`: a new number, for those who hold on to the holder's own
++   * copy, and the same file.
++   */
++  handedOn(of: number): number;
++  /** The file of `generation` is the one on screen: nothing changed it since, whichever holder has it now. */
++  still(generation: number): boolean;
+   /** The view was handed these bytes to open (`null`: there is no document). */
+   viewGiven(bytes: object | null): void;
+   /** The view has loaded these bytes, as the document it calls `id`. */
+@@ -125,6 +135,8 @@ function ending(): Ending {
+ 
+ export function createDocTruth(): DocTruth {
+   let generation = 0;
++  /** The first generation of the file that is on screen now. */
++  let fileFrom = 0;
+   let given: object | null = null;
+   let loaded: object | null = null;
+   /** What the view calls the document it loaded last. */
+@@ -163,8 +175,17 @@ export function createDocTruth(): DocTruth {
+     generation: () => generation,
+     changed() {
+       generation += 1;
++      fileFrom = generation;
++      return generation;
++    },
++    handedOn(of) {
++      const same = of >= fileFrom;
++      generation += 1;
++      // Changed while it was on its way: what arrived is not what was there.
++      if (!same) fileFrom = generation;
+       return generation;
+     },
++    still: (of) => of >= fileFrom,
+     viewGiven(bytes) {
+       given = bytes;
+       strayed = false;
 diff --git a/packages/ui/src/state/saveTurns.test.ts b/packages/ui/src/state/saveTurns.test.ts
 new file mode 100644
 index 00000000..e145d82e
@@ -1337,229 +701,3 @@ index 00000000..3f5d0421
 +    return mine.answer;
 +  };
 +}
-diff --git a/packages/ui/vite/embedPatches.ts b/packages/ui/vite/embedPatches.ts
-index fc7806d9..9887000b 100644
---- a/packages/ui/vite/embedPatches.ts
-+++ b/packages/ui/vite/embedPatches.ts
-@@ -98,6 +98,9 @@ export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
-  */
- export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
- 
-+/** The global Warraq's page sets to the size of the letters in a field that leaves it to the reader (`src/embed/fieldText.ts`). */
-+export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
-+
- /**
-  * The method Warraq puts on the viewer's selection plugin, asked when a
-  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
-@@ -460,6 +463,14 @@ export const EMBED_PATCHES: EmbedPatch[] = [
-       `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
-       `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
-   },
-+  {
-+    // A field whose letters size themselves (`0 Tf`, Acrobat's own default)
-+    // was a box with letters of size 0: a browser takes no key in one, and
-+    // an Arabic answer in it could not be seen (2027-01-02).
-+    why: 'nothing could be typed into a form field that sets the size of its letters by itself',
-+    find: '{adjustedFontPx:y,wrapperStyle:b}=Hm(t.fontSize*s,!0)',
-+    replace: `{adjustedFontPx:y,wrapperStyle:b}=Hm((globalThis.${FIELD_SIZE_GLOBAL}?.(t,m)??(t.fontSize||12))*s,!0)`,
-+  },
-   {
-     // EmbedPDF shows a drop-down as PDFium's picture of the field with an
-     // unseen list over it, and has that picture drawn from the field's value.
-diff --git a/scripts/ci/dry-run/open-checks.sh b/scripts/ci/dry-run/open-checks.sh
-index 0a036d98..8ea1b804 100755
---- a/scripts/ci/dry-run/open-checks.sh
-+++ b/scripts/ci/dry-run/open-checks.sh
-@@ -24,6 +24,9 @@
- # and the Windows one a fourth time:
- #   an app that does not bring a double-clicked    the same, at step 7
- #     file to the front
-+# and a fifth time:
-+#   an app that makes a second window when files   the same, at step 3
-+#     come together (L176)
- #
- # What this proves: the check's own logic, start to finish. What it cannot:
- # the installer, the registry, the shell, Launch Services and the app itself.
-@@ -47,17 +50,18 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/zood-open-dry-run.XXXXXX")"
- failures=0
- 
- # The stand-in app's faults, and the one step each must fail.
--faults=("" "no-front:second.pdf" "save-fails" "no-front:double click me while running.pdf")
--names=("correct" "second-not-in-front" "save-fails" "double-click-not-in-front")
--expects=("" "2 warm: the file is the tab in front" "6 save:" "7 double-click, app running: the file is the tab in front")
-+faults=("" "no-front:second.pdf" "save-fails" "no-front:double click me while running.pdf" "two-windows")
-+names=("correct" "second-not-in-front" "save-fails" "double-click-not-in-front" "two-windows")
-+expects=("" "2 warm: the file is the tab in front" "6 save:" "7 double-click, app running: the file is the tab in front" "3 three at once, app")
- says=("a correct app: the check passes" \
-   "an app that does not bring the second file to the front: the check fails at that step only" \
-   "an app whose save fails: the check fails at step 6 only" \
--  "an app that does not bring a double-clicked file to the front: the check fails at step 7 only")
-+  "an app that does not bring a double-clicked file to the front: the check fails at step 7 only" \
-+  "an app that makes a second window for a file: the check fails at step 3 only")
- # Windows only: what the check must say of the double-click in each.
- tried="7 double-click: tried with the mouse"
--clicks=("$tried" "$tried" "7 double-click: NOT PROVEN here" "$tried")
--cases() { if [ "$1" = windows ]; then echo 0 1 2 3; else echo 0 1 2; fi; }
-+clicks=("$tried" "$tried" "7 double-click: NOT PROVEN here" "$tried" "$tried")
-+cases() { if [ "$1" = windows ]; then echo 0 1 2 3 4; else echo 0 1 2; fi; }
- 
- pwsh="${PWSH:-$(command -v pwsh || true)}"
- # What the bundle says it opens, as Tauri's bundler writes it from this file.
-diff --git a/scripts/ci/dry-run/stand-in-app.sh b/scripts/ci/dry-run/stand-in-app.sh
-index c91ba93a..5e0ba308 100755
---- a/scripts/ci/dry-run/stand-in-app.sh
-+++ b/scripts/ci/dry-run/stand-in-app.sh
-@@ -21,6 +21,8 @@
- # STAND_IN_FAULT    what this "app" gets wrong, to see the check catch it:
- #                   no-front:<name>  that file is not said to be in front
- #                   save-fails       the open-save check cannot write
-+#                   two-windows      a start handed over by another one makes
-+#                                    a window of its own (L176)
- STAND_IN_STATE="${STAND_IN_STATE:?the folder this stand-in keeps its state in}"
- mode="${STAND_IN_MODE:-windows}"; fault="${STAND_IN_FAULT:-}"
- mkdir -p "$STAND_IN_STATE/spool"
-@@ -31,7 +33,7 @@ log() {
- }
- names() { local out="" f; for f in "$@"; do out="$out${out:+, }\"$f\""; done; printf '[%s]' "$out"; }
- # "A window is showing": a file the stand-in for the window list looks for.
--show() { : > "$STAND_IN_STATE/window.$$"; }
-+show() { : > "$STAND_IN_STATE/window.$$.main"; }
- # A file's name as the system hands it over. macOS sends it with its marks
- # apart: "إ" (one letter) arrives as "ا" and a hamza of its own (U+0655), so
- # that is how the app's log spells it there. The first real run on a Mac
-@@ -71,6 +73,8 @@ done
- # One copy runs (tauri-plugin-single-instance): a second launch hands over and
- # ends. The first copy runs while the program with its number is this one (an
- # ended copy has an empty command line; another program has another's).
-+# Several starts at once take turns, so that one of them is the first.
-+exec 9> "$STAND_IN_STATE/turn"; flock 9
- if [ "$mode" = windows ] && [ -f "$STAND_IN_STATE/primary" ] \
-   && { tr '\0' '\n' < "/proc/$(cat "$STAND_IN_STATE/primary")/cmdline"; } 2>/dev/null | grep -qxF "$0"; then
-   tmp="$STAND_IN_STATE/spool/.$$"
-@@ -79,6 +83,7 @@ if [ "$mode" = windows ] && [ -f "$STAND_IN_STATE/primary" ] \
-   exit 0
- fi
- echo $$ > "$STAND_IN_STATE/primary"
-+exec 9>&-
- log "command line files = $(names "${files[@]}")"
- # open_queue::editor_at_start: no window for a background start without files.
- if [ "$background" = 0 ] || [ ${#files[@]} -gt 0 ]; then show; fi
-@@ -95,6 +100,7 @@ while :; do
-     fi
-     # open_queue::editor_for_second_launch.
-     if [ ${#got[@]} -gt 0 ] || [ "$from_background" = 0 ]; then show; fi
-+    [ "$fault" != two-windows ] || : > "$STAND_IN_STATE/window.$$.another"
-     for f in "${got[@]}"; do opened "$f"; done
-   done
-   sleep 0.1
-diff --git a/scripts/ci/dry-run/windows.ps1 b/scripts/ci/dry-run/windows.ps1
-index 76fb2fe4..f8b1a56e 100644
---- a/scripts/ci/dry-run/windows.ps1
-+++ b/scripts/ci/dry-run/windows.ps1
-@@ -42,7 +42,7 @@ using System; using System.Diagnostics; using System.IO;
- public static class Shell {
-   public static string Program; public static string State; public static bool Keeps; static bool chosen = true;
-   public static bool SetProcessDPIAware() { return true; }
--  public static bool HasEditorWindow(int pid) { return File.Exists(Path.Combine(State, "window." + pid)); }
-+  public static int EditorWindows(int pid) { return Directory.GetFiles(State, "window." + pid + ".*").Length; }
-   public static int OpenWithClass(string file, string fileClass) {
-     var info = new ProcessStartInfo(Program); info.ArgumentList.Add(file); info.UseShellExecute = false;
-     Process.Start(info); return 0;
-diff --git a/scripts/ci/open-check.ps1 b/scripts/ci/open-check.ps1
-index a839e1ec..565e7355 100644
---- a/scripts/ci/open-check.ps1
-+++ b/scripts/ci/open-check.ps1
-@@ -11,7 +11,9 @@
- #      the file is the tab in front;
- #   2. another PDF with the app already running: the same window takes it,
- #      and no second copy stays;
--#   3. three PDFs at once (three selected in Explorer, then Enter);
-+#   3. three PDFs at once (three selected in Explorer, then Enter), with the
-+#      app running, closed, and waiting in the background: one window takes
-+#      all three (L176 of docs/bugs/BUGS.md: a second, empty one was made);
- #   4. the app started with --background (as at sign-in: no window), then a
- #      PDF; and the app started with --background and a PDF named beside it;
- #   5. a PDF with an Arabic name, and one down a long path with spaces;
-@@ -107,19 +109,18 @@ public static class Shell {
-   static extern int RegDeleteKeyEx(IntPtr root, string key, uint view, uint reserved);
-   [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr one, IntPtr two);
- 
--  // Does this process show an editor window: visible, on the screens, and
-+  // How many editor windows this process shows: visible, on the screens, and
-   // the size of a window a person works in? The ring, the drop panel and
-   // the bubble are visible too, but small or waiting far off the screens.
--  public static bool HasEditorWindow(int pid) {
--    bool found = false;
-+  public static int EditorWindows(int pid) {
-+    int found = 0;
-     EnumWindows(delegate(IntPtr hwnd, IntPtr l) {
-       uint owner;
-       GetWindowThreadProcessId(hwnd, out owner);
-       RECT r;
-       if (owner == (uint)pid && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out r)
-           && r.Right - r.Left >= 500 && r.Bottom - r.Top >= 350 && r.Right > 0 && r.Bottom > 0 && r.Left > -10000 && r.Top > -10000) {
--        found = true;
--        return false;
-+        found++;
-       }
-       return true;
-     }, IntPtr.Zero);
-@@ -231,12 +232,12 @@ $exe = $null
- function Running {
-   @(Get-Process -Name 'warraq-desktop' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:exe })
- }
--function HasWindow {
--  foreach ($one in (Running)) {
--    if ([Shell]::HasEditorWindow($one.Id)) { return $true }
--  }
--  return $false
-+function Windows {
-+  $all = 0
-+  foreach ($one in (Running)) { $all += [Shell]::EditorWindows($one.Id) }
-+  return $all
- }
-+function HasWindow { return (Windows) -gt 0 }
- # Ends the copies this script started (the installed program's only).
- function StopApp {
-   foreach ($one in (Running)) { $one.CloseMainWindow() | Out-Null }
-@@ -380,18 +381,29 @@ try {
-   Check ((Running).Count -eq 1) "2 warm: one copy of the app runs, not two ($((Running).Count))"
-   Shot '2-warm'
- 
--  # 3. Three at once.
--  $three = @('one of three.pdf', 'two of three.pdf', 'three of three.pdf') | ForEach-Object { Copy-Sample $_ }
--  $mark = Mark
--  foreach ($file in $three) { OpenInShell $file }
--  foreach ($file in $three) {
--    $name = Split-Path $file -Leaf
--    Check (WaitFor { Said (InFront $name) $mark } 90) "3 three at once: $name opened"
-+  # 3. Three at once: with the app running, then closed, then in the background.
-+  function ThreeAtOnce($when, $about) {
-+    $three = @('one', 'two', 'three') | ForEach-Object { Copy-Sample "$_ of three $about.pdf" }
-+    $mark = Mark
-+    foreach ($file in $three) { OpenInShell $file }
-+    foreach ($file in $three) {
-+      $name = Split-Path $file -Leaf
-+      Check (WaitFor { Said (InFront $name) $mark } 90) "3 three at once, app ${when}: $name opened"
-+    }
-+    Check (-not (Said 'could not be read' $mark)) "3 three at once, app ${when}: none was turned away"
-+    Start-Sleep -Seconds 3
-+    Check ((Running).Count -eq 1) "3 three at once, app ${when}: one copy of the app runs ($((Running).Count))"
-+    Check ((Windows) -eq 1) "3 three at once, app ${when}: one window shows, not two ($(Windows))"
-+    Shot "3-three-$about"
-   }
--  Check (-not (Said 'could not be read' $mark)) '3 three at once: none was turned away'
--  Start-Sleep -Seconds 3
--  Check ((Running).Count -eq 1) "3 three at once: one copy of the app runs ($((Running).Count))"
--  Shot '3-three'
-+  ThreeAtOnce 'running' 'warm'
-+  StopApp
-+  ThreeAtOnce 'closed' 'cold'
-+  StopApp
-+  Start-Process -FilePath $exe -ArgumentList '--background' | Out-Null
-+  Check (WaitFor { (Running).Count -ge 1 } 30) '3 three at once: the app starts in the background'
-+  Start-Sleep -Seconds 10
-+  ThreeAtOnce 'in the background' 'waiting'
- 
-   # 4. In the background (no window), then a PDF.
-   StopApp

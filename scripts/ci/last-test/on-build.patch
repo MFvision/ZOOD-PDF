@@ -1,3 +1,17 @@
+diff --git a/apps/web/e2e/added-text.spec.ts b/apps/web/e2e/added-text.spec.ts
+index 2d013eda..ed291e09 100644
+--- a/apps/web/e2e/added-text.spec.ts
++++ b/apps/web/e2e/added-text.spec.ts
+@@ -81,7 +81,8 @@ async function placeOf(first: Locator, locator: Locator): Promise<{ x: number; y
+ /** How far a block is from where it was, in whole CSS px on its page. */
+ async function movedBy(first: Locator, locator: Locator, from: Box): Promise<[number, number]> {
+   const now = await onPage(first, locator);
+-  return [Math.round(now.x - from.x), Math.round(now.y - from.y)];
++  // `+ 0`: a hair to the left rounds to -0, which is no 0 to `toEqual`.
++  return [Math.round(now.x - from.x) + 0, Math.round(now.y - from.y) + 0];
+ }
+ 
+ /** Press on a point, drag by so many pixels the way a hand does, let go. */
 diff --git a/apps/web/e2e/form-fill.spec.ts b/apps/web/e2e/form-fill.spec.ts
 index ddfd8b13..91c10363 100644
 --- a/apps/web/e2e/form-fill.spec.ts
@@ -931,10 +945,10 @@ index 00000000..a9e35ceb
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..9d46cf44
+index 00000000..77f93a66
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,375 @@
+@@ -0,0 +1,389 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -1142,8 +1156,18 @@ index 00000000..9d46cf44
 +  };
 +  await page.setViewportSize({ width: 1400, height: 1000 });
 +  const drawn = await page.evaluate(() => devicePixelRatio);
-+  if (drawn !== dots) throw new Error(`the app is drawn at ${drawn * 100} %, not at ${dots * 100} %`);
++  // Windows says 2.0000001 for 2.
++  if (Math.abs(drawn - dots) > 0.001) throw new Error(`the app is drawn at ${drawn * 100} %, not at ${dots * 100} %`);
 +  app = { browser, page, folder, known: new Set() };
++  // And its own pictures are taken at 100 %, after which the page stays so.
++  if (Math.abs(dots - 1) > 0.001) {
++    page.screenshot = async ({ clip, path, type = 'png', quality } = {}) => {
++      const { data } = await view.send('Page.captureScreenshot', { format: type, quality, clip: clip && { ...clip, scale: 1 } });
++      const picture = Buffer.from(data, 'base64');
++      if (path) writeFileSync(path, picture);
++      return picture;
++    };
++  }
 +
 +  const goto = page.goto.bind(page);
 +  page.goto = (url, options) => goto(new URL(url, HOME).href, options);
@@ -1238,8 +1262,12 @@ index 00000000..9d46cf44
 +export async function answerWith(name: string, ms: number): Promise<string> {
 +  const into = join(app!.folder, `printed-${++copies}`, name);
 +  mkdirSync(dirname(into), { recursive: true });
-+  const offered = await until('a window that asks where to save', async () => (await panel()) ?? '', ms);
-+  console.log(`the Save window offers “${offered}”`);
++  // Windows may offer no name at all: an empty box is a window too.
++  const offered = await until('a window that asks where to save', async () => {
++    const name = await panel();
++    return name === null ? null : { name };
++  }, ms);
++  console.log(`the Save window offers “${offered.name}”`);
 +  await hands(`fill ${into}`);
 +  let last = '';
 +  return until(`${name}, whole`, async () => {
