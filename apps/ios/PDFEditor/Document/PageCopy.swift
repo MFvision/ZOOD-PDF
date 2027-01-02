@@ -29,7 +29,7 @@ enum PageCopy {
             guard let index = page.document?.index(for: page) else { return nil }
             let theirs = Self.theirs(selection, on: page)
             var taken = theirs
-            for boxes in [letterBoxes(selection, on: page), lineBoxes(selection, on: page)] where !boxes.isEmpty {
+            for boxes in [letterBoxes(selection, on: page), letterBoxes(selection, on: page, margin: 0), lineBoxes(selection, on: page)] where !boxes.isEmpty {
                 guard let reading = await read(index, boxes) else { continue }
                 if agrees(reading, with: theirs), prefers(reading, over: theirs) {
                     taken = reading.text
@@ -52,11 +52,18 @@ enum PageCopy {
     }
 
     /// Whether both hold the same: every digit and sign, and the letters, a
-    /// few apart at most. Where the boxes are not where the letters are, the
+    /// few of many apart at most. Where the boxes are not where the letters are, the
     /// words read would be others than the ones selected, or a number without
     /// its point. A font that gives its letters wrong names gives PDFKit as
     /// many of them, so four in five have to be the same and the number of
     /// them nearly. A shadow's letters are counted once in ours.
+    ///
+    /// Where PDFKit's own reading is broken (letters of files Chrome made,
+    /// taken apart into their dots and bodies), it cannot say how many there
+    /// are: every digit has to be there, and no more letters than it has.
+    /// Measured on 99 pages with PDFium's boxes in place of PDFKit's: of 1,945
+    /// pieces copied 1,784 were taken and right, 157 were left to PDFKit, and
+    /// 4 were taken with a letter or two beside what was chosen.
     static func agrees(_ reading: PageReading, with theirs: String) -> Bool {
         let (ours, signs) = letters(reading.text).split, (all, wantedSigns) = letters(theirs).split
         let count = ours.values.reduce(0, +), wanted = all.values.reduce(0, +)
@@ -66,7 +73,23 @@ enum PageCopy {
             return 2 * count >= wanted && count <= wanted
                 && Set(signs.keys) == Set(wantedSigns.keys) && signs.allSatisfy { 2 * $0.value >= wantedSigns[$0.key] ?? 0 }
         }
-        return signs == wantedSigns && Double(abs(count - wanted)) <= max(1, 0.03 * Double(wanted))
+        if isBroken(theirs) {
+            func digits(_ counts: [Unicode.Scalar: Int]) -> [Unicode.Scalar: Int] { counts.filter { $0.key.properties.numericType != nil } }
+            let apart = abs(signs.values.reduce(0, +) - wantedSigns.values.reduce(0, +))
+            return digits(signs) == digits(wantedSigns) && 2 * count >= wanted && 10 * count <= 11 * wanted
+                && 10 * apart <= 10 + wantedSigns.values.reduce(0, +)
+        }
+        return signs == wantedSigns && abs(count - wanted) <= (wanted < 20 ? 0 : wanted * 3 / 100)
+    }
+
+    /// Control characters, or the bodies of Arabic letters without their dots.
+    private static func isBroken(_ text: String) -> Bool {
+        var bodies = 0
+        for scalar in text.unicodeScalars {
+            if scalar.value < 32, !scalar.properties.isWhitespace { return true }
+            if [0x066E, 0x066F, 0x06A1].contains(scalar.value) { bodies += 1 }
+        }
+        return bodies > 1
     }
 
     static func hasArabic(_ text: String) -> Bool {
@@ -116,7 +139,7 @@ enum PageCopy {
             .joined(separator: "\n")
     }
 
-    private static func letterBoxes(_ selection: PDFSelection, on page: PDFPage) -> [CGRect] {
+    private static func letterBoxes(_ selection: PDFSelection, on page: PDFPage, margin: CGFloat = 0.2) -> [CGRect] {
         let chosen = ranges(selection, on: page)
         func boxes(_ letters: some Sequence<Int>) -> [CGRect] {
             letters.map { page.characterBounds(at: $0) }.filter(isDrawn)
@@ -124,7 +147,7 @@ enum PageCopy {
         let others = boxes((0..<page.numberOfCharacters).lazy.filter { at in !chosen.contains { NSLocationInRange(at, $0) } })
         return selection.selectionsByLine().filter { $0.pages.contains(page) }.flatMap { line in
             let letters = boxes(ranges(line, on: page).flatMap { $0.location..<min(NSMaxRange($0), page.numberOfCharacters) })
-            return runs(of: letters, in: line.bounds(for: page), beside: others)
+            return runs(of: letters, in: line.bounds(for: page), beside: others, margin: margin)
         }.map { stored($0, on: page) }
     }
 
@@ -133,12 +156,15 @@ enum PageCopy {
     /// the core asks where the letter's middle is, which for a point, a comma
     /// or a dash lies well above or below its ink: with the ink's own boxes
     /// 3,450.00 was copied as 345000 (2027-01-01). Two letters are never
-    /// joined over one of `others`, which was not chosen.
-    static func runs(of letters: [CGRect], in line: CGRect, beside others: [CGRect]) -> [CGRect] {
+    /// joined over one of `others`, which was not chosen. To each side a box
+    /// reaches `margin` of the line's height further, and no more than half
+    /// way to the next letter: the middle of a word's first letter can lie
+    /// outside its ink (فاتورة was copied without its ف).
+    static func runs(of letters: [CGRect], in line: CGRect, beside others: [CGRect], margin: CGFloat = 0) -> [CGRect] {
         // A line that runs up the page, on a page lying on its side.
         if letters.count > 2, line.height > 1.5 * line.width {
             func turned(_ box: CGRect) -> CGRect { CGRect(x: box.minY, y: box.minX, width: box.height, height: box.width) }
-            return runs(of: letters.map(turned), in: turned(line), beside: others.map(turned)).map(turned)
+            return runs(of: letters.map(turned), in: turned(line), beside: others.map(turned), margin: margin).map(turned)
         }
         guard isDrawn(line) else { return letters }
         // The line's own middle: its full height may reach into the next one's.
@@ -155,7 +181,12 @@ enum PageCopy {
         }
         return out.map { run in
             let low = min(run.minY, band.minY), high = max(run.maxY, band.maxY)
-            return CGRect(x: run.minX, y: low, width: run.width, height: high - low)
+            var left = margin * line.height, right = left
+            for letter in near + out where letter != run {
+                if letter.midX <= run.minX { left = min(left, max(0, (run.minX - letter.maxX) / 2)) }
+                if letter.midX >= run.maxX { right = min(right, max(0, (letter.minX - run.maxX) / 2)) }
+            }
+            return CGRect(x: run.minX - left, y: low, width: left + run.width + right, height: high - low)
         }
     }
 

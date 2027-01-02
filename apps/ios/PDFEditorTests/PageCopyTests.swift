@@ -88,6 +88,8 @@ final class PageCopyTests: XCTestCase {
             let theirs = all.string ?? ""
             let ours = await PageCopy.text(of: all) { page, boxes in await model.reading(in: boxes, onPage: page) }
             print("COPY \(name) \(ours == nil ? "stays PDFKit's" : "is ours"): \(line(ours ?? theirs).prefix(700))")
+            if name.hasPrefix("chrome-notonaskh") || name == "ar-invoice" { XCTAssertNotNil(ours, "\(name): PDFKit takes its letters apart") }
+            if name == "doc-tables" { XCTAssertTrue(ours?.contains("42 1,250,000.50") == true, "two cells are two numbers: \(ours ?? "")") }
             let digits = { (text: String) in text.filter { $0.isNumber || ".,-/%".contains($0) }.sorted() }
             if let ours, PageCopy.hasArabic(ours) { XCTAssertEqual(digits(ours), digits(theirs), name) }
         }
@@ -102,6 +104,9 @@ final class PageCopyTests: XCTestCase {
         let between = CGRect(x: 107, y: 704, width: 4, height: 9)
         XCTAssertEqual(PageCopy.runs(of: [number[0], number[2]], in: line, beside: [between]).count, 2, "a letter that was not chosen stays out")
         XCTAssertEqual(PageCopy.runs(of: [number[0], number[2]], in: line, beside: [between.offsetBy(dx: 0, dy: -24)]).count, 1, "another line's letter is no hindrance")
+        // A little further to each side, never past the middle of the gap.
+        let wide = PageCopy.runs(of: [number[0]], in: line, beside: [CGRect(x: 110, y: 704, width: 6, height: 9)], margin: 0.2)
+        XCTAssertEqual(wide, [CGRect(x: 96, y: 703, width: 12, height: 14)])
         // A page on its side: the line runs up it.
         func turned(_ box: CGRect) -> CGRect { CGRect(x: box.minY, y: box.minX, width: box.height, height: box.width) }
         XCTAssertEqual(PageCopy.runs(of: number.map(turned), in: turned(line), beside: []), [turned(CGRect(x: 100, y: 703, width: 18, height: 14))])
@@ -116,6 +121,10 @@ final class PageCopyTests: XCTestCase {
         // A number without its point or dash is another number.
         XCTAssertFalse(PageCopy.agrees(reading("الإجمالي المستحق: 345000 ر.س"), with: "الإجمالي المستحق: 3,450.00 ر.س"))
         XCTAssertFalse(PageCopy.agrees(reading("رقم الفاتورة INV20260042"), with: "رقم الفاتورة INV-2026-0042"))
+        XCTAssertFalse(PageCopy.agrees(reading("تر"), with: "ت"), "one letter was chosen, not two")
+        // PDFKit took the letters apart: ours is taken, if no digit is lost.
+        XCTAssertTrue(PageCopy.agrees(reading("لماذا وراق؟ 2026"), with: "لماد ذا وراٯ ق؟ \u{1}2026"))
+        XCTAssertFalse(PageCopy.agrees(reading("لماذا وراق؟ 226"), with: "لماد ذا وراٯ ق؟ \u{1}2026"))
         XCTAssertTrue(PageCopy.agrees(reading("(15%) الضريبة"), with: "الضريبة )15%("))
         // Another line's words, where the boxes are not where the letters are.
         XCTAssertFalse(PageCopy.agrees(reading("الإجمالي المستحق"), with: "رقم"))

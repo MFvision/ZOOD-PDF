@@ -173,14 +173,23 @@ pub(super) fn is_in(boxes: &[Rect], r: Rect) -> bool {
 }
 
 /// The chars of `line` whose centre lies in one of `boxes` (page as stored),
-/// in logical order.
+/// in logical order. A space between two that are taken is taken with them: it
+/// has no ink, so the iPhone has no box for it, and two cells of a table were
+/// copied as one number (42 and 1,250,000.50 as 421,250,000.50).
 fn chars_in(line: &TextLine, boxes: &[Rect], rotation: i64, shown: (f32, f32)) -> String {
-    line.text
-        .chars()
-        .zip(char_rects(line))
-        .filter(|(_, r)| is_in(boxes, unrotate(*r, rotation, shown)))
-        .map(|(c, _)| c)
-        .collect()
+    let mut out = String::new();
+    let mut spaces = String::new();
+    for (c, r) in line.text.chars().zip(char_rects(line)) {
+        if is_in(boxes, unrotate(r, rotation, shown)) {
+            out.push_str(&std::mem::take(&mut spaces));
+            out.push(c);
+        } else if c.is_whitespace() {
+            spaces.push(c);
+        } else {
+            spaces.clear();
+        }
+    }
+    out
 }
 
 fn text(doc: &Document, a: Selected) -> Result<Reply, CoreError> {
@@ -290,6 +299,35 @@ mod tests {
             .iter()
             .map(|m| m["text"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn the_space_between_two_chosen_words_stays() {
+        let mut doc = open("fixtures/convert-quality/doc-tables.pdf");
+        let found = |doc: &mut Document, word: &str| {
+            reply(
+                doc,
+                "redact.find",
+                serde_json::json!({ "query": word, "patterns": [] }),
+            )["matches"][0]["rects"][0]
+                .clone()
+        };
+        let (staff, sales) = (found(&mut doc, "42"), found(&mut doc, "1,250,000.50"));
+        // The boxes of the two cells alone: nothing is asked of the gap.
+        let v = reply(
+            &mut doc,
+            "view.text",
+            serde_json::json!({ "page": 0, "boxes": [staff, sales] }),
+        );
+        assert_eq!(v["text"], "42 1,250,000.50");
+        // A word left out between two takes its spaces with it.
+        let (first, last) = (found(&mut doc, "Central"), found(&mut doc, "42"));
+        let v = reply(
+            &mut doc,
+            "view.text",
+            serde_json::json!({ "page": 0, "boxes": [first, last] }),
+        );
+        assert_eq!(v["text"], "Central 42");
     }
 
     #[test]

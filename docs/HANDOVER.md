@@ -24,11 +24,15 @@ with a newer question, had not arrived. The whole table: `/mnt/project-files/iph
 - Words a chosen font cannot write (Arabic in Inter) were drawn as empty boxes, in Edit, page marks and batch
   (`Edit/FaceLetters.swift`).
 - Copy took PDFKit's order; it takes the engine's now, unless the two do not hold the same letters (`Document/PageCopy.swift`).
+  Its first form lost the point of a number, a word's first letter and the space between two cells (found on GitHub's
+  Mac, never released). Simulated on Linux with PDFium's letter boxes: 95 of 99 pages copy as the engine reads them, the
+  other 4 differ in form fields. `view.text` keeps the space between two chosen letters, on the computer too.
 - Make searchable, in a batch or a quick tool, said nothing of pages it read nothing on.
 - ZOOD's own model read `<|im_end|>` in a page as its own mark (`LlamaRunner.inert`).
 
-**Open.** Scans are read by Apple's Vision there: how it does with numbers, codes and turned pages is measured by
-`ScanNumbersTests`, which has not run. The Swift of all this was checked for its syntax only: not built, not run.
+**Scans** are read by Apple's Vision there. Measured (`ScanNumbersTests`, simulator): on a clear page 20 of 20 numbers,
+dates and codes, upside down too; on a soft copy 11 of 20, and it is as sure of the wrong ones; a page it cannot read at
+all is named. On a page lying on its side it reads the values and mixes up the order of the lines: open.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
