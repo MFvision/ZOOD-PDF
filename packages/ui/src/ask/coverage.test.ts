@@ -148,9 +148,10 @@ describe('Ask ZOOD reach', () => {
    */
   it('turns nothing of its own for what is asked of a thing on the page', () => {
     const taken: string[] = [];
-    const things = ['العنوان', 'الفقرة', 'الجدول', 'التوقيع', 'الشعار', 'الكلمة', 'السطر الأول', 'الهامش', 'خلفية الصفحة', 'الخانة', 'الختم', 'رقم الصفحة', 'اسم العميل', 'التاريخ', 'المبلغ', 'الصورة', 'تذييل الصفحة', 'شعار الشركة'];
-    const parts = ['title', 'paragraph', 'table', 'signature', 'logo', 'word', 'first line', 'margin', 'page background', 'cell', 'stamp', 'page number', "client's name", 'date', 'amount', 'picture', 'footer', 'company logo'];
+    const things = ['العنوان', 'الفقرة', 'الجدول', 'التوقيع', 'الشعار', 'الكلمة', 'السطر الأول', 'الهامش', 'خلفية الصفحة', 'الملاحظات', 'الخانة', 'الختم', 'رقم الصفحة', 'اسم العميل', 'التاريخ', 'المبلغ', 'الصورة', 'تذييل الصفحة', 'شعار الشركة'];
+    const parts = ['title', 'paragraph', 'table', 'signature', 'logo', 'word', 'first line', 'margin', 'page background', 'notes', 'cell', 'stamp', 'page number', "client's name", 'date', 'amount', 'picture', 'footer', 'company logo'];
     const asked = [
+      'خل الكلام اللي فوق أسود', 'خل الكلام أحمر', 'خل الكلام اللي في الصفحة بالعربي', 'خل الملاحظات باللون الأخضر', 'make the notes green',
       ...things.flatMap((one) => [`غير لون ${one} إلى أحمر`, `كبر ${one}`, `خل ${one} بالإنجليزي`, `صغر ${one} شوي`, `اخف ${one}`, `حط ${one} على اليمين`, `خل ${one} أسود`, `أبي ${one} يكون أكبر`]),
       ...parts.flatMap((one) => [`change the colour of the ${one} to red`, `make the ${one} bigger`, `put the ${one} in arabic`, `make the ${one} smaller`, `hide the ${one}`, `move the ${one} to the right`, `make the ${one} black`, `I want the ${one} in blue`]),
     ];
