@@ -245,6 +245,33 @@ const THINGS = {
     must(JSON.stringify(result).includes('Salem 42'), `the words are in the field: ${JSON.stringify(result).slice(0, 600)}`);
     must(/\/Subj\s*\(Signature\)|\/Subtype\s*\/(Stamp|Ink)/.test(bytes), 'the signature is on the page of the saved file');
   },
+  // Row L171: the page view showed the document opened first, under the name of the second. One
+  // stands upright and the other lies on its side, so the page's own shape says which it is.
+  async 'two files, the second while ZOOD starts'() {
+    const { folder } = await open(fixture('fixtures/redact/contract.pdf'));
+    copyFileSync(fixture('fixtures/forms-scanned/schedule.pdf'), join(folder, 'schedule.pdf'));
+    await sleep(75_000); // the welcome that is over reaches the disk up to a minute later
+    const wrong = [];
+    const waits = [0, 200, 400, 600, 800, 1000, 1200, 1400, 1700, 2000, 2500, 3000];
+    for (const wait of waits) {
+      stop();
+      rmSync(join(DATA, 'session.json'), { force: true });
+      execFileSync('open', ['-a', APP, join(folder, 'contract.pdf')]);
+      await sleep(wait);
+      execFileSync('open', ['-a', APP, join(folder, 'schedule.pdf')]);
+      await sleep(7000);
+      const seen = await tree();
+      const windows = seen.filter((one) => one.r === 'AXWindow').length;
+      const tabs = seen.filter((one) => one.r === 'AXRadioButton' && /^(contract|schedule)/.test(one.n));
+      const front = tabs.find((one) => one.v === '1')?.n ?? 'none';
+      const page = seen.filter((one) => one.r === 'AXImage' && one.b[2] > 250).sort((a, b) => b.b[2] * b.b[3] - a.b[2] * a.b[3])[0];
+      const shown = !page ? 'nothing' : page.b[2] > page.b[3] ? 'schedule' : 'contract';
+      const right = windows === 1 && tabs.length === 2 && front.startsWith(shown);
+      if (!right) wrong.push(`${wait} ms`);
+      console.log(`RACE on the Mac, second file after ${wait} ms: ${windows} windows, ${tabs.length} tabs, in front ${front}, page shows ${shown} [${page?.b.map(Math.round)}] ${right ? 'right' : 'WRONG'}`);
+    }
+    must(!wrong.length, `wrong in ${wrong.length} of ${waits.length}: ${wrong.join(', ')}`);
+  },
   async print() {
     const { folder } = await open(fixture('fixtures/redact/contract.pdf'));
     await key('p', { cmd: true });
