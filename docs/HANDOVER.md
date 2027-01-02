@@ -113,6 +113,7 @@ EmbedPDF shows the list of saved signatures, and of stamps, as a sheet over the 
 there once one was chosen: the press that was to put it on the page only closed the sheet. It goes now as soon as one is
 chosen (`warraqChosen` in `packages/ui/vite/embedPatches.ts`); where the list has room beside the page it stays, as
 before. Tests: two in `e2e/signature-saved.spec.ts`. Chrome on Linux only.
+
 ## Redact on a slanted line takes the word and not its neighbours (2027-01-02, L173 of `docs/bugs/BUGS.md`)
 
 In a stamp, a diagonal note or a skewed title, a word redacted by Search took the letters beside it, and sometimes
@@ -302,7 +303,7 @@ and the system's, which ends an app that has no window at all (`RunEvent::ExitRe
 
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
-## My details are kept as they are typed (2027-01-02, L162 of `docs/bugs/BUGS.md`)
+
 ## A setting changed just before ZOOD is ended by force is kept (2027-01-02, L178 of `docs/bugs/BUGS.md`)
 
 The page's own storage is on the disk some seconds after a change, so the look chosen, or the recent files' new entry, a
@@ -337,6 +338,7 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.
 The iPhone keeps every letter as it is typed already (read in its code).
+
 ## Redact: the glow of a redacted title goes with it (2027-01-02, L161 of `docs/bugs/BUGS.md`)
 
 A title with a soft shadow or a glow, as web pages print them, is the letters and behind them a picture of the letters
