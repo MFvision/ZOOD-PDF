@@ -225,7 +225,15 @@ const THINGS = {
     // The mouse itself: the picture is no button, and does not answer a press by name.
     await click('AXImage', 'Signature');
     await sleep(1200);
-    // In a window this low the list covers the lower half of the page and stays: the page is clicked above it.
+    // In a window this narrow the list lies over the page and stays after the choice: the first click closes it, the next one signs.
+    const listed = async () => (await tree()).some((one) => is(one, 'AXButton', 'Remove signature'));
+    if (await listed()) {
+      console.log('the list of signatures stays after one is chosen; a click beside it closes it');
+      await ask({ do: 'click', x: 540, y: 200 });
+      await until('the list to close', async () => !(await listed()));
+      await sleep(600);
+    }
+    await ask({ do: 'move', x: 560, y: 215 });
     await ask({ do: 'click', x: 540, y: 200 });
     await sleep(2000);
     spawnSync('screencapture', ['-x', join(out, 'signed.png')]);

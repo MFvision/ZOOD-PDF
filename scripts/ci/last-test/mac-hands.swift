@@ -6,6 +6,7 @@
 //   {"do":"press","role":..,"name":..} presses the first one with that name
 //   {"do":"click","x":..,"y":..,"times":1}   {"do":"drag","x":..,"y":..,"tox":..,"toy":..}
 //   {"do":"type","text":..}            {"do":"key","code":..,"cmd":true,"shift":false}
+//   {"do":"move","x":..,"y":..}      the mouse, without a press
 //   {"do":"front"}
 //   {"do":"select","name":..,"from":..,"length":..}  puts the caret in a text, or chooses a part of it
 import AppKit
@@ -94,6 +95,9 @@ while let line = readLine() {
   case "click":
     mouse(.mouseMoved, at)
     for n in 1...max(1, Int(number(ask["times"]))) { mouse(.leftMouseDown, at, Int64(n)); mouse(.leftMouseUp, at, Int64(n)) }
+    say(["ok": true])
+  case "move":
+    mouse(.mouseMoved, at)
     say(["ok": true])
   case "drag":
     let to = CGPoint(x: number(ask["tox"]), y: number(ask["toy"]))
