@@ -51,3 +51,9 @@ e2e/damaged-pages.spec.ts
 e2e/shadowed-titles.spec.ts
 e2e/library.spec.ts
 e2e/compare.spec.ts
+e2e/form-auto-size.spec.ts
+e2e/library-locked.spec.ts
+e2e/mixed-lines.spec.ts
+e2e/break-forms.spec.ts
+e2e/marks.spec.ts
+e2e/mark-keys.spec.ts

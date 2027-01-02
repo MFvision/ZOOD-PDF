@@ -64,7 +64,7 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 
 For the owner's own PC, or a real device:
 
-- a screen at 200 % (175 % is tried), two screens, and a window dragged between them;
+- a real screen at 200 % (a real one at 175 % is tried, and the specs "at 200%" draw the installed app that fine), two screens, and a window dragged between them;
 - Windows' own "unknown publisher" question, and an antivirus;
 - the update started from the app's own button: the update file is checked by
   its signature, and the installer is run with the updater's own switches, but

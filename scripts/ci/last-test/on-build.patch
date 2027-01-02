@@ -21,7 +21,7 @@ index ddfd8b13..91c10363 100644
    await page.keyboard.press('Enter');
  }
 diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
-index a20d43e0..611f557c 100644
+index a20d43e0..74409a9b 100644
 --- a/apps/web/e2e/helpers.ts
 +++ b/apps/web/e2e/helpers.ts
 @@ -1,6 +1,7 @@
@@ -38,7 +38,7 @@ index a20d43e0..611f557c 100644
   */
 -export const test = base.extend<{ stayLocal: string[] }>({
 +const inTheApp = base.extend({
-+  page: async ({ baseURL: _ }, use, info) => installedPage(info, use),
++  page: async ({ deviceScaleFactor }, use, info) => installedPage(info, use, deviceScaleFactor),
 +  context: async ({ page }, use) => use(page.context()),
 +});
 +export const test = (INSTALLED ? inTheApp : base).extend<{ stayLocal: string[] }>({
@@ -931,10 +931,10 @@ index 00000000..a9e35ceb
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..2c88b728
+index 00000000..9d46cf44
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,363 @@
+@@ -0,0 +1,375 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -1107,7 +1107,7 @@ index 00000000..2c88b728
 + * Starts the app and puts Playwright on its main window. `fresh`: with its
 + * data emptied first; otherwise as it was left (the update test).
 + */
-+export async function begin(info: TestInfo, fresh = true): Promise<App> {
++export async function begin(info: TestInfo, fresh = true, finer?: number): Promise<App> {
 +  // Only a machine that is thrown away afterwards: the app's data is emptied.
 +  if (!process.env.GITHUB_ACTIONS) throw new Error('the installed app is tried on a GitHub machine only');
 +  if (fresh) {
@@ -1115,11 +1115,11 @@ index 00000000..2c88b728
 +    await empty();
 +  }
 +  launch([], info.outputPath('app.log'));
-+  return attach(info);
++  return attach(info, finer);
 +}
 +
-+/** Puts Playwright on the main window of the app that runs. */
-+export async function attach(_info: TestInfo): Promise<App> {
++/** Puts Playwright on the main window of the app that runs. `finer`: dots for each point, where a spec asks for its own. */
++export async function attach(_info: TestInfo, finer?: number): Promise<App> {
 +  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
 +  const browser = await until('the app to answer', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60_000);
 +  const page = await until('the main window', async () => {
@@ -1130,7 +1130,19 @@ index 00000000..2c88b728
 +    for (const one of all) if (await one.getByRole('tab').count()) return one;
 +    return all[0];
 +  }, 30_000);
++  // The dots of the screen it is really on, or those a spec asks for: with a
++  // size of its own Playwright draws at 100 % unless told otherwise, and then
++  // the specs "at 200%", and all of them on a screen at 175 %, were at 100 %.
++  const dots = finer ?? (await page.evaluate(() => devicePixelRatio));
++  const view = await page.context().newCDPSession(page);
++  const resize = page.setViewportSize.bind(page);
++  page.setViewportSize = async (size) => {
++    await resize(size);
++    await view.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: dots, mobile: false });
++  };
 +  await page.setViewportSize({ width: 1400, height: 1000 });
++  const drawn = await page.evaluate(() => devicePixelRatio);
++  if (drawn !== dots) throw new Error(`the app is drawn at ${drawn * 100} %, not at ${dots * 100} %`);
 +  app = { browser, page, folder, known: new Set() };
 +
 +  const goto = page.goto.bind(page);
@@ -1277,8 +1289,8 @@ index 00000000..2c88b728
 +}
 +
 +/** The fixture `page`, when the specs run in the installed app. */
-+export async function installedPage(info: TestInfo, use: (page: Page) => Promise<void>): Promise<void> {
-+  const { browser, page, folder } = await begin(info);
++export async function installedPage(info: TestInfo, use: (page: Page) => Promise<void>, finer?: number): Promise<void> {
++  const { browser, page, folder } = await begin(info, true, finer);
 +  try {
 +    await use(page);
 +  } finally {
