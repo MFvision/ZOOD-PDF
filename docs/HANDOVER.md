@@ -216,6 +216,7 @@ paragraph. Not run on Windows, a Mac or the iPhone.
 - **Measured** on 2,292 files: 12 read otherwise. Eleven are right now that were wrong (table cells, bullets, "23." of a
   heading); one is a file that was broken already. Two Arabic cells this close together are still read as one word.
   Linux only; no Windows, Mac or iPhone run.
+
 ## A damaged file ZOOD saved could not be opened by other programs (2027-01-02, L187 of `docs/bugs/BUGS.md`)
 
 A file whose objects are packed in containers and whose index leads to the wrong places was mended when opened, and
@@ -330,6 +331,7 @@ Tests: `e2e/right-document.spec.ts`, which holds the view back until the second 
 view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
 installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
 by it.
+
 ## Typing into a form that holds Arabic answers keeps up (2027-01-02, L220 of `docs/bugs/BUGS.md`)
 
 Forms can ask for their answers to be drawn anew (`/NeedAppearances true`): every form of LibreOffice does, and those a
