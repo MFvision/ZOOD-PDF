@@ -101,17 +101,68 @@ pub(crate) fn carried(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
 /// L131).
 pub(crate) fn carried_on_words(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
     let mut from = stands_for(old, new);
+    // Before it is asked whether the text is a new one: a text of one word
+    // that had a sign and another word come after it was taken for one.
+    pair_alike(old, new, &mut from, nearly);
     if is_new(old, new, &from) {
         return new.iter().map(|word| (vec![0; word.len()], 0)).collect();
     }
-    pair_alike(old, new, &mut from);
-    carry(old, new, &from, |old, o| {
+    pair_alike(old, new, &mut from, alike);
+    let mut out = carry(old, new, &from, |old, o| {
         if o == 0 || o >= old.len() {
             0
         } else {
             between(old, o)
         }
-    })
+    });
+    find_parts(old, new, &from, &mut out);
+    out
+}
+
+/// What was on a part of a word, as the link of a note's mark is, and is on
+/// nothing now: that part is looked for among the words put in beside it, for
+/// it was only taken off its word ("report[7]" made "report quickly [7]").
+fn find_parts(old: &[Word], new: &[&[char]], from: &[Option<usize>], out: &mut [(Vec<Has>, Has)]) {
+    let all = |letters: &mut dyn Iterator<Item = Has>| letters.fold(0, |all, has| all | has);
+    let was = all(&mut old
+        .iter()
+        .flat_map(|word| &word.letters)
+        .map(|(_, has)| *has));
+    let is = all(&mut out.iter().flat_map(|(has, _)| has).copied());
+    let lost = was & !is;
+    for bit in (0..MAX_KINDS).map(|k| 1 << k).filter(|bit| lost & bit != 0) {
+        let mut with = (old.iter().enumerate()).filter(|(_, word)| {
+            let on = |(_, has): &(char, Has)| has & bit != 0;
+            word.letters.iter().any(on)
+        });
+        let (Some((o, word)), None) = (with.next(), with.next()) else {
+            continue;
+        };
+        let part = word.letters.iter().filter(|(_, has)| has & bit != 0);
+        let part: Vec<char> = part.map(|(c, _)| *c).collect();
+        if part.len() == word.letters.len() {
+            continue;
+        }
+        // The words between those that stand for the ones beside its own.
+        let start = from
+            .iter()
+            .rposition(|from| from.is_some_and(|from| from < o));
+        let end = from
+            .iter()
+            .position(|from| from.is_some_and(|from| from > o));
+        let (start, end) = (start.map_or(0, |n| n + 1), end.unwrap_or(new.len()));
+        for n in start..end {
+            let at = new[n]
+                .windows(part.len())
+                .position(|letters| letters == part);
+            if let Some(at) = at {
+                for has in &mut out[n].0[at..at + part.len()] {
+                    *has |= bit;
+                }
+                break;
+            }
+        }
+    }
 }
 
 /// How many letters a word and another have in common at their two ends, or
@@ -139,6 +190,12 @@ fn alike(old: &[(char, Has)], new: &[char]) -> bool {
     in_common(old, new) * 2 >= old.len().max(new.len())
 }
 
+/// Whether it is all but the same word. Two that are only alike say nothing of
+/// the text they are in: "المكتب" and "الطلب" have half their letters in common.
+fn nearly(old: &[(char, Has)], new: &[char]) -> bool {
+    in_common(old, new) * 4 >= old.len().max(new.len()) * 3
+}
+
 /// Whether next to nothing of the old text stayed in the new one.
 fn is_new(old: &[Word], new: &[&[char]], from: &[Option<usize>]) -> bool {
     let stayed: usize = (new.iter().zip(from))
@@ -152,8 +209,14 @@ fn is_new(old: &[Word], new: &[&[char]], from: &[Option<usize>]) -> bool {
 }
 
 /// Where other words came for more or fewer, those that are an old one written
-/// a little differently stand for it: "portal, today" for "portal".
-fn pair_alike(old: &[Word], new: &[&[char]], from: &mut [Option<usize>]) {
+/// a little differently, which `is_like` tells, stand for it: "portal, today"
+/// for "portal".
+fn pair_alike(
+    old: &[Word],
+    new: &[&[char]],
+    from: &mut [Option<usize>],
+    is_like: fn(&[(char, Has)], &[char]) -> bool,
+) {
     let (mut o, mut n) = (0, 0);
     while n < new.len() {
         if let Some(own) = from[n] {
@@ -162,7 +225,7 @@ fn pair_alike(old: &[Word], new: &[&[char]], from: &mut [Option<usize>]) {
         }
         let come = from[n..].iter().take_while(|from| from.is_none()).count();
         let next = from.get(n + come).copied().flatten().unwrap_or(old.len());
-        let like = |a: usize, b: usize| alike(&old[o + a].letters, new[n + b]);
+        let like = |a: usize, b: usize| is_like(&old[o + a].letters, new[n + b]);
         for (a, b) in longest_common(next - o, come, like) {
             from[n + b] = Some(o + a);
         }

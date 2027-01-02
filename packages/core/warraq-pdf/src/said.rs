@@ -435,7 +435,8 @@ fn those_of(glyphs: &[ShapedGlyph], part: Range<usize>, rtl: bool) -> &[ShapedGl
 }
 
 /// The operand of `TJ` that shows `said`, as it is seen, in a font of the
-/// page. Each blank is widened by `stretch`, in the size of the letters.
+/// page. Each blank is widened by `stretch`, in the size of the letters, or
+/// made narrower where that is less than nothing.
 pub(crate) fn coded(font: &OwnFont, said: &str, stretch: f32) -> Vec<Object> {
     let mut items: Vec<Object> = vec![];
     let mut pending: Vec<u8> = vec![];
@@ -448,7 +449,10 @@ pub(crate) fn coded(font: &OwnFont, said: &str, stretch: f32) -> Vec<Object> {
             Some(code) => pending.extend(code),
             None => gap += OwnFont::gap(c),
         }
-        if gap > 0.0 {
+        // A row a little too full has it taken off its blanks. They were left
+        // as they were, and the next word of another look stood on the last
+        // of them (row L166).
+        if gap != 0.0 {
             items.push(hex(std::mem::take(&mut pending)));
             items.push(Object::Real(-gap * 1000.0));
         }

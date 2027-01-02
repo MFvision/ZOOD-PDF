@@ -27,6 +27,12 @@ const MAX_LINKS: usize = Has::BITS as usize;
 const BESIDE: f32 = 0.5;
 const ABOVE: std::ops::RangeInclusive<f32> = 0.4..=2.0;
 const BELOW: std::ops::RangeInclusive<f32> = -0.1..=1.2;
+/// LibreOffice has a place in a later row of a text begin where the row above
+/// it ends, however far apart they stand (row L166): so far up it may reach
+/// there, unless it is over words of that row. Put elsewhere it reaches no
+/// further up than a font's own lines do.
+const ABOVE_LATER: f32 = 4.0;
+const ABOVE_PUT: f32 = 1.3;
 
 /// A link, and how its place lies round its words, in their size.
 struct Link {
@@ -50,33 +56,89 @@ fn squared(m: Matrix) -> bool {
     (none(m.0[1]) && none(m.0[2])) || (none(m.0[0]) && none(m.0[3]))
 }
 
+/// From where to where the letters stand whose middle is between two places.
+fn letters_in(line: &TextLine, from: f32, to: f32) -> Option<(f32, f32)> {
+    let letters = line.text.chars().zip(&line.spans);
+    letters
+        .filter(|(c, (x0, x1))| !c.is_whitespace() && (from..=to).contains(&((x0 + x1) / 2.0)))
+        .map(|(_, span)| *span)
+        .reduce(|all, one| (all.0.min(one.0), all.1.max(one.1)))
+}
+
+/// How wide the first word of a line is.
+fn first_word(line: &TextLine) -> f32 {
+    let letters = line.text.chars().zip(&line.spans);
+    letters
+        .skip_while(|(c, _)| c.is_whitespace())
+        .take_while(|(c, _)| !c.is_whitespace())
+        .map(|(_, span)| *span)
+        .reduce(|all, one| (all.0.min(one.0), all.1.max(one.1)))
+        .map_or(0.0, |(from, to)| to - from)
+}
+
 /// The line of a paragraph a place lies close round words of, and how.
 fn round_words(lines: &[TextLine], (x, y, w, h): Rect) -> Option<(usize, Link)> {
     lines.iter().enumerate().find_map(|(at, line)| {
         let (size, baseline) = set(line);
         let (above, below) = ((baseline - y) / size, (y + h - baseline) / size);
-        if line.turned.is_some() || !ABOVE.contains(&above) || !BELOW.contains(&below) {
+        let before = at.checked_sub(1).and_then(|k| lines.get(k));
+        // Not when the row above has words in it.
+        let later = || {
+            let free = |before: &TextLine| {
+                let (_, over) = set(before);
+                over < y || letters_in(before, x, x + w).is_none()
+            };
+            (0.0..=ABOVE_LATER).contains(&above) && before.is_some_and(free)
+        };
+        if line.turned.is_some()
+            || !BELOW.contains(&below)
+            || !(ABOVE.contains(&above) || above > *ABOVE.end() && later())
+        {
             return None;
         }
-        let letters = line.text.chars().zip(&line.spans);
-        let (from, to) = letters
-            .filter(|(c, (x0, x1))| !c.is_whitespace() && (x..=x + w).contains(&((x0 + x1) / 2.0)))
-            .fold((f32::MAX, f32::MIN), |(from, to), (_, (x0, x1))| {
-                (from.min(*x0), to.max(*x1))
-            });
-        let (left, right) = ((from - x) / size, (x + w - to) / size);
+        let (from, to) = letters_in(line, x, x + w)?;
+        let (mut left, mut right) = ((from - x) / size, (x + w - to) / size);
+        // LibreOffice takes a link that goes on in the next row over the white
+        // its own row ends in, to the edge of the text (row L166). That is no
+        // wider than the word, and the blank before it, that had no room there.
+        let white = lines
+            .get(at + 1)
+            .map_or(0.0, |next| first_word(next) / size + BESIDE);
+        if right > BESIDE && right <= white && letters_in(line, to, f32::MAX).is_none() {
+            right = left.max(0.0);
+        } else if left > BESIDE && left <= white && letters_in(line, f32::MIN, from).is_none() {
+            left = right.max(0.0);
+        }
         (left.abs() <= BESIDE && right.abs() <= BESIDE).then(|| {
             let id = String::new();
             let link = Link {
                 id,
                 left,
                 right,
-                above,
+                above: if before.is_some() {
+                    above.min(ABOVE_PUT)
+                } else {
+                    above
+                },
                 below,
             };
             (at, link)
         })
     })
+}
+
+/// A blank is a link's only between two words that are. The place of a link
+/// begins a little before its words, in the blank after a list's bullet: a
+/// word typed there was made part of it.
+fn only_between(words: &mut [Word]) {
+    for k in 0..words.len() {
+        let next = words.get(k + 1).and_then(|next| next.letters.first());
+        let next = next.map_or(0, |(_, has)| *has);
+        let own = words[k].letters.last().map_or(0, |(_, has)| *has);
+        if let Some(after) = &mut words[k].after {
+            *after &= own & next;
+        }
+    }
 }
 
 impl OwnLinks {
@@ -111,14 +173,17 @@ impl OwnLinks {
                 };
                 here[*line].push((look, bit));
             }
-            let one = round.into_iter().next();
-            own.links.extend(one.map(|(_, link)| Link { id, ..link }));
+            // Of a link of more rows, as the place that reaches up the least.
+            let all = round.into_iter().map(|(_, link)| link);
+            let one = all.reduce(|a, b| if b.above < a.above { b } else { a });
+            own.links.extend(one.map(|link| Link { id, ..link }));
         }
         if !own.links.is_empty() {
             let lines = how.lines.iter().zip(&here);
             own.words = lines
                 .flat_map(|(line, here)| words_of(line, here))
                 .collect();
+            only_between(&mut own.words);
         }
         own
     }
