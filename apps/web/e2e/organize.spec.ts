@@ -110,7 +110,9 @@ test.describe('Organize pages changes the file, not just the grid', () => {
     // Done: EmbedPDF reopens the file with its new pages — a new document, not
     // the old one still on screen — and that is what gets saved.
     await control(page, 'Done').click();
-    await expect(statusBar(page)).toContainText('Page 1 of 2');
+    // The reading above ended on page 3: the view comes back as far down as the
+    // file now goes, where it used to open at page 1 again (2027-01-01).
+    await expect(statusBar(page)).toContainText('Page 2 of 2');
     await expect.poll(async () => (await embedDocument(page)).pages).toBe(2);
     expect((await embedDocument(page)).id).not.toBe(before.id);
     await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
@@ -180,7 +182,8 @@ test.describe('Organize pages changes the file, not just the grid', () => {
     await expect(tile(page, 4)).toHaveAttribute('aria-selected', 'false');
 
     await control(page, 'Done').click();
-    await expect(statusBar(page)).toContainText('Page 1 of 5');
+    // Back at the page that was open before, page 3 from the reading above.
+    await expect(statusBar(page)).toContainText('Page 3 of 5');
     const saved = await saveAs(page, 'inserted');
     await page.goto('/');
     await openPdf(page, saved);

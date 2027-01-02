@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { desktop } from './desk';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, pageOnScreen, runsOn, showWholePage, test } from './helpers';
+import { chooseTool, corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, pageOnScreen, runsOn, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -2141,4 +2141,242 @@ test('a tab chosen with the mouse hands the keyboard to the pages, one chosen by
   await expect(documentStatus(page)).toContainText(/of 1$/);
   await page.waitForTimeout(1500);
   await expect(tabs.nth(1)).toBeFocused();
+});
+
+// Halfway down page 3 when another file was looked at, and back at the top of
+// page 3: the line being read was gone (L153, 2027-01-01).
+test.describe('a tab come back to is at the place on the page where it was left', () => {
+  const both = async (page: Page, settings: Record<string, unknown>, file = HUNDRED_PAGES, lang: 'ar' | 'en' = 'en') => {
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await withSettings(page, settings, lang);
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    await page.waitForTimeout(1500);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await chooser.setFiles(file);
+    const tabs = page.getByRole('tablist').first().getByRole('tab');
+    await expect(tabs).toHaveCount(2);
+    await page.waitForTimeout(2500);
+    return tabs;
+  };
+  const goTo = async (page: Page, to: number) => {
+    const box = page.locator('.toolbar input').first();
+    await box.fill(String(to));
+    await box.press('Enter');
+    await expect.poll(() => embedPage(page)).toBe(to);
+    await page.waitForTimeout(1200);
+  };
+  const wheel = async (page: Page, across: number, down: number) => {
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(across, down);
+    await atRest(page);
+  };
+  /** To the other tab and back again: where the pages are then. */
+  const awayAndBack = async (page: Page, tabs: Locator, stay = 1500, settle = 2500) => {
+    await tabs.nth(0).click();
+    await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await page.waitForTimeout(stay);
+    await tabs.nth(1).click();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.waitForTimeout(settle);
+    return { ...(await scrolled(page)), page: await embedPage(page) };
+  };
+  const near = (was: { top: number; left: number; page: number }) => ({ page: was.page, top: expect.closeTo(was.top, -0.7), left: expect.closeTo(was.left, -0.7) });
+  const at = async (page: Page) => ({ ...(await scrolled(page)), page: await embedPage(page) });
+
+  for (const lang of ['en', 'ar'] as const)
+    test(`${lang}: inside page 3, inside page 1, and near the end of the file`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, {}, HUNDRED_PAGES, lang);
+      for (const [to, down] of [[3, 420], [1, 330], [99, 2600]] as const) {
+        await goTo(page, to);
+        await wheel(page, 0, down);
+        const was = await at(page);
+        expect(await awayAndBack(page, tabs), `page ${to}`).toMatchObject(near(was));
+        // And again, without the pages moved in between.
+        expect(await awayAndBack(page, tabs), `page ${to}, a second time`).toMatchObject(near(was));
+      }
+    });
+
+  test('zoomed in, along the line as well as down the page', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(90_000);
+    const tabs = await both(page, {});
+    await page.mouse.click(700, 500);
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press('ControlOrMeta+Equal');
+    await page.waitForTimeout(1000);
+    await goTo(page, 4);
+    await wheel(page, 0, 700);
+    await wheel(page, 260, 0);
+    const was = await at(page);
+    expect(was.left).toBeGreaterThan(200);
+    expect(was.maxLeft - was.left).toBeGreaterThan(50);
+    const back = await awayAndBack(page, tabs);
+    // The zoom comes back in hundredths (1.628 as 1.63), which moves page 4 a few pixels on the way down.
+    expect(back.page).toBe(4);
+    expect(Math.abs(back.top - was.top)).toBeLessThan(was.top * 0.003);
+    expect(Math.abs(back.left - was.left)).toBeLessThan(5);
+  });
+
+  test('on pages turned three ways', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(150_000);
+    const tabs = await both(page, {}, READER);
+    const pages = Number(/of (\d+)/.exec((await documentStatus(page).textContent()) ?? '')?.[1]);
+    for (let to = 2; to < pages; to += 1) {
+      await goTo(page, to);
+      await wheel(page, 0, 150);
+      const was = await at(page);
+      expect(await awayAndBack(page, tabs, 1000, 2000), `page ${to}`).toMatchObject(near(was));
+    }
+  });
+
+  test('gone back and forth faster than the file settles', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(120_000);
+    const tabs = await both(page, {});
+    await goTo(page, 5);
+    await wheel(page, 0, 400);
+    const was = await at(page);
+    for (const settle of [0, 150, 300, 450, 600, 900]) await awayAndBack(page, tabs, 300, settle);
+    await page.waitForTimeout(2500);
+    expect(await at(page)).toMatchObject(near(was));
+  });
+
+  test('a page asked for while the place is on its way is gone to instead, and Page Down counts from the place', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(120_000);
+    const tabs = await both(page, {});
+    await goTo(page, 5);
+    const start = (await at(page)).top;
+    await wheel(page, 0, 400);
+    const was = await at(page);
+    await awayAndBack(page, tabs, 1000, 50);
+    const box = page.locator('.toolbar input').first();
+    await box.fill('5');
+    await box.press('Enter');
+    await page.waitForTimeout(3000);
+    expect((await at(page)).top, 'page 5 asked for is its top').toBeCloseTo(start, -0.7);
+    await wheel(page, 0, 400);
+    await awayAndBack(page, tabs, 1000, 50);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(3000);
+    const { top } = await at(page);
+    expect(top).toBeGreaterThan(was.top + 500);
+    expect(top).toBeLessThan(was.top + 1100);
+  });
+
+  // Typed once the view had been sent to the place, and not seen to be there yet,
+  // it was taken for reached: on a slow computer one time in two.
+  for (const wait of [100, 450, 700])
+    test(`on a slow computer, the same page asked for ${wait} ms after coming back is its top`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, {});
+      await goTo(page, 5);
+      const start = (await at(page)).top;
+      await wheel(page, 0, 400);
+      const slow = await page.context().newCDPSession(page);
+      await slow.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await awayAndBack(page, tabs, 1000, wait);
+      const box = page.locator('.toolbar input').first();
+      await box.fill('5');
+      await box.press('Enter');
+      await page.waitForTimeout(5000);
+      expect((await at(page)).top).toBeCloseTo(start, -0.7);
+    });
+
+  test('one page at a time, zoomed taller than the window', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(90_000);
+    const tabs = await both(page, { pageLayout: 'single' });
+    await goTo(page, 7);
+    // The keyboard from the page box to the pages.
+    await page.mouse.click(700, 500);
+    for (let step = 0; step < 4; step += 1) await page.keyboard.press('ControlOrMeta+Equal');
+    await page.waitForTimeout(1200);
+    await page.keyboard.press('PageDown');
+    await atRest(page);
+    const was = await at(page);
+    expect(was.top).toBeGreaterThan(100);
+    const back = await awayAndBack(page, tabs);
+    // The zoom comes back in hundredths here as well.
+    expect(back).toMatchObject({ page: was.page, top: expect.closeTo(was.top, -0.7) });
+    expect(Math.abs(back.left - was.left)).toBeLessThan(was.left * 0.003);
+  });
+});
+
+// A tab come back to, and a file after a change to it, were one long strip
+// again, whatever Settings › Page layout said (2027-01-01).
+test.describe('the page layout stays', () => {
+  /** How the hundred pages lie, told by how far they reach: in a row, side by side in twos, or in one strip. */
+  const layoutOf = async (page: Page) => {
+    const { maxLeft, maxTop } = await scrolled(page);
+    if (maxLeft > 50_000 && maxTop < 1_000) return 'single';
+    return maxTop > 60_000 ? 'continuous' : maxTop > 15_000 && maxTop < 45_000 ? 'in twos' : `${maxLeft} by ${maxTop}`;
+  };
+  const organize = async (page: Page) => {
+    await chooseTool(page, 'Organize');
+    const pane = page.locator('.pane-end');
+    await page.getByRole('option').nth(2).click();
+    await pane.getByRole('button', { name: 'Rotate clockwise', exact: true }).click();
+    await pane.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(documentStatus(page)).toContainText('Edited');
+  };
+
+  for (const layout of ['continuous', 'single', 'two', 'book'] as const)
+    test(`${layout}: after another tab, and after a change to the file`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize({ width: 1400, height: 1000 });
+      await withSettings(page, { pageLayout: layout });
+      await page.goto('/');
+      await openPdf(page, HUNDRED_PAGES);
+      await page.waitForTimeout(2500);
+      const box = page.locator('.toolbar input').first();
+      await box.fill('41');
+      await box.press('Enter');
+      await page.waitForTimeout(1500);
+      const lies = layout === 'two' || layout === 'book' ? 'in twos' : layout;
+      expect(await layoutOf(page), 'opened').toBe(lies);
+      const number = await embedPage(page);
+      expect([40, 41]).toContain(number);
+
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+      await chooser.setFiles(INVOICE);
+      await page.waitForTimeout(2000);
+      await page.getByRole('tablist').first().getByRole('tab').nth(0).click();
+      await expect(documentStatus(page)).toContainText('of 100');
+      await page.waitForTimeout(3000);
+      expect(await layoutOf(page), 'come back to').toBe(lies);
+      expect(await embedPage(page), 'come back to').toBe(number);
+
+      await organize(page);
+      await page.waitForTimeout(3500);
+      expect(await layoutOf(page), 'changed').toBe(lies);
+      expect(await embedPage(page), 'changed').toBe(number);
+      await expect(box).toHaveValue(String(number));
+    });
+
+  // Edit text chosen on page 41 opened page 1, in 0.4.45 too.
+  test('Edit text opens the page that was open, and leaves it there', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(90_000);
+    await page.goto('/');
+    await openPdf(page, HUNDRED_PAGES);
+    await page.waitForTimeout(2000);
+    const box = page.locator('.toolbar input').first();
+    await box.fill('41');
+    await box.press('Enter');
+    await page.waitForTimeout(1500);
+    await chooseTool(page, 'Edit');
+    const sheet = page.locator('section[data-page="41"]');
+    await expect(sheet).toBeInViewport();
+    await page.waitForTimeout(1500);
+    await expect(box).toHaveValue('41');
+    await expect(sheet).toBeInViewport();
+    await sheet.locator('.edit-box').first().click();
+    const area = sheet.locator('.paragraph-editor-area');
+    await area.press('End');
+    await area.pressSequentially(' ok');
+    await area.press('ControlOrMeta+Enter');
+    await page.getByRole('button', { name: 'Back to all tools' }).click();
+    await expect(documentStatus(page)).toContainText('Edited');
+    await expect.poll(() => embedPage(page)).toBe(41);
+    await page.waitForTimeout(2000);
+    expect(await embedPage(page)).toBe(41);
+    await expect(box).toHaveValue('41');
+  });
 });
