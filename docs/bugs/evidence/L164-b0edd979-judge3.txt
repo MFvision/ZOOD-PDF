@@ -1,0 +1,46 @@
+Row L164: with "Keep the quick tools ready" off, ZOOD stays running after its last window closes (Windows).
+Repair b0edd979 (one commit on 9d956f9d), bundle /mnt/project-files/fix-branches-1231/l164-stays-running/, by
+"Fix iPhone cloud copies and scanning". Third judge, 2027-01-02, written 11:22 UTC.
+Linux only: the real desktop program, built here with the repair (b0edd979) and without it (9d956f9d), run on a screen of
+its own (Xvfb, openbox, one dbus session), the setting OFF in every case. On Linux the program follows the Windows rule
+(only a Mac counts the helper windows). NOT RUN: Windows, a Mac. One run on GitHub's Windows is owed.
+Scripts and outputs: /mnt/project-files/judge3/l164/ (x.sh the screen, try2.sh, tool-line.sh, open-line.sh, fail-line.sh).
+
+1. The fault and its tests
+   cargo test --lib ending:: at b0edd979: 4 passed. desktop_contract: 21 passed. (The 4 tests are new with the repair
+   and test its own rule; there is no test that fails before it. The proof is the program itself:)
+   the only window closed 7 s after the start, Ask ZOOD on:
+      without the repair: STILL RUNNING after 12 s        with the repair: ended after 1 s
+
+2. Tries to break the other way (ZOOD must not end while something is still to do)
+   a PDF opened 0, 100, 300, 600, 1000, 2000 ms after the only window was told to close:
+      a window with it is there every time, with and without the repair (6 of 6 each)
+   a file opened, the window closed 1, 3, 8 s later, what the next start would know (recent files, the session):
+      the same with and without the repair (after 1 s neither file names it, on both; after 3 s and 8 s both do)
+   a right-click tool with ZOOD closed (--quick --tool=compress), then a PDF opened 2.7 to 3.4 s later (as a double
+      click does, just as the tool's window goes): the PDF's window is there, 5 of 5 with the repair, 4 of 4 without
+   a first tool that fails (not a PDF; its window stays), a second tool 8 s later: made, on both
+
+3. FOUND, new with the repair: a second right-click tool is silently dropped
+   A right-click tool with ZOOD closed makes its file in about 2 s and its window goes by itself at about 3.7 s.
+   A second tool started while that finished window still shows:
+      second tool started     without the repair    with the repair
+      2.6 s after the first   made                  made   (the same window takes it)
+      2.9 s                   made                  NOT MADE
+      3.0 s (3 runs)          made                  NOT MADE, 3 of 3
+      3.2 s                   made                  NOT MADE
+      3.3, 3.5, 3.8, 4.2, 5, 9 s   made             made   (ZOOD has ended; the second start is a program of its own)
+   Nothing is said: no window, no file, no message. The program's own log of such a run (ring.log), with the repair:
+      quick: window quick-0 compress: 1 done, 0 failed
+      second launch: a quick tool, handed to this copy
+      quick: asked for compress with 1 files
+      the last window closed, and not kept ready: ZOOD ends
+   Cause, read in src/quick.rs: for a new tool the finished windows are closed first ("Finished windows go as the next
+   one comes") and the new window is built after. Between the two no window is left, and the new rule ends ZOOD there.
+   Without the repair the helper windows kept ZOOD alive through that moment, which is the fault of row L164 itself.
+   Who meets it: someone on Windows with the setting off who uses a right-click tool on one file and, within about a
+   second of its window showing "done", on the next file. Compressing or converting a few files one by one does that.
+
+Verdict: SENT BACK. The repair cures the row, and ending ZOOD loses no saved work in anything I tried; but it brings a
+request that is dropped without a word. A mend that builds the new tool's window before the finished ones are closed,
+or that lets a tool just asked for keep ZOOD, would close it; then the table of 3 again.
