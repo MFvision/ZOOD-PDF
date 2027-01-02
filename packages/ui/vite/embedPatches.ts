@@ -50,6 +50,10 @@ function sayAll(strings: string[]): (english: string) => string {
   };
 }
 
+/** Closes EmbedPDF's list on the left where it is a sheet over the page: `ui` and `doc` name what its own code has them in. */
+const closeSheet = (ui: string, doc: string) =>
+  `var e=warraqBox();${ui}&&e&&e.clientWidth<768&&${ui}.forDocument(${doc}).closeSidebarSlot("left","main")`;
+
 const t = sayAll([
   'Initializing PDF engine...',
   'Initializing plugins...',
@@ -388,6 +392,36 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       'case"delete":const warraqNow=this.getDocumentState(e).byUid[o.uid];' +
       '(!warraqNow||warraqNow===o.ta)&&this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
+  },
+  // Where its box is narrower than 768 (a small window with the tools' panel
+  // open), EmbedPDF shows a list of its own as a sheet over the lower half of
+  // the page. It left it there once a signature or a stamp was chosen from it,
+  // so that the press that was to put it down only closed the sheet (found
+  // 2027-01-02). Beside the page, where there is room, the list stays.
+  {
+    why: 'in a narrow window the list of signatures goes once one is chosen: how the sheet is closed',
+    find: 'l=Xo("ui").provides,c=(null!==(t=null==a?void 0:a.mode)',
+    replace: `l=Xo("ui").provides,warraqBox=ma().getContainer,warraqChosen=function(){${closeSheet('l', 'n')}},c=(null!==(t=null==a?void 0:a.mode)`,
+  },
+  {
+    why: 'the same: a signature is chosen',
+    find: 'a&&a.forDocument(n).activateSignaturePlacement(e)},[a,n])',
+    replace: 'a&&(a.forDocument(n).activateSignaturePlacement(e),warraqChosen())},[a,n,l])',
+  },
+  {
+    why: 'the same: initials are chosen',
+    find: 'a&&a.forDocument(n).activateInitialsPlacement(e)},[a,n])',
+    replace: 'a&&(a.forDocument(n).activateInitialsPlacement(e),warraqChosen())},[a,n,l])',
+  },
+  {
+    why: 'in a narrow window the list of stamps goes once one is chosen: how the sheet is closed',
+    find: 'o=es(t).translate,i=xv().provides,r=(()=>',
+    replace: `o=es(t).translate,i=xv().provides,warraqUi=Xo("ui").provides,warraqBox=ma().getContainer,warraqChosen=function(){${closeSheet('warraqUi', 't')}},r=(()=>`,
+  },
+  {
+    why: 'the same: a stamp is chosen',
+    find: 'i&&i.forDocument(t).activateStampPlacement(e,n)},[i,t])',
+    replace: 'i&&(i.forDocument(t).activateStampPlacement(e,n),warraqChosen())},[i,t,warraqUi])',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
