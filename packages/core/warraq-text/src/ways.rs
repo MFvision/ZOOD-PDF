@@ -1273,6 +1273,49 @@ mod tests {
         }
     }
 
+    /// An Arabic template that somebody typed English in: no Arabic letter is on
+    /// the page, and each full stop stands at the left end of its line.
+    #[test]
+    fn an_english_page_that_runs_from_the_right_is_read_as_it_was_typed() {
+        let text = [
+            "Dear Sir,",
+            "We have received your request of 14 May 2026, and it will be answered",
+            "within three days. Please keep this letter until",
+            "then.",
+            "- your number (see page 12)",
+            "Total: (1,250.00)",
+            "Date: 14/05/2026",
+            "Best regards,",
+        ];
+        assert_eq!(read(&page(&text, Rtl)), text);
+        let two = ["No sign that faces another is here.", "It ends with a full stop."];
+        assert_eq!(read(&page(&two, Rtl)), two);
+        // From the left, and with its edges at the right, they are as they were.
+        assert_eq!(read(&page(&text, Ltr)), text);
+        let at_the_right: Vec<Line> = (text.iter().enumerate())
+            .map(|(k, text)| {
+                let left = 500.0 - 5.0 * text.chars().count() as f32;
+                Line::of(50.0 + 16.0 * k as f32, &[(text, Ltr, (left, 500.0))])
+            })
+            .collect();
+        assert_eq!(read(&at_the_right), text);
+    }
+
+    #[test]
+    fn a_page_from_the_left_whose_lines_begin_with_a_sign_is_read_from_the_left() {
+        for text in [
+            &[".NET Framework", ".NET Core", ".pdf and .docx"][..],
+            &["...and so on", "...or not"],
+            &[".5 mm", ".25 mm", ".75 mm"],
+            &[": Ahmed", ": Riyadh", ": 12"],
+            &[".Where(x => x.Id > 5)", ".Select(x => x.Name)", ".ToList();"],
+            &[".Title", "The first line of it.", ".Body", "And the second."],
+            &[".The end"],
+        ] {
+            assert_eq!(read(&page(text, Ltr)), text);
+        }
+    }
+
     #[test]
     fn a_text_of_which_the_file_says_its_way_is_not_guessed_about() {
         // The two look the same.
