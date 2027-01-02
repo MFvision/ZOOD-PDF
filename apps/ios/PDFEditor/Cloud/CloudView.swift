@@ -335,7 +335,7 @@ struct CloudEntryRow: View {
                 defer { fetching = false }
                 do {
                     let copy = try await CloudCenter.shared.fetch(entry, from: provider)
-                    library.addToLibrary(url: copy)
+                    await library.addToLibrary(url: copy)
                 } catch {
                     self.error = error.localizedDescription
                 }

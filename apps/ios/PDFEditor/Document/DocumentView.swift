@@ -807,6 +807,7 @@ struct DocumentView: View {
     private var status: Text? {
         guard model.isReady else { return nil }
         let page = Text("Page \(model.currentPage + 1) of \(model.pageCount)")
+        if model.isSaving { return page + Text(verbatim: " — ") + Text("Saving…") }
         return model.isEdited ? page + Text(verbatim: " — ") + Text("Edited") : page
     }
 
@@ -924,18 +925,19 @@ struct DocumentView: View {
         editing = false
     }
 
-    /// A picture chosen from Files, read while its security scope is held.
+    /// A picture chosen from Files. It may have to be fetched first.
     private func choosePicture(_ result: Result<URL, any Error>) {
         guard let edit else { return }
         switch result {
         case let .success(url):
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let bytes = try? Data(contentsOf: url) else {
-                edit.error = "That picture could not be read."
-                return
+            let page = model.currentPage
+            Task {
+                guard let bytes = try? await ChosenFolder.bytes(of: url) else {
+                    edit.error = "That picture could not be read."
+                    return
+                }
+                await edit.choose(picture: bytes, forPage: page)
             }
-            Task { await edit.choose(picture: bytes, forPage: model.currentPage) }
         case .failure:
             // The person closed the picker: nothing to say.
             break

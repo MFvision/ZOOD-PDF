@@ -560,6 +560,7 @@ struct DocumentRow: View {
 
     @ViewBuilder
     private func menu(_ item: LibraryItem, starred: Bool) -> some View {
+        let recent = item.recentID.flatMap { id in library.recents.first { $0.id == id } }
         Button("Open", systemImage: "doc.text") {
             library.open(item)
         }
@@ -569,16 +570,18 @@ struct DocumentRow: View {
         .accessibilityIdentifier("home.star.\(item.name)")
         if supportsMultipleWindows, let url = item.url {
             Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                openWindow(id: "document", value: DocumentReference(url: url))
+                openWindow(id: "document", value: recent.map { DocumentReference($0) } ?? DocumentReference(url: url))
             }
         }
         if item.key == nil, let url = item.url, !library.isInLibrary(url) {
             Button("Add to My documents", systemImage: "tray.and.arrow.down") {
-                library.addToLibrary(url: url)
+                Task {
+                    if let recent { await library.addToLibrary(recent) } else { await library.addToLibrary(url: url) }
+                }
             }
             .accessibilityIdentifier("home.add.\(item.name)")
         }
-        if let id = item.recentID, let recent = library.recents.first(where: { $0.id == id }) {
+        if let recent {
             Button("Remove from Recents", systemImage: "clock.badge.xmark") {
                 library.forget(recent)
             }

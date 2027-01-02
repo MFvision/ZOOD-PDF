@@ -71,11 +71,19 @@ struct ChosenFolder: Sendable {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
     }
 
+    /// Whether one was chosen. Where it is now is another question, and one
+    /// that can wait for iCloud or OneDrive (`current()`).
+    static var isChosen: Bool { UserDefaults.standard.data(forKey: bookmarkKey) != nil }
+
     /// The chosen folder, or nil when none was chosen or it is gone.
-    static func current() -> ChosenFolder? {
+    static func current() -> ChosenFolder? { try? find() }
+
+    /// The chosen folder, or nil when none was chosen; the system's reason
+    /// when it is not found.
+    static func find() throws -> ChosenFolder? {
         guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else { return nil }
+        let url = try URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
         if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
             UserDefaults.standard.set(fresh, forKey: bookmarkKey)
         }
@@ -91,12 +99,28 @@ struct ChosenFolder: Sendable {
 
     /// A file's bytes, read away from the main thread, with the chosen folder
     /// readable when there is one. iCloud or OneDrive may have to fetch the
-    /// file first, and the screen stood still until it came.
-    static func bytes(of url: URL, in folder: ChosenFolder?) async throws -> Data {
+    /// file first, and the screen stood still until it came. Every file picked
+    /// in the Files window is read here (2027-01-02, rows P74 to P79): in turn
+    /// with the drive, so that one still on its way is waited for.
+    static func bytes(of url: URL, in folder: ChosenFolder? = nil) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
-            guard let folder else { return try Data(contentsOf: url) }
-            return try folder.withAccess { _ in try Data(contentsOf: url) }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let folder else { return try Self.coordinated(url) }
+            return try folder.withAccess { _ in try Self.coordinated(url) }
         }.value
+    }
+
+    private static func coordinated(_ url: URL) throws -> Data {
+        var bytes = Data()
+        var readError: NSError?
+        var innerError: (any Error)?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &readError) { readURL in
+            do { bytes = try Data(contentsOf: readURL) } catch { innerError = error }
+        }
+        if let innerError { throw innerError }
+        if let readError { throw readError }
+        return bytes
     }
 }
 
@@ -110,9 +134,45 @@ enum LibraryListing {
     static func files(documentsFolder: URL, chosen: ChosenFolder?) -> [LibraryFile] {
         var files = list(folder: documentsFolder, source: .documents, deep: true)
         if let chosen {
-            files += chosen.withAccess { list(folder: $0, source: .folder, deep: true) }
+            files += folderFiles(of: chosen).files
         }
         return files
+    }
+
+    /// The chosen folder and its files, and whether it is only out of reach
+    /// (`folderFiles`). Finding it and listing it both wait for iCloud or
+    /// OneDrive when a part of it is not on the device: never called on the
+    /// main thread, where iOS ends an app that stands still.
+    static func chosenFolder() -> (folder: ChosenFolder?, files: [LibraryFile], away: Bool) {
+        do {
+            guard let folder = try ChosenFolder.find() else { return (nil, [], false) }
+            let listed = folderFiles(of: folder)
+            return (folder, listed.files, listed.away)
+        } catch {
+            return (nil, [], !isGone(error))
+        }
+    }
+
+    /// The files of the chosen folder. `away` when it cannot be read just now,
+    /// as with OneDrive signed out: that is not an empty folder. It was taken
+    /// for one, and the phone's search forgot all that was read in it
+    /// (2027-01-02). A folder the system says is not there is gone.
+    static func folderFiles(of folder: ChosenFolder) -> (files: [LibraryFile], away: Bool) {
+        folder.withAccess { url in
+            let files = list(folder: url, source: .folder, deep: true)
+            guard files.isEmpty else { return (files, false) }
+            do {
+                _ = try FileManager.default.contentsOfDirectory(atPath: url.path)
+                return ([], false)
+            } catch {
+                return ([], !isGone(error))
+            }
+        }
+    }
+
+    private static func isGone(_ error: any Error) -> Bool {
+        let code = (error as? CocoaError)?.code
+        return code == .fileReadNoSuchFile || code == .fileNoSuchFile
     }
 
     private static func list(folder: URL, source: LibrarySource, deep: Bool) -> [LibraryFile] {

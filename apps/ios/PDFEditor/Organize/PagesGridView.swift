@@ -316,15 +316,10 @@ struct PagesGridView: View {
     private func handleImport(_ result: Result<[URL], any Error>) {
         defer { importTarget = nil }
         guard case let .success(urls) = result else { return }
-        let files = urls.map { url in
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return PagesModel.Incoming(name: url.lastPathComponent, bytes: try? Data(contentsOf: url))
-        }
         if let target = importTarget {
-            pages.bring(files, to: target.replace ? .inPlaceOf(target.page) : .at(target.page + 1))
+            pages.bring(picked: urls, to: target.replace ? .inPlaceOf(target.page) : .at(target.page + 1))
         } else {
-            pages.bring(files, to: showingMerge ? .end : .at(insertionPoint))
+            pages.bring(picked: urls, to: showingMerge ? .end : .at(insertionPoint))
         }
     }
 }

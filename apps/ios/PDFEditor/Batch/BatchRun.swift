@@ -193,11 +193,7 @@ final class BatchRun {
     private func process(_ input: BatchInput, options: Options, taken: inout Set<String>) async -> BatchFileState {
         states[input.id] = .working(step: -1)
         let url = input.url
-        let bytes: Data? = await Task.detached(priority: .userInitiated) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            return try? Data(contentsOf: url)
-        }.value
+        let bytes = try? await ChosenFolder.bytes(of: url)
         guard let bytes else { return .failed(step: nil, .unreadable) }
         var doc: BatchDoc
         switch await BatchEngine.opening(bytes, password: options.password) {

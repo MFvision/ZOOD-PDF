@@ -43,6 +43,10 @@ final class CompareModel {
     /// The chosen file is not a PDF the core can read.
     private(set) var otherUnreadable = false
     private var pendingOther: (name: String, bytes: Data)?
+    /// The chosen file is being read: it may have to be fetched first.
+    private(set) var reading = false
+    /// Counts the files chosen: of two, the last one counts.
+    @ObservationIgnored private var picks = 0
 
     /// The open document is the older version (the default, as the desktop
     /// compares the open file with another): Swap makes it the newer.
@@ -76,12 +80,28 @@ final class CompareModel {
 
     // MARK: - Choosing the other version
 
-    /// A file chosen in Files, or one of the Library's: read once, while
-    /// its security scope is held, and checked with the core.
+    /// A file chosen in Files, or one of the Library's: read once, and
+    /// checked with the core.
     func choose(url: URL) async {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let bytes = try? Data(contentsOf: url) else {
+        await take { url }
+    }
+
+    /// One of the recent documents. Where it is now is asked first.
+    func choose(recent: RecentDocument) async {
+        await take { recent.resolveURL() }
+    }
+
+    private func take(_ find: @escaping @Sendable () -> URL?) async {
+        picks += 1
+        let turn = picks
+        reading = true
+        otherUnreadable = false
+        let url = await Task.detached(priority: .userInitiated) { find() }.value
+        var bytes: Data?
+        if let url { bytes = try? await ChosenFolder.bytes(of: url) }
+        guard turn == picks else { return }
+        reading = false
+        guard let url, let bytes else {
             otherUnreadable = true
             other = nil
             return

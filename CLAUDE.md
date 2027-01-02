@@ -198,6 +198,8 @@ pnpm --filter @warraq/ui exec vitest run src/ask/coverage.test.ts     # one file
 
 # The iPhone app's texts: every one has its Arabic (needs no Mac)
 python3 scripts/ios/check-arabic.py
+# And no file of iCloud or OneDrive is waited for with its screen
+python3 scripts/ios/check-waits.py
 
 # Engine
 cargo fmt --all --check --manifest-path packages/core/Cargo.toml
@@ -591,6 +593,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
 | A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
+| A file of iCloud or OneDrive read, listed or looked for on the iPhone's main thread: the whole app stands still, and iOS may end it (P73, then eleven more places, 2027-01-02) | `scripts/ios/check-waits.py`, on every pull request: each line that does it is named there with its reason. Read with `ChosenFolder.bytes(of:)`. `WaitsTests.swift` holds a file for four seconds and times the screen |
 | A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
 | Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |

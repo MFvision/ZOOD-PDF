@@ -9,6 +9,30 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## The iPhone goes on while iCloud or OneDrive brings a file (2027-01-02, P74 to P79 of `docs/bugs/BUGS.md`)
+
+Found by reading the code (the iPhone judge), written on Linux, **not compiled or run there**: the
+Mac run is the proof, and no simulator has a real iCloud or OneDrive folder.
+
+- **A folder chosen in Settings was listed before the screen could answer**, each time the app came
+  to the front. It is listed away from the main thread now (`LibraryModel.listFolder`), what was
+  listed before stays up meanwhile, and My documents is read into the index without waiting for it.
+- **A chosen folder that cannot be read just now** (OneDrive signed out) was taken for an empty one,
+  and the phone's search forgot its papers. They are kept now until the folder is read again, or the
+  system says it is gone. "Delete everything" takes them too.
+- **Save** writes away from the main thread; the title says "Saving…". What is changed meanwhile
+  stays unsaved, a second Save waits for the first, a document left while it is being saved is not
+  asked about, and iOS is asked for time when the app leaves the screen.
+- **Files picked** for Quick tools, Pages, Combine, Compare, a scan, a picture in Edit, a signing
+  certificate, Batch and "Make a PDF", and "Add to My documents", are read by one helper,
+  `ChosenFolder.bytes(of:)`, in turn with the drive: one still on its way is waited for.
+- **Recents**: where a file outside the app is now is asked away from the main thread. One that is
+  not found stays on the list and the person is told; it was taken off for good, though OneDrive
+  signed out answers the same.
+- **A file given up for another** no longer shows its error over the one that is open, nor takes its
+  place when it is a Word file or a picture.
+- Opening a document asked each file of the list where it is, on the main thread: away from it now.
+
 ## A second iPad window: pictures, and files that must be fetched first (2027-01-02, P72 and P73)
 
 - **P72.** Home lists the pictures of a chosen folder with "Open in New Window", and the window said that the file could not
@@ -18,7 +42,7 @@ are of those days.
   picture that comes late does not take the place of what was opened meanwhile.
 
 Found by reading, **not built or run yet.** Test for P72: `LibraryTests.testAPictureOpensInAWindowOfItsOwn`. P73 has no test.
-More places that read on the main thread are with the cloud and scanning work (W1 to W6).
+The other places that read on the main thread are P74 to P79, above.
 
 ## Edit on the iPhone: a date stays as it is seen when the words before it go (2027-01-02, P69 of `docs/bugs/BUGS.md`)
 

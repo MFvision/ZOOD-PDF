@@ -311,6 +311,21 @@ final class PagesModel {
     /// read is named: of several protected files only the last was asked for,
     /// and one that could not be read was left out without a word.
     func bring(_ files: [Incoming], to spot: Spot) {
+        bring(to: spot) { files }
+    }
+
+    /// The same for files picked in Files, which may have to be fetched first.
+    func bring(picked urls: [URL], to spot: Spot) {
+        bring(to: spot) {
+            var files: [Incoming] = []
+            for url in urls {
+                files.append(Incoming(name: url.lastPathComponent, bytes: try? await ChosenFolder.bytes(of: url)))
+            }
+            return files
+        }
+    }
+
+    private func bring(to spot: Spot, _ read: @escaping @MainActor () async -> [Incoming]) {
         let end = pageCount
         let asked = Asked(changes: changes.count)
         waiting += 1
@@ -318,7 +333,7 @@ final class PagesModel {
             var ready: [(name: String, bytes: Data, password: String?)] = []
             var unread: [String] = []
             var askedBefore = false
-            for file in files {
+            for file in await read() {
                 guard let bytes = file.bytes else {
                     unread.append(file.name)
                     continue

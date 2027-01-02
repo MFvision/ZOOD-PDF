@@ -65,6 +65,7 @@ final class LibraryModel {
         didSet {
             recentURLs = [:]
             recentsByPath = nil
+            recentsListed += 1
         }
     }
     /// Where each recent document is now. Finding that out (resolving its
@@ -77,21 +78,57 @@ final class LibraryModel {
     @ObservationIgnored private let thumbnails = NSCache<NSString, CachedThumbnail>()
 
     func url(of recent: RecentDocument) -> URL? {
+        // Read so that what shows it is drawn again once it is known.
+        _ = recentsFound
         if let known = recentURLs[recent.id] { return known }
-        let url = recent.resolveURL()
-        recentURLs[recent.id] = .some(url)
-        return url
+        guard let path = Self.pathElsewhere(recent), recents.contains(where: { $0.id == recent.id }) else {
+            let url = recent.resolveURL()
+            recentURLs[recent.id] = .some(url)
+            return url
+        }
+        // In iCloud Drive or OneDrive: where it was last, until they answer.
+        findRecentsElsewhere()
+        return URL(filePath: path)
+    }
+
+    /// Asks where the recent documents outside the app are now, all at once
+    /// and away from the main thread.
+    private func findRecentsElsewhere() {
+        let elsewhere = recents.filter { Self.pathElsewhere($0) != nil }
+        for recent in elsewhere { recentURLs[recent.id] = .some(recent.lastPath.map { URL(filePath: $0) }) }
+        let listed = recentsListed
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { elsewhere.map { ($0.id, $0.resolveURL()) } }.value
+            // The list was read again meanwhile, and is asked about anew.
+            guard listed == recentsListed else { return }
+            for (id, url) in found { recentURLs[id] = .some(url) }
+            recentsByPath = nil
+            recentsFound += 1
+        }
+    }
+
+    /// Goes up each time the list is read, and once it is known where its
+    /// documents outside the app are.
+    @ObservationIgnored private var recentsListed = 0
+    private var recentsFound = 0
+
+    /// Where a recent document was, when that is outside the app's own storage.
+    /// An update of the app gives its storage another path: an older one of
+    /// them is known by its shape, and no other app's is ever seen here.
+    private static func pathElsewhere(_ recent: RecentDocument) -> String? {
+        guard let path = recent.lastPath, !path.contains("/Containers/Data/Application/"), !isOwn(URL(filePath: path)) else { return nil }
+        return path
     }
 
     private func recent(at url: URL) -> RecentDocument? {
         if recentsByPath == nil {
             var map: [String: RecentDocument] = [:]
             for recent in recents {
-                if let path = self.url(of: recent)?.standardizedFileURL.path, map[path] == nil { map[path] = recent }
+                if let path = self.url(of: recent).map(Self.place), map[path] == nil { map[path] = recent }
             }
             recentsByPath = map
         }
-        return recentsByPath?[url.standardizedFileURL.path]
+        return recentsByPath?[Self.place(of: url)]
     }
 
     /// A picture file as an image, read once (again only if the file changed).
@@ -142,6 +179,7 @@ final class LibraryModel {
         inProgress.append(left)
         Task {
             await left.takeWorkInHand()
+            await left.finishSaving()
             // Opened again meanwhile, or closed for good.
             guard inProgress.contains(where: { $0 === left }) else { return }
             if let words = screen.edit?.giveBackDraft() {
@@ -311,10 +349,48 @@ final class LibraryModel {
         documents = listDocuments()
         readArrivals()
         starred = stars.load()
-        chosenFolder = ChosenFolder.current()
-        folderFiles = chosenFolder.map { chosen in
-            LibraryListing.files(documentsFolder: documentsFolder, chosen: chosen).filter { $0.source == .folder }
-        } ?? []
+        listFolder()
+    }
+
+    /// The listing of the chosen folder under way, and whether another was
+    /// asked for meanwhile.
+    @ObservationIgnored private var listing: (id: UUID, again: Bool)?
+    /// The index was read while the folder was not known yet: its files are
+    /// read once it is.
+    @ObservationIgnored private var indexWaits = false
+    /// The system says the chosen folder is not there any more.
+    @ObservationIgnored private var folderIsGone = false
+
+    /// Lists the chosen folder, away from the main thread: one in iCloud Drive
+    /// or OneDrive is fetched as it is listed. It was done in `refresh()`, each
+    /// time the app came to the front, and with a bad connection the app stood
+    /// still as it started, where iOS may end it (2027-01-02). What was listed
+    /// before stays on screen until the new list is there.
+    private func listFolder() {
+        guard ChosenFolder.isChosen else {
+            listing = nil
+            chosenFolder = nil
+            folderFiles = []
+            if indexWaits { indexNow() }
+            return
+        }
+        guard listing == nil else {
+            listing?.again = true
+            return
+        }
+        let id = UUID()
+        listing = (id, false)
+        Task {
+            let found = await Task.detached(priority: .userInitiated) { LibraryListing.chosenFolder() }.value
+            // Another folder was chosen, or none, while this one was listed.
+            guard let done = listing, done.id == id else { return }
+            listing = nil
+            chosenFolder = found.folder
+            folderFiles = found.files
+            folderIsGone = found.folder == nil && !found.away
+            if done.again { listFolder() }
+            if indexWaits { indexNow() }
+        }
     }
 
     /// Every PDF in My documents, its folders' too, newest first.
@@ -399,9 +475,7 @@ final class LibraryModel {
             var files: [(name: String, bytes: Data)] = []
             var unreadable: [String] = []
             for url in urls {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let bytes = try? Data(contentsOf: url) {
+                if let bytes = try? await ChosenFolder.bytes(of: url) {
                     files.append((url.lastPathComponent, bytes))
                 } else {
                     unreadable.append(url.lastPathComponent)
@@ -589,19 +663,15 @@ final class LibraryModel {
     }
 
     /// Keeps a copy of a file that is not open (a recent from Files, a
-    /// cloud drive's PDF) in My documents.
+    /// cloud drive's PDF) in My documents. It may have to be fetched first,
+    /// so it is read away from the main thread, and asked for once.
     @discardableResult
-    func addToLibrary(url: URL) -> URL? {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    func addToLibrary(url: URL) async -> URL? {
+        guard adding.insert(url).inserted else { return nil }
+        defer { adding.remove(url) }
+        if !Self.isOwn(url) { notice = "Adding…" }
         do {
-            var bytes = Data()
-            var readError: NSError?
-            var innerError: (any Error)?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &readError) { readURL in
-                do { bytes = try Data(contentsOf: readURL) } catch { innerError = error }
-            }
-            if let failure = readError ?? (innerError as NSError?) { throw failure }
+            let bytes = try await ChosenFolder.bytes(of: url)
             let added = try adopt(bytes: bytes, name: url.deletingPathExtension().lastPathComponent, open: false)
             notice = "Added to My documents"
             return added
@@ -610,6 +680,19 @@ final class LibraryModel {
             return nil
         }
     }
+
+    /// The same for a recent document: where it is now is asked first.
+    func addToLibrary(_ recent: RecentDocument) async {
+        let url = await Task.detached(priority: .userInitiated) { recent.resolveURL() }.value
+        guard let url else {
+            error = Self.notFound
+            return
+        }
+        await addToLibrary(url: url)
+    }
+
+    /// The files on their way into My documents.
+    @ObservationIgnored private var adding: Set<URL> = []
 
     // MARK: - The index
 
@@ -620,8 +703,10 @@ final class LibraryModel {
             let index = try await LibraryIndex.open(at: indexURL)
             let indexer = LibraryIndexer(index: index, documentsFolder: documentsFolder)
             self.indexer = indexer
-            let files = LibraryListing.files(documentsFolder: documentsFolder, chosen: chosenFolder)
-            await indexer.reloadCatalog(files: files)
+            // The chosen folder's as far as they are listed: the run after the
+            // listing reads the rest.
+            let own = LibraryListing.files(documentsFolder: documentsFolder, chosen: nil)
+            await indexer.reloadCatalog(files: own + folderFiles)
         } catch {
             self.error = LocalizedStringKey(error.localizedDescription)
         }
@@ -630,7 +715,12 @@ final class LibraryModel {
     /// Reads new and changed files into the index, now.
     func indexNow() {
         guard let indexer else { return }
-        indexer.run(chosen: chosenFolder)
+        // Until the folder is found its files are not there to be read, and
+        // not gone either: My documents is read now, and the folder when it
+        // is listed (`listFolder`).
+        let unknown = chosenFolder == nil && ChosenFolder.isChosen
+        indexWaits = unknown && listing != nil
+        indexer.run(chosen: chosenFolder, folderAway: unknown && !folderIsGone)
     }
 
     func stopIndexing() {
@@ -671,6 +761,11 @@ final class LibraryModel {
     func choose(folder url: URL) {
         do {
             try ChosenFolder.choose(url)
+            // A listing under way is of the folder chosen before.
+            listing = nil
+            chosenFolder = ChosenFolder(url: url)
+            folderFiles = []
+            folderIsGone = false
             refresh()
             indexNow()
         } catch {
@@ -682,9 +777,12 @@ final class LibraryModel {
     /// the files are the person's and stay where they are.
     func forgetFolder() async {
         let keys = folderFiles.map(\.key) + (indexer?.catalog.keys.filter { $0.hasPrefix(LibrarySource.folder.keyPrefix) } ?? [])
+        let unlisted = listing != nil || folderFiles.isEmpty
         ChosenFolder.forget()
         refresh()
         await indexer?.forget(keys: Array(Set(keys)))
+        // Not all of its documents were known here: a run finds the others.
+        if unlisted { indexNow() }
     }
 
     // MARK: - Opening
@@ -703,6 +801,7 @@ final class LibraryModel {
             preview(url)
             return
         }
+        looking = nil
         // Already here with work not saved: that one comes to the front. The
         // file as it is on disk would show without the work, and saving it
         // later would then write over what was saved first.
@@ -745,7 +844,9 @@ final class LibraryModel {
                 }
                 show(model, page: page)
             } catch {
-                if arriving == url { arriving = nil }
+                // Given up for something else: nobody waits for it any more.
+                guard arriving == url else { return }
+                arriving = nil
                 askWhenOpened = false
                 self.error = LocalizedStringKey(error.localizedDescription)
             }
@@ -789,13 +890,26 @@ final class LibraryModel {
     /// have to be fetched first (iCloud, OneDrive), so it is copied away
     /// from the main thread.
     private func preview(_ url: URL) {
+        let turn = UUID()
+        looking = turn
+        arriving = nil
         notice = "Opening…"
         Task {
             do {
                 let copy = try await Task.detached(priority: .userInitiated) { try OtherFiles.copy(url) }.value
+                // Something else was opened meanwhile: that one stays.
+                guard looking == turn else { return OtherFiles.discard(copy) }
+                looking = nil
                 endPreview()
                 previewing = copy
+                if askWhenOpened {
+                    askWhenOpened = false
+                    error = "Open a PDF first, then ask ZOOD about it."
+                }
             } catch {
+                guard looking == turn else { return }
+                looking = nil
+                askWhenOpened = false
                 self.error = LocalizedStringKey(error.localizedDescription)
             }
         }
@@ -810,6 +924,9 @@ final class LibraryModel {
 
     /// A file from outside the app that is being fetched to be opened.
     private(set) var arriving: URL?
+    /// A file whose place is being asked for, to be opened (`look`), or that
+    /// is being copied to be shown (`preview`).
+    @ObservationIgnored private var looking: UUID?
     /// Ask ZOOD was asked for while its document was still arriving.
     @ObservationIgnored private var askWhenOpened = false
 
@@ -835,13 +952,60 @@ final class LibraryModel {
     }
 
     func open(_ recent: RecentDocument) {
-        guard let url = recent.resolveURL() else {
-            error = "This file is no longer where it was."
-            try? store.forget(id: recent.id)
-            refresh()
+        guard Self.pathElsewhere(recent) != nil else {
+            guard let url = recent.resolveURL() else {
+                error = "This file is no longer where it was."
+                try? store.forget(id: recent.id)
+                refresh()
+                return
+            }
+            open(url: url)
             return
         }
-        open(url: url)
+        look { recent.resolveURL() } then: { [weak self] url in
+            guard let self else { return }
+            guard let url else {
+                // OneDrive signed out, or no connection, looks the same as a
+                // file that is gone: it stays on the list, where the person
+                // can take it off.
+                self.error = Self.notFound
+                return
+            }
+            self.open(url: url)
+        }
+    }
+
+    private static let notFound: LocalizedStringKey =
+        "This file could not be found. It may have been moved or deleted, or its drive may not be connected."
+
+    /// Opens the document a scene had open when it went, by the bookmark it
+    /// kept; nothing when it is gone.
+    func open(bookmark: Data) {
+        let last = RecentDocument(name: "", bookmark: bookmark, pageCount: 0)
+        guard Self.pathElsewhere(last) != nil else {
+            if let url = last.resolveURL() { open(url: url) }
+            return
+        }
+        look { last.resolveURL() } then: { [weak self] url in
+            if let url { self?.open(url: url) }
+        }
+    }
+
+    /// Finds where a file outside the app is now, away from the main thread:
+    /// iCloud and OneDrive may take their time to answer. Whatever is opened
+    /// meanwhile stays.
+    private func look(_ find: @escaping @Sendable () -> URL?, then: @escaping @MainActor (URL?) -> Void) {
+        let turn = UUID()
+        looking = turn
+        arriving = nil
+        notice = "Opening…"
+        Task {
+            let url = await Task.detached(priority: .userInitiated) { find() }.value
+            guard looking == turn else { return }
+            looking = nil
+            if url == nil { askWhenOpened = false }
+            then(url)
+        }
     }
 
     func open(_ local: LocalDocument) {
@@ -857,7 +1021,19 @@ final class LibraryModel {
 
     /// Opens a document the index knows by its key, at a page.
     func open(key: String, page: Int? = nil) {
-        guard let url = LibraryListing.url(for: key, documentsFolder: documentsFolder, chosen: chosenFolder) else {
+        guard key.hasPrefix(LibrarySource.folder.keyPrefix) else {
+            open(LibraryListing.url(for: key, documentsFolder: documentsFolder, chosen: nil), key: key, page: page)
+            return
+        }
+        let (documents, chosen) = (documentsFolder, chosenFolder)
+        // As the app starts the folder is not known yet (`listFolder`).
+        look { LibraryListing.url(for: key, documentsFolder: documents, chosen: chosen ?? ChosenFolder.current()) } then: { [weak self] url in
+            self?.open(url, key: key, page: page)
+        }
+    }
+
+    private func open(_ found: URL?, key: String, page: Int?) {
+        guard let url = found else {
             error = "This file is no longer where it was."
             return
         }
@@ -871,6 +1047,7 @@ final class LibraryModel {
     /// A picture in the Library opens as a PDF made from it: one page, or
     /// every page of a TIFF.
     private func openPicture(at url: URL, key: String) {
+        looking = nil
         arriving = url
         Task {
             do {
@@ -888,7 +1065,9 @@ final class LibraryModel {
                 await model.load()
                 if let note = made.note { error = LocalizedStringKey(note) }
             } catch {
-                if arriving == url { arriving = nil }
+                // Given up for something else: nobody waits for it any more.
+                guard arriving == url else { return }
+                arriving = nil
                 askWhenOpened = false
                 self.error = PagesModel.describe(error)
             }
@@ -937,7 +1116,7 @@ final class LibraryModel {
             }
             if let opened {
                 opened.asksZood = true
-            } else if arriving != nil {
+            } else if arriving != nil || looking != nil {
                 askWhenOpened = true
             } else {
                 error = "Open a PDF first, then ask ZOOD about it."
@@ -956,6 +1135,7 @@ final class LibraryModel {
     /// the ones left unsaved: its file was deleted, "Delete everything", a
     /// fresh start.
     func closeDocument() {
+        looking = nil
         discarding = true
         opened = nil
         discarding = false
@@ -1180,10 +1360,20 @@ final class LibraryModel {
         let thumbnailFile = writeThumbnail(of: model.pdf, id: id)
         let entry = RecentDocument(id: id, name: model.name, bookmark: bookmark, lastOpened: .now,
                                    pageCount: model.pageCount, thumbnailFile: thumbnailFile)
-        try? store.remember(entry)
+        try? store.put(entry)
         recents = store.load()
         WidgetCenter.shared.reloadAllTimelines()
         QuickActions.update(lastDocument: entry)
+        // The same file under another name it had. Each file of the list is
+        // asked where it is now, and a drive may take its time to answer.
+        let store = self.store
+        let same = await Task.detached(priority: .utility) { store.sameFile(as: entry) }.value
+        // One opened again since stays: that run takes this one off.
+        let older = store.load().filter { same.contains($0.id) && $0.lastOpened <= entry.lastOpened }
+        guard !older.isEmpty else { return }
+        for one in older { try? store.forget(id: one.id) }
+        recents = store.load()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func writeThumbnail(of pdf: PDFDocument?, id: UUID) -> String? {

@@ -301,15 +301,17 @@ struct SignSheet: View {
             if case .failure(let failure) = result { error = failure.localizedDescription }
             return
         }
-        do {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            let entry = try identities.importIdentity(try Data(contentsOf: url), name: url.lastPathComponent)
-            stored = identities.identities()
-            chosen = entry
-            identity = nil
-        } catch {
-            self.error = error.localizedDescription
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                let entry = try identities.importIdentity(try await ChosenFolder.bytes(of: url), name: url.lastPathComponent)
+                stored = identities.identities()
+                chosen = entry
+                identity = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 }

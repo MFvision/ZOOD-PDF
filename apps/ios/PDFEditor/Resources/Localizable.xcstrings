@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Adding…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الإضافة…"
+          }
+        }
+      }
+    },
     "“%@” takes %lld characters at most. Nothing was filled in.": {
       "localizations": {
         "ar": {
@@ -8263,6 +8273,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "هذا المستند محمي، ويطلب كلمة مروره عند فتحه."
+          }
+        }
+      }
+    },
+    "This file could not be found. It may have been moved or deleted, or its drive may not be connected.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر العثور على هذا الملف. ربما نُقل أو حُذف، أو أن خدمة التخزين التي هو فيها غير متصلة."
           }
         }
       }

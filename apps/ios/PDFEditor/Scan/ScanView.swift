@@ -577,9 +577,7 @@ struct ScanView: View {
     private func load(_ urls: [URL]) async {
         var files: [Data?] = []
         for url in urls.prefix(ScanSession.maxPages) {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            files.append(try? Data(contentsOf: url))
+            files.append(try? await ChosenFolder.bytes(of: url))
         }
         take(files, beyond: urls.count - files.count)
     }

@@ -24,6 +24,12 @@ struct DocumentReference: Codable, Hashable, Transferable {
         name = url.deletingPathExtension().lastPathComponent
     }
 
+    /// A recent document: by the bookmark it has, and nobody is asked.
+    init(_ recent: RecentDocument) {
+        bookmark = recent.bookmark
+        name = recent.name
+    }
+
     func resolveURL() -> URL? {
         var stale = false
         return try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)
@@ -85,7 +91,10 @@ struct DocumentWindow: View {
         .task(id: reference) {
             model?.close()
             model = nil
-            guard let url = reference?.resolveURL(), let (opened, said) = try? await Self.document(at: url) else {
+            // Asked away from the main thread: a drive may take its time to answer.
+            let asked = reference
+            let place = await Task.detached(priority: .userInitiated) { asked?.resolveURL() }.value
+            guard let url = place, let (opened, said) = try? await Self.document(at: url) else {
                 failed = !Task.isCancelled
                 return
             }
@@ -130,7 +139,8 @@ struct DocumentWindow: View {
         guard LibraryFileKind(url: url) == .image else { return (try await DocumentModel.reading(url), nil) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let bytes = try await ChosenFolder.bytes(of: url, in: ChosenFolder.current())
+        let folder = await Task.detached(priority: .userInitiated) { ChosenFolder.current() }.value
+        let bytes = try await ChosenFolder.bytes(of: url, in: folder)
         let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
         return (DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent), made.note)
     }

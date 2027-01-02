@@ -432,9 +432,12 @@ final class DocumentModel: Identifiable, Hashable {
         takenOut.append(TakenOut(after: bytes, undoManager: undoManager))
     }
 
-    private func forgetWhatWasTakenOut() {
-        for one in takenOut where one.stands { one.undoManager?.removeAllActions(withTarget: self) }
-        takenOut.removeAll { $0.stands }
+    /// `saved`: those that stood in the file as it was written. One made while
+    /// it was being written can still be undone.
+    private func forgetWhatWasTakenOut(_ saved: [Int]) {
+        let gone = saved.filter { takenOut[$0].stands }
+        for at in gone { takenOut[at].undoManager?.removeAllActions(withTarget: self) }
+        for at in gone.reversed() { takenOut.remove(at: at) }
     }
 
     /// Goes back to the bytes before an edit (the core reopened on them),
@@ -466,8 +469,15 @@ final class DocumentModel: Identifiable, Hashable {
 
     // MARK: - Saving
 
-    /// Whether `takeWorkInHand` has something to take.
-    var holdsWork: Bool { typing.mayHaveTyped || openScreen?.holdsWork == true }
+    /// The save on its way into the file. A file in iCloud Drive or OneDrive
+    /// may have to be fetched and waited for, so it is written away from the
+    /// main thread, and the document can be worked on meanwhile.
+    @ObservationIgnored private var writing: Task<Void, any Error>?
+    /// While it is, the screen says so.
+    private(set) var isSaving = false
+
+    /// Whether `takeWorkInHand` has something to take, or a save is on its way.
+    var holdsWork: Bool { writing != nil || typing.mayHaveTyped || openScreen?.holdsWork == true }
 
     /// What the pages hold and the file does not have yet — the words in Edit
     /// PDF's field, the pen's strokes, a change still on its way — goes into
@@ -475,6 +485,11 @@ final class DocumentModel: Identifiable, Hashable {
     func takeWorkInHand() async {
         await openScreen?.takeWorkInHand()
         await typing.keep()
+    }
+
+    /// Waits for a save on its way: what comes next begins from what it left.
+    func finishSaving() async {
+        while let running = writing { _ = await running.result }
     }
 
     /// The document as it stands, with the words being typed in Edit PDF's
@@ -489,20 +504,57 @@ final class DocumentModel: Identifiable, Hashable {
     /// A file that is no longer the one that was opened is left as it is, and
     /// `DocumentSaveError.changedElsewhere` says so: the person decides
     /// (`replacing`, or `saveAsCopy`).
+    ///
+    /// The writing is done away from the main thread: the wait for a file's
+    /// turn in iCloud Drive or OneDrive held the whole app still (2027-01-02).
+    /// What is changed meanwhile is a change of its own, still to be saved.
     func save(replacing: Bool = false) async throws {
         await takeWorkInHand()
+        await finishSaving()
         guard let url, let edited else { return }
         let known = stamp
         let opened = original
+        let standing = takenOut.indices.filter { takenOut[$0].stands }
+        isSaving = true
+        let task = Task {
+            let time = BackgroundTime(named: "Save")
+            defer {
+                writing = nil
+                isSaving = false
+                time.end()
+            }
+            let written = try await Task.detached(priority: .userInitiated) {
+                try Self.write(edited, to: url, replacing: replacing, since: known, from: opened)
+            }.value
+            let now = bytes
+            original = edited
+            self.edited = now == edited ? nil : now
+            stamp = written
+            forgetWhatWasTakenOut(standing)
+            noteChange()
+            // A file opened from OneDrive or Google Drive goes back there (CloudCenter).
+            NotificationCenter.default.post(name: .zoodDocumentSaved, object: url)
+        }
+        writing = task
+        try await task.value
+    }
+
+    /// Puts `bytes` in the file's place once it is this app's turn with it,
+    /// and answers what the file then is.
+    nonisolated private static func write(_ bytes: Data, to url: URL, replacing: Bool, since known: FileStamp?,
+                                          from opened: Data) throws -> FileStamp? {
+        // Held here too: the document may be closed before its turn comes.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         var written: FileStamp?
         var writeError: NSError?
         var innerError: (any Error)?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &writeError) { writeURL in
             do {
-                if !replacing, try Self.isChanged(writeURL, since: known, from: opened) {
+                if !replacing, try isChanged(writeURL, since: known, from: opened) {
                     throw DocumentSaveError.changedElsewhere
                 }
-                try edited.write(to: writeURL, options: .atomic)
+                try bytes.write(to: writeURL, options: .atomic)
                 written = FileStamp(of: writeURL)
             } catch {
                 innerError = error
@@ -510,13 +562,7 @@ final class DocumentModel: Identifiable, Hashable {
         }
         if let innerError { throw innerError }
         if let writeError { throw writeError }
-        original = edited
-        self.edited = nil
-        stamp = written
-        forgetWhatWasTakenOut()
-        noteChange()
-        // A file opened from OneDrive or Google Drive goes back there (CloudCenter).
-        NotificationCenter.default.post(name: .zoodDocumentSaved, object: url)
+        return written
     }
 
     /// Whether the file at `url` holds something else than `original`. The
@@ -534,6 +580,7 @@ final class DocumentModel: Identifiable, Hashable {
     @discardableResult
     func saveAsCopy(in folder: URL) async throws -> URL {
         await takeWorkInHand()
+        await finishSaving()
         let target = LibraryFiles.freeURL(for: "\(name).pdf", in: folder, isFolder: false)
         let bytes = self.bytes
         try bytes.write(to: target, options: .atomic)
@@ -546,7 +593,7 @@ final class DocumentModel: Identifiable, Hashable {
         original = bytes
         edited = nil
         stamp = FileStamp(of: target)
-        forgetWhatWasTakenOut()
+        forgetWhatWasTakenOut(Array(takenOut.indices))
         noteChange()
         return target
     }

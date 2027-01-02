@@ -34,7 +34,7 @@ enum MakePDF {
         let isText = type?.conforms(to: .plainText) == true && type?.conforms(to: .html) != true
         let known = ["txt", "md", "markdown", "docx", "xlsx", "pptx", "html", "htm", "xhtml", "xls"]
         if isText || known.contains(url.pathExtension.lowercased()) {
-            let bytes = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: url) }.value
+            let bytes = try await ChosenFolder.bytes(of: url)
             // Text of another ending (a log) is read as text.
             let name = known.contains(url.pathExtension.lowercased()) ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent + ".txt"
             do {

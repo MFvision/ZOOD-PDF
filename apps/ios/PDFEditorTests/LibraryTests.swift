@@ -276,7 +276,7 @@ final class LibraryTests: XCTestCase {
     /// A file from outside (Files, a cloud drive's copy) is added as a copy
     /// in My documents; the original stays where it was.
     @MainActor
-    func testAddingAFileFromOutsideKeepsACopyInMyDocuments() throws {
+    func testAddingAFileFromOutsideKeepsACopyInMyDocuments() async throws {
         let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
         let outside = folder.appending(path: "Cloud", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
@@ -286,7 +286,8 @@ final class LibraryTests: XCTestCase {
         library.refresh()
         XCTAssertFalse(library.isInLibrary(file))
 
-        let added = try XCTUnwrap(library.addToLibrary(url: file))
+        let first = await library.addToLibrary(url: file)
+        let added = try XCTUnwrap(first)
         XCTAssertEqual(added.deletingLastPathComponent().standardizedFileURL, documents.standardizedFileURL)
         XCTAssertEqual(added.lastPathComponent, "فاتورة.pdf")
         XCTAssertEqual(try Data(contentsOf: added), try Data(contentsOf: file))
@@ -297,7 +298,8 @@ final class LibraryTests: XCTestCase {
         XCTAssertNotNil(library.notice)
 
         // Added again (another file of that name): a second copy, not an overwrite.
-        let again = try XCTUnwrap(library.addToLibrary(url: file))
+        let second = await library.addToLibrary(url: file)
+        let again = try XCTUnwrap(second)
         XCTAssertEqual(again.lastPathComponent, "فاتورة 2.pdf")
     }
 
