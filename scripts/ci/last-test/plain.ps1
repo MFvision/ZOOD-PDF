@@ -4,7 +4,7 @@
 #   -Tested  the tree the installer was built from (its own checks are used)
 #   -Only    just the parts whose name matches
 #   -Want    the version that must be shown, when it is known (1.0.0)
-param([Parameter(Mandatory = $true)][string]$Tested, [string]$Want, [string]$Only)
+param([Parameter(Mandatory = $true)][string]$Tested, [string]$Want, [string]$Only, [int]$Scaled = 100)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $app = $env:ZOOD_APP
@@ -41,7 +41,20 @@ Part 'PDFs opened from Explorer, and a save' { & "$Tested/scripts/ci/open-check.
 Fresh
 Part 'it comes back where it was left' { node "$here/reopen/windows.mjs" --app $app --pdfs "$env:RUNNER_TEMP/reopen-pdfs" --out "$out/reopen" }
 Fresh
-Part 'the ring' { & "$Tested/scripts/ci/ring-check.ps1" -App $app -Sample $sample -Out "$out/ring" }
+# The ring's check puts Explorer's window at sizes in dots, made for 100 %: on
+# a scaled screen so small a window shows none of its files. There it is given
+# the same window at that scale; nothing else in the check is changed.
+$ring = "$Tested/scripts/ci/ring-check.ps1"
+$scale = $Scaled / 100
+if ($scale -gt 1) {
+  $words = (Get-Content $ring -Raw) `
+    -replace [regex]::Escape('[Input]::Width - 330, [Input]::Height - 260'), "[Input]::Width - $([int](330 * $scale)), [Input]::Height - $([int](260 * $scale))" `
+    -replace [regex]::Escape('200, 300, 760, 400,'), "100, 330, $([int](760 * $scale)), $([int](380 * $scale))," `
+    -replace [regex]::Escape('200, 150, 760, 560,'), "100, 260, $([int](760 * $scale)), $([int](420 * $scale)),"
+  $ring = "$Tested/scripts/ci/ring-check-scaled.ps1"
+  Set-Content $ring $words -Encoding utf8BOM
+}
+Part 'the ring' { & $ring -App $app -Sample $sample -Out "$out/ring" }
 Part 'the right-click tools' { & "$Tested/scripts/ci/quick-check.ps1" -App $app -Sample $sample -Out "$out/quick" }
 Part 'Quick View' { & "$Tested/scripts/ci/peek-check.ps1" -App $app -Fixtures "$Tested/tests/fixtures" -Out "$out/peek" }
 Part 'Ask ZOOD comes with its key' { & "$Tested/scripts/ci/ask-check.ps1" -App $app -Out "$out/ask" }

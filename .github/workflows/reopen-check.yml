@@ -270,7 +270,7 @@ jobs:
         run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
       - name: the ring, the drop panel, right-click tools and Quick View
         shell: pwsh
-        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Only 'ring|right-click|Quick View'
+        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Only 'ring|right-click|Quick View' -Scaled 175
       - name: click through it
         if: ${{ !cancelled() }}
         shell: bash
