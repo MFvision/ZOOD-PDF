@@ -55,7 +55,7 @@ struct ScannerPageTextReader: PageTextReading {
             // this pace was the cause is likely, not proven.)
             Self.queue.async(qos: waiting ? .userInitiated : .utility, flags: .enforceQoS) {
                 do {
-                    let recognition = try TextRecognizer.recognize(sendable.image, languages: wanted)
+                    let (recognition, _) = try TextRecognizer.readAnyWay(sendable.image) { try TextRecognizer.recognize($0, languages: wanted) }
                     let ordered = TextRecognizer.readingOrder(recognition.lines)
                     var words: [IndexedWord] = []
                     for (index, line) in ordered.enumerated() {

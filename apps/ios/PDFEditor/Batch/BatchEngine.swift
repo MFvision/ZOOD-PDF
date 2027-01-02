@@ -327,12 +327,12 @@ enum BatchEngine {
                     unread.append(index)
                     continue
                 }
-                let recognition = try await recognize(image, languages: wanted)
+                let (recognition, angle) = try await recognize(image, languages: wanted)
                 let words = recognition.words.map { word in
                     LayerWord(text: word.text, bbox: [Float(word.box.minX) / scale, Float(word.box.minY) / scale,
                                                       Float(word.box.maxX) / scale, Float(word.box.maxY) / scale])
                 }
-                if words.isEmpty { unread.append(index) } else { layers.append(LayerPage(index: index, words: words, angle: 0)) }
+                if words.isEmpty { unread.append(index) } else { layers.append(LayerPage(index: index, words: words, angle: Float(angle))) }
             }
             return (layers, unread)
         }
@@ -349,12 +349,12 @@ enum BatchEngine {
     }
 
     /// Vision holds its thread for the whole page: a queue of its own.
-    private static func recognize(_ image: CGImage, languages: [String]) async throws -> Recognition {
+    private static func recognize(_ image: CGImage, languages: [String]) async throws -> (recognition: Recognition, angle: Double) {
         let held = HeldImage(image: image)
         return try await withCheckedThrowingContinuation { continuation in
             ocrQueue.async {
                 do {
-                    continuation.resume(returning: try TextRecognizer.recognize(held.image, languages: languages))
+                    continuation.resume(returning: try TextRecognizer.readAnyWay(held.image) { try TextRecognizer.recognize($0, languages: languages) })
                 } catch {
                     continuation.resume(throwing: error)
                 }

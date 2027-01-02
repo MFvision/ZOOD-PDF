@@ -549,18 +549,13 @@ final class ScanSession {
         let angle: Double
     }
 
-    /// Reads one page of the PDF with Vision, straightened first when its
-    /// lines still slant.
+    /// Reads one page of the PDF with Vision, whichever way it lies.
     nonisolated private static func read(_ picture: CGImage, languages: [String],
                                          with reader: @Sendable (CGImage, [String]) throws -> Recognition) -> PageRead {
-        var angle = ScanPipeline.skewAngle(of: picture)
-        var target = picture
-        if abs(angle) >= 0.4, let level = ScanPipeline.render(ScanPipeline.rotated(CIImage(cgImage: picture), counterClockwiseDegrees: -angle)) {
-            target = level
-        } else {
-            angle = 0
+        guard let read = try? TextRecognizer.readAnyWay(picture, with: { try reader($0, languages) }) else {
+            return PageRead(recognition: nil, angle: 0)
         }
-        return PageRead(recognition: try? reader(target, languages), angle: angle)
+        return PageRead(recognition: read.recognition, angle: read.angle)
     }
 
     /// The pipeline has finished on every page.

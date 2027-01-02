@@ -32,7 +32,9 @@ with a newer question, had not arrived. The whole table: `/mnt/project-files/iph
 
 **Scans** are read by Apple's Vision there. Measured (`ScanNumbersTests`, simulator): on a clear page 20 of 20 numbers,
 dates and codes, upside down too; on a soft copy 11 of 20, and it is as sure of the wrong ones; a page it cannot read at
-all is named. On a page lying on its side it reads the values and mixes up the order of the lines: open.
+all is named. On a page lying on its side it read the values, mixed up the order of the lines and missed a lone figure:
+such a page is turned upright and read again now (`TextRecognizer.readAnyWay`), a slanted one is straightened in Batch
+and in the Library's search too, not only in the scanner.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
