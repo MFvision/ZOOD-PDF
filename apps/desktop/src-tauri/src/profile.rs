@@ -6,7 +6,9 @@
 //! encrypted at rest by the system, under the app's own identifier, never
 //! in a file of the app's own. The webview holds the details only while it
 //! shows them; nothing here is sent anywhere.
-use tauri::State;
+use std::sync::Mutex;
+
+use tauri::{Emitter, Manager, State, WebviewWindow};
 
 const SERVICE: &str = "app.warraq.desktop.profile";
 const ENTRY: &str = "profile";
@@ -390,15 +392,42 @@ pub fn profile_get(state: State<'_, ProfileState>) -> Result<Option<String>, Str
 // Off the main thread on Windows, where it draws every window (`stall.rs`).
 #[cfg_attr(windows, tauri::command(async))]
 #[cfg_attr(not(windows), tauri::command)]
-pub fn profile_set(state: State<'_, ProfileState>, json: String) -> Result<(), String> {
-    state.0.set(checked(&json)?)
+pub fn profile_set(
+    window: WebviewWindow,
+    state: State<'_, ProfileState>,
+    json: String,
+) -> Result<(), String> {
+    {
+        let _one = ONE_WRITE.lock();
+        state.0.set(checked(&json)?)?;
+    }
+    tell_windows(&window);
+    Ok(())
 }
 
 // Off the main thread on Windows, where it draws every window (`stall.rs`).
 #[cfg_attr(windows, tauri::command(async))]
 #[cfg_attr(not(windows), tauri::command)]
-pub fn profile_delete(state: State<'_, ProfileState>) -> Result<(), String> {
-    state.0.delete()
+pub fn profile_delete(window: WebviewWindow, state: State<'_, ProfileState>) -> Result<(), String> {
+    {
+        let _one = ONE_WRITE.lock();
+        state.0.delete()?;
+    }
+    tell_windows(&window);
+    Ok(())
+}
+
+/// A Wallet is written in several steps: two windows that save at once take
+/// turns, or the parts of one would be pointed at by the other.
+static ONE_WRITE: Mutex<()> = Mutex::new(());
+
+/// Says to every window that what is kept has changed, with the label of the
+/// one that changed it. Each holds the Wallet as it read it, and one that was
+/// not told (Ask ZOOD's) went on with the old one and wrote it back.
+const KEPT_EVENT: &str = "warraq://details-kept";
+
+fn tell_windows(window: &WebviewWindow) {
+    let _ = window.app_handle().emit(KEPT_EVENT, window.label());
 }
 
 #[cfg(test)]
@@ -406,7 +435,6 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
 
     /// Windows Credential Manager, in memory: it refuses a secret over 2560
     /// bytes of UTF-16, and, when told to, every write after the first few.

@@ -11,7 +11,7 @@ import { profileStore } from './store';
 import type { ProfileHome } from './store';
 import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
 import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
-import { forgetWallet, keepTypedWallet, loadWallet, saveWallet, typingWallet, useWallet, useWalletUnreadable } from './walletState';
+import { forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, typeWallet, useTypedWallet, useWallet, useWalletUnreadable } from './walletState';
 import './wallet.css';
 
 const WHERE: Record<ProfileHome, TKey> = {
@@ -69,18 +69,29 @@ function Field({
   );
 }
 
+/** What was taken out last, and how it goes back where it was. */
+interface Gone {
+  where: 'profiles' | 'addresses' | 'banks' | 'custom';
+  /** The profile it was, or was part of. */
+  profile: string;
+  name: string;
+  back: (wallet: Wallet) => Wallet;
+}
+
 /**
  * Settings › My details: the Wallet's profiles — each with its identity,
  * contact and work details, its addresses and bank accounts, and details of
- * its own — and the Memory the AI may read. Details are typed into a draft
- * and kept with Save, or as the page is left; a fact of the Memory is kept the moment it is added
+ * its own — and the Memory the AI may read. Details are kept as they are
+ * typed (`typeWallet`), and Save says so; what is taken out can be put back
+ * until the page is left. A fact of the Memory is kept the moment it is added
  * or taken out. All of it encrypted where the device keeps secrets.
  */
 export function WalletEditor() {
   const { t, lang } = useI18n();
   const me = t('wallet.me');
   const saved = useWallet(me);
-  const [draft, setDraft] = useState<Wallet | null>(null);
+  const draft = useTypedWallet();
+  const [gone, setGone] = useState<Gone | null>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [note, setNote] = useState<TKey | null>(null);
   const [fact, setFact] = useState('');
@@ -89,11 +100,7 @@ export function WalletEditor() {
   const where = profileStore().where();
   const unreadable = useWalletUnreadable();
 
-  // Another page of Settings, Settings closed, or the app quit, with details typed and Save
-  // not pressed: they are kept. They went without a word, and the person met
-  // an empty card, and forms that did not know them, the next time.
-  useEffect(() => typingWallet(draft), [draft]);
-  useEffect(() => () => void keepTypedWallet(), []);
+  useEffect(() => () => void leaveTypedWallet(), []);
 
   // Stored and not readable just now: said, with a way to try again and the
   // person's own way out. Never an empty form whose Save would replace them.
@@ -131,30 +138,57 @@ export function WalletEditor() {
   const profile = wallet.profiles.find((one) => one.id === chosenId) ?? wallet.profiles[0]!;
 
   const edit = (next: Wallet) => {
-    setDraft(next);
+    typeWallet(next);
     setNote(null);
   };
   const editProfile = (change: (p: WalletProfile) => WalletProfile) =>
     edit({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === profile.id ? change(one) : one)) });
-  const editList = <K extends 'addresses' | 'banks'>(key: K, index: number, item: WalletProfile[K][number] | null) =>
-    editProfile((p) => ({ ...p, [key]: item === null ? p[key].filter((_, i) => i !== index) : p[key].map((one, i) => (i === index ? item : one)) }));
+  const editList = <K extends 'addresses' | 'banks'>(key: K, index: number, item: WalletProfile[K][number]) =>
+    editProfile((p) => ({ ...p, [key]: p[key].map((one, i) => (i === index ? item : one)) }));
+
+  /** Takes one thing out, to be put back where it was for as long as the page is open. */
+  const takeOut = (where: Gone['where'], without: Wallet, back: Gone['back'], name = '') => {
+    edit(without);
+    setGone({ where, back, name, profile: profile.id });
+  };
+  const takeOutItem = (key: 'addresses' | 'banks' | 'custom', index: number) => {
+    const item = profile[key][index];
+    const change = (w: Wallet, to: (list: unknown[]) => unknown[]): Wallet => ({ ...w, profiles: w.profiles.map((one) => (one.id === profile.id ? { ...one, [key]: to(one[key]) } : one)) });
+    takeOut(
+      key,
+      change(wallet, (list) => list.filter((_, i) => i !== index)),
+      (w) => change(w, (list) => [...list.slice(0, index), item, ...list.slice(index)]),
+      item && 'label' in item ? item.label : '',
+    );
+  };
+  const putBack = (where: Gone['where']) =>
+    gone?.where === where && (where === 'profiles' || gone.profile === profile.id) && (
+      <p className="tool-panel-note wallet-gone" role="status">
+        <span>{gone.name ? t('wallet.gone.named', { name: gone.name }) : t('wallet.gone')}</span>
+        <button
+          type="button"
+          className="prefs-button"
+          onClick={() => {
+            edit(gone.back(wallet));
+            setChosenId(gone.profile);
+            setGone(null);
+          }}
+        >
+          {t('edit.undo')}
+        </button>
+      </p>
+    );
 
   const save = async () => {
-    try {
-      await saveWallet(wallet);
-      // A letter typed while it was being kept is still to keep.
-      setDraft((now) => (now === wallet ? null : now));
-      setNote('profile.saved');
-    } catch {
-      setNote('profile.failed');
-    }
+    const kept = await keepTypedWallet();
+    if (kept) typeWallet(null);
+    setNote(kept ? 'profile.saved' : 'profile.failed');
   };
-  /** A Memory change is kept at once, on top of what is saved; the draft follows it. */
+  /** A Memory change is kept at once, on top of what is saved; what is being typed follows it. */
   const keepMemory = async (change: (w: Wallet) => Wallet) => {
     if (!saved) return;
     try {
       await saveWallet(change(saved));
-      if (draft) setDraft(change(draft));
     } catch {
       setNote('profile.failed');
     }
@@ -162,7 +196,7 @@ export function WalletEditor() {
   const forget = async () => {
     try {
       await forgetWallet(me);
-      setDraft(null);
+      setGone(null);
       setChosenId(null);
       setNote('profile.forgotten');
     } catch {
@@ -181,10 +215,9 @@ export function WalletEditor() {
         profile={profile}
         onSave={async (lessons) => {
           if (!saved) return false;
-          // Kept at once, on top of what is saved; a draft being typed follows it.
+          // Kept at once, on top of what is saved; what is being typed follows it.
           try {
             await saveWallet(withLessons(saved, profile.id, lessons));
-            if (draft) setDraft(withLessons(draft, profile.id, lessons));
             return true;
           } catch {
             setNote('profile.failed');
@@ -223,12 +256,19 @@ export function WalletEditor() {
             icon={<Icon of={Trash2} size={14} />}
             showLabel
             onClick={() => {
-              edit({ ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) });
+              const at = wallet.profiles.indexOf(profile);
+              takeOut(
+                'profiles',
+                { ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) },
+                (w) => ({ ...w, profiles: [...w.profiles.slice(0, at), profile, ...w.profiles.slice(at)] }),
+                profile.name,
+              );
               setChosenId(null);
             }}
           />
         )}
       </div>
+      {putBack('profiles')}
 
       {DETAIL_SECTIONS.map((section) => (
         <fieldset key={section.title} className="wallet-section">
@@ -263,7 +303,7 @@ export function WalletEditor() {
                 value={address.label}
                 onChange={(event) => editList('addresses', index, { ...address, label: event.target.value })}
               />
-              <IconButton label={t('wallet.removeAddress')} icon={<Icon of={X} size={14} />} onClick={() => editList('addresses', index, null)} />
+              <IconButton label={t('wallet.removeAddress')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('addresses', index)} />
             </div>
             <div className="profile-fields">
               {ADDRESS_FIELDS.map((field) => (
@@ -272,6 +312,7 @@ export function WalletEditor() {
             </div>
           </div>
         ))}
+        {putBack('addresses')}
         <IconButton
           label={t('wallet.addAddress')}
           icon={<Icon of={Plus} size={14} />}
@@ -295,7 +336,7 @@ export function WalletEditor() {
                 value={bank.label}
                 onChange={(event) => editList('banks', index, { ...bank, label: event.target.value })}
               />
-              <IconButton label={t('wallet.removeBank')} icon={<Icon of={X} size={14} />} onClick={() => editList('banks', index, null)} />
+              <IconButton label={t('wallet.removeBank')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('banks', index)} />
             </div>
             <div className="profile-fields">
               {BANK_FIELDS.map((field) => (
@@ -304,6 +345,7 @@ export function WalletEditor() {
             </div>
           </div>
         ))}
+        {putBack('banks')}
         <IconButton
           label={t('wallet.addBank')}
           icon={<Icon of={Plus} size={14} />}
@@ -334,9 +376,10 @@ export function WalletEditor() {
               value={custom.value}
               onChange={(event) => editProfile((p) => ({ ...p, custom: p.custom.map((one, i) => (i === index ? { ...one, value: event.target.value } : one)) }))}
             />
-            <IconButton label={t('wallet.removeCustom')} icon={<Icon of={X} size={14} />} onClick={() => editProfile((p) => ({ ...p, custom: p.custom.filter((_, i) => i !== index) }))} />
+            <IconButton label={t('wallet.removeCustom')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('custom', index)} />
           </div>
         ))}
+        {putBack('custom')}
         <IconButton
           label={t('wallet.addCustom')}
           icon={<Icon of={Plus} size={14} />}

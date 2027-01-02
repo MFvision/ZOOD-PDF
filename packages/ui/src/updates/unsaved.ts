@@ -44,10 +44,22 @@ export function answerUnsaved(count: () => Promise<number>): () => void {
     void count()
       // It could not be counted: one that may be lost is asked about.
       .catch(() => 1)
-      .then((unsaved) => invokeHost('unsaved_answer', { asked, count: unsaved }))
+      // Details typed in Settings that the store refused are no document: no
+      // answer, and the host says that what was just changed may be lost.
+      .then((unsaved) => (unsaved === 0 && typing ? undefined : invokeHost('unsaved_answer', { asked, count: unsaved })))
       // Not delivered, the host takes the silence for "not sure" and asks.
       .catch(onlyLogged('answering the host about unsaved work'));
   });
+}
+
+/** Details are typed in Settings and not in the store yet, as the host was last told. */
+let typing = false;
+
+/** Tells the host so: this window is then asked before it closes, or ZOOD quits, also with no document open. */
+export function reportTyping(now: boolean): void {
+  if (typing === now) return;
+  typing = now;
+  if (isTauriHost()) void invokeHost('typing_report', { typing: now }).catch(onlyLogged('telling the host that details are being typed'));
 }
 
 /** Documents with unsaved changes in every open window; 0 when the host cannot say. */

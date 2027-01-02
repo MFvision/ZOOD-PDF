@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearFailures, currentFailures } from '../../core/failures';
 import { addFact, readWallet } from './wallet';
+import type { Wallet } from './wallet';
 
 /**
  * D2 of the sweep of 2026-12-21: a failed read of My details was taken for
@@ -16,11 +17,26 @@ const host = vi.hoisted(() => ({
   failReads: 0,
   sets: [] as string[],
   gets: 0,
+  /** Writes are refused, as by a full disk or a locked keychain. */
+  refuses: false,
+  /** What the page told the host of details being typed. */
+  typing: [] as boolean[],
+  /** Another window saved: its label. */
+  keptElsewhere: (_from: string) => undefined as void,
 }));
 
 vi.mock('../../core/host-tauri', () => ({
   isTauriHost: () => true,
-  invokeHost: vi.fn(async (command: string, args?: { json?: string }) => {
+  currentWindowLabel: () => 'main',
+  onHostEvent: (event: string, handle: (payload: string) => void) => {
+    if (event === 'warraq://details-kept') host.keptElsewhere = handle;
+    return () => undefined;
+  },
+  invokeHost: vi.fn(async (command: string, args?: { json?: string; typing?: boolean }) => {
+    if (command === 'typing_report') {
+      host.typing.push(args?.typing === true);
+      return null;
+    }
     if (command === 'profile_get') {
       host.gets += 1;
       if (host.failReads > 0) {
@@ -30,6 +46,7 @@ vi.mock('../../core/host-tauri', () => ({
       return host.stored;
     }
     if (command === 'profile_set') {
+      if (host.refuses) throw new Error('E_KEYCHAIN: refused');
       host.sets.push(args?.json ?? '');
       host.stored = args?.json ?? null;
       return null;
@@ -42,7 +59,7 @@ vi.mock('../../core/host-tauri', () => ({
   }),
 }));
 
-const { forgetWallet, loadWallet, saveWallet, resetWalletForTests, UNREADABLE } = await import('./walletState');
+const { forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, resetWalletForTests, typeWallet, typedUnkept, UNREADABLE } = await import('./walletState');
 
 const EMPTY = readWallet(null, 'Me');
 const KEPT = JSON.stringify({
@@ -56,7 +73,9 @@ beforeEach(() => {
   host.failReads = 0;
   host.sets = [];
   host.gets = 0;
+  host.refuses = false;
   resetWalletForTests();
+  host.typing = [];
   clearFailures();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
@@ -173,5 +192,65 @@ describe('My details: unreadable is not empty', () => {
     expect(value?.profiles).toHaveLength(1);
     await settle(saveWallet(value!));
     expect(host.sets).toHaveLength(1);
+  });
+});
+
+describe('My details are kept as they are typed (L162)', () => {
+  const name = (wallet: Wallet, nameEn: string): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, details: { ...one.details, nameEn } })) });
+  const kept = () => readWallet(JSON.parse(host.stored ?? 'null'), 'Me');
+
+  it('a moment after the last letter, once for a word typed in one go', async () => {
+    const wallet = await loadWallet('Me');
+    for (const text of ['S', 'Sa', 'Sal']) typeWallet(name(wallet, text));
+    expect(host.typing).toEqual([true]);
+    await vi.runAllTimersAsync();
+    expect(host.sets).toHaveLength(1);
+    expect(kept().profiles[0]?.details.nameEn).toBe('Sal');
+    expect(typedUnkept()).toBe(false);
+    expect(host.typing).toEqual([true, false]);
+  });
+
+  it('at once when ZOOD quits, without waiting for that moment', async () => {
+    typeWallet(name(await loadWallet('Me'), 'Salem'));
+    expect(await keepTypedWallet()).toBe(true);
+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
+  });
+
+  it('refused by the store: said, never told as kept, and still on the card to be kept later', async () => {
+    typeWallet(name(await loadWallet('Me'), 'Salem'));
+    host.refuses = true;
+    expect(await keepTypedWallet()).toBe(false);
+    expect(typedUnkept()).toBe(true);
+    expect(currentFailures().map((one) => one.kind)).toContain('detailsSave');
+    await leaveTypedWallet();
+    host.refuses = false;
+    expect(await keepTypedWallet()).toBe(true);
+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
+  });
+
+  it('typed and then forgotten: nothing comes back', async () => {
+    typeWallet(name(await loadWallet('Me'), 'Salem'));
+    await forgetWallet('Me');
+    await vi.runAllTimersAsync();
+    expect(host.stored).toBeNull();
+  });
+
+  it('a fact saved by another window while a name is typed here: both are kept, and this window knows the fact', async () => {
+    const wallet = await loadWallet('Me');
+    typeWallet(name(wallet, 'Salem'));
+    host.stored = JSON.stringify(addFact(wallet, 'Likes tea', 'chat'));
+    host.keptElsewhere('ask');
+    await vi.runAllTimersAsync();
+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
+    expect(kept().memory.map((one) => one.text)).toEqual(['Likes tea']);
+    expect((await loadWallet('Me')).memory).toHaveLength(1);
+  });
+
+  it('another window\'s change not heard of is kept all the same', async () => {
+    const wallet = await loadWallet('Me');
+    host.stored = JSON.stringify(addFact(wallet, 'Likes tea', 'chat'));
+    await saveWallet(name(wallet, 'Salem'));
+    expect(kept().memory).toHaveLength(1);
+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
   });
 });

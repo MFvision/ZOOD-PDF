@@ -3134,6 +3134,8 @@
   "wallet.addresses": "Addresses",
   "wallet.addressLabelHint": "Home, office…",
   "wallet.addAddress": "Add address",
+  "wallet.gone": "Removed.",
+  "wallet.gone.named": "“{name}” was removed.",
   "wallet.removeAddress": "Remove this address",
   "wallet.building": "Building number",
   "wallet.street": "Street",

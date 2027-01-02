@@ -492,6 +492,7 @@ pub fn run() {
         // sends it, Tauri's default menu stands in.
         .manage(menu::MenuState::default())
         .manage(quit::OpenState::default())
+        .manage(quit::TypingState::default())
         // Files opened from outside wait here (src/open_queue.rs). Made with
         // the app, before `setup`: macOS hands over a PDF that launched the
         // app before `setup` runs, and a quick "Sign" this run started for
@@ -710,6 +711,7 @@ pub fn run() {
             updates::update_install,
             updates::unsaved_report,
             quit::open_report,
+            quit::typing_report,
             quit::unsaved_answer,
             quit::quit_ask_get,
             quit::quit_ask_set,

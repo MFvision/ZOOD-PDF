@@ -3134,6 +3134,8 @@
   "wallet.addresses": "العناوين",
   "wallet.addressLabelHint": "المنزل، المكتب…",
   "wallet.addAddress": "إضافة عنوان",
+  "wallet.gone": "تم الحذف.",
+  "wallet.gone.named": "حُذف «{name}».",
   "wallet.removeAddress": "حذف هذا العنوان",
   "wallet.building": "رقم المبنى",
   "wallet.street": "الشارع",

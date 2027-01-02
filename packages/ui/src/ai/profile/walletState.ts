@@ -1,5 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { clearFailure, orReport, quietly, reportFailure } from '../../core/failures';
+import { clearFailure, onlyLogged, orReport, quietly, reportFailure } from '../../core/failures';
+import { currentWindowLabel, isTauriHost, onHostEvent } from '../../core/host-tauri';
+import { reportTyping } from '../../updates/unsaved';
+import { mergeWallets, same } from './mergeWallet';
 import { profileStore } from './store';
 import { aboutMe } from './learn';
 import { memoryText, readWallet } from './wallet';
@@ -26,7 +29,11 @@ let unreadable = false;
 let foundKept = false;
 const listeners = new Set<() => void>();
 
-function publish(next: Wallet | null, failed = false) {
+/** `back`: a change that could not be kept is taken back here; what is typed is not. */
+function publish(next: Wallet | null, failed = false, back = false) {
+  // The card being typed follows what is kept meanwhile: a fact told to the
+  // chat, another window's change. Saved as it was, it would take them out.
+  if (typed && !back && current && next && current !== next) typed = mergeWallets(current, next, typed);
   current = next;
   unreadable = failed;
   for (const listener of listeners) listener();
@@ -41,6 +48,7 @@ export const UNREADABLE = 'E_PROFILE_UNREADABLE';
  * next call reads again.
  */
 export function loadWallet(firstName: string): Promise<Wallet> {
+  followOthers();
   if (current) return Promise.resolve(current);
   loading ??= quietly(() => profileStore().load())
     .then((raw) => {
@@ -70,11 +78,22 @@ export function loadWallet(firstName: string): Promise<Wallet> {
   return loading;
 }
 
+/** One write at a time, in the order they were asked for: two at once could end with the older one kept. */
+let writes: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const done = writes.then(work);
+  writes = done.catch(onlyLogged('keeping My details: said where it was asked for'));
+  return done;
+}
+
 /**
  * Shows `next` everywhere at once (a switch moves when pressed) and saves it
  * encrypted; back as it was if it cannot be. Refused, with nothing written,
  * while the stored details have not been read: `next` was then not made
  * from them, and saving it would replace them.
+ *
+ * What another window has saved since is kept too (`mergeWallets`).
  */
 export async function saveWallet(next: Wallet): Promise<void> {
   if (current === null) {
@@ -89,31 +108,132 @@ export async function saveWallet(next: Wallet): Promise<void> {
   }
   const before = current;
   publish(next);
-  try {
-    await profileStore().save(next);
-  } catch (error) {
-    publish(before);
-    throw error;
-  }
+  await inTurn(async () => {
+    try {
+      const raw = before && (await profileStore().load());
+      const kept = before && raw ? mergeWallets(before, readWallet(raw, next.profiles[0]?.name ?? ''), next) : next;
+      await profileStore().save(kept);
+      foundKept = true;
+      // Changed here again meanwhile: that change is on its way too, and stays.
+      publish(current === next || current === null ? kept : mergeWallets(next, kept, current));
+      if (!isTauriHost()) tellOthers();
+    } catch (error) {
+      if (current === next) publish(before, false, true);
+      throw error;
+    }
+  });
 }
 
-/** What is typed in the card and not saved yet. */
-let typed: Wallet | null = null;
+/* ---- The other windows --------------------------------------------------- */
 
-export function typingWallet(draft: Wallet | null): void {
-  typed = draft;
+/** The host's word that a window has changed what is kept; its label comes with it (`profile.rs`). */
+const KEPT_EVENT = 'warraq://details-kept';
+let channel: BroadcastChannel | null = null;
+let listening = false;
+
+function tellOthers(): void {
+  channel?.postMessage('kept');
 }
 
 /**
- * Keeps what is typed and not saved yet: as its page is left, and as the app
- * quits (`unsavedNow` in AppContext). It was lost without a word, and the
- * person's forms did not know them the next time (2027-01-01). A save that
- * fails is said.
+ * Another window has saved: read again. Each held the details as it first read
+ * them, so details typed in Settings after Ask ZOOD had been used once were
+ * not known to Ask ZOOD until the app was started again (2027-01-02).
  */
-export async function keepTypedWallet(): Promise<void> {
-  const left = typed;
-  typed = null;
-  if (left) await orReport('detailsSave', () => saveWallet(left));
+function followOthers(): void {
+  if (listening) return;
+  listening = true;
+  const again = () => {
+    void inTurn(async () => {
+      const before = current;
+      if (before === null) return;
+      const raw = await profileStore().load();
+      const kept = readWallet(raw, before.profiles[0]?.name ?? '');
+      if (current !== null) publish(current === before ? kept : mergeWallets(before, kept, current));
+    }).catch(onlyLogged('reading My details again after another window saved them'));
+  };
+  if (isTauriHost()) onHostEvent<string>(KEPT_EVENT, (from) => from !== currentWindowLabel() && again());
+  else if (typeof BroadcastChannel === 'function') {
+    channel = new BroadcastChannel('zood-details');
+    channel.onmessage = again;
+  }
+}
+
+/* ---- What is being typed ------------------------------------------------- */
+
+/**
+ * The card as it is being typed (Settings › My details), until Save is
+ * pressed or its page is left. It is kept as it is typed, a moment after the
+ * last letter: before, details typed without pressing Save were lost without a
+ * word, and the person's forms did not know them the next time (2027-01-01).
+ */
+let typed: Wallet | null = null;
+/** What is typed that the store does not have yet. */
+let unkept = false;
+let soon: ReturnType<typeof setTimeout> | undefined;
+/** The computer's own store takes some tens of milliseconds a time: not at every letter. A browser's is at once. */
+const PAUSE_MS = { keychain: 300, browser: 0, memory: 0 } as const;
+
+function setUnkept(now: boolean): void {
+  if (unkept === now) return;
+  unkept = now;
+  // The host asks this window before it closes or ends ZOOD, also with no document open (`quit.rs`).
+  reportTyping(now);
+  if (isTauriHost()) return;
+  if (now) window.addEventListener('beforeunload', hold);
+  else window.removeEventListener('beforeunload', hold);
+}
+
+/** A browser asks before it goes away over details not kept yet: in the moment that takes they are. */
+function hold(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+}
+
+/** The card as it is typed now; null when it is given up. */
+export function typeWallet(next: Wallet | null): void {
+  clearTimeout(soon);
+  typed = next;
+  setUnkept(next !== null);
+  for (const listener of listeners) listener();
+  if (next) soon = setTimeout(() => void keepTyped(), PAUSE_MS[profileStore().where()]);
+}
+
+/** Keeps what is typed; true once the store has it. One that fails is said, and stays on the card. */
+async function keepTyped(): Promise<boolean> {
+  clearTimeout(soon);
+  const now = typed;
+  if (!now || !unkept) {
+    // Nothing typed since: what was is perhaps still being written.
+    await writes;
+    return !unkept;
+  }
+  const kept = await orReport('detailsSave', () => saveWallet(now).then(() => true));
+  if (kept && same(typed, current)) setUnkept(false);
+  // Typed on while it was being written: that is kept in its own turn.
+  return kept === true && (!unkept || keepTyped());
+}
+
+/**
+ * Keeps what is typed at once: as its page is left, and as a window closes or
+ * the app quits (`unsavedNow` in AppContext). False when it could not be: it
+ * is then still on the card when the person comes back to it.
+ */
+export function keepTypedWallet(): Promise<boolean> {
+  return keepTyped();
+}
+
+/** The card's page is left: what is typed is kept, and the card then shows what is kept. */
+export async function leaveTypedWallet(): Promise<void> {
+  if (await keepTyped()) typeWallet(null);
+}
+
+/** Whether something typed is in no store: the host is then not told "nothing unsaved". */
+export function typedUnkept(): boolean {
+  return unkept;
+}
+
+export function useTypedWallet(): Wallet | null {
+  return useSyncExternalStore(subscribe, readTyped, readTyped);
 }
 
 /**
@@ -122,8 +242,11 @@ export async function keepTypedWallet(): Promise<void> {
  * read again: it works without reading them.
  */
 export async function forgetWallet(firstName: string): Promise<void> {
-  await profileStore().clear();
+  typeWallet(null);
+  await inTurn(() => profileStore().clear());
+  foundKept = false;
   publish(readWallet(null, firstName));
+  if (!isTauriHost()) tellOthers();
   clearFailure('detailsRead');
 }
 
@@ -133,6 +256,7 @@ const subscribe = (listener: () => void) => {
 };
 const read = () => current;
 const readTrouble = () => unreadable;
+const readTyped = () => typed;
 
 export function useWallet(firstName: string): Wallet | null {
   const wallet = useSyncExternalStore(subscribe, read, read);
@@ -151,6 +275,8 @@ export function useWalletUnreadable(): boolean {
 /** For tests: as at a fresh start. */
 export function resetWalletForTests(): void {
   loading = null;
+  typeWallet(null);
+  writes = Promise.resolve();
   publish(null);
 }
 

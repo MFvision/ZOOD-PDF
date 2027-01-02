@@ -14,7 +14,7 @@
 //! and answers once what is on its way has landed (`ask_pages`). A page too
 //! busy to answer in time is not taken for one with nothing to lose.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -40,6 +40,37 @@ pub fn open_report(window: WebviewWindow, state: State<'_, OpenState>, count: u3
             counts.insert(window.label().to_string(), count.min(64));
         }
     }
+}
+
+/// The windows in which details are being typed (Settings, My details) that
+/// are not in the store yet, by label. Such a window is asked before it
+/// closes, or ZOOD quits, with no document open too: its page answers once they
+/// are kept. Typed on the first day, with nothing open yet, they were gone
+/// (L162, 2027-01-01).
+#[derive(Default)]
+pub struct TypingState(Mutex<HashSet<String>>);
+
+#[tauri::command]
+pub fn typing_report(window: WebviewWindow, state: State<'_, TypingState>, typing: bool) {
+    if let Ok(mut labels) = state.0.lock() {
+        if typing {
+            labels.insert(window.label().to_string());
+        } else {
+            labels.remove(window.label());
+        }
+    }
+}
+
+/// The windows still open in which details are being typed.
+fn windows_typing<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    let Some(state) = app.try_state::<TypingState>() else {
+        return Vec::new();
+    };
+    let Ok(mut labels) = state.0.lock() else {
+        return Vec::new();
+    };
+    labels.retain(|label| app.get_webview_window(label).is_some());
+    labels.iter().cloned().collect()
 }
 
 /// Asks a page how many of its documents have unsaved changes; the payload is
@@ -142,19 +173,26 @@ pub fn unsaved_answer(
     asking.answer(asked, window.label(), count);
 }
 
-/// The windows with a document open.
+/// The windows with a document open, or with details being typed.
 pub(crate) fn windows_to_ask<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
-    let Some(open) = app.try_state::<OpenState>() else {
-        return Vec::new();
-    };
-    let Ok(counts) = open.0.lock() else {
-        return Vec::new();
-    };
-    counts
-        .keys()
+    let with_document = app
+        .try_state::<OpenState>()
+        .and_then(|open| {
+            let counts = open.0.lock().ok()?;
+            Some(counts.keys().cloned().collect::<Vec<_>>())
+        })
+        .unwrap_or_default();
+    each_once(with_document, windows_typing(app))
+        .into_iter()
         .filter(|label| app.get_webview_window(label).is_some())
-        .cloned()
         .collect()
+}
+
+fn each_once(first: Vec<String>, second: Vec<String>) -> Vec<String> {
+    let mut labels: Vec<String> = first.into_iter().chain(second).collect();
+    labels.sort();
+    labels.dedup();
+    labels
 }
 
 /// Asks the pages of `labels` for their number and waits for the answers.
@@ -269,9 +307,10 @@ static QUIT_ASKING: AtomicBool = AtomicBool::new(false);
 /// Quit from the menu or Cmd+Q.
 pub fn quit_asking<R: Runtime>(app: &AppHandle<R>) {
     let labels = windows_to_ask(app);
-    // Unsaved changes are known of, or no window has a document: nothing to wait for.
+    // Unsaved changes are known of and nothing else is on its way, or no
+    // window has anything: nothing to wait for.
     let known = reported_unsaved(app);
-    if known > 0 || labels.is_empty() {
+    if (known > 0 && windows_typing(app).is_empty()) || labels.is_empty() {
         ask_to_quit(app, known, false);
         return;
     }
@@ -438,7 +477,7 @@ pub fn close_asking<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseReq
     let app = window.app_handle();
     let label = window.label().to_string();
     let unsaved = unsaved_in(app, &label);
-    // No document in it: a quick tool's window, or Home alone.
+    // No document in it and nothing typed: a quick tool's window, or Home alone.
     if unsaved == 0 && !windows_to_ask(app).contains(&label) {
         return;
     }
@@ -452,11 +491,11 @@ pub fn close_asking<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseReq
         }
         asking.push(label.clone());
     }
-    if unsaved > 0 {
+    if unsaved > 0 && !windows_typing(app).contains(&label) {
         ask_to_close(window, unsaved);
         return;
     }
-    // Nothing unsaved that it told of: its page is asked, and the window
+    // Nothing unsaved that it told of, or details to keep first: its page is asked, and the window
     // closes as soon as it says the same.
     let window = window.clone();
     std::thread::spawn(move || {
@@ -533,6 +572,16 @@ mod tests {
         // A window that did not answer is never quit over in silence.
         assert_eq!(what_to_ask(1, 0, true, false), Ask::Unsure);
         assert_eq!(what_to_ask(1, 1, true, false), Ask::Unsaved(1));
+    }
+
+    #[test]
+    fn a_window_with_a_document_and_details_typed_is_asked_once() {
+        let of = |labels: &[&str]| labels.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+        assert_eq!(each_once(of(&[]), of(&["main"])), of(&["main"]));
+        assert_eq!(
+            each_once(of(&["main", "doc-1"]), of(&["main"])),
+            of(&["doc-1", "main"])
+        );
     }
 
     #[test]

@@ -285,6 +285,26 @@ and the system's, which ends an app that has no window at all (`RunEvent::ExitRe
 
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
+## My details are kept as they are typed (2027-01-02, L162 of `docs/bugs/BUGS.md`)
+
+Details typed in Settings without pressing Save were lost without a word. The first repair kept them when their page was
+left or ZOOD was closed; the judge found two ways left, and one old fault beside them.
+
+- **ZOOD closed with no document open lost them**, as on the first day: the host asked no window then. A window now tells
+  the host while something typed is not in the store (`typing_report`, `quit.rs`), and the host asks it before it closes.
+  They are also kept as they are typed, 300 ms after the last letter on the computer and at once in a browser
+  (`typeWallet` in `ai/profile/walletState.ts`), so ending ZOOD by force loses no more than the last word. A browser asks
+  before a page is loaded again in the same instant.
+- **A profile, address, bank account or detail taken out by one click is gone at once**, now that everything is kept. A
+  line with Undo puts it back where it was, until the page is left.
+- **Each window held the details as it first read them**: what was saved in Settings was not known to Ask ZOOD's window,
+  which then wrote its old copy back. A write now reads the store first and joins the two (`mergeWallet.ts`: what each
+  changed since they were the same), and the host tells the other windows (`warraq://details-kept`). Where both changed
+  the same box, the last one written stays.
+
+Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
+`quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.
+The iPhone keeps every letter as it is typed already (read in its code).
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

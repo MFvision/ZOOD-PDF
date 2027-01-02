@@ -77,7 +77,11 @@ function row<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObjec
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE, mode);
     const request = run(transaction.objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
+    // A write is kept once its transaction has ended, not when the request answers:
+    // a page loaded again between the two takes it back.
+    if (mode === 'readwrite') transaction.oncomplete = () => resolve(request.result);
+    else request.onsuccess = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error ?? new Error('E_STORAGE: IndexedDB'));
     request.onerror = () => reject(request.error ?? new Error('E_STORAGE: IndexedDB'));
   });
 }
