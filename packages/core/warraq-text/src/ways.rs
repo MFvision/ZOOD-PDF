@@ -1378,6 +1378,30 @@ mod tests {
         assert_eq!(read(&at_the_right), text);
     }
 
+    /// An amount between two words keeps them where they are: only the signs at
+    /// the ends of such a line, and the number or the bullet it begins with, are
+    /// seen elsewhere.
+    #[test]
+    fn an_english_line_from_the_right_keeps_its_words_about_a_number() {
+        let text = [
+            "Keep under 50% will Jeddah letter until main letter?",
+            "Contract days in three under under SAR 1,250 (see page 4) under contract about.",
+            "- Under 50% will Jeddah letter until main.",
+            "\u{2022} Pay 1,250 (one thousand) and keep 5% of it.",
+            "1. Open the door, then 2 of the windows.",
+            "2. Pay SAR 1,250",
+            "3- Close it at 5:30 on 14 May 2026.",
+            "The term is 12 months",
+            "within 30-45 days of 01/02/2026 - 01/03/2026 at B-12/4!",
+            "Ref. No. 77 / 2026, page 3",
+            "Is it \u{201c}ready\u{201d} (or not)?",
+            "Send Q3, Q4 and the A4 pages to info@example.com.",
+            "Thanks :)",
+        ];
+        assert_eq!(read(&page(&text, Rtl)), text);
+        assert_eq!(read(&page(&text, Ltr)), text);
+    }
+
     #[test]
     fn a_page_from_the_left_whose_lines_begin_with_a_sign_is_read_from_the_left() {
         for text in [
