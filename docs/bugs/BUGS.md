@@ -15,7 +15,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 ## Count (updated 12:46 UTC, 01-02; 524 rows; recounted row by row at 12:46)
 
-| Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
+| Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for him (his own devices, or his agreement to a known limit: L191, L211) | Closed as not a fault |
 |---|---|---|---|---|---|---|
 | 436 | 5 (L85, L100, L104, L159, L174) | 18 | 46 | 0 | 10 (B5, H2, H3, H4, H5, H6, H16, H18, L191, L211) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
