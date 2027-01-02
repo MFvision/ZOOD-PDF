@@ -1,13 +1,15 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use serde::Serialize;
 use std::sync::Arc;
+use warraq_pdf::blocks::{BlockInfo, Layout};
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, PositionedGlyph,
-    SearchNormalization, TextLine,
+    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, Direction,
+    PositionedGlyph, SearchNormalization, TextLine, Told,
 };
 
 pub mod blanks;
@@ -268,10 +270,10 @@ pub(crate) fn open_renderer(
 pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
-    lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    lines_cache: std::cell::RefCell<HashMap<(usize, Reading), Vec<TextLine>>>,
     /// Where the letters stand that a page read so far draws twice, and a
     /// reading has once (`second_copies`); nothing for a page with none.
-    twice: std::cell::RefCell<std::collections::HashMap<usize, Vec<(f32, f32)>>>,
+    twice: std::cell::RefCell<HashMap<usize, Vec<(f32, f32)>>>,
     edit_cache: edit_view::Cache,
     /// The page last looked at for tables, and what was found on it.
     tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
@@ -575,10 +577,13 @@ impl Document {
     fn glyph_sets(
         &self,
         index: usize,
-        glyphs: Vec<PositionedGlyph>,
+        mut glyphs: Vec<PositionedGlyph>,
         marked: warraq_render::MarkedGlyphs,
         readings: &[Reading],
     ) -> Result<PageGlyphs, CoreError> {
+        let object = |by: &u32| marked.objects.get(*by as usize).copied();
+        let drawn_in: Option<Vec<u32>> = marked.drawn_by.iter().map(object).collect();
+        warraq_text::tell_those_drawn_in_one_go(&mut glyphs, &drawn_in.unwrap_or_default());
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
@@ -619,6 +624,20 @@ impl Document {
                     .find_map(|k| block_of.get(*k as usize).copied().flatten())
             })
             .collect();
+        // Which way the words of each run: what it says is read so, not guessed.
+        let ways: HashMap<u32, Direction> = if held.iter().any(Option::is_some) {
+            let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
+            let way = |b: &Layout| b.words.or(b.direction);
+            let way = |b: &BlockInfo| Some((b.id, way(&b.layout)?));
+            blocks.iter().filter_map(way).collect()
+        } else {
+            HashMap::new()
+        };
+        let told = |n: usize| {
+            let text = held[n]?;
+            let direction = *ways.get(&text)?;
+            Some(Told { text, direction })
+        };
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
         // Words drawn twice, for a shadow or to look bold, are read once.
         let copies = second_copies(&glyphs, &marked.unseen, |n| {
@@ -633,7 +652,13 @@ impl Document {
             let members: Vec<usize> = wanted.filter(|&n| copies[n].is_none()).collect();
             let (glyphs, inside): (Vec<_>, Vec<_>) = members
                 .iter()
-                .map(|&n| (glyphs[n].clone(), inside[n].clone()))
+                .map(|&n| {
+                    let glyph = PositionedGlyph {
+                        told: told(n).or(glyphs[n].told),
+                        ..glyphs[n].clone()
+                    };
+                    (glyph, inside[n].clone())
+                })
                 .unzip();
             let (glyphs, homes) = match &texts {
                 Some(texts) => with_actual_text_and_homes(glyphs, &inside, texts),
@@ -661,7 +686,7 @@ impl Document {
             .collect();
         // Each block's glyphs, the blocks in the order they are met.
         let mut members: Vec<(u32, Vec<usize>)> = vec![];
-        let mut at: std::collections::HashMap<u32, usize> = Default::default();
+        let mut at: HashMap<u32, usize> = Default::default();
         for (n, id) in held.iter().enumerate() {
             let Some(id) = id.filter(|_| !is_mark[n]) else {
                 continue;

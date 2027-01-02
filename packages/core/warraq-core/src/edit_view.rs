@@ -15,7 +15,7 @@ use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
 use warraq_pdf::word_looks::Seen;
 use warraq_pdf::Matrix;
 use warraq_text::{
-    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_and_glyphs, whole_paragraph, Paragraph,
+    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_beside, whole_paragraph, Paragraph,
     Piece, PositionedGlyph, TextLine,
 };
 
@@ -119,13 +119,15 @@ fn most_shared<'a>(letters: impl Iterator<Item = &'a Letter>) -> Option<(f32, f3
     (2 * about(*kind) > all).then_some(*set_in)
 }
 
-/// The lines glyphs are read as, each as most of its letters are set, with
-/// those letters and where each is among the glyphs.
+/// The lines glyphs are read as, beside the words of the page that are `apart`
+/// from them, each as most of its letters are set, with those letters and where
+/// each is among the glyphs.
 fn lines_as_set(
     glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
     runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
 ) -> Vec<(TextLine, Vec<Letter>)> {
-    as_set(lines_and_glyphs(glyphs), glyphs, runs_of)
+    as_set(lines_beside(glyphs, apart), glyphs, runs_of)
 }
 
 fn as_set(
@@ -158,9 +160,10 @@ type Lettered = (TextLine, Vec<Letter>);
 /// last of the lines, as many as is said. And the rows of signs to write on.
 fn lines_and_answers(
     glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
     runs_of: impl Fn(usize) -> Vec<Option<(usize, usize)>>,
 ) -> (Vec<Lettered>, usize, Vec<Ruled>) {
-    let lines = lines_and_glyphs(glyphs);
+    let lines = lines_beside(glyphs, apart);
     let ruled = ruled(glyphs, &lines);
     let run_of = |g: usize| match runs_of(g).as_slice() {
         [Some((_, lead))] => Some(*lead),
@@ -169,7 +172,7 @@ fn lines_and_answers(
     // Some of the glyphs, read by themselves.
     let read = |of: &[usize]| {
         let own: Vec<PositionedGlyph> = of.iter().map(|g| glyphs[*g].clone()).collect();
-        lines_as_set(&own, |k| runs_of(of[k]))
+        lines_as_set(&own, apart, |k| runs_of(of[k]))
     };
     let mut answers = vec![];
     let mut taken = vec![false; glyphs.len()];
@@ -971,10 +974,14 @@ impl Document {
         };
         let from = drawn(&set);
         let runs_of = |g: usize| from[g].clone();
+        // What was written here is no part of these lines, but tells how a
+        // number beside it is read.
+        let apart = page.blocks.iter().filter(|_| reading == Reading::Own);
+        let apart = (apart.flat_map(|(_, set)| &set.glyphs).cloned()).collect::<Vec<_>>();
         // What is exported is read across the page, answers in their lines.
         let (lines, answers, ruled) = match reading {
-            Reading::Own => lines_and_answers(&set.glyphs, runs_of),
-            _ => (lines_as_set(&set.glyphs, runs_of), 0, vec![]),
+            Reading::Own => lines_and_answers(&set.glyphs, &apart, runs_of),
+            _ => (lines_as_set(&set.glyphs, &apart, runs_of), 0, vec![]),
         };
         let (lines, letters): (Vec<TextLine>, Vec<Vec<Letter>>) = lines.into_iter().unzip();
         let read: BTreeSet<usize> = (letters.iter().flatten())
@@ -999,7 +1006,7 @@ impl Document {
                     turn_and_scale(info.to_shown).unwrap_or((Matrix::IDENTITY, 1.0));
                 let (glyphs, from) = (in_frame(&set.glyphs, upright), drawn(set));
                 let mut lines: Vec<(TextLine, Vec<Letter>)> =
-                    (lines_as_set(&glyphs, |g| from[g].clone()).into_iter())
+                    (lines_as_set(&glyphs, &[], |g| from[g].clone()).into_iter())
                         .map(|(line, letters)| (snug(line), letters))
                         .collect();
                 if lines.is_empty() {

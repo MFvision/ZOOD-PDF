@@ -564,6 +564,8 @@ struct GlyphDevice {
     /// The marked-content sequences begun so far, the ones open now, and how
     /// many more are open inside those (`MAX_NESTED`).
     marked: MarkedGlyphs,
+    /// Text objects begun so far.
+    text_objects: u32,
     open: Vec<u32>,
     deeper: usize,
     /// A font's id, by the address of its bytes; valid only while `held`
@@ -881,6 +883,7 @@ impl<'a> Device<'a> for GlyphDevice {
             gid,
             font,
             typed: false,
+            told: None,
         });
     }
     fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {}
@@ -902,9 +905,13 @@ impl<'a> Device<'a> for GlyphDevice {
             }
         }
     }
+    fn begin_text_object(&mut self) {
+        self.text_objects = self.text_objects.saturating_add(1);
+    }
     fn begin_show_text(&mut self, pen: Affine) {
         let [.., x, y] = pen.as_coeffs();
         self.marked.shows.push((x as f32, y as f32));
+        self.marked.objects.push(self.text_objects);
     }
 }
 

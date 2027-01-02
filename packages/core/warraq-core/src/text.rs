@@ -10,10 +10,10 @@ use serde::Serialize;
 use warraq_pdf::blocks::{Cover, Layout, NewText};
 use warraq_pdf::ops::{Fitted, Words};
 use warraq_pdf::ownfont::PageFonts;
-use warraq_pdf::said::{Face, Outline, Said};
+use warraq_pdf::said::{way_of, Face, Outline, Said};
 use warraq_pdf::word_lines::WordLines;
 use warraq_pdf::{Matrix, PdfDocument};
-use warraq_text::{Direction, Paragraph, TextLine};
+use warraq_text::{Direction, Paragraph, Signs, TextLine};
 
 use crate::edit_view::{turned_box, Around, EditText, HeldText, Rect};
 use crate::in_picture::PictureWords;
@@ -96,6 +96,17 @@ pub(crate) fn size_matching_width(had: &[f32], said: &Said<'_>, size: f32) -> f3
         return size;
     }
     size * (was / now).clamp(0.75, 1.0)
+}
+
+/// Which way words run that take the place of this text: as its box does, or
+/// their own way (`way_of`). Where its own words were all of the script that runs
+/// the other way, and were seen to run its way all the same, as "GB 16" is in the
+/// cell of an Arabic table, they do so too.
+fn way_there(text: &Paragraph, lines: &[TextLine]) -> impl Fn(&str) -> Direction {
+    let set = text.direction;
+    let seen = |line: &TextLine| line.way_seen() == Some(set);
+    let so = way_of(&text.text, set) != set && lines.iter().any(seen);
+    move |words| if so { set } else { way_of(words, set) }
 }
 
 /// Refuses letters of a size that nobody could read or see whole.
@@ -268,6 +279,7 @@ impl Document {
         }
         let own = self.own_lines(index, &how)?;
         let links = self.own_links(index, &how)?;
+        let (way, signs) = (way_there(&para, &how.lines), TextLine::signs(&how.lines));
         let cover = self.cover_for(index, &fonts, &para, &how);
         // Of words that only a picture shows, the picture says the colour.
         let (loose, color) = (
@@ -289,10 +301,11 @@ impl Document {
             };
             let lines = || how.lines.iter().enumerate().filter(said);
             let texts: Vec<&str> = lines().map(|(_, line)| line.text.as_str()).collect();
+            let texts = texts.join("\n");
             let had: Vec<f32> = (lines())
                 .map(|(row, line)| indents.tight(row, line.width))
                 .collect();
-            let was = looks.in_given(&texts.join("\n"), font)?;
+            let was = looks.in_given(&texts, font)?.running(way(&texts), signs);
             let size = match self.size_matching_figures(index, &how, &was, looks.looks.size) {
                 Some(size) => size,
                 None => size_matching_width(&had, &was, looks.looks.size),
@@ -305,6 +318,7 @@ impl Document {
             let said = Said::plain(new_text, Face::given(font)?, Outline::None);
             (said, line_size)
         };
+        let said = said.running(way(new_text), signs);
         drop(fonts);
         let ruled = indents.of(said.text());
         let said = said.ruled(ruled, size);
@@ -386,7 +400,6 @@ impl Document {
         };
 
         let said = said.resized(fitted.size);
-
         let new = NewText {
             said: &said,
             size: fitted.size,
@@ -554,6 +567,7 @@ impl Document {
         drop(fonts);
         let lines = self.own_lines(index, how)?.drawn;
         let links = self.own_links(index, how)?;
+        let words = way_there(para, &how.lines)(&para.text);
         let layout = Layout {
             // One line runs on into the room beside it; several keep the
             // width they were set to.
@@ -561,6 +575,7 @@ impl Document {
             leading: Some(para.leading),
             alignment: Some(para.alignment),
             direction: Some(para.direction),
+            words: Some(words).filter(|way| *way != para.direction),
             breaks: how.breaks.clone(),
         };
         let upright = how.upright;
@@ -807,9 +822,11 @@ impl Document {
             ..*words
         };
         let (x, baseline) = words.at;
-        let said = Said::plain(text, Face::given(words.font)?, Outline::None);
+        let direction = warraq_text::base_direction(text);
+        let said = Said::plain(text, Face::given(words.font)?, Outline::None)
+            .running(direction, Signs::Right);
         let across = said.width() * size;
-        let left = match warraq_text::base_direction(text) {
+        let left = match direction {
             Direction::Rtl => x - across,
             Direction::Ltr => x,
         };

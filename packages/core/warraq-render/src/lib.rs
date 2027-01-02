@@ -86,6 +86,8 @@ pub struct MarkedGlyphs {
     /// The operators that show text, in the order they are met, those that
     /// draw nothing too: where the pen stands as each begins, in page space.
     pub shows: Vec<(f32, f32)>,
+    /// The text object (`BT` … `ET`) each of those is in, counted from 1.
+    pub objects: Vec<u32>,
     /// How many of those are the page's own content's.
     pub page_shows: usize,
     /// Where the pen stood for each glyph, in page space. That is not always

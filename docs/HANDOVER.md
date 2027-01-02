@@ -910,15 +910,120 @@ was a bracket whose other half stands on another line. Not released.
   right about what it holds is now turned back by itself, whichever way its font goes
   (`turn_about_words`). The end of one pair and the start of another on one line, «نعم» قال «لا», have
   their words on the other side, and stay.
-- **Measured** on 316 files: 630 texts and lines of 67 files read otherwise, each in nothing but
-  which way a mark faces. Of their pairs 500 are better and none worse. The two lines a count calls
-  worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and right.
+- **Two leftovers of that, which the checker found,** are repaired with the next section: a word close
+  between two pairs that hold none, as in the blanks of a scanned form, "(....)سنة(....)", was taken for
+  what they hold; and of two pairs about one word, `]]رابط[[`, only the inner one was turned. Pairs are
+  now matched one inside another, from the left, and only what is left over is turned.
+- **Measured** on the first pages of 316 files: 630 texts and lines of 67 files read otherwise, each in
+  nothing but which way a mark faces. Of their pairs 500 are better and none worse. The two lines a
+  count calls worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and
+  right. Further in, pages 14 to 24 of the Arabic Wikibooks guide, were 16 doubled pairs turned half by
+  the first repair; all of its 57 are right since the second.
   On eight scanned statements all 158 amounts in brackets are right (20 were turned by the first
   repair). Of 354 made-up scanned rows 214 were right before any of this, all are now.
 - **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, a scan that was read
   here, and a correction beside the marks), and six in `extract.rs`.
-- **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
-  runs the other way, as before: its words can come in the order they are seen.
+- **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
+
+## Lines that mix Arabic and English are read in the order they were typed (2027-01-01, L78, L96 and L97 of `docs/bugs/BUGS.md`)
+
+"Reader ومتصفح Chrome." in an Arabic text was read from its other end, ".Chrome ومتصفح Reader", and
+so was every English sentence that ends in an Arabic word: copied, searched, spoken, in Word and in
+Edit. A word corrected in such a line wrote the others to the page in that order. Not released.
+
+- **Why.** Such a line looks the same in a text that runs from the right and in one that runs from
+  the left, and a page does not say which it is. The reader took the letter at the right end of it.
+- **The rule now** (`warraq-text/src/ways.rs`): everything a line shows is weighed, which script most
+  of its words are in, which language its small words are of ("of", «في»), on which side of a word
+  its full stop stands, and what the lines over and under it say, whose edges tell which side a text
+  is set from. Each weight can be a third larger or smaller and the test pages are read as well. A
+  row of a table is no sentence: its cells are read one after another, each by itself. Columns that
+  stand close, in a contract set out to both its edges, are told by the gap between them being at the
+  same place in the line over or under. «16 GB» in the cell of an Arabic table is seen as "GB 16", and is
+  known for a size there (`ends_in_its_first_number`), as a date and an hour are.
+- **Two languages side by side.** A contract has its English beside its Arabic, and a form a label in
+  each. The row is read from one end, but in Edit each half is a text that runs its own way
+  (`run_their_own_way` in `paragraph.rs`): where its letters stand says which, or the lines of its text
+  over and under it, or the edge at which the names in its column begin. An edge of another table says
+  the less the further it is from theirs (`flush`): «الدمام» beside "Dammam", corrected to a longer name,
+  grew into the English one.
+- **Numbers and signs beside words of the other script** (`guests.rs`): what stands between an
+  Arabic word and "25 GB", "12 March", "A4", "(VAT)" is read where it was typed.
+- **Numbers that stand by themselves** (`numbers.rs`). "055 555 1234" in a cell of an Arabic table is
+  seen as "1234 555 055", and the "1-" of an item that stands apart from its words as "-1": they run as
+  their row does. A sheet sets its numbers from the left there as well, and most tell that: by the 0 or
+  the + a telephone number begins with, by groups of three, by a range that goes up, by a minus.
+  Edit takes words that were corrected by themselves: the number of their item then runs as they do
+  (`lines_beside`). And "1)" typed in such an item is read so, not as "1(": a text that is written on a
+  page names each sign as it is seen, as Word does and the papers ZOOD makes do (`parts` in `said.rs`).
+  Chrome and Edge, which turn every sign of such a line round, read «(عمد)» right now too, not
+  ")عمد("; Poppler, which turns none, has it the other way, as in the PDFs of Word.
+- **What an Arabic page has set from the left** (L141). A careful writer marks a telephone number so that
+  it is seen as it is written, "050 555 0134", and the foot of a letter has its addresses at the left
+  edge. The first version of this repair read both from their other end: the last group of that number
+  begins with a 0 as well, and a text from the left begins at that edge. A telephone number is known now
+  by how those of the countries around begin, each with its own length (`telephone_from` in
+  `numbers.rs`). One that tells nothing ("1234 5678 9012 3456") is told by how it is drawn: a browser draws
+  each group by itself where the text runs from the right, and the whole number in one text object where
+  it was set from the left (`tell_those_drawn_in_one_go`; the renderer says which object a letter is in,
+  `begin_text_object`). A date alone on its line, "06/13/2021", and a number with hyphens are drawn in one
+  go in any text, which says nothing: they stand as the lines about them do, in Word too. And the left
+  edge says little of a line that begins in Arabic at the right and ends there in an address or in a name
+  with a number, unless the full stops of the lines at that edge say which way they run (`lean` in
+  `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins at the left.
+- **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
+  goes with each of its letters (`PositionedGlyph::told`).
+- **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
+  right, where that did, and runs its own way (`way_of` in `said.rs`). The file says both: `/Dir` at which
+  edge the lines start, `/Words` which way they run where that is another. Where the words before were
+  of the other script too, and ran the way of their place all the same, those after them do: «32 GB» in
+  the place of «16 GB».
+- **Writing.** The lines of a corrected text run the way the whole text does, whichever word one of
+  them begins with (`Said::running`, `Levels` in `bidi.rs`), as in the box it is typed in. A `%` or
+  `°` stays on the side of its number where the page has it (`Signs`): by the standard, and in every
+  browser, that is the left after an Arabic word; where ZOOD writes new words it is the right, as
+  before. And the comma in "Street: طريق الملك فهد, Riyadh" was written into the file as part of the
+  word it is seen beside, so that other programs copied it there too (`follow_on` in `show.rs`).
+- **The mark that closes «ZOOD PDF» (L96)** was read turned, «ZOOD PDF«: after a Latin word Chrome
+  takes it from another glyph of Amiri and Noto Naskh, and marks only the first with what was typed.
+  Signs that are marked now say how their font names the others (`name_signs`).
+- **Signs that face the other way.** Chrome marks each bracket and quotation mark that it turns round,
+  and how a pair of those stands tells which way a line runs. Not "»gut«", as German has it, the arrows
+  of «التالي » السابق «», or two ":)": the first weigh little, the last are no pair. And an English page
+  of an Arabic document has its full stops on the left (".The end"). With no Arabic letter on it, it
+  was read as it is seen; a sign that is marked there tells now (`has_turned_signs` in `ways.rs`).
+- **Measured.** `tests/fixtures/mixed-lines/office-papers.pdf`, 12 pages made by Chrome of letters,
+  forms, notes, lists and tables in both languages: of 227 lines and texts 122 were read wrong, none
+  now; of the same in Edit 127, none now. Of 71 texts written again as they were read 32 moved on the
+  page or read otherwise afterwards, none now. Of 194 lines typed on a page with ZOOD 96 were read
+  otherwise, none now. In `two-languages.pdf`, two contracts, two forms and tables of sizes, dates and
+  hours: of 92 halves of a row 42 were not one text in Edit that runs its own way, none now; of 54 rows
+  and lines with a size 27 were read from its other end, none now. In `numbers.pdf`, numbers in cells, on
+  lines and before items: of 192 texts 34 were read otherwise, none now. In `set-from-the-left.pdf`: of 87
+  texts 23 were read otherwise by the first version of this repair, none now.
+- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated), the
+  unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
+  `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
+- **Limits.** Some lines cannot be told apart by what is seen: in an English line «عام 2021» looks
+  just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
+  line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
+  can show to be wrong. So is an English page of an Arabic document that has no such sign on it. A sign
+  of money is read on the side it is seen. A number that a sheet sets from the left in an Arabic row and
+  that tells nothing ("8000 123 456") is read from its right end where it is not drawn in one go, and "5-"
+  in a cell is read "-5", as it is seen. A number that is set from the left after a word on its line, with
+  spaces between its groups («الجوال 050 555 0134»), is read from its last group, as it always was.
+- **Numbers in the digits of Arabic (2027-01-01):** joined by hyphens («٠١١-٢٢٢-٣٣٤٤») they were read
+  from their last group, and Find and redact passed over them. A hyphen joins no such digits
+  (`parts_its_numbers`, `guests.rs`), and the text under a scan is written to match
+  (`shape_word`, `ocr.rs`). Some programs draw a telephone number from the left all the same: one
+  of 9 to 14 digits that begins with ٠ there is read from there. So an account of that length whose
+  last group alone begins with ٠ is read from that group. "011-222-3344" after an Arabic word, which
+  Chrome turns round too, is read from its 0.
+- **Seen on the way, older than this and not repaired here:** a contract in two columns with no lines
+  drawn between its rows is taken for a table by Edit when the lines of the two stand level, and each
+  line is a text of its own. A text of two lines that is set out to both its edges is written again
+  without that: two lines do not tell. And while an English sentence is typed in the place of an Arabic
+  one, its box shows the full stop on the left; on the page it stands on the right.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
 
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
