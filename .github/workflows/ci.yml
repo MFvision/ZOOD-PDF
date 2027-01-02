@@ -78,7 +78,8 @@ jobs:
           echo "PDFIUM_LIB_DIR=$dir" >> "$GITHUB_ENV"
       - name: cargo test, PDFium painting
         working-directory: packages/core
-        run: cargo test --no-fail-fast -p warraq-render -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium
+        # One at a time: side by side, PDFium has failed another test each time.
+        run: cargo test --no-fail-fast -p warraq-render -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium -- --test-threads=1
 
   # (b) The JS side: WASM core, lint and tests of every package, the web host
   #     and the browser extension (zip + Chrome --pack-extension validation).
