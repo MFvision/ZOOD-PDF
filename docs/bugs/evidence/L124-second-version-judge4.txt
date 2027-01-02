@@ -3,7 +3,7 @@ L124, second version of the repair: 912f748a on 11df7048 (7 commits; bundle /mnt
    4f268fc8 tests (export)    f4c3ec11 fix (PDF to Word: brokenWords.ts, looks.ts, paragraphs.ts)
    8ab3d2ee tests (numbers over two lines)   d9681649 fix      912f748a test (a link on a code goes with it over the break)
 Fourth judge, 2027-01-01 11:50 to 13:08 and 2027-01-02 11:03 to 11:45 UTC. Linux only. The engine as WebAssembly in Node and natively
-(Rust 1.100.1, release, our own drawing); the web app in Chromium; every saved page judged by PDFium's reading and picture (pypdfium2).
+(Rust 1.101.0, the machine's own, where CI pins 1.100.1; release, our own drawing); the web app in Chromium; every saved page judged by PDFium's reading and picture (pypdfium2).
 Not run by me with PDFium painting (the builder's count: 1,134 pass, the known 12 fail). Nothing on Windows, a Mac or a phone.
 The first version (50f515c1) was sent back 01-01 10:29 for mixing up dates in Arabic text. This one joins figures to figures only
 in a Latin text, or in a code that has a Latin letter; by its builder's word an Arabic text is left exactly as it was.

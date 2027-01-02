@@ -1,5 +1,5 @@
 L125, the repair at 23826e5f (tests b1bfed20, fix 6f481c93, a mend of one unit test 23826e5f; on PR 169's branch, before = fb8b479e)
-Fourth judge, 2027-01-01 10:40 to 13:08, and 2027-01-02 11:03 to 11:16 UTC. Linux only. The engine natively (Rust 1.100.1, release) and as WebAssembly in Node;
+Fourth judge, 2027-01-01 10:40 to 13:08, and 2027-01-02 11:03 to 11:16 UTC. Linux only. The engine natively (Rust 1.101.0, the machine's own, where CI pins 1.100.1; release) and as WebAssembly in Node;
 the saved files read by PDFium (pypdfium2), poppler (pdfinfo, pdftotext) and pypdf. Nothing on Windows, a Mac or a phone.
 Only these three commits were judged. L108's work on the same branch was sent back by another judge and is not part of this.
 
