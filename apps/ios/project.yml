@@ -365,6 +365,10 @@ targets:
       # One Latin line in an embedded subset font (Edit text, Automatic font).
       - path: ../../tests/fixtures/edit/own-font-subset.pdf
         buildPhase: resources
+      # Arabic sentences with dates and telephone numbers in them.
+      - path: ../../tests/fixtures/mixed-lines/kept-numbers.pdf
+      - path: ../../tests/fixtures/mixed-lines/set-from-the-left.pdf
+        buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/raw-amiri-cid-identity-tounicode.pdf
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/variant-encrypted-rc4-40.pdf

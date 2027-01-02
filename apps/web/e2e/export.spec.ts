@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { strFromU8, unzipSync, unzlibSync } from 'fflate';
@@ -174,6 +175,44 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const greeting = page.locator('p', { hasText: GREETING });
     await expect(greeting).toBeVisible();
     expect(await greeting.evaluate((node) => getComputedStyle(node).direction)).toBe('rtl');
+  });
+
+  test('a date set from the left on an Arabic page is seen so in Word and in a web page', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/mixed-lines/set-from-the-left.pdf', import.meta.url)));
+    await chooseTool(page, 'Export');
+    // After an Arabic word its parts would follow one another from the right: "14-05-2026". In Word it is a run of its
+    // own from the left, with the sign that says so before it; the digits stay as people see and search them.
+    for (const format of ['Word (.docx)', 'Word (.docx), text only']) {
+      const xml = strFromU8(unzipSync((await exportAs(page, format)).bytes)['word/document.xml']!);
+      const run = (xml.match(/<w:r>.*?<\/w:r>/gs) ?? []).find((r) => r.includes('\u200E2026-05-14'));
+      expect(run, format).toBeDefined();
+      expect(run, format).not.toContain('<w:rtl/>');
+    }
+    // A browser shows the web page's number as the page has it: each digit right of the one before it.
+    const html = strFromU8((await exportAs(page, 'Web page (.html)')).bytes);
+    const places = await page.evaluate((source) => {
+      const frame = document.createElement('iframe');
+      frame.style.cssText = 'position:fixed;inset:0;width:900px;height:900px;background:white';
+      document.body.append(frame);
+      const inside = frame.contentDocument!;
+      inside.body.append(...new DOMParser().parseFromString(source, 'text/html').body.childNodes);
+      inside.documentElement.dir = 'rtl';
+      const walk = inside.createTreeWalker(inside.body, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const at = node.textContent!.indexOf('\u200E2026-05-14');
+        if (at < 0) continue;
+        return [...'2026-05-14'].map((_digit, k) => {
+          const range = inside.createRange();
+          range.setStart(node, at + 1 + k);
+          range.setEnd(node, at + 2 + k);
+          return range.getBoundingClientRect().left;
+        });
+      }
+      return [];
+    }, html);
+    expect(places).toHaveLength(10);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
   test('Word keeping the layout: the page picture behind text boxes in their own face, size and colour', async ({ page, stayLocal: _ }) => {

@@ -1,4 +1,5 @@
 import type { ParagraphData, TextAlignment, TextDirection, TextLineData, TextLink } from '../core/types';
+import type { Stretch } from './numbers';
 
 /**
  * One paragraph of an export: its text in reading order, and how it sat on the
@@ -17,6 +18,8 @@ export interface ExportParagraph {
   font?: ExportFont;
   /** The stretches of `text` that link to a web or mail address. */
   links?: TextLink[];
+  /** The stretches of `text` that are numbers standing from the left (`numbers.ts`). */
+  numbers?: Stretch[];
 }
 
 /** A paragraph's face, as the file names it. */
@@ -177,9 +180,9 @@ function dominant(lines: readonly TextLineData[], fallback: TextDirection | unde
 }
 
 /**
- * A line's text without the spaces at its ends, and its links moved to match.
+ * A line's text without the spaces at its ends, and its links and numbers moved to match.
  */
-export function trimLine(line: Pick<TextLineData, 'text' | 'links'>): { text: string; links: TextLink[] } {
+export function trimLine(line: Pick<TextLineData, 'text' | 'links' | 'numbers'>): { text: string; links: TextLink[]; numbers?: Stretch[] } {
   const lead = line.text.length - line.text.trimStart().length;
   const text = line.text.trim();
   const links = (line.links ?? []).flatMap((link) => {
@@ -187,13 +190,15 @@ export function trimLine(line: Pick<TextLineData, 'text' | 'links'>): { text: st
     const to = Math.min(text.length, link.to - lead);
     return to > from ? [{ from, to, uri: link.uri }] : [];
   });
-  return { text, links };
+  const numbers = (line.numbers ?? []).map(([from, to]): Stretch => [Math.max(0, from - lead), Math.min(text.length, to - lead)]);
+  return { text, links, ...(numbers.length > 0 ? { numbers } : {}) };
 }
 
-/** Lines made one paragraph's text, joined by a space, their links kept in place. */
-function joinLines(lines: readonly TextLineData[]): { text: string; links: TextLink[] } {
+/** Lines made one paragraph's text, joined by a space, their links and numbers kept in place. */
+function joinLines(lines: readonly TextLineData[]): { text: string; links: TextLink[]; numbers: Stretch[] } {
   let text = '';
   const links: TextLink[] = [];
+  const numbers: Stretch[] = [];
   lines.forEach((line, k) => {
     const own = trimLine(line);
     if (k > 0) text += ' ';
@@ -204,9 +209,10 @@ function joinLines(lines: readonly TextLineData[]): { text: string; links: TextL
       if (last && last.uri === link.uri && last.to === at - 1 && link.from === 0) last.to = at + link.to;
       else links.push({ from: at + link.from, to: at + link.to, uri: link.uri });
     }
+    for (const [from, to] of own.numbers ?? []) numbers.push([at + from, at + to]);
     text += own.text;
   });
-  return { text, links };
+  return { text, links, numbers };
 }
 
 /**
@@ -275,10 +281,11 @@ export function paragraphsOf(lines: readonly TextLineData[], blocks: readonly Pa
     const size = own.size ?? block?.fontSize;
     const font: ExportFont | undefined =
       own.font ?? (block?.fontFamily ? { family: block.fontFamily, weight: block.fontWeight ?? 400, italic: block.fontItalic ?? false } : undefined);
-    const { text, links } = joinLines(group.lines);
+    const { text, links, numbers } = joinLines(group.lines);
     return {
       text,
       ...(links.length > 0 ? { links } : {}),
+      ...(numbers.length > 0 ? { numbers } : {}),
       direction: dominant(group.lines, block?.direction),
       alignment: block?.alignment ?? 'start',
       fontSize: size !== undefined && size >= BELIEVABLE_SIZE.min && size <= BELIEVABLE_SIZE.max ? size : null,

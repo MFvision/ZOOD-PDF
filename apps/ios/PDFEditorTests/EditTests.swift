@@ -69,6 +69,42 @@ final class EditTests: XCTestCase {
         XCTAssertFalse(text.contains(paragraph.text), "and what it replaced is gone")
     }
 
+    // MARK: - Numbers nobody touched
+
+    /// The words before a date are deleted, or give way to English ones. It is
+    /// "14-05-2026" on the page before and stays so, in the field and in the
+    /// file; it came out as "2026-05-14" (P69, 2027-01-02).
+    func testADateStaysAsItIsSeenWhenTheWordsBeforeItGo() async throws {
+        for before in ["", "Meeting on "] {
+            // First as it is typed, then as a page is asked before the core
+            // has said which numbers turn round.
+            for known in [true, false] {
+                let model = try await PartB.loadedModel("kept-numbers", in: try PartB.folder())
+                let edit = EditModel(model: model)
+                await edit.read(page: 0)
+                let paragraph = try XCTUnwrap(edit.paragraphs(onPage: 0)?.first { $0.text.contains("القاعة الكبرى") })
+                let date = try XCTUnwrap(paragraph.text.range(of: "2026-05-14"), "typed from its end, as it is seen: \(paragraph.text)")
+                edit.begin(editing: paragraph, onPage: 0)
+                if known {
+                    await edit.numbersKnown()
+                    edit.typed(before + paragraph.text[date.lowerBound...])
+                    XCTAssertTrue(edit.draft.hasPrefix(before + "14-05-2026 "), "the field: \(edit.draft)")
+                } else {
+                    edit.draft = before + paragraph.text[date.lowerBound...]
+                }
+                await edit.commit()
+                try await settle(edit)
+                try await model.save()
+                let reopened = EditModel(model: try DocumentModel(url: try XCTUnwrap(model.url)))
+                await reopened.model.load()
+                await reopened.read(page: 0)
+                let after = try XCTUnwrap(reopened.paragraphs(onPage: 0)?.first { $0.text.contains("القاعة الكبرى") })
+                XCTAssertTrue(after.text.contains("14-05-2026"), "the page, known \(known): \(after.text)")
+                XCTAssertFalse(after.text.contains("2026-05-14"), "the page, known \(known): \(after.text)")
+            }
+        }
+    }
+
     // MARK: - The font an edit is drawn in
 
     /// The bytes as text, to look for a font's name in them.

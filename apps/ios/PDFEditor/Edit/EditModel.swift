@@ -8,7 +8,7 @@ import WarraqCore
 /// Edit PDF on the page itself: the text that is already there, a new line
 /// where the finger lands, the pictures and the links. Every change is one
 /// call to the core on the open document — the text edits through its own
-/// readers (`paragraphs`, `replaceParagraph`, `addText`), the pictures and
+/// readers (`paragraphs`, `text.replace`, `addText`), the pictures and
 /// links through `images.*` and `links.*` — so the original bytes wait
 /// under an incremental update until Save, and each change is a step of
 /// undo like every other tool's.
@@ -122,6 +122,9 @@ final class EditModel {
     private var links: [Int: [PageLink]] = [:]
     private var readAt: [Int: Int] = [:]
     private var reading: Set<Int> = []
+    /// The numbers of the open paragraph, once the core has named them.
+    @ObservationIgnored private var numbers: KeptNumbers?
+    @ObservationIgnored private var asking: Task<Void, Never>?
 
     init(model: DocumentModel) {
         self.model = model
@@ -202,7 +205,40 @@ final class EditModel {
         placing = nil
         placingArmed = false
         draft = paragraph.text
-        editing = Editing(page: index, paragraph: paragraph)
+        let opened = Editing(page: index, paragraph: paragraph)
+        editing = opened
+        numbers = nil
+        asking = Task { [weak self] in
+            guard let self else { return }
+            await self.askForNumbers(of: opened)
+        }
+    }
+
+    /// The field reads `text` now. A number that nobody touched is typed so that
+    /// it is seen as it was, whatever stands before it: `draft` is what the
+    /// field has to show.
+    func typed(_ text: String, undone: Bool = false) {
+        draft = editing == nil ? text : numbers?.typed(text, undone: undone) ?? text
+    }
+
+    /// Which numbers of the open paragraph turn round when something else
+    /// stands before them.
+    private func askForNumbers(of opened: Editing) async {
+        struct Args: Encodable { let page: Int; let para: Int }
+        struct Answer: Decodable { let numbers: [TextNumber] }
+        // Not known, the core looks after them when the words go to the page.
+        guard let core = await model.readyEngine(),
+              let reply = try? await core.call(op: "text.numbers", args: Args(page: opened.page, para: opened.paragraph.index)),
+              let answer = try? reply.decode(Answer.self),
+              editing == opened, numbers == nil else { return }
+        numbers = KeptNumbers(answer.numbers, in: opened.paragraph.text, rightToLeft: opened.paragraph.isRightToLeft)
+        // Words that were typed before it was known.
+        if draft != opened.paragraph.text { typed(draft) }
+    }
+
+    /// Waits for what the core says of the open paragraph's numbers.
+    func numbersKnown() async {
+        await asking?.value
     }
 
     /// Opens the field for a new line at a point on the page.
@@ -275,6 +311,7 @@ final class EditModel {
         guard hasDraft else { return nil }
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let (editing, placing, text, automatic, size, hex) = (self.editing, self.placing, draft, automaticFont, self.size, color.hex)
+        let asTyped = numbers != nil
         let drawn = editing == nil ? lineFace(for: line) : (automatic ? closestFace : font)
         guard let face = drawn.bytes,
               let core = try? await Core.open(bytes: model.bytes, password: model.password) else { return nil }
@@ -284,7 +321,7 @@ final class EditModel {
                 let index = editing.paragraph.index
                 // The same paragraph as the one on screen, or none.
                 guard try await core.paragraphs(page: page).first(where: { $0.index == index })?.text == editing.paragraph.text else { return nil }
-                _ = try await Self.replace(paragraph: index, page: page, with: text, face: face, automatic: automatic, in: core)
+                _ = try await Self.replace(paragraph: index, page: page, with: text, asTyped: asTyped, face: face, automatic: automatic, in: core)
             } else if let placing {
                 try await core.addText(page: placing.page, x: Float(placing.point.x), y: Float(placing.point.y),
                                        size: size, text: line, font: face, color: hex)
@@ -357,6 +394,8 @@ final class EditModel {
     /// as it is. Nothing is written when the text is the same.
     func commit() async {
         guard let editing, !working else { return }
+        // Where a word was still being put together, as it is seen with it.
+        typed(draft)
         let text = draft
         guard text != editing.paragraph.text else {
             cancel()
@@ -371,9 +410,10 @@ final class EditModel {
         working = true
         let page = editing.page
         let index = editing.paragraph.index
+        let asTyped = numbers != nil
         do {
             let result = try await model.applyEdit(undoManager: undoManager) { core in
-                try await Self.replace(paragraph: index, page: page, with: text, face: face, automatic: automatic, in: core)
+                try await Self.replace(paragraph: index, page: page, with: text, asTyped: asTyped, face: face, automatic: automatic, in: core)
             }
             notice = Self.notice(for: result, drawnIn: drawn, automatic: automatic)
             cancel()
@@ -385,17 +425,21 @@ final class EditModel {
     }
 
     /// The core's side of a replacement: on Automatic the paragraph's own
-    /// font is tried first.
-    nonisolated private static func replace(paragraph index: Int, page: Int, with text: String, face: Data,
+    /// font is tried first. `asTyped` says that the words are as they were seen
+    /// in the field, their numbers too; without it the core sets those that
+    /// nobody touched as they were seen.
+    nonisolated private static func replace(paragraph index: Int, page: Int, with text: String, asTyped: Bool, face: Data,
                                             automatic: Bool, in core: Core) async throws -> ParagraphReplacement {
+        struct Args: Encodable { let page: Int; let para: Int; let text: String; let asTyped: Bool }
+        let args = Args(page: page, para: index, text: text, asTyped: asTyped)
         if automatic {
             do {
-                return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: Data())
+                return try await core.call(op: "text.replace", args: args).decode(ParagraphReplacement.self)
             } catch let refusal as CoreError where refusal.isOwnFontRefusal {
                 // Nothing was changed: drawn in the closest face instead.
             }
         }
-        return try await core.replaceParagraph(page: page, paragraph: index, text: text, font: face)
+        return try await core.call(op: "text.replace", args: args, blobs: [face]).decode(ParagraphReplacement.self)
     }
 
     /// The face for a new line. It has no paragraph to match: its script

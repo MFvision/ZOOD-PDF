@@ -9,6 +9,22 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Edit on the iPhone: a date stays as it is seen when the words before it go (2027-01-02, P69 of `docs/bugs/BUGS.md`)
+
+The computer's repair (L129, `569d3c5e`) did not reach the iPhone: its field did not ask which numbers turn round, and its
+words went to the page by a way that sets them just as they are given (`warraq_replace_paragraph`). Shown on Linux with the
+engine of `569d3c5e`, asked as the iPhone asks: "14-05-2026" on the page became "2026-05-14" once the words before it were
+deleted, or gave way to "Meeting on".
+
+- **The field types such a number from its other end as soon as another kind of letter stands before it**
+  (`Edit/KeptNumbers.swift`, the computer's `edit/numbers.ts` written again: what is mended in one is mended in both).
+  The digits are put right in place, so Undo and the cursor stay.
+- **The words go to the page through `text.replace`**, which looks after the numbers itself where the field did not know
+  them yet.
+
+It needs `569d3c5e` (`text.numbers`); without it the app works as before. Tests: `KeptNumbersTests.swift`, `EditTests.swift`.
+**Written, not built yet:** it waits for L129 in version 1.0 and then for its run on a Mac.
+
 ## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
 
 The places inside the file where a redacted word stayed were found and repaired in the engine
@@ -301,6 +317,26 @@ LibreOffice and not from Word itself; no result was opened in Word or Excel.
   (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
 
 Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
+
+## Dates and phone numbers of an Arabic page are seen the right way round in Word (2027-01-02, second half of L129 in `docs/bugs/BUGS.md`)
+
+"14-05-2026" in an Arabic sentence came out as "2026-05-14" in the Word file made from the page, and a telephone
+number with its last figures first; in PowerPoint, a web page, Markdown and Excel cells with words too.
+
+- **Cause.** ZOOD reads such a number as it is seen. Other programs lay the text out anew, and after an Arabic word no
+  hyphen and no blank holds digits together (UAX #9).
+- **Repair.** The text stays as people see and search it. The engine says which numbers stand from the left
+  (`from_the_left.rs`; `numbers` in `export.lines`), and every writer but plain text puts the sign U+200E, which is not
+  seen, before such a number, and U+200F after it only where a figure or a Latin word follows (`export/numbers.ts`). In
+  Word the number is a run of its own without `<w:rtl/>`.
+- **Limits.** An Excel cell that holds nothing but a number is as it was. Where a file holds one and the same sentence
+  twice, with its number set each way round, Excel leaves both as they were.
+- **The iPhone** has no Word writer of its own since 2026-12-31: it runs this export (`Resources/converter.js`, built
+  again with this repair), so it is repaired there too. Word, PowerPoint and Excel files of nine PDFs made by that file
+  as the app runs it, before and after, on Linux; `ExportTests` has the test for a Mac (`testADateAfterAnArabicWordIsSeenAsOnThePage`).
+- **Tried** on Linux: seven PDFs made into Word, PowerPoint and web pages, opened in LibreOffice, every number compared
+  with the page. Real Word is not here: that it does the same is the standard's rule (ISO/IEC 29500-1, 17.3.2.30). Tests:
+  `export/numbers.test.ts`, `mixed_lines.rs`, `e2e/export.spec.ts`.
 
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 

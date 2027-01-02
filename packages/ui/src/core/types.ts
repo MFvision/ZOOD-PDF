@@ -145,6 +145,8 @@ export interface TextLineData {
   direction: TextDirection;
   /** Export only (`export.lines`): the letters a web or mail link covers. */
   links?: TextLink[];
+  /** Export only (`export.lines`): the numbers that stand from the left where a program would turn them (`export/numbers.ts`). */
+  numbers?: [from: number, to: number][];
   /**
    * Export only (`export.lines`): the face most of the line's own runs are
    * set in, as the file names it, and their size in points. Absent where the

@@ -6,6 +6,7 @@ pub mod bidi;
 pub mod copies;
 pub mod extract;
 pub mod fontfile;
+mod from_the_left;
 pub mod glyphshape;
 mod guests;
 /// Installed fonts are a native host's to read; a browser has none.
@@ -27,6 +28,7 @@ pub use extract::{
     reconstruct_lines, with_actual_text, with_actual_text_and_homes, PositionedGlyph, TextLine,
     Told, Turned,
 };
+pub use from_the_left::numbers_from_the_left;
 pub use glyphshape::{best_match, Descriptor, Form, MarkCluster, ShapeSampler, MAX_DISTANCE};
 pub use guests::begins_on_the_left;
 pub use normalize::{

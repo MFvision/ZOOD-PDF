@@ -134,6 +134,20 @@ final class ExportTests: XCTestCase {
         }
     }
 
+    /// Row L129: after an Arabic word Word and PowerPoint showed "2026-05-14"
+    /// from its other end. The sign U+200E, which is not seen, says it stands
+    /// from the left; in Word it also is a run with no `<w:rtl/>`.
+    func testADateAfterAnArabicWordIsSeenAsOnThePage() async throws {
+        let date = "\u{200E}2026-05-14"
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "set-from-the-left") { try await Exporter.word($0, layout: layout) }
+            let run = xml.components(separatedBy: "<w:r>").first { $0.contains(date) }
+            XCTAssertFalse(try XCTUnwrap(run, "the date with its sign, layout \(layout)").contains("<w:rtl/>"), "from the left, layout \(layout)")
+        }
+        let slide = try await part("ppt/slides/slide3.xml", of: "set-from-the-left") { try await Exporter.powerPoint($0) }
+        XCTAssertTrue(slide.contains(date), "the date with its sign on the slide")
+    }
+
     func testPowerPointKeepsFacesColoursAndTables() async throws {
         let xml = try await part("ppt/slides/slide1.xml", of: "mixed-looks") { try await Exporter.powerPoint($0) }
         XCTAssertTrue(try look("heavy words", in: xml).contains(" b=\"1\""), "bold")
