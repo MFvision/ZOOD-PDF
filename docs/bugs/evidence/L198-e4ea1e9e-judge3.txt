@@ -1,0 +1,68 @@
+L198 (letters with a line round them, in PDF to Word and PowerPoint), e4ea1e9e
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02, Linux only. Nothing opened in Microsoft Word or PowerPoint, on Windows,
+a Mac or an iPhone: every picture below is LibreOffice's, the only program here that opens these files.
+Commits: 2091b0e0 (tests), e4ea1e9e (repair), on f268e7d6 (L170's mend). Two commits of another row (C25: f9715d78, 071c0688,
+scans only) lie between and are in my "after" side; they touch no file of the conversion of text.
+Builder "Fix wrong conversions and blank scans". Bundle /mnt/project-files/fix-branches-1231/outline-letters-l198/.
+My tools and pages: /mnt/project-files/judge3/l170/ (readweb-l198.py, looks198.py, mkweb5.mjs + web5/ + web5.json, judge5.py, ink198.py).
+
+VERDICT: SENT BACK FOR ONE THING. What the row asks is cured and nothing plain was changed, but in a PowerPoint file hollow
+letters on a coloured ground are now written "filled with the ground's own colour, with a line round them". A program that
+does not draw that line shows nothing at all, where the words showed before. LibreOffice is such a program (part 5).
+
+1. Step proof
+   engine: cargo test --test edit_web_table   2091b0e0: 3 passed, 1 failed (a_word_that_is_outlined_is_set_as_its_letters_are)
+                                               e4ea1e9e: 4 passed
+   interface: the tests' own file run on f268e7d6: 1 failed, 60 passed.   e4ea1e9e: src/export 210 passed, 2 skipped.
+   (engines built one after the other, each freshly; the two browser engines are not the same bytes)
+
+2. Neighbours at e4ea1e9e
+   Engine, its own reader: warraq-core lib 238 passed (3 ignored), warraq-render lib 6, damaged_pages 20, edit_looks 12,
+   edit_web_page 8, edit_web_table 4, text_blocks 62, tool_create 45: 395 passed, 0 failed. clippy with CI's Rust (1.100.1) on
+   warraq-render and warraq-core: clean. cargo fmt --check: clean. The engine builds for the browser.
+   Browser tests on a build of this commit: convert-quality 12, export-office 2, export 8, quick-convert 4: 26 of 26.
+   With the Mac app's engine (PDFium draws; the builder had not run it): convert-quality 12, export-office 2, export 8: 22 of 22.
+
+3. The files themselves (what Word's and PowerPoint's files say of each line: fill, line, its colour)
+   My L170 pages, converted before (f268e7d6) and after with the browser's engine:
+                                                              before              after
+   web3 (24 pages of hollow and shadowed letters, 120 lines)  90 right, 30 wrong   120 right        (both formats)
+   web2 (348 lines; white with a black line, yellow with a dark line)  339, 9 wrong   347, 1 wrong   (the one left: a yellow-to-sky shade, old)
+   web (531 lines), web4 (84), LibreOffice colour pages (384)  the same on both sides, line for line
+   After: Word writes hollow letters as its "Outline" in the line's colour, filled ones with a text outline; PowerPoint writes a
+   line of 0.5 pt round the letters and fills them with what the page fills them with (the ground's colour, or nothing).
+   The same 52 pages through the real Export tool in the browser: 104 files with the browser's engine and 104 with the
+   Mac app's: web3 the same as the table above, line for line, with both engines; web2 with the Mac's engine 6 wrong lines of 168
+   before, 2 after (the shade).
+
+4. A fresh set the builder has not seen (web5: 26 pages, 154 lines, Chrome and LibreOffice, Arabic and English)
+   Every kind that changed, changed for the better; no plain line got an outline.
+   - a hollow line between plain lines (12 lines), very large and very small hollow letters (10), a blue LibreOffice Outline line
+     between plain ones (6): were filled, are hollow now; the plain lines between them (12 + 6): untouched
+   - ONE hollow word in a plain sentence (Chrome 10, LibreOffice 9 sentences): before, that word was written WHITE ON WHITE in both
+     formats, 19 of 19, so it could not be seen anywhere; after, it has its line and is seen; the other words of the sentence: untouched
+   - yellow letters with a dark red line on a green page (12): 4 were written in the line's colour, all 12 are yellow with their line now
+   - dark letters over a thick white line, as captions on pictures are made (12): were written white, are dark with a white line now
+   - hollow words in the head of a table (4): were filled, are hollow now; the plain cells under them (8): untouched
+   Kinds that must stay plain, all the same before and after: bold made up by the browser for a font without a bold (12), letters
+   thickened with a line of their own colour (12), underlines and lines through in another colour, a box round a line, a highlight,
+   a label (12 Chrome, 12 LibreOffice), plain bold from LibreOffice (12).
+   Real files: 67 PDFs to PowerPoint, before and after: 66 are the same to the letter; the one that differs is the fixture
+   outlined-text.pdf, whose 18 outlined words now carry their red line.
+
+5. Opened again (LibreOffice turns each made file into a page; ink198.py counts what is drawn; looked at as pictures too)
+   a. WHY IT GOES BACK. PowerPoint's file, hollow letters filled with a dark ground's colour under a light line:
+      en-hollow-navy-on-navy and ar-hollow-navy-on-navy (20 lines), and the 4 hollow head cells of the two tables in web5:
+      NOTHING is drawn. Before, the words were there in white. Taking bold off changes nothing; the same file with "no fill" in place
+      of the navy fill is drawn (17,683 dots). So LibreOffice draws the letters in their fill and not their line.
+      Whether PowerPoint itself, Keynote, Google Slides or the iPhone's preview draw the line was not tried by anybody.
+   b. A limit, not ZOOD's fault: hollow letters that are BOLD, in a font this machine has only as one variable file (Noto Sans,
+      Cairo), are not drawn by LibreOffice at all, in Word's file and in PowerPoint's (4 + 4 pages of web3, white letters with a black
+      or red line on white; 2 more in Word's file). The same file is drawn once bold is taken off, or in Liberation Sans.
+      Before the repair these lines had no outline and were drawn.
+   c. Everything else is drawn: 18 of 24 web3 pages and 26 of 26 web5 pages in each format, hollow where the page is hollow.
+      In Word's file LibreOffice fills hollow letters white, so yellow hollow letters on a black page show as white letters.
+
+FOR THE MEND (ten minutes to rerun): /tmp/ev35/conv.sh and conv5.sh make the files, looks198.py and judge5.py read them,
+ink.sh + ink198.py open them again. Right is: no page of web3 or web5 loses its words in LibreOffice in either format,
+and parts 3 and 4 stay as they are.
