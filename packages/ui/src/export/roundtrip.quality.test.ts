@@ -639,8 +639,8 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       }
     });
 
-    /** The colours of the words on a slide made of a page with this content. */
-    const coloursOf = async (content: string): Promise<(string | undefined)[]> => {
+    /** A page with this content, in PowerPoint or Word. */
+    const made = async (content: string, format: 'pptx' | 'docx'): Promise<string> => {
       const objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -648,9 +648,10 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
         `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
       ];
       const source = `%PDF-1.4\n${objects.map((body, k) => `${k + 1} 0 obj\n${body}\nendobj\n`).join('')}trailer << /Root 1 0 R /Size 5 >>\n%%EOF`;
-      const slide = (await fromPdf(new TextEncoder().encode(source), 'words.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
-      return [...slide.matchAll(/srgbClr val="(\w+)"/g)].map((one) => one[1]);
+      return (await fromPdf(new TextEncoder().encode(source), 'words.pdf', format))[format === 'pptx' ? 'ppt/slides/slide1.xml' : 'word/document.xml']!;
     };
+    /** The colours of the words on a slide made of it. */
+    const coloursOf = async (content: string) => [...(await made(content, 'pptx')).matchAll(/srgbClr val="(\w+)"/g)].map((one) => one[1]);
 
     it('small type, whose strokes are nowhere black all through, is black', async () => {
       // Each line a tenth of a point further on, as a page's lines fall between its dots.
@@ -661,10 +662,18 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
 
     it('hollow letters, filled in the colour of the page, are in the colour of their outline', async () => {
       // As LibreOffice writes "Outline": black lines round white letters. They came out white on white.
-      const colours = await coloursOf(Array.from({ length: 10 }, (_, k) => `BT 0 0 0 RG 1 1 1 rg 2 Tr 0.5 w /F1 ${14 + k * 3} Tf 1 0 0 1 40 ${760 - k * 60} Tm (hollow words) Tj ET`).join('\n'));
-      expect(colours.length).toBeGreaterThan(5);
-      // No dot of so thin a line is black all through.
-      for (const colour of colours) expect(parseInt(colour!.slice(0, 2), 16)).toBeLessThan(140);
+      const page = Array.from({ length: 10 }, (_, k) => `BT 0 0 0 RG 1 1 1 rg 2 Tr 0 w /F1 ${14 + k * 3} Tf 1 0 0 1 40 ${760 - k * 60} Tm (hollow words) Tj ET`).join('\n');
+      const slide = await made(page, 'pptx');
+      const words = slide.match(/<a:rPr.*?<\/a:rPr>/g)!;
+      expect(words.length).toBeGreaterThan(5);
+      // And hollow there too, and not bold. No dot of so thin a line is black all through: they were a mid-grey (L198).
+      for (const word of words) {
+        expect(word).toContain('<a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
+        expect(word).not.toContain('b="1"');
+      }
+      const runs = (await made(page, 'docx')).match(/<w:rPr>.*?<\/w:rPr>/g)!.filter((run) => run.includes('<w:rFonts '));
+      expect(runs.length).toBeGreaterThan(5);
+      for (const run of runs) expect(run).toMatch(/<w:outline\/><w:color w:val="000000"\/>/);
     });
   });
 
