@@ -302,4 +302,12 @@ export const OWN_WAY: ReadonlyArray<readonly [string, string]> = [
   ['خل الأيقونات أكبر الشاشة بعيدة', 'iconSize'], ['غير اللغة للإنجليزي السكرتير ما يعرف عربي', 'lang'], ['طف الحركة أحس بدوخة', 'reduceMotion'], ['خله داكن أنا في السرير', 'theme'],
   ['لا تقرأ الجواب أنا في القطار', 'talkBack'], ['حط التبويبات على الجنب كثيرة علي', 'tabPosition'], ['اسألني قبل الخروج أسكره بالغلط', 'quitAsks'], ['احفظ تلقائي كل خمس دقايق ضاع علي ملف', 'autosave'],
   ['اللون الأزرق يناسب شعارنا غير لون التطبيق له', 'accent'], ['اخف الفقاعة تغطي الجدول', 'bubble'], ['افتح كل ملف في نافذة أقارن المخططات', 'openIn'], ['طف التحية ما أحد يقراها', 'greeting'],
+  // Instead of what: the other choice was taken, the very one that was not wanted (2027-01-02).
+  ['use dark mode instead of light', 'theme=dark'], ['use the light theme instead of dark', 'theme=light'], ['make the app arabic instead of english', 'lang=ar'], ['make it english instead of arabic', 'lang=en'],
+  ['show menus instead of all commands', 'menuBar=menus'], ['show all commands instead of menus', 'menuBar=all'], ['i want a book layout instead of single page', 'pageLayout=book'], ['start on home instead of my last files', 'startWith=home'],
+  ['use the blue colour instead of green', 'accent=blue'], ['instead of dark use light', 'theme=light'], ['instead of light use dark', 'theme=dark'], ['put the tabs on the side instead of the top', 'tabPosition=side'],
+  ['أبي الوضع الداكن بدلاً من الفاتح', 'theme=dark'], ['أبي الثيم فاتح بدل الداكن', 'theme=light'], ['خل التطبيق عربي بدل الإنجليزي', 'lang=ar'], ['خل لغة البرنامج إنجليزي بدل العربي', 'lang=en'],
+  ['خل القوائم بدل كل الأوامر', 'menuBar=menus'], ['خل كل الأوامر بدل القوائم', 'menuBar=all'], ['بدل الفاتح خل الثيم داكن', 'theme=dark'], ['make the menu icons bigger', 'iconSize=large'], ['خل التبويبات فوق بدل الجنب', 'tabPosition=top'],
+  // «بدل» is "change" as well.
+  ['ممكن بدل اللغة', 'lang='], ['لو سمحت بدل اللغة للإنجليزية', 'lang=en'], ['يا زود لو سمحت بدل الثيم للداكن', 'theme=dark'],
 ];

@@ -125,6 +125,13 @@ describe('Ask ZOOD reach', () => {
     expect(missed.map(String)).toEqual([]);
   }, 30_000);
 
+  // The menu's name is the name of one of its choices too, and the letters in it have no setting (2027-01-02).
+  it('changes no layout of the menus for their letters, size or colour', () => {
+    const asked = ['make the text in the menus bigger', 'make the words in the menus bigger', 'make the menu text larger', 'the menu writing is too small, make it bigger', 'make the menus blue', 'make the text in the menus red', 'خل الكلام في القوائم أكبر', 'خل خط القوائم أكبر'];
+    const got = asked.flatMap((words) => [entries('en'), []].map((list) => `${words}: ${route(words, list)}`));
+    expect(got.filter((row) => row.includes('setting:menuBar'))).toEqual([]);
+  }, 30_000);
+
   it('takes none of its own settings for another program\'s', () => {
     const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...[...PHRASES, ...FRESH].filter(([, wanted]) => /^(?:setting|page)/.test(wanted)).map(([words]) => words)];
     expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
