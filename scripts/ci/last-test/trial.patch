@@ -687,10 +687,10 @@ index 9f41e5de..acdfd1c8 100644
  }
  
 diff --git a/apps/web/e2e/save-integrity.spec.ts b/apps/web/e2e/save-integrity.spec.ts
-index f197b092..5f061ffe 100644
+index f197b092..f7218d5d 100644
 --- a/apps/web/e2e/save-integrity.spec.ts
 +++ b/apps/web/e2e/save-integrity.spec.ts
-@@ -67,16 +67,14 @@ async function saveNow(page: Page): Promise<Saved> {
+@@ -67,17 +67,8 @@ async function saveNow(page: Page): Promise<Saved> {
    return taken(download);
  }
  
@@ -704,76 +704,51 @@ index f197b092..5f061ffe 100644
 -  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(2);
 -  page.off('download', collect);
 -  return Promise.all(downloads.map(taken));
-+/**
-+ * Presses Save twice, one press straight after the other, and reads what was
-+ * written: one file, since nothing changed between the two presses. It was two
-+ * of the same, and the installed Windows app asked twice where to save (2027-01-02).
-+ */
-+async function saveTwice(page: Page): Promise<Saved> {
-+  const [saved] = await pressAndTake(page, [saveButton(page), saveButton(page)], 1);
-+  return saved!;
- }
+-}
++/** Presses Save twice, one press straight after the other, and reads what was written. */
++const saveTwice = (page: Page): Promise<Saved[]> => pressAndTake(page, [saveButton(page), saveButton(page)], 2);
  
  /** The form's values in a saved file, as the engine reads them. */
-@@ -149,6 +147,9 @@ async function pressAndTake(page: Page, presses: readonly Press[], saves: number
+ async function fieldsOf(bytes: Buffer): Promise<Record<string, string>> {
+@@ -142,13 +133,21 @@ async function pressInTurn(page: Page, presses: readonly Press[]): Promise<void>
+   }, targets);
+ }
+ 
+-/** Presses, in turn, and reads the file each Save among them wrote. */
++/**
++ * Presses, in turn, and reads every file the Saves among them wrote. A Save
++ * pressed while the one before it is still under way, with nothing changed in
++ * between, joins it (`save-once.spec.ts`): of `saves` presses at least one
++ * writes, and never more than each its own.
++ */
+ async function pressAndTake(page: Page, presses: readonly Press[], saves: number): Promise<Saved[]> {
+   const downloads: Download[] = [];
+   const collect = (download: Download) => downloads.push(download);
    page.on('download', collect);
    await pressInTurn(page, presses);
-   await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
-+  // One more than asked for would be the press after it, written right away.
-+  await page.waitForTimeout(1_000);
-+  expect(downloads.length, 'files written').toBe(saves);
+-  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
++  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBeGreaterThan(0);
++  // The one after it, if it is a Save of its own, writes right away.
++  if (saves > 1) await page.waitForTimeout(3_000);
++  expect(downloads.length, 'files written').toBeLessThanOrEqual(saves);
    page.off('download', collect);
    return Promise.all(downloads.map(taken));
  }
-@@ -291,11 +292,11 @@ test.describe('Save straight after a change, on a long file', () => {
+@@ -291,7 +290,7 @@ test.describe('Save straight after a change, on a long file', () => {
      await expect(documentStatus(page)).not.toContainText('Edited');
    });
  
 -  test('Organize: Save pressed twice in a row writes the new pages both times', async ({ page, stayLocal: _ }) => {
-+  test('Organize: Save pressed twice in a row writes the new pages, once', async ({ page, stayLocal: _ }) => {
++  test('Organize: Save pressed twice in a row writes the new pages every time', async ({ page, stayLocal: _ }) => {
      await openLong(page);
      await deleteSecondPageInOrganize(page);
--    const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
--    for (const { file } of saved) expectSecondPageGone(file);
-+    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 1);
-+    expectSecondPageGone(saved!.file);
-     await expect(documentStatus(page)).not.toContainText('Edited');
-   });
- 
-@@ -363,9 +364,9 @@ test.describe('Save straight after a change, on a long file', () => {
-     await area.fill('Sheet one Kilimanjaro');
-     await area.press(commit);
-     await chooseTool(page, 'Comment');
--    const [closed] = await saveTwice(page);
--    expect(closed!.file.text[0]).toContain('Kilimanjaro');
--    expect(closed!.file.text[0]).not.toContain('Zanzibar');
-+    const closed = await saveTwice(page);
-+    expect(closed.file.text[0]).toContain('Kilimanjaro');
-+    expect(closed.file.text[0]).not.toContain('Zanzibar');
-     await expect(documentStatus(page)).not.toContainText('Edited');
-   });
- 
-@@ -373,11 +374,9 @@ test.describe('Save straight after a change, on a long file', () => {
-     await openLong(page);
-     expect(inks(readFileSync(bigPdfFile('long-96.pdf', PAGES)))).toBe(0);
-     await drawStroke(page);
--    const saved = await saveTwice(page);
--    for (const { bytes, file } of saved) {
--      expect(inks(bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
--      expect(file.pages).toBe(PAGES);
--    }
-+    const { bytes, file } = await saveTwice(page);
-+    expect(inks(bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
-+    expect(file.pages).toBe(PAGES);
-     await expect(documentStatus(page)).not.toContainText('Edited');
-   });
- 
+     const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
 diff --git a/apps/web/e2e/save-once.spec.ts b/apps/web/e2e/save-once.spec.ts
 new file mode 100644
-index 00000000..802a1e14
+index 00000000..c815bfc8
 --- /dev/null
 +++ b/apps/web/e2e/save-once.spec.ts
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,112 @@
 +import { expect } from '@playwright/test';
 +import type { Page } from '@playwright/test';
 +import { documentStatus, test } from './helpers';
@@ -804,8 +779,8 @@ index 00000000..802a1e14
 +    },
 +    path,
 +  );
-+/** Long enough for a second window to have come, and for the next press to be one of its own (`SAME_PRESS_MS`). */
-+const settle = (page: Page) => page.waitForTimeout(1_200);
++/** Long enough for a second window to have come. */
++const settle = (page: Page) => page.waitForTimeout(700);
 +
 +const openReport = async (page: Page) => {
 +  await desktop(page, { files: { [REPORT]: base64(sheets(5)) }, waiting: [REPORT], savePath: '=' });
@@ -885,23 +860,6 @@ index 00000000..802a1e14
 +  expect(await pagesOn(page, COPY)).toBe(4);
 +  await expect(inFront(page)).toContainText('other');
 +  await expect(tabsOf(page).filter({ hasText: 'report' })).toContainText('•');
-+});
-+
-+test('in a browser, a double-click on Save writes one file, and a press later on another', async ({ page, stayLocal: _ }) => {
-+  await page.goto('/');
-+  await give(page, 'report.pdf', sheets(3));
-+  await shows(page, 3);
-+  const files: string[] = [];
-+  page.on('download', (download) => files.push(download.suggestedFilename()));
-+  // As slow as a double-click may be: this small file is long written by the second one.
-+  await saveButton(page).click();
-+  await expect.poll(() => files.length).toBe(1);
-+  await page.waitForTimeout(200);
-+  await saveButton(page).click();
-+  await settle(page);
-+  expect(files).toEqual(['report.pdf']);
-+  await saveButton(page).click();
-+  await expect.poll(() => files).toEqual(['report.pdf', 'report.pdf']);
 +});
 diff --git a/apps/web/e2e/talk-form.spec.ts b/apps/web/e2e/talk-form.spec.ts
 index b5b56598..ec804415 100644
@@ -1218,12 +1176,12 @@ index 913a28ef..585abb64 100644
    }, [save]);
 diff --git a/packages/ui/src/state/saveTurns.test.ts b/packages/ui/src/state/saveTurns.test.ts
 new file mode 100644
-index 00000000..16a293d5
+index 00000000..e145d82e
 --- /dev/null
 +++ b/packages/ui/src/state/saveTurns.test.ts
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,91 @@
 +import { describe, expect, it } from 'vitest';
-+import { SAME_PRESS_MS, createSaveTurns } from './saveTurns';
++import { createSaveTurns } from './saveTurns';
 +import type { SaveTurn } from './saveTurns';
 +
 +/** A Save that takes the file as it is now and ends when it is told to. */
@@ -1239,8 +1197,7 @@ index 00000000..16a293d5
 +
 +/** As the app saves: nothing is written again that the Save before has just dealt with. */
 +function app() {
-+  let time = 0;
-+  const turns = createSaveTurns(() => time);
++  const turns = createSaveTurns();
 +  const panels: number[] = [];
 +  let file = 1;
 +  const press = (key: string, panel: Promise<boolean>) =>
@@ -1250,7 +1207,7 @@ index 00000000..16a293d5
 +      panels.push(file);
 +      return panel;
 +    });
-+  return { press, panels, change: () => (file += 1), wait: (ms: number) => (time += ms) };
++  return { press, panels, change: () => (file += 1) };
 +}
 +
 +describe('Save pressed while a Save is under way', () => {
@@ -1307,30 +1264,19 @@ index 00000000..16a293d5
 +    expect(await press('1', Promise.resolve(true))).toBe(true);
 +  });
 +
-+  it('the second click of a double-click that comes just after the file was written adds nothing; a later press does', async () => {
-+    const { press, panels, change, wait } = app();
++  it('a press after it has ended is a Save of its own', async () => {
++    const { press, panels } = app();
 +    await press('1', Promise.resolve(true));
-+    wait(SAME_PRESS_MS - 1);
-+    expect(await press('1', Promise.resolve(false))).toBe(true);
-+    expect(panels).toEqual([1]);
-+    wait(1);
 +    await press('1', Promise.resolve(true));
 +    expect(panels).toEqual([1, 1]);
-+    // Changed in the same moment: another file.
-+    change();
-+    await press('1', Promise.resolve(true));
-+    expect(panels).toEqual([1, 1, 2]);
-+    // And another document is not that one.
-+    await press('2', Promise.resolve(true));
-+    expect(panels).toEqual([1, 1, 2, 2]);
 +  });
 +});
 diff --git a/packages/ui/src/state/saveTurns.ts b/packages/ui/src/state/saveTurns.ts
 new file mode 100644
-index 00000000..6c074df5
+index 00000000..3f5d0421
 --- /dev/null
 +++ b/packages/ui/src/state/saveTurns.ts
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,60 @@
 +/**
 + * Saves of one document, one after the other.
 + *
@@ -1343,19 +1289,14 @@ index 00000000..6c074df5
 + * again. A change made between the two presses is another file, which the
 + * second press writes.
 + *
-+ * In a browser there is no window to wait for, and a small file was often
-+ * written before the second click of a double-click came: that one is told of
-+ * the Save just done all the same.
++ * A Save that has ended is over: a press after it is a Save of its own, and in
++ * a browser another copy of the file.
 + */
-+
-+/** How long after a file was written a press still belongs to the one that wrote it: the second click of a double-click. */
-+export const SAME_PRESS_MS = 1_000;
-+
 +export interface SaveTurn {
 +  /**
 +   * What the Save before this one took to write, by its number
-+   * (`DocTruth.generation`): one that was under way at the press, or had written
-+   * its file a moment before. `null` when there was none, or it could take nothing.
++   * (`DocTruth.generation`). `null` when none was under way at the press, or it
++   * could take nothing.
 +   */
 +  before: { generation: number; saved: boolean } | null;
 +  /** This Save deals with the file of `generation`. Said before `before` is looked at: a third press asks the second. */
@@ -1370,12 +1311,10 @@ index 00000000..6c074df5
 +}
 +
 +/** `key` names what is saved and where to: only Saves of the same one wait for each other. */
-+export function createSaveTurns(now: () => number = () => performance.now()): SaveTurns {
++export function createSaveTurns(): SaveTurns {
 +  const going = new Map<string, Going>();
-+  /** The last Save that wrote its file, whatever it was of. One cancelled or failed is not here: the next press asks again. */
-+  let done: { key: string; generation: number; at: number } | null = null;
 +  return async (key, save) => {
-+    let before: SaveTurn['before'] = done?.key === key && now() - done.at < SAME_PRESS_MS ? { generation: done.generation, saved: true } : null;
++    let before: SaveTurn['before'] = null;
 +    for (let last = going.get(key); last; last = going.get(key)) {
 +      // One that failed has said so itself: here it only means "not saved".
 +      const saved = await last.answer.catch(() => false);
@@ -1385,15 +1324,12 @@ index 00000000..6c074df5
 +    going.set(key, mine);
 +    mine.answer = (async () => {
 +      try {
-+        const saved = await save({
++        return await save({
 +          before,
 +          took: (generation) => {
 +            mine.generation = generation;
 +          },
 +        });
-+        // One that only joined the Save before it (the same file) does not make that moment last longer.
-+        if (saved && mine.generation !== null && mine.generation !== before?.generation) done = { key, generation: mine.generation, at: now() };
-+        return saved;
 +      } finally {
 +        going.delete(key);
 +      }
