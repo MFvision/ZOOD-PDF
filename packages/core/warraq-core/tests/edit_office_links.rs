@@ -3,7 +3,10 @@
 //! do: that of a link's first row goes on to the edge of the text, and that of
 //! a later row begins where the row above it ends.
 //!
-//! `tests/fixtures/edit/office-links.pdf` is such a page.
+//! `tests/fixtures/edit/office-links.pdf` is such a page, and
+//! `office-links-centred.pdf` one with its texts in the middle, or Arabic to
+//! the left, where a later row's place begins at the edge of the text, far
+//! before its words (row L225).
 use serde_json::{json, Value};
 use warraq_core::{CoreError, Document};
 
@@ -13,8 +16,12 @@ const INTER: &[u8] = include_bytes!("../../../../packages/ui/public/fonts/Inter-
 type Rect = [f64; 4];
 
 fn page() -> Document {
+    sample("office-links")
+}
+
+fn sample(name: &str) -> Document {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures");
-    open(std::fs::read(format!("{root}/edit/office-links.pdf")).unwrap())
+    open(std::fs::read(format!("{root}/edit/{name}.pdf")).unwrap())
 }
 
 fn open(bytes: Vec<u8>) -> Document {
@@ -25,7 +32,11 @@ fn open(bytes: Vec<u8>) -> Document {
 /// saved and opened again.
 #[track_caller]
 fn corrected(old: &str, new: &str) -> Document {
-    let mut doc = page();
+    corrected_in(page(), old, new)
+}
+
+#[track_caller]
+fn corrected_in(mut doc: Document, old: &str, new: &str) -> Document {
     let texts = doc.paragraphs(0).unwrap();
     let text = texts.iter().position(|t| t.text.contains(old)).unwrap();
     let said = texts[text].text.replacen(old, new, 1);
@@ -188,4 +199,98 @@ fn the_blanks_of_a_full_row_stay_alike() {
         assert!(most - least < 0.3, "{new:?}: {blanks:?}");
         assert_eq!(most < 3.0, is_full, "{new:?}: {blanks:?}");
     }
+}
+
+/// Where a text is set in the middle, or Arabic to the left, the place of each
+/// later row begins at the edge of the text. Such a link stayed where it was,
+/// and the words typed before it opened it (row L225).
+#[test]
+fn a_link_over_rows_in_the_middle_goes_with_its_words() {
+    let rows = "the complete list of equipment kept in its rooms";
+    let three = "the rules about entering the workshops, the stores and the yard, \
+                 which the safety team wrote together with all of the branch managers";
+    let arabic = "القائمة الكاملة للأجهزة الموجودة في جميع غرفه ومستودعاته";
+    let middle = "قواعد الدخول إلى الورش والمستودعات والساحة الخارجية";
+    for (to, want) in [
+        ("rows", rows),
+        ("three", three),
+        ("ar-rows", arabic),
+        ("ar-middle", middle),
+    ] {
+        let doc = &mut sample("office-links-centred");
+        assert_eq!(pressed(doc, to), want, "the sample");
+    }
+    for (old, new, to, want) in [
+        (
+            "Every office",
+            "Every single office of ours",
+            "rows",
+            rows.into(),
+        ),
+        ("Every office", "All", "rows", rows.into()),
+        ("before the summer", "before", "rows", rows.into()),
+        (
+            "complete",
+            "final",
+            "rows",
+            rows.replace("complete", "final"),
+        ),
+        (
+            "its rooms",
+            "all its large rooms",
+            "rows",
+            rows.replace("its rooms", "all its large rooms"),
+        ),
+        (
+            "Visitors read",
+            "New visitors of ours always read",
+            "three",
+            three.into(),
+        ),
+        ("stores", "shops", "three", three.replace("stores", "shops")),
+        ("first.", "before they come in.", "three", three.into()),
+        ("كل مكتب", "كل مكتب من مكاتبنا", "ar-rows", arabic.into()),
+        (
+            "الكاملة",
+            "النهائية",
+            "ar-rows",
+            arabic.replace("الكاملة", "النهائية"),
+        ),
+        ("الزوار", "كل الزوار الجدد", "ar-middle", middle.into()),
+    ] {
+        let mut doc = corrected_in(sample("office-links-centred"), old, new);
+        assert_eq!(pressed(&mut doc, to), want, "{new:?} for {old:?}");
+        // None lies over the white beside the words any more.
+        let lines = doc.text_lines(0).unwrap();
+        for [x, y, w, h] in links(&mut doc, to) {
+            let row = lines.iter().filter(|line| {
+                let middle = f64::from(line.y + line.height / 2.0);
+                (y..y + h).contains(&middle)
+            });
+            let (from, end) = row.fold((f64::MAX, 0.0_f64), |(from, end), line| {
+                let (x, width) = (f64::from(line.x), f64::from(line.width));
+                (from.min(x), end.max(x + width))
+            });
+            assert!(
+                x > from - 7.0 && x + w < end + 7.0,
+                "{new:?}: {x} to {}",
+                x + w
+            );
+        }
+    }
+}
+
+/// A button round the last row of a text in the middle has as much white
+/// beside its words as such a link, but begins with no row above it: it is
+/// drawn by the page and stays.
+#[test]
+fn a_button_round_a_row_in_the_middle_stays() {
+    let mut doc = sample("office-links-centred");
+    let button =
+        r#"{"page": 0, "rect": [150, 162, 120, 20], "to": {"uri": "https://example.com/button"}}"#;
+    doc.call("links.add", button, vec![]).unwrap();
+    let were = links(&mut doc, "button");
+    let mut doc = corrected_in(doc, "the last day of this month", "Monday");
+    assert_eq!(links(&mut doc, "button"), were);
+    assert_eq!(pressed(&mut doc, "card"), "call us");
 }
