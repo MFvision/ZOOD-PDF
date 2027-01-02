@@ -34,6 +34,11 @@ on:
       device:
         description: 'Where "only" runs: iPhone, iPad, or both when left empty'
         default: ''
+      mac:
+        description: 'The Mac: macos-latest (iOS 26), or xcode-27 (iOS 27, the newest people have and the Xcode the App Store build is made with)'
+        type: choice
+        options: [macos-latest, xcode-27]
+        default: macos-latest
       every_ios:
         description: 'Tests to run on an iPhone of every iOS this Mac has, from 18 on (several: with spaces)'
         default: ''
@@ -61,7 +66,9 @@ env:
 jobs:
   compile:
     name: ${{ matrix.part == 'usual' && 'iOS app compiles' || matrix.part }}
-    runs-on: macos-latest
+    # Every test ran on iOS 26 alone until 2027-01-02: what people's phones had
+    # since September was tried nowhere.
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     # Several older commits in one run are several builds (asked for by hand),
     # and so is every test there is.
     timeout-minutes: ${{ matrix.part == 'usual' && inputs.only == '' && 120 || 190 }}
@@ -80,6 +87,7 @@ jobs:
           sudo xcode-select -s "$xcode"
           echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
           xcodebuild -version
+          xcrun simctl list runtimes
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
