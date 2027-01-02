@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test } from './helpers';
+import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test, typeAnswer } from './helpers';
 
 /** A flat Arabic invoice printed by Chrome: no fields at all (tests/fixtures/forms). */
 const fixture = (name: string): string =>
@@ -27,16 +27,14 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
 /** Types into one of EmbedPDF's form inputs and commits it, as a person tabs on. */
 async function fill(page: Page, name: string, value: string): Promise<void> {
   const input = page.locator(`embedpdf-container input[name="${name}"]`);
-  await input.click();
-  await input.fill(value);
+  await typeAnswer(input, value);
   await input.press('Tab');
 }
 
 /** Types into one of EmbedPDF's multi-line form inputs and commits it. */
 async function fillArea(page: Page, name: string, value: string): Promise<void> {
   const area = page.locator(`embedpdf-container textarea[name="${name}"]`);
-  await area.click();
-  await area.fill(value);
+  await typeAnswer(area, value);
   await area.press('Tab');
 }
 

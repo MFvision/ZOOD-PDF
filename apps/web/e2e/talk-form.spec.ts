@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 import { emptyWallet, newProfile } from '../../../packages/ui/src/ai/profile/wallet';
 import type { DetailKey } from '../../../packages/ui/src/ai/profile/wallet';
 import { installDeviceStub, stubRecord } from './deviceStub';
-import { INVOICE, embedTiles, test } from './helpers';
+import { INVOICE, embedTiles, test, typeAnswer } from './helpers';
 import { callOn } from './pdfBytes';
 import { installTalkHost, talkRecord, tellPage } from './talkHost';
 import type { TalkHost } from './talkHost';
@@ -303,8 +303,7 @@ test('a field filled in by hand meanwhile is left as it is', async ({ page, stay
   await press(page, 'Fill this form by talking');
   await expect(talk(page)).toContainText('Question 1 of 8');
   const box = page.locator('embedpdf-container input[name="name"]');
-  await box.click();
-  await box.fill('Sara A.');
+  await typeAnswer(box, 'Sara A.');
   await box.press('Tab');
   await expect.poll(async () => (await values(page)).name).toBe('Sara A.');
   await talk(page).getByRole('button', { name: 'Yes', exact: true }).click();

@@ -90,6 +90,18 @@ async function poseAsMac(page: Page): Promise<void> {
 }
 
 /**
+ * Types an answer over what a form's box holds, key by key. `fill()` puts the
+ * words into the box by script: it filled in forms in which no key a person
+ * pressed arrived (2027-01-02).
+ */
+export async function typeAnswer(box: Locator, words: string): Promise<void> {
+  await box.click();
+  await box.press('ControlOrMeta+a');
+  if (words) await box.page().keyboard.type(words, { delay: 5 });
+  else await box.press('Delete');
+}
+
+/**
  * Every test fails if anything leaves the app, or if the app asks for a file
  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
  * box; Warraq must not (N1, N7). A request the CSP blocks, or one that comes

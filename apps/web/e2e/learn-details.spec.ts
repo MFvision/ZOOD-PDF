@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { chooseTool, embedTiles, fieldValues, pageBox, test } from './helpers';
+import { chooseTool, embedTiles, fieldValues, pageBox, test, typeAnswer } from './helpers';
 import { installDeviceStub, stubRecord } from './deviceStub';
 
 /**
@@ -131,8 +131,7 @@ const box = (page: Page, name: string) => page.locator(`embedpdf-container input
 
 async function type(page: Page, name: string, value: string): Promise<void> {
   const input = box(page, name);
-  await input.click();
-  await input.fill(value);
+  await typeAnswer(input, value);
   await input.press('Tab');
 }
 
