@@ -429,3 +429,42 @@ test('the app opens and signs when what was kept is not signatures at all', asyn
   await expect(embed(page).getByText('No signatures yet. Create one to get started.')).toBeVisible();
   await expect(offered(page)).toHaveCount(0);
 });
+
+/**
+ * In a narrow window the list is a sheet over the lower half of the page. It
+ * stayed there once a signature was chosen from it: the press that was to put
+ * the signature down only closed the sheet, and it took a second one (found
+ * 2027-01-02, at 1024 by 677 with the tools' panel open).
+ */
+for (const kind of ['signature', 'stamp'] as const) {
+  test(`in a narrow window the list goes once a ${kind} is chosen, and the first press puts it down`, async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1024, height: 677 });
+    await page.goto('/');
+    await openFillSign(page, INVOICE);
+    const list = embed(page).locator('[data-sidebar-id]');
+    if (kind === 'signature') {
+      await pane(page).getByRole('button', { name: 'Create a signature', exact: true }).click();
+      await embed(page).getByRole('button', { name: 'Type', exact: true }).click();
+      await embed(page).getByPlaceholder('e.g. John Smith').fill('First Signer');
+      await embed(page).getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(embed(page).getByPlaceholder('e.g. John Smith')).toHaveCount(0);
+      await pane(page).getByRole('button', { name: 'Place signature', exact: true }).click();
+      await offered(page).first().click();
+    } else {
+      await pane(page).getByRole('button', { name: 'Stamp', exact: true }).click();
+      await list.locator('.grid > div').first().click();
+    }
+    // Where the sheet was: the lower half of what is seen of the page.
+    const view = await embed(page).boundingBox();
+    const sheet = await pageBox(page);
+    const x = sheet.x + sheet.width / 2;
+    const y = view!.y + view!.height * 0.75;
+    await expect(list).toHaveCount(0);
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.click(x, y);
+    await expect(embed(page).locator('[data-epdf-rotation-handle]')).toBeVisible();
+    // It is asked for again, and is there again.
+    await pane(page).getByRole('button', { name: kind === 'signature' ? 'Place signature' : 'Stamp', exact: true }).click();
+    await expect(list).toBeVisible();
+  });
+}
