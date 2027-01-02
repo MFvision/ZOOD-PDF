@@ -321,8 +321,10 @@ The pages panel showed the bare page: a filled-in form looked empty there, and a
 
 - **Cause.** EmbedPDF asks for the small pictures without their marks, draws each once and keeps it.
 - **Repair.** They are asked for with the marks (two patches in `vite/embedPatches.ts`), and `embed/smallPages.ts` has a
-  page drawn again 0.3 seconds after the last change on it, an Undo too. What PDFium leaves out of a picture, Arabic
-  written here and answers that hold no picture of their own, is drawn into it by `embed/smallPageWords.ts`.
+  page drawn again 0.3 seconds after the last change on it, an Undo too. PDFium leaves the fields of a form out of
+  such a picture: a patch of its engine (`withFields`) draws the pictures the file holds of them, and makes none up.
+  What is still missing, an Arabic answer, a comment in Arabic written here, and an answer with no picture of its
+  own, is drawn into it by `embed/smallPageWords.ts`, by the same rule as on the page.
 - **Kept out of the saved file.** PDFium gives a comment without a picture one as it draws it, and the panel draws
   every page: `rebase.rs` leaves such a picture out, and new objects that nothing leads to.
 - **Not shown there:** which of several radio buttons is chosen, when the file holds no picture of them.
@@ -339,7 +341,11 @@ The pages panel showed the bare page: a filled-in form looked empty there, and a
   (`fieldText.ts`, `FIELD_OWN_GLOBAL` in `vite/embedPatches.ts`), drop-downs too. Its frame is drawn where the
   form leaves the frame's width to the reader, and its words stand in the middle or at the right where the form
   has them so: fields with Arabic, which show their own box already, had lost both on the screen.
-- **Not touched:** an answer that came with the file in such a font is shown as the file has it, until changed.
+- **The two left over (L223, 2027-01-02).** An answer that came with the file, in such a font and without a picture,
+  showed boxes on the page until it was changed: it shows its own box too now (`appearanceModes`, asked in the
+  engine patch before PDFium makes a picture up). And a password's stars are drawn by ZOOD where the form's font
+  has no star: a saved password field was empty or boxes. An answer whose picture the file holds stays as the file
+  has it, until it is changed, in Arabic excepted.
 - **Tests.** `e2e/form-own-font.spec.ts` (an answer, a drop-down, the frame and side; the first two on the page and in the saved file;
   all three fail before),
   `letters_a_forms_own_font_was_cut_from_are_drawn` in `appearance.rs`. Linux only.

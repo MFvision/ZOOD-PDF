@@ -740,6 +740,7 @@ impl PdfDocument {
         let mut chosen = None;
         let mut comb = None;
         let mut named = false;
+        let mut stars = false;
         let (text, comment, multiline) = match dict.get(b"Subtype").ok()?.as_name().ok()? {
             b"Widget" => {
                 let kind = self.field_value(id, b"FT")?;
@@ -749,9 +750,6 @@ impl PdfDocument {
                     .and_then(|f| f.as_i64().ok())
                     .unwrap_or(0);
                 let forced = !forced.is_empty() && self.within(id, forced);
-                if field_flags & FLAG_PASSWORD != 0 && !forced {
-                    return None;
-                }
                 // A list with nothing chosen has no `/V` and still has rows.
                 let held = match self.field_value(id, b"V") {
                     // A button with a name on it has no value: it shows that.
@@ -766,7 +764,9 @@ impl PdfDocument {
                 };
                 let value = match (kind, held) {
                     (b"Btn", Object::String(name, _)) if named => decode_text_string(&name),
+                    // Only its stars are ever drawn, where its font lacks one.
                     (b"Tx", Object::String(bytes, _)) if field_flags & FLAG_PASSWORD != 0 => {
+                        stars = true;
                         "*".repeat(decode_text_string(&bytes).chars().count().min(MAX_OPTIONS))
                     }
                     (b"Tx", Object::String(bytes, _)) => decode_text_string(&bytes),
@@ -820,7 +820,7 @@ impl PdfDocument {
             _ => return None,
         };
         // What the field's format shows, when it has one Warraq runs.
-        let shown = if comment {
+        let shown = if comment || stars {
             None
         } else {
             self.field_script(id, b"F")
@@ -1854,17 +1854,22 @@ mod tests {
     #[test]
     fn letters_a_forms_own_font_was_cut_from_are_drawn() {
         let faces: &[&[u8]] = &[AMIRI, INTER, SIGNS];
-        let answered = |value: &str| {
+        let answered_as = |value: &str, flags: i64| {
             let opened = PdfDocument::open(corpus(PDFLIB_FORM), None).unwrap();
             let mut doc = PdfDocument::open(corpus(PDFLIB_FORM), None).unwrap();
             let id = field(&doc, "رقم الهوية");
             let set = doc.doc.get_dictionary_mut(id).unwrap();
             set.set("V", utf16(value));
+            set.set("Ff", flags);
             let kids = set.get(b"Kids").unwrap().as_array().unwrap();
             let widget = kids[0].as_reference().unwrap();
             let (mut stream, _) = appearance(&doc, widget);
             // As PDFium writes it: a letter with no code goes in as itself.
-            let codes: String = value
+            let shown = match flags & FLAG_PASSWORD {
+                0 => value.to_string(),
+                _ => "*".repeat(value.len()),
+            };
+            let codes: String = shown
                 .encode_utf16()
                 .map(|u| {
                     format!(
@@ -1886,10 +1891,20 @@ mod tests {
             assert!(!missing, "{value} has an empty box");
             let again = doc.fix_appearances_with(faces, Some(&opened)).unwrap();
             assert_eq!(again, AppearanceReport::default(), "{value}, once more");
-            (report.fields, fonts)
+            let stream = appearance(&doc, widget).0;
+            let says = stream.dict.get(b"WarraqText").ok();
+            let says = says.map(|t| decode_text_string(t.as_str().unwrap()));
+            (report.fields, fonts, says)
+        };
+        let answered = |value: &str| {
+            let (fields, fonts, _) = answered_as(value, 0);
+            (fields, fonts)
         };
         let sans = String::from_utf8(font_name(1)).unwrap();
-        assert_eq!(answered("Team 12"), (1, vec![sans]));
+        assert_eq!(answered("Team 12"), (1, vec![sans.clone()]));
+        // A password's stars too, and never the password.
+        let stars = Some("****".to_string());
+        assert_eq!(answered_as("Team", FLAG_PASSWORD), (1, vec![sans], stars));
         // What the font has is left in it, and so is what no face has.
         assert_eq!(answered("9876"), (0, vec!["Amiri-Regular".into()]));
         assert_eq!(answered("漢").0, 0);

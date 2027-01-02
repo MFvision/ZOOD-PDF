@@ -105,7 +105,7 @@ export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
 /** The global Warraq's page sets to the size of the letters in a field that leaves it to the reader (`src/embed/fieldText.ts`). */
 export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
 
-/** The global it sets to whether a field was filled in here in a font that may lack the letters (`src/embed/fieldText.ts`). */
+/** The global it sets to whether a field's picture is PDFium's, in a font that may lack the letters (`src/embed/fieldText.ts`). */
 export const FIELD_OWN_GLOBAL = '__warraqEmbedFieldOwn';
 
 /** The global asked before a small page at the side is drawn (`src/embed/smallPages.ts`). */
@@ -132,8 +132,8 @@ const getter = (key: string, english: string) => `get ${key}(){return ${t(englis
 /** In a form field's fill view: whether its text has letters PDFium's field fonts cannot draw. */
 const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
-/** …or may have: filled in here, in a font of the form's own (`t` is the field's widget). */
-const OWN_FONT = `!!globalThis.${FIELD_OWN_GLOBAL}?.(t.id)`;
+/** …or may have: filled in here or given no picture by the file, in a font of the form's own (`t` is the field's widget). */
+const OWN_FONT = `!!globalThis.${FIELD_OWN_GLOBAL}?.(t.id,t)`;
 
 /** …and whether it is written right to left (Arabic, Hebrew), so it starts at the field's right edge. */
 const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
@@ -171,10 +171,11 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     // was asked for without either: a filled-in form looked empty there, and a
     // page full of comments untouched (L175, 2027-01-02). Never with the forms
     // drawn by PDFium itself: that writes pictures and fonts into the file.
+    // The fields have a patch of the engine of their own (`withFields`).
     why: 'the small pages at the side showed no comment, no signature and no answer of a form',
     find: 'd=this.renderCapability.forDocument(o).renderPageRect({pageIndex:e,rect:{origin:{x:0,y:0},size:a.size},options:{scaleFactor:c,dpr:t,rotation:a.rotation}});return i.set(e,d)',
     replace:
-      'u=n=>this.renderCapability.forDocument(o).renderPageRect({pageIndex:e,rect:{origin:{x:0,y:0},size:a.size},options:{scaleFactor:c,dpr:t,rotation:a.rotation,withAnnotations:n}}),' +
+      'u=n=>this.renderCapability.forDocument(o).renderPageRect({pageIndex:e,rect:{origin:{x:0,y:0},size:a.size},options:{scaleFactor:c,dpr:t,rotation:a.rotation,withAnnotations:n,withFields:n}}),' +
       `d=globalThis.${SMALL_PAGE_GLOBAL}?.(u,o,a)??u(!0);return i.set(e,d)`,
   },
   {
@@ -885,11 +886,27 @@ const utf8Named = (name: string) =>
  */
 export const ENGINE_PATCHES: EmbedPatch[] = [
   {
+    // Asked for a page with its marks, PDFium leaves the fields out. Here the
+    // pictures the file holds of them are drawn in, and none is made up; not
+    // those of hidden fields (2), nor of those not for the screen (32).
+    why: 'the small pages at the side showed no field of a form',
+    find: '      );\\n      if (shouldRenderForms) {\\n',
+    replace:
+      '      );\\n      const fields = options != null && options.withFields ? this.pdfiumModule.FPDFPage_GetAnnotCount(pageCtx.pagePtr) : 0;\\n' +
+      '      for (let i = 0; i < fields; i++) pageCtx.withAnnotation(i, (field) => { ' +
+      'if (!field || this.pdfiumModule.FPDFAnnot_GetSubtype(field) !== PdfAnnotationSubtype.WIDGET || this.pdfiumModule.FPDFAnnot_GetFlags(field) & 34) return; ' +
+      'if (this.pdfiumModule.EPDFAnnot_HasAppearanceStream(field, 0)) this.pdfiumModule.EPDF_RenderAnnotBitmap(bitmapPtr, pageCtx.pagePtr, field, 0, mPtr, 16); });\\n' +
+      '      if (shouldRenderForms) {\\n',
+  },
+  {
     // A field that shows its own text (Arabic, or letters its font lacks) has
     // its picture put away, and its frame with it: the frame has no width of
     // its own where the form leaves it to the reader, and then it is 1 (ISO
     // 32000-2, table 168). And its words stood at the left where the form
     // sets them in the middle or at the right (`/Q`), 2027-01-02.
+    // Whether the file holds a picture of it is asked here too, before PDFium
+    // makes one up (`smallPageWords.ts`, `fieldText.ts`): of every other mark
+    // the viewer knows it already.
     why: 'a form field that shows its own text lost its frame, and the side its text is set from',
     find:
       'const { width: strokeWidth } = this.getBorderStyle(annotationPtr);\\n    return {\\n      pageIndex: page.index,\\n' +
@@ -898,7 +915,8 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'const border = this.getBorderStyle(annotationPtr);\\n    const strokeWidth = border.ok || !strokeColor ? border.width : 1;\\n' +
       '    const side = this.memoryManager.malloc(4);\\n' +
       '    const textAlign = this.pdfiumModule.FPDFAnnot_GetNumberValue(annotationPtr, "Q", side) ? this.pdfiumModule.pdfium.getValue(side, "float") : 0;\\n' +
-      '    this.memoryManager.free(side);\\n    return {\\n      textAlign,\\n      pageIndex: page.index,\\n' +
+      '    this.memoryManager.free(side);\\n    const appearanceModes = this.pdfiumModule.EPDFAnnot_GetAvailableAppearanceModes(annotationPtr);\\n' +
+      '    return {\\n      appearanceModes,\\n      textAlign,\\n      pageIndex: page.index,\\n' +
       '      id: index,\\n      type: PdfAnnotationSubtype.WIDGET,\\n',
   },
   // The name of a form field. This PDFium writes it as bare UTF-8, which every

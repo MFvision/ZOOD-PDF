@@ -80,8 +80,9 @@ export function leftOut(marks: readonly SmallMark[], written: (id: string) => bo
       // Latin-1 is what PDFium's own faces have, and the font of a field may be one of them (not -1, unknown).
       const beyond = /[^\s\u0020-\u00ff]/.test(words);
       const field = mark.type === WIDGET;
-      const drawnWrong = written(mark.id) && (beyond || (field && mark.fontFamily === -1));
-      return drawnWrong || (!mark.appearanceModes && (field || beyond));
+      // The page shows a field's Arabic itself too, whatever picture came with it.
+      if (beyond && (field || written(mark.id) || !mark.appearanceModes)) return true;
+      return field && (!mark.appearanceModes || (written(mark.id) && mark.fontFamily === -1));
     })
     .slice(0, MOST_MARKS);
 }

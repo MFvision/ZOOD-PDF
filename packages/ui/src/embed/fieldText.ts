@@ -39,7 +39,9 @@ export interface FieldWidget {
   fontSize?: number;
   fontFamily?: number;
   strokeWidth?: number;
-  field: { flag?: number; maxLen?: number };
+  field: { flag?: number; maxLen?: number; value?: string };
+  /** Which pictures of it the file held, as it was opened; 0 for none. */
+  appearanceModes?: number;
 }
 
 /** The size, in points, of `value` in the field. `widthOf` is how wide words are at size 1. */
@@ -75,7 +77,8 @@ type Changes = { onFieldValueChange?: (listener: (event: { annotationId: string;
  * PDFium writes a new answer in it all the same, and its picture of the field
  * has gaps or nothing: "Team" was gone once the field was left (2027-01-02).
  * The core puts the saved file right (`fix_appearances`); on the page, a field
- * in any but a standard font goes on showing its own box once it was filled in.
+ * in any but a standard font goes on showing its own box once it was filled in,
+ * and so does one whose answer came without a picture: PDFium made that up.
  */
 export function installFieldText(registry: PluginRegistry): () => void {
   const filled = new Set<string>();
@@ -85,7 +88,8 @@ export function installFieldText(registry: PluginRegistry): () => void {
   });
   const host = globalThis as Record<string, unknown>;
   const size = (widget: FieldWidget, value: unknown) => fieldTextSize(widget, typeof value === 'string' ? value : '');
-  const own = (id: string) => filled.has(id);
+  const own = (id: string, widget?: FieldWidget) =>
+    filled.has(id) || (widget?.appearanceModes === 0 && widget.fontFamily === PdfStandardFont.Unknown && !!widget.field.value);
   host[FIELD_SIZE_HOOK] = size;
   host[FIELD_OWN_HOOK] = own;
   return () => {
