@@ -1,0 +1,61 @@
+L179 (a telephone number beside a web or mail address in an Arabic line), b80c4a09
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02, Linux only. Nothing run on Windows, a Mac or an iPhone.
+Two commits on bcde2b1d: 135b70a1 (the test and its page), b80c4a09 (the repair). Bundle /mnt/project-files/judge-finds/before-address/.
+Builder "Fix Split leaving out pages". Engine only: warraq-text guests.rs and extract.rs. My tools and pages: /mnt/project-files/judge3/l179/.
+
+VERDICT: PASSES WITH LIMITS. It joins only on top of bcde2b1d, which was sent back today for one thing in Edit and is being mended
+in another file (seen_again.rs); the builder names the joined commit.
+
+1. The row's own test (cargo test -p warraq-core --test mixed_lines)
+   135b70a1: 16 passed, 1 failed (a_number_and_the_address_beside_it_are_read_in_their_turn).   b80c4a09: 17 passed.
+   The builder's page before-address.pdf: 10 of 35 lines read as typed before, 35 of 35 after.
+   (The two engines were built one after the other and are not the same bytes; see the trap in my notes of 13:46 UTC.)
+
+2. Neighbours at b80c4a09
+   warraq-text 128 passed. clippy with CI's Rust (1.100.1) on warraq-text and warraq-core: clean. cargo fmt --check: clean.
+   The engine builds for the browser. Browser tests on a build of this commit: mixed-lines, redact-search, export: 23 passed.
+   With the Mac app's engine (PDFium draws): the row's own test fails on 135b70a1 in 4 runs of 4 and passes on b80c4a09 in 4 runs of 4
+   (each side freshly built). Every paragraph of the test folder's papers and of my pages, read with that engine on both sides
+   (an untracked test of mine, judge_paras.rs): the office papers, 0 of 962 paragraphs differ; the row's page, 25, all to the typed
+   order; my pages as typed: A Chrome plain 12 -> 114 of 120, centred foot 6 -> 76, LibreOffice 0 -> 24 of 80; D Chrome 81 -> 104
+   of 120, LibreOffice 15 -> 19 of 40; C 143 of 180 on both sides; B Chrome 122 -> 104 of 144, LibreOffice 5 of 48 on both.
+   NOT A CLEAN RUN: this base has not got the Mac engine's repair (022db412) nor its lock, and it does not join by itself
+   (ten files clash), so with PDFium two other tests of this file fail or pass from run to run ON BOTH SIDES
+   (a_text_that_is_written_again_stays_as_it_was: fails in 8 runs of 8; every_text_of_an_office_paper_is_opened_in_edit_as_it_was_typed:
+   135b70a1 passed 3 and failed 3, b80c4a09 passed 1 and failed 8; the same built test passes in one run and fails in the next). The Mac check that counts is on the joined version.
+
+3. My own pages: 58 pages, 6 fonts from Chrome (plain lines, and small centred lines as at the foot of a letterhead) and 4 fonts
+   from LibreOffice; other labels, numbers and addresses than the builder's. A line is right when it is read exactly as typed.
+                                                        before      after
+   A  number, then address (the row's kind)
+      Chrome, plain lines                               11 /120     114 /120   (3 of them had run onto a second page)
+      Chrome, centred foot                               6 /120      78 /120
+      LibreOffice                                        0 /80       32 /80
+   D  whole feet of letters, as offices write them
+      Chrome (plain and centred)                        84 /120     108 /120
+      LibreOffice                                       26 /40       33 /40
+   C  the opposite list: "Windows 11", "ISO 9001", "ABC 12345", "report.pdf 12345", "v2.5.1 10240", "www.madar.sa 24 ساعة",
+      an IBAN, a plate, a flight: 180 lines, every reading the same before and after (133 as typed on both sides)
+   B  an address typed FIRST, then a number (on the paper this looks exactly like A)
+      Chrome                                           128 /144     108 /144
+      LibreOffice                                       15 /48       15 /48
+   Of 852 lines 256 are read differently: 236 were wrong and are right now, 20 were as typed and are now the other way round,
+   none is wrong in a new way.
+   Those 20 are two lines in ten pages: «راسلونا support@shifa-clinic.com 0551234509» and «للتواصل info@albayan.com.sa 0126543210».
+   The paper cannot say which was typed first; after «البريد», «الموقع», «الإيميل», «بريدنا», «موقعنا», «الرابط» the address stays first.
+   Find, asked for the number and the address as typed (set A, Chrome plain): found 12 of 120 before, 114 of 120 after.
+   Edit: one word corrected in each of 20 lines with Edit's own call, saved, read again: 20 of 20 as corrected on both sides, and
+   on the paper every number still stands where it stood beside its address (places of the letters, before and after).
+
+4. Other files, plain reading (text_lines and paragraphs), before against after
+   1,907 pages of 1,015 PDFs (71 real and sample files, my earlier rows' pages, 452 sheets and tables): 18,260 lines, none differs.
+
+LIMITS, written into the row
+ - A number of four figures or fewer before an address is still read after it («تحويلة 104 hr@madar.sa»): the builder's own limit.
+ - An address without "www", "@" or "https" and with a path («albayan.com.sa/contact») is not taken for an address (12 lines).
+ - Real Word PDFs were not tried; LibreOffice stands in for them.
+LEFT, old, the same before and after, not this repair's cause: a row of its own
+ - A line with ONE short Arabic word and a long address («جوال 0559876543 www.albayan.com.sa», «هاتف 0126543210 sales@albayan.com.sa»)
+   is read from its left end, the whole line turned: «www.albayan.com.sa 0559876543 جوال». Chrome, small centred lines: 36 of 120
+   lines (6 of 20 kinds, every font). LibreOffice: 44 of 80 lines (11 of 20 kinds). Chrome's plain lines: none.
+ - «هاتف ٠١٢٦٥٤٣٢١٠ info@madar.sa» (Arabic figures) is read «info@madar.sa هاتف ٠١٢٦٥٤٣٢١٠» on 10 of 16 pages.
