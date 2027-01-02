@@ -91,6 +91,7 @@ The picture of the Redact tool in the Help guide shows the note from before.
   is not (read in its source). Smart-card modules were held to full paths and known folders already.
 - **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
 - Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
+
 ## Answers and comments that hold no picture of their own (2027-01-01, L159 and L174 of `docs/bugs/BUGS.md`)
 
 A field may say its answer, and a highlight its colour and corners, and leave the drawing (`/AP`) to the
@@ -159,6 +160,7 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
 or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
 its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
+
 ## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
 
 With last time's tab coming back, a second file (a double-click, Open, a drop, another tab, several files chosen
@@ -177,6 +179,7 @@ Tests: `e2e/right-document.spec.ts`, which holds the view back until the second 
 view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
 installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
 by it.
+
 ## Nothing could be typed into fields that size their own letters (2027-01-02, L192 of `docs/bugs/BUGS.md`)
 
 A form may leave the size of an answer's letters to the reader (`/DA (/Helv 0 Tf …)`). Acrobat gives that to
@@ -315,6 +318,7 @@ another font, or from a program that measures blanks otherwise; the first two wo
 not. A centred text whose rows are nearly as wide as each other may still be set from its edge, as
 before. An item made longer than the room under it has its letters made smaller, as any text.
 Not run on Windows, a Mac or the iPhone.
+
 ## Outlined website text is set in Word as its letters are (2027-01-01, L120 of `docs/bugs/BUGS.md`)
 
 A browser writes the edge of outlined letters (`-webkit-text-stroke`) over them, in a font of its own
@@ -324,6 +328,7 @@ word had its colour in Word, and since L110 were bold. Such edges are left out (
 letters and their edges are the browser's own, and nothing tells them apart: no letter is bold for it
 there, and the colour can be the edge's, as before. Letters with an edge and no filling take no
 colour in Word. Test: `edit_web_table.rs`. Run on Linux only; no result was opened in Word.
+
 ## Single figures in a row keep the spaces between them (2027-01-01, L107 of `docs/bugs/BUGS.md`)
 
 "7 7 7" in an Arabic paragraph that Chrome prints in Cairo or Noto Naskh was read 777, and "1 1 1 1 1 1" in an English
@@ -364,6 +369,7 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+
 ## Column titles of several lines in a table without lines (2027-01-01, L108 of `docs/bugs/BUGS.md`)
 
 An Excel sheet saved as PDF
@@ -656,6 +662,7 @@ private notes stayed in the file where another program reads them.
   banner says how many went (`redact/TookTooNotice.tsx`). One the word only touches stays.
 - **It cannot be undone,** as before, and the earlier steps of Undo go with it: they hold the words.
 - **Tried on Linux only,** by clicking in the web app (`e2e/redact-apply.spec.ts`).
+
 ## A scanned page turned by a quarter, and damaged scans, no longer end ZOOD's engine (2027-01-01, L98 and L99)
 
 Measured on Linux, in the engine and in the web app; not tried on a Mac, on Windows or on a phone.
@@ -1345,6 +1352,7 @@ dropped that hamza as if it were a vowel, so شؤون became شوون and was no
 - A word without a hamza is still another word: سوال does not find سؤال.
 - Not done: the text the page gives when it is copied or converted keeps ى and its hamza as the
   file has them. The iPhone app has the same rule (`joinedLetters`), written here and not built.
+
 ## Whose detail is it: a word ZOOD does not know leaves the box empty (A33, 2026-12-31)
 
 "Uncle mobile", «جوال العم» and "Applicant 2 mobile" were read as the person's own phone: the rule
@@ -1449,6 +1457,7 @@ histories in `edit/tabHistories.ts`.
   only (`giveView` in `AppContext.tsx`): never call `truth.viewGiven` from an effect.
 - **For whoever runs `lifecycle.spec.ts` in a cloud session:** set `LANG=C.UTF-8`. Its files have
   Arabic names, and without it the browser cannot open them.
+
 ## Phone typing, two windows, and "Allow this phone?" (2026-12-31)
 
 - **Typing on the phone never reached the PC (open since 0.4.24).** Cause, measured: every message
@@ -1507,6 +1516,7 @@ screen that turning the phone's black page off did not bring back.
 - **Not proven:** the desktop app itself on Windows or a Mac, a real phone, a real second screen
   (Present fills the screen the window is on; there is no separate second-screen mode). None of his
   own files was at hand: the cause is measured on files made the same way.
+
 ## Keys on marks, signatures and filled forms (2026-12-31, branch `claude/project-thread-v2rmua`)
 
 Rows G1, G2, G4 and G5 of the bug list (`docs/bugs/BUGS.md`), for version 1.0. Each has a test
@@ -1563,6 +1573,7 @@ committed before its fix, failing there and passing after.
   Its tests wrote to the same file names and read each other's files, which once looked like a
   signature lost on save; each worker has files of its own. All 11 kinds of mark, changed twice
   just before Save, are kept by a test there.
+
 ## Opening and saving: eleven faults (2026-12-31, A11 to A17 and B1 to B4 of `docs/bugs/BUGS.md`)
 
 - **Work that could be lost, now kept:** work brought back after a crash keeps its safety copy
@@ -1579,6 +1590,7 @@ committed before its fix, failing there and passing after.
   recovery specs, in Chromium on Linux; the desktop ones against a stand-in host. The host's own
   part has unit tests, run on Linux. **Not tried:** the real app on Windows or a Mac, a real network
   share, or a mapped drive that comes back while ZOOD is open.
+
 ## Speed and memory for 1.0 (2026-12-31, draft pull request 158 onto 149)
 
 - **Done:** tab switches take half the time; closing a large file gives its memory back; a file
@@ -1601,6 +1613,7 @@ committed before its fix, failing there and passing after.
   79 MB scan, because the engine starts anew.
 - **Not tried:** any number on Windows, a Mac or a phone. Export to Word of 2,000 pages, which
   did not finish in 10 minutes on 2026-12-21, was not tried again.
+
 ## Files shared to ZOOD (2026-12-31)
 
 - The owner's report: a file shared on the iPhone showed a check mark, then was found low in the
@@ -1625,6 +1638,7 @@ committed before its fix, failing there and passing after.
   answers. Not brought to the iPhone: a value too long for its box, and a date written as the box
   asks (`fit.ts` on the desktop).
 - Raise the iOS version before the next TestFlight build: 0.3.0 is on the App Store.
+
 ## Faults left over from earlier builds (2026-12-31)
 
 Four entries of the bug list (H10, H12, H13, H14), each tried first on the branch as it was.
@@ -2344,6 +2358,7 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   and language files as this one: whichever is merged second takes the other in first. The
   plan he asked for (rebuild or fix, the Rust question) is a document in the project, drawn
   from `docs/architecture-assessment.md`.
+
 ## Quick View, and more kinds of file on the phones (2026-12-26, branch claude/project-thread-e73lo4)
 
 The owner asked on 2026-12-21: what Quick Look does on a Mac, on every Windows PC that has ZOOD
