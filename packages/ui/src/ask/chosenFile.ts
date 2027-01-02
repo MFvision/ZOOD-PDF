@@ -200,6 +200,11 @@ export function asksOfAPaper(words: string): boolean {
   return ofAPaper(flat(words), words, true);
 }
 
+const HOW_TO = /^(?:how (?:do|can|should) (?:i|we|you)|كيف) /;
+/** What papers say how to do: "how do I cancel?", «كيف أجدد العقد؟» (the judge's third list, 2027-01-02). */
+const SAID_IN_PAPERS =
+  /(?:^| )(?:cancel|terminate|renew|extend|withdraw|opt out|get out|leave|quit|resign|end|pay|claim|return|refund|get a refund|get my money back|complain|appeal|object|dispute|apply|sublet|contact|reach)(?= (?:it|this|early|them|the|my|our|for|from|against|a (?:claim|refund|complaint))(?= |$)|$)|(?:^| )(?:ا|ن|ي)?(?:جدد|الغي|لغي|فسخ|نهي|مدد|نسحب|دفع|سدد|عترض|شتكي|طالب|سترد|سترجع|رجع|ستلم|قدم|تواصل)(?= |$)/;
+
 /**
  * Plainly of the world, whatever is open in front: "what is a contract?",
  * "who wrote Hamlet?", "the average rent in Riyadh". A paper in front cannot
@@ -209,8 +214,9 @@ export function asksOfTheWorld(words: string): boolean {
   const said = flat(words);
   return (
     OF_THE_WORLD.test(said) ||
-    /^(?:what|who) (?:is|are|was|were) (?:an? |(?:the )?(?:capital|population|president|king|ceo|currency|largest|biggest|tallest|smallest|fastest|time|weather)(?= ))|^who (?:wrote|invented|discovered|painted|founded|won)(?= )|^how (?:do|can|should) (?:i|we|you) /.test(said) ||
-    /^(?:وش|ايش|شو|ما|كم) (?:هي |هو )?(?:عاصمه|سكان|عدد سكان|الطقس|الساعه)(?= |$)|^(?:مين|من) (?:هو )?(?:كتب|كاتب|اخترع|مخترع|ملك|رييس|رئيس|فاز)(?= )|^كيف /.test(said)
+    /^(?:what|who) (?:is|are|was|were) (?:an? |(?:the )?(?:capital|population|president|king|ceo|currency|largest|biggest|tallest|smallest|fastest|time|weather)(?= ))|^who (?:wrote|invented|discovered|painted|founded|won)(?= )/.test(said) ||
+    /^(?:وش|ايش|شو|ما|كم) (?:هي |هو )?(?:عاصمه|سكان|عدد سكان|الطقس|الساعه)(?= |$)|^(?:مين|من) (?:هو )?(?:كتب|كاتب|اخترع|مخترع|ملك|رييس|رئيس|فاز)(?= )/.test(said) ||
+    (HOW_TO.test(said) && !SAID_IN_PAPERS.test(said))
   );
 }
 

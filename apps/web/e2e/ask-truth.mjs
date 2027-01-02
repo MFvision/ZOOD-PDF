@@ -601,6 +601,7 @@ for (const [words, planned, locale] of [
 // not look: "who keeps the deposit?" and "are pets allowed?" were answered against what the page says (the judge, 2027-01-01, K62).
 for (const [words, locale, window, line] of [
   ['what percentage do I keep?', 'en-US', lease.window, true],
+  ['how do I cancel?', 'en-US', lease.window, true],
   ['هل يسمحون بالحيوانات؟', 'ar', lease.window, true],
   ['what is the capital of France?', 'en-US', lease.window, false],
   ['tell me a joke', 'en-US', lease.window, false],

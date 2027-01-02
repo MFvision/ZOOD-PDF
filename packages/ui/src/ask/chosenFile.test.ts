@@ -243,10 +243,10 @@ describe('the paper open in front, asked about in other words (K62)', () => {
   ])('%s is not', (words) => {
     expect(asksOfAPaper(words)).toBe(false);
   });
-  it.each(['what is a contract?', 'what is the capital of France?', 'who wrote Hamlet?', 'how do I boil an egg?', 'وش عاصمة فرنسا؟', 'كيف أكتب عقد؟'])('%s is plainly of the world', (words) => {
+  it.each(['what is a contract?', 'what is the capital of France?', 'who wrote Hamlet?', 'how do I boil an egg?', 'how do I write a contract?', 'how can I learn to drive?', 'كيف أطبخ الرز؟', 'وش عاصمة فرنسا؟', 'كيف أكتب عقد؟'])('%s is plainly of the world', (words) => {
     expect(asksOfTheWorld(words)).toBe(true);
   });
-  it.each(['who keeps the deposit?', 'is parking free?', 'what percentage do I keep?', 'هل يسمحون بالحيوانات؟'])('%s may be of what is in front', (words) => {
+  it.each(['how do I cancel?', 'how can I terminate early?', 'how do I renew it?', 'how do I claim?', 'كيف أجدد العقد؟', 'كيف ألغي الاشتراك؟', 'who keeps the deposit?', 'is parking free?', 'what percentage do I keep?', 'هل يسمحون بالحيوانات؟'])('%s may be of what is in front', (words) => {
     expect(asksOfTheWorld(words)).toBe(false);
   });
 });
