@@ -131,6 +131,10 @@ describe('Ask ZOOD reach', () => {
     const own = ['make the text on the buttons bigger', 'make the text on my screen bigger', 'make the text in the interface bigger', 'make the text on the screen smaller', 'make the text in the window bigger', 'make the writing on the icons bigger', 'make the text in your answers bigger', 'خل الكتابة في الأزرار أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام في الواجهة أكبر'];
     expect(own.filter(asksOfAPart)).toEqual([]);
     expect(route('make the text on the buttons bigger', entries('en'))).toBe('setting:iconSize=large');
+    expect(route('خل الكتابة على الأزرار أكبر', entries('ar'))).toBe('setting:iconSize=large');
+    // «الكلام» that is to be bigger is written, not spoken.
+    for (const words of ['خل الكلام في الواجهة أكبر', 'خل الكلام اللي على الشاشة أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام اللي في التطبيق أصغر']) expect(route(words, entries('ar')), words).not.toContain('talkBack');
+    expect(route('وقف الكلام', entries('ar'))).toBe('setting:talkBack=never');
   }, 30_000);
 
   // The menu's name is the name of one of its choices too, and the letters in it have no setting (2027-01-02).
