@@ -86,8 +86,20 @@ const downloadButton = (page: Page) => ai(page).getByRole('button', { name: /^Do
 const stopButton = (page: Page) => ai(page).getByRole('button', { name: 'Stop the download' });
 const calls = (page: Page) => page.evaluate(() => (window as unknown as { __model: Model }).__model.calls);
 const end = (page: Page, failure?: string) => page.evaluate((error) => (window as unknown as { __model: Model }).__model.end(error), failure);
-/** The host says how much of the file has come: of the model the AI tool asks for on a computer with 8 GB (`defaultBrainFor`). */
-const comes = (page: Page, received: number) => onDesk(page, (desk, got) => desk.emit('warraq://ai-download', got), { id: 'qwen3.5-2b', received, total: TOTAL });
+/**
+ * The host says how much of the file has come: of the model the AI tool asks for on a computer with 8 GB (`defaultBrainFor`).
+ * And it says the same when it is asked, which a download from elsewhere is once a second: still answering with the first
+ * 100 MB, it took the number back before a busy computer had looked (2027-01-02).
+ */
+const comes = (page: Page, received: number) =>
+  onDesk(
+    page,
+    (desk, got) => {
+      (window as unknown as { __model: Model }).__model.received = got.received;
+      desk.emit('warraq://ai-download', got);
+    },
+    { id: 'qwen3.5-2b', received, total: TOTAL },
+  );
 async function elsewhereAndBack(page: Page): Promise<void> {
   await chooseTool(page, 'Compress');
   await expect(downloadButton(page).or(stopButton(page))).toHaveCount(0);
