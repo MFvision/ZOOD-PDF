@@ -1,5 +1,5 @@
-import { readWallet } from './wallet';
-import type { Wallet } from './wallet';
+import { newProfile, readWallet } from './wallet';
+import type { Wallet, WalletProfile } from './wallet';
 
 /**
  * Two changes to the same details, kept both. Each window of ZOOD holds the
@@ -11,9 +11,21 @@ import type { Wallet } from './wallet';
 export function mergeWallets(base: Wallet, theirs: Wallet, mine: Wallet): Wallet {
   if (same(theirs, base) || same(theirs, mine)) return mine;
   if (same(mine, base)) return theirs;
+  const first = base.profiles[0];
+  const kept = theirs.profiles[0];
+  // Before anything is kept, each window makes the first profile itself, with an
+  // id of its own. Another window has kept its one since: it is the same person,
+  // and not a second profile with the details of the first missing from it.
+  if (first && kept && untouched(first) && !theirs.profiles.some((one) => one.id === first.id)) {
+    const asKept = (wallet: Wallet): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === first.id ? { ...one, id: kept.id } : one)) });
+    return mergeWallets(asKept(base), theirs, asKept(mine));
+  }
   // Read as anything stored is: two windows that each added to a full list have one too long.
   return readWallet(merge(base, theirs, mine, 0), mine.profiles[0]?.name ?? '');
 }
+
+/** As `newProfile` makes one: a name, and nothing in it. */
+const untouched = (profile: WalletProfile): boolean => same({ ...newProfile(profile.name), id: '' }, { ...profile, id: '' });
 
 /** Details are four levels deep; more than this is none of ours, and is taken whole. */
 const MAX_DEPTH = 8;

@@ -14,6 +14,13 @@ describe('two windows that change My details', () => {
     const merged = mergeWallets(BASE, typed(BASE, 'phone', '0505550134'), typed(BASE, 'nameEn', 'Salem Test'));
     expect(merged.profiles[0]!.details).toMatchObject({ phone: '0505550134', nameEn: 'Salem Test' });
   });
+  it('the first thing ever kept, in each of two windows: one profile with both', () => {
+    // Each window made its own empty first profile (Ask ZOOD and Settings, L196).
+    const [ask, settings] = [readWallet(null, 'Me'), readWallet(null, 'Me')];
+    const merged = mergeWallets(ask, typed(settings, 'nameEn', 'Salem Test'), typed(ask, 'phone', '0505550134'));
+    expect(merged.profiles).toHaveLength(1);
+    expect(merged.profiles[0]).toMatchObject({ id: settings.profiles[0]!.id, details: { nameEn: 'Salem Test', phone: '0505550134' } });
+  });
   it('the same box in each: the later one', () => {
     expect(mergeWallets(BASE, typed(BASE, 'phone', '1'), typed(BASE, 'phone', '2')).profiles[0]!.details.phone).toBe('2');
   });
