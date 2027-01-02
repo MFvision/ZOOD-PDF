@@ -2610,6 +2610,9 @@ mod tests {
             "It runs on Windows (10 and 11) and on a Mac.",
             "(VAT) 15%",
             "«ZOOD PDF» is a PDF editor.",
+            "(See page 4) The table says 50% of it.",
+            "- (see page 4) as it says in [1].",
+            "He writes \"as agreed\".",
         ];
         assert_eq!(read_as_chrome_writes(&lines), lines);
         // Nothing tells of these: they are read as they are seen.

@@ -149,6 +149,8 @@ const TOLD: f32 = 2.0;
 /// Arabic letter one that runs from the right, and how many of them stand against
 /// each at a right end.
 const STOPS: usize = 2;
+/// The number of an item has no more digits than this.
+const MAX_COUNT: usize = 3;
 const TO_ONE: usize = 8;
 
 // The same of the order of a row's cells.
@@ -316,14 +318,104 @@ impl<'a> Look<'a> {
         (at_left, last > first && closing(last))
     }
 
-    /// Whether a sign stands right after its last word, and a number or the like
-    /// after that: "Total: (1,250.00)" is seen so in a text from the right too.
-    fn names_a_number(&self) -> bool {
-        let Some(word) = self.words.last() else {
-            return false;
+    /// What of a line in Latin letters alone is seen as it was typed in a text
+    /// that runs from the right: all from its first word or number to its last,
+    /// with the numbers, brackets and quotations between them. At its left end
+    /// stands the sign it ended with, and at its right end the bullet or the
+    /// number of an item it began with.
+    fn as_typed(&self) -> Range<usize> {
+        let (kinds, len) = (&self.kinds, self.kinds.len());
+        let Some(last) = self.words.last().map(|word| word.range.end) else {
+            return 0..len;
         };
-        let mut after = self.kinds[word.range.end..].iter();
-        after.next() == Some(&Kind::Closing) && after.any(|kind| *kind == Kind::Digit)
+        let seen = |k: usize| self.visual[k].trim();
+        let spoken = |k: usize| matches!(kinds[k], Kind::Letter(_) | Kind::Digit);
+        let ended = |open: &str, k: usize| {
+            let close = match open {
+                // As they are typed, and as they are seen once turned round.
+                "(" => ")",
+                ")" => "(",
+                "[" => "]",
+                "]" => "[",
+                "{" => "}",
+                "\u{ab}" => "\u{bb}",
+                "\u{201c}" => "\u{201d}",
+                "\"" => "\"",
+                _ => return false,
+            };
+            let found = (k + 1..len).take(MAX_LOOK).find(|k| seen(*k) == close);
+            // One of two that are alike stands right after a word when it closes.
+            found.is_some_and(|k| open != close || kinds[k - 1] != Kind::Blank)
+        };
+        let begins = |from: usize| (from..len).find(|k| spoken(*k) || ended(seen(*k), *k));
+        let from = begins(0).unwrap_or(0);
+        // A number with no word before it is not seen there, but for "(VAT) 15%".
+        let number = (from..len).take_while(|k| kinds[*k] != Kind::Blank);
+        let number = number.filter(|k| !matches!(kinds[*k], Kind::Letter(_)));
+        let next = (from + number.count()..len).find(|k| kinds[*k] != Kind::Blank);
+        let from = match next {
+            Some(next) if kinds[from] == Kind::Digit && ended(seen(next), next) => next,
+            _ => from,
+        };
+        // What stands after the last word with a blank before it: "50%", "- 5", ".1".
+        let mut apart: Vec<Range<usize>> = vec![];
+        let blank = |k: &usize| kinds[*k] == Kind::Blank;
+        let attached = (last..len).find(blank).unwrap_or(len);
+        for k in (attached..len).filter(|k| !blank(k)) {
+            match apart.last_mut().filter(|one| one.end == k) {
+                Some(one) => one.end += 1,
+                None => apart.push(k..k + 1),
+            }
+        }
+        // "Total: (4)" names it.
+        let named = attached > last && kinds[attached - 1] == Kind::Closing;
+        let sign = |one: &Range<usize>| one.clone().all(|k| !spoken(k));
+        let count = |one: &Range<usize>| {
+            let digits = one.clone().filter(|k| kinds[*k] == Kind::Digit).count();
+            (1..=MAX_COUNT).contains(&digits)
+        };
+        // "[1]" is no item where its brackets are not turned round: it is of the words.
+        let pair = |one: &Range<usize>| {
+            matches!(
+                (seen(one.start), seen(one.end - 1)),
+                ("(", ")") | ("[", "]")
+            )
+        };
+        let item = match &apart[..] {
+            [.., one] if one.len() == 1 && sign(one) => Some(one),
+            [dash, one] if sign(dash) && dash.len() == 1 && count(one) => Some(dash),
+            [.., one] if !named && count(one) && !spoken(one.start) && !pair(one) => Some(one),
+            _ => None,
+        };
+        let to = item.map_or(len, |item| item.start);
+        let inked = |to: usize| {
+            let last = (from..to).rev().find(|k| kinds[*k] != Kind::Blank);
+            last.map_or(to, |k| k + 1)
+        };
+        let to = inked(to);
+        // Words in brackets that are turned round are what the line begins with.
+        let opened = match seen(to.max(1) - 1) {
+            "(" => (from..to).rev().take(MAX_LOOK).find(|k| seen(*k) == ")"),
+            "[" => (from..to).rev().take(MAX_LOOK).find(|k| seen(*k) == "]"),
+            _ => None,
+        };
+        let to = opened.filter(|k| *k > from).map_or(to, inked);
+        // The mark that opens a quotation the line begins with: one is closed in
+        // it that was not opened.
+        let closes = |k: usize| match seen(k) {
+            "\u{bb}" | "\u{201d}" => true,
+            "\"" => k > from && kinds[k - 1] != Kind::Blank,
+            _ => false,
+        };
+        let mark = |k: &usize| {
+            matches!(
+                seen(*k),
+                "\u{ab}" | "\u{bb}" | "\u{201c}" | "\u{201d}" | "\""
+            )
+        };
+        let quoted = mark(&(to - 1)) && (from..to - 1).find(mark).is_some_and(closes);
+        let to = to - usize::from(quoted);
+        from.min(to)..to
     }
 
     /// Its letters in one script.
@@ -564,8 +656,6 @@ struct Part {
     /// Whether it begins in Arabic there, and has an address or a name with a
     /// number at its left end.
     ends_in_a_name: bool,
-    /// Whether it is a word and the number it names ([`Look::names_a_number`]).
-    names_a_number: bool,
     signs: i32,
     /// What all of it comes to: over 0 for a text that runs from right to left.
     own: f32,
@@ -635,7 +725,6 @@ impl Part {
             number: look.number(),
             last,
             ends_in_a_name: last == Some(Direction::Rtl) && look.begins_with_an_address(),
-            names_a_number: look.names_a_number(),
             signs: signs + turned,
             own,
             weight: (words as f32 / A_FEW).min(1.0),
@@ -928,10 +1017,7 @@ pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
             of.iter()
                 .zip(&mut sums)
                 .map(|(part, sum)| match part.scripts {
-                    // As seen, but for what reads otherwise from the right.
-                    (false, true) if set_from_right && !part.names_a_number => {
-                        part.told.unwrap_or(Direction::Rtl)
-                    }
+                    (false, true) if set_from_right => part.told.unwrap_or(Direction::Rtl),
                     _ => part.direction(sum),
                 })
                 .collect()
@@ -960,19 +1046,42 @@ pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
             *way = part.of_a_number(row, k + 1 == of.len()).unwrap_or(*way);
         }
     }
-    (parts.into_iter().zip(found).zip(order))
-        .map(|((of, found), order)| Way {
-            direction: match found[..] {
+    (lines.iter().zip(parts).zip(found).zip(order))
+        .map(|(((line, of), found), order)| {
+            let way = match found[..] {
                 [alone] => alone,
                 _ if order > 0.0 => Direction::Rtl,
                 _ => Direction::Ltr,
-            },
-            stretches: (of.into_iter().zip(found))
-                .map(|(part, direction)| Stretch {
+            };
+            // What is between two stretches is read the way the line is.
+            let from_right = set_from_right && way == Direction::Rtl;
+            let stretch = |(part, direction): (Part, Direction)| match part.scripts {
+                (false, true) if from_right && direction == Direction::Rtl => {
+                    // The blanks beside it by themselves: they are on its
+                    // other side when it is read.
+                    let of = part.range.clone();
+                    let look = Look::at(&line.visual[of.clone()], &line.typed[of.clone()]);
+                    let typed = look.as_typed();
+                    let (start, end) = (of.start + typed.start, of.start + typed.end);
+                    let blank = |k: &usize| line.visual[*k].trim().is_empty();
+                    let before = part.range.start..start;
+                    let before = before.rev().take_while(blank).last().unwrap_or(start);
+                    let after = (end..part.range.end).take_while(blank).count() + end;
+                    let typed = |range| Stretch {
+                        range,
+                        direction: Direction::Ltr,
+                    };
+                    vec![typed(before..start), typed(start..end), typed(end..after)]
+                }
+                _ => vec![Stretch {
                     range: part.range,
                     direction,
-                })
-                .collect(),
+                }],
+            };
+            Way {
+                direction: way,
+                stretches: of.into_iter().zip(found).flat_map(stretch).collect(),
+            }
         })
         .collect()
 }
@@ -1396,6 +1505,9 @@ mod tests {
             "Ref. No. 77 / 2026, page 3",
             "Is it \u{201c}ready\u{201d} (or not)?",
             "Send Q3, Q4 and the A4 pages to info@example.com.",
+            "\"Ready\" is what it says.",
+            "\u{201c}Ready\u{201d} is what it says.",
+            "(VAT) 15%",
             "Thanks :)",
         ];
         assert_eq!(read(&page(&text, Rtl)), text);

@@ -1608,7 +1608,10 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   Without a bracket on it, as when somebody types English in an Arabic template of Word, nothing is
   marked, and it read ".It ends with a full stop" (L184, 2027-01-02). Two full stops or commas at the
   left end of its lines, before a word, tell it too, where next to none stand at a right end and the
-  lines do not begin one under another at the left (`stops_at_the_left`). Of 3,972 PDFs one other changed
+  lines do not begin one under another at the left (`stops_at_the_left`). In such a line
+  only its ends are moved (`as_typed`): the sign it closes with, and the bullet, the number of an item or
+  the words in brackets it begins with. Read as an Arabic line, "Keep under 50% will Jeddah" had changed
+  its words about. Of 3,972 PDFs one other changed
   the way it is read, a Saudi law that is set from the right in a font without letters' names. Left:
   a page with one such sign only, and "[1] First" where nothing else tells.
 - **Measured.** `tests/fixtures/mixed-lines/office-papers.pdf`, 12 pages made by Chrome of letters,
