@@ -319,25 +319,16 @@ impl PdfDocument {
             let Ok(object) = self.doc.get_object((*id, gen)) else {
                 continue;
             };
-            let sealed;
-            let object = match &self.sealer {
-                Some(sealer) => {
-                    sealed = sealer
-                        .seal((*id, gen), object)
-                        .map_err(|e| Error::Edit(e.to_string()))?;
-                    &sealed
-                }
-                None => object,
-            };
+            let written = self.sealed((*id, gen), object)?;
             entries.insert(*id, Entry::At(gen, out.len()));
-            out.extend_from_slice(&serialize((*id, gen), object)?);
+            out.extend_from_slice(&written);
         }
         if entries.is_empty() {
             return Ok(self.original_bytes().to_vec());
         }
         let whole = !self.lost.is_empty();
         let (header, style) = match whole {
-            true => self.add_what_stands(&mut entries, style),
+            true => self.add_what_stands(&mut out, &mut entries, style)?,
             false => (0, style),
         };
         let prev = match whole {
@@ -413,6 +404,15 @@ impl PdfDocument {
         Ok(out)
     }
 
+    /// An object as it is appended: protected again in a protected file.
+    fn sealed(&self, id: ObjectId, object: &Object) -> Result<Vec<u8>> {
+        let Some(sealer) = &self.sealer else {
+            return serialize(id, object);
+        };
+        let object = sealer.seal(id, object);
+        serialize(id, &object.map_err(|e| Error::Edit(e.to_string()))?)
+    }
+
     /// For a file whose own index has objects at the wrong place: adds all
     /// that stands where it is said to, and what was found elsewhere, so that
     /// the index written needs none before it. The screen's engine looks at
@@ -420,11 +420,16 @@ impl PdfDocument {
     /// whole file instead: a string left open in there then took everything
     /// that was appended (L66). Gives where the file's header stands, which
     /// places are counted from, and the kind of index that can hold it all.
+    ///
+    /// An index no reader can use tells nothing of the objects kept in object
+    /// streams either. They were left out, the catalogue often among them, and
+    /// other programs refused a file they had opened before the save (L187).
     fn add_what_stands(
         &self,
+        out: &mut Vec<u8>,
         entries: &mut BTreeMap<u32, Entry>,
         style: XrefStyle,
-    ) -> (usize, XrefStyle) {
+    ) -> Result<(usize, XrefStyle)> {
         let file = self.original_bytes();
         let header = mend::header_at(file);
         for place in &self.lost {
@@ -450,8 +455,29 @@ impl PdfDocument {
                 }
             }
         }
+        let numbers = self.doc.objects.keys().map(|id| id.0);
+        let untold: BTreeSet<u32> = numbers.filter(|n| !entries.contains_key(n)).collect();
+        let kept = mend::kept_in(&self.doc, &untold);
+        for (&id, object) in &self.doc.objects {
+            if !untold.contains(&id.0) {
+                continue;
+            }
+            let entry = match kept.get(&id.0) {
+                Some(&(container, place)) if entries.contains_key(&container) => {
+                    style = XrefStyle::Stream;
+                    Entry::In(container, place)
+                }
+                // Read, and not found as it was read: written once more.
+                _ => {
+                    let entry = Entry::At(id.1, out.len());
+                    out.extend_from_slice(&self.sealed(id, object)?);
+                    entry
+                }
+            };
+            entries.insert(id.0, entry);
+        }
         entries.insert(0, Entry::Free);
-        (header, style)
+        Ok((header, style))
     }
 }
 

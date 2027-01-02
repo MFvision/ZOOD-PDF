@@ -216,6 +216,15 @@ paragraph. Not run on Windows, a Mac or the iPhone.
 - **Measured** on 2,292 files: 12 read otherwise. Eleven are right now that were wrong (table cells, bullets, "23." of a
   heading); one is a file that was broken already. Two Arabic cells this close together are still read as one word.
   Linux only; no Windows, Mac or iPhone run.
+## A damaged file ZOOD saved could not be opened by other programs (2027-01-02, L187 of `docs/bugs/BUGS.md`)
+
+A file whose objects are packed in containers and whose index leads to the wrong places was mended when opened, and
+shown whole. What ZOOD saved of it (a page deleted or turned) opened in PDFium, and was refused by poppler and pypdf:
+the new index was made from what the old one said of the packed objects. A file with a wrong index is now saved with an
+index of its own, in which each packed object is listed where it was found (`kept_in` in `mend.rs`, `sealed` in
+`incremental.rs`); nothing of it leads back to the wrong one. The judge's file opens in poppler, pypdf and PDFium after
+both changes. Test: `a_file_of_packed_objects_with_a_wrong_index_is_saved_with_a_whole_one` in `damaged_pages.rs`.
+Linux only.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 

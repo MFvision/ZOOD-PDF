@@ -26,7 +26,7 @@
 use crate::incremental::write_object;
 use lopdf::xref::XrefEntry;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// Arrays and dictionaries nested deeper than this are given up, not
 /// followed: the reader is recursive, and a stack overflow ends the engine.
@@ -692,11 +692,11 @@ pub(crate) fn mend_members(doc: &mut Document, every: bool) -> bool {
         };
         left = left.saturating_sub(content.len());
         let mut members = members(stream, &content);
-        members.sort_by_key(|(_, at)| *at);
+        members.sort_by_key(|(_, at, _)| *at);
         // Each runs to where the next one starts, so no byte is read for two.
         // Of several said to start at one place, the last is the one read.
-        let starts: Vec<usize> = members.iter().map(|(_, at)| *at).collect();
-        for (k, (number, at)) in members.into_iter().enumerate() {
+        let starts: Vec<usize> = members.iter().map(|(_, at, _)| *at).collect();
+        for (k, (number, at, _)) in members.into_iter().enumerate() {
             let end = starts.get(k + 1).copied().unwrap_or(content.len());
             let Some(body) = content.get(at..end) else {
                 continue;
@@ -717,8 +717,9 @@ pub(crate) fn mend_members(doc: &mut Document, every: bool) -> bool {
     put_back(doc, found)
 }
 
-/// The numbers in an object stream and where in `content` each one starts.
-fn members(stream: &Stream, content: &[u8]) -> Vec<(u32, usize)> {
+/// The numbers in an object stream, where in `content` each one starts, and
+/// which one of the stream's it is.
+fn members(stream: &Stream, content: &[u8]) -> Vec<(u32, usize, u16)> {
     let Some(first) = stream
         .dict
         .get(b"First")
@@ -739,9 +740,11 @@ fn members(stream: &Stream, content: &[u8]) -> Vec<(u32, usize)> {
         .as_chunks::<2>()
         .0
         .iter()
-        .filter_map(|pair| {
+        .enumerate()
+        .filter_map(|(place, pair)| {
             let number = u32::try_from(pair[0]?).ok()?;
-            Some((number, first.checked_add(pair[1]?)?))
+            let at = first.checked_add(pair[1]?)?;
+            Some((number, at, u16::try_from(place).ok()?))
         })
         .collect()
 }
@@ -810,6 +813,49 @@ fn mend_references_in(object: &mut Object, ids: &[ObjectId]) -> bool {
         }
         _ => false,
     }
+}
+
+/// Where the objects `wanted` are kept in the object streams of `doc`: the
+/// stream's number, and which one in it. Only where what is read there is what
+/// `doc` has: of two streams with one number, one is the older.
+pub(crate) fn kept_in(doc: &Document, wanted: &BTreeSet<u32>) -> BTreeMap<u32, (u32, u16)> {
+    let mut found = BTreeMap::new();
+    let mut left = MAX_CONTAINERS;
+    let mut to_read = MAX_MEMBERS;
+    for (&(container, generation), object) in &doc.objects {
+        let Ok(stream) = object.as_stream() else {
+            continue;
+        };
+        if generation != 0 || !stream.dict.has_type(b"ObjStm") || found.len() == wanted.len() {
+            continue;
+        }
+        let Ok(content) = stream.get_plain_content_with_limit(left) else {
+            continue;
+        };
+        left = left.saturating_sub(content.len());
+        let listed = members(stream, &content);
+        let mut starts: Vec<usize> = listed.iter().map(|(_, at, _)| *at).collect();
+        starts.sort_unstable();
+        for (number, at, place) in listed {
+            if !wanted.contains(&number) || found.contains_key(&number) {
+                continue;
+            }
+            let next = starts.partition_point(|start| *start <= at);
+            let end = starts.get(next).copied().unwrap_or(content.len());
+            let Some(body) = content.get(at..end) else {
+                continue;
+            };
+            let Some(rest) = to_read.checked_sub(body.len()) else {
+                return found;
+            };
+            to_read = rest;
+            let read = Reader::new(body).object();
+            if read.is_some() && read.as_ref() == doc.objects.get(&(number, 0)) {
+                found.insert(number, (container, place));
+            }
+        }
+    }
+    found
 }
 
 fn put_back(doc: &mut Document, found: Vec<(ObjectId, Object)>) -> bool {

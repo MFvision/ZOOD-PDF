@@ -510,6 +510,12 @@ fn in_a_container(length: &str) -> Vec<u8> {
 
 /// The same, with every place in its index `off` too far.
 fn in_a_container_at(length: &str, off: usize) -> Vec<u8> {
+    packed(length, off, 0)
+}
+
+/// The same, with the first `also` objects packed after the pages: the
+/// catalogue, the page tree, the font.
+fn packed(length: &str, off: usize, also: usize) -> Vec<u8> {
     let mut o = objects();
     let (mut index, mut body) = (String::new(), String::new());
     for n in 1..=PAGES {
@@ -523,12 +529,18 @@ fn in_a_container_at(length: &str, off: usize) -> Vec<u8> {
         body.push('\n');
         o[page_object(n) - 1] = Vec::new();
     }
+    for n in 1..=also {
+        index.push_str(&format!("{n} {} ", body.len()));
+        body.push_str(&String::from_utf8(std::mem::take(&mut o[n - 1])).unwrap());
+        body.push('\n');
+    }
     let first = index.len();
     let data = index + &body;
     let container = o.len() + 1;
     o.push(stream(
         &format!(
-            "/Type /ObjStm /N {PAGES} /First {first} {length} {}",
+            "/Type /ObjStm /N {} /First {first} {length} {}",
+            PAGES + also,
             data.len()
         ),
         data.as_bytes(),
@@ -538,7 +550,10 @@ fn in_a_container_at(length: &str, off: usize) -> Vec<u8> {
     for (i, object) in o.iter().enumerate() {
         let number = i + 1;
         if object.is_empty() {
-            let place = (number - page_object(1)) / 2;
+            let place = match number < page_object(1) {
+                true => PAGES + number - 1,
+                false => (number - page_object(1)) / 2,
+            };
             table.push(2);
             table.extend_from_slice(&(container as u32).to_be_bytes());
             table.push(place as u8);
@@ -753,6 +768,59 @@ fn a_file_with_a_wrong_index_is_saved_with_a_whole_one() {
             }
         }
         assert!(told > 2 * PAGES, "{name}: {told} objects");
+    }
+}
+
+/// The same for a file that keeps its pages in an object stream, which is how
+/// most are written. Where the index cannot be read at all, its own length
+/// being wrong, the one saved with a change told of none of them, and other
+/// programs refused a file they had opened before (L187).
+#[test]
+fn a_file_of_packed_objects_with_a_wrong_index_is_saved_with_a_whole_one() {
+    let cases = [(7, 0), (100_000, 0), (7, 1), (7, 3), (100_000, 2)];
+    let cases = cases
+        .into_iter()
+        .flat_map(|case| [(case, true), (case, false)]);
+    for ((off, also), readable) in cases {
+        let mut bytes = packed("/Length", off, also);
+        if !readable {
+            let at = bytes.windows(8).rposition(|w| w == b"/Length ").unwrap() + 8;
+            bytes[at] += 1;
+        }
+        let length = bytes.len();
+        let saved = changed("pages.rotate", r#"{"pages":[0],"quarterTurns":1}"#, bytes).unwrap();
+        assert_eq!(sheets(saved.clone()).unwrap(), [1, 2, 3, 4]);
+        let update = &saved[length..];
+        let text = String::from_utf8_lossy(update);
+        assert!(!text.contains("/Prev"), "{text}");
+        let index = text.split_once("/Index [").unwrap().1;
+        let index = index.split_once(']').unwrap().0;
+        let index: Vec<usize> = index.split(' ').map(|n| n.parse().unwrap()).collect();
+        let numbers = index.as_chunks::<2>().0.iter();
+        let numbers = numbers.flat_map(|&[first, count]| first..first + count);
+        let xref = update.windows(5).rposition(|w| w == b"/XRef").unwrap();
+        let rows = update[xref..].windows(8).position(|w| w == b"\nstream\n");
+        let rows = update[xref + rows.unwrap() + 8..].as_chunks::<7>().0;
+        let mut told = Vec::new();
+        for (number, row) in numbers.zip(rows) {
+            let place = u32::from_be_bytes([row[1], row[2], row[3], row[4]]) as usize;
+            let more = usize::from(u16::from_be_bytes([row[5], row[6]]));
+            match row[0] {
+                0 => assert_eq!(number, 0),
+                1 => assert!(saved[place..].starts_with(format!("{number} 0 obj").as_bytes())),
+                // In the order they are packed in.
+                _ => {
+                    let packed = match more < PAGES {
+                        true => page_object(more + 1),
+                        false => more - PAGES + 1,
+                    };
+                    assert_eq!((packed, place), (number, 2 * PAGES + 4));
+                }
+            }
+            told.push(number);
+        }
+        let all: Vec<usize> = (0..2 * PAGES + 4).collect();
+        assert_eq!(told[..all.len()], all, "{off}, {also}, {readable}");
     }
 }
 
