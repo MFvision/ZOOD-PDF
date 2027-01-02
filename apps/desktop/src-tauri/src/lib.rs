@@ -131,6 +131,7 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
         core_bridge::debug_log("second launch: kept until this copy is ready");
         return;
     };
+    let coming = ending::coming(app);
     let cwd = PathBuf::from(cwd);
     // A quick tool picked in the file manager: a small window of its own,
     // not the editor (src/quick.rs).
@@ -162,6 +163,7 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
     // then opened nothing.
     let app = app.clone();
     std::thread::spawn(move || {
+        let _coming = coming;
         if !quick::show_editor(&app) {
             ring::log("second launch: the editor window could not open");
         }
@@ -1011,12 +1013,13 @@ pub fn run() {
         .expect("error while building Warraq")
         .run(|app, event| {
             // Kept ready in the background: closing the last window does not
-            // end the app (the tray's Quit does).
+            // end the app (the tray's Quit does). Nor while the next window
+            // is being made (src/ending.rs).
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..
             } = &event
             {
-                if ring::background() {
+                if ring::background() || ending::window_coming() {
                     api.prevent_exit();
                 }
             }

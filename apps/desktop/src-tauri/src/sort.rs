@@ -848,8 +848,10 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, files: Vec<PathBuf>) {
         let _ = scope.allow_file(file);
     }
     let _ = scope.allow_directory(&folder, false);
+    let coming = crate::ending::coming(app);
     let app = app.clone();
     std::thread::spawn(move || {
+        let _coming = coming;
         let Some(state) = app.try_state::<SortState>() else {
             return;
         };

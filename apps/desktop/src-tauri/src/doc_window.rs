@@ -144,6 +144,7 @@ pub async fn open_document_window<R: Runtime>(
     if !files.keep(&label, request) {
         return Err("E_WINDOW: busy".into());
     }
+    let _coming = crate::ending::coming(&app);
     let window = WebviewWindowBuilder::from_config(&app, &config)
         .and_then(|builder| builder.build())
         .map_err(|e| {

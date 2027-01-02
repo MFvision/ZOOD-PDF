@@ -12,9 +12,16 @@
 //! a file shown with Space, a file flying in from the phone. ZOOD stays for
 //! that, and looks again when it is put away (`soon`).
 //!
+//! And a window may be on its way. A right-click tool's window first closes
+//! the finished ones and is then made: for that moment there was none, ZOOD
+//! ended, and the second of two tools was lost without a word (found by
+//! another check, 2027-01-02). What was asked for counts from the asking
+//! (`coming`).
+//!
 //! A Mac app stays when its windows close, and there Ask ZOOD's key is to
 //! work after that, so on a Mac those windows still count.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -33,6 +40,36 @@ const HELPERS: [&str; 6] = [
 /// Ask ZOOD puts its island away before it opens the editor or pastes into
 /// the app in front: what it is about to do gets this long to show.
 const LOOK_AFTER: Duration = Duration::from_secs(3);
+
+/// The windows asked for that are not there yet.
+static COMING: AtomicUsize = AtomicUsize::new(0);
+
+/// A window that was asked for: ZOOD does not end while this is held.
+pub struct Coming<R: Runtime>(AppHandle<R>);
+
+/// Taken where a window or a file is asked for from outside an open window,
+/// and held until the window is made. Every place that makes a document, a
+/// tool or a Sort window has one (a test counts).
+#[must_use]
+pub fn coming<R: Runtime>(app: &AppHandle<R>) -> Coming<R> {
+    COMING.fetch_add(1, Ordering::SeqCst);
+    Coming(app.clone())
+}
+
+impl<R: Runtime> Drop for Coming<R> {
+    /// The window is there, or could not be made: then ZOOD may end after all.
+    fn drop(&mut self) {
+        COMING.fetch_sub(1, Ordering::SeqCst);
+        look_later(&self.0);
+    }
+}
+
+/// Is a window on its way? The system ends an app that has no window at all,
+/// without asking here: a tool started with ZOOD closed has no helpers made
+/// yet, and the next one was lost there too.
+pub fn window_coming() -> bool {
+    COMING.load(Ordering::SeqCst) > 0
+}
 
 /// Is this a window that keeps ZOOD running?
 fn counts(label: &str, helpers_count: bool) -> bool {
@@ -64,7 +101,7 @@ fn in_use<R: Runtime>(app: &AppHandle<R>) -> bool {
 /// Ends ZOOD when nothing is left that keeps it. `closing`: the window that
 /// is going, which may still be in the list. On the main thread.
 pub fn end_if_done<R: Runtime>(app: &AppHandle<R>, closing: Option<&str>) {
-    if crate::ring::background() {
+    if crate::ring::background() || window_coming() {
         return;
     }
     let windows = app.webview_windows();
@@ -79,7 +116,13 @@ pub fn end_if_done<R: Runtime>(app: &AppHandle<R>, closing: Option<&str>) {
 /// A helper was put away: if it was all that kept ZOOD, ZOOD ends. Not on a
 /// Mac, where its windows closing did not end it either.
 pub fn soon<R: Runtime>(app: &AppHandle<R>) {
-    if cfg!(target_os = "macos") || crate::ring::background() {
+    if !cfg!(target_os = "macos") {
+        look_later(app);
+    }
+}
+
+fn look_later<R: Runtime>(app: &AppHandle<R>) {
+    if crate::ring::background() {
         return;
     }
     let app = app.clone();
@@ -123,6 +166,36 @@ mod tests {
     fn on_a_mac_ask_zood_is_there_after_the_last_window() {
         assert!(any_left(["main", "ring", "ask"], Some("main"), true));
         assert!(!any_left(["main", "ring", "drop-zone"], Some("main"), true));
+    }
+
+    /// A document, a tool and a Sort window are each asked for (`coming`)
+    /// before they are made, or ZOOD can end in between.
+    #[test]
+    fn every_window_a_person_asks_for_counts_before_it_is_there() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for (file, makes) in [
+            ("quick.rs", "pub fn request<"),
+            ("quick.rs", "pub fn show_editor<"),
+            ("sort.rs", "pub fn open<"),
+            (
+                "doc_window.rs",
+                "WebviewWindowBuilder::from_config(&app, &config)",
+            ),
+            ("lib.rs", "fn second_launch<"),
+        ] {
+            let text = std::fs::read_to_string(src.join(file)).unwrap();
+            let at = text.find(makes).expect(makes);
+            let about = match makes.contains("fn ") {
+                true => &text[at..at + text[at..].find("\n}\n").unwrap()],
+                false => {
+                    &text[text[..at]
+                        .rfind("\nasync fn ")
+                        .or(text[..at].rfind("\npub "))
+                        .unwrap()..at]
+                }
+            };
+            assert!(about.contains("ending::coming("), "{file}, {makes}");
+        }
     }
 
     /// Every window kept off the taskbar is one nobody opened as a document

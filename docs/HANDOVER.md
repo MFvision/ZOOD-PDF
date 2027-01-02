@@ -172,6 +172,12 @@ open ones. `src-tauri/src/ending.rs` now decides, and names them. In use as the 
 (Ask ZOOD answering, a file shown with Space, a file coming from the phone), they still keep it, and it
 ends three seconds after they are put away. The same held for a right-click tool run with ZOOD closed.
 
+**A window on its way counts too (2027-01-02).** A right-click tool's window first closes the finished ones
+and is then made. With none in between, ZOOD ended, and the second of two tools run a few seconds apart was
+lost without a word (found by another check; 7 of 15 tries on Linux, none with this). What a person asks for
+now keeps ZOOD from the asking (`ending::coming`), in both places it can end: our own look at the windows,
+and the system's, which ends an app that has no window at all (`RunEvent::ExitRequested`).
+
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
 

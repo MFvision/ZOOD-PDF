@@ -225,6 +225,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
         request.tool.as_deref().unwrap_or("any tool"),
         request.files.len()
     ));
+    let coming = crate::ending::coming(app);
     let scope = app.fs_scope();
     for file in &request.files {
         if let Err(e) = scope.allow_file(file) {
@@ -289,6 +290,7 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
                 return;
             }
         };
+        drop(coming);
         std::thread::sleep(ASK_WITHIN);
         let asked = state
             .taken
@@ -660,6 +662,7 @@ pub fn quick_note<R: Runtime>(window: WebviewWindow<R>, note: String) {
 /// brought to the front. True when it is there or on its way: its page asks
 /// for what waits once it listens, so nothing else has to be done for it.
 pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let _coming = crate::ending::coming(app);
     static MAKING: Making = Making::new();
     let asked = MAKING.once(
         || app.get_webview_window("main"),
