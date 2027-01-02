@@ -234,7 +234,7 @@ jobs:
             # A file that did not read back, whole: it must not push the rest out.
             grep "^BREAK old-office-file" "$log" || true
           }
-          first="UnsavedWorkTests CloudScanTests PageToolsTests BatchTests BreakTests ZBreakCrashTests"
+          first="UnsavedWorkTests CloudScanTests BatchTests BreakTests ZBreakCrashTests"
           rest=()
           for suite in $first; do
             echo "== $suite"

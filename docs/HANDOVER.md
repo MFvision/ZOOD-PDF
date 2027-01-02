@@ -9,6 +9,17 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## A second iPad window: pictures, and files that must be fetched first (2027-01-02, P72 and P73)
+
+- **P72.** Home lists the pictures of a chosen folder with "Open in New Window", and the window said that the file could not
+  be opened. It makes a PDF from the picture now, as the Library does (`DocumentWindow.document(at:)`).
+- **P73.** The window read its file on the main thread, and so did a picture opened in the Library: with iCloud or OneDrive
+  every window stood still until the file came. Both read away from it (`DocumentModel.reading`, `ChosenFolder.bytes`), and a
+  picture that comes late does not take the place of what was opened meanwhile.
+
+Found by reading, **not built or run yet.** Test for P72: `LibraryTests.testAPictureOpensInAWindowOfItsOwn`. P73 has no test.
+More places that read on the main thread are with the cloud and scanning work (W1 to W6).
+
 ## Edit on the iPhone: a date stays as it is seen when the words before it go (2027-01-02, P69 of `docs/bugs/BUGS.md`)
 
 The computer's repair (L129, `569d3c5e`) did not reach the iPhone: its field did not ask which numbers turn round, and its
@@ -23,7 +34,7 @@ deleted, or gave way to "Meeting on".
   them yet.
 
 It needs `569d3c5e` (`text.numbers`); without it the app works as before. Tests: `KeptNumbersTests.swift`, `EditTests.swift`.
-**Written, not built yet:** it waits for L129 in version 1.0 and then for its run on a Mac.
+**Written, not built yet:** it waits for its run on a Mac.
 
 ## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
 

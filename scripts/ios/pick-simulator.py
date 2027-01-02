@@ -14,7 +14,8 @@ def pick(devices, kind):
     kind = kind.replace("_", " ")
     found = []
     for runtime, here in devices.items():
-        version = re.search(r"iOS-([0-9-]+)$", runtime)
+        # The Duo's own iOS ends in its model: "iOS-27-2-iPhone19-4".
+        version = re.search(r"\.iOS-([0-9]+(?:-[0-9]+)*)(?:-iPhone.*)?$", runtime)
         if not version:
             continue
         for device in here:
