@@ -132,6 +132,17 @@ export function directionOf(text: string): TextDirection | null {
   return null;
 }
 
+/**
+ * The way the words of a text run whose lines start at the edge that such a
+ * text starts at, as the core has it (`way_of`): that way, unless all its
+ * letters are of the script that runs the other way.
+ */
+export function wayOf(text: string, set: TextDirection): TextDirection {
+  const letters = text.match(/\p{Alphabetic}/gu) ?? [];
+  const some = (arabic: boolean) => letters.some((letter) => RTL_LETTER.test(letter) === arabic);
+  return some(true) === some(false) ? set : some(true) ? 'rtl' : 'ltr';
+}
+
 let context: CanvasRenderingContext2D | null | undefined;
 
 /** A face's height is measured large, because browsers round it to a whole px. */

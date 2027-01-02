@@ -34,6 +34,12 @@ interface TypingBoxProps {
   describedBy?: string;
   placeholder?: string;
   direction: TextDirection;
+  /**
+   * The way its words run, where that is not the box's: an English sentence in
+   * the place of an Arabic one starts at the right edge still, and its full
+   * stop is seen after its last word.
+   */
+  runs?: TextDirection;
   alignment?: TextAlignment;
   /** Where its lines start and its top, in px on the layer: the start is the right edge of Arabic. */
   start: number;
@@ -75,6 +81,13 @@ export function TypingBox(props: TypingBoxProps) {
   // Beyond the end of a line; on both sides of a centred one, so that it stays centred.
   const before = alignment === 'end' ? SPARE : alignment === 'center' ? SPARE / 2 : 0;
 
+  const turned = props.runs !== undefined && props.runs !== direction;
+  // What lies at the start of its lines and at their end, for words that run their own way.
+  const ends = (first: number, last: number) => (turned ? `${last}px ${first}px` : `${first}px ${last}px`);
+  const turn: CSSProperties | undefined = turned
+    ? { textAlign: alignment === 'start' ? 'end' : alignment === 'end' ? 'start' : alignment, textAlignLast: alignment === 'justify' ? 'end' : undefined }
+    : undefined;
+
   useImperativeHandle(ref, () => ({
     box() {
       if (!frame.current) return null;
@@ -104,7 +117,7 @@ export function TypingBox(props: TypingBoxProps) {
     // Lines that go on to the next do so at the same width in both: what is
     // spare at their end would keep a word there that the page has no room for.
     const full = words.getBoundingClientRect().width > most - 0.1;
-    typing.style.paddingInline = full ? `${PAD + before}px ${PAD + SPARE - before}px` : '';
+    typing.style.paddingInline = full ? ends(PAD + before, PAD + SPARE - before) : '';
     // Should the two ever break their lines differently, no line of what is typed is cut off.
     words.style.minBlockSize = '';
     const has = typing.clientHeight - set.lineHeight;
@@ -162,7 +175,7 @@ export function TypingBox(props: TypingBoxProps) {
       className="typing-box"
       dir={direction}
       // For both: a face can draw the same letters another way in Arabic text.
-      lang={direction === 'rtl' ? 'ar' : undefined}
+      lang={(props.runs ?? direction) === 'rtl' ? 'ar' : undefined}
       data-still={still || undefined}
       style={
         {
@@ -184,13 +197,14 @@ export function TypingBox(props: TypingBoxProps) {
         <span />
       </div>
       {/* The space without width gives an empty last line its height. */}
-      <div ref={mirror} className="typing-words" aria-hidden="true" style={{ marginInline: `${before}px ${SPARE - before}px` }}>
+      <div ref={mirror} className="typing-words" dir={props.runs} aria-hidden="true" style={{ marginInline: ends(before, SPARE - before), ...turn }}>
         {`${text === '' ? (placeholder ?? '') : text}\u200b`}
       </div>
       <textarea
         ref={area}
         className={`typing-area ${props.className}`}
-        dir={direction}
+        dir={props.runs ?? direction}
+        style={turn}
         aria-label={props.label}
         aria-describedby={props.describedBy}
         placeholder={placeholder}

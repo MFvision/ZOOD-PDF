@@ -116,10 +116,15 @@ pub(crate) fn size_matching_width(had: &[f32], said: &Said<'_>, size: f32) -> f3
 /// the other way, and were seen to run its way all the same, as "GB 16" is in the
 /// cell of an Arabic table, they do so too.
 pub(crate) fn way_there(text: &Paragraph, lines: &[TextLine]) -> impl Fn(&str) -> Direction {
+    let (set, so) = (text.direction, runs_as_set(text, lines));
+    move |words| if so { set } else { way_of(words, set) }
+}
+
+/// Whether the words of a text run as its box does whatever script they are in.
+fn runs_as_set(text: &Paragraph, lines: &[TextLine]) -> bool {
     let set = text.direction;
     let seen = |line: &TextLine| line.way_seen() == Some(set);
-    let so = way_of(&text.text, set) != set && lines.iter().any(seen);
-    move |words| if so { set } else { way_of(words, set) }
+    way_of(&text.text, set) != set && lines.iter().any(seen)
 }
 
 /// Refuses letters of a size that nobody could read or see whole.
@@ -780,6 +785,14 @@ impl Document {
         let loose = hidden || fonts.in_shapes(&how.held);
         let asked = asked_about(&how, &para, &lines, loose, around);
         room::measure(self, index, &asked)
+    }
+
+    /// Whether other words in the place of a paragraph run as its box does
+    /// whatever script they are in, and not each text its own way: what a host
+    /// has to know to show them while they are typed.
+    pub fn text_runs_as_set(&self, index: usize, para_index: usize) -> Result<bool, CoreError> {
+        let (para, how, _) = self.paragraph(index, para_index)?;
+        Ok(runs_as_set(&para, &how.lines))
     }
 
     /// Whether all of a box is on the page, once it is moved `by`.

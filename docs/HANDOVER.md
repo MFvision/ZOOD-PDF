@@ -1591,6 +1591,15 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   edge the lines start, `/Words` which way they run where that is another. Where the words before were
   of the other script too, and ran the way of their place all the same, those after them do: «32 GB» in
   the place of «16 GB».
+- **While it is typed (L185, 2027-01-02)** the box showed ".It ends here" where the page had "It ends
+  here.": it ran the way of the Arabic text. `wayOf` in `typeset.ts` is `way_of` again, and `TypingBox`
+  takes the way its words run (`runs`) apart from the edge they start at (`direction`). Whether other
+  words keep the way of their place the engine says in `text.room` (`runsAsSet`), because only it sees
+  how the letters stood.
+- **An English sentence came at three quarters of the size (L195, 2027-01-02)** in the place of an Arabic
+  one: the size is matched by how wide the old words are in the new face, and a Latin face has an empty
+  box for each Arabic letter. A face without half of their letters is not measured by them now
+  (`size_matching_width`).
 - **Writing.** The lines of a corrected text run the way the whole text does, whichever word one of
   them begins with (`Said::running`, `Levels` in `bidi.rs`), as in the box it is typed in. A `%` or
   `°` stays on the side of its number where the page has it (`Signs`): by the standard, and in every

@@ -28,6 +28,8 @@ export interface TextReplaced extends TextPlaced {
 export interface TextRoom {
   width: number;
   height: number;
+  /** Words in any script run as its box does here: "GB 16" in the cell of an Arabic table. */
+  runsAsSet: boolean;
 }
 
 /** New text, in points from the page's top-left corner. */

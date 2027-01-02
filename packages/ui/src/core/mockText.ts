@@ -230,7 +230,7 @@ export class MockText {
   }
 
   /** To the page's margin, or the next block down or beside it. */
-  room({ page, para }: { page: number; para: number }): { width: number; height: number } {
+  room({ page, para }: { page: number; para: number }): { width: number; height: number; runsAsSet: boolean } {
     const block = this.at(page, para);
     const others = this.blocks(page).filter((other) => other !== block);
     const level = others.filter((other) => other.y < block.y + block.height && other.y + other.height > block.y);
@@ -241,7 +241,7 @@ export class MockText {
         ? right - Math.max(Math.min(MARGIN, block.x), ...level.filter((other) => other.x + other.width <= block.x).map((other) => other.x + other.width))
         : Math.min(Math.max(this.page.width - MARGIN, right), ...level.filter((other) => other.x >= right).map((other) => other.x)) - block.x;
     const bottom = Math.min(Math.max(this.page.height - MARGIN, block.y + block.height), ...under.map((other) => other.y));
-    return { width, height: bottom - block.y };
+    return { width, height: bottom - block.y, runsAsSet: false };
   }
 
   private blocks(page: number): MockBlock[] {

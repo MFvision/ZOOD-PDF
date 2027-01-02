@@ -139,7 +139,12 @@ pub fn call(
         }
         "room" => {
             let a: Which = args(json)?;
-            Reply::of(&doc.text_room(a.page, a.para)?)
+            let room = doc.text_room(a.page, a.para)?;
+            Reply::of(&json!({
+                "width": room.width,
+                "height": room.height,
+                "runsAsSet": doc.text_runs_as_set(a.page, a.para)?,
+            }))
         }
         "numbers" => {
             let a: Which = args(json)?;

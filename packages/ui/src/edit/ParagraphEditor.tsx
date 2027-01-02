@@ -24,7 +24,7 @@ import { KeptNumbers, swapped } from './numbers';
 import type { TextNumbers } from './numbers';
 import { ROUND_WORDS, TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
-import { fromFirstWords, leadingOf, matchedTo, typeset, useFace } from './typeset';
+import { fromFirstWords, leadingOf, matchedTo, typeset, useFace, wayOf } from './typeset';
 import type { SetLine } from './typeset';
 import { useHand, useNow } from './useHand';
 import type { Carriable } from './useHand';
@@ -266,6 +266,8 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
         label={t('edit.editorLabel', { index: paragraph.index + 1 })}
         describedBy="edit-editor-hint"
         direction={paragraph.direction}
+        // As the core will set them; until it has said, as they are.
+        runs={room && !room.runsAsSet ? wayOf(text, paragraph.direction) : paragraph.direction}
         alignment={paragraph.alignment}
         start={(paragraph.direction === 'rtl' ? paragraph.x + paragraph.width : paragraph.x) * scale}
         top={paragraph.y * scale}
