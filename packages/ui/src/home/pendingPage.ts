@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { installEarlyMoves } from '../embed/earlyMoves';
+import type { PagePlace } from '../embed/placeOnPage';
 import { useAppState, useServices } from '../state/AppContext';
 
 /**
@@ -13,11 +14,22 @@ import { useAppState, useServices } from '../state/AppContext';
  * — carries it out.
  */
 let pending: number | null = null;
+/** Where on that page: a tab come back to is where it was left. Null is its start. */
+let pendingPlace: PagePlace | null = null;
+/**
+ * It is gone to even when that page is on screen: a place on it is, and so is
+ * its start when the view was just sent to a place on it. The page typed again
+ * on a slow computer, just after coming back to a tab, was taken for reached
+ * and the view stayed at the place the tab was left at (L153).
+ */
+let mustGo = false;
 /** Asked for in the file on screen, not for one about to open: another file never goes to it. */
 let pendingHere = false;
 /** The view has been sent there, and is looked at once more before it is let go of. */
 let sentTo = false;
 let asked = 0;
+/** Which request it is: the same page asked for again, for its start and not the place a tab was left at, is another. */
+let request = 0;
 /**
  * What the person did to move the view while the page asked for was waited for
  * (`onceThere`). It moved the page then on screen, and was gone when the view
@@ -48,13 +60,16 @@ export const LOAD_MS = 5 * 60_000;
 const LOOK_MS = 250;
 const listeners = new Set<() => void>();
 
-export function requestPage(page: number, here = false): void {
+export function requestPage(page: number, here = false, place: PagePlace | null = null): void {
+  mustGo = place !== null || wantedPlace() !== null;
   pending = page;
+  pendingPlace = place;
   pendingHere = here;
   sentTo = false;
   // Another page now: what was pressed counted from the one before.
   early = [];
   asked += 1;
+  request += 1;
   for (const listener of listeners) listener();
 }
 
@@ -83,13 +98,21 @@ export function wantedHere(): number | null {
   return pendingHere ? pending : null;
 }
 
+/** Where on the page asked for, or null for its start. */
+export function wantedPlace(): PagePlace | null {
+  return pending === null ? null : pendingPlace;
+}
+
 /**
  * The page the view is on its way to (`embed/journeys.ts`), null once it is
  * there. The page the toolbar says is measured on the way and can be any.
  */
 let heading: number | null = null;
+/** Where on that page it is going. */
+let headingPlace: PagePlace | null = null;
 
-export function headFor(page: number | null): void {
+export function headFor(page: number | null, place: PagePlace | null = null): void {
+  headingPlace = place;
   if (heading === page) return;
   heading = page;
   for (const listener of listeners) listener();
@@ -98,6 +121,11 @@ export function headFor(page: number | null): void {
 /** The page asked for in the file on screen, waited for or on its way: what Next and Previous page count from. */
 export function headedPage(): number | null {
   return wantedHere() ?? heading;
+}
+
+/** Where on that page (`headedPage`), or null for its start. */
+export function headedPlace(): PagePlace | null {
+  return wantedHere() === null ? headingPlace : pendingPlace;
 }
 
 export function useHeadedPage(): number | null {
@@ -192,12 +220,14 @@ function subscribe(listener: () => void): () => void {
 }
 
 const read = () => pending;
+const readRequest = () => request;
 
 /** Mounted once in the shell: goes to the requested page when the document can show it. */
 export function PendingPage(): null {
   const state = useAppState();
   const services = useServices();
   const wanted = useSyncExternalStore(subscribe, read, read);
+  const which = useSyncExternalStore(subscribe, readRequest, readRequest);
   const goToPage = services.goToPage;
   const pageInView = services.pageInView;
   useEffect(() => installEarlyMoves(onceThere, onceArrived, afterOthers), []);
@@ -215,7 +245,8 @@ export function PendingPage(): null {
     const timer = setInterval(() => {
       // Another page asked for since, and this look not stopped yet: that one is
       // not to be let go of because this one was reached.
-      if (pending !== wanted) {
+      // The same page asked for again is another request too.
+      if (pending !== wanted || request !== which) {
         clearInterval(timer);
         return;
       }
@@ -231,7 +262,8 @@ export function PendingPage(): null {
       // the end may never come to the top (the view cannot scroll past the
       // last page): on screen after being sent there twice is arrived, so the
       // view is never held there against the person's own scrolling.
-      const there = shown !== null && (shown.page === wanted || (sent >= 2 && shown.visible.includes(wanted)));
+      const sentThere = sent > 0 || !mustGo;
+      const there = shown !== null && sentThere && (shown.page === wanted || (sent >= 2 && shown.visible.includes(wanted)));
       // Let go of one look later: until then Next page counts from it, not from
       // the page the toolbar still says while the view settles.
       if (there && !arrived) {
@@ -245,9 +277,9 @@ export function PendingPage(): null {
       }
       sent += 1;
       pageSent();
-      goToPage(wanted, 'instant');
+      goToPage(wanted, 'instant', wantedPlace());
     }, LOOK_MS);
     return () => clearInterval(timer);
-  }, [goToPage, pageInView, pages, wanted]);
+  }, [goToPage, pageInView, pages, wanted, which]);
   return null;
 }

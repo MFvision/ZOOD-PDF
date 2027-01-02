@@ -70,10 +70,6 @@ function openZoomOf(zoom: OpenZoom, file: string): KeptZoom {
   return zoom === 'remember' ? (rememberedZoom(file) ?? 'fit-width') : ZOOMS[zoom];
 }
 
-export function applyOpenZoom(registry: PluginRegistry, zoom: OpenZoom, file: string): void {
-  setZoom(registry, openZoomOf(zoom, file));
-}
-
 /** Above this, fitting the width only blows a small page up (a photo made into a PDF opened at 279 %). */
 const FIT_WIDTH_MOST = 1.5;
 
@@ -93,6 +89,28 @@ export function applyOpenSettings(registry: PluginRegistry, file: string): void 
   // One page at a time fits each page already.
   if (settings.pageLayout !== 'single') setZoom(registry, zoom);
   if (settings.pageLayout !== 'single' && settings.openZoom === 'fit-width') wholeWhenSmall(registry);
+}
+
+/* ---- The layout of a file shown again ------------------------------------ */
+
+/** Every layout command there is, each once. */
+const EVERY_LAYOUT_COMMAND = [...new Set(Object.values(LAYOUT_COMMANDS).flat())];
+
+/** How the pages on screen are laid out, in the commands that lay them out so. Empty while no file is open. */
+export function layoutNow(registry: PluginRegistry): readonly string[] {
+  return EVERY_LAYOUT_COMMAND.filter((command) => commandActive(registry, command));
+}
+
+/**
+ * The view of a file shown again: come back to from another tab, or its new
+ * bytes after a change. EmbedPDF opens both as a file it has never seen, in
+ * one long strip, so "One page at a time" and two pages side by side were lost
+ * at every change of tabs and every change to the file (2027-01-01). Its
+ * layout first, as it was, then its zoom: a layout fits the pages anew.
+ */
+export function applyViewAgain(registry: PluginRegistry, layout: readonly string[], zoom: KeptZoom | null): void {
+  for (const command of layout) if (!commandActive(registry, command)) runCommand(registry, command);
+  setZoom(registry, zoom ?? (layout.includes('scroll:horizontal') ? 'fit-page' : 'fit-width'));
 }
 
 /** How often, and how many times, the room a file opens in is looked at. */

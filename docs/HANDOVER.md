@@ -414,6 +414,20 @@ place. It could not be read, but it showed where the word had been and something
 
 Tests: `shadowed_titles.rs`, `glow.rs`, and a slow file in `hostile.rs`. Linux only; not seen in the app on a Mac or
 Windows. Left: a title drawn twice over itself in one font (Cairo) keeps a few faint points.
+## A file comes back where it was: tabs, page layout, Organize pages, Edit text (2027-01-02, L153 of `docs/bugs/BUGS.md`)
+
+- **Coming back to a tab went to the top of its page.** A tab now keeps the place on the page with the page
+  (`embed/placeOnPage.ts`, `DocTab.place`), and it is gone to once the page is laid out. The same page asked for twice on
+  a slow computer was taken for reached before it was: every request is now gone to once (`home/pendingPage.ts`).
+- **The page layout (one page, two pages, a book) was lost** on coming back to a tab and after a change to the file. It is
+  set again before the zoom, which depends on it (`applyViewAgain` in `embed/embedSettings.ts`).
+- **After a change in Organize pages or Edit text the file was shown from page 1**, and **Edit text chosen on page 41
+  opened page 1**. The page that was open is read as the other engine is asked for, and gone to on the other side. In
+  Organize pages nothing is scrolled to: a page asked for there is a page chosen, with Delete a key away. Two tests of
+  `organize.spec.ts` expected page 1 after a change and now expect the page that was open.
+
+Tests: `placeOnPage.test.ts`, `reader-basics.spec.ts` (two groups, some on a slowed computer). Run on Linux only. A start
+of ZOOD with last time's tabs still opens each at the top of its page, as before.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

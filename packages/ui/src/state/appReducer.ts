@@ -122,7 +122,7 @@ export type AppAction =
   /** `keepError`: going back to a tab already open, which says nothing about the error on screen. */
   | { type: 'DOCUMENT_LOADING'; name: string; keepError?: boolean }
   /** `stack`: the same document, opened again by the other engine, with its undo history. */
-  | { type: 'DOCUMENT_OPENED'; document: DocumentInfo; keepError?: boolean; stack?: EditStack }
+  | { type: 'DOCUMENT_OPENED'; document: DocumentInfo; keepError?: boolean; stack?: EditStack; /** The page it is open at already: the same file, handed to the other engine. */ page?: number }
   | { type: 'DOCUMENT_FAILED'; error: TKey; name?: string }
   | { type: 'DOCUMENT_CLOSED' }
   | { type: 'PASSWORD_NEEDED'; name: string; wrong: boolean }
@@ -388,8 +388,8 @@ function reduce(state: AppState, action: AppAction): AppState {
       return action.keepError && state.errorName !== null
         ? { ...state, loadingName: action.name }
         : { ...state, loadingName: action.name, error: null, errorName: null };
-    case 'DOCUMENT_OPENED':
-      return {
+    case 'DOCUMENT_OPENED': {
+      const opened: AppState = {
         ...state,
         // From the home screen, the panels open as Settings › Viewing says;
         // between documents they stay as the person left them.
@@ -412,6 +412,11 @@ function reduce(state: AppState, action: AppAction): AppState {
         // (First Five, Abu Fahad).
         organize: { selection: NO_SELECTION, revision: state.organize.revision + 1, busy: false },
       };
+      if (action.page === undefined || action.page <= 1) return opened;
+      const at = scrollTo(opened, action.page);
+      // Organize pages takes a page asked for as one chosen, with Delete a key away: there it is only remembered.
+      return state.edit.active ? at : { ...at, scrollRequest: null };
+    }
     case 'DOCUMENT_FAILED':
       return { ...state, loadingName: null, error: action.error, errorName: action.name ?? null, passwordPrompt: null, switching: null };
     case 'SWITCH_ENGINE':

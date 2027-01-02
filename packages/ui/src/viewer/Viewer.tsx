@@ -22,6 +22,13 @@ export function Viewer() {
   const visible = useSharedObserver(containerRef, '0px', VISIBILITY_THRESHOLDS);
   const ratios = useRef(new Map<number, number>());
   const scrollRatio = useRef(0);
+  /** The page last asked for and where the view was then: still there, a new zoom keeps that page's start in view. */
+  const asked = useRef<{ page: number; top: number } | null>(null);
+  const showPage = (page: number) => {
+    const element = containerRef.current;
+    element?.querySelector<HTMLElement>(`[data-page="${page}"]`)?.scrollIntoView({ block: 'start' });
+    asked.current = element ? { page, top: element.scrollTop } : null;
+  };
   const info = state.document;
 
   // The page with the largest visible share is the current page (lowest index wins ties).
@@ -74,15 +81,16 @@ export function Viewer() {
   useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
-    element.scrollTop = scrollRatio.current * element.scrollHeight;
+    // The first fit to the window comes just after the page asked for (Edit
+    // text chosen on page 41), and sent the view back to page 1.
+    if (asked.current && Math.abs(element.scrollTop - asked.current.top) < 2) showPage(asked.current.page);
+    else element.scrollTop = scrollRatio.current * element.scrollHeight;
   }, [state.zoom]);
 
   const request = state.scrollRequest;
   useEffect(() => {
     if (!request) return;
-    containerRef.current
-      ?.querySelector<HTMLElement>(`[data-page="${request.page}"]`)
-      ?.scrollIntoView({ block: 'start' });
+    showPage(request.page);
   }, [request]);
 
   if (!info || !doc) return null;

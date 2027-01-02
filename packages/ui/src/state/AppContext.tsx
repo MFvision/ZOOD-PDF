@@ -50,6 +50,8 @@ import type { PageInView } from '../embed/embedControl';
 import { EMBED_COMMANDS, FILL_FORM_COMMAND, NO_TOGGLES, addRedactionMarks, applyRedactionsWith, capability, commandActive, disabledCategories, ownHistoryCommands, pageInView, printAllowed, recheckCommands, runCommand, scrollToPage, setKeyboard, watch, watchActiveDocument, watchPendingRedactions, watchToggles } from '../embed/embedControl';
 import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedControl';
 import { installViewText } from '../embed/embedText';
+import { placeOnPage } from '../embed/placeOnPage';
+import type { PagePlace } from '../embed/placeOnPage';
 import { keepPlace } from '../embed/samePlace';
 import { tookToo } from '../redact/tookToo';
 import type { RedactAnswer } from '../redact/tookToo';
@@ -99,7 +101,7 @@ import type { OcrLanguage } from '../ocr/engine';
 import { PLAIN_READING, movedTo, readScans, writeRead } from '../ocr/run';
 import type { OcrProgress, OcrScope, ReadOptions } from '../ocr/run';
 import { runSelfCheck } from '../ocr/selfCheck';
-import { HOLD_MS, forgetWantedHere, holdPages, pageGoneTo, pagesHeld, requestPage, wantedHere, wantedPage } from '../home/pendingPage';
+import { HOLD_MS, forgetWantedHere, headedPage, headedPlace, holdPages, pageGoneTo, pagesHeld, requestPage, wantedHere, wantedPage, wantedPlace } from '../home/pendingPage';
 import { MAX_TABS, MAX_TABS_OUTSIDE, addToGroup, driveOf, groupTabs as groupTabList, insertAfter, isGroupColour, moveTab as moveTabIn, neighbourOf, pruneGroups, sameBytes, tabOf, ungroupAll, ungroupTab } from './tabs';
 import type { DocTab, TabGroup } from './tabs';
 
@@ -364,6 +366,7 @@ export interface AppServices {
   embedRegistry: PluginRegistry | null;
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
   embedOpened: () => void;
+  embedSettled: (moved: boolean) => void;
   /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
   embedLoaded: (bytes: ArrayBuffer, id: string) => void;
   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
@@ -393,7 +396,7 @@ export interface AppServices {
   /** Stops preparing a print by pages. */
   cancelPrint: () => void;
   /** Brings a page (one-based) to the top of the view on screen; smoothly unless told `instant`. */
-  goToPage: (page: number, behavior?: ScrollBehavior) => void;
+  goToPage: (page: number, behavior?: ScrollBehavior, place?: PagePlace | null) => void;
   /** The page the view on screen really shows, and every page partly on screen; null while no view can say (EmbedPDF not ready). */
   pageInView: () => PageInView | null;
   /** Organize pages: one change to the pages of the open document; `blobs` go with it to the core. `false` if it failed. */
@@ -817,6 +820,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [keepLayerOwn]);
   // The page to come back to when the view reopens a copy of the same file.
   const returnToPage = useRef<number | null>(null);
+  /** EmbedPDF's view is the one on screen (`embedShowing` below). */
+  const embedShowingRef = useRef(false);
   const syncedRevision = useRef(0);
   const wasWarraqs = useRef(false);
   /** A switch between the engines is being carried out (the effect below). */
@@ -886,6 +891,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     syncedRevision.current = 0;
     dispatch({ type: 'SWITCH_DONE' });
     viewEntry.current = null;
+    // Its page is not one to go to in the next document.
+    returnToPage.current = null;
     setHistory(EMPTY_EDIT_STACK);
     // The next document's marks are counted when the view shows it.
     setPendingRedactions(0);
@@ -1336,10 +1343,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (parked) tabHistories.leave(parked.key, parkedAt === null ? EMPTY_EDIT_STACK : historyToLeave.current());
         let history: AppState['edit']['stack'] | undefined;
         // The page the file on screen is on, or was asked for: read again in place, it comes back there.
-        const pageHere = wantedHere() ?? stateRef.current.currentPage;
+        const pageHere = wantedHere() ?? returnToPage.current ?? stateRef.current.currentPage;
         // And the tab being left the page it is on now: a page turned a moment
         // before the other tab was clicked arrives while that file opens (row G23).
-        if (parked) parked = { ...parked, page: pageHere };
+        // And where on that page: coming back went to its top (L153).
+        const placeHere = headedPage() !== null ? headedPlace() : embedShowingRef.current && embedRef.current ? placeOnPage(embedRef.current, pageHere) : null;
+        if (parked) parked = { ...parked, page: pageHere, place: placeHere };
         // A page asked for in the file being left is kept with its tab, not gone to in this one.
         forgetWantedHere();
         // Held from here, not from when the view takes the file up: the page box shows first.
@@ -1356,8 +1365,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           tabList = tabList.map((tab) => (tab.key === switching ? { ...tab, parked: null, saved: undefined, lazy: false, password, edited: tab.edited || options?.unsaved === true } : tab));
           live = switching;
           setSaveTarget(back.save);
-          const page = Math.min(switching === activeTabRef.current ? pageHere : back.page, opened.pageCount);
-          if (page > 1) requestPage(page, true);
+          const at = switching === activeTabRef.current ? { page: pageHere, place: placeHere } : back;
+          const page = Math.min(at.page, opened.pageCount);
+          const place = page === at.page ? (at.place ?? null) : null;
+          if (page > 1 || place) requestPage(page, true, place);
         } else {
           live = nextTabKey.current++;
           // Without a tab to go back to, the live document is let go of here.
@@ -2118,7 +2129,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** EmbedPDF opened a file: a switch back to it is complete. */
   const embedOpened = useCallback(() => {
     const page = returnToPage.current;
-    returnToPage.current = null;
     // A copy of the same file, reopened: back to where the person was.
     if (page !== null && page > 1 && embedRef.current) {
       const registry = embedRef.current;
@@ -2129,13 +2139,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'SWITCH_DONE' });
   }, []);
 
+  /**
+   * New bytes of the open file are laid out, at the zoom they were at: to the
+   * page again, unless the person has moved on. Gone to as the file opened
+   * (above), it was often lost: the file had no pages yet to go to.
+   */
+  const embedSettled = useCallback((moved: boolean) => {
+    const page = returnToPage.current;
+    returnToPage.current = null;
+    const registry = embedRef.current;
+    if (page !== null && page > 1 && registry && !moved) scrollToPage(registry, page, 'instant');
+  }, []);
+
   const runEmbedCommand = useCallback((command: string) => {
     if (embedRef.current) runCommand(embedRef.current, command);
   }, []);
 
   const warraqOwns = warraqOwnsDocument(state);
   const embedShowing = state.view === 'viewer' && documentBytes !== null && !warraqOwns;
-  const embedShowingRef = useRef(embedShowing);
   useEffect(() => {
     embedShowingRef.current = embedShowing;
   }, [embedShowing]);
@@ -2482,6 +2503,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     wasWarraqs.current = warraqOwns;
     switchInFlight.current = true;
+    // The page that is open, on the other side as well: Edit text chosen on
+    // page 41 opened page 1, and after a change there or in Organize pages
+    // the file was shown from page 1 again (2027-01-01). Read now: the view
+    // coming on screen with the old bytes may say page 1 while it is laid out.
+    const leftAt = stateRef.current.currentPage;
     const done = () => {
       switchInFlight.current = false;
       dispatch({ type: 'SWITCH_DONE' });
@@ -2546,6 +2572,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         changeDocument({
           type: 'DOCUMENT_OPENED',
           stack: history.stack,
+          page: leftAt,
           document: {
             id: opened.id,
             name,
@@ -2577,6 +2604,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // At once, not when the effect runs: from here these bytes are the
       // view's side of the file, until it has loaded them (`readView`).
       // Done when EmbedPDF has opened these bytes: `embedOpened`.
+      returnToPage.current = Math.min(leftAt, documentRef.current?.pageCount ?? leftAt);
       giveView(handBack);
     };
     void truth.handOverInTurn(carryOut).catch(() => {
@@ -3955,7 +3983,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [embedShowing, embedToggles, zoomMode, leftOpen, findOpen],
   );
 
-  const goToPage = useCallback((page: number, behavior?: ScrollBehavior) => {
+  const goToPage = useCallback((page: number, behavior?: ScrollBehavior, place: PagePlace | null = null) => {
     const registry = embedRef.current;
     // EmbedPDF's view not attached yet: nothing can move. Saying the page
     // changed anyway would tell a waiting search hit it had arrived.
@@ -3965,10 +3993,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // break-test, 2026-12-31): gone to as soon as that is set. Another page
       // asked for before the first is reached takes its place.
       const wanted = wantedHere();
-      if (!registry || pagesHeld() || (wanted !== null && wanted !== page)) requestPage(page, true);
+      if (!registry || pagesHeld() || (wanted !== null && (wanted !== page || wantedPlace() !== place))) requestPage(page, true, place);
       else {
         pageGoneTo();
-        scrollToPage(registry, page, behavior);
+        scrollToPage(registry, page, behavior, place);
       }
     } else dispatch({ type: 'SCROLL_TO_PAGE', page });
   }, []);
@@ -4316,6 +4344,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       attachFormChecks,
       embedRegistry: embed,
       embedOpened,
+      embedSettled,
       embedLoaded,
       viewFailed,
       runEmbedCommand,
@@ -4417,6 +4446,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       attachFormChecks,
       embed,
       embedOpened,
+      embedSettled,
       embedLoaded,
       viewFailed,
       runEmbedCommand,

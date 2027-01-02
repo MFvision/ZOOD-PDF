@@ -2,6 +2,7 @@ import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { PdfErrorCode, PdfTaskHelper, Task } from '@embedpdf/models';
 import type { PdfErrorReason } from '@embedpdf/models';
 import { headedPage } from '../home/pendingPage';
+import type { PagePlace } from './placeOnPage';
 import { turnAgain } from './earlyMoves';
 import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
@@ -30,7 +31,7 @@ interface Commands {
 interface Scroll {
   getCurrentPage(): number;
   getPageChangeState(): { isChanging: boolean; targetPage?: number };
-  scrollToPage(options: { pageNumber: number; behavior?: ScrollBehavior }): void;
+  scrollToPage(options: { pageNumber: number; behavior?: ScrollBehavior; pageCoordinates?: PagePlace }): void;
   getMetrics(): { currentPage: number; visiblePages: number[] };
   onPageChange: Hook<{ documentId?: string; pageNumber: number; totalPages: number }>;
 }
@@ -248,8 +249,13 @@ export function printAllowed(registry: PluginRegistry): boolean {
   return document.isOwnerUnlocked === true || (document.permissions & PRINT_PERMISSION) !== 0;
 }
 
-export function scrollToPage(registry: PluginRegistry, page: number, behavior?: ScrollBehavior): void {
-  capability<Scroll>(registry, 'scroll')?.scrollToPage({ pageNumber: page, ...(behavior ? { behavior } : {}) });
+/** To a page's start, or to a place on it (`placeOnPage`). */
+export function scrollToPage(registry: PluginRegistry, page: number, behavior?: ScrollBehavior, place?: PagePlace | null): void {
+  capability<Scroll>(registry, 'scroll')?.scrollToPage({
+    pageNumber: page,
+    ...(behavior ? { behavior } : {}),
+    ...(place ? { pageCoordinates: place } : {}),
+  });
 }
 
 /**

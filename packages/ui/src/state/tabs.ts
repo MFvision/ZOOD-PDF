@@ -1,3 +1,5 @@
+import type { PagePlace } from '../embed/placeOnPage';
+
 /**
  * Document tabs: several PDFs open in one window, as a browser keeps pages.
  * One tab is live — its document is the one the views and tools work on —
@@ -24,6 +26,8 @@ export interface DocTab<Save = unknown> {
   password?: string;
   /** 1-based. */
   page: number;
+  /** Where on that page the person was, when it is not its start. */
+  place?: PagePlace | null;
   /** Changed since it was opened or last saved. */
   edited: boolean;
   /** A drive's claim on Save, kept while the tab is parked. */

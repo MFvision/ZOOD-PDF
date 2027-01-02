@@ -15,13 +15,13 @@ import {
   focusPagesIfIdle,
   holdReadingEdge,
   holdStart,
-  setZoom,
   keepWheelWhileSettling,
   watchZoom,
   whenLaidOut,
 } from './embedControl';
-import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
+import { LAYOUT_COMMANDS, applyOpenSettings, applyPageLayout, applyViewAgain, comeBackPanel, layoutNow, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
+import type { PageLayout } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
 import { installReadingOrder } from './embedText';
@@ -100,6 +100,8 @@ export interface EmbedViewerProps {
   onError?: (firstOpen: boolean) => void;
   /** EmbedPDF has opened the bytes it was given (these, by identity). */
   onOpened?: (bytes: ArrayBuffer) => void;
+  /** The file on screen, or its new bytes, has its layout and zoom. `moved`: the person has scrolled since they came. */
+  onSettled?: (moved: boolean) => void;
   /** These bytes are loaded: from here the view's own copy of them can be read back. */
   onLoaded?: (bytes: ArrayBuffer, documentId: string) => void;
 }
@@ -168,7 +170,7 @@ function useNight(theme: EmbedViewerProps['theme'], setting: 'off' | 'on' | 'dar
   return theme === 'dark' || (theme === 'system' && systemDark);
 }
 
-export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened, onLoaded }: EmbedViewerProps) {
+export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = false, onRegistry, onError, onOpened, onSettled, onLoaded }: EmbedViewerProps) {
   const registryRef = useRef<PluginRegistry | null>(null);
   /** EmbedPDF's element: its theme is set on it, not through the config it started with. */
   const containerRef = useRef<{ setTheme(preference: EmbedViewerProps['theme']): void } | null>(null);
@@ -181,6 +183,10 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   // Whether they are to show in the file just opened, until its view is set:
   // the next file, or an edit, a moment later would read them as put away.
   const panelDueRef = useRef<boolean | null>(null);
+  // The same for how its pages are laid out. With each, the setting it was
+  // left under: one changed since is the newer wish.
+  const layoutsRef = useRef(new Map<string, { layout: readonly string[]; setting: PageLayout }>());
+  const layoutDueRef = useRef<readonly string[] | null>(null);
   /**
    * The opening view still owed to the file on screen: Settings › Viewing
    * the first time it is shown, the zoom it was left at when it comes back.
@@ -288,6 +294,12 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // thumbnails away, so a tab come back to had lost them (2026-12-31).
     if (!same && shownRef.current !== null && previous) panelsRef.current.set(shownRef.current, panelNow);
     panelDueRef.current = same ? panelNow : (panelsRef.current.get(currentName) ?? getSettings().pagePanel);
+    const setting = getSettings().pageLayout;
+    const pagesNow = layoutDueRef.current ?? layoutNow(registry);
+    if (!same && shownRef.current !== null && previous) layoutsRef.current.set(shownRef.current, { layout: pagesNow, setting });
+    const left = layoutsRef.current.get(currentName);
+    const layout = same ? pagesNow : left?.setting === setting ? left.layout : LAYOUT_COMMANDS[setting];
+    layoutDueRef.current = layout;
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
@@ -362,6 +374,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
       const owed = owedRef.current?.name === currentName ? owedRef.current : null;
       panelDueRef.current = null;
+      const pages = layoutDueRef.current ?? layout;
+      layoutDueRef.current = null;
       // From here its zoom is the person's own: what is set below, and what they change after.
       ownZoomRef.current = documentId;
       // A view setting that fails never fails the open.
@@ -372,7 +386,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           if (owed.again) {
             // Its thumbnails first: the zoom fits the room they leave.
             comeBackPanel(registry, panelsRef.current.get(currentName));
-            applyOpenZoom(registry, 'remember', currentName);
+            applyViewAgain(registry, pages, rememberedZoom(currentName));
           } else {
             applyOpenSettings(registry, currentName);
           }
@@ -395,10 +409,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
             focusPagesIfIdle();
           }, 160);
         } else if (same) {
-          // An edit keeps the view the file was in: its page thumbnails, then its zoom.
+          // An edit keeps the view the file was in: its page thumbnails, its layout, then its zoom.
           if (keptPanel !== null) setPagePanel(registry, keptPanel);
-          if (keptZoom !== null) setZoom(registry, keptZoom);
+          applyViewAgain(registry, pages, keptZoom);
         }
+        setTimeout(() => openedRef.current === documentId && onSettled?.(movedSince(arrivedAt)), 140);
       } catch (error) {
         uiLog(`view settings not applied to ${currentName}: ${String(error)}`);
       }
@@ -468,6 +483,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     if (layoutRef.current === settings.pageLayout) return;
     layoutRef.current = settings.pageLayout;
     if (!registryRef.current || !shownRef.current) return;
+    if (layoutDueRef.current) layoutDueRef.current = LAYOUT_COMMANDS[settings.pageLayout];
     try {
       applyPageLayout(registryRef.current, settings.pageLayout);
     } catch (error) {

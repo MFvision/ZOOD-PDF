@@ -41,6 +41,9 @@ const MOVING_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home
 interface Destination {
   pageNumber: number;
   behavior?: ScrollBehavior;
+  pageCoordinates?: { x: number; y: number };
+  alignX?: number;
+  alignY?: number;
 }
 interface Metrics {
   currentPage: number;
@@ -234,7 +237,8 @@ export function installJourneys(registry: PluginRegistry): () => void {
     asked = id ? { page: to.pageNumber, documentId: id } : null;
     again = 0;
     window.addEventListener('wheel', onWheelUnderWay, underWay);
-    headFor(going?.to.pageNumber ?? null);
+    // A place asked for in the middle of the view (a search hit) is not the one at its top.
+    headFor(going?.to.pageNumber ?? null, to.alignX === undefined && to.alignY === undefined ? to.pageCoordinates : null);
     restIn(START_MS);
     original.call(plugin, to, documentId);
   };
