@@ -974,6 +974,11 @@ export function opensPdfs(words: string): boolean {
   return OPENS_PDFS.test(onePdf(normalize(words)).replace(/(^| )ال (?=pdf(?: |$))/g, '$1'));
 }
 
+/** The letters, the size or the colour of a menu: how it is laid out is another matter. */
+const OF_ITS_LOOKS =
+  /\b(?:text|writing|words?|wording|letters?|fonts?|icons?|big|bigger|large|larger|small|smaller|tiny|bold|colou?rs?|red|blue|green|black|white|gr[ae]y|yellow|orange|purple|pink|brown)\b|(?:^| )(?:ال|بال)?(?:خط|نص|كلام|كتابه|حروف|كلمات|لون|الوان|ايقونات|اكبر|اصغر|كبر|صغر|كبير|كبيره|صغير|صغيره|احمر|ازرق|اخضر|اسود|ابيض|اصفر|رمادي|برتقالي|بنفسجي|وردي|بني)(?= |$)/;
+const OF_ICONS = /\bicons?\b|(?:^| )(?:ال)?ايقونات(?= |$)/;
+
 /**
  * The setting `words` ask about, and the choice they name; null when they
  * name no setting. `desktop`: the desktop app's settings count too.
@@ -1002,6 +1007,12 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
   }
   if (!found && asksItsOwn(said)) return null;
   if (!found) return bareChoice(words, said, desktop) ?? choiceAlone(words, said, desktop);
+  // "Make the text in the menus bigger" turned them into sub-menus: the menu's name is its choice's as well.
+  if (found.entry.id === 'menuBar' && OF_ITS_LOOKS.test(said)) {
+    const icons = SETTINGS_BOOK.find(({ id }) => id === 'iconSize');
+    if (!icons || !OF_ICONS.test(said)) return null;
+    found = { ...found, entry: icons };
+  }
   const { entry, invert } = found;
   if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
   const named = entry.kind === 'choice' ? choiceSaid(entry, said) : null;
