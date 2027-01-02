@@ -1,0 +1,75 @@
+L172 (a Windows PC without Microsoft's C++ runtime: ZOOD does not start, and a planted file beside a PDF is run), repair db7bf466
+and the engine change that rides on it, d011f22a (PDFium draws one page at a time), both on version 1.0's 6f785859
+Second judge, 2027-01-02. I cannot run Windows: the Windows part is READ FROM THE LOGS of three runs on GitHub's Windows, which
+the builder started and I fetched myself. The engine part was run here, Linux only, with PDFium 161 (the Mac app carries 155).
+NOT tried by anyone: a person's own PC; a double click in Explorer (GitHub's machine has no desktop); a Mac.
+
+Verdict: L172 PASSES at db7bf466. The PDFium lock PASSES at d011f22a (new row, nobody meets that fault in the app today).
+With these runs L160's owed start of the repaired Windows app is delivered too.
+
+1. What the repair is (read): build.rs copies msvcp140.dll, msvcp140_1.dll, vcruntime140.dll, vcruntime140_1.dll from the
+   Visual Studio that builds the app into resources/windows/runtime (a build that cannot find them stops);
+   tauri.windows.conf.json puts them beside the program; the program is linked with /DEPENDENTLOADFLAG:0xA00, so Windows
+   resolves what it needs at start only in ZOOD's own folder and System32; the Store package script carries them; the check
+   scripts/ci/alone-check.ps1 is in ci.yml, desktop-release.yml and desktop-windows.yml; desktop_contract.rs pins all of it.
+
+2. Is what GitHub built the commit that is handed over? (measured with git)
+   The proof workflow lays scripts/ci/proof-l172/repair.patch on 9d956f9d. Laid on 9d956f9d by me, the patch of the second
+   run gives exactly the tree of f18d2b66 (no difference): L160's repair + L172's + the lock.
+   daed6a17 -> db7bf466 (moved onto 6f785859): the same change (same patch id, every file's lines the same).
+   f18d2b66 against d011f22a in apps/desktop, scripts and .github: only ci.yml differs, by the Linux PDFium job that
+   6f785859 already had. So the Windows side of d011f22a is what was built; d011f22a itself was not built on Windows.
+   The join of L160 under the first branch (de23ec33) adds exactly the change of 746f290a that I passed (same patch id).
+
+3. BEFORE, run 53141327394 (job 164559526773), the test installer windows-20261231-1032, the runtime's files taken out of System32:
+   bare: opened=False ended='0xC0000135'   -> ZOOD does not start
+   laid (a file beside the PDF for each of the 40 library names in the program): MSVCP140.dll, MSVCP140_1.dll,
+   VCRUNTIME140.dll, VCRUNTIME140_1.dll were loaded FROM BESIDE THE PDF.
+   So the row, which I had only inferred from the installer's import table and Microsoft's page, is now measured.
+
+4. AFTER, run 53141860026 (job 164561263221, the first patch) and run 53289453078 (job 165030334066, the tree of f18d2b66,
+   installer 80,677,807 bytes, sha256 75C496E2...1B8D), the same machine state:
+   libraries beside the program: msvcp140_1.dll, msvcp140.dll, vcruntime140_1.dll, vcruntime140.dll, all 14.52.37029.0
+   bare:   opened=True; the runtime came from C:\Users\runneradmin\AppData\Local\ZOOD PDF\ (all four)
+   laid:   opened=True; from beside the PDF: nothing (40 names planted, pdfium.dll among them)
+   locked (ZOOD's own four taken away as well): ended 0xC0000135, from beside the PDF: nothing
+           -> the second lock holds: without its own copies ZOOD would rather not start than take the planted ones
+   Everything else the program had loaded lies in Windows' own folders or is the WebView's own file by its full path.
+   Second run: every step passed: the 29 open-a-file checks (cold, warm, three at once, background, Arabic name, long
+   path, save), the Store package (the four files are in it, check-store-package.ps1 passed), clippy, and on Windows
+   desktop_contract 22 passed and one_way 5 passed (one_way is L160's own test).
+   First run: the same three results; its job ended red for two other steps (a listing of a folder that did not exist,
+   and make-store-package.ps1 "Cannot bind argument to parameter 'Path'"), which the second patch mends.
+   Key lines of the three logs: /mnt/project-files/judge-finds/l172-judge2/github-logs/.
+
+5. What I looked for and did not find
+   Other programs in the installer that ask for a library at start: none (L160's evidence, 24 files).
+   Libraries asked for later by name (AI, Share, graphics): L160's repair takes the start folder off Windows' list in ZOOD's
+   first line; nothing planted was loaded during start and opening a PDF. Not exercised on Windows: the AI model, Share.
+   The check's list of names comes from one-byte text in the program; names kept as two-byte text are not in it. That
+   does not weaken point 4 (what is asked for at start is in the import table, one-byte), and later loads are L160's.
+   Threads off the core thread in the desktop host (sort.rs, ask/tidy.rs) only read text with our own reader (read).
+
+6. Limits, written for the record
+   a. The four files are Microsoft's own, not open source: Visual Studio's licence allows shipping them with an app, and
+      THIRD-PARTY-NOTICES.md names them. CLAUDE.md's licence rule lists open licences only: the coordinator may want the
+      owner to know. They are about 0.9 MB.
+   b. Copies beside the program are not renewed by Windows Update; each ZOOD release brings the ones of its build.
+   c. Not tried on a person's PC, nor by a double click in Explorer.
+
+7. The PDFium lock, d011f22a (Mac app's engine; run with PDFium on Linux)
+   Read: PDFium is called in one place only (PdfiumDoc::paint); the lock is taken before the document is opened there and
+   dropped after PDFium's objects are closed; our own reader's drawing of form boxes happens inside it too, and calls no
+   PDFium; a poisoned lock is taken over. In the app all documents live on one thread (core_bridge.rs), so nobody meets
+   the fault today (read, as the builder says).
+   The repair's test pdfium_at_once (8 threads): without the lock (d011f22a with pdfium_backend.rs of db7bf466)
+   FAILED 4 of 4; with it passed 4 of 4 (and 4 of 4 at f18d2b66). pdfium_library (L160) passes with it.
+   My own test (judge_at_once.rs in the shared folder; other folders, up to three pages a file, 2, 3, 4, 8 and 16 threads,
+   scales 0.08 to 0.5; 9,232 pictures a run; after each storm every page is drawn alone again and compared, and the
+   first pictures are compared with our own reader's to see who painted):
+     without the lock, 3 runs of 3 FAILED: 1,300, 1,361 and 1,131 of 1,536 pictures wrong with 3 threads, all 64 pages
+       still wrong when drawn alone afterwards, and from then on PDFium paints nothing in that program: 49 of 49,
+       65 of 65 and 73 of 73 "PDFium" pictures are our own reader's, without a word.
+     with the lock, 3 runs of 3 passed: 0 of 9,232 wrong, 0 otherwise afterwards, 0 pictures from our own reader.
+   Small, for the record: the repair's test passes emptily where the PDFium library is missing (no file is then drawn).
+   The engine suite at d011f22a with PDFium, tests side by side as cargo runs them: 712 passed, 0 failed (the several-threads test and the PDFium tests among them).
