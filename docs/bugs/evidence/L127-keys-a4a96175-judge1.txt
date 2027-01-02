@@ -53,7 +53,7 @@ What was judged
        its page 1; with all timers made 600 ms late the first file ends on page 3). This is the judge's own artificial
        condition, it is not what the row is about, and it is not counted.
   judge-l127b.spec.ts (edge cases at the first and last page, cases G to M, gaps 0, 15, 40, 120 ms, one worker) at a4a96175:
-    EDGE_RESULT
+    36 lines (9 cases at each of 4 gaps), 10 rounds each: 0 wrong of 10 in every line (360 tries); the same file on the first version: 0 wrong too
 
 5. What the judge read
   The left and right arrows are EmbedPDF's own keys. Before repair 2 they were done at once while other keys still
