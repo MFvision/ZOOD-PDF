@@ -20,6 +20,8 @@ import type { Lift } from './lift';
 import { canMove, keptTo, widthAgain } from './textBlocks';
 import type { TextRoom, WithWords } from './textBlocks';
 import { MoveButton, ToolCard, useMoveNote } from './ToolCard';
+import { KeptNumbers, swapped } from './numbers';
+import type { TextNumbers } from './numbers';
 import { ROUND_WORDS, TypingBox } from './TypingBox';
 import type { Typed } from './TypingBox';
 import { fromFirstWords, leadingOf, matchedTo, typeset, useFace } from './typeset';
@@ -95,7 +97,9 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
   const movable = canMove(paragraph);
   const { note, id: noteId, setByKeyboard, onRefused } = useMoveNote({ fixed: movable ? null : 'asked', held: lift.held });
   const oneLine = paragraph.lineCount < 2;
-  const room = useRoom(document, page, paragraph.index);
+  const room = useSaid<TextRoom>(document, page, paragraph.index, 'text.room', 'asking how much room a text has');
+  const turning = useSaid<TextNumbers>(document, page, paragraph.index, 'text.numbers', 'asking which numbers of a text turn round');
+  const numbers = useMemo(() => turning && new KeptNumbers(turning.numbers, paragraph.text, paragraph.direction), [turning, paragraph]);
 
   /* ---------------------------------------------------- how it is set */
 
@@ -161,10 +165,12 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     setSent(leave ? 'left' : 'stays');
     // Undo and the arrows are about the page from here on.
     if (!leave && layer.current) scrollerOf(layer.current)?.focus({ preventScroll: true });
-    const { words, above } = movable ? fromFirstWords(getText()) : { words: getText(), above: 0 };
+    // As it is seen in the box; where a word is still being composed there, as it will be.
+    const text = swapped(getText(), numbers?.changed(getText()) ?? []);
+    const { words, above } = movable ? fromFirstWords(text) : { words: text, above: 0 };
     const [dx, dy] = getLift().by;
     const again = words === paragraph.text ? undefined : widthAgain(paragraph, boxAt([dx, dy]), others, sheet);
-    const made = await onCommit(words, { by: [dx, dy + above * leading], width: getWidth() ?? again, leave });
+    const made = await onCommit(words, { by: [dx, dy + above * leading], width: getWidth() ?? again, leave, asTyped: numbers !== null });
     if (made) return;
     // It has been said why. What was typed is still here, back where the words are.
     setSent(null);
@@ -256,6 +262,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
         className="paragraph-editor-area"
         text={text}
         onText={setText}
+        numbers={numbers}
         label={t('edit.editorLabel', { index: paragraph.index + 1 })}
         describedBy="edit-editor-hint"
         direction={paragraph.direction}
@@ -336,21 +343,21 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
   );
 }
 
-/** How far a line of a paragraph may run and the paragraph down, in points; `null` until the core has said. */
-function useRoom(document: RemoteDocument, page: number, para: number): TextRoom | null {
-  const [room, setRoom] = useState<TextRoom | null>(null);
+/** What the core says of a paragraph; `null` until it has. */
+function useSaid<T extends object>(document: RemoteDocument, page: number, para: number, op: string, asking: string): T | null {
+  const [said, setSaid] = useState<T | null>(null);
   useEffect(() => {
     let gone = false;
     void document
-      .call<TextRoom>('text.room', { page, para })
-      // Not known, the words are given the width they have: a longer line wraps there.
-      .then(({ result }) => result, onlyLogged('asking how much room a text has'))
+      .call<T>(op, { page, para })
+      // Not known, the words are given the width they have, where a longer line wraps, and the core looks after the numbers.
+      .then(({ result }) => result, onlyLogged(asking))
       .then((result) => {
-        if (!gone && result) setRoom(result);
+        if (!gone && result) setSaid(result);
       });
     return () => {
       gone = true;
     };
-  }, [document, page, para]);
-  return room;
+  }, [document, page, para, op, asking]);
+  return said;
 }

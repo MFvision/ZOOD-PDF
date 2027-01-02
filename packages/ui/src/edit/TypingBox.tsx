@@ -1,8 +1,10 @@
-import { useImperativeHandle, useLayoutEffect, useRef } from 'react';
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import type { ChangeEvent, CSSProperties, ReactNode, Ref } from 'react';
 import type { TextAlignment, TextDirection } from '../core/types';
 import type { Shift } from './blockGeometry';
 import type { ParagraphBox } from './geometry';
+import { swapped } from './numbers';
+import type { KeptNumbers, Swap } from './numbers';
 import type { Typeset } from './typeset';
 
 /** From the words to the line round them, in px: as far as the line round a chosen text is. */
@@ -26,6 +28,8 @@ interface TypingBoxProps {
   className: string;
   text: string;
   onText: (text: string) => void;
+  /** The numbers of the text, to be seen as they are whatever is typed beside them; `null` until they are known. */
+  numbers?: KeptNumbers | null;
   label: string;
   describedBy?: string;
   placeholder?: string;
@@ -63,7 +67,7 @@ interface TypingBoxProps {
  * set once more under it, unseen, and they give the box its size.
  */
 export function TypingBox(props: TypingBoxProps) {
-  const { ref, text, placeholder, direction, alignment = 'start', start, top, across, least, most, set, by = [0, 0], still } = props;
+  const { ref, text, onText, numbers, placeholder, direction, alignment = 'start', start, top, across, least, most, set, by = [0, 0], still } = props;
   const frame = useRef<HTMLDivElement | null>(null);
   const line = useRef<HTMLDivElement | null>(null);
   const mirror = useRef<HTMLDivElement | null>(null);
@@ -110,6 +114,46 @@ export function TypingBox(props: TypingBoxProps) {
     if (over > 1) words.style.minBlockSize = `${words.offsetHeight + over}px`;
   });
 
+  /* ------------------------------------------- numbers that stay as seen */
+
+  /** What it puts right itself is no news. */
+  const putting = useRef(false);
+  const put = (swaps: readonly Swap[]) => {
+    const typing = area.current;
+    if (!typing || swaps.length === 0) return;
+    const { selectionStart, selectionEnd, selectionDirection } = typing;
+    const right = swapped(typing.value, swaps);
+    putting.current = true;
+    for (const swap of swaps) {
+      typing.setSelectionRange(swap.from, swap.to);
+      // As if it was typed, so that undo takes it back together with what was; that needs the keyboard here.
+      const typedIn = window.document.activeElement === typing && window.document.execCommand('insertText', false, swap.text);
+      if (!typedIn) typing.setRangeText(swap.text);
+    }
+    putting.current = false;
+    typing.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    onText(right);
+  };
+  const putRight = () => {
+    if (numbers && area.current) put(numbers.changed(area.current.value));
+  };
+  // Typed before they were known. Not in the effect itself: what is typed there React takes back.
+  const onKnown = useEffectEvent(putRight);
+  useEffect(() => queueMicrotask(() => onKnown()), [numbers]);
+
+  const onChange = ({ target, nativeEvent }: ChangeEvent<HTMLTextAreaElement>) => {
+    // Always said: React puts back what it was not told of.
+    onText(target.value);
+    const { inputType, isComposing } = nativeEvent as InputEvent;
+    const step = inputType === 'historyUndo' ? 'undo' : inputType === 'historyRedo' ? 'redo' : null;
+    if (putting.current || !numbers || isComposing) return;
+    if (step === null) putRight();
+    else if (!numbers.wentBack(target.value)) {
+      // The rest of the step, once this is over: a browser begins none within another.
+      queueMicrotask(() => window.document.execCommand(step) || putRight());
+    }
+  };
+
   // From the side its own lines start at: the inset of a right-to-left box is from the right of the layer.
   const edge = (direction === 'rtl' ? across - start : start) - PAD - before;
   return (
@@ -154,7 +198,8 @@ export function TypingBox(props: TypingBoxProps) {
         readOnly={still}
         rows={1}
         spellCheck={false}
-        onChange={(event) => props.onText(event.target.value)}
+        onChange={onChange}
+        onCompositionEnd={putRight}
       />
       {props.children}
     </div>

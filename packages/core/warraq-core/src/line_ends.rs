@@ -47,6 +47,9 @@ const SPACE: f32 = 0.25;
 /// left free by a writer, not by what sets the lines: that may leave a short
 /// word for the next line to make the edge smoother.
 const SURE: f32 = 1.5;
+/// How much less room than a next word takes may have been left for it and
+/// still be enough, in the size of the letters: its space is measured wide.
+const NEARLY: f32 = 0.1;
 /// The space of a face whose letters are all as wide as each other; and what
 /// the letters of a line take each, more than most faces need.
 const WIDEST_SPACE: f32 = 0.6;
@@ -953,6 +956,9 @@ impl Sheet {
             .fold((f32::MAX, f32::MAX), |a, b| (a.0.min(b.0), a.1.min(b.1)));
         let mut open = vec![];
         let mut roomy = vec![false; lines.len()];
+        let mut needless = vec![false; lines.len()];
+        // Whether any line but the last was left shorter than it had to be.
+        let mut spared = false;
         for (k, end) in ends.iter_mut().enumerate() {
             let line = &lines[k];
             let mut paper = papers[k];
@@ -971,6 +977,9 @@ impl Sheet {
                 let (left, right) = sides(line);
                 let paper = (paper.0.min(left + past.0), paper.1.min(right + past.1));
                 roomy[k] = free(paper) >= 0.5 * width;
+                let spare = free(sides(line)) + between >= need[k] - NEARLY * line.height / 1.2;
+                needless[k] = roomy[k] && spare;
+                spared |= spare;
                 if !justified {
                     open.push(k);
                 }
@@ -982,6 +991,8 @@ impl Sheet {
             None => bullet.map(Some),
         };
         let hangs = |line: &TextLine| item.map(|bullet| hangs(&lines[0], bullet, line, rtl));
+        let alone = each_says_all(lines);
+        let (endless, short) = (nowhere_ends(lines), stops_short(lines));
         // What is told of one line tells of the next: twice is enough.
         for _ in 0..2 {
             let ended = count(ends, End::Ended);
@@ -990,11 +1001,20 @@ impl Sheet {
                 full: full > 0,
                 most: 2 * ended >= ends.len(),
                 roomy: false,
+                needless: false,
+                alone: 0,
+                endless: false,
                 item: None,
                 loose: false,
             };
             open.retain(|&k| {
                 signs.roomy = roomy[k];
+                signs.needless = needless[k];
+                // In a narrow column each of three lines may end a sentence by
+                // chance, all of them as full as they can be (L143).
+                let told = roomy[k] || spared || lines.len() > 3;
+                signs.alone = if told { alone } else { 0 };
+                signs.endless = endless && (signs.most || !short);
                 signs.item = hangs(&lines[k + 1]);
                 signs.loose = is_loose(&lines[k], &lines[k + 1]);
                 let ended = likely_ended(&lines[k], &lines[k + 1], &signs);
@@ -1136,11 +1156,56 @@ struct Signs {
     /// Whether half as much paper again as the text is wide lies free beside
     /// the line.
     roomy: bool,
+    /// Whether the next word had room on the line even if no line of the text
+    /// may be longer than its longest.
+    needless: bool,
+    /// What the words of all its lines say for each being one by itself.
+    alone: i32,
+    /// Whether none of them holds a sign that ends a sentence, and not only the
+    /// last one is short.
+    endless: bool,
     /// Where the next line begins if the text is an item of a list, which is
     /// one sentence or more but seldom lines of their own.
     item: Option<Hangs>,
     /// Whether the next line is as far off as paragraphs often are.
     loose: bool,
+}
+
+/// What the words of all the lines of a text say for each of them being one by
+/// itself, as verses are and sentences one under another: each of three or more
+/// ends a sentence, or begins with a large letter and is not in such all
+/// through (L143).
+fn each_says_all(lines: &[TextLine]) -> i32 {
+    let large = |line: &TextLine| {
+        let begins = line.text.trim_start().chars().next();
+        begins.is_some_and(char::is_uppercase) && line.text.chars().any(char::is_lowercase)
+    };
+    let mut points = 0;
+    if lines.len() > 2 && lines.iter().all(|line| ends_sentence(&line.text)) {
+        points += 5;
+    }
+    if lines.len() > 2 && lines.iter().all(large) {
+        points += 4;
+    }
+    points
+}
+
+/// Whether four lines or more hold no sign anywhere that ends a sentence, as
+/// verses often do and a text that runs on seldom.
+fn nowhere_ends(lines: &[TextLine]) -> bool {
+    let ends = |word: &str| {
+        let word = word.trim_end_matches(['"', '\'', '»', '”', '’', ')', ']', '›']);
+        word.ends_with([';', '؛']) || ends_sentence(word)
+    };
+    let mut words = lines.iter().flat_map(|line| line.text.split_whitespace());
+    lines.len() > 3 && !words.any(ends)
+}
+
+/// Whether the last line is much shorter than the longest, as that of a text
+/// that runs on mostly is.
+fn stops_short(lines: &[TextLine]) -> bool {
+    let widest = lines.iter().map(|line| line.width).fold(0.0, f32::max);
+    lines.last().is_some_and(|last| last.width < 0.6 * widest)
 }
 
 /// Words that lean on the one after them: no one ends a line with these.
@@ -1185,6 +1250,13 @@ fn likely_ended(line: &TextLine, next: &TextLine, text: &Signs) -> bool {
     };
     if text.loose {
         points += 3;
+    }
+    if text.needless {
+        points += 5;
+    }
+    points += text.alone;
+    if text.endless && text.roomy {
+        points += 2;
     }
     points += match next.text.trim_start().chars().next() {
         Some(c) if c.is_lowercase() => -3,

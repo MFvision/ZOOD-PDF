@@ -100,7 +100,7 @@ export interface EmbedViewerProps {
   /** EmbedPDF has opened the bytes it was given (these, by identity). */
   onOpened?: (bytes: ArrayBuffer) => void;
   /** These bytes are loaded: from here the view's own copy of them can be read back. */
-  onLoaded?: (bytes: ArrayBuffer) => void;
+  onLoaded?: (bytes: ArrayBuffer, documentId: string) => void;
 }
 
 interface DocumentManager {
@@ -316,7 +316,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       // it still loads, the view hands over the file from before.
       loaded = (response.task?.toPromise() ?? Promise.resolve()).then(
         () => {
-          if (openedRef.current === documentId) onLoaded?.(current);
+          if (openedRef.current === documentId) onLoaded?.(current, documentId);
           return true;
         },
         (error: unknown) => {
@@ -423,6 +423,19 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         }),
     );
   };
+
+  /**
+   * Opens the document asked for now. EmbedPDF keeps the `onReady` it was
+   * first given, and with it the file of that moment: a PDF double-clicked
+   * while last time's tab was coming back had its name and its tab in front,
+   * and the view, once started, opened the one from before. What the person
+   * then did on the page was done to the wrong file (2027-01-01; so since the
+   * first version with this view, 2026-09-18).
+   */
+  const openAskedRef = useRef<(registry: PluginRegistry) => void>(() => undefined);
+  useEffect(() => {
+    openAskedRef.current = (registry) => openInTurn(registry, bytes, name, password);
+  });
 
   // A different document, or new bytes after a Warraq edit, reopens it.
   useEffect(() => {
@@ -565,7 +578,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
           edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
           onRegistry?.(registry);
-          openInTurn(registry, bytes, name, password);
+          openAskedRef.current(registry);
         }}
       />
     </>

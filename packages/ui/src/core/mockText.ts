@@ -152,6 +152,8 @@ export class MockText {
         return this.replace(args as unknown as Parameters<MockText['replace']>[0], font);
       case 'text.room':
         return this.room(args as unknown as { page: number; para: number });
+      case 'text.numbers':
+        return { numbers: [] };
       default:
         return null;
     }

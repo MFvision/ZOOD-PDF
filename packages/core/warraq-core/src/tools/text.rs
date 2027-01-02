@@ -51,6 +51,7 @@ struct Scale {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Replace {
     page: usize,
     para: usize,
@@ -59,6 +60,10 @@ struct Replace {
     by: Option<[f32; 2]>,
     #[serde(default)]
     width: Option<f32>,
+    /// The text is set as it is. Without it a number that nobody touched is set
+    /// so that it is seen as it was, whatever stands before it now.
+    #[serde(default)]
+    as_typed: bool,
 }
 
 /// The font beside the arguments; none asks for the paragraph's own.
@@ -117,8 +122,12 @@ pub fn call(
             let by = a.by.unwrap_or_default();
             finite(&by)?;
             let font = font(blobs);
+            let text = match a.as_typed {
+                true => a.text,
+                false => doc.with_its_numbers(a.page, a.para, &a.text)?,
+            };
             let (para, r) =
-                doc.replace_text(a.page, a.para, &a.text, &font, (by[0], by[1]), a.width)?;
+                doc.replace_text(a.page, a.para, &text, &font, (by[0], by[1]), a.width)?;
             Reply::of(&json!({
                 "para": para,
                 "linesDrawn": r.lines_drawn,
@@ -131,6 +140,11 @@ pub fn call(
         "room" => {
             let a: Which = args(json)?;
             Reply::of(&doc.text_room(a.page, a.para)?)
+        }
+        "numbers" => {
+            let a: Which = args(json)?;
+            let numbers = doc.text_numbers(a.page, a.para)?;
+            Reply::of(&json!({ "numbers": numbers }))
         }
         _ => Err(CoreError::UnknownOp(format!("text.{name}"))),
     }

@@ -42,6 +42,45 @@ describe('which copy of the document is the true one', () => {
     expect(truth.generation()).toBe(2);
   });
 
+  // 2027-01-01: a PDF double-clicked while ZOOD was starting had its name in
+  // front and last time's document on the page. A mark made there was "saved"
+  // into a file without it.
+  it('something done in the view while it is behind was done to another document: a reader waits, then refuses', async () => {
+    const truth = createDocTruth();
+    const [older, newer] = [{ text: 'old' }, { text: 'new' }];
+    truth.viewGiven(older);
+    truth.viewGiven(newer);
+    truth.viewLoaded(older, 'doc-1');
+    expect(truth.viewBehind()).toBe(newer);
+    expect(truth.viewStrayed(), 'nothing was done there yet: the bytes it was given are the file').toBe(false);
+    truth.viewChanged();
+    expect(truth.viewStrayed()).toBe(true);
+    const refused = vi.fn();
+    const waiting = truth.whenViewCaughtUp(1000).catch(refused);
+    await vi.advanceTimersByTimeAsync(1001);
+    await waiting;
+    expect(isNotCurrent(refused.mock.calls[0]?.[0])).toBe(true);
+
+    const caughtUp = truth.whenViewCaughtUp(1000);
+    truth.viewLoaded(newer, 'doc-2');
+    await caughtUp;
+    expect(truth.viewStrayed()).toBe(false);
+    truth.viewChanged();
+    expect(truth.viewStrayed(), 'a change to the document in front is no straying').toBe(false);
+  });
+
+  it('knows its document in the view by name, and no other', () => {
+    const truth = createDocTruth();
+    const file = { text: 'new' };
+    truth.viewGiven(file);
+    truth.viewLoaded(file, 'doc-2');
+    expect(truth.viewShows('doc-2')).toBe(true);
+    expect(truth.viewShows('doc-1')).toBe(false);
+    expect(truth.viewShows(null), 'no document at all is not another one').toBe(true);
+    truth.viewGiven(null);
+    expect(truth.viewShows('doc-3')).toBe(true);
+  });
+
   // D1 (2026-12-21): a page deleted in Organize, Done, Save at once. The view
   // still held the 95 pages, and Save wrote them.
   it('reads the bytes the view was given while it has not loaded them, not its old copy', () => {

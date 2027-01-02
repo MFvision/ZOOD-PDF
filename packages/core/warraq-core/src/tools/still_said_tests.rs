@@ -1,4 +1,5 @@
 //! A redaction says what goes on saying its words outside the pages.
+use super::{holding, saying, words, Words, MAX_LOOKS};
 use crate::call_static;
 
 /// A page with a heading, a name and a number, and a file with these
@@ -132,19 +133,29 @@ fn one_letter_alone_is_not_looked_for() {
 }
 
 /// Marks and bookmarks that all begin alike: each could be held against each.
+/// The work is counted and not timed: a busy machine took 12.8 s over this file
+/// where a limit of 10 was set, 8 of every 9 of them to read it (2027-01-02).
 #[test]
 fn a_made_up_file_of_bookmarks_that_begin_alike_ends() {
-    let words = |i: usize| format!("{} {i}", "Keep this ".repeat(40));
-    let titles: Vec<String> = (0..5_000).map(words).collect();
+    let title = |i: usize| format!("{} {i}", "Keep this ".repeat(40));
+    let titles: Vec<String> = (0..5_000).map(title).collect();
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let started = std::time::Instant::now();
-    assert!(
-        told(
-            file(&titles, "", "", ""),
-            &["Keep this", "Keep", "this line"]
-        )
-        .0 > 0
-    );
-    let took = started.elapsed();
-    assert!(took.as_secs() < 10, "took {took:?}");
+    let marked = ["Keep this", "Keep", "this line"];
+    assert!(told(file(&titles, "", "", ""), &marked).0 > 0);
+
+    let mut looks = 0;
+    let said: Vec<Words> = marked.iter().map(|phrase| words(phrase)).collect();
+    assert_eq!(saying(&titles, &said, &mut looks), titles.len());
+    assert!(looks < 1_000_000, "{looks} comparisons");
+}
+
+/// And where each is held against each, it stops at the most that are made.
+#[test]
+fn words_that_all_begin_alike_are_compared_so_often_and_no_more() {
+    let phrases: Vec<Words> = (0..5_000).map(|i| words(&format!("Keep {i}"))).collect();
+    let texts = vec![words(&"Keep ".repeat(50)); 100];
+    assert!(texts.len() * 50 * phrases.len() > MAX_LOOKS);
+    let mut looks = 0;
+    holding(&texts, &phrases, false, &mut looks);
+    assert_eq!(looks, MAX_LOOKS + 1);
 }

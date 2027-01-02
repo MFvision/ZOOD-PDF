@@ -138,6 +138,10 @@ const FLUSH: f32 = 0.9;
 /// 11» at the foot of a letter. Seen from the left it would begin with what such
 /// a line ends in.
 const ENDS_THERE: f32 = 0.2;
+/// And it says more where the signs of the Arabic lines that stand there are on
+/// the side they have in a text from the left: the page is an English one, and a
+/// line of it that ends in a Latin word is not one that begins with it.
+const BEGINS_THERE: f32 = 2.0;
 /// What a text comes to of which the file says how it runs.
 const TOLD: f32 = 2.0;
 
@@ -394,14 +398,38 @@ impl<'a> Look<'a> {
             }
             let way = |n: Option<usize>| Some(self.words.get(n?)?.direction);
             let (one, other) = (way(before.checked_sub(1)), way(Some(before)));
-            let within = one.is_some() && one == other;
             let (left, right) = self.held(&(from..k), &[]);
+            let within = one.is_some() && one == other
+                || left != right && self.counts_for_its_word(from..k, right, one, other);
             if left != right && !within && k - from <= 3 && !(right && self.begins_a_name(from..k))
             {
                 signs += if right { 1 } else { -1 };
             }
         }
         signs
+    }
+
+    /// Whether the sign at `at` stands between a word and the number that comes
+    /// after it, «التاريخ: 14/05/2026». The number runs with its word in any
+    /// text, and so does what stands between them.
+    fn counts_for_its_word(
+        &self,
+        at: Range<usize>,
+        from_right: bool,
+        before: Option<Direction>,
+        after: Option<Direction>,
+    ) -> bool {
+        let digit = |kind: Option<&Kind>| kind == Some(&Kind::Digit);
+        let inked = |kind: &&Kind| **kind != Kind::Blank;
+        if from_right {
+            after == Some(Direction::Rtl)
+                && before != Some(Direction::Ltr)
+                && digit(self.kinds[..at.start].iter().rev().find(inked))
+        } else {
+            before == Some(Direction::Ltr)
+                && after != Some(Direction::Rtl)
+                && digit(self.kinds[at.end..].iter().find(inked))
+        }
     }
 
     /// Whether the sign at `at` is the full stop of ".NET" or ".pdf".
@@ -788,7 +816,8 @@ fn lean(lines: &[Seen], parts: &mut [Vec<Part>], left: &mut usize) {
         let left = match signs.signum() {
             1 => ENDS_THERE * left,
             0 if part.ends_in_a_name => ENDS_THERE * left,
-            _ => left,
+            0 => left,
+            _ => BEGINS_THERE * left,
         };
         part.own += FLUSH * (right - left) / most;
     }
@@ -1192,6 +1221,56 @@ mod tests {
             "صفحات في الموسوعة",
         ];
         assert_eq!(read(&page(&links, Ltr)), links);
+    }
+
+    /// An English letter has its Arabic lines at the left edge too, and what such
+    /// a line ends in stands at its right end, where an Arabic one begins.
+    #[test]
+    fn an_arabic_line_of_a_page_that_is_set_from_the_left_is_read_from_its_left() {
+        let foot = [
+            "المرجع: HR-2026-015",
+            "مدير الموارد البشرية",
+            "نسخة إلى قسم IT",
+            "البريد: hr@example.sa",
+            "Riyadh, 14 May 2026",
+        ];
+        assert_eq!(read(&page(&foot, Ltr)), foot);
+        // The same lines of an Arabic letter, at either of its edges.
+        assert_eq!(read(&at_the_left(&foot)), foot);
+        assert_eq!(read(&page(&foot, Rtl)), foot);
+    }
+
+    /// «التاريخ: 14/05/2026» has its colon on the same side in any text, and so
+    /// has "Date: 14/05/2026", so that it does not say how the page is set.
+    #[test]
+    fn a_sign_between_a_word_and_its_number_says_nothing_of_the_page() {
+        let head = [
+            "التاريخ: 14/05/2026",
+            "الهاتف: 0114657788",
+            "الرقم الضريبي: 300012345600003",
+            "البريد: hr@example.sa",
+            "رقم الطلب PO-2026-0457",
+            "إدارة HR",
+            "Riyadh, 14 May 2026",
+        ];
+        assert_eq!(read(&page(&head, Ltr)), head);
+        assert_eq!(read(&at_the_left(&head)), head);
+        assert_eq!(read(&page(&head, Rtl)), head);
+        // Nor is a form in two languages an Arabic one for the dates in it.
+        let form = [
+            "Date: 14/05/2026",
+            "التاريخ: 14/05/2026",
+            "Signature التوقيع",
+            "Employee number رقم الموظف",
+            "Department القسم",
+        ];
+        assert_eq!(read(&page(&form, Ltr)), form);
+        for base in [Ltr, Rtl] {
+            for line in page(&["التاريخ: 14/05/2026", "Date: 14/05/2026"], base) {
+                let typed = vec![false; line.visual.len()];
+                assert_eq!(Look::at(&line.visual, &typed).closing(), 0);
+            }
+        }
     }
 
     #[test]

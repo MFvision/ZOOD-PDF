@@ -96,6 +96,24 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
 or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
 its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
+## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
+
+With last time's tab coming back, a second file (a double-click, Open, a drop, another tab, several files chosen
+together) had its tab and its name in front while the page still showed the document from before. What was then done on
+the page was done to that one. Save wrote the new file without it and said "saved". In 0.4.45, tried on its own code,
+Save asks where to save, suggests the file just opened, and writes the older document into it: five pages became the
+other file's three.
+
+- **The cause**, in every version since 2026-09-18: EmbedPDF keeps the `onReady` it was first given, and ours opened
+  the file of that first moment, whatever had come since (`embed/EmbedViewer.tsx`). It opens the one asked for now.
+- **The second lock** (`state/docTruth.ts`, `readView`): a change made in the view while it has not loaded the file in
+  front was made to another document. Save, and everything else that reads the file, waits until the page shows the
+  right one, and after 45 s says "Not saved". The view's document is known by its name there, and no other is read.
+
+Tests: `e2e/right-document.spec.ts`, which holds the view back until the second file is in front (on a fast computer the
+view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
+installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
+by it.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
@@ -1194,6 +1212,34 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   edge says little of a line that begins in Arabic at the right and ends there in an address or in a name
   with a number, unless the full stops of the lines at that edge say which way they run (`lean` in
   `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins at the left.
+- **An English page with Arabic lines on it** (L152): «نسخة إلى قسم IT» under an English letterhead was
+  read «IT نسخة إلى قسم», as on an Arabic page, and with "label: number" lines beside it, «الهاتف:
+  0114657788», five of its eighteen lines were. A sign between a word and its number stands on the same
+  side in any text, in "Date: 14/05/2026" too, so that it no longer counts as the sign of an Arabic page
+  (`counts_for_its_word`); and where the other signs say that the page is an English one, its left edge
+  says more than before (`BEGINS_THERE`). An Arabic page whose lines ALL stand at the left edge, none of
+  them with a sign that tells, is taken for an English one: of two readings that look the same this is the
+  likelier.
+- **Numbers of a sentence that is corrected (L129).** In an Arabic text no hyphen joins digits that
+  follow an Arabic letter (UAX #9): "2026-05-14" is seen there as "14-05-2026", in a browser, in
+  LibreOffice and in ZOOD. Many a writer has therefore typed it from its end, to have it seen the right
+  way round. Nobody can tell from the page which it was, and ZOOD reads such a number as it is seen. But
+  then Edit's box and the page set it by the same rule once another word was corrected, and a date, a
+  telephone number or a range that nobody had touched had its parts turned round, with nothing said:
+  after 730 of 841 corrections on the judge's pages in version 1.0 so far. What Edit takes for the text
+  is now the one that is seen as the page has it (`seen_again.rs`): a number is tried in the orders it
+  can have been typed in, by itself and with the signs beside it, and the first that is seen where it
+  stands is taken. Copy, search and everything else read as before.
+- **What stands before such a number may be what is changed.** The letter there says from which end its
+  parts run, so it still turned round when the word before it was deleted, translated or put in: after
+  239 of the fourth judge's 1,077 tries. The engine now says of each how it is typed after an Arabic
+  letter, after another one and with none before it (`seen_numbers`, `text.numbers`), and the box types it
+  so as soon as another kind stands there (`edit/numbers.ts`). Undo takes that back together with what was
+  typed. A number that the person types is left as they typed it. The box hands over what it shows
+  (`asTyped`); where a caller hands over no more than a text, what is the same in both is taken for what
+  nobody touched (`untouched.rs`). A number keeps its bold digits and the line under it when it is typed
+  from its other end (`carry.rs`). Groups that only blanks part ("055 555 1234") run as their sentence
+  does: nothing holds them together in any program. The iPhone's own box does not ask for this yet.
 - **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
   goes with each of its letters (`PositionedGlyph::told`).
 - **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
@@ -1224,9 +1270,11 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   and lines with a size 27 were read from its other end, none now. In `numbers.pdf`, numbers in cells, on
   lines and before items: of 192 texts 34 were read otherwise, none now. In `set-from-the-left.pdf`: of 87
   texts 23 were read otherwise by the first version of this repair, none now.
-- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated), the
-  unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
-  `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
+- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated),
+  `kept_numbers.rs` (every number of a page where it was after each correction, and Edit's box shows what
+  the page does), the unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs`,
+  `seen_again.rs` and `extract.rs`, and `e2e/mixed-lines.spec.ts`: copied from the page, corrected in
+  Edit and saved.
 - **Limits.** Some lines cannot be told apart by what is seen: in an English line «عام 2021» looks
   just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
   line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
@@ -2021,6 +2069,14 @@ a list or a table changed the lines round it. Not released.
   browser `edit-looks.spec.ts`. Limits: bold made by a browser is told only where the page has plain
   words of that family too; a typewriter web font, or a typewriter word with a letter its font lacks,
   comes in the given font. Not tried on Windows, a Mac or the iPhone.
+- **Separate lines with no bullet stay lines (L143, 2027-01-01).** Sentences one under another, and verses, were
+  taken for one paragraph where each was about as long as the next, and a corrected word moved words up a line.
+  Three more things tell them apart where there is free paper beside them (`line_ends.rs`): the next word had
+  room on the line; each line ends a sentence or begins with a large letter; or none of four or more ends one.
+  On 1,120 made pages, half of them with paragraphs, lines joined wrongly went from 526 to 224 and paragraphs cut
+  wrongly from 229 to 252 of some 2,300 each; of 2,008 real PDFs 8 are read otherwise. Limit: a narrow box of several short
+  paragraphs without room between them is still a guess. Sample: `tests/fixtures/edit/separate-lines.pdf`; test:
+  `edit_separate_lines.rs`. Not tried on Windows, a Mac or the iPhone.
 - **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
   know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
   guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now

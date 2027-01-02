@@ -9,7 +9,8 @@
  * dates after a word, set from the left. Page 3: an Arabic letter whose contact lines are at the left edge, and under them
  * two links that go on in Arabic and run from the left. Page 4: an Arabic page with every line at the left edge, as a
  * program draws it that only knows where a line begins. Page 5: lines in both languages on an English page. Page 6: an
- * Arabic text that runs from the left, for nobody set its direction.
+ * Arabic text that runs from the left, for nobody set its direction. Page 7: the head of an English letter with Arabic
+ * lines in it, some of which end in an English word.
  *
  * set-from-the-left.txt says what was typed, a line for each: the page (from 0), what it is, which way it runs, and the
  * text, with a tab between them.
@@ -56,6 +57,12 @@ const UNSET = [
   'Windows 11 مدعوم بالكامل', 'طابعة المكتب HP 1320', 'www.example.sa موقع الشركة',
 ];
 
+const HEAD = [
+  'المرجع: HR-2026-015', 'التاريخ: 14/05/2026', 'صفحة 3 من 12', 'مدير الموارد البشرية', 'نسخة إلى قسم IT', 'البريد: hr@example.sa',
+  'مدير تقنية المعلومات', 'عرض خاص بموظفي شركة ZOOD', 'إعداد: فريق ZOOD PDF', 'Riyadh, 14 May 2026', 'Contact: خالد الحربي', 'Ref. 45/A',
+  'الهاتف: 0114657788', 'الفاكس: 0114657799', 'إدارة HR', 'الرقم الضريبي: 300012345600003', 'رقم الطلب PO-2026-0457', 'تحويلة 204',
+];
+
 const truth = [];
 let page = 0;
 const say = (what, dir, text) => {
@@ -73,6 +80,7 @@ const sheets = [
   () => `<div dir=rtl class=left>${lines(PAGE.map((text) => say('line', 'rtl', text)))}</div>`,
   () => `<div dir=ltr>${lines(ENGLISH.map((text) => say('line', 'ltr', text)))}</div>`,
   () => `<div>${lines(UNSET.map((text) => say('line', 'ltr', text)))}</div>`,
+  () => `<div dir=ltr>${lines(HEAD.map((text) => say('line', 'ltr', text)))}</div>`,
 ];
 
 (async () => {
