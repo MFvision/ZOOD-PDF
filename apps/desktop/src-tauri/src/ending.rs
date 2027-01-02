@@ -18,10 +18,20 @@
 //! another check, 2027-01-02). What was asked for counts from the asking
 //! (`coming`).
 //!
+//! The same from the other side: ZOOD has found nothing left and is on its way
+//! out, and for some thousandths of a second it still takes what a second
+//! launch hands over, which then ended with it (1 of 62 aimed tries, by the
+//! same check). Until the end is settled such a launch calls it off; after
+//! that ZOOD is started again with what was asked (`arrived`, `settle`). It is
+//! the same for a file double-clicked just as the person quits.
+//!
 //! A Mac app stays when its windows close, and there Ask ZOOD's key is to
 //! work after that, so on a Mac those windows still count.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, Runtime};
@@ -71,6 +81,183 @@ pub fn window_coming() -> bool {
     COMING.load(Ordering::SeqCst) > 0
 }
 
+/// A second launch's arguments, and the folder it was made in.
+type Launch = (Vec<String>, String);
+
+/// Launches kept for the next start, at most. Sixty files opened at once are
+/// sixty launches; more than that in the instant ZOOD ends is no person.
+const MAX_LATE: usize = 64;
+
+/// How far ZOOD is on its way out.
+#[derive(Debug, PartialEq)]
+enum Way {
+    Staying,
+    /// It ends, and other copies may still hand over: kept for the next start.
+    Leaving(Vec<Launch>),
+    /// Nothing is handed over any more. What was, and is read only now, starts
+    /// ZOOD at once.
+    Left,
+}
+
+/// What becomes of a launch that was handed over.
+#[derive(Debug, PartialEq)]
+enum Taken {
+    Here,
+    Kept,
+    Again(Launch),
+}
+
+impl Way {
+    /// `count` is run while it is certain that ZOOD stays for it.
+    fn take(&mut self, launch: Launch, count: impl FnOnce()) -> Taken {
+        match self {
+            Way::Staying => {
+                count();
+                Taken::Here
+            }
+            Way::Leaving(late) => {
+                if late.len() < MAX_LATE {
+                    late.push(launch);
+                }
+                Taken::Kept
+            }
+            Way::Left => Taken::Again(launch),
+        }
+    }
+
+    /// ZOOD is about to end. False: it stays, something holds it.
+    fn leave(&mut self, held: impl FnOnce() -> bool) -> bool {
+        if *self == Way::Staying {
+            if held() {
+                return false;
+            }
+            *self = Way::Leaving(Vec::new());
+        }
+        true
+    }
+
+    /// Nothing can be handed over any more: what was, to be started again.
+    fn left(&mut self) -> Vec<Launch> {
+        match std::mem::replace(self, Way::Left) {
+            Way::Leaving(late) => late,
+            _ => Vec::new(),
+        }
+    }
+}
+
+/// One lock for both sides: a launch is counted before the end is settled, or
+/// kept for the next start. There is no moment in between.
+static WAY: Mutex<Way> = Mutex::new(Way::Staying);
+/// ZOOD ends because nothing is left, and not because the person quit.
+static BY_ITSELF: AtomicBool = AtomicBool::new(false);
+
+fn way() -> MutexGuard<'static, Way> {
+    WAY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A second launch was handed over. `None`: ZOOD is ending, and the launch is
+/// seen to by a new start; nothing more is to be done with it here.
+#[must_use]
+pub fn arrived<R: Runtime>(app: &AppHandle<R>, args: &[String], cwd: &str) -> Option<Coming<R>> {
+    let mut held = None;
+    let launch = (args.to_vec(), cwd.to_string());
+    let taken = way().take(launch, || held = Some(coming(app)));
+    if let Taken::Again(launch) = taken {
+        start_again(launch);
+    }
+    held
+}
+
+/// ZOOD is asked to end (`RunEvent::ExitRequested`), with a code when it was
+/// asked for and not only for want of a window. False: it stays.
+///
+/// The person's Quit and an update's restart are never called off. True is
+/// final: from here other copies no longer find this one.
+pub fn settle<R: Runtime>(app: &AppHandle<R>, code: Option<i32>) -> bool {
+    // Without a code the system asks, because it has no window left. It asks
+    // first when ZOOD has just asked too, and that answer is still to come.
+    let by_itself = code.is_none() || BY_ITSELF.swap(false, Ordering::SeqCst);
+    // Everything once more, not only what is on its way (`coming`): a window
+    // asked for since ZOOD looked is known by now, and may yet have to be
+    // drawn; the system does not count it then, and it went with ZOOD.
+    if !way().leave(|| by_itself && kept(app, None)) {
+        if !crate::ring::background() {
+            crate::ring::log("asked for as ZOOD was about to end: it stays");
+        }
+        return false;
+    }
+    take_what_waits();
+    // Taken off the list, or Tauri would close the same handles once more at
+    // `RunEvent::Exit`, when they may already belong to something else.
+    if app.remove_plugin("single-instance") {
+        tauri_plugin_single_instance::destroy(app);
+    }
+    // Elsewhere another thread reads what is handed over, and may be at it.
+    if !cfg!(windows) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let late = way().left();
+    for launch in late {
+        start_again(launch);
+    }
+    true
+}
+
+/// On Windows a second launch waits in a message to this thread, and would go
+/// unheard with the window it was sent to. Looking for a message, any message,
+/// has Windows deliver those first.
+#[cfg(windows)]
+fn take_what_waits() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        PeekMessageW, MSG, PM_NOREMOVE, PM_QS_SENDMESSAGE,
+    };
+    // SAFETY: an empty MSG is valid, and nothing is taken off the queue.
+    unsafe {
+        let mut message: MSG = std::mem::zeroed();
+        PeekMessageW(
+            &mut message,
+            std::ptr::null_mut(),
+            0,
+            0,
+            PM_NOREMOVE | PM_QS_SENDMESSAGE,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn take_what_waits() {}
+
+/// What a new start is given: the same words without the program's own name,
+/// each file by its full place, because the new copy does not start in the
+/// folder the launch was made in.
+fn again_with((args, cwd): Launch) -> Vec<OsString> {
+    let cwd = PathBuf::from(cwd);
+    args.into_iter()
+        .skip(1)
+        .map(|arg| {
+            let here = cwd.join(&arg);
+            match !arg.is_empty() && !arg.starts_with("--") && here.is_file() {
+                true => here.into(),
+                false => arg.into(),
+            }
+        })
+        .collect()
+}
+
+fn start_again(launch: Launch) {
+    let started = std::env::current_exe().and_then(|program| {
+        std::process::Command::new(program)
+            .args(again_with(launch))
+            .spawn()
+    });
+    match started {
+        Ok(_) => crate::ring::log("asked for as ZOOD ended: started again for it"),
+        Err(error) => {
+            crate::ring::log(&format!("asked for as ZOOD ended, and no start: {error}"));
+        }
+    }
+}
+
 /// Is this a window that keeps ZOOD running?
 fn counts(label: &str, helpers_count: bool) -> bool {
     !ALWAYS_APART.contains(&label) && (helpers_count || !HELPERS.contains(&label))
@@ -98,18 +285,24 @@ fn in_use<R: Runtime>(app: &AppHandle<R>) -> bool {
             .any(|window| window.is_visible().unwrap_or(false))
 }
 
-/// Ends ZOOD when nothing is left that keeps it. `closing`: the window that
-/// is going, which may still be in the list. On the main thread.
-pub fn end_if_done<R: Runtime>(app: &AppHandle<R>, closing: Option<&str>) {
+/// Does anything keep ZOOD running? `closing`: the window that is going,
+/// which may still be in the list.
+fn kept<R: Runtime>(app: &AppHandle<R>, closing: Option<&str>) -> bool {
     if crate::ring::background() || window_coming() {
-        return;
+        return true;
     }
     let windows = app.webview_windows();
     let labels = windows.keys().map(String::as_str);
-    if any_left(labels, closing, cfg!(target_os = "macos")) || in_use(app) {
+    any_left(labels, closing, cfg!(target_os = "macos")) || in_use(app)
+}
+
+/// Ends ZOOD when nothing is left that keeps it. On the main thread.
+pub fn end_if_done<R: Runtime>(app: &AppHandle<R>, closing: Option<&str>) {
+    if kept(app, closing) {
         return;
     }
     crate::ring::log("the last window closed, and not kept ready: ZOOD ends");
+    BY_ITSELF.store(true, Ordering::SeqCst);
     app.exit(0);
 }
 
@@ -181,7 +374,7 @@ mod tests {
                 "doc_window.rs",
                 "WebviewWindowBuilder::from_config(&app, &config)",
             ),
-            ("lib.rs", "fn second_launch<"),
+            ("ending.rs", "pub fn arrived<"),
         ] {
             // Git gives Windows other line ends.
             let text = std::fs::read_to_string(src.join(file)).unwrap();
@@ -196,8 +389,72 @@ mod tests {
                         .unwrap()..at]
                 }
             };
-            assert!(about.contains("ending::coming("), "{file}, {makes}");
+            assert!(about.contains("coming("), "{file}, {makes}");
         }
+    }
+
+    fn launch(name: &str) -> Launch {
+        (vec!["zood".into(), name.into()], "/home".into())
+    }
+
+    #[test]
+    fn a_launch_before_the_end_is_settled_calls_it_off() {
+        let mut way = Way::Staying;
+        let mut counted = false;
+        assert_eq!(way.take(launch("a.pdf"), || counted = true), Taken::Here);
+        assert!(counted);
+        assert!(!way.leave(|| counted));
+        assert_eq!(way, Way::Staying);
+    }
+
+    #[test]
+    fn a_launch_after_that_is_kept_for_the_next_start_and_never_lost() {
+        let mut way = Way::Staying;
+        assert!(way.leave(|| false));
+        let never = || unreachable!("nothing keeps ZOOD now");
+        assert_eq!(way.take(launch("a.pdf"), never), Taken::Kept);
+        assert_eq!(way.take(launch("b.pdf"), never), Taken::Kept);
+        // Asked to end a second time (two windows closing together).
+        assert!(way.leave(|| unreachable!("it is settled")));
+        assert_eq!(way.left(), [launch("a.pdf"), launch("b.pdf")]);
+        let late = way.take(launch("c.pdf"), never);
+        assert_eq!(late, Taken::Again(launch("c.pdf")));
+        assert!(way.left().is_empty());
+    }
+
+    #[test]
+    fn the_next_start_finds_the_files_wherever_the_launch_was_made() {
+        let dir = own_folder();
+        let name = "ملف 1.pdf";
+        std::fs::write(dir.join(name), b"%PDF").unwrap();
+        let args = ["zood", "--quick", "--tool=compress", name, "gone.pdf", ""];
+        let args = args.map(String::from).to_vec();
+        let given = again_with((args, dir.display().to_string()));
+        let full = dir.join(name);
+        let want: [&std::ffi::OsStr; 5] = [
+            "--quick".as_ref(),
+            "--tool=compress".as_ref(),
+            full.as_ref(),
+            "gone.pdf".as_ref(),
+            "".as_ref(),
+        ];
+        assert_eq!(given, want);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn own_folder() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zood-ending-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn launches_without_end_are_not_kept_without_end() {
+        let mut way = Way::Leaving(Vec::new());
+        for _ in 0..MAX_LATE + 10 {
+            way.take(launch("a.pdf"), || ());
+        }
+        assert_eq!(way.left().len(), MAX_LATE);
     }
 
     /// Every window kept off the taskbar is one nobody opened as a document

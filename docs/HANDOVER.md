@@ -447,6 +447,16 @@ lost without a word (found by another check; 7 of 15 tries on Linux, none with t
 now keeps ZOOD from the asking (`ending::coming`), in both places it can end: our own look at the windows,
 and the system's, which ends an app that has no window at all (`RunEvent::ExitRequested`).
 
+**And what is asked for in the very instant ZOOD ends (2027-01-02, L208).** Another check lost one tool in 62
+aimed tries. There were three moments, each made to happen on purpose: after ZOOD had looked and before it
+ended, where a window already asked for was closed with it (a PDF 3 of 5 times); the same where the system
+asks; and the last thousandths of a second, in which ZOOD still took what another start handed over and then
+ended with it. Now everything is looked at once more as the end is settled (`ending::settle`), and what comes
+after that starts ZOOD again with the same files (`ending::arrived`). Tried on the real app on Linux. The
+Windows line (one look for a waiting message) compiles for Windows and was not run there. What is left on
+Windows is the moment between two calls in the other copy, a few millionths of a second, in which it has
+found ZOOD and not yet spoken.
+
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
 
