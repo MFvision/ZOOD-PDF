@@ -13,11 +13,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before. **12:26 UTC: C23 PASSES and C24 passes with a limit at `c7f47141` (the iPhone extra judge; Linux and GitHub's Mac).**
 4. **The PDFium gate, for the Mac app, is passed at the join** (the coordinator's word 01-01 11:00 UTC, changed 12:24 UTC at the checker's proposal). The Mac app draws with PDFium; the browser build our checks use, the Windows app and the iPhone do not. A row judged with our own drawing counts as passed. Each time rows are joined on top of L145's repair the joining thread runs the whole engine suite with PDFium, the checker reruns that run as judge, and a row whose test fails there goes back. For Redact rows the judge's own tries are run once with PDFium on the joined version too, because a leak is the worst kind. **No installer counts as final until the last join has passed this gate.** **Every run with PDFium is made one test at a time (`-- --test-threads=1`, as `/mnt/project-files/v1-checks/corepdfium.sh` does since 01-01 13:00 UTC):** PDFium cannot be used from several threads at once, and run side by side a different set of its Redact and scan tests fails each time (found by "Fix Split leaving out pages").
 
-## Count (updated 11:16 UTC, 01-02; 491 rows; recounted row by row at 11:16)
+## Count (updated 11:22 UTC, 01-02; 494 rows; recounted row by row at 11:22)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 412 | 7 (L100, L104, L124, L142, L147, L154, L162) | 15 | 32 | 8 (L178, L179, L180, L182, L183, L184, L185, P69) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 413 | 7 (L100, L104, L124, L142, L147, L154, L162) | 14 | 41 | 2 (L186, L187) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -43,7 +43,7 @@ Read from the rows below; right to within two, because some cells hold several v
 12. **L134 to L138: five more places where Redact left the covered word in the saved file** (an XFA form's second copy; tags that describe a removed link, comment or field; the spoken text of a title drawn as shapes; a tagged table's summary; a form the page lists and never draws). Found by a builder by reading the code after L126, each shown by a test; all repaired at `73288200`, with the judge "Break-test opening, saving and converting" since 10:51 UTC. L139 holds nine rarer places of the same kind. L140: after Apply nobody is told that a bookmark still says the redacted heading (open, being built). **11:11 UTC: L134 to L139 pass with our own drawing at `73288200` (their judge); the run with PDFium is owed, then they count. New small row L148: 14 rarer kinds still keep the word.** **11:38 UTC: L134 to L139 PASS with PDFium too.**
 
 <!-- meet:start -->
-## Open faults people will meet, in order of harm (57)
+## Open faults people will meet, in order of harm (58)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -108,18 +108,19 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 51. L183: LibreOffice page: two numbers after a word read without the blanks between them (one page; being fixed). *being fixed*
 52. L184: An English-only page set from the right: full stops are read first (rare; being fixed). *being fixed*
 53. L185: Edit text: while English is typed in place of Arabic the box shows the full stop on the left; the saved page is right (being fixed). *being fixed*
-54. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
-55. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-56. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-57. L6: 54 help guide PDFs name the website's old address. *being fixed*
+54. L187: A PDF that is already damaged (a wrong index) and packs its objects: any change saved from it gives a file other programs refuse (rare; nothing lost inside; nobody has it yet). *nobody on it*
+55. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
+56. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+57. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+58. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (6)
 
 Seen only in a file built to break ZOOD, or only in the tests. They stay on the list and are fixed, after the ones above.
 
+- L186: A stream with a wrong length and more than 16 KB of false end words in its data is read as before the repair of L125 (nothing lost; nobody has it yet). *nobody on it*
 - P67: iPhone AI chat with its own model: a page written to speak as the system. *being fixed*
 - L144: Scan and OCR: brackets turned in a made-up line (left of L113). *fix built, waiting for a judge*
-- L125: A stream whose written length is a few bytes too long (left after L67). *fix built, waiting for a judge*
 - L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *fix built, waiting for a judge*
 - L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
 - G19: Test machine only: the first page turn is taken back 1 time in 20 on a badly overloaded machine. *being fixed*
