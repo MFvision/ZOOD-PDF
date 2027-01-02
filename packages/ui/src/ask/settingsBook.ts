@@ -175,7 +175,7 @@ export const SETTINGS_BOOK: readonly SettingEntry[] = [
     label: 'prefs.iconSize',
     kind: 'choice',
     choices: SIZES,
-    names: ['button size', 'bigger buttons', 'buttons bigger', 'smaller buttons', 'buttons smaller', 'icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات'],
+    names: ['button size', 'bigger buttons', 'buttons bigger', 'smaller buttons', 'buttons smaller', 'icon size', 'icons size', 'icons', 'size of the icons', 'حجم الايقونات', 'ايقونات', 'حجم الازرار', 'الازرار اكبر', 'الازرار اصغر', 'كبر الازرار', 'صغر الازرار'],
   },
   {
     id: 'menuBar',
@@ -977,6 +977,7 @@ export function opensPdfs(words: string): boolean {
 /** The letters, the size or the colour of a menu: how it is laid out is another matter. */
 const OF_ITS_LOOKS =
   /\b(?:text|writing|words?|wording|letters?|fonts?|icons?|big|bigger|large|larger|small|smaller|tiny|bold|colou?rs?|red|blue|green|black|white|gr[ae]y|yellow|orange|purple|pink|brown)\b|(?:^| )(?:ال|بال)?(?:خط|نص|كلام|كتابه|حروف|كلمات|لون|الوان|ايقونات|اكبر|اصغر|كبر|صغر|كبير|كبيره|صغير|صغيره|احمر|ازرق|اخضر|اسود|ابيض|اصفر|رمادي|برتقالي|بنفسجي|وردي|بني)(?= |$)/;
+const SIZE_OR_COLOUR_AR = /(?:^| )(?:ال|بال)?(?:خط|لون|الوان|اكبر|اصغر|كبر|صغر|كبير|صغير|احمر|ازرق|اخضر|اسود|ابيض|اصفر|رمادي|برتقالي|بنفسجي|وردي|بني|غامق|فاتح)(?= |$)/;
 const OF_ICONS = /\bicons?\b|(?:^| )(?:ال)?ايقونات(?= |$)/;
 
 /**
@@ -1013,6 +1014,8 @@ export function settingAsked(words: string, desktop = true): SettingAsk | null {
     if (!icons || !OF_ICONS.test(said)) return null;
     found = { ...found, entry: icons };
   }
+  // «خل الكلام في الواجهة أكبر»: «الكلام» of a size or a colour is what is written, not ZOOD speaking its answers.
+  if (found.entry.id === 'talkBack' && found.name === plain('الكلام') && SIZE_OR_COLOUR_AR.test(said)) return null;
   const { entry, invert } = found;
   if (entry.id === 'wallet' && TYPES_HERE.test(said)) return null;
   const named = entry.kind === 'choice' ? choiceSaid(entry, said) : null;

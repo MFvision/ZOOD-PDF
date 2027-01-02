@@ -40,9 +40,10 @@ const ASKED_AR = new RegExp(
   ].join('|'),
 );
 
-// Where on a page words stand. ZOOD's own are in its menus, its tools, its answers.
-const THERE_EN = String.raw`(?:up|down|over) (?:there|here)|(?:that is |that s |which is )?(?:at|on|in|under|below|above|over|near|beside|next to|inside) (?!(?:(?:the|this|that|each|every|my|your) )?(?:app|zood|tool|menu|tab|ring|home|island|panel|settings|side|bar|answer|arabic|english|${COLOUR_EN}))(?:(?:the|this|that|each|every|my) )?\S+`;
-const THERE_AR = `(?:اللي )?(?:فوق|تحت|(?:في |ب|علي |من )?(?:اعلي|اسفل|راس|ذيل|بدايه|نهايه|اول|اخر|وسط|يمين|يسار)|(?:في |علي |ب|جنب )(?:ال|هال|هذي ال|هذا ال)?(?:صفحه|ورقه|ملف|مستند|نموذج|خطاب|عقد|وسط|اعلي|اسفل|يمين|يسار|نص|${PART_AR}))(?: (?:ال|هال)(?!تطبيق|برنامج|قائمه|ادوات|حلقه|شاشه)\\S+)?`;
+// Where on a page words stand. ZOOD's own are in its menus, its tools, its answers, on its buttons and the screen.
+const OWN_AR = '(?:تطبيق|برنامج|قائمه|قوائم|ادوات|حلقه|شاشه|ازرار|زر|ايقونات|ايقونه|واجهه|نافذه|نوافذ|اجابات|ردود)';
+const THERE_EN = String.raw`(?:up|down|over) (?:there|here)|(?:that is |that s |which is )?(?:at|on|in|under|below|above|over|near|beside|next to|inside) (?!(?:(?:the|this|that|each|every|my|your) )?(?:app|zood|tool|menu|tab|ring|home|island|panel|settings|side|bar|answer|button|icon|screen|display|interface|window|arabic|english|${COLOUR_EN}))(?:(?:the|this|that|each|every|my) )?\S+`;
+const THERE_AR = `(?:اللي )?(?:فوق|تحت|(?:في |ب|علي |من )?(?:اعلي|اسفل|راس|ذيل|بدايه|نهايه|اول|اخر|وسط|يمين|يسار)|(?:في |علي |ب|جنب )(?:ال|هال|هذي ال|هذا ال)?(?:صفحه|ورقه|غلاف|ملف|مستند|نموذج|خطاب|عقد|وسط|اعلي|اسفل|يمين|يسار|نص|${PART_AR}))(?: (?:ال|هال)(?!${OWN_AR})\\S+)?`;
 const THE_WORDS_THERE = new RegExp(
   String.raw`^${DO_EN} ${WHOSE_EN}${OF_IT_EN}${WHOSE_EN}(?:text|writing|letters|font|words|wording) (?:${THERE_EN})(?: \S+){0,4}? (?:to |into |in )?(?:${COLOUR_EN}|bigger|smaller|larger|bold|italic|arabic|english)(?= |$)|` +
     `^${DO_AR} ${OF_IT_AR}(?:ال|هال|هذا ال)(?:نص|كتابه|حروف|كلام) ${THERE_AR}(?= |$)`,
@@ -53,7 +54,7 @@ const THE_TEXT = new RegExp(
   String.raw`^${DO_EN} (?:the |this |that |all the |my )?(?:text|writing|letters|font)(?: to be| to| into| in)? (?:${COLOUR_EN}|bold|italic|arabic|english)(?= |$)|` +
     `^${DO_AR} (?:لون )?(?:ال|هال|هذا ال)(?:نص|كتابه|حروف)(?: (?:الي|ل))? (?:${COLOUR_AR}|(?:بال|ب|ال|لل)(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي))(?= |$)|` +
     // «الكلام» is also what ZOOD says aloud: the page's when it has a colour, or a place («اللي فوق»).
-    `^${DO_AR} (?:لون )?(?:ال|هال)كلام(?: اللي(?: \\S+){1,3}?)? (?:الي |باللون |لون |ب)?(?:ال)?${COLOUR_AR}(?= |$)|^${DO_AR} (?:لون )?(?:ال|هال)كلام اللي (?:فوق|تحت|في|بال|ب|علي|قدامي|يمين|يسار)\\S*(?= |$)`,
+    `^${DO_AR} (?:لون )?(?:ال|هال)كلام(?: اللي(?: \\S+){1,3}?)? (?:الي |باللون |لون |ب)?(?:ال)?${COLOUR_AR}(?= |$)|^${DO_AR} (?:لون )?(?:ال|هال)كلام اللي (?!(?:في |علي |ب)(?:ال|هال)?${OWN_AR})(?:فوق|تحت|في|بال|ب|علي|قدامي|يمين|يسار)\\S*(?= |$)`,
 );
 
 const bare = (words: string) => normalize(words).replace(/['’]/g, ' ').replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/ +/g, ' ').trim();

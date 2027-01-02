@@ -1064,6 +1064,10 @@ fixed, each with a test that fails on the commit before its fix.
   requests go where they went. Left: "save next to the original instead of downloads" goes to the model.
 - **The letters of the menus (2027-01-02).** "Make the text in the menus bigger" put the commands into
   sub-menus: "menus" is the setting's name and its choice's. It has no setting, and goes to the model.
+- **The text on ZOOD's own buttons and screen (2027-01-02).** After K64 "make the text on the buttons
+  bigger" was taken for the page's. Buttons, icons, screen, interface and window are ZOOD's own places
+  (`THERE_EN`, `OWN_AR` in `ask/parts.ts`), a cover («الغلاف») is the page's, «الأزرار أكبر» is the size
+  of the icons, and «الكلام» that is to be bigger is no longer ZOOD speaking its answers.
 - **ZOOD as the program for PDFs**, asked for in any order of words, in both languages (`opensPdfs`,
   `ask/settingsBook.ts`). It was known by whole phrases, and 8 of 20 wordings got only words. Another
   thing said after it ("on page five") is not this.
