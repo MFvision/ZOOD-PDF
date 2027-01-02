@@ -449,9 +449,32 @@ jobs:
           path: ${{ runner.temp }}/sums
           retention-days: 30
 
+  # What the apps read to update themselves: only a pre-release has it.
+  update-file:
+    name: the update file and its signatures
+    needs: what
+    if: ${{ inputs.version != '' && inputs.parts == 'all' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+          sparse-checkout: apps/desktop/src-tauri
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          gh release download "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" --dir files
+          python3 -m venv .venv && .venv/bin/pip install -q cryptography
+          .venv/bin/python last-test/scripts/ci/last-test/update-file.py "$VERSION" apps/desktop/src-tauri/tauri.conf.json files | tee -a "$GITHUB_STEP_SUMMARY"
+
   # One list, one answer.
   verdict:
-    needs: [what, engine, clicks, plain, scaled, update, mac, update-mac, plain-mac]
+    needs: [what, engine, clicks, plain, scaled, update, mac, update-mac, plain-mac, update-file]
     if: ${{ !cancelled() && needs.what.result == 'success' }}
     runs-on: ubuntu-latest
     steps:

@@ -26,6 +26,8 @@ for (const kind of ['windows', 'mac']) {
 /* ---- this run's own jobs */
 for (const job of api(`actions/runs/${run}/jobs?per_page=100`).jobs) {
   if (job.status !== 'completed') continue; // this one
+  // A build of a repair is never part of the full test, and only a pre-release has an update file.
+  if (job.conclusion === 'skipped' && (job.name === 'build' || (job.name.startsWith('the update file') && !VERSION))) continue;
   if (job.conclusion === 'skipped' && PARTS !== 'all') lines.push(`not run ${job.name}`);
   else say(job.conclusion === 'success', `${job.name}${job.conclusion === 'success' ? '' : ` (${job.conclusion})`}`);
 }

@@ -37,6 +37,7 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 | `mac` | Mac | the main things with the system's own mouse and keyboard, by the names VoiceOver reads: correct a bold, a red and an Arabic word, redact, search in Arabic, PDF to Word, fill and sign a form, print, which engine draws |
 | `fresh-apple` | Mac | as `plain`: version, the seal, 45 seconds, Finder and a save, coming back where it was left |
 | `renewed-apple` | Mac | the update from 0.4.45 on a Mac |
+| (with `version`) | Linux | the update file: this version, the same files people download, and the signature every installed ZOOD asks for |
 
 ## How a test reaches the installed app
 
