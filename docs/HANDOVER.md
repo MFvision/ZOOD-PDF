@@ -1994,6 +1994,16 @@ a list or a table changed the lines round it. Not released.
   on the page made the bold ones plain. Each letter says now which font it is in (`Looks::objects`), and that one is
   measured. What is measured for a page has an end (`MAX_DRAWN`, `MAX_READ` in `thick.rs`): three thousand made-up fonts
   of long letters would have taken minutes. On the third judge's pages 144 bold words of 144 are bold that were plain.
+- **Links on a page LibreOffice printed go with their words (L166).** It makes a link of each row, takes the place
+  to press over the white at a row's end, and begins a later row's where the row above ends; Chrome makes one of each
+  piece in another font. Such links stayed behind when their line was corrected, or went on to words beside them.
+  `word_links.rs` knows those places now, makes one link of pieces side by side that go to one address (`join`), and
+  keeps a place off the row beside it; a note's mark taken off its word ("report [7]") keeps its link (`find_parts` in
+  `carry.rs`). On the third judge's nine pages every link that lay on wrong words is right; one is still taken off on
+  purpose when the text round it is written almost wholly anew. And a row a little too full, in the page's own font and
+  with a word of another colour at its end, had all of the squeeze on its last blank: two words ran together and read as
+  one ("ourhandbook"). Every blank gives its share now (`coded` in `said.rs`). Sample:
+  `tests/fixtures/edit/office-links.pdf`; tests: `edit_office_links.rs`. Not tried on Windows, a Mac or the iPhone.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
