@@ -10,8 +10,8 @@
 # file each time, all round that instant, and looks that every file opened.
 #   -Sample  a PDF
 #   -Asked   how often ZOOD is ended while it is asked
-#   -Rounds  how often it is ended while it is started
-param([Parameter(Mandatory = $true)][string]$Sample, [int]$Asked = 20, [int]$Rounds = 25)
+#   -Rounds  how often it is ended while it is started, -Each times
+param([Parameter(Mandatory = $true)][string]$Sample, [int]$Asked = 20, [int]$Rounds = 50, [int]$Each = 10)
 $ErrorActionPreference = 'Stop'
 $app = $env:ZOOD_APP
 $data = "$env:APPDATA\app.warraq.desktop"
@@ -127,14 +127,14 @@ Write-Host "a start hands its file over after about $([int]$needs) ms"
 $missing = @(); $tries = 0; $handed = 0; $again = 0; $retried = 0
 foreach ($i in 1..$Rounds) {
   $p = Begin
-  # Four starts a round, each aimed a little elsewhere round the instant.
+  # Each start of a round is aimed a little elsewhere round the instant.
   $files = @(); $at = @()
-  foreach ($k in 0..3) { $f = Join-Path $out "r$i-$k.pdf"; Copy-Item $Sample $f; $files += $f; $at += [Math]::Max(0, $middle - $needs + (($i * 7 + $k * 23) % 90) - 45) }
+  foreach ($k in 0..($Each - 1)) { $f = Join-Path $out "r$i-$k.pdf"; Copy-Item $Sample $f; $files += $f; $at += [Math]::Max(0, $middle - $needs + (($i * 7 + $k * 23) % 70) - 25) }
   $closed = [Diagnostics.Stopwatch]::GetTimestamp(); [Leaving]::Close($script:window)
   [void][Leaving]::Start($app, $files, $at, $closed)
   $left = $files
   for ($n = 0; $n -lt 200 -and $left; $n++) { Start-Sleep -Milliseconds 100; $said = Text $env:WARRAQ_DEBUG_LOG; $left = @($files | Where-Object { $name = Split-Path -Leaf $_; $said -notmatch "(open requests( \([^)]*\))? = [^\n]*|outside: )$([regex]::Escape($name))" }) }
-  $tries += 4; $missing += $left
+  $tries += $Each; $missing += $left
   $handed += ([regex]::Matches($said, 'second launch files')).Count
   $retried += ([regex]::Matches($said, 'not taken')).Count
   $ring = Text "$data\ring.log"; $again = ([regex]::Matches($ring, 'started again for it')).Count
