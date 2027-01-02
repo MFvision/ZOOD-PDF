@@ -124,11 +124,13 @@ struct DocumentWindow: View {
     /// opens as a PDF made from it, as it does in the Library: Home lists the
     /// pictures of a chosen folder with "Open in New Window" in their menu,
     /// and the window said that the file could not be opened (2027-01-02).
+    /// Either kind is read away from the main thread: iCloud or OneDrive may
+    /// have to fetch it first, and every window would stand still meanwhile.
     static func document(at url: URL) async throws -> (model: DocumentModel, note: String?) {
-        guard LibraryFileKind(url: url) == .image else { return (try DocumentModel(url: url), nil) }
+        guard LibraryFileKind(url: url) == .image else { return (try await DocumentModel.reading(url), nil) }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let bytes = try ChosenFolder.current()?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
+        let bytes = try await ChosenFolder.bytes(of: url, in: ChosenFolder.current())
         let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
         return (DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent), made.note)
     }
