@@ -1132,6 +1132,9 @@ fixed, each with a test that fails on the commit before its fix.
   follows "instead of", "rather than" and «بدل» is left out now (`INSTEAD_EN`, `INSTEAD_AR` in
   `ask/reason.ts`), only where a setting is left without it; «بدل» at the start is "change". 566 other
   requests go where they went. Left: "save next to the original instead of downloads" goes to the model.
+  Only a choice is cut for (`chooses`): "put my name instead of Sara's" had shown the setting for one's
+  name. And "the shortcuts instead of the tour" started the tour, old: a command named only as what is not
+  wanted is not run and not offered first (`WANTED` in `ask/fuzzy.ts`).
 - **The letters of the menus (2027-01-02).** "Make the text in the menus bigger" put the commands into
   sub-menus: "menus" is the setting's name and its choice's. It has no setting, and goes to the model.
 - **The text on ZOOD's own buttons and screen (2027-01-02).** After K64 "make the text on the buttons

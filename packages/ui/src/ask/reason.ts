@@ -97,6 +97,18 @@ function stands(said: string): boolean {
   return Boolean(asked && (asked.value !== null || settingFirst(said))) || Boolean(settingsPageAsked(said)) || fuzzyPick(said, []) !== null;
 }
 
+/**
+ * Whether what is left before "instead of" chooses something of ZOOD's own. A
+ * setting it would only show is no choice: "put my name | instead of Sara's"
+ * is about a page (2027-01-02).
+ */
+function chooses(said: string): boolean {
+  if (!stands(said)) return false;
+  const near = fuzzyPick(said, []);
+  const asked = settingAsked(said) ?? (near?.kind === 'setting' ? near.ask : null);
+  return opensPdfs(said) || (asked ? asked.value !== null : !settingsPageAsked(said));
+}
+
 /** The part of `said` that names a setting by itself, beside a sentence about something else; or null. */
 function askedPart(said: string, arabic: boolean): string | null {
   const words = said.split(' ');
@@ -177,7 +189,7 @@ function asked(words: string): { whole: string; asked: string } {
   if (said !== whole && !stands(said) && stands(whole)) said = whole;
   // Cut only where a setting is left: "a landscape page instead of a portrait one" is none.
   const wanted = said.slice(0, Math.max(0, said.search(arabic ? INSTEAD_AR : INSTEAD_EN))).trim();
-  if (wanted.includes(' ') && stands(wanted)) said = wanted;
+  if (wanted.includes(' ') && chooses(wanted)) said = wanted;
   // «داكن بدل فاتح»: a choice alone. «ممكن بدل الثيم» asks for a change.
   const alone = /^(?!ممكن|زود|اب[يغ]|ابغي|ابغا|رجاء|طيب|الحين|يالله|بس)(\S+) (?:instead of|rather than|بدلا?(?: من| عن)?) (?!ال)\S+$/.exec(said)?.[1];
   if (alone) said = alone;
