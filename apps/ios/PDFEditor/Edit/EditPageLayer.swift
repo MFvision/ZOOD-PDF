@@ -31,6 +31,8 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
     private var field: UITextView?
     /// Where the field goes: over the old text, or where the page was tapped.
     private var fieldBox: CGRect?
+    /// The paragraph whose words the field holds; none for a new line.
+    private var fieldParagraph: Paragraph?
     private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     /// What the current drag is doing, worked out when it began.
@@ -235,8 +237,14 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
         view.textAlignment = alignment(of: wanted.paragraph, rightToLeft: rightToLeft)
         view.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
         if view.text != edit.draft {
-            view.text = edit.draft
+            // The same words with a number put right, or another text.
+            if field != nil, let paragraph = wanted.paragraph, paragraph == fieldParagraph {
+                view.putRight(edit.draft)
+            } else {
+                view.text = edit.draft
+            }
         }
+        fieldParagraph = wanted.paragraph
         fieldBox = wanted.box
         fit(view)
         if field == nil {
@@ -303,7 +311,15 @@ final class EditPageLayer: UIView, UITextViewDelegate, UIGestureRecognizerDelega
     }
 
     func textViewDidChange(_ textView: UITextView) {
-        edit?.draft = textView.text
+        // A letter still being put together (Chinese, a dictated word) is left
+        // alone until it stands.
+        if let edit, textView.markedTextRange == nil {
+            let undo = textView.undoManager
+            edit.typed(textView.text, undone: undo?.isUndoing == true || undo?.isRedoing == true)
+            textView.putRight(edit.draft)
+        } else {
+            edit?.draft = textView.text
+        }
         fit(textView)
     }
 
