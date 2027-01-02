@@ -226,6 +226,9 @@ export async function openSettings(page: Page, section: string): Promise<void> {
   const dialog = page.locator('dialog.prefs-dialog');
   if (!(await dialog.evaluate((element) => (element as HTMLDialogElement).open))) await page.keyboard.press('Control+,');
   await expect(dialog).toHaveJSProperty('open', true);
+  // It slides into its place. On a busy computer a picture took a second, and a press was let go over
+  // another row than the one it began on: nothing was chosen, as for anybody whose button moves away.
+  await expect.poll(() => dialog.evaluate((element) => element.getAnimations().length), 'Settings stands still').toBe(0);
   const item = page.locator(`.prefs-nav-item:has(.prefs-nav-icon-${section})`);
   await item.click();
   await expect(page.locator(`.prefs-nav-item.is-current .prefs-nav-icon-${section}`)).toBeVisible();
