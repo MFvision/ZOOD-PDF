@@ -89,7 +89,7 @@ function mergeLists(base: unknown[], theirs: unknown[], mine: unknown[], depth: 
 
 /**
  * Addresses, bank accounts and own details, which have nothing that tells
- * one from another: each is known by its place among those it was made from.
+ * one from another: each is known by what it was made from (`placed`).
  * The later list was taken whole before, so an account typed in Settings was
  * gone when Ask ZOOD kept one too (L242). Theirs come first: they were there.
  */
@@ -102,8 +102,8 @@ function mergeNameless(base: unknown[], theirs: unknown[], mine: unknown[], dept
     if (a === undefined || b === undefined) {
       const left = a ?? b;
       if (left !== undefined && !same(left, from)) out.push(left);
-    } else if (same(a, from) || same(b, from) || same(a, b) || (alike(a, from) && alike(b, from))) out.push(merge(from, a, b, depth + 1));
-    // Another one altogether in its place, in one of them: both, and never the name of one on the number of the other.
+    } else if (together(from, a, b)) out.push(merge(from, a, b, depth + 1));
+    // It may be another one in one of them: both, and never the bank of one with the number of the other.
     else out.push(a, b);
   });
   const isNew = here.added.filter((item) => !there.added.some((one) => same(one, item)));
@@ -112,33 +112,68 @@ function mergeNameless(base: unknown[], theirs: unknown[], mine: unknown[], dept
   return [...out, ...there.added.filter((item) => !again(item)), ...isNew];
 }
 
-/** Which item of `base` each item of `list` is: the same one, or the one that stood in its place. The others were added. */
+/**
+ * Which item of `base` each item of `list` is, in their order: the same one,
+ * or it with a change, or what now stands in its place (the first account is
+ * the one forms are filled from). The others were added.
+ */
 function placed(base: unknown[], list: unknown[]): { at: unknown[]; added: unknown[] } {
   const at: unknown[] = base.map(() => undefined);
   const added: unknown[] = [];
-  let next = 0;
-  let changed: unknown[] = [];
-  const upTo = (end: number) => {
-    for (const item of changed) {
-      if (next < end) at[next++] = item;
-      else added.push(item);
+  /** `items` laid on the places from `next` to `end`: those that are it by the first rule, and between them by the rest. */
+  const lay = (items: unknown[], next: number, end: number, [is, ...rest]: ((item: unknown, from: unknown) => boolean)[]) => {
+    if (is === undefined) return void added.push(...items);
+    let between: unknown[] = [];
+    for (const item of items) {
+      const found = base.findIndex((one, index) => index >= next && index < end && is(item, one));
+      if (found < 0) {
+        between.push(item);
+        continue;
+      }
+      lay(between, next, found, rest);
+      between = [];
+      at[found] = item;
+      next = found + 1;
     }
-    changed = [];
-    next = end;
+    lay(between, next, end, rest);
   };
-  for (const item of list) {
-    const found = base.findIndex((one, index) => index >= next && same(one, item));
-    if (found < 0) {
-      changed.push(item);
-      continue;
-    }
-    upTo(found);
-    at[found] = item;
-    next = found + 1;
-  }
-  upTo(base.length);
+  lay(list, 0, base.length, [same, alike, () => true]);
   return { at, added };
 }
 
-/** Whether `item` is `from` with something in it changed, and not another one: they have something in common. */
-const alike = (item: unknown, from: unknown): boolean => isObject(item) && isObject(from) && Object.keys(from).some((key) => from[key] !== '' && same(from[key], item[key]));
+/** The boxes of `from` that say something else in `item`, and those that were empty. */
+function boxes(item: Record<string, unknown>, from: Record<string, unknown>): { other: string[]; filled: string[] } {
+  const changed = Object.keys(from).filter((key) => !same(from[key], item[key]));
+  return { other: changed.filter((key) => from[key] !== ''), filled: changed.filter((key) => from[key] === '') };
+}
+
+const sameNumber = (one: Record<string, unknown>, other: Record<string, unknown>): boolean => one.iban !== undefined && one.iban !== '' && one.iban === other.iban;
+
+/**
+ * Whether `item` is `from` with a change, and not another one: an account
+ * with the same number, or anything with no more than one box of it changed.
+ * One box in common is not enough: all of a person's accounts have the same
+ * holder, and most of their addresses the same city. Taken for a change, a
+ * new account at Al Rajhi got the number of the old one at SNB (L242).
+ */
+function alike(item: unknown, from: unknown): boolean {
+  if (!isObject(item) || !isObject(from)) return false;
+  if (sameNumber(item, from)) return true;
+  const { other } = boxes(item, from);
+  const said = Object.values(from).filter((value) => value !== '').length;
+  return other.length === 0 || (other.length === 1 && said > 1);
+}
+
+/**
+ * Whether two changes to one item are laid on each other. Where both say
+ * something else in the same box, and one of them in others too, each may
+ * have made another account out of one that had little in it.
+ */
+function together(from: unknown, a: unknown, b: unknown): boolean {
+  if (same(a, from) || same(b, from) || same(a, b)) return true;
+  if (!isObject(from) || !isObject(a) || !isObject(b) || !alike(a, from) || !alike(b, from)) return false;
+  if (sameNumber(a, b)) return true;
+  const changed = [a, b].map((item) => boxes(item, from)).map(({ other, filled }) => [...other, ...filled]);
+  const clash = changed[0]!.some((key) => changed[1]!.includes(key) && !same(a[key], b[key]));
+  return !clash || changed.every((keys) => keys.length === 1);
+}

@@ -8,6 +8,8 @@ const typed = (wallet: Wallet, key: 'nameEn' | 'phone' | 'email', value: string,
   ...wallet,
   profiles: wallet.profiles.map((one, i) => (i === index ? { ...one, details: { ...one.details, [key]: value } } : one)),
 });
+/** With these in place of its accounts or addresses. */
+const having = (key: 'banks' | 'addresses', items: object[]): Wallet => ({ ...BASE, profiles: BASE.profiles.map((one) => ({ ...one, [key]: items })) });
 
 describe('two windows that change My details', () => {
   it('another box in each: both are kept', () => {
@@ -110,6 +112,26 @@ describe('two windows that change My details', () => {
     expect(merge([salem], [{ ...salem, holder: 'Salem Test' }], [{ ...salem, iban: '1b' }])).toEqual(['Salem Test 1b']);
     // Another account in its place: the changed holder is not put on that one's number.
     expect(merge([salem], [{ bank: 'SNB', holder: 'Sara', iban: '9' }], [{ ...salem, holder: 'Salem Test' }])).toEqual(['Sara 9', 'Salem Test 1']);
+  });
+  it('another account of the same holder is another account (L242)', () => {
+    const bank = (name: string, iban: string) => ({ label: '', bank: name, holder: 'Sara Ali', iban });
+    const merge = (base: object[], theirs: object[], mine: object[]) => mergeWallets(having('banks', base), having('banks', theirs), having('banks', mine)).profiles[0]!.banks.map((one) => `${one.bank} ${one.iban}`);
+    // SNB taken out and Al Rajhi typed in one window, the number of SNB corrected in the other: it was Al Rajhi with SNB's number.
+    expect(merge([bank('SNB', '11')], [bank('Al Rajhi', '99')], [bank('SNB', '12')])).toEqual(['Al Rajhi 99', 'SNB 12']);
+    expect(merge([bank('SNB', '11')], [bank('SNB', '12')], [bank('Al Rajhi', '99')])).toEqual(['SNB 12', 'Al Rajhi 99']);
+    // The first taken out in one, the second corrected there, the first corrected in the other.
+    expect(merge([bank('SNB', '11'), bank('Al Rajhi', '21')], [bank('Al Rajhi', '22')], [bank('SNB', '12'), bank('Al Rajhi', '21')])).toEqual(['SNB 12', 'Al Rajhi 22']);
+    // Only the holder was there: each window made an account of its own out of it.
+    expect(merge([bank('', '')], [bank('SNB', '11')], [bank('Al Rajhi', '')])).toEqual(['SNB 11', 'Al Rajhi ']);
+    expect(merge([bank('', '')], [bank('SNB', '')], [bank('', '11')])).toEqual(['SNB 11']);
+    // With its number it is the same one, whatever else was changed.
+    expect(merge([bank('SNB', '11')], [{ ...bank('Saudi National Bank', '11'), holder: 'Sara M Ali' }], [{ ...bank('SNB', '11'), label: 'Salary' }])).toEqual(['Saudi National Bank 11']);
+  });
+  it('another address in the same city is another address (L242)', () => {
+    const at = (street: string, building: string, postcode: string) => ({ label: '', building, street, district: '', city: 'Riyadh', postcode, additional: '', text: '' });
+    const merge = (base: object[], theirs: object[], mine: object[]) => mergeWallets(having('addresses', base), having('addresses', theirs), having('addresses', mine)).profiles[0]!.addresses.map((one) => `${one.building} ${one.street} ${one.postcode}`);
+    expect(merge([at('Olaya', '10', '11111')], [at('King Fahd', '77', '22222')], [at('Olaya', '12', '11111')])).toEqual(['77 King Fahd 22222', '12 Olaya 11111']);
+    expect(merge([at('Olaya', '10', '11111')], [at('Olaya', '10', '11112')], [at('Olaya', '12', '11111')])).toEqual(['12 Olaya 11112']);
   });
   it('an own detail with the same label in each: the later value', () => {
     const own = (wallet: Wallet, value: string) => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, custom: [...one.custom, { label: 'Car plate', value }] })) });

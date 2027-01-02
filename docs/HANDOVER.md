@@ -496,8 +496,10 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
   A second profile changed there comes back with the change alone, without its old name ("Me 2"), and the first has the
   interface's word again (L242).
 - **An address, bank account or own detail added in each window**: both are kept now, where the later list was taken whole
-  (L242, `mergeNameless`). One changed in both is joined box by box only while it is still the same one; another put in
-  its place is a second one, so that no holder's name ends on another account's number.
+  (L242, `mergeNameless`). One changed in both is joined box by box only while it is still the same one: the same number,
+  or no more than one box of it changed. One box in common was enough at first, and a person's accounts all have one
+  holder: a new account at Al Rajhi got the number of the old one at SNB. Where it cannot be told, both are kept: one
+  account may then be there twice, never one made of two.
 - **Another window's word arriving between two changes made here** took the second off the screen until the next change; it
   was in the store all along (found while mending L242).
 
