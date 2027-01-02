@@ -10,6 +10,7 @@ const NOT_HERE = [
   // They bring a stand-in of the desktop, where the real one is now.
   /open-save\.spec\.ts.*\b(A14|A17|B1|B2|B3):/,
   /save-once\.spec\.ts/,
+  /redact-copies\.spec\.ts.*(on the desktop|Library)/,
   /protected-copies\.spec\.ts.*Combine in the quick window/,
   // They bring a stand-in of the model, which the app downloads for itself.
   /wallet\.spec\.ts.*"remember that" keeps a note/,

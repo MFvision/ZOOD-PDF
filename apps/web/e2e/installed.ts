@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { onRealScreen } from './installedScreen';
 
 /**
  * The same specs, in the installed Windows app (`installed.config.ts`).
@@ -193,30 +194,9 @@ export async function attach(_info: TestInfo, finer?: number): Promise<App> {
     for (const one of all) if (await one.getByRole('tab').count()) return one;
     return all[0];
   }, 30_000);
-  // The dots of the screen it is really on, or those a spec asks for: with a
-  // size of its own Playwright draws at 100 % unless told otherwise, and then
-  // the specs "at 200%", and all of them on a screen at 175 %, were at 100 %.
-  const dots = finer ?? (await page.evaluate(() => devicePixelRatio));
-  const view = await page.context().newCDPSession(page);
-  const resize = page.setViewportSize.bind(page);
-  page.setViewportSize = async (size) => {
-    await resize(size);
-    await view.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: dots, mobile: false });
-  };
-  await page.setViewportSize({ width: 1400, height: 1000 });
-  const drawn = await page.evaluate(() => devicePixelRatio);
-  // Windows says 2.0000001 for 2.
-  if (Math.abs(drawn - dots) > 0.001) throw new Error(`the app is drawn at ${drawn * 100} %, not at ${dots * 100} %`);
+  // The dots of the screen it is really on, or those a spec asks for.
+  await onRealScreen(page, finer ?? (await page.evaluate(() => devicePixelRatio)));
   app = { browser, page, folder, known: new Set() };
-  // And its own pictures are taken at 100 %, after which the page stays so.
-  if (Math.abs(dots - 1) > 0.001) {
-    page.screenshot = async ({ clip, path, type = 'png', quality } = {}) => {
-      const { data } = await view.send('Page.captureScreenshot', { format: type, quality, clip: clip && { ...clip, scale: 1 } });
-      const picture = Buffer.from(data, 'base64');
-      if (path) writeFileSync(path, picture);
-      return picture;
-    };
-  }
 
   const goto = page.goto.bind(page);
   page.goto = (url, options) => goto(new URL(url, HOME).href, options);
