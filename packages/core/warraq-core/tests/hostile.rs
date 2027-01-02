@@ -2946,6 +2946,68 @@ fn signs_between_letters_never_stop_a_redaction() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Round each mark over a picture's soft mask the glow of its letters is
+/// looked for, point by point. Many marks over a large mask of nothing but
+/// grain, where every point is a hill of its own, must come to an end.
+#[test]
+fn a_glow_looked_for_in_grain_under_many_marks_never_stops_a_redaction() {
+    if !optimised_or_asked("a_glow_looked_for_in_grain_under_many_marks_never_stops_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let (width, height) = (4000usize, 5600usize);
+    let mut seed = 7u32;
+    let grain: Vec<u8> = (0..width * height)
+        .map(|p| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // Strong points here and there, so that no mark is taken for one
+            // over a plain shape.
+            if p % 3 == 0 {
+                (seed >> 24) as u8
+            } else {
+                (seed >> 28) as u8
+            }
+        })
+        .collect();
+    let bytes = page_with(
+        b"q 595 0 0 842 0 0 cm /P Do Q",
+        "<< /XObject << /P 5 0 R >> >>",
+        &[
+            stream(
+                "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R",
+                &[90],
+            ),
+            stream(
+                &format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+                &grain,
+            ),
+        ],
+    );
+    let mut failures = vec![];
+    for (name, many, side) in [
+        ("small marks", 3000usize, 12.0f32),
+        ("large marks", 300, 200.0),
+    ] {
+        let rects: Vec<String> = (0..many)
+            .map(|i| {
+                let (x, y) = ((i * 37 % 560) as f32, (i * 53 % 800) as f32);
+                format!(r#"{{"x":{x},"y":{y},"width":{side},"height":{side}}}"#)
+            })
+            .collect();
+        let marks = format!(
+            r#"{{"marks":[{{"page":0,"rects":[{}]}}]}}"#,
+            rects.join(",")
+        );
+        let bytes = bytes.clone();
+        let outcome = measured(name, move || {
+            let _ = call_static("redact.apply", &marks, vec![bytes]);
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Comments and answers with no picture of their own, each given one as the
 /// page is drawn: many are drawn in one go, and one with too many points, one
 /// that is its own parent, or one long answer for every field stops nothing.

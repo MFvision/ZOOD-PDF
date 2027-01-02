@@ -375,3 +375,53 @@ fn a_phone_number_with_a_shadow_is_found_and_redacted() {
         assert_eq!(count("٣٣٤٤"), 0, "page {}: {left}", page + 1);
     }
 }
+
+/// How many points of page `a`, drawn at twice its size, are plainly another
+/// colour than those of `b`, beside the box `but` (in points of the page).
+fn points_off(a: &warraq_render::Bitmap, b: &warraq_render::Bitmap, but: &Value) -> usize {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let side = |key: &str| 2.0 * but[key].as_f64().unwrap();
+    let (x, y) = (side("x") - 1.0, side("y") - 1.0);
+    let (right, foot) = (x + side("width") + 2.0, y + side("height") + 2.0);
+    let points = a
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.rgba.as_chunks::<4>().0);
+    points
+        .enumerate()
+        .filter(|(k, _)| {
+            let at = (k % a.width as usize, k / a.width as usize);
+            let (c, r) = (at.0 as f64, at.1 as f64);
+            !(x <= c && c <= right && y <= r && r <= foot)
+        })
+        .filter(|(_, (a, b))| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 20))
+        .count()
+}
+
+/// A blur reaches further than the letters a mark is fitted to. With the mark
+/// alone cleared, a faint rim of the word's glow stayed round the empty place
+/// (bug L161), and with the mark made larger the next word's glow went too.
+/// A button behind the word, or its shadow, is no glow of the word.
+#[test]
+fn a_redacted_words_glow_goes_and_the_next_words_stays() {
+    let bytes = fixture("glowing-titles.pdf");
+    for (page, word) in [(0, "السنوي"), (2, "report"), (4, "report")] {
+        let mut doc = open(&bytes);
+        let asked = json!({ "query": word, "pages": [page] }).to_string();
+        let found = doc.call("redact.find", &asked, vec![]).unwrap().json;
+        let found: Value = serde_json::from_str(&found).unwrap();
+        assert_eq!(found["total"], 1, "{word}");
+        let marks = json!({
+            "marks": [{ "page": page, "rects": found["matches"][0]["rects"] }],
+            "fill": null,
+        });
+        let out = call_static("redact.apply", &marks.to_string(), vec![bytes.clone()]).unwrap();
+        let after = open(&out.blobs[0]).render_page(page, 2.0).unwrap();
+        let wanted = doc.render_page(page + 1, 2.0).unwrap();
+        let mark = &found["matches"][0]["rects"][0];
+        let off = points_off(&after, &wanted, mark);
+        assert!(off < 4, "page {page}: {off} points beside the mark");
+    }
+}
