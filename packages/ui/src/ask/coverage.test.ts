@@ -5,6 +5,7 @@ import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
 import { aCommandMayDoIt, asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
+import { asksOfAPart } from './parts';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -125,6 +126,35 @@ describe('Ask ZOOD reach', () => {
     expect(missed.map(String)).toEqual([]);
   }, 30_000);
 
+  // "Instead of" between two people's things chooses nothing of ZOOD's (the computer extra judge, 2027-01-02, after K65).
+  it.each(["put my name instead of Sara's", 'use my work address instead of my home address', 'write my email instead of the company email', 'use my signature instead of the stamp', 'اكتب اسمي بدل اسم سارة', 'حط عنوان العمل بدل عنوان البيت', 'حط جوالي بدل جوال المدير'])(
+    '"%s" shows no setting',
+    (words) => expect(route(words, entries('en'))).not.toMatch(/setting:|page:/),
+  );
+
+  it('runs no command that is named only as what is not wanted', () => {
+    expect(route('show me the shortcuts instead of the tour', entries('en'))).not.toContain('book:tour');
+    expect(route('undo instead of redo', entries('en'))).toBe('book:undo');
+  });
+
+  // A place is on the page only when it is none of ZOOD's own (the computer extra judge, 2027-01-02).
+  it('takes the text on its own buttons, screen or window for its own', () => {
+    const own = ['make the text on the buttons bigger', 'make the text on my screen bigger', 'make the text in the interface bigger', 'make the text on the screen smaller', 'make the text in the window bigger', 'make the writing on the icons bigger', 'make the text in your answers bigger', 'خل الكتابة في الأزرار أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام في الواجهة أكبر'];
+    expect(own.filter(asksOfAPart)).toEqual([]);
+    expect(route('make the text on the buttons bigger', entries('en'))).toBe('setting:iconSize=large');
+    expect(route('خل الكتابة على الأزرار أكبر', entries('ar'))).toBe('setting:iconSize=large');
+    // «الكلام» that is to be bigger is written, not spoken.
+    for (const words of ['خل الكلام في الواجهة أكبر', 'خل الكلام اللي على الشاشة أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام اللي في التطبيق أصغر']) expect(route(words, entries('ar')), words).not.toContain('talkBack');
+    expect(route('وقف الكلام', entries('ar'))).toBe('setting:talkBack=never');
+  }, 30_000);
+
+  // The menu's name is the name of one of its choices too, and the letters in it have no setting (2027-01-02).
+  it('changes no layout of the menus for their letters, size or colour', () => {
+    const asked = ['make the text in the menus bigger', 'make the words in the menus bigger', 'make the menu text larger', 'the menu writing is too small, make it bigger', 'make the menus blue', 'make the text in the menus red', 'خل الكلام في القوائم أكبر', 'خل خط القوائم أكبر'];
+    const got = asked.flatMap((words) => [entries('en'), []].map((list) => `${words}: ${route(words, list)}`));
+    expect(got.filter((row) => row.includes('setting:menuBar'))).toEqual([]);
+  }, 30_000);
+
   it('takes none of its own settings for another program\'s', () => {
     const own = [...SETTINGS_BOOK.flatMap((entry) => [...entry.names, translate('en', entry.label), translate('ar', entry.label)]), ...[...PHRASES, ...FRESH].filter(([, wanted]) => /^(?:setting|page)/.test(wanted)).map(([words]) => words)];
     expect(own.filter((words) => asksOfAnother(words))).toEqual([]);
@@ -156,6 +186,7 @@ describe('Ask ZOOD reach', () => {
       'خل الكلام اللي فوق أسود', 'خل الكلام أحمر', 'خل الكلام اللي في الصفحة بالعربي', 'خل الملاحظات باللون الأخضر', 'make the notes green',
       'make the text at the top blue', 'turn the text at the top blue', 'make the text at the bottom bigger', 'change the text in the middle to arabic', 'make the writing under the picture black', 'make the words up there green', 'change the text on page 2 to red',
       'خل الكلام بالصفحة غامق', 'خل النص اللي فوق أزرق', 'غير لون الكتابة اللي تحت إلى أحمر', 'كبر الكلام اللي فوق', 'خل الكلام في أعلى الصفحة أسود', 'خل النص بالهامش بالعربي', 'خل الكلام تحت الصورة أبيض',
+      'خل الكتابة اللي على الغلاف أكبر', 'make the text on the cover bigger',
       ...things.flatMap((one) => [`غير لون ${one} إلى أحمر`, `كبر ${one}`, `خل ${one} بالإنجليزي`, `صغر ${one} شوي`, `اخف ${one}`, `حط ${one} على اليمين`, `خل ${one} أسود`, `أبي ${one} يكون أكبر`]),
       ...parts.flatMap((one) => [`change the colour of the ${one} to red`, `make the ${one} bigger`, `put the ${one} in arabic`, `make the ${one} smaller`, `hide the ${one}`, `move the ${one} to the right`, `make the ${one} black`, `I want the ${one} in blue`]),
     ];

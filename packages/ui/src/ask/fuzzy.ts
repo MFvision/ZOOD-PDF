@@ -209,17 +209,28 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said, false), sure: choiceAskedFor(row.one, words, said, true) }));
 }
 
+/** What is asked for before "instead of": the rest names what is not wanted. */
+const WANTED = /^(\S+ \S.*?) (?:instead of|rather than|بدلا? (?:من|عن|ما)|بدل) \S/;
+
 /** The one command or setting the words clearly point to, to be done at once; null when none is clearly ahead. */
 export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true, settings = true): Picked | null {
   const [best, next] = fuzzyRank(words, entries, desktop, settings);
   if (!best || best.cover < SURE_COVER || !best.sure) return null;
   if (next && best.score - next.score < SURE_AHEAD) return null;
+  // "Show me the shortcuts instead of the tour" started the tour (2027-01-02).
+  const wanted = best.picked.kind === 'book' ? WANTED.exec(normalize(words))?.[1] : undefined;
+  if (wanted && fuzzyRank(wanted, entries, desktop, settings)[0]?.id !== best.id) return null;
   return best.picked;
 }
 
 /** The few the words could mean, to be offered as a choice ("Did you mean…"), or none. */
 export function fuzzyOffers(words: string, entries: readonly BookEntry[], desktop = true, settings = true): Picked[] {
-  return fuzzyRank(words, entries, desktop, settings).filter((row) => row.meant).slice(0, MOST).map((row) => row.picked);
+  const rows = fuzzyRank(words, entries, desktop, settings);
+  const first = rows.find((row) => row.meant);
+  const wanted = first?.picked.kind === 'book' ? WANTED.exec(normalize(words))?.[1] : undefined;
+  const without = wanted ? fuzzyRank(wanted, entries, desktop, settings) : rows;
+  // The best of them is what is not wanted: what is left before it is asked instead.
+  return (without.find((row) => row.meant)?.id === first?.id ? rows : without).filter((row) => row.meant).slice(0, MOST).map((row) => row.picked);
 }
 
 function pickedOf(one: Candidate, words: string, said: readonly string[]): Picked {

@@ -976,6 +976,22 @@ fixed, each with a test that fails on the commit before its fix.
   change is tried in `coverage.test.ts`. Of 57 requests written after the rule 4 still touched a setting
   and 3 of those were repaired; «خل الكلام بالإنجليزي» still shows the spoken answers' setting. ZOOD has
   no command that makes a title black by itself, so the model answers such a request.
+- **A place between the thing and its look (K64, 2027-01-02).** "Make the text at the top blue" changed
+  ZOOD's own colour: what stands between is read as a place on the page now (`THERE_EN`, `THERE_AR`).
+- **Instead of what (2027-01-02).** "Use dark mode instead of light" turned it light, and «خل التطبيق عربي
+  بدل الإنجليزي» turned it English: of two choices named, the longer name or the last one was taken. What
+  follows "instead of", "rather than" and «بدل» is left out now (`INSTEAD_EN`, `INSTEAD_AR` in
+  `ask/reason.ts`), only where a setting is left without it; «بدل» at the start is "change". 566 other
+  requests go where they went. Left: "save next to the original instead of downloads" goes to the model.
+  Only a choice is cut for (`chooses`): "put my name instead of Sara's" had shown the setting for one's
+  name. And "the shortcuts instead of the tour" started the tour, old: a command named only as what is not
+  wanted is not run and not offered first (`WANTED` in `ask/fuzzy.ts`).
+- **The letters of the menus (2027-01-02).** "Make the text in the menus bigger" put the commands into
+  sub-menus: "menus" is the setting's name and its choice's. It has no setting, and goes to the model.
+- **The text on ZOOD's own buttons and screen (2027-01-02).** After K64 "make the text on the buttons
+  bigger" was taken for the page's. Buttons, icons, screen, interface and window are ZOOD's own places
+  (`THERE_EN`, `OWN_AR` in `ask/parts.ts`), a cover («الغلاف») is the page's, «الأزرار أكبر» is the size
+  of the icons, and «الكلام» that is to be bigger is no longer ZOOD speaking its answers.
 - **ZOOD as the program for PDFs**, asked for in any order of words, in both languages (`opensPdfs`,
   `ask/settingsBook.ts`). It was known by whole phrases, and 8 of 20 wordings got only words. Another
   thing said after it ("on page five") is not this.

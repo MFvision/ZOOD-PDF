@@ -14,6 +14,14 @@ import { JUDGED, strangeWords } from './vocabulary';
  * is the part that names a setting by itself, with a new sentence beside it.
  */
 
+/**
+ * "Use dark mode instead of light", «عربي بدل الإنجليزي»: the other choice is
+ * named beside the one that is wanted, and it was the one taken (2027-01-02).
+ * «بدل» is "change" as well, at the beginning of what is asked for.
+ */
+const INSTEAD_EN = / (?:instead of|rather than) (?=\S)/;
+const INSTEAD_AR = / (?:بدلا? (?:من|عن|ما)|عوضا? عن|(?<=\S+ \S+ )بدل) (?=\S)/;
+
 /** From these words on, to the end, a request says why, or what it is compared with ("like a browser"; never "I would like"). */
 const WHY_EN = [
   String.raw`\b(?:because|cause|cuz|coz|since|so that|in case|otherwise)\b`,
@@ -46,6 +54,9 @@ const THEN_DO_EN = new RegExp(
 const THEN_DO_AR = new RegExp(String.raw`^(\S+(?: \S+)?) [تي][ء-ي]{2,}(?:ني|نا|ها)?(?: \S+)? (${DO_AR})(?:يها|يه|ها|هم|ه)(?= |$)(.*)$`);
 /** Where what is asked for starts, after something said about the person: "my eyes hurt | use night reading". */
 const DO_NEXT = new RegExp(String.raw`(?:^| )(?=(?:(?:please|can you|could you|لو سمحت|ممكن) )?(?:${DO_EN}|${DO_AR}|${DO_AR.split('|').map((verb) => `${verb}ه`).join('|')})(?= |$))`, 'g');
+
+/** "Instead of light | use dark", «بدل الفاتح | خل الثيم داكن». */
+const INSTEAD_FIRST = new RegExp(String.raw`^(?:instead of|rather than|بدلا? من|بدل) (?:\S+ ){1,4}?(?=(?:${DO_EN}|${DO_AR}) \S)`);
 
 /** What begins a new sentence: someone, or something with its article. */
 const BEGINS_EN = /^(?:(?:and |but |so )?(?:i|im|ive|id|we|he|she|it|its|they|theyre|people|everyone|nobody|my|our|his|her|their) \S|(?:this|that|these|those|there|everything|the|when|while) \S+ \S)/;
@@ -84,6 +95,18 @@ function stands(said: string): boolean {
   if (strangeWords(said).length > 0) return false;
   const asked = settingAsked(said);
   return Boolean(asked && (asked.value !== null || settingFirst(said))) || Boolean(settingsPageAsked(said)) || fuzzyPick(said, []) !== null;
+}
+
+/**
+ * Whether what is left before "instead of" chooses something of ZOOD's own. A
+ * setting it would only show is no choice: "put my name | instead of Sara's"
+ * is about a page (2027-01-02).
+ */
+function chooses(said: string): boolean {
+  if (!stands(said)) return false;
+  const near = fuzzyPick(said, []);
+  const asked = settingAsked(said) ?? (near?.kind === 'setting' ? near.ask : null);
+  return opensPdfs(said) || (asked ? asked.value !== null : !settingsPageAsked(said));
 }
 
 /** The part of `said` that names a setting by itself, beside a sentence about something else; or null. */
@@ -154,7 +177,7 @@ let last: { words: string; said: { whole: string; asked: string } } | null = nul
 
 function asked(words: string): { whole: string; asked: string } {
   const first = saidOut(words);
-  const whole = first.replace(WHOSE, '');
+  const whole = first.replace(WHOSE, '').replace(INSTEAD_FIRST, '');
   if (!whole) return { whole: words, asked: words };
   const arabic = /[ء-ي]/.test(whole);
   let said = whole;
@@ -164,6 +187,12 @@ function asked(words: string): { whole: string; asked: string } {
   }
   // «الصفحات مثل الكتاب»: what it is to be like is the choice itself, and no reason.
   if (said !== whole && !stands(said) && stands(whole)) said = whole;
+  // Cut only where a setting is left: "a landscape page instead of a portrait one" is none.
+  const wanted = said.slice(0, Math.max(0, said.search(arabic ? INSTEAD_AR : INSTEAD_EN))).trim();
+  if (wanted.includes(' ') && chooses(wanted)) said = wanted;
+  // «داكن بدل فاتح»: a choice alone. «ممكن بدل الثيم» asks for a change.
+  const alone = /^(?!ممكن|زود|اب[يغ]|ابغي|ابغا|رجاء|طيب|الحين|يالله|بس)(\S+) (?:instead of|rather than|بدلا?(?: من| عن)?) (?!ال)\S+$/.exec(said)?.[1];
+  if (alone) said = alone;
   said = arabic ? said.replace(FOR_TASK_AR, '') : said.replace(FOR_PEOPLE_EN, '').replace(FOR_TASK_EN, '');
   // "From now on", «من اليوم»: always so, which every setting is.
   said = said.replace(/ (?:from (?:now|today) on|from now|من اليوم|من الحين|من اليوم ورايح|من الحين ورايح|من الان)$/, '');
