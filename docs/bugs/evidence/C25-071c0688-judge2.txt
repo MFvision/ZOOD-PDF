@@ -40,7 +40,7 @@ score_c25.py, order.py, j2-copy.spec.ts, j2-find.spec.ts, results/, github-logs/
    placements, before and after. New row C30.
 
 Verdict (14:03 UTC): PASSES WITH LIMITS at 071c0688. What the row asks is there: of 1,292 values in Arabic digits and
-their guards 416 were right and 1,100 are, wrong pages that are not named fall from 20 to 6, and the Mac agrees with
+their guards 416 were right and 1,100 are, wrong pages that are not named fall from 22 to 6, and the Mac agrees with
 Linux. The limits are rows C28 to C31; none of them loses a value of a page that held Arabic digits.
 Not done: nothing was read on Windows (scans are not read there), the iPhone uses Apple's reader, and no real
 company scan was tried: every page here is drawn.
