@@ -1926,6 +1926,8 @@ PDFium; the Windows installer carries no PDFium library.
   file says the colour itself. The file's colour is now taken wherever the picture shows some of
   it (`inkOf` in `export/runExport.ts`, `INK_OWN` and `INK_NEAR`); the picture still decides
   where something else lies over the words.
+  Hollow letters (an outline only, filled in the colour of the page) have no colour of their own
+  there: they get that of their outline, as the picture shows it, so a hair-thin black one is grey.
 - **One Excel cell lost its green** on a page whose green slowly changes down the table:
   `mostColour` (`export/tables.ts`) now counts the dots near the commonest colour, not only
   those exactly like it.

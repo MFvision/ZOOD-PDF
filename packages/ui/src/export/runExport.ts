@@ -214,7 +214,9 @@ const INK_STRONGEST = 0.85;
  * theirs. Of dark words with some white ones on green the white are, and the
  * whole paragraph came out white (2027-01-01). And few dots of small or thin
  * type are as black as it is: of Courier at 8 points one in fifty, and it came
- * out grey, another grey on a Mac. See-through letters have none.
+ * out grey, another grey on a Mac. See-through letters have none. Nor have
+ * hollow ones, filled in the colour of the page: nobody sees that colour, and
+ * the pale rim of their outline is no more of it than the page is.
  */
 const INK_OWN = 0.005;
 /** How far a colour may be from the file's and still be it, in each of red, green and blue: a screen's colours are not quite a printer's. */
@@ -245,19 +247,21 @@ export function inkOf(
   // strongest sixth reaches, not the single strongest pixel, so one black
   // word does not colour a red paragraph.
   const differing: [number, number, number, number][] = [];
+  const [red, green, blue] = [0, 2, 4].map((k) => parseInt((main ?? '').slice(k, k + 2), 16)) as [number, number, number];
+  const isMain = (dots: Uint8Array | Uint8ClampedArray, p: number) =>
+    Math.abs(dots[p]! - red) <= INK_NEAR && Math.abs(dots[p + 1]! - green) <= INK_NEAR && Math.abs(dots[p + 2]! - blue) <= INK_NEAR;
+  let own = 0;
   for (let y = y0; y < y1; y += 1) {
     for (let x = x0; x < x1; x += 1) {
       const p = (y * width + x) * 4;
       const difference = Math.abs(full[p]! - bare[p]!) + Math.abs(full[p + 1]! - bare[p + 1]!) + Math.abs(full[p + 2]! - bare[p + 2]!);
-      if (difference > 60) differing.push([full[p]!, full[p + 1]!, full[p + 2]!, difference]);
+      if (difference <= 60) continue;
+      differing.push([full[p]!, full[p + 1]!, full[p + 2]!, difference]);
+      if (main && isMain(full, p) && !isMain(bare, p)) own += 1;
     }
   }
   if (differing.length === 0) return null;
-  if (main) {
-    const [red, green, blue] = [0, 2, 4].map((k) => parseInt(main.slice(k, k + 2), 16)) as [number, number, number];
-    const own = differing.filter((px) => Math.abs(px[0] - red) <= INK_NEAR && Math.abs(px[1] - green) <= INK_NEAR && Math.abs(px[2] - blue) <= INK_NEAR);
-    if (own.length >= differing.length * INK_OWN) return main;
-  }
+  if (main && own >= differing.length * INK_OWN) return main;
   const ranked = differing.map((px) => px[3]).sort((a, b) => a - b);
   const most = ranked[Math.min(ranked.length - 1, Math.floor(ranked.length * INK_STRONGEST))]!;
   const ink = differing.filter((px) => px[3] >= most * INK_CORE);
