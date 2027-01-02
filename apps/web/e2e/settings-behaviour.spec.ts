@@ -2224,9 +2224,10 @@ test('Reset all settings puts every setting back exactly as it comes, and touche
   const second = await context.newPage();
   await boot(second, { host: 'desktop' });
   await openDoc(page, 'desktop', 0);
-  // The file opened at its real size (the person's choice above), and that is kept for it beside what was kept already.
-  const zooms = { ...THEIRS['zood.zooms'], [nameOf('desktop', 0)]: 1 };
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as unknown)).toEqual(zooms);
+  // The list of recent files is off (the person's choice above): how large this one is shown is not kept under its name, and what was kept already stays.
+  const zooms = THEIRS['zood.zooms'];
+  await page.waitForTimeout(2_000);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zood.zooms') ?? '{}') as unknown)).toEqual(zooms);
   await openSettings(page, 'general');
   const before = await everythingKept(page);
 
