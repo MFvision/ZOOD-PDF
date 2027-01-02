@@ -7,7 +7,6 @@ import { useConfirm } from '../components/ConfirmDialog';
 import { APP_ICON } from '../components/appIcon';
 import {
   configureRing,
-  forgetRecentPath,
   isTauriHost,
   openDefaultApps,
   pickFolder,
@@ -447,6 +446,7 @@ const SECTION_NAME: Record<HomeSection, TKey> = {
 export function HomePage() {
   const { t } = useI18n();
   const services = useServices();
+  const cloud = useCloud();
   const confirm = useConfirm();
   const settings = useSettings();
   const [systemName, setSystemName] = useState('');
@@ -523,7 +523,7 @@ export function HomePage() {
             void confirm.ask({ title: t('prefs.clearRecent'), body: t('prefs.clearRecentHint'), action: t('prefs.clear') }).then((yes) => {
               if (!yes) return;
               services.clearRecent();
-              forgetRecentPath();
+              cloud.clearRecent();
             });
           }}
         />
@@ -849,13 +849,14 @@ export function AiPage() {
 export function HistoryPage() {
   const { t } = useI18n();
   const services = useServices();
+  const cloud = useCloud();
   const settings = useSettings();
   const [done, setDone] = useState(false);
   const confirm = useConfirm();
   const clearAll = async () => {
     if (!(await confirm.ask({ title: t('prefs.clearAll'), body: t('prefs.clearAllConfirm'), action: t('prefs.clearAll') }))) return;
     services.clearRecent();
-    forgetRecentPath();
+    cloud.clearRecent();
     await Promise.all([forgetAllChats(), clearVersions(), clearRecovery()]);
     setDone(true);
   };

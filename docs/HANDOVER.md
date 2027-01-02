@@ -330,6 +330,17 @@ The pages panel showed the bare page: a filled-in form looked empty there, and a
 - **Not shown there:** which of several radio buttons is chosen, when the file holds no picture of them.
 - **Tests.** `e2e/small-pages.spec.ts`, `embed/smallPages.test.ts`, `a_picture_the_page_view_made_up_is_not_saved`. Linux only.
 
+## "Clear everything" left the names of files on the device (2027-01-02, L222 of `docs/bugs/BUGS.md`)
+
+- **Fault.** The list of recent files was emptied, but the page and zoom kept for each file (`zood.zooms`, by the
+  file's name), the list of files opened from a cloud drive with their small pictures, and the chats kept beside
+  the app's storage stayed. With the list of recent files switched off, the zooms and cloud files were still noted.
+- **Repair.** `clearRecent` and `removeRecent` forget the zooms too; both clear buttons and Home's forget the cloud
+  list, also in a build without drives; nothing is noted while the list is off.
+- **Left on purpose:** files marked with a star. The person marked each, sees them on Home and takes the star off.
+- **Tests.** `e2e/clear-everything.spec.ts` looks for the file's name in everything the browser keeps; both fail
+  before. `settings/behaviour.test.ts`.
+
 ## Answers in a form's own font lost letters (2027-01-02, L193, found beside L192)
 
 - **Fault.** A form that carries its own font most often carries only the letters it came with. PDFium writes a

@@ -91,6 +91,7 @@ import { getSettings, subscribeSettings } from './settings';
 import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
 import type { KeptFile } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
+import { forgetZooms } from '../embed/embedSettings';
 import { keepFirstPage } from '../home/recentPicture';
 import { letGoOf } from '../library/sources';
 import { addRecent, clearRecent as clearStoredRecent, forgetRecentThumbnail, readRecent, removeRecent as removeStoredRecent } from './recent';
@@ -2621,12 +2622,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const clearRecent = useCallback(() => {
     clearStoredRecent();
+    forgetZooms();
     forgetRecentPath();
     setRecent([]);
   }, []);
 
   const removeRecent = useCallback((name: string) => {
     forgetRecentPath(name);
+    forgetZooms(name);
     setRecent(removeStoredRecent(name));
   }, []);
 

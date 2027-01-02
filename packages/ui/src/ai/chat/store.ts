@@ -11,6 +11,7 @@ import type { Ask, Basis, DocumentText, NoText } from './answer';
 import { chunkPages } from './chunks';
 import { getSettings } from '../../state/settings';
 import { memoryFor } from '../profile/walletState';
+import { keptOnDevice } from './kept';
 import type { Kept } from './kept';
 import { generalPrompt } from './prompts';
 import type { GeneralContext, Said } from './prompts';
@@ -753,6 +754,8 @@ export async function forgetAllChats(): Promise<void> {
   for (const listener of listeners) listener();
   const { savedChats } = await import('./saved');
   await savedChats.clear();
+  // And what the model wrote of each document it read: its words, if not its name.
+  await keptOnDevice().clear();
 }
 
 /** A new chat about the same document: the turns go; what is known of the document, and its analysis, stay. */

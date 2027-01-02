@@ -144,7 +144,8 @@ const NO_CLOUD: CloudApi = {
   startSignIn: () => undefined,
   startSaveAs: () => undefined,
   openRecent: () => undefined,
-  clearRecent: () => undefined,
+  // Of a build with drives, kept in the same browser.
+  clearRecent: () => void clearCloudRecent(),
   signIn: () => undefined,
   pickWithGoogle: () => undefined,
   signOut: async () => undefined,

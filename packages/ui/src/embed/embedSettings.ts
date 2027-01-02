@@ -51,11 +51,20 @@ function keptZooms(): Record<string, KeptZoom> {
 }
 
 export function rememberZoom(file: string, zoom: EmbedZoom): void {
+  // Settings › History: with the list of recent files off, nothing about a file is kept.
+  if (!getSettings().keepRecent) return;
   const kept = keptZooms();
   delete kept[file];
   kept[file] = zoom.mode === 'custom' ? Math.round(zoom.scale * 100) / 100 : zoom.mode;
   const names = Object.keys(kept);
   for (const old of names.slice(0, Math.max(0, names.length - ZOOMS_KEPT))) delete kept[old];
+  writeJson(ZOOMS_KEY, kept);
+}
+
+/** Forgets the zoom of one file, or of all: the list holds the names of the files opened (2027-01-02). */
+export function forgetZooms(file?: string): void {
+  const kept = file === undefined ? {} : keptZooms();
+  if (file !== undefined) delete kept[file];
   writeJson(ZOOMS_KEY, kept);
 }
 

@@ -1,4 +1,5 @@
 import { readJson, writeJson } from '../state/preferences';
+import { getSettings } from '../state/settings';
 import { PROVIDERS } from './config';
 import type { ProviderId } from './config';
 import type { Account } from './drive';
@@ -68,6 +69,8 @@ export function readCloudRecent(): CloudRecent[] {
 export const recentId = (entry: Pick<CloudRecent, 'provider' | 'key'>) => `${entry.provider}:${entry.key}`;
 
 export function addCloudRecent(entry: CloudRecent): CloudRecent[] {
+  // Settings › History: with the list off, nothing about the file is kept.
+  if (!getSettings().keepRecent) return readCloudRecent();
   const next = [entry, ...readCloudRecent().filter((e) => recentId(e) !== recentId(entry))].slice(0, CLOUD_RECENT_LIMIT);
   writeJson(RECENT_KEY, next);
   return next;
@@ -100,7 +103,8 @@ export function readCloudThumbnails(): Record<string, string> {
 }
 
 export function saveCloudThumbnail(id: string, dataUrl: string): void {
-  if (isThumbnail(dataUrl)) writeJson(THUMBS_KEY, { ...readCloudThumbnails(), [id]: dataUrl });
+  const listed = readCloudRecent().some((entry) => recentId(entry) === id);
+  if (listed && isThumbnail(dataUrl)) writeJson(THUMBS_KEY, { ...readCloudThumbnails(), [id]: dataUrl });
 }
 
 /**
