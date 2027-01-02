@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { forgotten, mergeWallets } from './mergeWallet';
-import { addFact, emptyAddress, newProfile, readWallet } from './wallet';
+import { addFact, emptyAddress, emptyBank, newProfile, readWallet } from './wallet';
 import type { Wallet } from './wallet';
 
 const BASE = addFact(readWallet(null, 'Me'), 'Likes tea', 'typed');
-const typed = (wallet: Wallet, key: 'nameEn' | 'phone', value: string, index = 0): Wallet => ({
+const typed = (wallet: Wallet, key: 'nameEn' | 'phone' | 'email', value: string, index = 0): Wallet => ({
   ...wallet,
   profiles: wallet.profiles.map((one, i) => (i === index ? { ...one, details: { ...one.details, [key]: value } } : one)),
 });
@@ -49,6 +49,19 @@ describe('two windows that change My details', () => {
     const merged = mergeWallets(two, forgotten(two, second), second);
     expect(merged.profiles).toHaveLength(2);
     expect(merged.profiles[1]!.details).toMatchObject({ phone: '8', nameEn: '' });
+  });
+  it('everything forgotten in one and a new name typed there: the other adds to that one, and nothing forgotten comes back', () => {
+    const before = typed(typed({ ...BASE, labels: { mobile: 'phone' } }, 'nameEn', 'Salem Test'), 'phone', '0505550134');
+    const bank = (iban: string) => ({ ...emptyBank(), iban });
+    const old = { ...before, profiles: before.profiles.map((one) => ({ ...one, banks: [bank('OLD')] })) };
+    const anew = typed(readWallet(null, 'Me'), 'nameEn', 'Other Name');
+    const mine = typed({ ...old, profiles: old.profiles.map((one) => ({ ...one, banks: [...one.banks, bank('NEW')] })) }, 'email', 'salem@example.com');
+    const merged = mergeWallets(old, anew, mine);
+    expect(merged.profiles).toHaveLength(1);
+    expect(merged.profiles[0]).toMatchObject({ id: anew.profiles[0]!.id, details: { nameEn: 'Other Name', phone: '', email: 'salem@example.com' } });
+    expect(merged.profiles[0]!.banks.map((one) => one.iban)).toEqual(['NEW']);
+    expect(merged.memory).toEqual([]);
+    expect(merged.labels).toEqual({});
   });
   it('a label learnt in each', () => {
     const merged = mergeWallets(BASE, { ...BASE, labels: { mobile: 'phone' } }, { ...BASE, labels: { 'full name': 'nameEn' } });

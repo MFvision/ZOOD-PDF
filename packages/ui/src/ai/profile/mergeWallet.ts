@@ -20,6 +20,15 @@ export function mergeWallets(base: Wallet, theirs: Wallet, mine: Wallet): Wallet
     const asKept = (wallet: Wallet): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === first.id ? { ...one, id: kept.id } : one)) });
     return mergeWallets(asKept(base), theirs, asKept(mine));
   }
+  // None of the profiles this was made on is left, and others are there: all was
+  // forgotten in another window and the person has begun again. Only what is new
+  // here is laid on theirs; whole, the forgotten name came back as a second one (L218).
+  if (first && kept && !base.profiles.some((one) => theirs.profiles.some((other) => other.id === one.id))) {
+    const empty = forgotten(base, mine);
+    const added = merge(base, empty, mine, 0) as Wallet;
+    const asTheirs = (wallet: Wallet): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === first.id ? { ...one, id: kept.id } : one)) });
+    return mergeWallets(asTheirs(empty), theirs, asTheirs(added));
+  }
   // Read as anything stored is: two windows that each added to a full list have one too long.
   return readWallet(merge(base, theirs, mine, 0), mine.profiles[0]?.name ?? '');
 }
@@ -36,7 +45,7 @@ export function forgotten(base: Wallet, mine: Wallet): Wallet {
 }
 
 /** As `newProfile` makes one: a name, and nothing in it. */
-const untouched = (profile: WalletProfile): boolean => same({ ...newProfile(profile.name), id: '' }, { ...profile, id: '' });
+export const untouched = (profile: WalletProfile): boolean => same({ ...newProfile(profile.name), id: '' }, { ...profile, id: '' });
 
 /** Details are four levels deep; more than this is none of ours, and is taken whole. */
 const MAX_DEPTH = 8;
@@ -64,8 +73,9 @@ function merge(base: unknown, theirs: unknown, mine: unknown, depth: number): un
 
 /** Each item by its key: taken out by one and not touched by the other, it is out; added by either, it is in. */
 function mergeLists(base: unknown[], theirs: unknown[], mine: unknown[], depth: number): unknown {
-  // Addresses, bank accounts and own details have no name of their own: the later list, whole.
-  if ([base, theirs, mine].some((list) => list.some((item) => keyOf(item) === null))) return mine;
+  // Addresses, bank accounts and own details have no name of their own: the later
+  // list, whole; or only what is new in it, where the others were all taken out.
+  if ([base, theirs, mine].some((list) => list.some((item) => keyOf(item) === null))) return theirs.length > 0 ? mine : mine.filter((item) => !base.some((one) => same(one, item)));
   const byKey = (list: unknown[]) => new Map(list.map((item) => [keyOf(item), item] as const));
   const [from, there, here] = [byKey(base), byKey(theirs), byKey(mine)];
   const out: unknown[] = [];
