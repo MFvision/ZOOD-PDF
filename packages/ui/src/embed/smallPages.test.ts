@@ -28,7 +28,14 @@ describe('what the picture of a small page is without', () => {
   it('is what was written here in letters PDFium has no face for', () => {
     const marks = [answer('Khalid'), answer('خالد'), answer('Saleh', { fontFamily: -1 })];
     expect(leftOut(marks, all).map(wordsOf)).toEqual(['خالد', 'Saleh']);
-    expect(leftOut(marks, none)).toEqual([]);
+    expect(leftOut(marks.slice(0, 1), all)).toEqual([]);
+  });
+
+  // A form's own font, cut down to the letters it came with, makes an empty picture of a name.
+  it('is every answer in Arabic, as on the page, and a comment that came with its picture is not', () => {
+    const comment: SmallMark = { ...answer(''), id: 'note', type: 3, field: undefined, contents: 'ملاحظة' };
+    expect(leftOut([answer('خالد'), answer('Saleh', { fontFamily: -1 }), comment], none).map(wordsOf)).toEqual(['خالد']);
+    expect(leftOut([comment], all).map(wordsOf)).toEqual(['ملاحظة']);
   });
 
   it('is never what the page does not show', () => {

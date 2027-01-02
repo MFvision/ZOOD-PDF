@@ -45,10 +45,14 @@ describe('the size of the letters in a form field', () => {
     const remove = installFieldText({ getPlugin: () => ({ provides: () => form }) } as unknown as PluginRegistry);
     expect((host[FIELD_SIZE_GLOBAL] as (widget: FieldWidget, value: unknown) => number)(field(0, 0), null)).toBe(4);
     // Filled in, in a font of the form's own (-1) or a standard one.
-    const own = host[FIELD_OWN_GLOBAL] as (id: string) => boolean;
+    const own = host[FIELD_OWN_GLOBAL] as (id: string, widget?: FieldWidget) => boolean;
     changed({ annotationId: 'cut', widget: field(1, 1, { fontFamily: -1 }) });
     changed({ annotationId: 'helvetica', widget: field(1, 1) });
-    expect(['cut', 'helvetica', 'untouched'].map(own)).toEqual([true, false, false]);
+    expect(['cut', 'helvetica', 'untouched'].map((id) => own(id))).toEqual([true, false, false]);
+    // Or come with the file, answered and without a picture of it.
+    const came = (more: object) => own('came', field(1, 1, { fontFamily: -1, appearanceModes: 0, field: { value: 'Riyadh' }, ...more }));
+    expect(came({})).toBe(true);
+    expect([came({ appearanceModes: 1 }), came({ fontFamily: 4 }), came({ field: {} })]).toEqual([false, false, false]);
     remove();
     expect([host[FIELD_SIZE_GLOBAL], host[FIELD_OWN_GLOBAL]]).toEqual([undefined, undefined]);
   });

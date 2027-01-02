@@ -6,7 +6,10 @@ nothing (2027-01-02).
 
 It is the corpus's form with the question «الجنسية» made a drop-down. The
 e-mail's answer is set in the middle, and its frame is given no width, which
-is then 1. Needs pypdf:
+is then 1.
+
+`own-font-came.pdf` is the same form with the option chosen already and no
+picture of it, as a program that fills in forms leaves it. Needs pypdf:
 
   python3 tests/fixtures/forms/make_own_font_choice.py
 """
@@ -33,3 +36,11 @@ for ref in writer.root_object["/AcroForm"]["/Fields"]:
     field[NameObject("/Opt")] = ArrayObject(TextStringObject(o) for o in ("Saudi", "Jordanian"))
     field.pop("/V", None)
 writer.write(HERE / "own-font-choice.pdf")
+
+for ref in writer.root_object["/AcroForm"]["/Fields"]:
+    field = ref.get_object()
+    if field.get("/T") == "الجنسية":
+        field[NameObject("/V")] = TextStringObject("Saudi")
+        for kid in field.get("/Kids", [field]):
+            kid.get_object().pop("/AP", None)
+writer.write(HERE / "own-font-came.pdf")

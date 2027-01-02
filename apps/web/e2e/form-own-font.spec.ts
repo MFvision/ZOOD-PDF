@@ -13,6 +13,7 @@ import { core } from './pdfBytes';
 
 const field = (page: Page, name: string) => page.locator('embedpdf-container').locator(`input[name="${name}"], select[name="${name}"]`);
 const CHOICE = fileURLToPath(new URL('../../../tests/fixtures/forms/own-font-choice.pdf', import.meta.url));
+const CAME = fileURLToPath(new URL('../../../tests/fixtures/forms/own-font-came.pdf', import.meta.url));
 const ANSWERS = { الجنسية: 'Saudi', 'البريد الإلكتروني': 'sara@example.sa' } as const;
 
 /** Dark dots of a picture, in a part of it. */
@@ -90,6 +91,23 @@ test("an option in letters the form's own font lacks is on the page and in the s
   await expect.poll(() => seen(page, name)).toBeGreaterThan(20);
   const [dots] = await savedIn(page, [name], testInfo.outputPath('saved.pdf'));
   expect(dots).toBeGreaterThan(40);
+});
+
+// PDFium makes one up for it, in the form's own font: boxes for letters.
+test('an option that came chosen, without a picture, is shown in letters', async ({ page }) => {
+  await openPdf(page, CAME);
+  await showWholePage(page);
+  await chooseTool(page, 'Fill & sign');
+  const box = field(page, 'الجنسية');
+  await expect(box).toHaveValue('Saudi');
+  await expect.poll(() => seen(page, 'الجنسية')).toBeGreaterThan(20);
+  const came = await seen(page, 'الجنسية');
+  // As it is when it is picked here.
+  await box.selectOption('Jordanian');
+  await expect.poll(() => seen(page, 'الجنسية')).not.toBe(came);
+  await box.selectOption('Saudi');
+  await page.mouse.click(5, 500);
+  await expect.poll(() => seen(page, 'الجنسية')).toBe(came);
 });
 
 test('an answer shown by its own box keeps the frame of the field and the side it is set from', async ({ page }) => {

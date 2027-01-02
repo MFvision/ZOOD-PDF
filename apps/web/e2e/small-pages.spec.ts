@@ -24,8 +24,8 @@ function filled(testInfo: TestInfo): string {
     plain,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
     `<< /Length ${line.length} >>\nstream\n${line}\nendstream`,
-    picture('/Tx BMC BT 0 g /Helv 30 Tf 2 10 Td (Khalid Saleh) Tj ET EMC', '0 0 260 40'),
-    // An answer with its picture, one without, and an empty one to type into.
+    picture('/Tx BMC 0.2 g 0 0 260 40 re f EMC', '0 0 260 40'),
+    // An answer with its picture, bars as a barcode's, one without, and an empty one to type into.
     '<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (name) /V (Khalid Saleh) /DA (/Helv 30 Tf 0 g) /Rect [20 290 280 330] /AP << /N 7 0 R >> >>',
     '<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (city) /V (Riyadh) /DA (/Helv 30 Tf 0 g) /Rect [20 240 280 280] >>',
     '<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (team) /DA (/Helv 30 Tf 0 g) /Rect [20 190 280 230] >>',
@@ -102,7 +102,8 @@ test.describe('the small pages at the side', () => {
     await expect.poll(async () => (await smallPage(page, 1))?.box).toBeGreaterThan(90);
     const found = (await smallPage(page, 1))!;
     expect.soft(found.highlight).toBeGreaterThan(90);
-    expect.soft(found.name).toBeGreaterThan(3);
+    // Its own picture, and not its words over it.
+    expect.soft(found.name).toBeGreaterThan(90);
     expect.soft(found.city).toBeGreaterThan(2);
     // No field is tinted, as it is not on the page.
     expect.soft(found.team).toBe(0);
