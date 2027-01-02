@@ -1060,10 +1060,10 @@ each bracket named as its other half.
 
 - **Now** (`warraq-pdf/src/ocr.rs`) such a word runs as the words beside it do, or as most of the page where its line has no
   letters. One recognised with all its brackets turned is put right, unless its neighbours hold the other halves. Signs are
-  named as they are seen, as Edit and Word do it, because Chrome turns each sign of an Arabic line for the reader.
+  named as they are seen, as Edit does it, because Chrome turns each sign of an Arabic line for the reader.
 - **Measured:** 66 lines of the judge's in four ways each, 204 of 264 right before, 232 now, none worse. Through Chrome's
-  reader 23 of 28 lines are right, 6 before. Poppler (`pdftotext`, on Linux) now shows these brackets turned, as it does
-  with what Word writes: the two readers cannot both be served.
+  reader 23 of 28 lines are right, 6 before. Firefox, Poppler (`pdftotext`, on Linux) and MuPDF now show these brackets
+  turned: no name suits both kinds of reader. Word and InDesign name them as typed, the other way (L177).
 - **Left:** German »so« in an Arabic line, `foo()` in an Arabic line, a row of amounts alone on a page of its own.
 - **Headers, watermarks, a filled form's value and the words beside a signature** name their signs as seen too (`as_seen` in
   `show.rs`). Chrome's reader gave a header "(نص) «قول»" as ")نص( »قول«"; it gives it as typed now.
@@ -1099,9 +1099,9 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   the + a telephone number begins with, by groups of three, by a range that goes up, by a minus.
   Edit takes words that were corrected by themselves: the number of their item then runs as they do
   (`lines_beside`). And "1)" typed in such an item is read so, not as "1(": a text that is written on a
-  page names each sign as it is seen, as Word does and the papers ZOOD makes do (`parts` in `said.rs`).
+  page names each sign as it is seen, as the papers ZOOD makes do (`parts` in `said.rs`).
   Chrome and Edge, which turn every sign of such a line round, read «(عمد)» right now too, not
-  ")عمد("; Poppler, which turns none, has it the other way, as in the PDFs of Word.
+  ")عمد("; Poppler, which turns none, has it the other way.
 - **What an Arabic page has set from the left** (L141). A careful writer marks a telephone number so that
   it is seen as it is written, "050 555 0134", and the foot of a letter has its addresses at the left
   edge. The first version of this repair read both from their other end: the last group of that number

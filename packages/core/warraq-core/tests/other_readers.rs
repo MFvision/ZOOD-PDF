@@ -493,8 +493,8 @@ fn a_scans_text_layer_and_a_signature_are_read_by_others() {
 }
 
 /// Chrome and Edge put a line of Arabic in the order it is read and turn every
-/// sign of it round, as they have to with what Word writes: a sign is named in
-/// the file as it is seen. Named as it was typed, "(نص)" in a header was found
+/// sign of it round: a sign is named in the file as it is seen. (Firefox and
+/// Poppler turn none, and have these turned.) Named as it was typed, "(نص)" in a header was found
 /// and copied as ")نص(".
 #[test]
 fn signs_are_named_as_they_are_seen() {

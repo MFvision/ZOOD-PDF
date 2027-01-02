@@ -50,8 +50,10 @@ fn is_space(g: &ShapedGlyph) -> bool {
 }
 
 /// The glyphs of a line, each sign named as it is seen: "(" in Arabic is drawn
-/// as the ")" of its line and has that name, as Word writes it. Chrome and Edge
-/// put such a line in the order it is read and turn every sign of it round.
+/// as the ")" of its line and has that name. Chrome and Edge put such a line in
+/// the order it is read and turn every sign of it round. Word and InDesign name
+/// them as typed, which Firefox, Poppler and MuPDF read right and Chrome turned:
+/// no name suits both, and Chrome's reader is the one most people have.
 pub(crate) fn as_seen(shaper: &Shaper, glyphs: Vec<ShapedGlyph>) -> Vec<ShapedGlyph> {
     let named = |g: ShapedGlyph| match shaper.turned(&g) {
         Some(seen) => ShapedGlyph {
