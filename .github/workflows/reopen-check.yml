@@ -111,7 +111,7 @@ jobs:
   # is another program than the one they test. Kept for the next run.
   engine:
     needs: what
-    if: inputs.parts == 'all' || contains(inputs.parts, 'engine')
+    # Asked for or not: no test can read a saved file without it. Kept from the run before, it takes seconds.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,6 +154,7 @@ jobs:
           path: packages/ui/src/core-wasm
           key: last-test-engine-${{ needs.what.outputs.commit }}
           enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -259,6 +260,7 @@ jobs:
           path: packages/ui/src/core-wasm
           key: last-test-engine-${{ needs.what.outputs.commit }}
           enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -366,6 +368,7 @@ jobs:
           path: packages/ui/src/core-wasm
           key: last-test-engine-${{ needs.what.outputs.commit }}
           enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -407,6 +410,7 @@ jobs:
           path: packages/ui/src/core-wasm
           key: last-test-engine-${{ needs.what.outputs.commit }}
           enableCrossOsArchive: true
+          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
