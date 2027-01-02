@@ -99,8 +99,9 @@ const open = async (page: Page, testInfo: TestInfo) => {
 test.describe('the small pages at the side', () => {
   test('show the comments and the answers a file came with', async ({ page, stayLocal: _ }, testInfo) => {
     await open(page, testInfo);
-    await expect.poll(async () => (await smallPage(page, 1))?.box).toBeGreaterThan(90);
-    const found = (await smallPage(page, 1))!;
+    // The picture the wait ended with: the next moment another may be on its way.
+    let found!: Found;
+    await expect.poll(async () => (found = (await smallPage(page, 1)) ?? found)?.box).toBeGreaterThan(90);
     expect.soft(found.highlight).toBeGreaterThan(90);
     // Its own picture, and not its words over it.
     expect.soft(found.name).toBeGreaterThan(90);

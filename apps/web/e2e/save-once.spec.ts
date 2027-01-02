@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseTool, documentStatus, enterEditText, pageBox, test, useAction } from './helpers';
+import { chooseTool, documentStatus, embedTiles, enterEditText, pageBox, test, useAction } from './helpers';
 import { readSaved } from './bigFile';
 import { readable } from './pdfBytes';
 import { base64, deletePage, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
@@ -35,6 +35,8 @@ const settle = (page: Page) => page.waitForTimeout(700);
 const openReport = async (page: Page) => {
   await desktop(page, { files: { [REPORT]: base64(sheets(5)) }, waiting: [REPORT], savePath: '=' });
   await shows(page, 5);
+  // A pen taken up before the page is there is not in the hand afterwards.
+  await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
 };
 
 test('a double-click on Save asks once where to save, and writes the file once', async ({ page, stayLocal: _ }) => {
