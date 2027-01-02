@@ -27,6 +27,7 @@ mod room;
 pub mod tables;
 mod text;
 pub mod tools;
+mod untouched;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 mod word_lines;

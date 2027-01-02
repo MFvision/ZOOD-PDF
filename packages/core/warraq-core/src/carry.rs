@@ -6,6 +6,8 @@
 //! was changed has what the one it stands for did.
 use std::ops::Range;
 
+use warraq_text::from_its_other_end;
+
 /// Pairs of an old word and a new one compared at most: a thousand words
 /// changed at both ends. Of more, those between are taken for new ones.
 const MAX_COMPARED: usize = 1 << 20;
@@ -51,6 +53,12 @@ fn each(letters: &[(char, Has)]) -> Vec<Has> {
     letters.iter().map(|(_, has)| *has).collect()
 }
 
+/// The letters of a word in their order from its other end, if it is a number
+/// that can be typed so.
+fn other_end(word: &[(char, Has)]) -> Option<Vec<usize>> {
+    from_its_other_end(&word.iter().map(|(c, _)| *c).collect::<Vec<_>>())
+}
+
 /// What most of these letters have.
 fn most<'a>(letters: impl Iterator<Item = &'a (char, Has)>) -> Has {
     let mut counts = [0usize; MAX_KINDS];
@@ -70,7 +78,16 @@ fn most<'a>(letters: impl Iterator<Item = &'a (char, Has)>) -> Has {
 /// its own. Of words that were put in, or came for more or fewer, none.
 pub(crate) fn stands_for(old: &[Word], new: &[&[char]]) -> Vec<Option<usize>> {
     let mut from: Vec<Option<usize>> = vec![None; new.len()];
-    let same = |o: usize, n: usize| old[o].letters.iter().map(|(c, _)| c).eq(new[n]);
+    // A number whose parts are typed from its other end is the same one: that is
+    // how it is seen as it was beside another word.
+    let turned: Vec<Option<Vec<usize>>> = old.iter().map(|word| other_end(&word.letters)).collect();
+    let same = |o: usize, n: usize| {
+        let letters = &old[o].letters;
+        let there = letters.iter().map(|(c, _)| c);
+        there.eq(new[n])
+            || (turned[o].as_ref())
+                .is_some_and(|order| order.iter().map(|k| &letters[*k].0).eq(new[n]))
+    };
     let stayed = longest_common(old.len(), new.len(), same);
     let (mut o, mut n) = (0, 0);
     for (next_o, next_n) in stayed.into_iter().chain([(old.len(), new.len())]) {
@@ -301,9 +318,16 @@ fn between(words: &[Word], o: usize) -> Has {
 /// What the letters of a word have that stands in the place of another: the
 /// letters both begin and end with keep what they had. Of those between, as
 /// many as there were have each what its own had: of "1st" made "2nd" the two
-/// last ones stay raised.
+/// last ones stay raised. Those of a number typed from its other end keep what
+/// they had wherever they stand now.
 fn changed(old: &[(char, Has)], new: &[char]) -> Vec<Has> {
     let start = old.iter().zip(new).take_while(|(a, b)| a.0 == **b).count();
+    if start < new.len() && old.len() == new.len() {
+        let turned = other_end(old).filter(|order| order.iter().map(|k| &old[*k].0).eq(new));
+        if let Some(order) = turned {
+            return order.iter().map(|k| old[*k].1).collect();
+        }
+    }
     let rest = old[start..].iter().rev().zip(new[start..].iter().rev());
     let end = rest.take_while(|(a, b)| a.0 == **b).count();
     let (kept, middle) = old[..old.len() - end].split_at(start);
@@ -325,7 +349,11 @@ fn changed(old: &[(char, Has)], new: &[char]) -> Vec<Has> {
 
 /// The pairs of the longest common subsequence of two rows of `a` and `b`
 /// things, in order.
-fn longest_common(a: usize, b: usize, same: impl Fn(usize, usize) -> bool) -> Vec<(usize, usize)> {
+pub(crate) fn longest_common(
+    a: usize,
+    b: usize,
+    same: impl Fn(usize, usize) -> bool,
+) -> Vec<(usize, usize)> {
     let start = (0..a.min(b)).take_while(|&k| same(k, k)).count();
     let end = (0..a.min(b) - start)
         .take_while(|k| same(a - 1 - k, b - 1 - k))
@@ -507,6 +535,36 @@ mod tests {
         ] {
             assert_eq!(put(old, new), want, "{new:?} for {old:?}");
         }
+    }
+
+    /// So typed it is seen as it was beside another word (L129).
+    #[test]
+    fn a_number_typed_from_its_other_end_is_the_same_one() {
+        let word = |text: &str, has: &[Has]| Word {
+            letters: text.chars().zip(has.iter().copied()).collect(),
+            after: Some(0),
+        };
+        let year = [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+        let old = [
+            word("due", &[0; 3]),
+            word("2026-05-14,", &year),
+            word("noon", &[2; 4]),
+        ];
+        let has = |new: &[&str]| -> Vec<Vec<Has>> {
+            let new: Vec<Vec<char>> = new.iter().map(|w| w.chars().collect()).collect();
+            let new: Vec<&[char]> = new.iter().map(Vec::as_slice).collect();
+            carried(&old, &new)
+                .into_iter()
+                .map(|(has, _)| has)
+                .collect()
+        };
+        let turned = vec![0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 0];
+        assert_eq!(has(&["14-05-2026,", "noon"]), [turned, vec![2; 4]]);
+        assert_eq!(
+            has(&["due", "2026-05-14,"]),
+            [vec![0; 3], year.to_vec()],
+            "as it was"
+        );
     }
 
     #[test]

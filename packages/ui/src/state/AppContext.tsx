@@ -2656,7 +2656,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (
       doc: RemoteDocument,
       { page, paragraphIndex, before, after }: EditEntry,
-      { by, width }: WithWords,
+      { by, width, asTyped }: WithWords,
     ): Promise<{ para: number; fontSubstituted: boolean; fontUsed?: FontUsed; shrunk: boolean; over: boolean } | null> => {
       dispatch({ type: 'EDIT_BUSY', busy: true });
       // A copy of the font each time: the bytes go to the worker, and the app keeps its own.
@@ -2664,7 +2664,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         (
           await doc.call<TextReplaced>(
             'text.replace',
-            { page, para: paragraphIndex, text: after, by, width },
+            { page, para: paragraphIndex, text: after, by, width, asTyped },
             font ? [font.slice().buffer as ArrayBuffer] : [],
           )
         ).result;
