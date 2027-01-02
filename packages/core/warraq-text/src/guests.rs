@@ -40,7 +40,7 @@ fn sign(unit: &Unit) -> Option<char> {
         .filter(|c| alone && !c.is_whitespace())
 }
 
-fn blank(unit: &Unit) -> bool {
+pub(crate) fn blank(unit: &Unit) -> bool {
     unit.chars.iter().all(|c| c.is_whitespace())
 }
 

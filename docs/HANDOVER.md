@@ -73,6 +73,17 @@ The picture of the Redact tool in the Help guide shows the note from before.
   which our own reader does. So it showed in the tests, not to a person. Read in the code.
 - Now one lock is held from opening the file to closing it (`ONE_AT_A_TIME` in `pdfium_backend.rs`), for whoever
   draws from a second thread one day. Test `pdfium_at_once.rs`, four of four runs failed without it. Linux only.
+## English names with the Arabic semicolon between them keep their order (2027-01-02, L180 of `docs/bugs/BUGS.md`)
+
+- **The fault.** "Word؛ Excel؛ PowerPoint" in an Arabic line was read, copied and opened in Edit as
+  "PowerPoint ؛Excel ؛Word". «؛» and «؟» run from the right as Arabic letters do, which «،» does not (UAX #9,
+  class AL); they were taken for signs that go with the names on both sides.
+- **Now.** `is_arabic_sign` in `warraq-text/src/extract.rs`, asked only where the order of a line is worked out.
+- **Tests:** `mixed_lines.rs` over `tests/fixtures/mixed-lines/arabic-signs.pdf` (made by Chrome): 27 lines read as
+  typed, 18 not before, and each corrected in Edit with every word left in its place.
+- **Left as it was.** A price or a date that an Arabic line shows from its other end ("250 SR", "14-05-2026") is
+  read as it is seen ("SR 250", "2026-05-14"), with one of these signs beside it or without.
+- Linux only.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 

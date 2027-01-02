@@ -432,6 +432,26 @@ fn mapped(line: &[Said]) -> Vec<(char, usize)> {
     line.iter().map(|said| (said.c, said.src)).collect()
 }
 
+/// Whether `unit` is a sign that runs from the right as an Arabic letter does:
+/// «؛» and «؟» (UAX #9 class AL), and not «،». Two Latin names with one between
+/// them are two parts of a right-to-left line: «Word؛ Excel» was read from its
+/// other end (L180).
+fn is_arabic_sign(unit: &Unit) -> bool {
+    let letter = |c: &char| unicode_bidi::bidi_class(*c) == unicode_bidi::BidiClass::AL;
+    unit.class == Class::Neutral && unit.chars.first().is_some_and(letter)
+}
+
+/// Whether the sign at `k` parts the names on both sides of it in a
+/// right-to-left line. It stands close to the name it is written after: one that
+/// is close to what is on its left, with a blank on its right, was set from the
+/// left, and so were the names.
+fn parts_names(units: &[Unit], k: usize) -> bool {
+    let blank = |at: Option<&Unit>| at.is_some_and(guests::blank);
+    let before = k.checked_sub(1).and_then(|at| units.get(at));
+    let set_from_the_left = before.is_some() && !blank(before) && blank(units.get(k + 1));
+    is_arabic_sign(&units[k]) && !set_from_the_left
+}
+
 fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Direction) {
     // Base direction of a visual line: the logical start of an RTL paragraph is its RIGHT end,
     // so the rightmost strong letter decides; a line without RTL letters is LTR. ("The word كتاب"
@@ -467,7 +487,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
         .map(|(u, with_guest)| match base {
             _ if *with_guest => true,
             Direction::Rtl => matches!(u.class, Class::Ltr | Class::Num),
-            Direction::Ltr => u.class == Class::Rtl,
+            Direction::Ltr => u.class == Class::Rtl || is_arabic_sign(u),
         })
         .collect();
     if base == Direction::Rtl {
@@ -519,6 +539,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
             match units[i].class {
                 Class::Ltr => attached = true,
                 Class::Rtl => attached = false,
+                _ if parts_names(&units, i) => attached = false,
                 Class::Num if guests::has_arabic_digit(&units[i]) => attached = false,
                 Class::Num if member[i] => latin_kind[i] |= attached,
                 // A number that is read after Latin words goes with them, over
@@ -536,6 +557,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
                 j += 1;
             }
             let has_bracket = (i..j).any(|k| is_bracket(&units[k]));
+            let parted = (i..j).any(|k| parts_names(&units, k));
             // W4: a single separator (, . / : - +) between two numbers keeps the number together
             let single_separator = j == i + 1
                 && units[i].chars.len() == 1
@@ -554,7 +576,7 @@ fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Dire
                         let numbers = single_separator
                             && units[i - 1].class == Class::Num
                             && units[j].class == Class::Num;
-                        words && !guests::number_goes_first(&units, &(i..j))
+                        words && !parted && !guests::number_goes_first(&units, &(i..j))
                             || numbers && !guests::parts_its_numbers(&units, i, after_arabic[j])
                     }
                     Direction::Ltr => true,
@@ -3052,6 +3074,29 @@ mod tests {
                 visual.iter().collect::<String>()
             );
         }
+    }
+
+    #[test]
+    fn latin_names_with_an_arabic_semicolon_or_question_mark_between_keep_their_order() {
+        for line in [
+            "البرامج المستخدمة: Word؛ Excel؛ PowerPoint.",
+            "هل تستخدم Windows؟ macOS مدعوم أيضا.",
+            "الأجهزة: iPhone 15؛ iPad 10؛ 3 شاشات",
+            "الأوزان: 5 kg؛ 7 kg",
+            "الأنظمة (Windows؛ macOS) مدعومة",
+            "البرامج: Word، Excel، PowerPoint.",
+            "The word كتاب؛ is a book.",
+            "He asked كيف الحال؟ أين أنت؟ and left.",
+        ] {
+            let visual: Vec<char> = to_visual(line).chars().collect();
+            assert_eq!(visual_to_logical(&visual).0, line);
+        }
+        // Set from the left, as a program does with a line that begins in
+        // English: the blank is on the other side of the sign.
+        let visual: Vec<char> = to_visual("Word؛ Excel؛ PowerPoint متاحة").chars().collect();
+        assert!(visual_to_logical(&visual)
+            .0
+            .contains("Word؛ Excel؛ PowerPoint"));
     }
 
     #[test]
