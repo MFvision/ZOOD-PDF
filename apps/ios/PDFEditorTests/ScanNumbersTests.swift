@@ -2,6 +2,7 @@
 import CoreImage
 import UIKit
 import Vision
+import WarraqCore
 import XCTest
 
 /// What Vision makes of the numbers, dates and codes of a scanned page, on
