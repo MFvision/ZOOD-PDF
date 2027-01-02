@@ -66,8 +66,8 @@ env:
 jobs:
   compile:
     name: ${{ matrix.part == 'usual' && 'iOS app compiles' || matrix.part }}
-    # Every test ran on iOS 26 alone until 2027-01-02: what people's phones had
-    # since September was tried nowhere.
+    # The usual Mac has iOS 26 and older. Until 2027-01-02 everything made in
+    # the cloud was tried on those alone, and on iOS 27 only on his own Mac.
     runs-on: ${{ inputs.mac || 'macos-latest' }}
     # Several older commits in one run are several builds (asked for by hand),
     # and so is every test there is.
