@@ -65,11 +65,10 @@ const press = async (role, name) => { const one = await see(role, name); await a
 const KEY = { enter: 36, tab: 48, escape: 53, a: 0, s: 1, f: 3, p: 35, right: 124, comma: 43, q: 12 };
 const key = async (name, keys = {}) => { await ask({ do: 'key', code: KEY[name], ...keys }); await sleep(250); };
 const type = (text) => ask({ do: 'type', text });
-/** Words into a text box, in place of what it holds; looked at afterwards, for the panel can move under the mouse. */
+/** Words into a text box, in place of what it holds. By its name: in a scrolled panel it may lie under the panel's head, where a click hits something else. */
 async function fill(name, text) {
   for (let n = 0; n < 4; n++) {
-    await click('AXTextField', name);
-    await key('a', { cmd: true });
+    await ask({ do: 'select', name, from: 0, length: (await see('AXTextField', name)).v.length });
     await type(text);
     await sleep(400);
     if ((await see('AXTextField', name)).v.trim() === text) return;
@@ -116,10 +115,16 @@ async function saveAs(folder, name) {
   await key('a', { cmd: true });
   await type(name);
   await sleep(300);
+  const asked = (await tree()).filter((one) => one.r !== 'AXImage');
+  console.log(`the Save window, as it is answered:\n${describe(asked.slice(-25))}`);
   await key('enter');
   // Beside the file, or in the folder the system's window offers for what is made from it.
   const places = [folder, ...['Downloads', 'Documents', 'Desktop'].map((one) => join(homedir(), one)), homedir()];
-  const path = join(await until(`${name} on the disk`, () => places.find((one) => existsSync(join(one, name))), 60_000), name);
+  const into = await until(`${name} on the disk`, () => places.find((one) => existsSync(join(one, name))), 60_000).catch((why) => {
+    const made = spawnSync('find', [homedir(), work, '/private/tmp', '-type', 'f', '-mmin', '-2', '-iname', '*.pdf'], { encoding: 'utf8' }).stdout;
+    throw new Error(`${why.message}; PDFs written in the last two minutes: ${made.trim() || 'none'}`);
+  });
+  const path = join(into, name);
   if (!path.startsWith(folder)) console.log(`${name} was written in ${path}, the folder the window offered`);
   await sleep(700);
   return path;
@@ -214,7 +219,7 @@ const THINGS = {
     await type('Test Signer');
     await ownSave();
     await sleep(1500);
-    await press('AXButton', 'Place signature');
+    await press('AXCheckBox', 'Place signature');
     await sleep(1000);
     console.log(`the signatures offered:\n${describe(await tree())}`);
     await press('AXImage', 'Signature').catch(() => press('AXButton', /Signature/));
@@ -316,7 +321,7 @@ if (process.env.OLD_DMG) {
     await see('AXRadioButton', 'chrome-notonaskh-justified-3pages', 60_000);
     await until('page 3 again', async () => (await tree()).some((one) => is(one, 'AXTextField', 'Current page') && one.v === '3'));
     await tool('Fill & sign');
-    await press('AXButton', 'Place signature');
+    await press('AXCheckBox', 'Place signature');
     await see('AXImage', 'Signature');
     await key('escape');
     await myDetails();
