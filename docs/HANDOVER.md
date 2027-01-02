@@ -86,6 +86,12 @@ The picture of the Redact tool in the Help guide shows the note from before.
 - **Left as it was.** A price or a date that an Arabic line shows from its other end ("250 SR", "14-05-2026") is
   read as it is seen ("SR 250", "2026-05-14"), with one of these signs beside it or without.
 - Linux only.
+## A shorter file than the Library knew, with another opened at once (2027-01-02, L227)
+
+A Library hit at page 3 answered with a file of two pages, and another file chosen in the same
+instant: the short file waited in its tab at its last page, not at its start as when it opens in
+front. `openBehind` in `state/AppContext.tsx` now does as `openFile` does. The test in
+`e2e/home.spec.ts` fails without it (3 of 3). Linux only; nothing in it differs on Windows or a Mac.
 
 ## Save pressed twice asks once (2027-01-02, L194 of `docs/bugs/BUGS.md`)
 
@@ -282,6 +288,9 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 675 pages of this repository's PDFs drawn both ways: 15 files looked otherwise, 6 do now: one in a single
 spot, five by what our own drawing left out (the section above this one). Run on Linux with PDFium 159; not on
 Windows or a Mac.
+spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
+or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
+its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
 
 ## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
 

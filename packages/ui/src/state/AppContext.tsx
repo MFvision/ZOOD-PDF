@@ -1172,6 +1172,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           return false;
         }
         const live = tabsRef.current.find((tab) => tab.key === activeTabRef.current);
+        // A page the file does not have (a Library hit's, and the file is
+        // shorter now) is not gone to: it is at its start, as when it opens in
+        // front (`openFile`). It was at its last page here (row L227).
+        const wanted = Math.max(1, options?.page ?? 1);
         commitTabs(
           insertAfter(tabsRef.current, activeTabRef.current, {
             ...(live?.group !== undefined ? { group: live.group } : {}),
@@ -1182,7 +1186,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             parked: file,
             // Asked for when the tab is shown, if it is still to be given.
             password: needsPassword ? undefined : password,
-            page: Math.min(Math.max(1, options?.page ?? 1), opened?.pageCount ?? Number.MAX_SAFE_INTEGER),
+            page: opened && wanted > opened.pageCount ? 1 : wanted,
             edited: options?.unsaved === true,
             save: null,
           }),

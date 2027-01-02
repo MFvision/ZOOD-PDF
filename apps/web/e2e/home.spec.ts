@@ -363,6 +363,30 @@ test.describe('the home screen', () => {
       await expect(documentStatus(page)).toContainText('Page 1 of 2');
     });
 
+    // Chosen in the same instant, the next file is in front and this one waits in its tab: it was left at its last page there (row L227, 2027-01-02).
+    test('has fewer pages than the hit, and another file is opened at once: it is at its start in its tab', async ({ page, stayLocal: _ }) => {
+      test.setTimeout(240_000);
+      const chooser = await pickFor(page);
+      // Read slowly, as from a drive: the other file is there before it.
+      await page.evaluate(() => {
+        const read = File.prototype.arrayBuffer;
+        File.prototype.arrayBuffer = async function slowly(this: File) {
+          if (/worldbank/.test(this.name)) await new Promise((done) => setTimeout(done, 1500));
+          return read.call(this);
+        };
+      });
+      await chooser.setFiles(TWO);
+      const [next] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+      await next.setFiles(OTHER);
+      await expect(page.getByRole('tab', { name: /mediawiki/, selected: true })).toBeVisible();
+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
+      await page.getByRole('tab', { name: /worldbank/ }).click();
+      await expect(documentStatus(page)).toContainText('of 2');
+      // The view has gone wherever it was sent.
+      await page.waitForTimeout(3000);
+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
+    });
+
     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
       test.setTimeout(240_000);
       const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
