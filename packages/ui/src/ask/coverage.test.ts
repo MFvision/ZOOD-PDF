@@ -126,6 +126,12 @@ describe('Ask ZOOD reach', () => {
     expect(missed.map(String)).toEqual([]);
   }, 30_000);
 
+  // "Instead of" between two people's things chooses nothing of ZOOD's (the computer extra judge, 2027-01-02, after K65).
+  it.each(["put my name instead of Sara's", 'use my work address instead of my home address', 'write my email instead of the company email', 'use my signature instead of the stamp', 'اكتب اسمي بدل اسم سارة', 'حط عنوان العمل بدل عنوان البيت', 'حط جوالي بدل جوال المدير'])(
+    '"%s" shows no setting',
+    (words) => expect(route(words, entries('en'))).not.toMatch(/setting:|page:/),
+  );
+
   // A place is on the page only when it is none of ZOOD's own (the computer extra judge, 2027-01-02).
   it('takes the text on its own buttons, screen or window for its own', () => {
     const own = ['make the text on the buttons bigger', 'make the text on my screen bigger', 'make the text in the interface bigger', 'make the text on the screen smaller', 'make the text in the window bigger', 'make the writing on the icons bigger', 'make the text in your answers bigger', 'خل الكتابة في الأزرار أكبر', 'كبر الكلام اللي في الشاشة', 'خل الكلام في الواجهة أكبر'];
