@@ -708,10 +708,10 @@ index 00000000..4989cf26
 +});
 diff --git a/apps/web/e2e/installed.ps1 b/apps/web/e2e/installed.ps1
 new file mode 100644
-index 00000000..ef040ea8
+index 00000000..a9e35ceb
 --- /dev/null
 +++ b/apps/web/e2e/installed.ps1
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,169 @@
 +# Answers Windows' own file windows for the tests that run in the installed
 +# app (installed.ts). It keeps running: one request a line on stdin, one
 +# answer a line on stdout, "ok ..." or "error ...".
@@ -837,15 +837,20 @@ index 00000000..ef040ea8
 +      }
 +      'fill' {
 +        $panel = [Panels]::Find('warraq-desktop')
-+        $box = [Panels]::NameBox($panel)
-+        Start-Sleep -Milliseconds 500
-+        [Panels]::Write($box, $rest)
-+        Start-Sleep -Milliseconds 300
-+        $holds = [Panels]::Read($box)
++        # A window that is still filling itself in throws away what was typed: once more, then.
++        foreach ($i in 1..4) {
++          Start-Sleep -Milliseconds 500
++          $box = [Panels]::NameBox($panel)
++          [Panels]::Write($box, $rest)
++          Start-Sleep -Milliseconds 300
++          $holds = [Panels]::Read($box)
++          if ($holds -eq $rest) { break }
++        }
 +        if ($holds -ne $rest) { throw "the name's box holds $holds" }
 +        if (-not [Panels]::Press($panel, 1)) { throw 'no button to press' }
-+        foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; if ([Panels]::Find('warraq-desktop') -eq [IntPtr]::Zero) { break } }
-+        if ([Panels]::Find('warraq-desktop') -ne [IntPtr]::Zero) { throw "the window is still there: $([Panels]::All())" }
++        # This window gone, not every window: Save pressed twice opens the next one at once.
++        foreach ($i in 1..50) { Start-Sleep -Milliseconds 100; if ([Panels]::Find('warraq-desktop') -ne $panel) { break } }
++        if ([Panels]::Find('warraq-desktop') -eq $panel) { throw "the window is still there: $([Panels]::All())" }
 +        $answers.WriteLine('ok')
 +      }
 +      'keys' {
@@ -878,10 +883,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..2fc5d995
+index 00000000..2c88b728
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,360 @@
+@@ -0,0 +1,363 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -1103,7 +1108,10 @@ index 00000000..2fc5d995
 +      // One look for the whole time it listens: two Saves in a row are told apart by it.
 +      const seen = stamps();
 +      while (listening.has(heard) && app?.page === page) {
-+        const file = await written(3_600_000, () => listening.has(heard), seen).catch(() => null);
++        const file = await written(3_600_000, () => listening.has(heard), seen).catch((why: unknown) => {
++          if (listening.has(heard)) console.log(`a file was not taken: ${String(why)}`);
++          return null;
++        });
 +        if (file && listening.has(heard)) heard(file);
 +      }
 +    })();
