@@ -197,6 +197,7 @@ jobs:
             # Wait for the simulator to finish starting: on one still starting,
             # the first question put to the app timed out (iPad, 2026-12-31).
             xcrun simctl bootstatus "$device" -b > /dev/null
+            bash scripts/ios/wait-calm.sh
             TEST_RUNNER_WARRAQ_STORE_DIR="$PWD/shots/$kind" \
               xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" CODE_SIGNING_ALLOWED=NO \

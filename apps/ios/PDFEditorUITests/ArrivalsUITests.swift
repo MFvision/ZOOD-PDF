@@ -138,7 +138,7 @@ final class ArrivalsUITests: XCTestCase {
             app.buttons["quick.summarize"].tap()
             let summarized = element(app, "ai.answer").waitForExistence(timeout: 60)
             if !summarized { shot("shared-no-summary-\(language)") }
-            XCTAssertTrue(summarized, "the summary starts by itself: \(onScreen(app))")
+            XCTAssertTrue(summarized, "the summary starts by itself: \(fingers()); \(onScreen(app))")
             shot("shared-summary-\(language)")
             app.buttons["sheet.done"].firstMatch.tap()
 
@@ -351,7 +351,10 @@ final class ArrivalsUITests: XCTestCase {
 
     /// The first press after the app starts. Twice the first tap on Summarize
     /// did nothing (iPhone, 2027-01-01), while 80 later presses on a busy app
-    /// all counted. Each start is pressed once, half of them as soon as the
+    /// all counted, and then the first ones after 40 starts on an iPhone and 80
+    /// on an iPad (runs 53134793686 and 53290790166). Both times the simulator
+    /// had only just started: the workflow waits for a calm Mac now, and a
+    /// press that is lost says whether it ever came. Each start is pressed once, half of them as soon as the
     /// strip is there.
     func testTheFirstPressAfterAStartCounts() throws {
         continueAfterFailure = true
