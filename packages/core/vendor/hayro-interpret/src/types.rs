@@ -3,6 +3,7 @@ use crate::color::Color;
 use crate::pattern::Pattern;
 use crate::util::hash128;
 use crate::x_object::ImageXObject;
+pub use crate::x_object::SeenPictures;
 use hayro_syntax::object::Stream;
 use kurbo::{BezPath, Cap, Join};
 use smallvec::{SmallVec, smallvec};
@@ -122,10 +123,10 @@ pub enum Image<'a, 'b> {
 
 impl Image<'_, '_> {
     /// ZOOD PDF: how many points are unpacked to draw it, its mask's too.
-    pub fn points(&self) -> f64 {
+    pub fn points(&self, seen: &mut SeenPictures) -> f64 {
         match self {
-            Self::Stencil(image) => image.image_xobject.points(),
-            Self::Raster(image) => image.0.points(),
+            Self::Stencil(image) => image.image_xobject.points(seen),
+            Self::Raster(image) => image.0.points(seen),
         }
     }
 

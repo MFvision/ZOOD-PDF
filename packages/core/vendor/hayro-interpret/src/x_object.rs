@@ -9,11 +9,13 @@ use crate::{BlendMode, CacheKey, ClipPath, Image, RasterImage, StencilImage};
 use crate::{FillRule, InterpreterWarning, WarningSinkFn, interpret};
 use crate::{ImageData, LumaData, RgbData};
 use hayro_syntax::bit_reader::BitReader;
+use hayro_syntax::Filter;
 use hayro_syntax::content::TypedIter;
 use hayro_syntax::object::Array;
 use hayro_syntax::object::Dict;
 use hayro_syntax::object::Name;
 use hayro_syntax::object::Object;
+use hayro_syntax::object::ObjectIdentifier;
 use hayro_syntax::object::Stream;
 use hayro_syntax::object::dict::keys::*;
 use hayro_syntax::object::stream::{FilterResult, ImageColorSpace, ImageDecodeParams};
@@ -21,6 +23,7 @@ use hayro_syntax::page::Resources;
 use kurbo::{Affine, Rect, Shape};
 use smallvec::{SmallVec, smallvec};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::iter;
 use std::ops::Deref;
 
@@ -433,7 +436,7 @@ impl<'a> ImageXObject<'a> {
     /// ZOOD PDF: how many points are unpacked to draw it, the picture's own and
     /// those of its mask: a picture of sixteen points may be seen through one
     /// of a hundred million (bug L85, 2027-01-01).
-    pub(crate) fn points(&self) -> f64 {
+    pub(crate) fn points(&self, seen: &mut SeenPictures) -> f64 {
         let dict = self.stream.dict();
         let mask = dict
             .get::<Stream<'_>>(SMASK)
@@ -443,8 +446,11 @@ impl<'a> ImageXObject<'a> {
             let side = dict.get::<u32>(short).or_else(|| dict.get::<u32>(long));
             f64::from(side.unwrap_or(0))
         };
-        let of_mask = mask.map_or(0.0, |mask| side(&mask, W, WIDTH) * side(&mask, H, HEIGHT));
-        f64::from(self.width) * f64::from(self.height) + of_mask
+        let of_mask = mask.map_or(0.0, |mask| {
+            seen.points(&mask, side(&mask, W, WIDTH) * side(&mask, H, HEIGHT))
+        });
+        let own = f64::from(self.width) * f64::from(self.height);
+        seen.points(&self.stream, own) + of_mask
     }
 
     fn has_mask(&self) -> bool {
@@ -452,6 +458,80 @@ impl<'a> ImageXObject<'a> {
 
         dict.contains_key(SMASK_IN_DATA) || dict.contains_key(SMASK) || dict.contains_key(MASK)
     }
+}
+
+/// ZOOD PDF: a point of a JPEG in grey, as a part of one of any other picture,
+/// by the time it takes to unpack them: 0.003 microseconds, and not 0.012. Each
+/// byte of it takes 0.03 more, which is little in a plan and most of the time
+/// in a photo full of detail (2027-01-02).
+const GREY: f64 = 0.4;
+const GREY_BYTE: f64 = 3.0;
+/// ZOOD PDF: a JPEG says what it is within so many of its parts.
+const MAX_SEGMENTS: usize = 64;
+
+/// ZOOD PDF: the pictures a page has drawn so far and how many points each
+/// counts for. One is read once, however often it is drawn: in a file with a
+/// password all of it is decrypted for that.
+#[derive(Default)]
+pub struct SeenPictures(HashMap<(ObjectIdentifier, u128), f64>);
+
+impl SeenPictures {
+    /// What `points` of this picture come to in points of one in colour.
+    fn points(&mut self, picture: &Stream<'_>, points: f64) -> f64 {
+        if picture.filters().as_slice() != [Filter::DctDecode] {
+            return points;
+        }
+        let key = (picture.obj_id(), picture.cache_key());
+        *self.0.entry(key).or_insert_with(|| {
+            let data = picture.raw_data();
+            // What the JPEG says it is counts, and not what the page says of it.
+            let Some(jpeg) = jpeg_head(&data) else {
+                return points;
+            };
+            let all = points.max(f64::from(jpeg.width) * f64::from(jpeg.height));
+            if jpeg.in_grey {
+                all.min(GREY * all + GREY_BYTE * data.len() as f64)
+            } else {
+                all
+            }
+        })
+    }
+}
+
+/// ZOOD PDF: what a JPEG says of itself.
+struct JpegHead {
+    width: u16,
+    height: u16,
+    /// Of one colour, and written once from its top to its foot. One that
+    /// comes in several rounds, finer each time, takes as long as in colour.
+    in_grey: bool,
+}
+
+fn jpeg_head(data: &[u8]) -> Option<JpegHead> {
+    let two = |at: usize| Some(u16::from_be_bytes([*data.get(at)?, *data.get(at + 1)?]));
+    if two(0)? != 0xFFD8 {
+        return None;
+    }
+    let mut at = 2;
+    for _ in 0..MAX_SEGMENTS {
+        let [0xFF, kind] = two(at)?.to_be_bytes() else {
+            return None;
+        };
+        match kind {
+            // The start of a frame, and not a table that has a name like one.
+            0xC0..=0xCF if !matches!(kind, 0xC4 | 0xC8 | 0xCC) => {
+                return Some(JpegHead {
+                    width: two(at + 7)?,
+                    height: two(at + 5)?,
+                    in_grey: matches!(kind, 0xC0 | 0xC1) && *data.get(at + 9)? == 1,
+                });
+            }
+            0xFF => at += 1,
+            0x01 | 0xD0..=0xD7 => at += 2,
+            _ => at += 2 + usize::from(two(at + 2)?),
+        }
+    }
+    None
 }
 
 pub(crate) struct DecodedMask {

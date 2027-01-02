@@ -12,7 +12,8 @@ use hayro::vello_cpu::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 use hayro_interpret::font::Glyph;
 use hayro_interpret::pattern::Pattern;
 use hayro_interpret::{
-    BlendMode, CacheKey, ClipPath, Device, GlyphDrawMode, Image, Paint, PathDrawMode, SoftMask,
+    BlendMode, CacheKey, ClipPath, Device, GlyphDrawMode, Image, Paint, PathDrawMode, SeenPictures,
+    SoftMask,
 };
 
 // What each kind of work takes, in microseconds, as the WebAssembly engine
@@ -34,7 +35,8 @@ const MIXED: f64 = 0.03;
 const MASK: f64 = 0.009;
 const GROUP: f64 = 0.0075;
 /// A point of a picture in the file, or of its mask, to unpack it. Photos of
-/// 48 to 192 million points: 0.012 each in colour, 0.004 in grey.
+/// 48 to 192 million points: 0.012 each in colour. One in grey takes less than
+/// half of that, and is counted so (`Image::points`).
 const UNPACKED: f64 = 0.01;
 /// One dash that a line is cut into, on the page or off it.
 const DASH: f64 = 0.75;
@@ -80,6 +82,7 @@ impl Work {
 struct Inside {
     known: HashMap<u128, Work>,
     looked: usize,
+    pictures: SeenPictures,
 }
 
 pub(crate) struct WorkDevice {
@@ -322,7 +325,8 @@ impl<'a> Device<'a> for WorkDevice {
         self.paint((transform * glyph_transform).transform_rect_bbox(em), CLEAR);
     }
     fn draw_image(&mut self, image: Image<'a, '_>, transform: Affine) {
-        self.work.fixed += STEP + UNPACKED * image.points();
+        let points = image.points(&mut self.inside.borrow_mut().pictures);
+        self.work.fixed += STEP + UNPACKED * points;
         let all = Rect::new(
             0.0,
             0.0,

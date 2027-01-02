@@ -144,6 +144,10 @@ lost its time to one thing, and the ordinary pages with a little of the same gai
   picture under them are not covered, and the text box does not say how far it can grow. The limit
   stood at a second and a half at first, and a plan scanned in tiles and a page of photos came out
   wrong: they are corrected now as in version 1.0, in the same time.
+  A photo in grey is unpacked in less than half the time of one in colour and is counted so since
+  2027-01-02: four large plans scanned in grey (1,120 to 2,232 million points) were passed over
+  before, and the new words stood over the old ones. What is still passed over by its size: photos
+  in colour past about 1,000 million points on one page.
 - **Read again for every letter:** a graphics state, its mask, a font, a colour space (patches 18
   and 19 in `vendor/hayro-interpret/ZOOD-PATCHES.md`), and the steps of a letter that the page draws
   itself, as Chrome does with variable fonts (`OwnLetters` in `hayro_backend.rs`).
