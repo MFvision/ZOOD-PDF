@@ -177,7 +177,7 @@ jobs:
         run: |
           # A repair that is tried brings its own tests.
           if [ "$TRIAL" = true ]; then git apply last-test/scripts/ci/last-test/trial.patch; fi
-          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web
           specs="$SPECS"
           [ -n "$specs" ] || specs="$(grep -v '^#' ../../last-test/scripts/ci/last-test/specs.txt | tr '\n' ' ')"
@@ -284,7 +284,7 @@ jobs:
         env:
           SPECS: ${{ inputs.specs }}
         run: |
-          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" ${SPECS:-e2e/edit-looks.spec.ts e2e/signature-saved.spec.ts e2e/typed-on-page.spec.ts e2e/redact-apply.spec.ts e2e/form-fill.spec.ts e2e/tabs.spec.ts}
       - if: always()
         uses: actions/upload-artifact@v4
@@ -342,7 +342,7 @@ jobs:
         env:
           SPECS: ${{ inputs.parts == 'update' && inputs.specs || 'e2e/installed-update.spec.ts' }}
         run: |
-          if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" $SPECS
       - if: always()
         uses: actions/upload-artifact@v4

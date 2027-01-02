@@ -57,3 +57,7 @@ e2e/mixed-lines.spec.ts
 e2e/break-forms.spec.ts
 e2e/marks.spec.ts
 e2e/mark-keys.spec.ts
+e2e/installed-ended.spec.ts
+e2e/bare-marks.spec.ts
+e2e/form-own-font.spec.ts
+e2e/redact-copies.spec.ts
