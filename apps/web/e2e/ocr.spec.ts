@@ -398,6 +398,28 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect([...listed].sort()).toEqual(['-', '12', '7', '-', '350', '40', '-', '95', '1,200', '15', '-', '62'].sort());
   });
 
+  test('lengths, weights and amounts in Arabic digits are kept, and a count with a word is no length', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'arabic-units');
+    const named = pagesNamed(said);
+    // Of these 54 values 23 were right: «٣٨م» was saved as ٥٣٨, «٨٥كغ» as «0غ», and amounts were thrown away (2027-01-01).
+    const pages = [
+      ['١٤٥م', '٣٨م', '٦٠كم', '٩٣كم', '٢٧٫٣م', '٥كم', '٨٥كغ', '٤٩م', '٢٤٨م', '٤٧٬٣٨٥كغ', '٧م', '٣٧كغ'],
+      ['٨٩م', '٣٣١كم', '٢٩٨كغ', '٧٢٦م', '٦٠كغ', '٣٥١م', '٨كغ', '١٢٠م', '٣كم', '٥٦٫٥م', '٢٦٩كم', '٧٧٫٥كغ'],
+      ['١٤٥م', '١٦٤كغ', '٣٨٧كم', '٢٨٢سم', '٣٨٠م', '٤٥كغ'],
+      ['٨٦٬٩٥٨', '٧١٥', '٥٠', '٧٣٬٦٤٦', '٩٣٧', '٢٠٥', '٥٤٬٧٨٧', '٨١٦', '٣٧٬٩٠٣', '٩٧٬٧٨٧', '٢٥٥', '٤٨٬٩٠٦'],
+    ];
+    pages.forEach((values, k) => {
+      const read: string[] = text[k]!.match(/[٠-٩][٠-٩٫٬]*[\u0621-\u064A]*/g) ?? [];
+      const missing = values.filter((one) => !read.includes(one));
+      // What is not read right names its page.
+      if (missing.length > 0) expect(named, `page ${k + 1}: ${text[k]}`).toContain(k + 1);
+      expect(missing.length, `page ${k + 1} lacks ${missing.join(' ')}: ${text[k]}`).toBeLessThanOrEqual(values.length / 4);
+    });
+    // «٣ اسم» became ١٣سم and «٨ علم» ٨ملم. An «ا» that is not read at all leaves ٣سم, and the page is named.
+    expect(text[4]).not.toMatch(/[٠-٩]{2}سم|ملم|[٠-٩](?:[مغ]|كم|كغ|كجم|طن|لتر)(?![\u0621-\u064A])/);
+    if (/[٠-٩]سم/.test(text[4]!)) expect(named).toContain(5);
+  });
+
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {
     const { text } = await readFixture(page, 'footer');
     for (const line of ENGLISH) expect(tight(text[0])).toContain(tight(line));

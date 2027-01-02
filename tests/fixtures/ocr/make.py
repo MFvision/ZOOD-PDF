@@ -12,6 +12,7 @@ dirty.pdf     the Arabic table of columns.pdf with specks of dirt on it, then fo
 signs.pdf     two-column lists: amounts with points and strokes (Cairo), yes and no, codes in Latin letters; ranges and amounts inside lines of Arabic; then lists again: Arabic sevens, yes and no in Cairo, whole numbers
 lengths.pdf   two-column lists of lengths, areas and weights with their units, then lengths inside lines of Arabic, then two lists more: in frames, and in other units
 percents.pdf  two-column lists: amounts under zero, percents, amounts that begin with a point, all of them in brackets; then percents inside lines of Arabic and of English, and a list with dashes alone
+arabic-units.pdf  two-column lists in Arabic digits: lengths and weights in two faces (and in frames), then inside lines of Arabic; amounts and counts alone; and counts with a word, which are no lengths
 columns.pdf   a table without lines, a name, a phone number, an amount and a date a row: names in Arabic, then in English
 """
 import io, os, random, zlib
@@ -193,3 +194,10 @@ write('percents.pdf', [listed(['-7', '-1,250.00', '350', '-45.5', '1,100.00', '-
                        page(['VAT is 15% of the total', 'About 75% is done this month', 'A discount of 2.5% on each order', 'It covers 100% of the work', 'First 30% and then 70% later', 'The share is 49% only']),
                        # A dash alone, for none, was left out.
                        listed(['-', '12', '7', '-', '350', '40', '-', '95', '1,200', '15', '-', '62'], True)])
+# «١٤٥م» was lost or became another number: «٣٨م» was saved as ٥٣٨. Amounts were thrown away for a doubt, and «٥٠» was ٥ (2027-01-01).
+noto = ImageFont.truetype(FONTS + 'NotoSansArabic-Regular-static.ttf', 40)
+write('arabic-units.pdf', [listed(['١٤٥م', '٣٨م', '٦٠كم', '٩٣كم', '٢٧٫٣م', '٥كم', '٨٥كغ', '٤٩م', '٢٤٨م', '٤٧٬٣٨٥كغ', '٧م', '٣٧كغ'], False),
+                           listed(['٨٩م', '٣٣١كم', '٢٩٨كغ', '٧٢٦م', '٦٠كغ', '٣٥١م', '٨كغ', '١٢٠م', '٣كم', '٥٦٫٥م', '٢٦٩كم', '٧٧٫٥كغ'], False, cairo, close=True),
+                           page(['طول الجدار ١٤٥م وهو طويل', 'وزن الحمولة ١٦٤كغ فقط', 'تبعد المزرعة ٣٨٧كم عن المدينة', 'سمك اللوح ٢٨٢سم على الأقل', 'الطول الكلي للسور ٣٨٠م', 'وصلت الكمية ٤٥كغ من الحديد']),
+                           listed(['٨٦٬٩٥٨', '٧١٥', '٥٠', '٧٣٬٦٤٦', '٩٣٧', '٢٠٥', '٥٤٬٧٨٧', '٨١٦', '٣٧٬٩٠٣', '٩٧٬٧٨٧', '٢٥٥', '٤٨٬٩٠٦'], False, noto),
+                           listed(['٧١٨ كرسي', '٣ اسم', '٥ أقلام', '٦٤ طالب', '٢٩ مكتب', '٨ علم', '٤٥ كتاب', '٣٦ قلم', '٧٢ غلاف', '٩٤ رقم', '٥٣ ممر', '٢٨ لوحة'], False)])
