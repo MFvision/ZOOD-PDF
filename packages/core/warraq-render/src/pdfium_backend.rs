@@ -5,10 +5,18 @@
 use crate::{Bitmap, RenderDoc, RenderError};
 use pdfium_render::prelude::*;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use warraq_text::PositionedGlyph;
 
 static PDFIUM: OnceLock<Option<Pdfium>> = OnceLock::new();
+
+/// PDFium draws one page at a time in the whole app, whatever document it is
+/// of: it is not made for two threads. The binding has a lock of its own, but
+/// around each single call, and it leaves it out of a good third of them
+/// (filling the sheet, reading a page's box). The app asks from one thread
+/// (`core_bridge.rs`), so this changes nothing there; it holds for whoever asks
+/// from a second one tomorrow, and for the tests, which do (2027-01-01).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// The library, in the folder `PDFIUM_LIB_DIR` names (the app sets it to its
 /// own), and from nowhere else. It used to be looked for in the folder the app
@@ -66,6 +74,11 @@ impl PdfiumDoc {
         let (width, height) = self.text.page_size(index)?;
         // Refused before PDFium allocates anything (`MAX_PIXELS`).
         let (across, down) = crate::bitmap_size(width, height, scale)?;
+        // Held until the document is closed again. A panic while drawing
+        // leaves nothing of ours half done: the next page is drawn.
+        let _alone = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|broken| broken.into_inner());
         let d = self.doc()?;
         if d.pages().len() as usize != self.text.page_count() {
             return Err(RenderError::Page(index));

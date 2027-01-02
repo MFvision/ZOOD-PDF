@@ -63,6 +63,17 @@ The picture of the Redact tool in the Help guide shows the note from before.
   files, and still does not when its own copies are gone as well; the usual opening check passes. Not tried on a
   person's PC.
 
+## PDFium draws one page at a time in the whole app (2027-01-02)
+
+- PDFium is not made for two threads. Its binding locks each single call and leaves the lock out of a good part of
+  them: drawn from eight threads, page after page failed once two had met inside, and our own reader drew them
+  instead (3,212 of 4,260 pictures otherwise; with two threads, one run of three).
+- **The app never did this:** every document is opened, drawn, exported and redacted on one thread
+  (`CoreBridge` in `core_bridge.rs`); the places that open a PDF elsewhere (sorting, tidying, signing) only read it,
+  which our own reader does. So it showed in the tests, not to a person. Read in the code.
+- Now one lock is held from opening the file to closing it (`ONE_AT_A_TIME` in `pdfium_backend.rs`), for whoever
+  draws from a second thread one day. Test `pdfium_at_once.rs`, four of four runs failed without it. Linux only.
+
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 
 - **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for
