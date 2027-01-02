@@ -23,6 +23,7 @@ const PAPERS: &str = "office-papers";
 const TWO_LANGUAGES: &str = "two-languages";
 const NUMBERS: &str = "numbers";
 const SET_FROM_THE_LEFT: &str = "set-from-the-left";
+const ARABIC_SIGNS: &str = "arabic-signs";
 
 /// What was typed on the page: what it is, which way it runs, its words.
 struct Typed {
@@ -52,6 +53,7 @@ fn typed(name: &str) -> Vec<Typed> {
         PAPERS => 227,
         NUMBERS => 192,
         SET_FROM_THE_LEFT => 105,
+        ARABIC_SIGNS => 27,
         _ => 146,
     };
     assert_eq!(typed.len(), texts);
@@ -129,6 +131,26 @@ fn what_an_arabic_page_has_set_from_the_left_is_read_as_it_was_typed() {
         pages[typed.page].contains(&typed.text)
     });
     assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
+}
+
+/// "Word؛ Excel؛ PowerPoint" in an Arabic line was read from its other end:
+/// «؛» and «؟» were taken for signs that go with the names on both sides, as
+/// «،» does. A word corrected in such a line leaves the names where they are.
+#[test]
+fn latin_names_with_an_arabic_sign_between_them_keep_their_order() {
+    let pages = lines_of(&open(ARABIC_SIGNS));
+    let wrong = missing(&typed(ARABIC_SIGNS), |typed| {
+        pages[typed.page].contains(&typed.text)
+    });
+    assert!(wrong.is_empty(), "{} are not: {wrong:#?}", wrong.len());
+    let texts = |page| 0..open(ARABIC_SIGNS).paragraphs(page).unwrap().len();
+    let all: Vec<(usize, usize)> = (0..2)
+        .flat_map(|page| texts(page).map(move |para| (page, para)))
+        .collect();
+    let moved = by_threads(&all, |&(page, para)| {
+        changed(&mut open(ARABIC_SIGNS), page, para)
+    });
+    assert!(moved.is_empty(), "{} texts: {moved:#?}", moved.len());
 }
 
 /// The date at the head of an Arabic speech stands at its right edge, as the
