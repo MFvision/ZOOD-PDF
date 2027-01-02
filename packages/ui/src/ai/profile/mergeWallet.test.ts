@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeWallets } from './mergeWallet';
+import { forgotten, mergeWallets } from './mergeWallet';
 import { addFact, emptyAddress, newProfile, readWallet } from './wallet';
 import type { Wallet } from './wallet';
 
@@ -40,6 +40,15 @@ describe('two windows that change My details', () => {
     expect(mergeWallets(two, typed(two, 'phone', '7', 1), one).profiles).toHaveLength(2);
     expect(mergeWallets(two, one, typed(two, 'phone', '7', 1)).profiles[1]?.details.phone).toBe('7');
     expect(mergeWallets(two, one, typed(two, 'phone', '7')).profiles).toHaveLength(1);
+  });
+  it('everything forgotten in one: only what the other changed since is there', () => {
+    const two = typed({ ...BASE, profiles: [...BASE.profiles, newProfile('Company')], labels: { mobile: 'phone' } }, 'nameEn', 'Salem', 1);
+    const first = typed(two, 'phone', '7');
+    expect(mergeWallets(two, forgotten(two, first), first)).toMatchObject({ profiles: [{ details: { phone: '7' } }], memory: [], labels: {} });
+    const second = typed(two, 'phone', '8', 1);
+    const merged = mergeWallets(two, forgotten(two, second), second);
+    expect(merged.profiles).toHaveLength(2);
+    expect(merged.profiles[1]!.details).toMatchObject({ phone: '8', nameEn: '' });
   });
   it('a label learnt in each', () => {
     const merged = mergeWallets(BASE, { ...BASE, labels: { mobile: 'phone' } }, { ...BASE, labels: { 'full name': 'nameEn' } });

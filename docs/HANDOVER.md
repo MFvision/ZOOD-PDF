@@ -331,6 +331,8 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
   changed since they were the same), and the host tells the other windows (`warraq://details-kept`). Where both changed
   the same box, the last one written stays. The signatures, the settings and the starred files already followed the other
   windows; the Memory is part of My details and had the same fault. 0.4.45 has it too, by its code.
+- **After Forget in one window, a detail kept in another that had not heard of it** is the only one there (L206). Written
+  whole, that window's copy brought the forgotten ones back. Only if the host's word is lost, a made-up case.
 
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.

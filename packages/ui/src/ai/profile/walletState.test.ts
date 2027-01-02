@@ -246,6 +246,17 @@ describe('My details are kept as they are typed (L162)', () => {
     expect((await loadWallet('Me')).memory).toHaveLength(1);
   });
 
+  it('forgotten in another window, unheard of here: the next thing kept brings nothing back (L206)', async () => {
+    const wallet = await loadWallet('Me');
+    await saveWallet(name(wallet, 'Salem'));
+    host.stored = null;
+    const known = await loadWallet('Me');
+    await saveWallet({ ...known, memory: addFact(known, 'Likes tea', 'chat').memory });
+    expect(kept().profiles).toHaveLength(1);
+    expect(kept().profiles[0]?.details.nameEn).toBe('');
+    expect(kept().memory.map((one) => one.text)).toEqual(['Likes tea']);
+  });
+
   it('another window\'s change not heard of is kept all the same', async () => {
     const wallet = await loadWallet('Me');
     host.stored = JSON.stringify(addFact(wallet, 'Likes tea', 'chat'));

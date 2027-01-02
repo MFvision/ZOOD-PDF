@@ -1,4 +1,4 @@
-import { newProfile, readWallet } from './wallet';
+import { emptyWallet, newProfile, readWallet } from './wallet';
 import type { Wallet, WalletProfile } from './wallet';
 
 /**
@@ -22,6 +22,17 @@ export function mergeWallets(base: Wallet, theirs: Wallet, mine: Wallet): Wallet
   }
   // Read as anything stored is: two windows that each added to a full list have one too long.
   return readWallet(merge(base, theirs, mine, 0), mine.profiles[0]?.name ?? '');
+}
+
+/**
+ * What `base` is once everything in it has been forgotten, for a change
+ * (`mine`) made on it meanwhile: its first profile and those that were
+ * changed are there, empty, so that only the change is laid on them.
+ */
+export function forgotten(base: Wallet, mine: Wallet): Wallet {
+  const changed = (profile: WalletProfile) => mine.profiles.some((one) => one.id === profile.id && !same(one, profile));
+  const profiles = base.profiles.filter((profile, index) => index === 0 || changed(profile)).map((profile) => ({ ...newProfile(profile.name), id: profile.id }));
+  return { ...emptyWallet(base.profiles[0]?.name ?? ''), profiles };
 }
 
 /** As `newProfile` makes one: a name, and nothing in it. */

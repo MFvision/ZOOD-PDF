@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { clearFailure, onlyLogged, orReport, quietly, reportFailure } from '../../core/failures';
 import { currentWindowLabel, isTauriHost, onHostEvent } from '../../core/host-tauri';
 import { reportTyping } from '../../updates/unsaved';
-import { mergeWallets, same } from './mergeWallet';
+import { forgotten, mergeWallets, same } from './mergeWallet';
 import { profileStore } from './store';
 import { aboutMe } from './learn';
 import { memoryText, readWallet } from './wallet';
@@ -111,7 +111,11 @@ export async function saveWallet(next: Wallet): Promise<void> {
   await inTurn(async () => {
     try {
       const raw = before && (await profileStore().load());
-      const kept = before && raw ? mergeWallets(before, readWallet(raw, next.profiles[0]?.name ?? ''), next) : next;
+      // Kept when last seen here, and nothing there now: Forget was pressed in
+      // another window, whose word of it did not arrive. Only what is new is
+      // kept; written whole, this window's copy brought back what was forgotten (L206).
+      const there = raw ? readWallet(raw, next.profiles[0]?.name ?? '') : before && foundKept ? forgotten(before, next) : null;
+      const kept = before && there ? mergeWallets(before, there, next) : next;
       await profileStore().save(kept);
       foundKept = true;
       // Changed here again meanwhile: that change is on its way too, and stays.
@@ -149,6 +153,7 @@ function followOthers(): void {
       if (before === null) return;
       const raw = await profileStore().load();
       const kept = readWallet(raw, before.profiles[0]?.name ?? '');
+      foundKept = raw !== null && raw !== undefined;
       if (current !== null) publish(current === before ? kept : mergeWallets(before, kept, current));
     }).catch(onlyLogged('reading My details again after another window saved them'));
   };
