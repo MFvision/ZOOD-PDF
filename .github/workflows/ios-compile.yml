@@ -152,7 +152,7 @@ jobs:
       - name: Unit tests on a simulator
         if: ${{ matrix.part == 'usual' && inputs.only == '' }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          device=$(python3 scripts/ios/pick-simulator.py iPhone)
           echo "simulator $device"
           status=0
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
@@ -185,7 +185,7 @@ jobs:
         run: |
           status=0
           for kind in iPhone iPad; do
-            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            device=$(python3 scripts/ios/pick-simulator.py "$kind")
             echo "== $kind"
             unsaved=(-only-testing:PDFEditorUITests/UnsavedWorkUITests)
             # Edit's field opens from the list beside the pages, which a phone
@@ -231,7 +231,7 @@ jobs:
         env:
           KIND: ${{ matrix.part == 'iPhone' && 'iPhone' || 'iPad' }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+          device=$(python3 scripts/ios/pick-simulator.py "$KIND")
           echo "== unit tests on $KIND"
           xcrun simctl bootstatus "$device" -b > /dev/null
           status=0
@@ -275,7 +275,7 @@ jobs:
           export KIND
           status=0
           began=$(date +%s)
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+          device=$(python3 scripts/ios/pick-simulator.py "$KIND")
           xcrun simctl bootstatus "$device" -b > /dev/null
           xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
           bash scripts/ios/wait-calm.sh
@@ -391,7 +391,7 @@ jobs:
           status=0
           for kind in iPhone iPad; do
             echo "== $kind, signed"
-            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            device=$(python3 scripts/ios/pick-simulator.py "$kind")
             xcrun simctl bootstatus "$device" -b > /dev/null
             xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
               -destination "id=$device" "${sign[@]}" "${only[@]}" \
@@ -465,6 +465,8 @@ jobs:
           TESTS: ${{ inputs.before_tests }}
           FILES: ${{ inputs.before_files }}
         run: |
+          # Before going back: an older commit does not have the script.
+          device=$(python3 scripts/ios/pick-simulator.py iPhone)
           git fetch --depth=1 origin "$BEFORE"
           # Today's tests on the older code of the fix alone, where no commit
           # holds just that.
@@ -473,7 +475,6 @@ jobs:
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO build-for-testing > before-build.log 2>&1 || { grep 'error:' before-build.log | sort -u | head -40; exit 1; }
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           only=()
           for test in $TESTS; do only+=("-only-testing:$test"); done
           status=0
@@ -491,7 +492,7 @@ jobs:
           OLDER: ${{ inputs.older }}
           ONLY: ${{ inputs.only }}
         run: |
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
+          device=$(python3 scripts/ios/pick-simulator.py iPhone)
           screen=()
           for test in $ONLY; do case "$test" in PDFEditorUITests/*) screen+=("-only-testing:$test");; esac; done
           [ ${#screen[@]} -gt 0 ] || exit 0
