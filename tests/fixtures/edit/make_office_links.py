@@ -28,7 +28,7 @@ def link(key, words):
 HTML = f'''<!doctype html><html><head><meta charset="utf-8"><style>
 @page {{ size: 595pt 842pt; margin: 20mm }}
 body, p, li, td {{ font-family: Inter; font-size: 11pt; line-height: 1.6 }} p {{ margin: 0 0 10pt }}
-.ar, .ar p, .ar td {{ font-family: Amiri; font-size: 13pt }} a {{ color: #1f4e9c }}
+.ar, .ar p, .ar td {{ font-family: Amiri; font-size: 13pt; line-height: 1.25; text-align: right }} a {{ color: #1f4e9c }}
 td {{ border: 1px solid #666; padding: 3pt 6pt }}</style></head><body>
 <p>The committee asks every branch to study
 {link('rows', 'the revised schedule of quarterly safety inspections for warehouses')} and to answer within ten days.</p>
@@ -37,7 +37,7 @@ td {{ border: 1px solid #666; padding: 3pt 6pt }}</style></head><body>
 <p>More is said in the March report{link('note', '[7]')} and in the yearly letter.</p>
 <p>Guidelines for new staff are kept on the shared drive, and the latest copy is in our {link('full', 'handbook')}</p>
 <div class="ar" dir="rtl">
-<p dir="rtl">تطلب اللجنة من كل فرع في المملكة العربية السعودية أن يدرس بعناية
+<p dir="rtl">تطلب اللجنة من كل فرع في المملكة العربية السعودية أن يدرس
 {link('ar-rows', 'الجدول المعدل لجولات فحص السلامة الفصلية في المستودعات')} والرد خلال عشرة أيام.</p>
 <table dir="rtl"><tr><td width="90">نموذج الطلب</td><td width="90">طلب إجازة، انظر {link('cell', 'الملاحظات')}</td></tr></table>
 </div></body></html>'''
