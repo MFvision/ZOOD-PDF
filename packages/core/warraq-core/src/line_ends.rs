@@ -1209,33 +1209,70 @@ fn nowhere_ends(lines: &[TextLine]) -> bool {
     lines.len() > 3 && !words.any(ends)
 }
 
-/// What a line looks like when its numbers and its codes are others: "Room 0" for
-/// each room there is, and "AA-0" for each code. Nothing where it has no number.
-fn pattern(line: &TextLine) -> Option<String> {
-    let mut out = String::new();
-    let mut has_number = false;
-    for c in line.text.trim().chars() {
-        if c.is_numeric() {
-            has_number = true;
-            if !out.ends_with('0') {
-                out.push('0');
-            }
-        } else {
-            out.push(if c.is_uppercase() { 'A' } else { c });
-        }
-    }
-    has_number.then_some(out)
+/// What stands between the things a sentence lists.
+const BETWEEN: [char; 9] = [',', '،', ';', '؛', '-', '–', '+', '&', '/'];
+
+/// Whether a line stops between two things that a sentence lists.
+fn lists_on(line: &TextLine, next: &TextLine) -> bool {
+    line.text.trim_end().ends_with(BETWEEN)
+        || (next.text.split_whitespace().next())
+            .is_some_and(|word| word.chars().all(|c| BETWEEN.contains(&c)))
 }
 
-/// Whether two lines are numbers, or the same but for their numbers: telephone
-/// numbers under each other, rooms, codes. No sentence runs on from the one to
-/// the other, however little room there is beside them (L219).
-fn are_entries(line: &TextLine, next: &TextLine) -> bool {
-    let (Some(line), Some(next)) = (pattern(line), pattern(next)) else {
-        return false;
+/// What a text looks like when its numbers and its codes are others: "Room 000"
+/// for each room there is, and "AA-0000" for each code.
+fn pattern(text: &str) -> String {
+    let of = |c: char| match c {
+        _ if c.is_numeric() => '0',
+        _ if c.is_uppercase() => 'A',
+        _ => c,
     };
-    let words = |text: &str| text.chars().any(char::is_alphabetic);
-    line == next || !(words(&line) || words(&next))
+    text.trim().chars().map(of).collect()
+}
+
+/// Whether a line is several things that look the same one after another, as
+/// the numbers are that a sentence lists.
+fn is_several(line: &TextLine) -> bool {
+    let mut all = line.text.split_whitespace().map(pattern);
+    let first = all.next();
+    let mut rest = all.peekable();
+    rest.peek().is_some() && rest.all(|own| Some(own) == first)
+}
+
+/// Whether a line is one long number and no more, such as a telephone's, or a
+/// label with one: "Fax: 011 465 7789", "VAT 300012345600003". An amount is
+/// none: a sentence has those after its words too.
+fn is_one_number(line: &TextLine) -> bool {
+    let text = line.text.trim();
+    let own = match text.split_once(':') {
+        Some((label, own)) if label.split_whitespace().count() <= 3 => own,
+        Some(_) => return false,
+        None => match text.split_once(char::is_whitespace) {
+            Some((label, own)) if label.chars().all(char::is_alphabetic) => {
+                if label.starts_with(char::is_lowercase) {
+                    return false;
+                }
+                own
+            }
+            _ => text,
+        },
+    };
+    let digits = own.chars().filter(|c| c.is_numeric()).count();
+    let sign = |c: char| c.is_numeric() || c.is_whitespace() || "+-()/".contains(c);
+    (6..=20).contains(&digits) && own.chars().all(sign)
+}
+
+/// Whether two lines are each a thing of its own by what they say: telephone
+/// numbers under each other, rooms, codes. No sentence runs on from the one to
+/// the other, however little room there is beside them (L219). It does through
+/// the numbers that it lists.
+fn are_entries(line: &TextLine, next: &TextLine) -> bool {
+    let numbered = |line: &TextLine| line.text.chars().any(char::is_numeric);
+    if lists_on(line, next) || is_several(line) || is_several(next) {
+        return false;
+    }
+    (is_one_number(line) && is_one_number(next))
+        || (numbered(line) && pattern(&line.text) == pattern(&next.text))
 }
 
 /// Whether lines that are all as long as each other were filled to be so: what
@@ -1265,8 +1302,25 @@ const LEANING: &str = " a an the of to in for and or with at by on from as is ar
 fn likely_ended(line: &TextLine, next: &TextLine, text: &Signs) -> bool {
     // Numbers one under another are no sentence, though one may end in a year.
     let figures = |line: &TextLine| !line.text.chars().any(char::is_alphabetic);
+    // But a sentence may list them, line after line.
+    let numbers = |line: &TextLine| {
+        let all = || line.text.split_whitespace();
+        let number = |word: &&str| word.contains(char::is_numeric);
+        let sign = |word: &str| word.chars().all(|c| BETWEEN.contains(&c));
+        let only = all().all(|word| number(&word) || sign(word));
+        if only {
+            all().filter(number).count()
+        } else {
+            0
+        }
+    };
+    let listed = !text.needless && lists_on(line, next) && numbers(next) > 0;
+    if listed && numbers(line) > 1 {
+        return false;
+    }
     let mut points = match (figures(line), figures(next)) {
-        (true, true) => return true,
+        (true, true) if !listed => return true,
+        (true, true) => 0,
         (false, false) => 0,
         _ => 4,
     };
@@ -1452,6 +1506,24 @@ mod tests {
         for own in [&["غرفة 101"; 3][..], &["غرفة 101"; 9]] {
             assert_eq!(ends(own, 528.0), vec![Ended; own.len() - 1], "{own:?}");
         }
+        for own in [
+            &[
+                "Tel: 011 465 7788",
+                "Fax: 011 465 7789",
+                "Mobile: 050 123 4567",
+            ][..],
+            &["VAT 300012345600003", "CR 1010123456", "ID 7001234567"],
+        ] {
+            let wide = own.iter().map(|text| text.len()).max().unwrap() as f32;
+            let end = 72.0 + LETTER * wide + 2.0;
+            let mut tight = sheet();
+            tight.uprights = Shelf::new([([end, 90.0, end + 0.4, 200.0], ())]);
+            assert_eq!(
+                ends_on(&tight, &lines(own, 72.0), &[]),
+                [Ended; 2],
+                "{own:?}"
+            );
+        }
         // In a column with no room for another number beside them.
         let (own, rule) = (
             lines(&["011 465 7788"; 4], 72.0),
@@ -1473,6 +1545,36 @@ mod tests {
         let short = "wordy ".repeat(12);
         let long = format!("{} is", "unbelievably".repeat(2));
         assert_eq!(ends(&[short.trim(), &long], 72.0), [Full]);
+    }
+
+    /// A sentence may have numbers all along its lines (L219).
+    #[test]
+    fn a_sentence_that_lists_numbers_runs_on_through_them() {
+        use End::Full;
+        for own in [
+            [
+                "10231, 10238, 10245,",
+                "10252, 10259, 10266,",
+                "10273, 10280, 10287",
+            ],
+            [
+                "10231 - 10238 - 10245",
+                "- 10252 - 10259 -",
+                "10273 - 10280 - 10287",
+            ],
+            [
+                "AB-1200, AB-1213, AB-1226,",
+                "AB-1239, AB-1252, AB-1265,",
+                "AB-1278",
+            ],
+            [
+                "12/05/2026, 14/05/2026,",
+                "18/05/2026, 20/05/2026,",
+                "22/05/2026, 24/05/2026",
+            ],
+        ] {
+            assert_eq!(ends(&own, 72.0), [Full, Full], "{own:?}");
+        }
     }
 
     /// With free paper beside all of it, a narrow paragraph is told by its

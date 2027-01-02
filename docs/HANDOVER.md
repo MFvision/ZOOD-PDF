@@ -2327,13 +2327,17 @@ a list or a table changed the lines round it. Not released.
   wrongly from 229 to 252 of some 2,300 each; of 2,008 real PDFs 8 are read otherwise. Limit: a narrow box of several short
   paragraphs without room between them is still a guess. Sample: `tests/fixtures/edit/separate-lines.pdf`; test:
   `edit_separate_lines.rs`. Not tried on Windows, a Mac or the iPhone.
-- **Telephone numbers under each other stay on their lines (L219, 2027-01-02).** Lines that are as long as each
-  other by what they say (numbers, rooms, codes, a label with a date) were taken for a text set out to both edges, so a
-  corrected number moved the others between the lines. Two lines that are numbers, or the same but for their
-  numbers, are each their own now, however narrow their column; and lines count as set out to both edges only where
-  their spaces differ (`are_entries`, `were_filled` in `line_ends.rs`). On 496 PDFs 47 pages are read otherwise, and each of
-  these was wrong before. In a cell as narrow as its numbers, a longer one still takes a second line. Sample:
-  `tests/fixtures/edit/alike-lines.pdf`; test: `edit_alike_lines.rs`. Not tried on Windows, a Mac or the iPhone.
+- **Telephone numbers under each other stay on their lines (L219 and L245, 2027-01-02).** Lines that are as long as
+  each other by what they say (numbers, rooms, codes, a label with a date) were taken for a text set out to both edges, so a
+  corrected number moved the others between the lines; and a card of "Tel: ...", "Fax: ..." ran together in a cell as wide as
+  its words. Two lines that are one long number each, with a short label or none, or the same but for their numbers, are
+  each their own now, however narrow their column; and lines count as set out to both edges only where their spaces
+  differ (`are_entries`, `were_filled` in `line_ends.rs`). A sentence that lists numbers runs on through them: its
+  lines stop after a comma or a dash, or hold several numbers that look alike. On 492 PDFs (the first 12 pages of
+  each) 54 pages are read otherwise: numbers and dates that ran together are on lines of their own, though a line of
+  other words under them ("Due: 14/06/2026", "Order 118") can still run on. In a cell as narrow as its numbers a longer
+  one still takes a second line. Sample: `tests/fixtures/edit/alike-lines.pdf`; test: `edit_alike_lines.rs`. Not tried
+  on Windows, a Mac or the iPhone.
 - **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
   know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
   guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now

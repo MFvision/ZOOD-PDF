@@ -14,3 +14,6 @@ lines	SA03 8000 0000 6080 1016 7519	SA44 2000 0001 2345 6789 1234	SA12 1000 0002
 runs	Visitors leave their bags in the grey lockers beside the lift and take them along when they go. The guard keeps the key of each locker and writes down the name of who asked for it and the hour.
 runs	يترك الزوار حقائبهم في الخزائن الرمادية بجانب المصعد ويأخذونها عند الخروج حتى لو كانت الزيارة قصيرة جدا ويحتفظ الحارس بمفتاح كل خزانة ويكتب اسم من طلبه
 runs	Visitors leave their bags in the grey lockers beside the lift and take them along when they go. The guard keeps the key of each locker and writes down the name of who asked for it and the hour.
+lines	Tel: 011 465 7788	Fax: 011 465 7789	Mobile: 050 123 4567
+runs	This payment covers the following invoices: 10231, 10238, 10245, 10252, 10259, 10266, 10273, 10280, 10287, 10294, 10301, 10308, 10315, 10322, 10329, 10336, 10343, 10350, 10357, 10364, 10371, 10378, 10385, 10392 and no other.
+runs	تشمل هذه الدفعة الفواتير التالية: 10231، 10238، 10245، 10252، 10259، 10266، 10273، 10280، 10287، 10294، 10301، 10308، 10315، 10322، 10329، 10336، 10343، 10350، 10357، 10364، 10371، 10378، 10385، 10392 ولا تشمل غيرها.

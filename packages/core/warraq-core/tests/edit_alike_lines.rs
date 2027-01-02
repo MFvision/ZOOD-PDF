@@ -27,7 +27,7 @@ fn typed() -> Vec<(bool, Vec<String>)> {
             (what == "lines", texts.collect())
         })
         .collect();
-    assert_eq!(typed.len(), 16);
+    assert_eq!(typed.len(), 19);
     typed
 }
 
@@ -68,7 +68,7 @@ fn a_corrected_number_leaves_the_others_on_their_lines() {
             let lines: Vec<&str> = lines.iter().map(|line| line.text.trim()).collect();
             let mut wanted: Vec<&str> = texts.iter().map(String::as_str).collect();
             wanted[texts.len() - 2] = &new;
-            if matches!(page, 4 | 5) && new.len() > second.len() {
+            if matches!(page, 4 | 5 | 16) && new.len() > second.len() {
                 assert_eq!(
                     lines.join(" ").replace(' ', ""),
                     wanted.concat().replace(' ', "")
