@@ -33,6 +33,7 @@ import { movedSince, onePageAtATime, watchMoves } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installJourneys } from './journeys';
 import { installSteadyZoom } from './steadyZoom';
+import { installFieldText } from './fieldText';
 import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
 import { Link2 } from 'lucide-react';
@@ -514,6 +515,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           const forget = rememberSignatures(registry);
           // And one placed on a page that is stored turned stands upright.
           const lie = installUpright(registry);
+          // A field that leaves the size of its letters to us is typed in and read (fieldText.ts).
+          const fields = installFieldText();
           // A page asked for is reached though the view is resized on the way (journeys.ts).
           const journeys = installJourneys(registry);
           // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
@@ -554,6 +557,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           signaturesRef.current = () => {
             forget();
             lie();
+            fields();
             radios();
             names();
             journeys();

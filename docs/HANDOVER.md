@@ -102,6 +102,22 @@ Tests: `e2e/right-document.spec.ts`, which holds the view back until the second 
 view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
 installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
 by it.
+## Nothing could be typed into fields that size their own letters (2027-01-02, L192 of `docs/bugs/BUGS.md`)
+
+A form may leave the size of an answer's letters to the reader (`/DA (/Helv 0 Tf …)`). Acrobat gives that to
+every new text field, so it is common. In ZOOD nothing could be typed into such a field: the cursor stood in
+it and every key was lost. An Arabic answer already there was not to be seen. 0.4.45 has the same lines (read, not run).
+
+- **Cause.** EmbedPDF gives the field's box the size the file gives, here 0, and a browser types nothing into
+  a box whose letters have no size. Filling from My details and by talking worked, because they write the
+  answer themselves; so did our tests, which used `fill()`.
+- **Repair.** `packages/ui/src/embed/fieldText.ts` works out the size, asked by one patch in
+  `vite/embedPatches.ts`: PDFium's own steps for English, so that nothing jumps when the field is left, and the
+  core's rule (at most 12 points) for Arabic, so that it looks as it is saved.
+- **Tests.** `e2e/form-auto-size.spec.ts` (plain, tall, narrow, several lines, one box for each digit, a
+  password, Arabic) presses the keys; both of its tests fail before the repair. The form specs that filled
+  such boxes by script press keys now (`typeAnswer`).
+- **Run on Linux only** so far. Not touched: drop-downs, which had a size of their own already.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

@@ -590,6 +590,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A setting changed by a word said in passing: "say it again", "none of them", "my car is red" (2027-01-01, twice) | `ask/fuzzy.test.ts`: a choice's own word has to be asked for, or be all that was said (`choiceAskedFor`). A new choice made of everyday words goes in `WEAK` (`ask/fuzzy.ts`): nothing stops one that does not |
 | The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
 | A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
+| A form tested by putting words into its boxes with `fill()`, when no key a person presses arrives (fields that size their own letters, 2027-01-02) | `e2e/form-auto-size.spec.ts` types with the keys, into every kind of such a field. In other specs use `typeAnswer` (`e2e/helpers.ts`): nothing stops one that does not |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
 | A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |

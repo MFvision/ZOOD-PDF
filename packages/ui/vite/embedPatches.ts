@@ -98,6 +98,9 @@ export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
  */
 export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
 
+/** The global Warraq's page sets to the size of the letters in a field that leaves it to the reader (`src/embed/fieldText.ts`). */
+export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
+
 /**
  * The method Warraq puts on the viewer's selection plugin, asked when a
  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
@@ -459,6 +462,14 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace:
       `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
       `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+  },
+  {
+    // A field whose letters size themselves (`0 Tf`, Acrobat's own default)
+    // was a box with letters of size 0: a browser takes no key in one, and
+    // an Arabic answer in it could not be seen (2027-01-02).
+    why: 'nothing could be typed into a form field that sets the size of its letters by itself',
+    find: '{adjustedFontPx:y,wrapperStyle:b}=Hm(t.fontSize*s,!0)',
+    replace: `{adjustedFontPx:y,wrapperStyle:b}=Hm((globalThis.${FIELD_SIZE_GLOBAL}?.(t,m)??(t.fontSize||12))*s,!0)`,
   },
   {
     // EmbedPDF shows a drop-down as PDFium's picture of the field with an

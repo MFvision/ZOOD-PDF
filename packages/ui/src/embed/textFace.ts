@@ -26,7 +26,8 @@ const MOST_KEPT = 4000;
 
 let pen: CanvasRenderingContext2D | null | undefined;
 
-function measured(css: FaceCss, text: string): number {
+/** How wide words are in a face, for each px of its size. */
+export function widthAtOne(css: FaceCss, text: string): number {
   pen ??= document.createElement('canvas').getContext('2d');
   if (!pen) return text.length * 0.6;
   pen.font = `${css.fontStyle} ${css.fontWeight} ${LARGE}px ${css.fontFamily}`;
@@ -39,7 +40,7 @@ function letterWidth(css: FaceCss, letter: string): number {
   const key = `${css.fontFamily}|${css.fontWeight}|${css.fontStyle}|${letter}`;
   const known = letters.get(key);
   if (known !== undefined) return known;
-  const width = measured(css, letter);
+  const width = widthAtOne(css, letter);
   if (letters.size < MOST_KEPT) letters.set(key, width);
   return width;
 }
@@ -72,7 +73,7 @@ const UNSURE = 1.07;
  */
 export function widthsOf(text: string, font: number): WidthOf {
   const css = cssFor(text, font);
-  if (css === AMIRI) return (words) => measured(css, words);
+  if (css === AMIRI) return (words) => widthAtOne(css, words);
   const telling = TELLING[font] ?? TELLING[4]!;
   const same = [...'Wmi'].every((letter, index) => Math.abs(letterWidth(css, letter) * 1000 - telling[index]!) < 12);
   const by = same ? 1 : UNSURE;
