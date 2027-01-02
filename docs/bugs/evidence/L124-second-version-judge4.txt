@@ -1,0 +1,91 @@
+L124, second version of the repair: 912f748a on 11df7048 (7 commits; bundle /mnt/project-files/fix-branches-1231/L124/on-11df7048.bundle)
+   318d2b39 tests (Edit)      769db047 fix (Edit: carry.rs, edit_view.rs, indents.rs, word_lines.rs, word_links.rs, word_looks.rs, said.rs, paragraph.rs)
+   4f268fc8 tests (export)    f4c3ec11 fix (PDF to Word: brokenWords.ts, looks.ts, paragraphs.ts)
+   8ab3d2ee tests (numbers over two lines)   d9681649 fix      912f748a test (a link on a code goes with it over the break)
+Fourth judge, 2027-01-01 11:50 to 13:08 and 2027-01-02 11:03 to 11:45 UTC. Linux only. The engine as WebAssembly in Node and natively
+(Rust 1.100.1, release, our own drawing); the web app in Chromium; every saved page judged by PDFium's reading and picture (pypdfium2).
+Not run by me with PDFium painting (the builder's count: 1,134 pass, the known 12 fail). Nothing on Windows, a Mac or a phone.
+The first version (50f515c1) was sent back 01-01 10:29 for mixing up dates in Arabic text. This one joins figures to figures only
+in a Latin text, or in a code that has a Latin letter; by its builder's word an Arabic text is left exactly as it was.
+
+VERDICT: SENT BACK for one new harm in ordinary documents (0 below). Everything else is right: codes and compound words are
+whole, the step proof is right, and on every earlier list nothing else changes (1 to 3). What is needed is one mend on top.
+
+0. THE NEW HARM: numbered points typed inside a sentence lose the blank after the number
+   Arabic documents, and English ones written here, number their points inside running text: "... 1- أن يكون ... 2- أن لا
+   يقل ...", "... 1- be a Saudi national 2- be at least 21 ...". When a line of the page ends right after "2-", the repair
+   takes "2-" and the next line's first word for one word. Edit's text then reads "2-أن" / "5-present", any correction in
+   that text writes it into the page, and PDF to Word writes it too. Before the repair the blank is kept.
+   56 new pages (Chrome; 32 Arabic in Cairo, Noto Naskh, Amiri and justified Cairo; 24 English in Liberation Sans, Inter and
+   justified Liberation Serif; columns of 42 to 130 mm; make_enum.mjs), nothing on them is written closed:
+      Edit's own text (enum_count.mjs)          before (11df7048)            with the repair (912f748a)
+         Arabic   1,207 points                  0 read closed                62 read closed, on 25 of 32 pages
+         English    908 points                  0 read closed               107 read closed, on 24 of 24 pages
+      another word of the text corrected, four of the pages (n-edits2.mjs), PDFium's reading of the saved page:
+         a point closed that the page had apart:   0 of 850 corrections before,   55 of 806 with the repair
+      picture: /mnt/project-files/judge4/l124/enum/see-en-397.png ("5- present" on the page, "5-present" after "The" was changed)
+   The same cause in Arabic text with a close dash after a number ("في عام 2020- في ذروة الأزمة", make_ardash.mjs, 24 pages):
+      16 of 360 such places read closed with the repair ("2021-من", "12-ثم", "90-أو"), none before; on the other side 2 codes
+      that were cut ("5- ج") are whole now. So "an Arabic text is left exactly as it was" holds for dates and phone numbers,
+      not for a number with a dash before a word of one or two letters (breaks_a_word: the (false, true) arm, and the
+      (false, false) arm for Latin words; brokenWords.ts has the same rule).
+   And in one real sample, PDF to Word: A_arwikibooks_mediawiki_guide_word2007.pdf, page 41, a list "... = -1" whose line ends
+   in "1-": the flowing Word file had "1- " and the next word apart before, and has them closed with the repair (the only
+   sample whose Word file changes, see 3).
+   Reproduce: node /mnt/project-files/judge4/l124/enum_count.mjs /mnt/project-files/judge4/l124/enum/pages <core-wasm dir before> <core-wasm dir after>
+   What tells a point from a code is not the shape of the two halves ("3-" and "day" is a word, "3-" and "be" is not); what I
+   can offer: in these texts the other points stand inside lines with their blank ("1- ", "2- "), which a text with "3-day" does not have.
+
+1. The fault's own tests, step by step
+   Edit, cargo test --release -p warraq-core --test edit_hyphens:
+      318d2b39 (tests on the old code)  1 passed, 4 FAILED (a_code_broken_after_its_hyphen_is_one_word, the_code_itself_can_be_corrected,
+                                        a_code_keeps_its_colour_over_the_break, a_page_keeps_its_rows_when_a_letter_is_corrected)
+      769db047  5 passed
+      8ab3d2ee (tests on the old code)  5 passed, 1 FAILED (a_number_broken_in_an_arabic_text_keeps_its_groups_in_their_order)
+      d9681649  6 passed                912f748a  7 passed
+   PDF to Word, vitest src/export/brokenWords and paragraphs:
+      4f268fc8 (tests on the old code)  1 test FAILED, 11 passed      f4c3ec11  32 passed
+      8ab3d2ee (tests on the old code)  3 FAILED, 33 passed           d9681649  36 passed      912f748a  36 passed
+      all of src/export at 912f748a: 230 passed, 2 skipped
+   The whole engine, cargo test --release --workspace at 912f748a: not finished when this was written (started 01-02 11:40); the builder's own count is 755 passed without PDFium
+   The web app at 912f748a, the Edit, text, Arabic, search, copy, export and Word click-throughs: 21 files, 146 passed, none failed
+
+2. My own pages: 20 narrow-column pages with words, codes, dates and phone numbers broken at a hyphen (Chrome, English and
+   Arabic, with a file that says what each page holds; make_hyphen.mjs, hycheck.py), every word of every text corrected in
+   turn by the app's own rule (3,475 corrections before, 3,430 after):
+      corrections that leave a blank after a hyphen where the page has none:   174 before,  14 after
+         the 14 are Arabic word pairs written with a dash ("الأحد- الاثنين" 8, "الدمام- الخبر" 6): Arabic text, left as it was
+      two things written apart joined into one:  0          a hyphen shown that the page does not show:  0
+   Edit's own text of these pages, hyphen then blank: 135 before, 86 after. What is left is right ("pre- and", "two- to",
+   "first- or", "short- and", a dash standing alone), or Arabic text (limit a), or a word broken at a soft hyphen (limit b).
+   In the corrected pages every Latin code and compound word is whole after: REF-2026-118, PO-77812, INV-2041, MK-2-5500,
+   050-123-4567, 011-456-7890, 2026-05-01, 100-200, vice-president, cost-effective, state-of-the-art and the others.
+
+3. Nothing else changes (cmpall.py: the same corrections made by the build before and by the build with the repair; a text
+   both builds read the same must come out as the very same PDFium picture)
+      hyphen pages        122 texts read the same: 2,497 corrections, all the very same picture; 41 texts read otherwise,
+                          each of them only by two neighbours joined at a hyphen (the repair itself)
+      13 browser pages    2,003 the same picture; 1 text read otherwise (INV-2041, the row's own case)
+      7 web-font pages      868 the same picture; none read otherwise
+      11 LibreOffice pages 2,226 the same picture; none read otherwise
+      250 sample PDFs      1,181 the same picture; none read otherwise
+      Arabic hyphen pages: no text read otherwise, the same numbers flagged before and after
+      17 number pages (dates, money, IBAN, times, phone numbers in Arabic text): 1,916 corrections, all the very same picture; none read otherwise
+   Untouched pages of every sample, drawn and read (sweep2): 0 of 2,020 lines differ.
+   Word files (flowing and layout) of the samples and of my 44 pages, before against after: 271 Word files of 140 PDFs, 259 the same byte
+   for byte; the 12 that differ: 11 of my hyphen and browser pages, each only by a code or compound word made whole
+   ("INV- 2041" => "INV-2041", "state-of- the-art" => "state-of-the-art"), and the one real sample named in 0.
+
+4. The limits (old, unchanged by the repair; to become rows of their own when the repair passes)
+   a. In an Arabic text the old fault stays as it was: a code, a date or a phone number that the page broke after its
+      hyphen keeps the blank in Edit's text, and after a correction in that text the halves stand on one line with the
+      blank ("PO-" and "77812" come out as PDFium's «-PO 77812»; picture /mnt/project-files/judge4/l124/v2/see-513.png).
+      The same before and after the repair. People will meet it.
+   b. A word that the writer's program broke at a soft hyphen (Chrome writes U+00AD and then U+2010) is still read with a
+      blank ("environ‐ mental"): 26 such words in Edit's text of my pages, the same before and after.
+
+5. The builder's side find from the first version ("theINV-2041" in lo-en-carlito.pdf): the blank before the typewriter
+   word is 4.5 pt on the page, 2.1 pt after a correction at 4185ca92 and 4.3 pt at 9adcad09: cured by PR 179, no row.
+
+How to run again: /mnt/project-files/judge4/l124/ (l124c.sh builds, l124d.sh lists, l124e.sh numbers, l124n.sh native steps,
+l124w.sh web app, l124x.sh Word files, make_enum.mjs, enum_count.mjs, make_ardash.mjs, ardash_count.mjs, cmpall.py, hycheck.py, numcheck.py, make_hyphen.mjs) and /mnt/project-files/judge4/l33/, l80/.
