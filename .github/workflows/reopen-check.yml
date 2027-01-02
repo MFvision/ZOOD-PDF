@@ -180,7 +180,12 @@ jobs:
           cd apps/web
           specs="$SPECS"
           [ -n "$specs" ] || specs="$(grep -v '^#' ../../last-test/scripts/ci/last-test/specs.txt | tr '\n' ' ')"
-          pnpm exec playwright test -c installed.config.ts --trace off --shard ${{ matrix.shard }}/${{ inputs.specs == '' && 6 || 2 }} --output "$RUNNER_TEMP/clicks" $specs
+          pnpm exec playwright test -c installed.config.ts --trace off --shard ${{ matrix.shard }}/${{ inputs.specs == '' && 6 || 2 }} --output "$RUNNER_TEMP/clicks" $specs | tee "$RUNNER_TEMP/said.txt"
+          # Green with nothing run is no pass (a short list can fall into one half whole, and only then).
+          if ! grep -qE '^ +[0-9]+ passed' "$RUNNER_TEMP/said.txt"; then
+            echo "no test ran in this part"
+            [ -n "$SPECS" ]
+          fi
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
