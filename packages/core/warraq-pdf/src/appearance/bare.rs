@@ -15,9 +15,10 @@
 //! that is only drawn and read (`with_marks_drawn`), for the others in the new file.
 use std::collections::BTreeSet;
 
+use lopdf::content::Operation;
 use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
 
-use super::{latin1, numbers, operations_of, sole_text, FLAG_COMBO};
+use super::{numbers, operations_of, says, sole_text, text_block, FLAG_COMBO};
 use crate::document::decode_text_string;
 use crate::forms::fields::{check_appearance, circle, form_xobject, rotation_matrix};
 use crate::{PdfDocument, Result};
@@ -41,6 +42,13 @@ const MAX_WORDS: usize = 20_000;
 const MAX_PARENTS: usize = 32;
 const FLAG_RADIO: i64 = 1 << 15;
 pub(super) const FLAG_PUSH: i64 = 1 << 16;
+
+/// Whether a field's picture has words in the place for them.
+fn has_words(ops: &[Operation]) -> bool {
+    let block = text_block(ops).and_then(|(start, end)| ops.get(start..end));
+    let shows = |op: &Operation| matches!(op.operator.as_str(), "Tj" | "TJ" | "'" | "\"");
+    block.is_some_and(|ops| ops.iter().any(shows))
+}
 
 /// What a mark with no picture is, and so how it gets one.
 enum Bare {
@@ -300,10 +308,25 @@ impl PdfDocument {
         };
         let text = decode_text_string(&value);
         let looks = self.normal_appearance(annot)?;
-        let shown = operations_of(&looks);
-        let shown = shown.as_deref().and_then(sole_text);
-        let same = shown.is_some_and(|(_, shown)| latin1(&shown) == text);
-        (!text.is_empty() && !same).then_some(Bare::Old(value.len()))
+        let ops = operations_of(&looks);
+        let shown = ops.as_deref().and_then(sole_text);
+        let same = |text: &str| shown.as_ref().is_some_and(|(_, shown)| says(shown, text));
+        if text.is_empty() || same(&text) || self.held_by(annot, b"PMD").is_some() {
+            return None;
+        }
+        // Shown by a script: the words it makes, where ZOOD runs it, and
+        // where not, whatever words the picture has.
+        let script = self.script_of(annot, b"F");
+        if let Some(script) = script.filter(|script| !script.trim().is_empty()) {
+            let right = match crate::forms::run::show(&script, &text) {
+                Some(made) => same(&made.text),
+                None => ops.as_deref().is_some_and(has_words),
+            };
+            if right {
+                return None;
+            }
+        }
+        Some(Bare::Old(value.len()))
     }
 
     fn bare_field(&self, annot: &Dictionary) -> Option<Bare> {
@@ -416,7 +439,13 @@ impl PdfDocument {
 
     /// A box's ground and frame with `inside` on it, and the place its words
     /// go (`/Tx BMC … EMC`), which `redraw` fills.
-    fn framed(&self, annot: &Dictionary, rect: [f32; 4], blend: bool, inside: &str) -> Stream {
+    pub(super) fn framed(
+        &self,
+        annot: &Dictionary,
+        rect: [f32; 4],
+        blend: bool,
+        inside: &str,
+    ) -> Stream {
         let (mut w, mut h) = (rect[2] - rect[0], rect[3] - rect[1]);
         let mk = annot.get(b"MK").ok().map(|mk| self.resolve(mk));
         let mk = mk.as_ref().and_then(|mk| mk.as_dict().ok());

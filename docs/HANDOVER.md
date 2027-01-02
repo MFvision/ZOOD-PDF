@@ -116,11 +116,21 @@ screen; our own drawing and reading left them out. Found while the computer app'
 - **The picture left behind.** A program that fills in a form may leave the picture of the empty field, or of the
   answer before, and ask for new ones (`/NeedAppearances`). Our drawing showed the old one; PDFium drew the answer
   again in a font of its own, Arabic letter by letter. Both paint ours now.
+- **…but a right one stays** (sent back by the judge, 2027-01-02). Answers kept in the PDF's own one-byte letters
+  (PDFDocEncoding) have ’ – “ ” • and € where Latin-1 has nothing. Read as Latin-1, a right picture was taken for
+  an old one and drawn again with an empty box for each sign, for good once flattened. `decode_text_string` knows
+  that encoding now, everywhere, and `says` (`appearance.rs`) knows the three a form's fonts use. A barcode's bars
+  (`/PMD`), a value shown by a script ZOOD does not run, and a formatted value (`SAR 1,500.00`) already shown
+  right keep the picture they came with.
+- **The frame of an Arabic or formatted answer (L197, older).** Saved or flattened, one with no picture was given a
+  picture of its words alone: the field lost its frame and ground, and the words lay on their side in a turned
+  field. `job_for` begins from the field's own frame now.
 - **Arabic choices of a list, backwards in the Mac app's pictures (L174).** PDFium's own again, and gone with it.
 
 Every PDF of this repository but one made for speed was drawn and read before and after (612 pages): six pages
 changed, each with such a mark on it.
 
+The time limit is in the hostile suite (`tests/hostile.rs`), which runs optimised: plain, it took minutes.
 25 kinds in `warraq-core/tests/bare_marks.rs`, and `apps/web/e2e/bare-marks.spec.ts` clicks the two ways an
 answer was lost. Of the nine engine tests six failed before (one of them only with PDFium painting); what is
 hidden, what redact takes and the time limit were right or quick, and are held so. Linux only.

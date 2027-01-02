@@ -161,7 +161,7 @@ fn resolve<'a>(doc: &'a lopdf::Document, o: &'a Object) -> &'a Object {
 }
 
 /// What `WinAnsiEncoding` draws at 0x80–0x9F, where it differs from Latin 1.
-const WINDOWS_1252_HIGH: [(u8, char); 27] = [
+pub(crate) const WINDOWS_1252_HIGH: [(u8, char); 27] = [
     (0x80, '€'),
     (0x82, '‚'),
     (0x83, 'ƒ'),

@@ -75,7 +75,29 @@ pub(crate) fn decoded(stream: &lopdf::Stream) -> lopdf::Result<Vec<u8>> {
     stream.decompressed_content_with_limit(MAX_STREAM)
 }
 
-/// Decode a PDF text string (UTF-16BE with BOM, UTF-8 BOM, or PDFDocEncoding≈Latin-1).
+/// PDFDocEncoding where it is not Latin-1 (ISO 32000-2, table D.2): from 0x18,
+/// from 0x80, and the euro in the place of Latin-1's fixed space.
+const PDF_DOC_ACCENTS: [char; 8] = ['˘', 'ˇ', 'ˆ', '˙', '˝', '˛', '˚', '˜'];
+const PDF_DOC_SIGNS: [char; 31] = [
+    '•', '†', '‡', '…', '—', '–', 'ƒ', '⁄', '‹', '›', '−', '‰', '„', '“', '”', '‘', '’', '‚', '™',
+    'ﬁ', 'ﬂ', 'Ł', 'Œ', 'Š', 'Ÿ', 'Ž', 'ı', 'ł', 'œ', 'š', 'ž',
+];
+
+/// A byte of PDFDocEncoding as the letter it stands for.
+pub(crate) fn pdf_doc_letter(byte: u8) -> char {
+    let of = |signs: &[char], from: u8| {
+        let at = byte.checked_sub(from).map(usize::from);
+        at.and_then(|at| signs.get(at).copied())
+    };
+    match byte {
+        0xA0 => '€',
+        _ => of(&PDF_DOC_ACCENTS, 0x18)
+            .or_else(|| of(&PDF_DOC_SIGNS, 0x80))
+            .unwrap_or(byte as char),
+    }
+}
+
+/// Decode a PDF text string (UTF-16BE with BOM, UTF-8 BOM, or PDFDocEncoding).
 pub fn decode_text_string(bytes: &[u8]) -> String {
     if bytes.starts_with(&[0xFE, 0xFF]) {
         let u: Vec<u16> = bytes[2..]
@@ -86,7 +108,7 @@ pub fn decode_text_string(bytes: &[u8]) -> String {
     } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         String::from_utf8_lossy(&bytes[3..]).into_owned()
     } else {
-        bytes.iter().map(|b| *b as char).collect()
+        bytes.iter().map(|b| pdf_doc_letter(*b)).collect()
     }
 }
 

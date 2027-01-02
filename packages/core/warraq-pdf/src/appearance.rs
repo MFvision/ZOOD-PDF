@@ -21,7 +21,7 @@ use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use warraq_text::{base_direction, visual_runs_in, Direction, ShapedGlyph, Shaper};
 
-use crate::document::decode_text_string;
+use crate::document::{decode_text_string, pdf_doc_letter};
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::show::{show_line, ShownLine};
 
@@ -570,10 +570,13 @@ impl PdfDocument {
     /// The script of a field's `/AA` entry `key`: on the widget, or the
     /// first field above it that has one.
     fn field_script(&self, widget: ObjectId, key: &[u8]) -> Option<String> {
-        let mut id = widget;
+        self.script_of(self.doc.get_dictionary(widget).ok()?, key)
+    }
+
+    fn script_of(&self, widget: &Dictionary, key: &[u8]) -> Option<String> {
+        let mut dict = widget;
         let mut seen = BTreeSet::new();
-        while seen.insert(id) {
-            let dict = self.doc.get_dictionary(id).ok()?;
+        loop {
             let action = dict
                 .get(b"AA")
                 .ok()
@@ -590,9 +593,12 @@ impl PdfDocument {
                     _ => None,
                 };
             }
-            id = dict.get(b"Parent").ok()?.as_reference().ok()?;
+            let parent = dict.get(b"Parent").ok()?.as_reference().ok()?;
+            if !seen.insert(parent) {
+                return None;
+            }
+            dict = self.doc.get_dictionary(parent).ok()?;
         }
-        None
     }
 
     /// Whether `id` or a field above it is in `set`.
@@ -666,7 +672,7 @@ impl PdfDocument {
         let old = self.normal_appearance(dict)?;
         let mut ops = operations_of(&old)?;
         let (at, shown) = sole_text(&ops)?;
-        if latin1(&shown) != value {
+        if !says(&shown, &value) {
             return None;
         }
         ops.get_mut(at)?.operands = vec![Object::string_literal(
@@ -721,6 +727,10 @@ impl PdfDocument {
             return None;
         }
         let old = self.normal_appearance(dict);
+        // A barcode's bars stand for its value; words go nowhere on them.
+        if old.is_some() && self.field_value(id, b"PMD").is_some() {
+            return None;
+        }
         let old_ops = old.as_ref().and_then(operations_of);
         // A drop-down shows the words of its chosen option; where the value
         // stored for them is what is drawn now, those words are drawn here
@@ -768,7 +778,7 @@ impl PdfDocument {
                                 let drawn = old_ops
                                     .as_deref()
                                     .and_then(sole_text)
-                                    .is_some_and(|(_, shown)| latin1(&shown) == value);
+                                    .is_some_and(|(_, shown)| says(&shown, &value));
                                 stale_label =
                                     drawn && !(swappable(&label) && self.set_from_the_left(id));
                                 label
@@ -824,6 +834,12 @@ impl PdfDocument {
         } else {
             !forced.is_empty() && self.within(id, forced)
         };
+        // A format's words that the picture shows already are right as they are.
+        let formatted = formatted
+            && !old_ops
+                .as_deref()
+                .and_then(sole_text)
+                .is_some_and(|(_, shown)| says(&shown, &text));
         // Signs and letters the standard fonts lack, when there are faces
         // for them and one has each: half a value drawn is no better.
         // So are letters the form's own font was cut from: a font embedded
@@ -869,6 +885,10 @@ impl PdfDocument {
         if w < 1.0 || h < 1.0 {
             return None;
         }
+        // With no picture before this one, its frame and ground are drawn
+        // with it, turned as the field is (`/MK`): an Arabic answer lost
+        // them at Save, and lay on its side in a turned field (2027-01-02).
+        let old = old.or_else(|| (!comment).then(|| self.framed(dict, rect, true, "")));
         let bbox = old
             .as_ref()
             .and_then(|s| s.dict.get(b"BBox").ok())
@@ -1223,9 +1243,18 @@ fn text_clip(ops: &[Operation]) -> Option<[f32; 4]> {
     }
 }
 
-/// Bytes of a simple font's string as text, one letter a byte.
-fn latin1(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| *b as char).collect()
+/// Whether a simple font's string says `text`, in one of the encodings the
+/// fonts of forms have: Windows' Latin (`/WinAnsiEncoding`), Acrobat's own
+/// (`/PDFDocEncoding`), or plain Latin-1. They part over ’ – “ ” • €.
+fn says(bytes: &[u8], text: &str) -> bool {
+    let windows = |byte: u8| {
+        let high = crate::ownfont::WINDOWS_1252_HIGH.iter();
+        let sign = high.clone().find(|(at, _)| *at == byte);
+        sign.map_or(byte as char, |(_, letter)| *letter)
+    };
+    text.chars().eq(bytes.iter().map(|b| windows(*b)))
+        || text.chars().eq(bytes.iter().map(|b| pdf_doc_letter(*b)))
+        || text.chars().eq(bytes.iter().map(|b| *b as char))
 }
 
 /// Whether a standard font's string can say `text` as it is: printable
@@ -2315,7 +2344,7 @@ mod tests {
     fn shown_strings(ops: &[Operation]) -> Vec<String> {
         ops.iter()
             .filter(|op| op.operator == "Tj")
-            .filter_map(|op| op.operands.first()?.as_str().ok().map(latin1))
+            .filter_map(|op| op.operands.first()?.as_str().ok().map(decode_text_string))
             .collect()
     }
 
