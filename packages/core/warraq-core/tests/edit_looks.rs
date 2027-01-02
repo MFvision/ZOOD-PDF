@@ -8,7 +8,8 @@
 //! `tests/fixtures/convert-quality/mixed-looks.pdf` has a paragraph with words
 //! of each look, one with a raised 2, and a line of Arabic with a bold word
 //! and a red one; `tests/fixtures/edit/line-ends.pdf` a letter with bold
-//! labels.
+//! labels; `tests/fixtures/mixed-lines/bold-numbers.pdf` Arabic lines with a
+//! bold date, one with a bold day, and a telephone number with a line under it.
 use serde_json::{json, Value};
 use warraq_core::{CoreError, Document};
 
@@ -320,6 +321,42 @@ fn arabic_words_keep_their_look() {
     let (text, _) = correct(&mut doc, 0, "أحمر", "حمراء");
     let should = rewritten(&should, "أحمر", "حمراء");
     assert_as(&words(&mut doc, 0, text), &should);
+}
+
+/// The words before a date are deleted. It is typed from its other end then, for
+/// it to be seen as it was, and each part of it looks as it did (L129).
+#[test]
+fn a_number_typed_from_its_other_end_keeps_its_look() {
+    // What is deleted, what is left, and what of the number is bold or has a
+    // line under it, as it is typed then.
+    for (gone, old, new, marked) in [
+        ("موعد التسليم ", "14-05-2026", "2026-05-14", 0..10),
+        ("يبدأ العمل يوم ", "21-06-2027", "2027-06-21", 8..10),
+        ("هاتف المكتب ", "011-456-7890", "7890-456-011", 0..12),
+    ] {
+        let mut doc = fixture("mixed-lines/bold-numbers.pdf");
+        let text = text_with(&doc, 0, old);
+        let said = doc.paragraphs(0).unwrap()[text].text.clone();
+        let left = said.strip_prefix(gone).unwrap();
+        let args = json!({"page": 0, "para": text, "text": left}).to_string();
+        doc.call("text.replace", &args, vec![AMIRI.to_vec()])
+            .unwrap();
+        let args = json!({"page": 0}).to_string();
+        let reply = doc.call("export.lines", &args, vec![]).unwrap();
+        let lines: Value = serde_json::from_str(&reply.json).unwrap();
+        let line = (lines["lines"].as_array().unwrap().iter())
+            .find(|line| line["text"].as_str().unwrap().contains(new))
+            .unwrap_or_else(|| panic!("{new} in {lines}"));
+        let at = line["text"].as_str().unwrap().find(new).unwrap() as u64;
+        let mut has = vec![];
+        for run in line["runs"].as_array().unwrap() {
+            let bold = run["font"]["weight"].as_u64().unwrap_or_default() >= 600;
+            if bold || run["underline"] == true {
+                has.push(run["from"].as_u64().unwrap() - at..run["to"].as_u64().unwrap() - at);
+            }
+        }
+        assert_eq!(has, [marked], "{new}: {line}");
+    }
 }
 
 #[test]
