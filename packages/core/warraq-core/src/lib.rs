@@ -1396,24 +1396,28 @@ mod tests {
         file_of(&objects)
     }
 
+    /// A file of these objects, each of their letters a byte.
     fn file_of(objects: &[String]) -> Document {
-        let mut out = String::from("%PDF-1.7\n");
+        let mut out = b"%PDF-1.7\n".to_vec();
         let mut places = String::new();
         for (k, object) in objects.iter().enumerate() {
             places += &format!("{:010} 00000 n \n", out.len());
-            out += &format!("{} 0 obj\n{object}\nendobj\n", k + 1);
+            out.extend(format!("{} 0 obj\n", k + 1).into_bytes());
+            out.extend(object.chars().map(|c| u8::try_from(c).unwrap()));
+            out.extend(b"\nendobj\n");
         }
         let xref = out.len();
         let size = objects.len() + 1;
-        out += &format!(
+        let end = format!(
             "xref\n0 {size}\n0000000000 65535 f \n{places}trailer\n\
              << /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
         );
-        Document::open(out.into_bytes(), None).unwrap()
+        out.extend(end.into_bytes());
+        Document::open(out, None).unwrap()
     }
 
-    /// A page of `count` pictures, each of a size of its own.
-    fn photos_of(count: usize, size: &str) -> Document {
+    /// A page of `count` pictures, `kind` being how wide they are and what of.
+    fn photos_of(count: usize, kind: &str, data: &str) -> Document {
         let (mut names, mut painted) = (String::new(), String::new());
         for k in 0..count {
             names += &format!("/P{k} {} 0 R ", 4 + k);
@@ -1435,8 +1439,9 @@ mod tests {
             ),
         ];
         let photo = format!(
-            "<< /Type /XObject /Subtype /Image {size} /ColorSpace /DeviceGray \
-             /BitsPerComponent 8 /Length 0 >>\nstream\n\nendstream"
+            "<< /Type /XObject /Subtype /Image {kind} /BitsPerComponent 8 \
+             /Length {} >>\nstream\n{data}\nendstream",
+            data.chars().count()
         );
         objects.extend(std::iter::repeat_n(photo, count));
         objects.push(format!(
@@ -1459,13 +1464,40 @@ mod tests {
 
         // Photos, which are unpacked whole however small the page is drawn.
         let scale = |photos: usize, points: usize| {
-            let photo = format!("/Width {points} /Height 1000");
-            let doc = photos_of(photos, &photo);
+            let photo = format!("/Width {points} /Height 1000 /ColorSpace /DeviceGray");
+            let doc = photos_of(photos, &photo, "");
             doc.scale_to_look(0).unwrap()
         };
         assert_eq!(scale(13, 12_000), Some(2.0));
         assert_eq!(scale(4, 48_000), Some(2.0));
         assert_eq!(scale(100, 48_000), None);
+
+        // A plan scanned in grey, in tiles: a grey photo is unpacked in less
+        // than half the time of one in colour. Four such plans, of 1,120 to
+        // 2,232 million points, were not looked at (the judge, 2027-01-02).
+        let scale = |tiles: usize, (width, height): (u16, u16), kind: u8, colours: u8| {
+            let says = format!(
+                "/Width {width} /Height {height} /ColorSpace /DeviceGray /Filter /DCTDecode"
+            );
+            // What it is, a comment before it and nothing after it.
+            let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xFE, 0, 4, 1, 1, 0xFF, kind, 0, 11, 8];
+            jpeg.extend([height.to_be_bytes(), width.to_be_bytes()].concat());
+            jpeg.push(colours);
+            let jpeg: String = jpeg.into_iter().map(char::from).collect();
+            photos_of(tiles, &says, &jpeg).scale_to_look(0).unwrap()
+        };
+        for (tiles, size) in [
+            (40, (5629, 4974)),
+            (48, (5398, 5906)),
+            (48, (5519, 5851)),
+            (64, (4967, 7021)),
+        ] {
+            assert_eq!(scale(tiles, size, 0xC0, 1), Some(2.0), "{size:?}");
+            // In colour, whatever the page says of it.
+            assert_eq!(scale(tiles, size, 0xC0, 3), None, "{size:?}");
+            // In grey, and finer with each round through it.
+            assert_eq!(scale(tiles, size, 0xC2, 1), None, "{size:?}");
+        }
 
         // Its words are put right all the same.
         let mut doc = through_masks(1500);
