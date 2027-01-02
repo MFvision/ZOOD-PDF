@@ -24,16 +24,18 @@ const MOST_STACKS = 11;
 export const TALL = 0.85;
 const RAISED = 0.8;
 /** White between a number and its unit, in parts of the digits' height, where there is a space. */
-const SPACE = 0.42;
+export const SPACE = 0.42;
 
 export interface Stack {
   x0: number;
   x1: number;
   y0: number;
   y1: number;
+  /** The pieces it is made of, where there are several. */
+  parts?: Stack[];
 }
 
-interface Cell {
+export interface Cell {
   line: GreyLine;
   /** Where the picture lies on the page. */
   at: Box;
@@ -42,7 +44,7 @@ interface Cell {
 }
 
 /** The print of a cell, letter by letter: what stands over each other is one. */
-function cellOf(page: GreyLine, box: Box): Cell | null {
+export function cellOf(page: GreyLine, box: Box, most = MOST_STACKS): Cell | null {
   const cut = cutLine(page, [box[0] - 2, box[1], box[2] + 2, box[3]], false);
   if (!cut) return null;
   const { line } = cut;
@@ -50,13 +52,13 @@ function cellOf(page: GreyLine, box: Box): Cell | null {
   for (const { x0, x1, y0, y1 } of shapesOf(line).filter((shape) => !isRule(shape, line)).sort((a, b) => a.x0 - b.x0)) {
     if (Math.max(x1 - x0, y1 - y0) < 3) continue;
     const last = stacks[stacks.length - 1];
-    if (last && x0 < last.x1) stacks[stacks.length - 1] = around([last, { x0, x1, y0, y1 }]);
+    if (last && x0 < last.x1) stacks[stacks.length - 1] = { ...around([last, { x0, x1, y0, y1 }]), parts: [...(last.parts ?? [last]), { x0, x1, y0, y1 }] };
     else stacks.push({ x0, x1, y0, y1 });
   }
-  return stacks.length >= 2 && stacks.length <= MOST_STACKS ? { line, at: cut.box, stacks } : null;
+  return stacks.length >= 2 && stacks.length <= most ? { line, at: cut.box, stacks } : null;
 }
 
-const around = (stacks: readonly Stack[]): Stack => ({
+export const around = (stacks: readonly Stack[]): Stack => ({
   x0: Math.min(...stacks.map((s) => s.x0)),
   x1: Math.max(...stacks.map((s) => s.x1)),
   y0: Math.min(...stacks.map((s) => s.y0)),
@@ -122,6 +124,8 @@ export interface Measured {
   thin?: boolean[];
   /** Read with the unit, the digits and the signs that stand there, only not surely: there its reading stands unless two others agree on another. */
   fits?: boolean;
+  /** The signs of a number in Arabic digits, from the left. */
+  signs?: readonly Stack[];
 }
 
 const ARABIC = /[\u0621-\u064A]/;
@@ -132,7 +136,7 @@ const LENGTH = /^(\d[\d.,]*)([\u0621-\u064A]{1,3}|[a-zA-Z]{1,2})([²³]?)$/;
 const piecesOf = (unit: string) => (ARABIC.test(unit) ? unit.slice(0, -1).replace(/[^اأإآدذرزوء]/g, '').length + 1 : unit.length);
 
 /** The print of a cell parted: its number, its unit and the small digit over it. */
-interface Parts {
+export interface Parts {
   number: Stack[];
   unit: Drawing;
   power: Stack | null;
@@ -172,7 +176,7 @@ const KM = /^(\d[\d.,]*)(كم|[مغع])([²³]?)$/;
 const FAMILY = new Set(['م', 'كم', 'غ', 'كغ', 'ع', 'كع']);
 
 /** Which of them stands beside `number`; `null` where the print is none of theirs, or a digit may touch it. */
-function familyOf({ number, unit: { line, area } }: Parts): string | null {
+export function familyOf({ number, unit: { line, area } }: Parts): string | null {
   const high = Math.max(...number.map((s) => s.y1 - s.y0));
   const digits = number.filter((s) => s.y1 - s.y0 >= TALL * high);
   const { x0, x1, y0, y1 } = area;
@@ -309,7 +313,7 @@ const SURE_LENGTH = 94;
 
 /** A digit stands on the same foot as the next and is as tall, give or take this part of its height; an Arabic unit hangs under it by more. */
 const LEVEL = 0.12;
-const HANGS = 0.15;
+export const HANGS = 0.15;
 
 /**
  * The cells that hold a number and something after it that hangs under it on
@@ -349,13 +353,18 @@ export function looseCells(page: GreyLine, boxes: readonly Box[], byLine: readon
 /** What the model makes of a unit that stands alone: «علم» of «ملم», «تسم» of «سم», «ملثر» of «لتر», «كع» of «كغ». */
 const MISREAD: readonly (readonly [RegExp, string])[] = [[/[عمل]لم$/, 'ملم'], [/س[من]$/, 'سم'], [/ط[نل]$/, 'طن'], [/^.?ل[تثنذآيب]ر$|^تر$|^حبر$/, 'لتر'], [/^[كذدگ][غع]$/, 'كغ'], [/^ع$/, 'غ']];
 
+/** The unit a reading of one alone says, as it stands or as the model misreads it; '' for anything else. */
+export function unitRead(text: string): string {
+  const letters = text.replace(/[^\u0621-\u064A]/g, '');
+  return UNITS.has(letters) ? letters : (MISREAD.find(([like]) => like.test(letters))?.[1] ?? '');
+}
+
 /** `cells` with the unit two readings of it alone agree on, or one is sure of; the others by what they look like, or are left out. */
 export function withUnits(cells: readonly Measured[], again: readonly (readonly LineWord[][])[]): Measured[] {
   const named = cells.map((cell, k): Measured => {
     const words = again.flatMap((reading) => (reading[k]?.length === 1 ? reading[k]! : []));
     const read = words.flatMap((word) => {
-      const letters = plain(word).replace(/[^\u0621-\u064A]/g, '');
-      const unit = UNITS.has(letters) ? letters : (MISREAD.find(([like]) => like.test(letters))?.[1] ?? '');
+      const unit = unitRead(plain(word));
       return UNITS.has(unit) ? [{ unit, sure: word.confidence }] : [];
     });
     // «م» is small in every face, and so is much else.
@@ -389,7 +398,7 @@ export function measuredWords(page: GreyLine, boxes: readonly Box[], byLine: rea
 }
 
 /** The print of `word`, a length inside `line`, as far as the words beside it: what was left out lies outside its own box. */
-function wordCell(page: GreyLine, box: Box, line: readonly LineWord[], word: LineWord, unit: string): Cell | null {
+export function wordCell(page: GreyLine, box: Box, line: readonly LineWord[], word: LineWord, unit: string): Cell | null {
   const [x0, , x1] = word.box;
   const arabic = ARABIC.test(unit);
   const left = Math.max(box[0], ...line.filter((other) => other !== word && other.box[2] <= x0 + 2).map((other) => other.box[2]));

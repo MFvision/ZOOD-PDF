@@ -61,6 +61,8 @@ const DIGITS = /[٠-٩۴-۶]/g;
 /** What parts thousands, what comes before a fraction, and both: signs that differ by a pixel or two on a scan. */
 const THOUSANDS = '٬,';
 const FRACTION = '٫.';
+/** An amount with one mark and three digits after it. */
+export const ONE_THOUSAND = /^[٠-٩۴-۶]{1,3}٬[٠-٩۴-۶]{3}$/;
 const MARKS = `${THOUSANDS}${FRACTION}،`;
 
 /** A number the network read: as it stands from left to right, where, and how sure its least sure sign is, or the space beside it (0 to 1). */
@@ -70,6 +72,10 @@ export interface DigitRun {
   x0: number;
   x1: number;
   sure: number;
+  /** A letter stands right at its left, as the unit of «١٤٥م» does: no number by itself (`arabicUnits.ts`). */
+  joined?: true;
+  /** «١٢٬٧٥٠» or «١٢٫٧٥٠», where it does not tell which: as it reads, and how sure, if the mark parts thousands; `digits` is how sure of all the others. */
+  thousands?: { text: string; sure: number; digits: number };
 }
 
 /**
@@ -172,9 +178,13 @@ export function digitRuns(scores: Float32Array, steps: number, line: GreyLine): 
     if (!run.some((s) => DIGIT.test(s.sign))) continue;
     // A sign may not touch what is next to it, a letter or a Latin digit: half a word is no number.
     const [left, right] = [said[from - 2 - run.length], said[k]];
-    if (left?.sign === 'x' || right?.sign === 'x') continue;
+    if (right?.sign === 'x') continue;
     const [x0, x1] = inkAround(line, run[0]!.at * DIGIT_STEP, (run[run.length - 1]!.at + 1) * DIGIT_STEP, left ? left.at * DIGIT_STEP : 0, right ? (right.at + 1) * DIGIT_STEP : line.width);
-    runs.push({ text: run.map((s) => s.sign).join(''), x0, x1, sure: Math.min(...[left, ...run, right].map((s) => s?.sure ?? 1)) });
+    const sureOf = (signs: readonly Said[]) => Math.min(...[left, ...signs, right].map((s) => s?.sure ?? 1));
+    const text = (signs: readonly Said[]) => signs.map((s) => s.sign).join('');
+    const parted = run.map((s) => (s.mark ? { ...s, sign: THOUSANDS[0]!, sure: s.mark.sure } : s));
+    const open = ONE_THOUSAND.test(text(parted)) ? { thousands: { text: text(parted), sure: sureOf(parted), digits: sureOf(run.filter((s) => !s.mark)) } } : {};
+    runs.push({ text: text(run), x0, x1, sure: sureOf(run), ...(left?.sign === 'x' ? { joined: true as const } : {}), ...open });
   }
   return runs;
 }
@@ -289,6 +299,8 @@ const ENGLISH_WORD = /[A-Za-z]{2}/;
 const NO_WORD = /^(?:[Vv][vo]|aq)$/;
 /** The words Tesseract makes of ٧, ٧١ («ال١» too), ٧٥, ٨٧ and ٩٩ where nothing beside them says better. */
 const LOOKS_LIKE = /^(?:\u0627?\u0644\u0627|\u0627\u0644[\u0660-\u0669]|[AVOaqgov0-9]{2,3})$/;
+/** And what it makes of «٨٧٧٨٧»: two «V» or more, and nothing that is not like a digit. No word is so, however sure it was. */
+const DRAWN = /^(?=.*V.*V)[AVE\d.,،'‚]{3,}$/;
 /** As sure as the network has to be of a number read as letters, once the column it stands in says numbers too. */
 const RIVAL_SURE = 0.98;
 
@@ -305,6 +317,7 @@ function standsFor(word: LineWord, run: DigitRun, width: number): boolean {
   const said = word.text.replace(/[\u200E\u200F]/g, '');
   if (!/[٢-٩]/.test(run.text) || spread(word.box) > 1.5 * width) return false;
   if (run.sure >= 0.995 && word.confidence < 85 && !ENGLISH_WORD.test(said) && (run.text.match(DIGITS)?.length ?? 0) >= 2) return true;
+  if (DRAWN.test(said) && run.sure >= DIGIT_ALONE_SURE) return true;
   if (!LOOKS_LIKE.test(said)) return false;
   return /[A-Za-z]/.test(said) && !NO_WORD.test(said) ? run.sure >= 0.995 && word.confidence < 95 : run.sure >= DIGIT_ALONE_SURE;
 }

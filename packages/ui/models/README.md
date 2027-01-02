@@ -162,3 +162,18 @@ still, seldom, be one; a faint ٠ at the end of a number
 can be lost (1 of 448 above); a ٬ and a ٫ that look the same are told apart by
 the digits around them, and where those leave it open (١٢٬٧٥٠ or ١٢٫٧٥٠) and
 the network is unsure, the old reading stays.
+
+Lengths and weights (`arabicUnits.ts`): the network says "a letter" for the unit
+beside a number, or takes the «م» for a digit («٣٨م» was ٥٣٨). Every Arabic unit
+hangs under the line the digits stand on, so the two are parted by that, and each
+is read alone. Two things learnt (2027-01-02):
+
+- It is surest of a number shown alone with white of 0.15 of its height around
+  it. With the whole line's white «٩٣» was half as sure, and what it was not sure
+  of was thrown away.
+- Where as many signs as it names do not stand there, its answer is not taken
+  («٥٠» was ٥ at 99.7 %). A «٬» is told from a ٢ and a «٫» by how high it stands.
+
+On 15 pages in Naskh, Cairo and Noto Sans, each at three places, 466 of 504
+values are right (150 before). Not read, and named: a ٧ that touches its «كغ» in
+Noto Sans, «٢كم» in a sentence in Cairo, «٣غ».

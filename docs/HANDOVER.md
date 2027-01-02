@@ -2438,8 +2438,10 @@ unread. Not released.
   Percent signs, minus signs and first points keep their place (`ocr/edges.ts`, 2027-01-01): 15% was saved
   as 1596 in a table and as 9015 in an Arabic sentence, -7 as 7, .5 as 5. In an Arabic line the sign stands
   on the left of the number in print and is written after it. A dash alone in a column of numbers is kept.
-  What still cannot be told names the page: two numbers in one cell, lengths in Arabic
-  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test),
+  Lengths and weights in Arabic digits («١٤٥م», «٤٧٬٣٨٥كغ») are read as well (`ocr/arabicUnits.ts`,
+  2027-01-02): of 504 values on 15 pages 150 were right and 466 are, and amounts such as «٨٦٬٩٥٨» are no
+  longer left out for a doubt. «٥٠» was saved as ٥ and nobody was told. Counts with a word («٨ علم») are no lengths.
+  What still cannot be told names the page: two numbers in one cell, a ٧ that touches its «كغ», a unit that no cell of its column was read with («50كغ» in one black-and-white test),
   11% and 2.5% on some pages.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures

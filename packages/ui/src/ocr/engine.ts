@@ -37,7 +37,11 @@ import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswe
 import { edgedNumbers, loneDashes } from './edges';
 import { piecesIn, rangesInOrder, withSigns } from './signs';
 import { looseCells, measuredCells, measuredWords, numbersAlone, printedUnits, settleMeasured, withUnits } from './units';
-import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
+import type { Measured } from './units';
+import { arabicLengths, asPrinted, numbersToSee, unreadLengths, withArabicLengths, withArabicUnits } from './arabicUnits';
+import type { SeenNumber } from './arabicUnits';
+import { DIGIT_EDGE, DIGIT_HEIGHT, DIGIT_SURE, digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
+import type { DigitRun } from './digits';
 
 /**
  * Tesseract (Apache-2.0) in a worker, with everything it needs served from
@@ -171,6 +175,12 @@ function ask<Job extends Omit<DetectJob, 'id'> | Omit<DigitJob, 'id'>>(lines: No
   });
 }
 
+/** What the network is shown where nothing could be cut out. */
+const NOTHING: GreyLine = { width: DIGIT_HEIGHT, height: DIGIT_HEIGHT, data: new Uint8Array(DIGIT_HEIGHT * DIGIT_HEIGHT).fill(255) };
+
+/** Less sure than this of a number it first saw only a part of, and the person is told. */
+const LEAST_SURE = 0.9;
+
 /** How many lines are looked at for numbers in one job: a page's lines never add up to a job that times out. */
 const NUMBER_LINES = 50;
 
@@ -180,10 +190,12 @@ const NUMBER_LINES = 50;
  * stretched, and the surer of the two taken. When the network cannot run,
  * the words as they were.
  */
-async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][]): Promise<{ byLine: LineWord[][]; unclear: number }> {
-  const said = [...byLine];
-  const unsure: LineWord[] = [];
-  const rivals: LineWord[] = [];
+async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readonly LineWord[][], readUnits: (units: readonly Box[]) => Promise<LineWord[][][]>): Promise<{ byLine: LineWord[][]; unclear: number }> {
+  let said = [...byLine];
+  let unsure: LineWord[] = [];
+  let rivals: LineWord[] = [];
+  const seen: SeenNumber[] = [];
+  const found: { run: DigitRun; line: { number: number; box: Box; scale: number } }[] = [];
   const lines = lineFinder();
   if (!lines) return { byLine: said, unclear: 0 };
   const started = Date.now();
@@ -200,13 +212,53 @@ async function readNumbers(grey: GreyLine, boxes: readonly Box[], byLine: readon
       return settleAlone(said, unsure);
     }
     cuts.forEach(({ plain: { box, scale }, number }, k) => {
-      const runs = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
-      said[number] = withNumbers(said[number]!, runs, { number, box, scale }, unsure, rivals);
+      const all = surest(answer.runs[2 * k] ?? [], answer.runs[2 * k + 1] ?? []);
+      const onPage = (x: number) => box[0] + (x - DIGIT_EDGE) / scale;
+      seen.push(...all.map((run) => ({ line: number, x0: onPage(run.x0), x1: onPage(run.x1), text: run.text, joined: run.joined === true, sure: run.sure })));
+      found.push(...all.map((run) => ({ run, line: { number, box, scale } })));
     });
+  }
+  /** What the network says of each number of `cells`, standing alone. */
+  const readAlone = async (cells: readonly Measured[]): Promise<DigitRun[][]> => {
+    const cleared = numbersAlone(grey, cells);
+    const looks = cleared.boxes.flatMap((box) => [false, true].map((strong) => digitLine(cleared.page, box, strong)?.line ?? NOTHING));
+    const runs: DigitRun[][] = [];
+    for (let from = 0; from < looks.length; from += 2 * NUMBER_LINES) {
+      const answer = await ask<Omit<DigitJob, 'id'>>(lines, { model: absolute('ocr/digits.onnx'), lines: looks.slice(from, from + 2 * NUMBER_LINES).map(({ width, data }) => ({ width, data })) }, []);
+      if (!answer.ok || !('runs' in answer)) return [];
+      runs.push(...answer.runs);
+    }
+    return cells.map((_, k) => surest(runs[2 * k] ?? [], runs[2 * k + 1] ?? []));
+  };
+  let missed = 0;
+  const again = numbersToSee(grey, boxes, said, seen);
+  const looked = again.length > 0 ? await readAlone(again.map(({ cell }) => cell)) : [];
+  again.forEach(({ at, cell, short }, k) => {
+    const [seen, more] = looked[k] ?? [];
+    const { run, open } = (seen && !more && !seen.joined && asPrinted(seen, cell.signs ?? [])) || { run: null, open: false };
+    const better = run !== null && (short ? run.sure >= DIGIT_SURE : run.sure > found[at]!.run.sure);
+    if (better ? open || (short && run.sure < LEAST_SURE) : short) missed += 1;
+    if (better) {
+      const { box, scale } = found[at]!.line;
+      const onLine = (x: number) => (x - box[0]) * scale + DIGIT_EDGE;
+      found[at]!.run = { text: run.text, sure: run.sure, x0: onLine(cell.ink[0]), x1: onLine(cell.ink[2]) };
+    }
+  });
+  byLine.forEach((_, number) => {
+    const own = found.filter(({ line, run }) => line.number === number && !run.joined);
+    if (own.length > 0) said[number] = withNumbers(said[number]!, own.map(({ run }) => run), own[0]!.line, unsure, rivals);
+  });
+  // «١٤٥م»: the unit and the number, each read alone (`arabicUnits.ts`).
+  const lengths = arabicLengths(grey, boxes, said, seen);
+  const named = lengths.length > 0 ? withArabicUnits(lengths, await readUnits(lengths.map(({ rest }) => rest))) : [];
+  if (named.length > 0) {
+    const settled = withArabicLengths(said, named, await readAlone(named));
+    const left = (word: LineWord) => !settled.taken[word.line]!.some((box) => word.box[0] < box[2] && word.box[2] > box[0]);
+    [said, unsure, rivals, missed] = [settled.byLine, unsure.filter(left), rivals.filter(left), missed + settled.unclear];
   }
   const alone = settleAlone(said, unsure);
   const letters = settleLetters(settleRivals(alone.byLine, rivals));
-  const settled = { byLine: letters.byLine, unclear: alone.unclear + letters.unclear };
+  const settled = { byLine: letters.byLine, unclear: alone.unclear + letters.unclear + missed + unreadLengths(letters.byLine) };
   uiLog(`ocr: numbers looked for on ${boxes.length} lines in ${Date.now() - started} ms; ${settled.unclear} unclear`);
   return settled;
 }
@@ -521,7 +573,7 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
         uiLog(`ocr: ${unsure.length} lines read again with stronger contrast${cut === looser ? ', cut wider' : cut === closer ? ', cut closer' : ''}; ${better} of them better`);
       }
       // The Arabic model does not know Arabic-Indic digits.
-      const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine) : { byLine, unclear: 0 };
+      const numbers = languages.includes('ara') ? await readNumbers(grey, boxes, byLine, (units) => readHeld(grey, units, units.map((_, k) => k), '', Promise.resolve(primary))) : { byLine, unclear: 0 };
       const codes = await readCells(grey, boxes, numbers.byLine);
       const checked = codes.byLine.map(withoutEchoes).flatMap((line, k) => rangesInOrder(line).map((word) => withSigns(grey, word, line.length === 1 ? boxes[k] : undefined)));
       words = checked.map(({ word }) => word);
