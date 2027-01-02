@@ -183,7 +183,9 @@ mod tests {
             ),
             ("lib.rs", "fn second_launch<"),
         ] {
+            // Git gives Windows other line ends.
             let text = std::fs::read_to_string(src.join(file)).unwrap();
+            let text = text.replace("\r\n", "\n");
             let at = text.find(makes).expect(makes);
             let about = match makes.contains("fn ") {
                 true => &text[at..at + text[at..].find("\n}\n").unwrap()],
