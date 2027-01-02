@@ -24,10 +24,20 @@ final class OpensWithoutUITests: XCTestCase {
         for attempt in 0..<4 {
             field.typeText("warraq")
             if ui.poll(timeout: 3, { dots() == 6 }) { break }
-            print("TYPED password: \(dots()) of 6 letters, attempt \(attempt + 1)")
+            // What the keyboard has is asked of itself: on an iPad the key was
+            // not found by the two names it had before (run 53291024613).
+            let keys = ui.app.keyboards.buttons.allElementsBoundByIndex.filter(\.exists)
+            let focus = field.value(forKey: "hasKeyboardFocus") as? Bool
+            print("TYPED password: \(dots()) of 6 letters, attempt \(attempt + 1), focus \(focus.map { "\($0)" } ?? "unknown"), keyboards \(ui.app.keyboards.count), its buttons \(keys.map { "\($0.identifier)/\($0.label)" })")
             if dots() > 0 { field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12)) }
-            let next = ui.app.buttons.matching(NSPredicate(format: "label IN %@", ["Next keyboard", "لوحة المفاتيح التالية"])).firstMatch
-            if next.exists { next.tap() }
+            let names = ["Next keyboard", "لوحة المفاتيح التالية"]
+            let next = ui.app.buttons.matching(NSPredicate(format: "label IN %@ OR identifier IN %@", names, names)).firstMatch
+            if next.exists {
+                next.tap()
+            } else if let other = keys.first(where: { "\($0.identifier) \($0.label)".localizedCaseInsensitiveContains("next") || $0.label.contains("التالي") }) {
+                other.tap()
+            }
+            if focus == false { field.tap() }
         }
         XCTAssertEqual(dots(), 6, "the password is typed: \(field.value ?? "")")
         ui.app.buttons["document.password.open"].tap()

@@ -121,8 +121,13 @@ final class SettingsUITests: SettingsTestCase {
         XCTAssertTrue(app.buttons["library.open"].waitForExistence(timeout: 30), "back in the Library")
         expectation(for: NSPredicate(format: "value == %@", "0"), evaluatedWith: app.staticTexts["library.indexedCount"])
         waitForExpectations(timeout: 120)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.'")).firstMatch.exists, "no documents left")
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'recent.'")).firstMatch.exists, "the recents are gone")
+        // The count goes first and the files just after it: a busy Mac looked in
+        // between (run 53291024613). One that stays fails this, and is named.
+        for (kind, said) in [("document.", "no documents left"), ("recent.", "the recents are gone")] {
+            let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", kind))
+            let gone = rows.firstMatch.waitForNonExistence(timeout: 60)
+            XCTAssertTrue(gone, "\(said): \(rows.allElementsBoundByIndex.filter(\.exists).map { "\($0.identifier) (\($0.label))" })")
+        }
     }
 
     /// Once, on an iPad, the app was gone while Settings was scrolled after
