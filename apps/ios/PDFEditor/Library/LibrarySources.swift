@@ -71,6 +71,10 @@ struct ChosenFolder: Sendable {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
     }
 
+    /// Whether one was chosen. Where it is now is another question, and one
+    /// that can wait for iCloud or OneDrive (`current()`).
+    static var isChosen: Bool { UserDefaults.standard.data(forKey: bookmarkKey) != nil }
+
     /// The chosen folder, or nil when none was chosen or it is gone.
     static func current() -> ChosenFolder? {
         guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return nil }
@@ -91,12 +95,28 @@ struct ChosenFolder: Sendable {
 
     /// A file's bytes, read away from the main thread, with the chosen folder
     /// readable when there is one. iCloud or OneDrive may have to fetch the
-    /// file first, and the screen stood still until it came.
-    static func bytes(of url: URL, in folder: ChosenFolder?) async throws -> Data {
+    /// file first, and the screen stood still until it came. Every file picked
+    /// in the Files window is read here (2027-01-02, rows P74 to P79): in turn
+    /// with the drive, so that one still on its way is waited for.
+    static func bytes(of url: URL, in folder: ChosenFolder? = nil) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
-            guard let folder else { return try Data(contentsOf: url) }
-            return try folder.withAccess { _ in try Data(contentsOf: url) }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            guard let folder else { return try Self.coordinated(url) }
+            return try folder.withAccess { _ in try Self.coordinated(url) }
         }.value
+    }
+
+    private static func coordinated(_ url: URL) throws -> Data {
+        var bytes = Data()
+        var readError: NSError?
+        var innerError: (any Error)?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &readError) { readURL in
+            do { bytes = try Data(contentsOf: readURL) } catch { innerError = error }
+        }
+        if let innerError { throw innerError }
+        if let readError { throw readError }
+        return bytes
     }
 }
 
@@ -113,6 +133,14 @@ enum LibraryListing {
             files += chosen.withAccess { list(folder: $0, source: .folder, deep: true) }
         }
         return files
+    }
+
+    /// The chosen folder and its files. Finding it and listing it both wait for
+    /// iCloud or OneDrive when a part of it is not on the device: never called
+    /// on the main thread, where iOS ends an app that stands still.
+    static func chosenFolder() -> (folder: ChosenFolder?, files: [LibraryFile]) {
+        guard let folder = ChosenFolder.current() else { return (nil, []) }
+        return (folder, folder.withAccess { list(folder: $0, source: .folder, deep: true) })
     }
 
     private static func list(folder: URL, source: LibrarySource, deep: Bool) -> [LibraryFile] {

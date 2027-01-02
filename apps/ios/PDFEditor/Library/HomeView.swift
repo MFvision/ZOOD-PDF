@@ -574,7 +574,7 @@ struct DocumentRow: View {
         }
         if item.key == nil, let url = item.url, !library.isInLibrary(url) {
             Button("Add to My documents", systemImage: "tray.and.arrow.down") {
-                library.addToLibrary(url: url)
+                Task { await library.addToLibrary(url: url) }
             }
             .accessibilityIdentifier("home.add.\(item.name)")
         }

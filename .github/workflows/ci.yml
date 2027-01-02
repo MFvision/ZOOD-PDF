@@ -116,6 +116,9 @@ jobs:
       # one with no Arabic, and Macs are the slow part of every run.
       - name: Every text on the iPhone has its Arabic
         run: python3 scripts/ios/check-arabic.py
+      # Nor about a file of iCloud or OneDrive read with the screen held still.
+      - name: The iPhone never waits for a drive with its screen
+        run: python3 scripts/ios/check-waits.py
       # vitest does not typecheck and eslint does not either; `build` in the
       # shared UI package is `tsc --noEmit`, and nothing was running it.
       - name: Typecheck the shared packages

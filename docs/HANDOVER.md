@@ -9,6 +9,30 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## The iPhone goes on while iCloud or OneDrive brings a file (2027-01-02, P74 to P79 of `docs/bugs/BUGS.md`)
+
+Found by reading the code (the iPhone judge), written on Linux, **not compiled or run there**: the
+Mac run is the proof, and no simulator has a real iCloud or OneDrive folder.
+
+- **A folder chosen in Settings was listed before the screen could answer**, each time the app came
+  to the front. It is listed away from the main thread now (`LibraryModel.listFolder`), what was
+  listed before stays up meanwhile, and the index waits for the first list: with no folder known it
+  would take its documents for gone and forget them.
+- **Save** writes away from the main thread; the title says "Saving…". What is changed meanwhile
+  stays unsaved, a second Save waits for the first, a document left while it is being saved is not
+  asked about, and iOS is asked for time when the app leaves the screen.
+- **Files picked** for Quick tools, Pages, Combine, Compare, a scan, a picture in Edit, a signing
+  certificate, Batch and "Make a PDF", and "Add to My documents", are read by one helper,
+  `ChosenFolder.bytes(of:)`, in turn with the drive: one still on its way is waited for.
+- **Recents**: where a file outside the app is now is asked away from the main thread. One that is
+  not found stays on the list and the person is told; it was taken off for good, though OneDrive
+  signed out answers the same.
+- **A file given up for another** no longer shows its error over the one that is open, nor takes its
+  place when it is a Word file or a picture.
+- Left: `RecentsStore.remember` still asks for each file of the list as a document is opened.
+- A chosen folder that cannot be reached at all is still taken for empty, and its documents leave
+  the phone's search until it is back and read again (as before).
+
 ## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
 
 The places inside the file where a redacted word stayed were found and repaired in the engine

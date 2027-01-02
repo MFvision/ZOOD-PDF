@@ -116,6 +116,9 @@ struct CompareView: View {
             } footer: {
                 Text("What the newer version has that the older does not is shown as added.")
             }
+            if compare.reading {
+                Section { ProgressView("Opening…") }
+            }
             if compare.otherNeedsPassword {
                 Section {
                     SecureField("Password", text: $password)
@@ -156,13 +159,12 @@ struct CompareView: View {
                     }
                 }
             }
-            let opened = recents.filter { recent in !same(recent.resolveURL()) && !documents.contains { $0.name == recent.name } }
+            let opened = recents.filter { recent in !same(library.map { $0.url(of: recent) } ?? recent.resolveURL()) && !documents.contains { $0.name == recent.name } }
             if !opened.isEmpty {
                 Section("Recents") {
                     ForEach(opened) { recent in
                         candidate(name: recent.name) {
-                            guard let url = recent.resolveURL() else { return }
-                            Task { await compare.choose(url: url) }
+                            Task { await compare.choose(recent: recent) }
                         }
                     }
                 }

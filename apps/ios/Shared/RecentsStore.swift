@@ -27,7 +27,13 @@ public struct RecentDocument: Codable, Identifiable, Hashable, Sendable {
         thumbnailFile.map { AppGroup.thumbnailsURL.appending(path: $0) }
     }
 
-    /// The file's URL now, or nil when it is gone.
+    /// Where the bookmark says the file was. Nobody is asked, so it never waits.
+    public var lastPath: String? {
+        URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: bookmark)?.path
+    }
+
+    /// The file's URL now, or nil when it is gone. For a file in iCloud Drive
+    /// or OneDrive the answer may take its time.
     public func resolveURL() -> URL? {
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale) else {
@@ -71,10 +77,13 @@ public struct RecentsStore: Sendable {
         var list = load()
         let target = document.resolveURL()?.standardizedFileURL
         list.removeAll { existing in
-            if let target, let other = existing.resolveURL()?.standardizedFileURL {
-                return other == target
+            var same = existing.id == document.id
+            if let target, let other = existing.resolveURL()?.standardizedFileURL { same = other == target }
+            // The picture of its first page goes with the entry it was made for.
+            if same, existing.thumbnailFile != document.thumbnailFile, let old = existing.thumbnailURL {
+                try? FileManager.default.removeItem(at: old)
             }
-            return existing.id == document.id
+            return same
         }
         list.insert(document, at: 0)
         try save(list)

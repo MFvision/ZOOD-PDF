@@ -228,9 +228,7 @@ struct SignaturesSheet: View {
         }
         Task {
             do {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let found = try await SigningIdentities.certificates(in: try Data(contentsOf: url))
+                let found = try await SigningIdentities.certificates(in: try await ChosenFolder.bytes(of: url))
                 guard !found.isEmpty else {
                     error = String(localized: "No certificate was found in that file.")
                     return

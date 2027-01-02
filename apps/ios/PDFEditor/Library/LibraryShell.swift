@@ -860,10 +860,7 @@ struct LibraryShell: View {
         switch startScreen {
         case .lastPlace:
             if let restoredBookmark, let data = Data(base64Encoded: restoredBookmark) {
-                var stale = false
-                if let url = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale) {
-                    library.open(url: url)
-                }
+                library.open(bookmark: data)
             }
         case .home:
             tabID = AppTab.home.rawValue
@@ -1033,7 +1030,7 @@ struct DocumentGrid: View {
             }
             if let url = library.url(of: recent), !library.isInLibrary(url) {
                 Button("Add to My documents", systemImage: "tray.and.arrow.down") {
-                    library.addToLibrary(url: url)
+                    Task { await library.addToLibrary(url: url) }
                 }
             }
             Button("Remove from Recents", systemImage: "clock.badge.xmark") {

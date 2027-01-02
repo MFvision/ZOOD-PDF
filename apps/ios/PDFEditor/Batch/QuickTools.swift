@@ -456,9 +456,13 @@ struct QuickToolsView: View {
 
     private func run(_ tool: QuickTool, asked: Bool) async {
         guard let file else { return }
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        guard let bytes = try? Data(contentsOf: file) else {
+        // Shown as working from here on: the file may have to be fetched first.
+        working = tool
+        defer { if !needsPassword { working = nil } }
+        let read = try? await ChosenFolder.bytes(of: file)
+        // Another file was chosen meanwhile.
+        guard file == self.file else { return }
+        guard let bytes = read else {
             error = "The file could not be read."
             return
         }
@@ -468,8 +472,6 @@ struct QuickToolsView: View {
             asking = tool
             return
         }
-        working = tool
-        defer { if !needsPassword { working = nil } }
         do {
             result = try await QuickRunner.run(tool, input)
         } catch CoreError.password {

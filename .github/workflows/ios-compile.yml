@@ -154,7 +154,7 @@ jobs:
             -only-testing:PDFEditorTests/AnnotateTests -only-testing:PDFEditorTests/PageTouchTests \
             -only-testing:PDFEditorTests/IntentsTests/testMakePDFJoinsPDFsAndPictures \
             -only-testing:PDFEditorTests/OrganizeTests -only-testing:PDFEditorTests/OtherFilesTests \
-            -only-testing:PDFEditorTests/UnsavedWorkTests -only-testing:PDFEditorTests/EditTests \
+            -only-testing:PDFEditorTests/UnsavedWorkTests -only-testing:PDFEditorTests/EditTests -only-testing:PDFEditorTests/WaitsTests \
             -only-testing:PDFEditorTests/ProtectTests -only-testing:PDFEditorTests/CloudScanTests \
             -only-testing:PDFEditorTests/RemoteFinderTests/testTheTagMatchesTheComputers \
             -only-testing:PDFEditorTests/RemoteFinderTests/testOnlyTheRealComputerIsOpened \
