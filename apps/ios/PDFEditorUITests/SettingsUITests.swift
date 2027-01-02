@@ -271,6 +271,28 @@ final class WindowUITests: SettingsTestCase {
         XCTAssertFalse(page.exists && page.isHittable, "the document is behind the lock")
     }
 
+    /// A protected file asks for its password in a window of its own too, and
+    /// shows no page before it has it. The corpus holds one, and which paper
+    /// comes first in the list is another in every build: the test above may
+    /// have met it in run 53291024613.
+    func testAProtectedFileAsksForItsPasswordInAWindowOfItsOwn() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "one window on a phone")
+        let app = try launch(importCorpus: true)
+        let row = app.buttons["document.variant-encrypted-aes256"].firstMatch
+        for _ in 0..<12 where !row.waitForExistence(timeout: 5) || !row.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(row.exists && row.isHittable, "the protected file is in sight: \(whatIsSeen(in: app))")
+        row.press(forDuration: 1.2)
+        let open = app.buttons["Open in New Window"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "it can be opened in a window of its own")
+        open.tap()
+        let field = app.secureTextFields["document.password"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 40), "the window asks for the password: \(whatIsSeen(in: app))")
+        XCTAssertFalse(app.descendants(matching: .any)["document.page"].firstMatch.exists, "no page is shown before it")
+        print("TYPED a protected file in a second window: \(whatIsSeen(in: app))")
+    }
+
     /// What stands in the document's place, for a run nobody watches.
     private func whatIsSeen(in app: XCUIApplication) -> String {
         let named = ["lock.screen", "document.password", "document.reader", "document.pdfView"].filter {
