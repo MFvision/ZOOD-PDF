@@ -321,6 +321,26 @@ Tests: `e2e/right-document.spec.ts`, which holds the view back until the second 
 view is ready first and nothing shows), and `docTruth.test.ts`. Run on Linux only. The fault itself was seen in the
 installed Windows app; the repair has not been run there yet. One file double-clicked with ZOOD closed was never touched
 by it.
+## Typing into a form that holds Arabic answers keeps up (2027-01-02, L220 of `docs/bugs/BUGS.md`)
+
+Forms can ask for their answers to be drawn anew (`/NeedAppearances true`): every form of LibreOffice does, and those a
+program filled in. With Arabic answers on the page, what was typed into another box was seen seconds later, and Save waited.
+
+**Cause (measured).** EmbedPDF takes up the page for each letter, twice, and each time PDFium drew every answer of the page
+that has no picture of its own, making its Arabic font again for each: 8 ms an answer.
+
+**Repair** (`ENGINE_PATCHES` in `packages/ui/vite/embedPatches.ts`, no change to PDFium). In the view's own copy the wish has
+another name of the same length, so PDFium is not asked again, and each page's answers are drawn once, when the page is
+first taken up. What the view saves has the wish back under its own name: the file keeps it. Where it stands in a packed
+part of the file PDFium writes the file out once at opening and that copy is used (forms up to 64 MB only).
+
+Found beside it: where a program had changed an English answer and left its picture, the page showed the OLD answer. It is
+drawn anew now. Not in a signed file, nor where a script of the field may have dressed the answer, nor an Arabic one (the
+box itself is shown over those).
+
+Measured here on Linux, 80 answers on one page, nine letters and Tab: seen after 5.8 s before, 0.05 s now; Save 1.7 s and
+0.2 s. The pages of five such forms (plain, packed, protected, six pages, English) are point for point what they were.
+Tests: `apps/web/e2e/form-redrawn.spec.ts`. Not tried in the Windows and Mac apps, which have the same view.
 
 ## Nothing could be typed into fields that size their own letters (2027-01-02, L192 of `docs/bugs/BUGS.md`)
 

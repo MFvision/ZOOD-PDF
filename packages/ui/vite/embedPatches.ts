@@ -919,6 +919,82 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       '    return {\\n      appearanceModes,\\n      textAlign,\\n      pageIndex: page.index,\\n' +
       '      id: index,\\n      type: PdfAnnotationSubtype.WIDGET,\\n',
   },
+  // A form can ask for its answers to be drawn anew (`/NeedAppearances true`,
+  // as every form of LibreOffice does). PDFium does so each time it takes up a
+  // page, twice for each letter typed, and an Arabic answer takes it 8 ms, for
+  // it makes its font again: with 80 on the page the box showed what was typed
+  // after 8 seconds, and Save waited too (2027-01-02, row L220). Here each page's
+  // answers are drawn once, when it is first taken up, and PDFium is not
+  // asked again: the wish has another name of the same length in the view's own
+  // copy of the file, and its own name again in what the view saves. A wish that
+  // stands in a packed part of the file (`/ObjStm`) is seen once PDFium has
+  // written the file out.
+  {
+    why: 'the answers of a form that asks for it are drawn anew once, not at every letter',
+    find:
+      'const filePtr = this.memoryManager.malloc(length);\\n    this.pdfiumModule.pdfium.HEAPU8.set(array, filePtr);\\n' +
+      '    const docPtr = this.pdfiumModule.FPDF_LoadMemDocument(filePtr, length, (options == null ? void 0 : options.password) ?? "");\\n',
+    replace: 'const { filePtr, docPtr, asks } = openForView(this, array, options?.password ?? "");\\n',
+  },
+  {
+    why: 'which pages had their answers drawn anew is kept with the file',
+    find: 'this.cache.setDocument(file.id, filePtr, docPtr, normalizeRotation);\\n',
+    replace: 'this.cache.setDocument(file.id, filePtr, docPtr, normalizeRotation), asks && (this.cache.getContext(file.id).pageCache.drawnAnew = new Set());\\n',
+  },
+  {
+    why: 'the answers of a page are drawn anew when it is first taken up',
+    find: 'this.cache.set(pageIdx, ctx);\\n',
+    replace: 'this.cache.set(pageIdx, ctx), this.drawnAnew && !this.drawnAnew.has(pageIdx) && (this.drawnAnew.add(pageIdx), drawAnswers(ctx));\\n',
+  },
+  {
+    why: 'the wish to have the answers drawn anew stays in the file',
+    find: 'this.pdfiumModule.PDFiumExt_CloseFileWriter(writerPtr);\\n    return buffer;',
+    replace: 'this.pdfiumModule.PDFiumExt_CloseFileWriter(writerPtr);\\n    renameWish(new Uint8Array(buffer), "/ZoodAppearances", "/NeedAppearances");\\n    return buffer;',
+  },
+  {
+    why: 'how the answers of a form are drawn anew once',
+    find: 'const DEFAULT_CONFIG = {\\n  pageTtl',
+    replace:
+      'function placesOf(bytes, name) { const found = []; const code = [...name].map((c) => c.charCodeAt(0)); ' +
+      'for (let at = bytes.indexOf(code[0]); at !== -1; at = bytes.indexOf(code[0], at + 1)) ' +
+      'if (code.every((c, k) => bytes[at + k] === c)) found.push(at); return found; }\\n' +
+      'function renameWish(bytes, was, now) { ' +
+      'const wished = placesOf(bytes, was).filter((at) => { let k = at + was.length; while (k < at + was.length + 16 && bytes[k] <= 32) k += 1; ' +
+      'return String.fromCharCode(...bytes.subarray(k, k + 4)) === "true"; }); ' +
+      'for (const at of wished) for (let k = 0; k < now.length; k += 1) bytes[at + k] = now.charCodeAt(k); return wished.length > 0; }\\n' +
+      'function openForView(engine, array, password) { const pdf = engine.pdfiumModule; ' +
+      'const open = (bytes) => { const filePtr = engine.memoryManager.malloc(bytes.length); pdf.pdfium.HEAPU8.set(bytes, filePtr); ' +
+      'const own = pdf.pdfium.HEAPU8.subarray(filePtr, filePtr + bytes.length); ' +
+      'const asks = renameWish(own, "/NeedAppearances", "/ZoodAppearances"); ' +
+      'return { filePtr, docPtr: pdf.FPDF_LoadMemDocument(filePtr, bytes.length, password), asks }; }; ' +
+      'const given = open(array); ' +
+      'if (!given.docPtr || given.asks || array.length > 64 * 1024 * 1024 || pdf.FPDF_GetFormType(given.docPtr) === 0 || placesOf(array, "/ObjStm").length === 0) return given; ' +
+      'const plain = new Uint8Array(engine.saveDocument(given.docPtr)); if (!renameWish(plain, "/NeedAppearances", "/ZoodAppearances")) return given; ' +
+      'renameWish(plain, "/ZoodAppearances", "/NeedAppearances"); const again = open(plain); ' +
+      'const [use, leave] = again.docPtr ? [again, given] : [given, again]; ' +
+      'if (leave.docPtr) pdf.FPDF_CloseDocument(leave.docPtr); engine.memoryManager.free(leave.filePtr); return use; }\\n' +
+      // An answer that has its picture keeps it, as before, but for one: words
+      // PDFium can draw that are not in it, as a program leaves them that only
+      // writes the answers (it was the old answer that was seen). Not one a script
+      // may have dressed (`/AA`), nor a password, nor anything in a signed file.
+      'function isOutOfDate(pdf, box, text) { const answer = text("V") ?? ""; ' +
+      'if (!answer || pdf.FPDFAnnot_HasKey(box, "AA") || pdf.FPDFAnnot_HasKey(box, "Parent") || [...answer].some((c) => c.charCodeAt(0) > 255)) return false; ' +
+      'const drawn = readString(pdf.pdfium, (at, size) => pdf.FPDFAnnot_GetAP(box, 0, at, size), pdf.pdfium.UTF16ToString) ?? ""; ' +
+      'const letters = (words) => [...words].filter((c) => c.toLowerCase() !== c.toUpperCase() || (c >= "0" && c <= "9")).join(""); ' +
+      'const shown = [...drawn.matchAll(/[(]((?:[^()]|[(][^()]*[)])*)[)]/g)].map((m) => m[1]).join(""); ' +
+      'return !shown.includes("*") && !letters(shown).includes(letters(answer)); }\\n' +
+      'function drawAnswers(pageCtx) { const pdf = pageCtx.pdf; const unsure = []; const signed = pdf.FPDF_GetSignatureCount(pageCtx.docPtr) > 0; ' +
+      'for (let k = 0; k < pdf.FPDFPage_GetAnnotCount(pageCtx.pagePtr); k += 1) pageCtx.withAnnotation(k, (box) => { ' +
+      'if (pdf.FPDFAnnot_GetSubtype(box) !== PdfAnnotationSubtype.WIDGET) return; ' +
+      'const text = (key) => readString(pdf.pdfium, (at, size) => pdf.FPDFAnnot_GetStringValue(box, key, at, size), pdf.pdfium.UTF16ToString); ' +
+      'const kind = text("FT"); const bare = !pdf.FPDFAnnot_HasKey(box, "AP"); ' +
+      'if (bare && !kind) unsure.push(k); ' +
+      'else if (bare ? kind === "Tx" || kind === "Ch" : kind === "Tx" && !signed && isOutOfDate(pdf, box, text)) pdf.EPDFAnnot_GenerateFormFieldAP(box); }); ' +
+      'const answers = [PDF_FORM_FIELD_TYPE.TEXTFIELD, PDF_FORM_FIELD_TYPE.COMBOBOX, PDF_FORM_FIELD_TYPE.LISTBOX]; ' +
+      'if (unsure.length > 0) pageCtx.withFormHandle((form) => { for (const k of unsure) pageCtx.withAnnotation(k, (box) => { ' +
+      'if (answers.includes(pdf.FPDFAnnot_GetFormFieldType(form, box))) pdf.EPDFAnnot_GenerateFormFieldAP(box); }); }); }\\n' +
+      'const DEFAULT_CONFIG = {\\n pageTtl',
+  },
   // The name of a form field. This PDFium writes it as bare UTF-8, which every
   // reader takes for Latin letters: an Arabic name was garbled in the file,
   // and garbled once more each time the field was written again (2026-12-31).
