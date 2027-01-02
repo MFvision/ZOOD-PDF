@@ -153,6 +153,31 @@ fn latin_names_with_an_arabic_sign_between_them_keep_their_order() {
     assert!(moved.is_empty(), "{} texts: {moved:#?}", moved.len());
 }
 
+/// Word and a browser would show such a number from its other end after an Arabic
+/// word, so an export is told which stand from the left (L129), and that no other
+/// does.
+#[test]
+fn an_export_is_told_which_numbers_stand_from_the_left() {
+    let mut doc = open(SET_FROM_THE_LEFT);
+    let args = json!({"page": 0}).to_string();
+    let reply = doc.call("export.lines", &args, vec![]).unwrap();
+    let reply: Value = serde_json::from_str(&reply.json).unwrap();
+    let told: Vec<String> = (reply["lines"].as_array().unwrap().iter())
+        .flat_map(|line| {
+            let text: Vec<u16> = line["text"].as_str().unwrap().encode_utf16().collect();
+            let numbers = line["numbers"].as_array().cloned().unwrap_or_default();
+            let at = |n: &Value| n.as_u64().unwrap() as usize;
+            let number = move |n: Value| String::from_utf16(&text[at(&n[0])..at(&n[1])]).unwrap();
+            numbers.into_iter().map(number)
+        })
+        .collect();
+    for number in ["050 555 0134", "+966 50 555 0134", "(011) 465-0134"] {
+        assert!(told.iter().any(|t| t == number), "{number}: {told:?}");
+    }
+    let plain = |t: &&String| t.chars().all(|c| c.is_ascii_digit() || "/:.,".contains(c));
+    assert_eq!(told.iter().find(plain), None, "needs telling nothing");
+}
+
 /// The date at the head of an Arabic speech stands at its right edge, as the
 /// lines over and under it do. It is drawn in one go in any text, which says
 /// nothing of its side: in Word it came out at the left.
