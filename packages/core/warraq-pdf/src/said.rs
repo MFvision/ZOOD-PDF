@@ -355,6 +355,20 @@ impl<'a> Said<'a> {
         lines.collect()
     }
 
+    /// How many of its letters there are, and how many of those the fonts they
+    /// are drawn in have: an empty box is seen in the place of another.
+    pub fn letters(&self) -> (usize, usize) {
+        let has = |at: usize, c: char| match &self.faces[self.looks[self.of[at]].face] {
+            Face::Given { shaper, .. } => shaper.covers(c.encode_utf8(&mut [0; 4])),
+            Face::Own(_) => true,
+        };
+        let letters = || self.text.char_indices().filter(|(_, c)| c.is_alphabetic());
+        (
+            letters().count(),
+            letters().filter(|(at, c)| has(*at, *c)).count(),
+        )
+    }
+
     /// How wide it is on one line, for a size of 1: the widest of its lines
     /// when it has breaks of its own.
     pub fn width(&self) -> f32 {

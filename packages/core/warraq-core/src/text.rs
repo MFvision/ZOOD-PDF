@@ -97,7 +97,15 @@ pub struct TextNumber {
 /// one-letter typo fix came back bigger and heavier, with its lines touching
 /// (First Five, 2026-10-31). Never larger than the original size, and never
 /// below three quarters of it.
+///
+/// As it was, where the face has not half of the letters of those words: an
+/// English sentence in the place of an Arabic one came at three quarters, by
+/// the width of the empty boxes an English face has for Arabic (2027-01-02).
 pub(crate) fn size_matching_width(had: &[f32], said: &Said<'_>, size: f32) -> f32 {
+    let (letters, known) = said.letters();
+    if known * 2 < letters {
+        return size;
+    }
     let (mut was, mut now) = (0.0f32, 0.0f32);
     for (had, width) in had.iter().zip(said.widths()) {
         if width > 0.0 {
