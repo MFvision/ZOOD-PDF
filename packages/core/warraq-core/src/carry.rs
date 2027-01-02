@@ -469,6 +469,25 @@ mod tests {
             ("PORTAL", "oprtal", "OPRTAL"),
             ("OPEN", "poen", "POEN"),
             ("ID", "di", "DI"),
+            // One word, and another sign and word after it (row L166).
+            ("HANDBOOK", "handbook, indeed", "HANDBOOK, indeed"),
+            // A part of a word, as a note's mark is, that is taken off it.
+            (
+                "the reportSEVEN says",
+                "the report quickly seven says",
+                "the report quickly SEVEN says",
+            ),
+            (
+                "the reportSEVEN says",
+                "the report seven quickly says",
+                "the report SEVEN quickly says",
+            ),
+            ("the reportSEVEN says", "the report says", "the report says"),
+            (
+                "see seven in reportSEVEN",
+                "see seven in the report",
+                "see seven in the report",
+            ),
             // Cut short to what it is on, and made much longer.
             (
                 "please read all of THE_RULES today",
