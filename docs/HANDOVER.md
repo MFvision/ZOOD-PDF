@@ -157,7 +157,11 @@ in points, not in the size of the letters: they stay when the letters are made s
 row stays the row it was where its words nearly fit it. A bullet is drawn in its own font, though
 the words beside it take another.
 
-**Tests.** `warraq-core/tests/edit_indents.rs` (8) over `tests/fixtures/edit/indents.pdf`, a page
+**An item that begins with the other language** (2027-01-02). «1. Outlook لا يعمل» and "3. شركة نور signs" moved away from their
+number by the width of those words: the first letter read after the number stands at their far end. The nearest of them counts
+now, and the same for the words after a label with room behind it. `first-words.pdf`, printed by Chrome.
+
+**Tests.** `warraq-core/tests/edit_indents.rs` (9) over `tests/fixtures/edit/indents.pdf`, a page
 in English and one in Arabic that LibreOffice made, and a Word and a Google Docs file of the
 corpus; `apps/web/e2e/edit-lists.spec.ts` (2), where PDFium says where the letters are.
 
