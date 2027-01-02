@@ -12,7 +12,7 @@ struct GoToPageSheet: View {
             Form {
                 Section {
                     TextField("Page number", text: $text)
-                        .keyboardType(.numberPad)
+                        .keyboardType(.digits)
                         .focused($focused)
                         .onSubmit(go)
                         .accessibilityIdentifier("goto.field")

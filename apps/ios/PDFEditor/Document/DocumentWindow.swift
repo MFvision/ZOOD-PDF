@@ -14,10 +14,14 @@ struct DocumentReference: Codable, Hashable, Transferable {
     let bookmark: Data
     let name: String
 
-    init?(url: URL) {
-        guard let bookmark = try? url.bookmarkData(options: .minimalBookmark) else { return nil }
-        self.bookmark = bookmark
-        self.name = url.deletingPathExtension().lastPathComponent
+    /// Goes to the disk, so it is made when the person asks for the window,
+    /// never while a list draws: each row of Home made one each time it was
+    /// drawn, and that held the screen (sampled on the iPad, 2026-12-31).
+    /// For a file that is gone the bookmark is empty, and the window says it
+    /// cannot be opened.
+    init(url: URL) {
+        bookmark = (try? url.bookmarkData(options: .minimalBookmark)) ?? Data()
+        name = url.deletingPathExtension().lastPathComponent
     }
 
     func resolveURL() -> URL? {
@@ -26,13 +30,13 @@ struct DocumentReference: Codable, Hashable, Transferable {
     }
 }
 
-/// A window's changes not saved, kept on disk while the window is out of
-/// sight. Nothing asks before an iPad window is closed (it is swiped away),
-/// and iOS may put a window away to free memory. Either way the copy goes
-/// to My documents as "… (recovered)": when the window goes, or the next
-/// time the app starts.
+/// Where a window's changes not saved are kept on disk (`UnsavedCopies`).
+/// Nothing asks before an iPad window is closed (it is swiped away), and iOS
+/// may put a window away to free memory. Either way the copy goes to My
+/// documents as "… (recovered)": when the window goes, or the next time the
+/// app starts.
 final class WindowRecovery: Sendable {
-    private let folder: URL
+    let folder: URL
     private let documents: URL
 
     init(in unsavedFolder: URL = LibraryModel.defaultUnsavedFolder,
@@ -42,23 +46,13 @@ final class WindowRecovery: Sendable {
         self.documents = documents
     }
 
-    func keep(_ bytes: Data, name: String) {
-        drop()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? bytes.write(to: folder.appending(path: LibraryModel.copyName(0, name)),
-                         options: [.atomic, .completeFileProtectionUnlessOpen])
-    }
-
-    /// The window is on screen again: its changes are in memory.
-    func drop() {
-        if FileManager.default.fileExists(atPath: folder.path) {
-            try? FileManager.default.removeItem(at: folder)
-        }
-    }
-
     deinit {
         if FileManager.default.fileExists(atPath: folder.path) {
-            _ = LibraryModel.recover(from: folder, into: documents)
+            let kept = LibraryModel.broughtBack(from: folder, into: documents)
+            guard !kept.isEmpty else { return }
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: LibraryModel.keptFromAWindow, object: kept)
+            }
         }
     }
 }
@@ -70,6 +64,7 @@ struct DocumentWindow: View {
     @State private var model: DocumentModel?
     @State private var failed = false
     @State private var recovery = WindowRecovery()
+    @State private var copies: UnsavedCopies?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -92,30 +87,27 @@ struct DocumentWindow: View {
                 failed = true
                 return
             }
+            let copies = UnsavedCopies(folder: recovery.folder) { [weak opened] in [opened].compactMap { $0 } }
+            opened.onChange = { [weak copies] in copies?.update() }
+            self.copies = copies
             model = opened
         }
         .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background:
-                guard let model else { break }
-                // Pen strokes still on the canvas are part of it first.
-                if let editor = model.screen.editor, editor.hasUncommittedInk {
-                    let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
-                    let keeper = self.recovery
-                    editor.commitInk()
-                    Task {
-                        await editor.settle()
-                        if model.isEdited { keeper.keep(model.bytes, name: model.name) }
-                        UIApplication.shared.endBackgroundTask(background)
-                    }
-                } else if model.isEdited {
-                    recovery.keep(model.bytes, name: model.name)
+            guard phase == .background, let model else { return }
+            // Pen strokes still on the canvas, and words typed on the page,
+            // are part of it first.
+            if model.screen.editor?.hasUncommittedInk == true || model.typing.mayHaveTyped {
+                let editor = model.screen.editor
+                let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
+                editor?.commitInk()
+                Task {
+                    await editor?.settle()
+                    await model.typing.keep()
+                    copies?.writeNow()
+                    UIApplication.shared.endBackgroundTask(background)
                 }
-            case .active:
-                recovery.drop()
-            default:
-                break
             }
+            copies?.writeNow()
         }
     }
 }

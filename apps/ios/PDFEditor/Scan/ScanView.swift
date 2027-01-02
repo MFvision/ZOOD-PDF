@@ -33,7 +33,6 @@ struct ScanView: View {
     @State private var retaking: UUID?
     @State private var captures = 0
     @State private var liveText = false
-    @State private var loadedLaunchArguments = false
     /// Whether the camera can be opened, and when not, why. Read when the
     /// scanner appears and again whenever it comes back to the front, so a
     /// permission changed in Settings is noticed.
@@ -45,9 +44,6 @@ struct ScanView: View {
     /// The camera was opened by the person from inside the scanner (the
     /// shutter, the empty stage's button), not by the scanner as it appeared.
     @State private var cameraByHand = false
-    /// Pictures a UI test handed in on the command line are on their way in,
-    /// so the camera must not cover them.
-    @State private var expectingLaunchPictures = false
     /// Auto: the corners Vision finds. Off: the whole photo, corners by hand.
     @State private var auto = true
     /// The photo with its corner handles on the stage (after a capture, or
@@ -116,10 +112,10 @@ struct ScanView: View {
         }
         .onAppear(perform: applyStoredSettings)
         .task {
-            if !initialImages.isEmpty, session.pages.isEmpty {
-                take(initialImages, origin: .picture)
+            if session.takesStart() {
+                if !initialImages.isEmpty { take(initialImages, origin: .picture) }
+                loadLaunchArguments()
             }
-            loadLaunchArguments()
             await openCameraOnceOnAppearing()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -151,15 +147,10 @@ struct ScanView: View {
                 dismiss()
             }
         }
-        .alert("Could not scan", isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.error = nil } })) {
+        .alert(alertTitle, isPresented: Binding(get: { session.error != nil }, set: { if !$0 { session.clearError() } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(session.error ?? "")
-        }
-        .alert("Not everything was added", isPresented: Binding(get: { session.note != nil }, set: { if !$0 { session.note = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(session.note ?? "")
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: captures)
         .sensoryFeedback(.selection, trigger: session.mode)
@@ -175,6 +166,10 @@ struct ScanView: View {
                 }
             }
         }
+    }
+
+    private var alertTitle: LocalizedStringKey {
+        session.isErrorAboutPagesLeftOut ? "Some pages were left out" : "Could not scan"
     }
 
     // MARK: - Pieces
@@ -197,9 +192,9 @@ struct ScanView: View {
     }
 
     private var documentCamera: some View {
-        DocumentCameraView { images in
+        DocumentCameraView { images, beyond, unreadable in
             showingCamera = false
-            take(images, origin: .documentCamera)
+            take(images, origin: .documentCamera, beyond: beyond, unreadable: unreadable)
         } onCancel: {
             cameraCancelled()
         } onError: { message in
@@ -234,7 +229,9 @@ struct ScanView: View {
     }
 
     private var composedLabel: Text {
-        session.passport ? Text("Passport page at real size") : Text("Front and back on one page, at card size")
+        let kind = session.passport ? Text("Passport page at real size") : Text("Front and back on one page, at card size")
+        guard session.outputCount > 1, let index = session.selectedOutput else { return kind }
+        return Text("Page \(index + 1) of \(session.outputCount)") + Text(verbatim: " · ") + kind
     }
 
     private func pageLabel(_ page: ScanPage) -> Text {
@@ -510,7 +507,7 @@ struct ScanView: View {
         guard !offeredCamera else { return }
         offeredCamera = true
         access = CameraAccess.now
-        guard session.pages.isEmpty, initialImages.isEmpty, !expectingLaunchPictures else { return }
+        guard session.pages.isEmpty, initialImages.isEmpty, !session.expectsPictures else { return }
         switch start {
         case .camera:
             await openCamera(asking: true)
@@ -547,14 +544,22 @@ struct ScanView: View {
         session.chosenLanguages = storedLanguages.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 
-    private func take(_ images: [CGImage], origin: ScanOrigin) {
-        guard !images.isEmpty else { return }
+    /// `beyond` and `unreadable`: pictures that were chosen and are not among
+    /// `images`, which the session says.
+    private func take(_ images: [CGImage], origin: ScanOrigin, beyond: Int = 0, unreadable: Int = 0) {
+        guard !images.isEmpty else {
+            session.error = "None of the chosen pictures could be read."
+            retaking = nil
+            return
+        }
         Task {
-            if let retaking, let first = images.first {
-                await session.retake(retaking, with: first, origin: origin)
-            } else {
-                await session.add(images: images, origin: origin, detect: auto)
+            var images = images
+            if let retaking {
+                // The camera can take several where one was to be replaced:
+                // the first takes the page's place, the others follow at the end.
+                await session.retake(retaking, with: images.removeFirst(), origin: origin)
             }
+            await session.add(images: images, origin: origin, detect: auto, beyond: beyond, unreadable: unreadable)
             retaking = nil
             captures += 1
             showingCorners = true
@@ -566,7 +571,7 @@ struct ScanView: View {
         for item in items.prefix(ScanSession.maxPages) {
             files.append(try? await item.loadTransferable(type: Data.self))
         }
-        take(files, over: items.count > files.count)
+        take(files, beyond: items.count - files.count)
     }
 
     private func load(_ urls: [URL]) async {
@@ -576,45 +581,26 @@ struct ScanView: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             files.append(try? Data(contentsOf: url))
         }
-        take(files, over: urls.count > files.count)
+        take(files, beyond: urls.count - files.count)
     }
 
     /// Picture files as pages of the scan, every page of a TIFF one. What
     /// could not be read (nil: not even fetched) and what the scan has no
-    /// room for are said.
-    private func take(_ files: [Data?], over: Bool) {
+    /// room for are counted, and the session says them.
+    private func take(_ files: [Data?], beyond: Int) {
         var images: [CGImage] = []
-        var missing = 0
-        let room = retaking == nil ? ScanSession.maxPages - session.pages.count : 1
-        var over = over
-        for file in files {
-            guard images.count < room else {
-                over = true
+        var unreadable = 0
+        var beyond = beyond
+        for (index, file) in files.enumerated() {
+            guard images.count < ScanSession.maxPages else {
+                beyond += files.count - index
                 break
             }
             let read: (images: [CGImage], missing: Int) = file.map { ScanPipeline.loadImages(from: $0) } ?? ([], 1)
             images += read.images
-            missing += read.missing
+            unreadable += read.missing
         }
-        if images.count > room {
-            over = true
-            images = Array(images.prefix(room))
-        }
-        if images.isEmpty, missing > 0 {
-            session.error = "None of the chosen pictures could be read."
-            retaking = nil
-            return
-        }
-        if over, retaking == nil {
-            session.note = "A scan holds up to \(ScanSession.maxPages) pages, so the rest were not added."
-        } else if missing > 0 {
-            session.note = "\(missing) pictures could not be added."
-        }
-        guard !images.isEmpty else {
-            retaking = nil
-            return
-        }
-        take(images, origin: .picture)
+        take(images, origin: .picture, beyond: beyond, unreadable: unreadable)
     }
 
     /// A UI test, or a run from the command line: `-warraqScan <path>[,<path>…]`
@@ -622,8 +608,6 @@ struct ScanView: View {
     /// picks the mode (passport: ID Card at passport size).
     private func loadLaunchArguments() {
         #if DEBUG
-        guard !loadedLaunchArguments else { return }
-        loadedLaunchArguments = true
         let defaults = UserDefaults.standard
         if let raw = defaults.string(forKey: "warraqScanMode") {
             if raw == "passport" {
@@ -636,7 +620,7 @@ struct ScanView: View {
         guard let list = defaults.string(forKey: "warraqScan"), !list.isEmpty else { return }
         let urls = list.split(separator: ",").map { URL(filePath: String($0)) }
         // Read before the camera is offered, so it does not cover them.
-        expectingLaunchPictures = true
+        session.expectsPictures = true
         Task { await load(urls) }
         #endif
     }

@@ -410,10 +410,16 @@ struct PageMarksSheet: View {
     private func list() async {
         struct Args: Encodable { let password: String? }
         struct Answer: Decodable { let marks: [PageMarkInfo] }
+        // The list of the file as it was before a change can come after the
+        // list of the file as it is: it is not shown.
+        let revision = model.revision
         do {
             let reply = try await Core.callStatic(op: "marks.list", args: Args(password: model.password), blobs: [model.bytes])
-            marks = try reply.decode(Answer.self).marks
+            let found = try reply.decode(Answer.self).marks
+            guard revision == model.revision else { return }
+            marks = found
         } catch {
+            guard revision == model.revision else { return }
             marks = []
         }
     }

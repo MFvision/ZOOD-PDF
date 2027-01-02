@@ -1,9 +1,10 @@
 @testable import PDFEditor
+import PDFKit
 import WarraqCore
 import XCTest
 
-/// Exporting: the zip and Word writers, the text and pictures, and the
-/// core's compressed and PDF/A copies.
+/// Exporting: Word, Excel and PowerPoint by the computer's own converter,
+/// the text and pictures, and the core's compressed and PDF/A copies.
 @MainActor
 final class ExportTests: XCTestCase {
     private var folder: URL!
@@ -71,31 +72,147 @@ final class ExportTests: XCTestCase {
         model.close()
     }
 
-    func testLayoutGroupsLinesIntoParagraphs() throws {
-        func line(_ text: String, y: Float, width: Float = 200) throws -> TextLine {
-            let json = "{\"text\":\"\(text)\",\"x\":\(300 - width),\"y\":\(y),\"width\":\(width),\"height\":12,\"direction\":\"rtl\"}"
-            return try JSONDecoder().decode(TextLine.self, from: Data(json.utf8))
-        }
-        // Two lines that wrap, a gap, then a short line of its own.
-        let lines = [try line("السطر الأول من الفقرة يمتد", y: 100), try line("حتى السطر الثاني", y: 114, width: 90),
-                     try line("فقرة أخرى", y: 160, width: 60)]
-        let groups = DocxLayout.group(lines, blocks: [])
-        XCTAssertEqual(groups.map(\.lines.count), [2, 1])
-        XCTAssertTrue(groups.allSatisfy(\.rightToLeft))
-        let box = DocxLayout.layout(groups[0])
-        XCTAssertEqual(box.pitch, 14)
-        XCTAssertEqual(box.lines, ["السطر الأول من الفقرة يمتد", "حتى السطر الثاني"])
-        // A right-to-left box widens to its left, where its lines run to.
-        let place = DocxLayout.place(box, scale: 1)
-        XCTAssertLessThan(place.x, box.x)
-        XCTAssertEqual(place.x + place.width, box.x + box.width, accuracy: 0.01)
+    // MARK: - What a PDF's words and tables look like in Word and PowerPoint
+
+    /// The main part of an export of a fixture, as text.
+    private func part(_ name: String, of fixture: String, _ make: (DocumentModel) async throws -> URL) async throws -> String {
+        // A folder of its own: a test may ask for one file twice, and it is copied in each time.
+        let own = try PartB.folder()
+        defer { try? FileManager.default.removeItem(at: own) }
+        let model = try await PartB.loadedModel(fixture, in: own)
+        defer { model.close() }
+        let url = try await make(model)
+        let bytes = try Data(contentsOf: url)
+        return try XCTUnwrap(ZipReader.entry(named: name, in: bytes).flatMap { String(data: $0, encoding: .utf8) }, "\(name) is in the file")
     }
 
-    func testParagraphXMLKeepsTheSchemaOrder() {
-        let p = DocxWriter.Paragraph(text: "نص\tمع تبويب & <", rightToLeft: true, alignment: "end", fontSize: 13.4, pageBreakBefore: true)
-        let xml = DocxWriter.paragraphXML(p)
-        XCTAssertEqual(xml, "<w:p><w:pPr><w:pageBreakBefore/><w:bidi/><w:jc w:val=\"right\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"27\"/><w:szCs w:val=\"27\"/><w:rtl/></w:rPr><w:t xml:space=\"preserve\">نص</w:t><w:tab/><w:t xml:space=\"preserve\">مع تبويب &amp; &lt;</w:t></w:r></w:p>")
-        XCTAssertEqual(DocxWriter.clean("a\u{0}b\u{1F}c\td"), "abc\td")
+    /// The properties of the run that holds exactly `words` in a Word document or on a slide.
+    private func look(_ words: String, in xml: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+        let text = NSRegularExpression.escapedPattern(for: words)
+        let pattern = xml.contains("<w:document")
+            ? "<w:r>(?:<w:rPr>((?:(?!</w:rPr>).)*)</w:rPr>)?(?:<w:br/>)?<w:t[^>]*>\\s?\(text)\\s?</w:t>"
+            : "(<a:rPr [^>]*>(?:(?!</a:rPr>).)*)</a:rPr><a:t>\\s?\(text)\\s?</a:t>"
+        let match = try NSRegularExpression(pattern: pattern).firstMatch(in: xml, range: NSRange(xml.startIndex..., in: xml))
+        let found = try XCTUnwrap(match, "“\(words)” is a run of its own", file: file, line: line)
+        return Range(found.range(at: 1), in: xml).map { String(xml[$0]) } ?? ""
+    }
+
+    func testWordKeepsTheLookOfWordsInsideAParagraph() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "mixed-looks") { try await Exporter.word($0, layout: layout) }
+            XCTAssertTrue(try look("heavy words", in: xml).contains("<w:b/>"), "bold, layout \(layout)")
+            XCTAssertFalse(try look("The plain words come first, then", in: xml).contains("<w:b/>"), "plain, layout \(layout)")
+            XCTAssertTrue(try look("larger words", in: xml).contains("<w:sz w:val=\"32\"/>"), "16 points, layout \(layout)")
+            XCTAssertTrue(try look("typewriter words", in: xml).contains("Liberation Mono"), "its own face, layout \(layout)")
+            XCTAssertTrue(try look("كلام عريض", in: xml).contains("<w:b/>"), "bold Arabic, layout \(layout)")
+            XCTAssertTrue(try look("كلام أحمر", in: xml).contains("<w:color w:val=\"C00000\"/>"), "red Arabic, layout \(layout)")
+            XCTAssertTrue(xml.contains("<w:vertAlign w:val=\"superscript\"/>"), "the raised 2 of m², layout \(layout)")
+        }
+    }
+
+    func testWordKeepsUnderlinedAndCrossedOutWords() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "lined-words") { try await Exporter.word($0, layout: layout) }
+            for words in ["Terms of the visit", "Thursday noon", "الخميس ظهرا"] {
+                XCTAssertTrue(try look(words, in: xml).contains("<w:u w:val=\"single\"/>"), "\(words), layout \(layout)")
+            }
+            for words in ["Friday", "الجمعة"] {
+                XCTAssertTrue(try look(words, in: xml).contains("<w:strike/>"), "\(words), layout \(layout)")
+            }
+            XCTAssertFalse(try look("Name: Ahmed", in: xml).contains("<w:u "), "a line to write on, layout \(layout)")
+        }
+    }
+
+    func testWordKeepsATableAsATable() async throws {
+        for layout in [true, false] {
+            let xml = try await part("word/document.xml", of: "mixed-looks") { try await Exporter.word($0, layout: layout) }
+            XCTAssertTrue(xml.contains("<w:tbl>"), "a table, layout \(layout)")
+            XCTAssertTrue(try look("Amount", in: xml).contains("<w:b/>"), "its bold header, layout \(layout)")
+            XCTAssertTrue(try look("(3,400.00)", in: xml).contains("<w:color w:val=\"C00000\"/>"), "its red loss, layout \(layout)")
+            // With the page's picture behind it, the picture has the shades.
+            if !layout { XCTAssertTrue(xml.contains("w:fill=\"1F4E79\""), "its header's shade") }
+        }
+    }
+
+    func testPowerPointKeepsFacesColoursAndTables() async throws {
+        let xml = try await part("ppt/slides/slide1.xml", of: "mixed-looks") { try await Exporter.powerPoint($0) }
+        XCTAssertTrue(try look("heavy words", in: xml).contains(" b=\"1\""), "bold")
+        XCTAssertTrue(try look("The plain words come first, then", in: xml).contains("Liberation Sans"), "the page's own face, not Arial for all")
+        XCTAssertTrue(try look("كلام أحمر", in: xml).contains("C00000"), "red")
+        XCTAssertTrue(xml.contains(" baseline=\"30000\""), "the raised 2 of m²")
+        XCTAssertTrue(xml.contains("<a:tbl>"), "a table")
+        XCTAssertTrue(try look("Item", in: xml).contains("FFFFFF"), "white words on the dark header, not black ones")
+        let lined = try await part("ppt/slides/slide1.xml", of: "lined-words") { try await Exporter.powerPoint($0) }
+        XCTAssertTrue(try look("Thursday noon", in: lined).contains(" u=\"sng\""), "underlined")
+        XCTAssertTrue(try look("Friday", in: lined).contains(" strike=\"sngStrike\""), "crossed out")
+    }
+
+    /// Office files become PDF by the computer's readers here too, which draw
+    /// the charts (`create/chartDraw.ts`).
+    func testAChartOnASlideIsDrawnInThePDF() async throws {
+        let source = try XCTUnwrap(Bundle(for: ExportTests.self).url(forResource: "charts", withExtension: "pptx"))
+        let bytes = try await MakePDF.pdf(from: source)
+        let made = try XCTUnwrap(PDFDocument(data: bytes))
+        var coloured = 0
+        for index in 0..<made.pageCount {
+            let page = try XCTUnwrap(made.page(at: index))
+            let image = try XCTUnwrap(page.thumbnail(of: CGSize(width: 300, height: 424), for: .mediaBox).cgImage)
+            var pixels = [UInt8](repeating: 255, count: image.width * image.height * 4)
+            let context = try XCTUnwrap(CGContext(data: &pixels, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            for p in stride(from: 0, to: pixels.count, by: 4) where Int(pixels[p...p + 2].max() ?? 0) - Int(pixels[p...p + 2].min() ?? 0) > 60 {
+                coloured += 1
+            }
+        }
+        // Eight slides of columns, bars and slices in colour; their words are black.
+        XCTAssertGreaterThan(coloured, 8 * 500, "coloured dots on \(made.pageCount) pages")
+    }
+
+    func testExcelKeepsNumbersAndMergedCells() async throws {
+        let xml = try await part("xl/worksheets/sheet1.xml", of: "doc-tables") { try await Exporter.excel($0) }
+        XCTAssertTrue(xml.contains("<v>1250000.5</v>"), "a number to calculate with, not words")
+        XCTAssertNotNil(xml.range(of: "<mergeCell ref=\"A[0-9]+:C[0-9]+\"/>", options: .regularExpression), "a cell over three columns")
+    }
+
+    /// Quick tools and batch make the same files as Export does.
+    func testQuickToolsAndBatchConvertAlike() async throws {
+        let bytes = try PartB.fixture("mixed-looks")
+        let quick = try await QuickRunner.run(.word, QuickRunner.Input(name: "mixed-looks", bytes: bytes))
+        let file = try Data(contentsOf: try XCTUnwrap(quick.files.first))
+        let word = try XCTUnwrap(ZipReader.entry(named: "word/document.xml", in: file).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(try look("heavy words", in: word).contains("<w:b/>"))
+
+        let context = BatchContext(name: "mixed-looks", openPassword: nil, ownerPassword: nil, languages: PageOCR.languages, now: .now, locale: .current)
+        let batch = try await BatchEngine.export(BatchDoc(bytes: bytes, password: nil), format: .word, context: context)
+        let text = try XCTUnwrap(ZipReader.entry(named: "word/document.xml", in: batch.bytes).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(try look("كلام عريض", in: text).contains("<w:b/>"))
+    }
+
+    /// A scan has no words: said, where an empty file was handed over before.
+    func testAScanWithNoWordsIsSaidToHaveNone() async throws {
+        let model = try await PartB.loadedModel("scan-arial-200dpi-bilevel", in: folder)
+        defer { model.close() }
+        do {
+            _ = try await Exporter.word(model, layout: false)
+            XCTFail("an empty file was made")
+        } catch {
+            XCTAssertTrue(error is OfficeConverter.NoText, "\(error)")
+        }
+        do {
+            _ = try await Exporter.excel(model)
+            XCTFail("an empty Excel file was made")
+        } catch {
+            XCTAssertTrue(error is OfficeConverter.NoText, "\(error)")
+        }
+        // As it looks, it is still a Word file: its picture.
+        let url = try await Exporter.word(model)
+        let picture = ZipReader.entry(named: "word/media/page1.png", in: try Data(contentsOf: url))
+        XCTAssertEqual(picture?.prefix(4), Data([0x89, 0x50, 0x4E, 0x47]))
+    }
+
+    func testControlCharactersAreLeftOutOfText() {
+        XCTAssertEqual(PlainText.clean("a\u{0}b\u{1F}c\td"), "abc\td")
     }
 
     func testTextAndPictures() async throws {
@@ -108,6 +225,44 @@ final class ExportTests: XCTestCase {
         XCTAssertTrue(pictures[0].lastPathComponent.hasSuffix(" 01.png"))
         let png = try Data(contentsOf: pictures[0])
         XCTAssertTrue(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+        model.close()
+    }
+
+    /// What each cell of the first sheet holds, by its name ("B3"): a number
+    /// as the file has it, or its text.
+    private func cells(_ book: Data) throws -> [String: String] {
+        let xml = try XCTUnwrap(ZipReader.entry(named: "xl/worksheets/sheet1.xml", in: book).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertTrue(xml.contains("rightToLeft=\"1\""), "column A stands on the right")
+        let cell = try NSRegularExpression(pattern: "<c r=\"([A-Z]+[0-9]+)\"[^>]*>(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)</c>")
+        let source = xml as NSString
+        var found: [String: String] = [:]
+        for match in cell.matches(in: xml, range: NSRange(location: 0, length: source.length)) {
+            let number = match.range(at: 2)
+            found[source.substring(with: match.range(at: 1))] = number.location != NSNotFound
+                ? "number \(source.substring(with: number))" : source.substring(with: match.range(at: 3))
+        }
+        return found
+    }
+
+    /// Bug list, J14: in Excel made on the iPhone an Arabic table stood back
+    /// to front, a deduction in brackets was text its total missed, and the
+    /// employee number 00123 was 123.
+    func testAnArabicTableInExcelReadsAsItDoesOnThePage() async throws {
+        let model = try await PartB.loadedModel("arabic-table", in: folder)
+        let found = try cells(Data(contentsOf: try await Exporter.excel(model)))
+        let rows = [
+            ["م", "الاسم", "رقم الموظف", "الراتب", "الحسم", "البيان"],
+            ["number 1", "سارة العتيبي", "00123", "number 5000.5", "number -100", "أجهزة مكتبية للفرع الرئيسي في الرياض حسب العقد"],
+            ["number 2", "خالد الدوسري", "00124", "number 6250", "-", "صيانة"],
+            ["number 3", "ريم الشهري", "00125", "number 7100.25", "number -20", "توريد وتركيب أثاث للفرع الثاني في جدة حسب العقد"],
+        ]
+        // The title stands in row 1, and an empty row parts it from the table.
+        for (r, row) in rows.enumerated() {
+            for (c, wanted) in row.enumerated() {
+                let name = "\(["A", "B", "C", "D", "E", "F"][c])\(r + 3)"
+                XCTAssertEqual(found[name]?.replacingOccurrences(of: "\\.0$", with: "", options: .regularExpression), wanted, name)
+            }
+        }
         model.close()
     }
 

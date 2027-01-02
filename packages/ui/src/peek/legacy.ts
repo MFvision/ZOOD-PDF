@@ -7,7 +7,10 @@ import type { NumberShape } from '../create/numberFormat';
  * published descriptions of the formats ([MS-CFB], [MS-DOC], [MS-XLS],
  * [MS-PPT]) and handed on as a simple web page for Create PDF to typeset.
  * Pictures, colours and the exact layout are not read, which is why this is
- * for looking only and is not offered as a way to make a PDF.
+ * for looking only and is not offered as a way to make a PDF. The iPhone is
+ * the one exception, for .xls alone: the system's viewer, which draws the
+ * others there, gives only a workbook's first sheet (row P33), and the person
+ * is told what is not in the file.
  *
  * Every number in these files is hostile: each read is checked against the
  * bytes there are, every chain and tree has a limit and remembers where it
@@ -478,18 +481,32 @@ export function shortNumber(rk: number): number {
 
 const CELL_ERRORS: Record<number, string> = { 0: '#NULL!', 7: '#DIV/0!', 15: '#VALUE!', 23: '#REF!', 29: '#NAME?', 36: '#NUM!', 42: '#N/A' };
 
-function readExcel(streams: Map<string, () => Uint8Array>): string {
+/** A workbook as a page, and what of it is not in the page. */
+export interface LegacyWorkbook {
+  page: string;
+  /** Pictures and charts: none is read. */
+  pictures: number;
+  /** Rows, columns or sheets past the limits. */
+  truncated: boolean;
+}
+
+function readExcel(streams: Map<string, () => Uint8Array>): LegacyWorkbook {
   const book = new Bytes(streams.get('Workbook')!());
   let records = 0;
   const each = (start: number, visit: (type: number, data: Bytes, at: number, size: number) => boolean | void) => {
     let at = start;
+    // A chart is kept inside its sheet as a part of its own, with a start, an
+    // end and copies of numbers: not cells, and its end is not the sheet's.
+    let inside = 0;
     while (at + 4 <= book.length) {
       records += 1;
       if (records > MAX_RECORDS) return;
       const type = book.u16(at);
       const size = book.u16(at + 2);
       if (at + 4 + size > book.length) return;
-      if (visit(type, new Bytes(book.part(at + 4, size)), at, size) === false || type === 0x0a) return;
+      if (type === 0x809) inside += 1;
+      if (inside < 2 && (visit(type, new Bytes(book.part(at + 4, size)), at, size) === false || type === 0x0a)) return;
+      if (type === 0x0a) inside -= 1;
       at += 4 + size;
     }
   };
@@ -499,6 +516,8 @@ function readExcel(streams: Map<string, () => Uint8Array>): string {
   const formats = new Map<number, string>();
   const styles: number[] = [];
   let from1904 = false;
+  let pictures = 0;
+  let truncated = false;
   each(0, (type, data, at, size) => {
     if (type === 0x809 && data.u16(0) !== 0x600) throw unsupported();
     if (type === 0x2f) throw new LegacyError('E_PASSWORD');
@@ -506,7 +525,11 @@ function readExcel(streams: Map<string, () => Uint8Array>): string {
     if (type === 0x41e) formats.set(data.u16(0), shortText(data, 2, 2));
     if (type === 0xe0) styles.push(data.u16(2));
     // Sheets of cells that are not hidden; charts and macros are other types.
-    if (type === 0x85 && (data.u8(4) & 3) === 0 && data.u8(5) === 0 && sheets.length < MAX_SHEETS) sheets.push({ name: shortText(data, 6, 1), at: data.u32(0) });
+    if (type === 0x85 && (data.u8(4) & 3) === 0) {
+      if (data.u8(5) === 2) pictures += 1;
+      else if (data.u8(5) === 0 && sheets.length >= MAX_SHEETS) truncated = true;
+      else if (data.u8(5) === 0) sheets.push({ name: shortText(data, 6, 1), at: data.u32(0) });
+    }
     if (type === 0xfc) {
       const parts = [data];
       let next = at + 4 + size;
@@ -549,7 +572,11 @@ function readExcel(streams: Map<string, () => Uint8Array>): string {
     let rtl = false;
     let waiting: [number, number] | null = null;
     const put = (row: number, column: number, text: string) => {
-      if (!text || row >= MAX_ROWS || column >= MAX_COLUMNS || cells >= MAX_CELLS) return;
+      if (!text) return;
+      if (row >= MAX_ROWS || column >= MAX_COLUMNS || cells >= MAX_CELLS) {
+        truncated = true;
+        return;
+      }
       cells += 1;
       const line = rows.get(row) ?? [];
       line[column] = text;
@@ -557,6 +584,10 @@ function readExcel(streams: Map<string, () => Uint8Array>): string {
     };
     each(sheet.at, (type, data) => {
       switch (type) {
+        case 0x5d:
+          // A drawn thing: a chart is 5 and a picture 8; buttons and notes are others.
+          if (data.length >= 6 && data.u16(0) === 0x15 && (data.u16(4) === 5 || data.u16(4) === 8)) pictures += 1;
+          break;
         case 0x23e:
           rtl = (data.u16(0) & 0x40) !== 0;
           break;
@@ -600,7 +631,7 @@ function readExcel(streams: Map<string, () => Uint8Array>): string {
     const lines = order.map((row) => Array.from({ length: width - first }, (_, k) => rows.get(row)![first + k] ?? ''));
     body += `<h2${isRtl(sheet.name) || rtl ? ' dir="rtl"' : ''}>${escape(sheet.name)}</h2>${tableOf(lines, rtl)}`;
   }
-  return page(body);
+  return { page: page(body), pictures, truncated };
 }
 
 // ---- PowerPoint ----------------------------------------------------------
@@ -714,7 +745,15 @@ export function legacyOfficePage(bytes: Uint8Array): string {
   // A newer Office file with a password is kept in the same container.
   if (streams.has('EncryptedPackage')) throw new LegacyError('E_PASSWORD');
   if (streams.has('WordDocument')) return readWord(streams);
-  if (streams.has('Workbook')) return readExcel(streams);
+  if (streams.has('Workbook')) return readExcel(streams).page;
   if (streams.has('PowerPoint Document')) return readPowerPoint(streams);
   throw unsupported();
+}
+
+/** An Excel file of 1997 to 2003, every sheet of it; null when it is another kind of file. */
+export function legacyWorkbook(bytes: Uint8Array): LegacyWorkbook | null {
+  if (!isContainer(bytes)) return null;
+  const streams = containerStreams(bytes);
+  if (streams.has('EncryptedPackage')) throw new LegacyError('E_PASSWORD');
+  return streams.has('Workbook') ? readExcel(streams) : null;
 }

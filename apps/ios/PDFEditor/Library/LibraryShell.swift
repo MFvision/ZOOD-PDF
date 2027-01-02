@@ -111,7 +111,7 @@ struct LibraryShell: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var library: LibraryModel
-    @State private var lock = AppLock()
+    private let lock = AppLock.shared
     @Namespace private var zoom
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
@@ -214,6 +214,19 @@ struct LibraryShell: View {
     static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
+
+    /// The columns that fit a window this wide. On a book-width screen a
+    /// document opened takes the whole screen, and the Library comes back
+    /// when it is closed; the sidebar stays behind its button. Chosen
+    /// before the columns are built: all three used to be asked for first and
+    /// put right while they were being laid out, and a shared file then stood
+    /// beside the Library instead of taking the screen. (That the iPad did not
+    /// answer meanwhile has another cause: `Main` in PDFEditorApp.swift.)
+    private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
+        if width >= Self.bookBreakpoint { return .all }
+        return library.opened != nil ? .detailOnly : .doubleColumn
+    }
+
     /// The two halves of a book: the Library up to the fold.
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
@@ -225,15 +238,21 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else {
+            } else if width > 0, restored {
                 regular
+            } else {
+                // Built once it is known how wide the window is and which
+                // document it opens with (`columns(for:)`).
+                Color.clear
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay {
-            if lock.state != .unlocked {
-                LockScreen(lock: lock)
-            }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+            // Only while the columns are not built: at the start, and in a
+            // window that starts narrow, as on an iPhone, and is made wide.
+            // Changed from here once they are, the iPad turned upright kept
+            // the Library beside the document (run 53087883415).
+            if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
+            width = measured
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView(library: library)
@@ -258,6 +277,9 @@ struct LibraryShell: View {
         // "Added to My documents", for a moment.
         .overlay(alignment: .top) {
             LibraryNoticeBanner(library: library)
+        }
+        .overlay(alignment: .bottom) {
+            KeptCopiesBanner(library: library)
         }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: { library.sendToComputer = [] }) {
             // A PDF sent from the computer joins the Library and opens.
@@ -365,10 +387,8 @@ struct LibraryShell: View {
                         library.indexNow()
                     }
                 }
-                Task { await lock.unlock() }
             case .background:
                 library.keepUnsavedCopies()
-                lock.lock()
             default:
                 break
             }
@@ -380,17 +400,21 @@ struct LibraryShell: View {
             classicPath = []
             columnPath = NavigationPath()
         }
-        .onChange(of: library.opened?.id) {
-            // The scene remembers the open document by a bookmark.
+        .onChange(of: library.opened?.url) {
+            if sizeClass == .compact { columnVisibility = columns(for: width) }
+            // The scene remembers the open document by a bookmark: another
+            // one when the work goes on in a copy.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
         .task {
             guard !restored else { return }
-            restored = true
+            defer {
+                columnVisibility = columns(for: width)
+                restored = true
+            }
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
-            lock.lock()
             restoreScene()
         }
     }
@@ -495,11 +519,13 @@ struct LibraryShell: View {
         .onChange(of: sectionID) {
             columnPath = NavigationPath()
         }
+        // Said as the columns are first built too, not only when the width
+        // changes.
         .onChange(of: bookWidth, initial: true) { wasBook, isBook in
             if isBook {
                 arrangeBook()
             } else if wasBook {
-                columnVisibility = .all
+                Task { await showColumnsAtRest() }
             }
         }
         .onChange(of: halves) {
@@ -512,13 +538,45 @@ struct LibraryShell: View {
     /// columns as the person left them.
     private func arrangeBook() {
         guard bookWidth else { return }
-        if library.opened != nil {
-            columnVisibility = .detailOnly
-        } else {
-            // Wider than halves, iPadOS itself puts the sidebar away when
-            // the three do not fit (an iPad held upright).
-            columnVisibility = halves ? .doubleColumn : .all
+        columnVisibility = columns(for: width)
+    }
+
+    /// The iPad was turned on its side, or its window made wide: all three
+    /// columns, asked for once the turn is over. Asked for while the window
+    /// was still turning, iPadOS left a document alone on the screen, and the
+    /// Library and its sidebar did not come back (run 53110368201).
+    private func showColumnsAtRest() async {
+        for _ in 1...3 {
+            var waits = 0
+            repeat {
+                try? await Task.sleep(for: .milliseconds(300))
+                waits += 1
+            } while waits < 20 && Self.frontController?.transitionCoordinator != nil
+            guard !bookWidth, sizeClass != .compact else { return }
+            let alone = Self.splitController(in: Self.frontController)?.displayMode == .secondaryOnly
+            DebugLaunch.note("wide and at rest: all asked for: \(columnVisibility == .all), the document alone: \(alone)")
+            if columnVisibility == .all {
+                guard alone else { return }
+                // Said already and not done: only another value is heard.
+                columnVisibility = .detailOnly
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            columnVisibility = .all
         }
+    }
+
+    private static var frontController: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow?.rootViewController
+    }
+
+    private static func splitController(in controller: UIViewController?) -> UISplitViewController? {
+        guard let controller else { return nil }
+        if let split = controller as? UISplitViewController { return split }
+        for child in controller.children {
+            if let split = splitController(in: child) { return split }
+        }
+        return nil
     }
 
     private func run(_ tool: LibraryTool) {
@@ -742,8 +800,13 @@ struct LibraryShell: View {
             library.closeDocument()
             restoredBookmark = nil
             sectionID = LibrarySection.home.rawValue
+            // The iPhone comes back to the tab an earlier test left it on.
+            tabID = AppTab.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
+            // What an earlier test left unsaved came back as "… (recovered)".
+            try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
+            library.keptCopies = []
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
@@ -779,6 +842,8 @@ struct LibraryShell: View {
             return
         }
         if let path = UserDefaults.standard.string(forKey: "warraqOpen"), !path.isEmpty {
+            // What an earlier test left has no place over this one's screen.
+            library.keptCopies = []
             library.open(url: URL(filePath: path))
             return
         }
@@ -961,9 +1026,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(library.url(of: recent))
-            if supportsMultipleWindows, let url = library.url(of: recent), let reference = DocumentReference(url: url) {
+            if supportsMultipleWindows, let url = library.url(of: recent) {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: url))
                 }
             }
             if let url = library.url(of: recent), !library.isInLibrary(url) {
@@ -975,7 +1040,7 @@ struct DocumentGrid: View {
                 library.forget(recent)
             }
         }
-        .draggableToNewWindow(library.url(of: recent).flatMap(DocumentReference.init(url:)), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(library.url(of: recent), enabled: supportsMultipleWindows)
         .accessibilityIdentifier("recent.\(recent.id.uuidString)")
     }
 
@@ -990,9 +1055,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(local.url)
-            if supportsMultipleWindows, let reference = DocumentReference(url: local.url) {
+            if supportsMultipleWindows {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: local.url))
                 }
             }
             if let indexed {
@@ -1004,7 +1069,7 @@ struct DocumentGrid: View {
                 pendingDelete = local
             }
         }
-        .draggableToNewWindow(DocumentReference(url: local.url), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(local.url, enabled: supportsMultipleWindows)
         .accessibilityIdentifier("document.\(local.name)")
     }
 
@@ -1055,9 +1120,10 @@ extension View {
     /// edge opens its document in a new window (the `document` scene takes
     /// a `DocumentReference`).
     @ViewBuilder
-    func draggableToNewWindow(_ reference: DocumentReference?, enabled: Bool) -> some View {
-        if enabled, let reference {
-            draggable(reference)
+    func draggableToNewWindow(_ url: URL?, enabled: Bool) -> some View {
+        if enabled, let url {
+            // Not made until the drag begins (`draggable` keeps the closure).
+            draggable(DocumentReference(url: url))
         } else {
             self
         }

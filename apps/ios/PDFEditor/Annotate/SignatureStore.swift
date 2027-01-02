@@ -33,7 +33,44 @@ struct SignatureStore: Sendable {
     func load() -> UIImage? {
         guard let data = try? Data(contentsOf: fileURL), let key = try? existingKey() else { return nil }
         guard let box = try? AES.GCM.SealedBox(combined: data), let png = try? AES.GCM.open(box, using: key) else { return nil }
-        return UIImage(data: png, scale: 2)
+        return UIImage(data: png, scale: 2).map(Self.readable)
+    }
+
+    /// A signature drawn in dark mode before 1.0 was kept in white ink, which
+    /// shows on no page: it is given back in black.
+    static func readable(_ image: UIImage) -> UIImage {
+        guard isWhite(image) else { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = false
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.withTintColor(.black, renderingMode: .alwaysOriginal).draw(at: .zero)
+        }
+    }
+
+    /// Whether what is drawn in a transparent picture is drawn in white.
+    private static func isWhite(_ image: UIImage) -> Bool {
+        guard let source = image.cgImage else { return false }
+        let width = min(source.width, 240)
+        let height = max(1, source.height * width / max(source.width, 1))
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let read = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard read else { return false }
+        // The colours are multiplied by the alpha: white is all three as
+        // strong as it.
+        var colour = 0
+        var alpha = 0
+        for at in stride(from: 0, to: pixels.count, by: 4) where pixels[at + 3] > 40 {
+            colour += Int(min(pixels[at], pixels[at + 1], pixels[at + 2]))
+            alpha += Int(pixels[at + 3])
+        }
+        return alpha > 0 && Double(colour) / Double(alpha) > 0.9
     }
 
     /// Forgets the picture and the key.
@@ -66,6 +103,10 @@ struct SignatureStore: Sendable {
     }
 
     private func keyMakingOne() throws -> SymmetricKey {
+        #if DEBUG
+        // `-warraqNoKeychain 1`: the Keychain refuses, as in an unsigned app.
+        if UserDefaults.standard.bool(forKey: "warraqNoKeychain") { throw NSError(domain: NSOSStatusErrorDomain, code: -34018) }
+        #endif
         if let key = try existingKey() { return key }
         let key = SymmetricKey(size: .bits256)
         var attributes = query()

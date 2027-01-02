@@ -156,4 +156,133 @@ final class FormTests: XCTestCase {
         XCTAssertNotNil(form.error)
         XCTAssertEqual(model.bytes, before)
     }
+
+    /// An HR review form carries its own functions: each rating chosen fills
+    /// its label, its score and the total. The iPhone left them all empty
+    /// (docs/bugs/BUGS.md, H11).
+    func testAFormFilledHereWorksItselfOut() async throws {
+        let model = try await PartB.loadedModel("rating-own-scripts", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let filled = await form.fill(["rate_1": "4", "rate_2": "5"])
+        XCTAssertTrue(filled)
+        XCTAssertNil(form.error)
+        let values = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.name, $0.value) })
+        XCTAssertEqual(values["label_1"], "جيد جداً")
+        XCTAssertEqual(values["score_1"], "2.40")
+        XCTAssertEqual(values["total"], "4.40")
+        XCTAssertEqual(values["percent"], "88%")
+        // A rating changed: what follows it changes too.
+        let again = await form.fill(["rate_1": "2"])
+        XCTAssertTrue(again)
+        XCTAssertEqual(form.fields.first { $0.name == "total" }?.value, "3.20")
+        model.close()
+    }
+
+    /// A ✓ typed in a field, or in a text box, is drawn in a face that has
+    /// it; Amiri alone drew the empty box of a missing letter.
+    func testATickIsDrawnInAFaceThatHasIt() async throws {
+        XCTAssertEqual(AppFonts.more.count, 2, "both faces are in the app")
+        let model = try await PartB.loadedModel("rating-own-scripts", in: folder)
+        let form = FormModel(model: model)
+        let filled = await form.fill(["notes": "✓"])
+        XCTAssertTrue(filled)
+        XCTAssertNotNil(model.bytes.range(of: Data("WarraqSigns".utf8)), "in the field")
+        let before = model.bytes.count
+        let editor = AnnotationEditor(model: model)
+        editor.addFreeText("✓", at: PendingPlacement(tool: .freeText, pageIndex: 0, rect: CGRect(x: 60, y: 60, width: 120, height: 30)), size: 14, rightToLeft: false)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        XCTAssertNotNil(model.bytes.dropFirst(before).range(of: Data("WarraqSigns".utf8)), "in the text box")
+        model.close()
+    }
+
+    /// A list shows the form's words for its options, and choosing one runs
+    /// the list's own script, as on the computer.
+    func testAChoiceShowsItsWordsAndFillsInWhatFollows() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let form = FormModel(model: model)
+        await form.readFields()
+        let branch = try XCTUnwrap(form.fields.first { $0.name == "branch" })
+        XCTAssertEqual(branch.options?.contains("JED"), true)
+        XCTAssertEqual(branch.optionLabels?.contains("Jeddah"), true)
+        let filled = await form.fill(["branch": "JED", "plan": "G", "qty": "3", "price": "250"])
+        XCTAssertTrue(filled)
+        XCTAssertNil(form.error)
+        let values = Dictionary(uniqueKeysWithValues: form.fields.map { ($0.name, $0.value) })
+        XCTAssertEqual(values["branch_code"], "JED")
+        XCTAssertEqual(values["plan_name"], "Gold cover")
+        XCTAssertEqual(values["total"], "750")
+        model.close()
+    }
+
+    private func widget(_ name: String, in model: DocumentModel) throws -> PDFAnnotation {
+        try XCTUnwrap(model.pdf?.page(at: 0)?.annotations.first { $0.fieldName == name && $0.type == "Widget" })
+    }
+
+    private func values(in model: DocumentModel) async throws -> [String: String] {
+        let form = FormModel(model: model)
+        await form.readFields()
+        return Dictionary(form.fields.map { ($0.name, $0.value) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// What is filled in on the page itself is held by PDFKit alone until it
+    /// is brought into the file: Save does, and the form works itself out.
+    func testWhatIsFilledInOnThePageIsSaved() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let original = model.bytes
+        try widget("qty", in: model).widgetStringValue = "3"
+        try widget("price", in: model).widgetStringValue = "250"
+        model.typing.began(in: UIView())
+        try await model.save()
+        XCTAssertNil(model.typing.refusal)
+        let saved = try Data(contentsOf: try XCTUnwrap(model.url))
+        XCTAssertTrue(saved.starts(with: original), "an update of the file")
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["qty"], "3")
+        XCTAssertEqual(kept["price"], "250")
+        XCTAssertEqual(kept["total"], "750")
+        model.close()
+    }
+
+    /// A mark reads the pages again from the file: it must not take away
+    /// what was typed on them a moment before.
+    func testAMarkKeepsWhatWasFilledInOnThePage() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        let editor = AnnotationEditor(model: model)
+        try widget("qty", in: model).widgetStringValue = "2"
+        model.typing.began(in: UIView())
+        editor.addShape(.rectangle, in: CGRect(x: 40, y: 40, width: 60, height: 30), on: 0)
+        await editor.settle()
+        XCTAssertNil(editor.error)
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["qty"], "2")
+        XCTAssertEqual(editor.annotations.count, 1)
+        model.close()
+    }
+
+    /// One answer the form does not take is said, and the others are kept.
+    func testAnAnswerTheFormRefusesDoesNotTakeTheOthersWithIt() async throws {
+        let model = try await PartB.loadedModel("choices-calc", in: folder)
+        try widget("qty", in: model).widgetStringValue = "7"
+        try widget("price", in: model).widgetStringValue = "250"
+        model.typing.began(in: UIView())
+        await model.typing.keep()
+        XCTAssertNotNil(model.typing.refusal, "a list of 1 to 5 has no 7")
+        let kept = try await values(in: model)
+        XCTAssertEqual(kept["price"], "250")
+        XCTAssertNotEqual(kept["qty"], "7")
+        model.close()
+    }
+
+    /// Only looked at: nothing to save.
+    func testAFormOnlyTappedIsNotChanged() async throws {
+        let model = try await PartB.loadedModel("break-hr", in: folder)
+        model.typing.began(in: UIView())
+        await model.typing.keep()
+        XCTAssertFalse(model.isEdited)
+        XCTAssertNil(model.typing.refusal)
+        XCTAssertFalse(model.typing.mayHaveTyped)
+        model.close()
+    }
 }

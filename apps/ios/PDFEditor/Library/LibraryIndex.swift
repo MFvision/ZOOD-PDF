@@ -138,7 +138,7 @@ struct TagRule: Codable, Identifiable, Hashable, Sendable {
     var id: String { tag + "|" + words.joined(separator: ",") }
 }
 
-struct LibraryStats: Decodable, Sendable {
+struct LibraryStats: Decodable, Hashable, Sendable {
     let documents: Int
     let pages: Int
     let words: Int
@@ -256,6 +256,16 @@ actor LibraryIndex {
         struct Answer: Decodable { let documents: Int }
         let answer: Answer = try await call("library.forget", Args(handle: try requireHandle(), keys: keys))
         documents = answer.documents
+    }
+
+    /// Only what is written in them goes: the documents stay in the index,
+    /// with their tags, until they are read again. Answers which of `keys`
+    /// the index has.
+    func forgetWords(keys: [String]) async throws -> [String] {
+        struct Args: Encodable { let handle: Int; let keys: [String]; let words = true }
+        struct Answer: Decodable { let forgotten: [String] }
+        let answer: Answer = try await call("library.forget", Args(handle: try requireHandle(), keys: keys))
+        return answer.forgotten
     }
 
     // MARK: - Reading

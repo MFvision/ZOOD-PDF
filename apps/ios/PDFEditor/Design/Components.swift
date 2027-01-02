@@ -21,6 +21,23 @@ extension ButtonStyle where Self == PressableStyle {
     static var pressable: PressableStyle { PressableStyle() }
 }
 
+/// Side by side, and one under the other when the person reads with the
+/// largest letters: squeezed into one line there, a button's word broke in
+/// its middle ("St/op"), and in Arabic its joined letters came apart
+/// (2026-12-31). Its buttons are `fixedSize`, so that a word stays whole.
+struct RowOrStack<Content: View>: View {
+    var spacing: CGFloat = Space.x4
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var letters
+
+    var body: some View {
+        let layout = letters.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
+            : AnyLayout(HStackLayout(spacing: spacing))
+        layout { content() }
+    }
+}
+
 /// The toolbar's title block: the document's name and, under it, its
 /// state — "Page 3 of 9", "Edited" — the one place these are shown.
 struct ToolbarStatus: View {
@@ -55,6 +72,15 @@ struct ToolbarStatus: View {
         }
         // Two elements, the name and the state: VoiceOver reads them in
         // turn, and the state keeps its identifier whatever it says.
+    }
+}
+
+extension UIKeyboardType {
+    /// The keyboard for a number. An iPad's number pad floats beside its
+    /// field, and on Go to page it lay over Cancel and the field itself
+    /// (run 53024763879); the docked keyboard's figures cover nothing.
+    @MainActor static var digits: UIKeyboardType {
+        UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad
     }
 }
 

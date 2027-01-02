@@ -12,12 +12,12 @@ final class ArabicScreensUITests: XCTestCase {
         continueAfterFailure = true
     }
 
-    private func launch(tour: Bool = false) -> XCUIApplication {
+    private func launch(tour: Bool = false, language: String = "ar", more: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-AppleLanguages", "(ar)", "-AppleLocale", "ar_SA", "-language", "ar",
+            "-AppleLanguages", "(\(language))", "-AppleLocale", language == "ar" ? "ar_SA" : "en_US", "-language", language,
             "-appearance", "light", "-theme", "zood", "-warraqFresh", "1",
-        ] + (tour ? ["-warraqOnboarding", "show"] : [])
+        ] + (tour ? ["-warraqOnboarding", "show"] : []) + more
         app.launch()
         return app
     }
@@ -57,10 +57,14 @@ final class ArabicScreensUITests: XCTestCase {
         let english = Set(words.filter(isEnglish)).sorted()
         XCTAssertTrue(english.isEmpty, "\(name) speaks English in the Arabic app: \(english.joined(separator: " | "))")
         XCTAssertFalse(words.isEmpty, "\(name) shows something")
+        photograph("arabic-\(name)")
+    }
+
+    private func photograph(_ name: String) {
         guard let directory = ProcessInfo.processInfo.environment["WARRAQ_STORE_DIR"], !directory.isEmpty else { return }
         let folder = URL(filePath: directory, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "arabic-\(name).png"))
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: folder.appending(path: "\(name).png"))
     }
 
     private func open(_ tool: String, in app: XCUIApplication) -> Bool {
@@ -81,7 +85,9 @@ final class ArabicScreensUITests: XCTestCase {
         for _ in 0..<5 {
             pause(1)
             if tap() { return true }
-            app.swipeUp()
+            // On the iPad the middle of the window can be the document's
+            // column: a swipe there leaves Home where it was.
+            if phone { app.swipeUp() } else { element(app, "library.home").swipeUp() }
         }
         return false
     }
@@ -110,6 +116,38 @@ final class ArabicScreensUITests: XCTestCase {
         try look(app, "help-end")
         report.tap()
         try look(app, "help-report")
+    }
+
+    /// With the largest letters a person can choose, a button's word stays in
+    /// one piece: broken over two lines, the button stands taller than it is
+    /// wide, and Arabic's joined letters come apart.
+    func testTheLargestLettersKeepWordsWhole() throws {
+        let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        let folder = FileManager.default.temporaryDirectory.appending(path: "letters-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let source = try XCTUnwrap(Bundle(for: Self.self).url(forResource: PartBApp.invoice, withExtension: "pdf"))
+        for name in ["فاتورة 1", "فاتورة 2"] { try FileManager.default.copyItem(at: source, to: folder.appending(path: "\(name).pdf")) }
+        func isWhole(_ button: XCUIElement, _ name: String) {
+            XCTAssertGreaterThan(button.frame.width, button.frame.height, "\(name) (\(button.label)) is broken over lines: \(button.frame)")
+        }
+        for language in ["ar", "en"] {
+            let app = launch(language: language, more: ["-warraqImport", folder.path] + largest)
+            XCTAssertTrue(element(app, "library.home").waitForExistence(timeout: 90), "Home")
+            let index = app.buttons.matching(NSPredicate(format: "identifier IN {'library.stopIndexing', 'library.indexNow'}")).firstMatch
+            XCTAssertTrue(index.waitForExistence(timeout: 30), "the line about the index")
+            isWhole(index, "the index's button")
+            let all = element(app, "home.seeAll.documents")
+            XCTAssertTrue(all.waitForExistence(timeout: 30), "See all")
+            isWhole(all, "See all")
+            photograph("largest-home-\(language)")
+            app.terminate()
+            let one = try PartBApp.launch(language: language, fixture: PartBApp.invoice, arguments: largest)
+            let add = one.app.buttons["document.addToLibrary.strip"]
+            XCTAssertTrue(add.waitForExistence(timeout: 60), "the strip that offers to keep the file")
+            isWhole(add, "Add")
+            photograph("largest-document-\(language)")
+            one.app.terminate()
+        }
     }
 
     func testTheTourSpeaksArabic() throws {

@@ -32,8 +32,21 @@ final class LibraryUITests: XCTestCase {
         if importCorpus {
             app.launchArguments += ["-warraqImport", try corpus]
         }
+        // The app writes down the fingers that reach it: whether a switch that
+        // did not turn was never pressed or did not answer.
+        let notes = FileManager.default.temporaryDirectory.appending(path: "holdups-\(UUID().uuidString).txt")
+        holdups = notes
+        app.launchArguments += ["-warraqHoldups", notes.path]
         app.launch()
         return app
+    }
+
+    private var holdups: URL?
+
+    /// The last fingers that reached the app.
+    private func fingers() -> String {
+        guard let holdups, let lines = try? String(contentsOf: holdups, encoding: .utf8) else { return "nothing written" }
+        return lines.split(separator: "\n").filter { $0.contains("finger") }.suffix(6).joined(separator: "; ")
     }
 
     /// Waits until the index holds `count` documents (the status line's
@@ -44,8 +57,19 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["library.indexStatus"].waitForExistence(timeout: 120), "the index status line is there")
         let status = app.staticTexts["library.indexedCount"]
         let indexed = NSPredicate(format: "value.integerValue >= %d", count)
-        expectation(for: indexed, evaluatedWith: status)
-        waitForExpectations(timeout: timeout)
+        // Looked at every half minute, and written down when it has moved: seven minutes went by on an
+        // iPad with fewer than five files read, and the failure did not tell a
+        // slow reading from one that stood still (run 53095007260, 2027-01-01).
+        var (said, last): ([String], String?) = ([], nil)
+        let started = Date()
+        while Date().timeIntervalSince(started) < timeout {
+            let done = XCTNSPredicateExpectation(predicate: indexed, object: status)
+            if XCTWaiter().wait(for: [done], timeout: 30) == .completed { return }
+            let line = app.descendants(matching: .any)["library.indexStatus"].staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: ", ")
+            if line != last { said.append("\(Int(Date().timeIntervalSince(started))) s: \(line)") }
+            last = line
+        }
+        XCTFail("\(count) files are not read after \(Int(timeout)) s. \(said.joined(separator: " | "))")
     }
 
     private func search(_ query: String, in app: XCUIApplication) {
@@ -94,18 +118,10 @@ final class LibraryUITests: XCTestCase {
     func testAScanIsFoundThroughTextRecognitionAndScansOnlyFiltersToIt() throws {
         let app = try launch(language: "en")
         waitForIndex(in: app, count: 5)
-        // The bilevel scan holds Latin text ("Arial"); Vision reads it.
-        search("the", in: app)
-        app.buttons["search.filters"].tap()
-        let scansOnly = app.switches["filters.scannedOnly"]
-        XCTAssertTrue(scansOnly.waitForExistence(timeout: 10))
-        scansOnly.tap()
-        if (scansOnly.value as? String) != "1" {
-            // The tap landed beside the switch: the row's own control.
-            scansOnly.switches.firstMatch.tap()
-        }
-        XCTAssertEqual(scansOnly.value as? String, "1", "Scans only is on")
-        app.buttons["sheet.done"].tap()
+        // The last line of the scan, which Vision reads. (It asked for "the",
+        // a word the page does not hold, and was skipped every time.)
+        search("business", in: app)
+        showScansOnly(in: app)
         // The results narrow after a moment; then every document heading is the scan.
         let headings = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'search.document.'"))
         let onlyTheScan = NSPredicate { _, _ in
@@ -113,13 +129,34 @@ final class LibraryUITests: XCTestCase {
             return !ids.isEmpty && ids.allSatisfy { $0 == "search.document.scan-arial-200dpi-bilevel" }
         }
         let anyHit = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.hit.'")).firstMatch
-        if anyHit.waitForExistence(timeout: 30) {
-            expectation(for: onlyTheScan, evaluatedWith: nil)
-            waitForExpectations(timeout: 30)
-        } else {
-            // Vision read nothing usable off this bilevel scan on this simulator: say so, do not pretend.
-            throw XCTSkip("Vision found no words on scan-arial-200dpi-bilevel in this simulator")
-        }
+        XCTAssertTrue(anyHit.waitForExistence(timeout: 30), "the scan is found by a word on it: \(app.staticTexts["search.total"].label)")
+        expectation(for: onlyTheScan, evaluatedWith: nil)
+        waitForExpectations(timeout: 30)
+    }
+
+    private func showScansOnly(in app: XCUIApplication) {
+        app.buttons["search.filters"].tap()
+        let scansOnly = app.switches["filters.scannedOnly"]
+        XCTAssertTrue(scansOnly.waitForExistence(timeout: 10))
+        // The row's own switch, once, and then what it says a moment later:
+        // read at once it still said "off", and a second tap undid the first.
+        let control = scansOnly.switches.firstMatch
+        if control.exists { control.tap() } else { scansOnly.tap() }
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: scansOnly)
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: 10), .completed, "Scans only is on: \(scansOnly.value ?? "nothing"), the row at \(scansOnly.frame), its switch at \(control.exists ? control.frame : .zero), \(fingers())")
+        app.buttons["sheet.done"].tap()
+    }
+
+    /// Asked while the files are still being read: the list fills in by
+    /// itself once they are. It stayed as it was first answered.
+    func testWhatIsReadAfterTheSearchJoinsTheResults() throws {
+        let app = try launch(language: "en")
+        search("business", in: app)
+        // Scans only, so that the row is not under the fold.
+        showScansOnly(in: app)
+        let scan = app.descendants(matching: .any)["search.document.scan-arial-200dpi-bilevel"]
+        print("LIBRARY search while reading: the scan listed at once \(scan.exists), \(app.staticTexts["search.total"].label)")
+        XCTAssertTrue(scan.waitForExistence(timeout: 420), "the scan joins the results once it is read: \(app.staticTexts["search.total"].label)")
     }
 
     func testTagsAndRulesThroughTheInterface() throws {

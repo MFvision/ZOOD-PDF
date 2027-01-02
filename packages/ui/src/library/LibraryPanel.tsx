@@ -258,6 +258,11 @@ export function LibraryPanel() {
         // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
         const before = await quietly(() => store.current.readMeta());
         const records = { ...before.files };
+        // A file no longer read: the picture of its first page goes with its words.
+        if (answer.forgotten.length > 0) {
+          await orReport('libraryKeep', () => store.current.forgetThumbs(answer.forgotten), { again: true });
+          setHits((current) => current?.filter((hit) => !answer.forgotten.includes(hit.key)) ?? current);
+        }
         for (const file of answer.files) {
           if (!file.added) continue;
           records[file.key] = {
@@ -286,7 +291,7 @@ export function LibraryPanel() {
         }
       } catch (problem) {
         trouble(problem);
-        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], took: 0 });
+        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], forgotten: [], took: 0 });
       } finally {
         stopper.current = null;
         setRunning(false);

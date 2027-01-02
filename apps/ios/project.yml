@@ -71,6 +71,10 @@ targets:
         buildPhase: resources
       - path: ../../tests/fonts/Inter-Variable.ttf
         buildPhase: resources
+      # Signs and symbols in a file made a PDF, as on the computer (SIL OFL;
+      # THIRD-PARTY-NOTICES.md).
+      - path: ../../packages/ui/public/fonts/NotoSansSymbols2-Subset.ttf
+        buildPhase: resources
       # ZOOD's body face, Arabic and Latin, for the Zood theme (SIL OFL;
       # THIRD-PARTY-NOTICES.md). Its licensed headline face, ITF Huwiya
       # Arabic, is NOT in the repository: drop its .ttf files into
@@ -90,6 +94,7 @@ targets:
       - target: Widgets
       - target: ShareExtension
       - sdk: PDFKit.framework
+      - sdk: JavaScriptCore.framework
       - sdk: CoreSpotlight.framework
       - sdk: LocalAuthentication.framework
       - sdk: Vision.framework
@@ -354,6 +359,9 @@ targets:
       # Corpus files, straight from tests/corpus, copied into the test bundle.
       - path: ../../tests/corpus/arabic/generated/coretext-sfarabic-mixed-invoice.pdf
         buildPhase: resources
+      # An Arabic table, for Excel.
+      - path: ../../tests/fixtures/export/arabic-table.pdf
+        buildPhase: resources
       # One Latin line in an embedded subset font (Edit text, Automatic font).
       - path: ../../tests/fixtures/edit/own-font-subset.pdf
         buildPhase: resources
@@ -368,11 +376,34 @@ targets:
       # and re-protects it, to show a file crosses between the hosts.
       - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256.pdf
         buildPhase: resources
+      # Protected, and open to everybody: only changing it needs a password.
+      - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256-owner-only.pdf
+        buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/chrome-notonaskh-justified-3pages.pdf
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/variant-arabic-metadata-outlines-annots.pdf
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/chrome-cairo-mixed-invoice.pdf
+        buildPhase: resources
+      # Words of another look, underlined and crossed-out ones, a coloured
+      # table and charts, for the conversions to and from Office.
+      - path: ../../tests/corpus/convert/letter-ar.docx
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/report-ar.doc
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/report-ar.rtf
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/budget-ar.xls
+        buildPhase: resources
+      - path: ../../tests/fixtures/legacy/slides-ar.ppt
+        buildPhase: resources
+      - path: ../../tests/fixtures/convert-quality/mixed-looks.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/convert-quality/lined-words.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/convert-quality/doc-tables.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/create/charts.pptx
         buildPhase: resources
       - path: ../../tests/corpus/arabic/generated/coretext-albayan-tashkeel.pdf
         buildPhase: resources
@@ -428,11 +459,27 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/scan/whiteboard.jpg
         buildPhase: resources
+      # A page for each place a redacted word was once left in
+      # (packages/core/warraq-core/tests/phone_redact.rs).
+      - path: ../../tests/fixtures/redact/hidden-words
+        type: folder
+        buildPhase: resources
       # Redact and Prepare form: the redaction contract (Latin, Arabic with
       # tashkeel, emails, phones) and a flat Arabic invoice with its truth.
       - path: ../../tests/fixtures/redact/contract.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
+        buildPhase: resources
+      # My details' break-test (docs/bugs/BUGS.md, I1 to I5): a made-up form
+      # with dates and short boxes, and one with several blanks on a line.
+      - path: ../../tests/fixtures/forms/break-hr.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/en-form.pdf
+        buildPhase: resources
+      # Forms that work themselves out, by their own functions and by lists.
+      - path: ../../tests/fixtures/forms/rating-own-scripts.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/choices-calc.pdf
         buildPhase: resources
     dependencies:
       - target: PDFEditor
@@ -455,6 +502,9 @@ targets:
     platform: iOS
     sources:
       - path: PDFEditorUITests
+      # Asks for its password: what is taken from it does not (OpensWithoutUITests).
+      - path: ../../tests/corpus/arabic/generated/variant-encrypted-aes256.pdf
+        buildPhase: resources
       # A small corpus the Library test imports and indexes.
       - path: ../../tests/corpus/arabic/generated/coretext-sfarabic-mixed-invoice.pdf
         buildPhase: resources
@@ -482,6 +532,27 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/scan/whiteboard.jpg
         buildPhase: resources
+      # The papers in the App Store's pictures (scripts/ios/store-samples.mjs).
+      - path: ../../tests/fixtures/store/store-guide.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-invoice-en.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-leave.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-leave-en.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-poem.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-quote.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-quote-en.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-report.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/store/store-report-en.pdf
+        buildPhase: resources
       # The signing test signs a corpus file with this before it launches the
       # app on it, so the interface is shown a real signature to report on.
       # Compare's other version: the three-page file with one line added
@@ -494,6 +565,10 @@ targets:
       - path: ../../tests/fixtures/redact/contract.pdf
         buildPhase: resources
       - path: ../../tests/fixtures/forms/ar-invoice.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/break-hr.pdf
+        buildPhase: resources
+      - path: ../../tests/fixtures/forms/notes-box.pdf
         buildPhase: resources
     dependencies:
       - target: PDFEditor

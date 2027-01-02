@@ -181,7 +181,7 @@ fn link_id(k: usize, entry: &Object) -> String {
 }
 
 impl PdfDocument {
-    fn resolved<'a>(&'a self, o: &'a Object) -> &'a Object {
+    pub(crate) fn resolved<'a>(&'a self, o: &'a Object) -> &'a Object {
         match o {
             Object::Reference(id) => self.doc.get_object(*id).unwrap_or(o),
             other => other,

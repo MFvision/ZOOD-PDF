@@ -23,6 +23,7 @@ pub mod images;
 pub mod library;
 pub mod links;
 pub mod marks;
+pub mod mend;
 pub mod ocr;
 pub mod pages;
 pub mod panes;

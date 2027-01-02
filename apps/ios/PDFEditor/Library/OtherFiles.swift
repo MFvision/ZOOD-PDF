@@ -33,7 +33,7 @@ enum OtherFiles {
     }
 
     /// The prefix of the folders the copies are kept in, each in its own.
-    private static let folderPrefix = "preview-"
+    static let folderPrefix = "preview-"
 
     /// A copy of `url` in the app's temporary folder, under its own name, for
     /// the previewer to read. Read in step with anything else using the file
