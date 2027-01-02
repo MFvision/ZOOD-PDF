@@ -4,6 +4,10 @@
 //! field fonts do not have either: a tick, an arrow, Turkish, Greek or
 //! Cyrillic letters. All of those were stored in the field and drawn as
 //! nothing in the saved file (the break-test of 2026-12-31).
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+
+use lopdf::{Object, ObjectId};
 use warraq_text::mirror_bracket;
 use warraq_text::normalize::is_mark_or_control;
 
@@ -13,6 +17,8 @@ use super::{visual_runs_in, Direction, Error, Result, ShapedGlyph, Shaper};
 
 /// Faces read of one call; the rest are ignored.
 const MAX_FACES: usize = 4;
+/// Fonts of the form's own looked into; no form has more.
+const MAX_OWN_FONTS: usize = 64;
 /// What each embedded face is called in the file.
 const NAMES: [&str; MAX_FACES] = ["WarraqArabic", "WarraqText", "WarraqSigns", "WarraqMore"];
 
@@ -47,6 +53,8 @@ pub(super) struct Face<'a> {
 
 pub(super) struct Faces<'a> {
     list: Vec<Face<'a>>,
+    /// The letters of the form's own fonts, each font read once.
+    own: RefCell<HashMap<ObjectId, Option<HashSet<char>>>>,
 }
 
 /// Glyphs in visual order, each with the face it is in.
@@ -95,7 +103,10 @@ impl<'a> Faces<'a> {
         if list.is_empty() {
             return Err(Error::Font("no face to draw with".into()));
         }
-        Ok(Self { list })
+        Ok(Self {
+            list,
+            own: RefCell::default(),
+        })
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Face<'a>> {
@@ -134,6 +145,22 @@ impl<'a> Faces<'a> {
             let one: &str = c.encode_utf8(&mut one);
             is_quiet(c) || self.list.iter().any(|face| face.shaper.covers(one))
         })
+    }
+
+    /// Whether the form's own font `id` has no drawing of some letter of
+    /// `text`. Not known is no.
+    pub fn own_font_lacks(&self, doc: &lopdf::Document, id: ObjectId, text: &str) -> bool {
+        let mut own = self.own.borrow_mut();
+        if own.len() >= MAX_OWN_FONTS && !own.contains_key(&id) {
+            return false;
+        }
+        own.entry(id)
+            .or_insert_with(|| crate::ownfont::letters_of(doc, &Object::Reference(id)))
+            .as_ref()
+            .is_some_and(|has| {
+                text.chars()
+                    .any(|c| !c.is_whitespace() && !is_quiet(c) && !has.contains(&c))
+            })
     }
 
     fn face_for(&self, c: char, order: &[usize]) -> usize {

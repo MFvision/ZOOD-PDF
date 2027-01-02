@@ -137,7 +137,8 @@ by it.
 
 A form may leave the size of an answer's letters to the reader (`/DA (/Helv 0 Tf …)`). Acrobat gives that to
 every new text field, so it is common. In ZOOD nothing could be typed into such a field: the cursor stood in
-it and every key was lost. An Arabic answer already there was not to be seen. 0.4.45 has the same lines (read, not run).
+it and every key was lost. An Arabic answer already there was not to be seen. The released 0.4.45 does the
+same, measured in the app installed on Windows (GitHub, run 53292586366).
 
 - **Cause.** EmbedPDF gives the field's box the size the file gives, here 0, and a browser types nothing into
   a box whose letters have no size. Filling from My details and by talking worked, because they write the
@@ -180,6 +181,22 @@ and the system's, which ends an app that has no window at all (`RunEvent::ExitRe
 
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
+
+## Answers in a form's own font lost letters (2027-01-02, L193, found beside L192)
+
+- **Fault.** A form that carries its own font most often carries only the letters it came with. PDFium writes a
+  new answer in that font all the same: "Team" typed into such a field was empty once it was left, or boxes
+  and letters over one another, on the page and in the saved file. The value itself was kept.
+- **Repair, saved file.** `own_font_lacks` (`appearance.rs`) reads which letters the font in the field's picture
+  has; where the answer needs another, the picture is drawn in ZOOD's own face, as for Arabic.
+- **Repair, page on screen.** A field filled in here in any but a standard font goes on showing its own box
+  (`fieldText.ts`, `FIELD_OWN_GLOBAL` in `vite/embedPatches.ts`), drop-downs too. Its frame is drawn where the
+  form leaves the frame's width to the reader, and its words stand in the middle or at the right where the form
+  has them so: fields with Arabic, which show their own box already, had lost both on the screen.
+- **Not touched:** an answer that came with the file in such a font is shown as the file has it, until changed.
+- **Tests.** `e2e/form-own-font.spec.ts` (an answer, a drop-down, the frame and side; the first two on the page and in the saved file;
+  all three fail before),
+  `letters_a_forms_own_font_was_cut_from_are_drawn` in `appearance.rs`. Linux only.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

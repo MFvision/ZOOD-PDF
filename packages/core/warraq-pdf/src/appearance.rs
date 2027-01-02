@@ -206,6 +206,52 @@ impl PdfDocument {
         self.redraw(&[font], fields, &BTreeSet::new(), None)
     }
 
+    /// Whether the file carries the font's letters.
+    fn embedded(&self, font: &Dictionary) -> bool {
+        let descriptor = |d: &Dictionary| {
+            d.get(b"FontDescriptor")
+                .ok()
+                .map(|fd| self.resolve(fd))
+                .and_then(|fd| fd.as_dict().ok().cloned())
+                .is_some_and(|fd| {
+                    fd.has(b"FontFile") || fd.has(b"FontFile2") || fd.has(b"FontFile3")
+                })
+        };
+        if descriptor(font) {
+            return true;
+        }
+        font.get(b"DescendantFonts")
+            .ok()
+            .map(|d| self.resolve(d))
+            .and_then(|d| d.as_array().ok().and_then(|a| a.first().cloned()))
+            .map(|d| self.resolve(&d))
+            .and_then(|d| d.as_dict().ok().cloned())
+            .is_some_and(|d| descriptor(&d))
+    }
+
+    /// Whether the picture `old` of a field sets its text in a font the file
+    /// carries that has no drawing of some letter of `text`.
+    fn own_font_lacks(
+        &self,
+        old: &Option<Stream>,
+        ops: &Option<Vec<Operation>>,
+        text: &str,
+        faces: &Faces,
+    ) -> bool {
+        let font = || -> Option<ObjectId> {
+            let ops = ops.as_deref()?;
+            let (start, end) = text_block(ops)?;
+            let named = ops.get(start..end)?.iter().find(|op| op.operator == "Tf")?;
+            let name = named.operands.first()?.as_name().ok()?;
+            let resources = self.resolve(old.as_ref()?.dict.get(b"Resources").ok()?);
+            let fonts = self.resolve(resources.as_dict().ok()?.get(b"Font").ok()?);
+            let id = fonts.as_dict().ok()?.get(name).ok()?.as_reference().ok()?;
+            let font = self.doc.get_dictionary(id).ok()?;
+            self.embedded(font).then_some(id)
+        };
+        font().is_some_and(|id| faces.own_font_lacks(&self.doc, id, text))
+    }
+
     /// Whether a widget's appearance shows text in fonts the file carries:
     /// at least one embedded, and none that is neither embedded nor one of
     /// the standard fourteen. A browser's own drawing of Arabic — a system
@@ -233,33 +279,12 @@ impl PdfDocument {
         let Some(Object::Dictionary(fonts)) = fonts else {
             return false;
         };
-        let embedded = |font: &Dictionary| -> bool {
-            let descriptor = |d: &Dictionary| {
-                d.get(b"FontDescriptor")
-                    .ok()
-                    .map(|fd| self.resolve(fd))
-                    .and_then(|fd| fd.as_dict().ok().cloned())
-                    .is_some_and(|fd| {
-                        fd.has(b"FontFile") || fd.has(b"FontFile2") || fd.has(b"FontFile3")
-                    })
-            };
-            if descriptor(font) {
-                return true;
-            }
-            font.get(b"DescendantFonts")
-                .ok()
-                .map(|d| self.resolve(d))
-                .and_then(|d| d.as_array().ok().and_then(|a| a.first().cloned()))
-                .map(|d| self.resolve(&d))
-                .and_then(|d| d.as_dict().ok().cloned())
-                .is_some_and(|d| descriptor(&d))
-        };
         let mut any = false;
         for (_, font) in fonts.iter().take(64) {
             let Object::Dictionary(font) = self.resolve(font) else {
                 return false;
             };
-            if embedded(&font) {
+            if self.embedded(&font) {
                 any = true;
                 continue;
             }
@@ -784,10 +809,15 @@ impl PdfDocument {
         let force = !comment && !forced.is_empty() && self.within(id, forced);
         // Signs and letters the standard fonts lack, when there are faces
         // for them and one has each: half a value drawn is no better.
-        let signs = beyond_standard(&text);
-        let signs_drawn = signs && faces.has_more() && faces.cover(&text);
+        // So are letters the form's own font was cut from: a font embedded
+        // with only the letters the form came with draws nothing for the
+        // rest of an answer, and "Team" was an empty field (2027-01-02).
         let arabic = needs_shaping(&text);
         let otherwise = arabic || formatted || red || force || stale_label;
+        let drawable = faces.has_more() && faces.cover(&text);
+        let signs_drawn = drawable
+            && (beyond_standard(&text)
+                || (!otherwise && !comment && self.own_font_lacks(&old, &old_ops, &text, faces)));
         if !otherwise && !signs_drawn {
             return None;
         }
@@ -1748,6 +1778,52 @@ mod tests {
             filled("plain1", "✓", &[AMIRI]).2,
             AppearanceReport::default()
         );
+    }
+
+    /// A form whose own font was cut to the letters it came with: the other
+    /// engine writes a new answer in it all the same, and nothing is drawn.
+    #[test]
+    fn letters_a_forms_own_font_was_cut_from_are_drawn() {
+        let faces: &[&[u8]] = &[AMIRI, INTER, SIGNS];
+        let answered = |value: &str| {
+            let opened = PdfDocument::open(corpus(PDFLIB_FORM), None).unwrap();
+            let mut doc = PdfDocument::open(corpus(PDFLIB_FORM), None).unwrap();
+            let id = field(&doc, "رقم الهوية");
+            let set = doc.doc.get_dictionary_mut(id).unwrap();
+            set.set("V", utf16(value));
+            let kids = set.get(b"Kids").unwrap().as_array().unwrap();
+            let widget = kids[0].as_reference().unwrap();
+            let (mut stream, _) = appearance(&doc, widget);
+            // As PDFium writes it: a letter with no code goes in as itself.
+            let codes: String = value
+                .encode_utf16()
+                .map(|u| {
+                    format!(
+                        "{:04X}",
+                        "1098765432"
+                            .find(u as u8 as char)
+                            .map_or(u, |i| i as u16 + 12)
+                    )
+                })
+                .collect();
+            stream.dict.remove(b"Filter");
+            stream.content =
+                format!("/Tx BMC q BT 0 g 0 11 Td /Amiri-Regular 12 Tf <{codes}> Tj ET Q EMC")
+                    .into_bytes();
+            let drawn = doc.doc.add_object(stream);
+            doc.set_normal_appearance(widget, drawn).unwrap();
+            let report = doc.fix_appearances_with(faces, Some(&opened)).unwrap();
+            let (fonts, missing) = fonts_used(&appearance(&doc, widget).1);
+            assert!(!missing, "{value} has an empty box");
+            let again = doc.fix_appearances_with(faces, Some(&opened)).unwrap();
+            assert_eq!(again, AppearanceReport::default(), "{value}, once more");
+            (report.fields, fonts)
+        };
+        let sans = String::from_utf8(font_name(1)).unwrap();
+        assert_eq!(answered("Team 12"), (1, vec![sans]));
+        // What the font has is left in it, and so is what no face has.
+        assert_eq!(answered("9876"), (0, vec!["Amiri-Regular".into()]));
+        assert_eq!(answered("漢").0, 0);
     }
 
     #[test]

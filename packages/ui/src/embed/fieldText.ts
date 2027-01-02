@@ -1,4 +1,5 @@
-import { standardFontCssProperties } from '@embedpdf/models';
+import { PdfStandardFont, standardFontCssProperties } from '@embedpdf/models';
+import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { widthAtOne } from './textFace';
 import type { FaceCss } from './textFace';
 
@@ -52,22 +53,44 @@ export function fieldTextSize(widget: FieldWidget, value: string, widthOf = widt
   const tall = (height - 2 * edge) / LINE;
   const words = value.slice(0, MOST_MEASURED);
   const boxes = flag & COMB ? (widget.field.maxLen ?? 0) : 0;
-  const face = standardFontCssProperties(widget.fontFamily ?? -1) as FaceCss;
+  const face = standardFontCssProperties(widget.fontFamily ?? PdfStandardFont.Unknown) as FaceCss;
   const wide = boxes > 0 ? width / boxes : (width - 2 * edge) / Math.max(0.001, words ? widthOf(face, words) : 0.001);
   const size = Math.min(tall, wide);
   if (!pdfiums) return Math.max(LEAST, Math.min(MOST, size)) || LEAST;
   return STEPS.filter((step) => step <= size).pop() ?? LEAST;
 }
 
-/** The global the patched viewer asks (`FIELD_SIZE_GLOBAL` in `vite/embedPatches.ts`; a test holds the two together). */
+/** The globals the patched viewer asks (`FIELD_SIZE_GLOBAL` and `FIELD_OWN_GLOBAL` in `vite/embedPatches.ts`; a test holds them together). */
 export const FIELD_SIZE_HOOK = '__warraqEmbedFieldSize';
+export const FIELD_OWN_HOOK = '__warraqEmbedFieldOwn';
 
-/** Before a file is opened: the viewer asks as it draws a field. Returns the removal. */
-export function installFieldText(): () => void {
+/** A field's value as it changes. */
+type Changes = { onFieldValueChange?: (listener: (event: { annotationId: string; widget: FieldWidget }) => void) => () => void };
+
+/**
+ * Before a file is opened: the viewer asks as it draws a field. Returns the
+ * removal.
+ *
+ * A form's own font most often holds only the letters the form came with.
+ * PDFium writes a new answer in it all the same, and its picture of the field
+ * has gaps or nothing: "Team" was gone once the field was left (2027-01-02).
+ * The core puts the saved file right (`fix_appearances`); on the page, a field
+ * in any but a standard font goes on showing its own box once it was filled in.
+ */
+export function installFieldText(registry: PluginRegistry): () => void {
+  const filled = new Set<string>();
+  const form = registry.getPlugin('form')?.provides?.() as Changes | undefined;
+  const stop = form?.onFieldValueChange?.(({ annotationId, widget }) => {
+    if ((widget.fontFamily ?? PdfStandardFont.Unknown) === PdfStandardFont.Unknown) filled.add(annotationId);
+  });
   const host = globalThis as Record<string, unknown>;
-  const hook = (widget: FieldWidget, value: unknown) => fieldTextSize(widget, typeof value === 'string' ? value : '');
-  host[FIELD_SIZE_HOOK] = hook;
+  const size = (widget: FieldWidget, value: unknown) => fieldTextSize(widget, typeof value === 'string' ? value : '');
+  const own = (id: string) => filled.has(id);
+  host[FIELD_SIZE_HOOK] = size;
+  host[FIELD_OWN_HOOK] = own;
   return () => {
-    if (host[FIELD_SIZE_HOOK] === hook) delete host[FIELD_SIZE_HOOK];
+    stop?.();
+    if (host[FIELD_SIZE_HOOK] === size) delete host[FIELD_SIZE_HOOK];
+    if (host[FIELD_OWN_HOOK] === own) delete host[FIELD_OWN_HOOK];
   };
 }

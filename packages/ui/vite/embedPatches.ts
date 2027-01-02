@@ -101,6 +101,9 @@ export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
 /** The global Warraq's page sets to the size of the letters in a field that leaves it to the reader (`src/embed/fieldText.ts`). */
 export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
 
+/** The global it sets to whether a field was filled in here in a font that may lack the letters (`src/embed/fieldText.ts`). */
+export const FIELD_OWN_GLOBAL = '__warraqEmbedFieldOwn';
+
 /**
  * The method Warraq puts on the viewer's selection plugin, asked when a
  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
@@ -122,6 +125,9 @@ const getter = (key: string, english: string) => `get ${key}(){return ${t(englis
 /** In a form field's fill view: whether its text has letters PDFium's field fonts cannot draw. */
 const OWN_TEXT = '/[^\\u0000-\\u00ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
+/** …or may have: filled in here, in a font of the form's own (`t` is the field's widget). */
+const OWN_FONT = `!!globalThis.${FIELD_OWN_GLOBAL}?.(t.id)`;
+
 /** …and whether it is written right to left (Arabic, Hebrew), so it starts at the field's right edge. */
 const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t?.field?.value??""))';
 
@@ -131,7 +137,7 @@ const RTL_TEXT = '/[\\u0590-\\u08ff]/.test(String(u.current?.value??"")+String(t
  * value the form stores for the option, or nothing at all for words its
  * field fonts cannot draw.
  */
-const OWN_OPTION = '(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])))';
+const OWN_OPTION = `(!!m[0]&&(m[0]!==a.value||/[^\\u0000-\\u00ff]/.test(m[0])||${OWN_FONT}))`;
 
 /**
  * In a drop-down's own drawing of itself (`t` is the field's widget, `e.scale`
@@ -148,7 +154,7 @@ const OWN_FRAME =
  * while PDFium's picture cannot be right (`OWN_OPTION`).
  */
 const DRAWS_ITSELF =
-  '((e,t)=>!!(e.flag&Qt.CHOICE_EDIT)||!!t&&(t!==e.value||/[^\\u0000-\\u00ff]/.test(t)))' +
+  `((e,n)=>!!(e.flag&Qt.CHOICE_EDIT)||!!n&&(n!==e.value||/[^\\u0000-\\u00ff]/.test(n)||${OWN_FONT}))` +
   '(t.field,((t.field.options||[]).find(e=>e.isSelected)||{}).label)';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
@@ -460,8 +466,13 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: 'Arabic typed into a form field vanished from the page once the field was left',
     find: 'visibility:c?"hidden":"visible"}}),Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c?1:0}',
     replace:
-      `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
-      `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+      `visibility:c||${OWN_TEXT}||${OWN_FONT}?"hidden":"visible"}}),` +
+      `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}||${OWN_FONT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+  },
+  {
+    why: 'a form field that shows its own text set it at the left where the form has it in the middle or at the right',
+    find: 'color:t.fontColor,...v,fontSize:y,padding:`${f}px ${f}px`}),[',
+    replace: 'color:t.fontColor,...v,fontSize:y,padding:`${f}px ${f}px`,textAlign:1===t.textAlign?"center":2===t.textAlign?"right":"start"}),[',
   },
   {
     // A field whose letters size themselves (`0 Tf`, Acrobat's own default)
@@ -816,6 +827,23 @@ const utf8Named = (name: string) =>
  * put in may hold a quote mark `'` or a line's end of its own.
  */
 export const ENGINE_PATCHES: EmbedPatch[] = [
+  {
+    // A field that shows its own text (Arabic, or letters its font lacks) has
+    // its picture put away, and its frame with it: the frame has no width of
+    // its own where the form leaves it to the reader, and then it is 1 (ISO
+    // 32000-2, table 168). And its words stood at the left where the form
+    // sets them in the middle or at the right (`/Q`), 2027-01-02.
+    why: 'a form field that shows its own text lost its frame, and the side its text is set from',
+    find:
+      'const { width: strokeWidth } = this.getBorderStyle(annotationPtr);\\n    return {\\n      pageIndex: page.index,\\n' +
+      '      id: index,\\n      type: PdfAnnotationSubtype.WIDGET,\\n',
+    replace:
+      'const border = this.getBorderStyle(annotationPtr);\\n    const strokeWidth = border.ok || !strokeColor ? border.width : 1;\\n' +
+      '    const side = this.memoryManager.malloc(4);\\n' +
+      '    const textAlign = this.pdfiumModule.FPDFAnnot_GetNumberValue(annotationPtr, "Q", side) ? this.pdfiumModule.pdfium.getValue(side, "float") : 0;\\n' +
+      '    this.memoryManager.free(side);\\n    return {\\n      textAlign,\\n      pageIndex: page.index,\\n' +
+      '      id: index,\\n      type: PdfAnnotationSubtype.WIDGET,\\n',
+  },
   // The name of a form field. This PDFium writes it as bare UTF-8, which every
   // reader takes for Latin letters: an Arabic name was garbled in the file,
   // and garbled once more each time the field was written again (2026-12-31).

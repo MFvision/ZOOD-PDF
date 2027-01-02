@@ -342,6 +342,12 @@ impl Codec {
     }
 }
 
+/// The characters a font of the file can draw, by what it says of itself;
+/// `None` when it does not say.
+pub(crate) fn letters_of(doc: &lopdf::Document, font: &Object) -> Option<HashSet<char>> {
+    Some(Codec::read(doc, font)?.chars.keys().copied().collect())
+}
+
 /// A font's name without the tag of a subset.
 fn bare(name: &str) -> &str {
     match name.split_once('+') {

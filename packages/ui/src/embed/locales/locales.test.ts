@@ -138,14 +138,16 @@ describe("the patches of EmbedPDF's engine", () => {
     }
   });
 
-  // Each line a patch adds is whole statements, so it can be checked alone:
-  // a slip in one would stop the engine in every host, seen only when run.
+  // Each line a patch adds is whole statements, or whole entries of an object,
+  // so it can be checked alone: a slip in one would stop the engine in every
+  // host, seen only when run.
   it('add lines that parse', () => {
+    const entry = /^\s*[\w$]+,$/;
     for (const patch of ENGINE_PATCHES) {
       const before = patch.find.split('\\n');
       const added = patch.replace.split('\\n').filter((line) => !before.includes(line));
       expect(added.length, patch.why).toBeGreaterThan(0);
-      for (const line of added) expect(() => new Script(`(function () { ${line} })`), line).not.toThrow();
+      for (const line of added) expect(() => new Script(entry.test(line) ? `({ ${line} })` : `(function () { ${line} })`), line).not.toThrow();
     }
     expect(() => new Script('(function () { if (x { })')).toThrow();
   });

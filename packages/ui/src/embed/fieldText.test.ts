@@ -1,6 +1,7 @@
+import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { describe, expect, it } from 'vitest';
-import { FIELD_SIZE_GLOBAL } from '../../vite/embedPatches';
-import { FIELD_SIZE_HOOK, fieldTextSize, installFieldText } from './fieldText';
+import { FIELD_OWN_GLOBAL, FIELD_SIZE_GLOBAL } from '../../vite/embedPatches';
+import { FIELD_OWN_HOOK, FIELD_SIZE_HOOK, fieldTextSize, installFieldText } from './fieldText';
 import type { FieldWidget } from './fieldText';
 
 const field = (width: number, height: number, more: Partial<FieldWidget> = {}): FieldWidget => ({ rect: { size: { width, height } }, fontSize: 0, fontFamily: 4, field: {}, ...more });
@@ -36,12 +37,19 @@ describe('the size of the letters in a form field', () => {
     }
   });
 
-  it('is asked for under the name the viewer knows, and taken away with the viewer', () => {
-    expect(FIELD_SIZE_HOOK).toBe(FIELD_SIZE_GLOBAL);
+  it('is asked for under the names the viewer knows, and taken away with the viewer', () => {
+    expect([FIELD_SIZE_HOOK, FIELD_OWN_HOOK]).toEqual([FIELD_SIZE_GLOBAL, FIELD_OWN_GLOBAL]);
     const host = globalThis as Record<string, unknown>;
-    const remove = installFieldText();
+    let changed: (event: { annotationId: string; widget: FieldWidget }) => void = () => {};
+    const form = { onFieldValueChange: (listener: typeof changed) => ((changed = listener), () => (changed = () => {})) };
+    const remove = installFieldText({ getPlugin: () => ({ provides: () => form }) } as unknown as PluginRegistry);
     expect((host[FIELD_SIZE_GLOBAL] as (widget: FieldWidget, value: unknown) => number)(field(0, 0), null)).toBe(4);
+    // Filled in, in a font of the form's own (-1) or a standard one.
+    const own = host[FIELD_OWN_GLOBAL] as (id: string) => boolean;
+    changed({ annotationId: 'cut', widget: field(1, 1, { fontFamily: -1 }) });
+    changed({ annotationId: 'helvetica', widget: field(1, 1) });
+    expect(['cut', 'helvetica', 'untouched'].map(own)).toEqual([true, false, false]);
     remove();
-    expect(host[FIELD_SIZE_GLOBAL]).toBeUndefined();
+    expect([host[FIELD_SIZE_GLOBAL], host[FIELD_OWN_GLOBAL]]).toEqual([undefined, undefined]);
   });
 });
