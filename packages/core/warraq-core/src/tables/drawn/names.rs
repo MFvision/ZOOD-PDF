@@ -266,10 +266,39 @@ fn a_name_that_fills_its_column_does_not_run_into_the_next_one() {
                 let word = ["شاغرة", "مباعة", "فيصل"][k % 3];
                 rows.push(["9,313", "860", word, name]);
             }
-            let filled = width(names[0]) + PAD + room - PAD;
+            let filled = width(names[0]) + room;
             let page = sheet(&rows, [60.0, 60.0, 60.0, filled]);
             assert_eq!(read(&page.table()), rows, "{long} of 5, {room}");
         }
+    }
+}
+
+/// Titles of two lines stand over as many columns as the rows under them have:
+/// where the names in those filled their column, each line of the titles came
+/// out as a row of its own.
+#[test]
+fn titles_of_two_lines_stay_one_row_over_names_that_fill_their_column() {
+    let name = "فيلا بحديقة ودورين";
+    let lines = [
+        ["عدد الدفعات", "الأشهر المتبقية", "حالة العقد", ""],
+        ["المتأخرة", "للمستأجر", "الحالية", "الوحدة"],
+    ];
+    let titles = [
+        "عدد الدفعات المتأخرة",
+        "الأشهر المتبقية للمستأجر",
+        "حالة العقد الحالية",
+        "الوحدة",
+    ];
+    for room in [4.0, 6.0, 9.0] {
+        let mut rows = lines.to_vec();
+        for k in 0..10 {
+            let name = if k % 5 < 3 { name } else { "قاعة" };
+            rows.push(["9,313", "860", ["شاغرة", "مباعة", "فيصل"][k % 3], name]);
+        }
+        let page = sheet(&rows, [80.0, 90.0, 65.0, width(name) + room]);
+        let mut whole = vec![titles];
+        whole.extend_from_slice(&rows[2..]);
+        assert_eq!(read(&page.table()), whole, "{room}");
     }
 }
 
@@ -283,7 +312,7 @@ fn a_note_over_two_columns_is_not_cut_at_a_blank() {
     }
     let note = "البيع قيد التنفيذ";
     rows.insert(5, ["9,313", "860", "", note]);
-    let right = width("البيع قيد") + PAD + SPACE - PAD;
+    let right = width("البيع قيد") + SPACE;
     let page = sheet(&rows, [60.0, 60.0, 60.0, right]);
     let found = said(&page).concat();
     assert!(
