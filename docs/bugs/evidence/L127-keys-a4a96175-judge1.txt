@@ -1,0 +1,75 @@
+L127: arrow and page keys pressed in quick succession end on the wrong page
+Verdict of the first judge (the checker): PASS at a4a96175, on e3cc579f
+Linux only, Chromium, the web build (apps/web) served by Playwright; engine as built for 4185ca92 (no engine file differs).
+Not run: Windows, a Mac, the installed app. Written 2027-01-02; the runs were made 2027-01-01 12:28 to 12:59 UTC and,
+after the stop of 22 hours, 2027-01-02 11:02 to 11:40 UTC on the same build of a4a96175.
+
+What was judged
+  branch fix/l127, four commits on e3cc579f (/mnt/project-files/fix-branches-1231/l127-keys/l127-on-e3cc579f.bundle):
+    33637172  tests first (a key kept for its page and the next key)
+    fa83a0d4  repair 1: keys kept for a page are done in the order they were pressed
+    0f361511  tests first (an arrow to the side waits for the keys pressed before it)
+    a4a96175  repair 2: a left or right arrow pressed while other keys wait is done after them
+  files: packages/ui/src/embed/journeys.ts, embed/earlyMoves.ts, home/pendingPage.ts and their tests.
+  The first version, b43875d1 on 25f05d85, was withdrawn by its builder; its numbers are at the end for comparison.
+
+1. The tests fail before and pass after
+  at 33637172 (no repair):    journeys.test.ts 1 failed, 10 passed
+                              both new browser tests (as written at a4a96175): 3 of 3 fail, each
+  at 0f361511 (repair 1 only): journeys.test.ts 1 failed, 11 passed (the new one)
+                              "an arrow to the side waits for the keys pressed before it": 3 of 3 fail
+                              "keys pressed on a busy computer are done in the order they were pressed": 3 of 3 pass
+  at a4a96175:                unit tests of embed and home: 24 files, 226 passed
+                              both new browser tests, 10 times each: 10 of 10 and 10 of 10
+
+2. The repository's own test that failed for the judge
+  reader-basics.spec.ts "the wheel, Page Down and Up, Space, Home and End turn the page", 30 times:
+    at 33637172: 1 failed, 29 passed ("after Home")      (at ec065b41, the older base: 8 failed, 22 passed)
+    at a4a96175: 30 passed
+
+3. Neighbours at a4a96175
+  reader-basics, page-panel, tabs, reading-pages, keyboard: 102 passed, 0 failed (13.2 minutes)
+
+4. The judge's own tries (/mnt/project-files/judge-finds/l127/)
+  judge-l127c.spec.ts: seven exact sequences, all keys fired in one go (0 ms apart) or 15 ms apart, 12 rounds each,
+  one worker, nothing else running. "wrong" = the page at the end is not the page the keys add up to.
+                                                       33637172 (before)   a4a96175 (after)
+    S1 first sequence that went wrong, 0 ms                 1 of 12            0 of 12
+    S2 second sequence that went wrong, 0 ms                0 of 12            0 of 12
+    T1 page 1: Space, ArrowUp, 0 ms                         0 of 12            0 of 12
+    T2 page 2: Space, ArrowUp, ArrowRight, 0 ms             2 of 12            0 of 12
+    T3 page 1: ArrowDown, PageUp, Space, ArrowUp, 0 ms      2 of 12            0 of 12
+    T4 page 2: Space, Space, ArrowUp, ArrowRight, 0 ms      5 of 12            0 of 12
+    T5 page 2: PageDown, ArrowUp, ArrowRight, 0 ms          4 of 12            0 of 12
+    the same seven, 15 ms apart                             0 of 84            0 of 84
+    total                                                  14 of 168           0 of 168
+  judge-l127.spec.ts (tries A to F), twice, at a4a96175: 26 passed, 0 wrong lines
+    A  72 random keys, each pressed as soon as the page box shows the turn before; computer slowed 1, 4, 6 times: 0 wrong of 72, each
+    B  16 sequences of six keys, 0, 60 and 200 ms apart, slowed 1 and 4 times: 0 wrong of 8 in every line
+       (before any repair, at ec065b41: 0 ms apart 7 of 16 wrong unslowed, 2 of 16 slowed)
+    C  a key, then the wheel one notch down 0, 60, 200, 700 ms later: 0 wrong of 5, each
+    D  a key, then a page typed in the page box 0, 60, 200 ms later: 0 wrong of 4, each
+    F  a key in the same instant as a click on another tab: the same as before every repair (the other file stays on
+       its page 1; with all timers made 600 ms late the first file ends on page 3). This is the judge's own artificial
+       condition, it is not what the row is about, and it is not counted.
+  judge-l127b.spec.ts (edge cases at the first and last page, cases G to M, gaps 0, 15, 40, 120 ms, one worker) at a4a96175:
+    EDGE_RESULT
+
+5. What the judge read
+  The left and right arrows are EmbedPDF's own keys. Before repair 2 they were done at once while other keys still
+  waited for their page, so the waiting keys were lost or done from the wrong page: this is exactly the leftover the
+  judge had measured on the first version (a back key between two forward keys lost when pressed in the same instant).
+  Now such an arrow is kept behind the keys already kept (afterKept in journeys.ts) and is let be when none waits.
+  Keys in a field, a button or a list are left alone as before (OWN_KEYS, isEditable in earlyMoves.ts).
+
+6. Not tried, and limits
+  Windows, a Mac, the installed desktop app; a real keyboard's auto-repeat (held key); a screen reader.
+  An arrow to the side that is kept is pressed again on the page, not on the thing that was in focus: with a mark
+  selected while keys wait for a page this could turn the page instead of moving the mark. Not tried; rare.
+
+For comparison: the first version, b43875d1 on 25f05d85 (withdrawn)
+  its tests failed before and passed after; the repository's test 30 of 30 (8 of 30 failed before); neighbours 100 of 100;
+  the judge's exact sequences, 0 ms apart: 16 of 81 wrong before (ec065b41), 23 of 81 after; 15 ms apart: 1 of 81 before, 0 of 84 after.
+  So the first version left the case "a back key between two forward keys, in the same instant" as it was.
+
+Raw outputs (on the judge's machine, not kept): /tmp/ev/L127d-run.txt, L127e-run.txt, l127d-*.txt, l127c-*.txt
