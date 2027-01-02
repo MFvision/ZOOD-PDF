@@ -1,0 +1,71 @@
+L129, second half: a date, phone number, account number or range of an Arabic page in Word, PowerPoint, Excel and a web page
+Repair judged: d8fdfda0 (tests 14483cd6), two commits on 3d203fa6; bundle /mnt/project-files/fix-branches-1231/dates-in-word/.
+Third judge ("Check phone and Ask ZOOD fixes"), written 01-02 13:15 UTC. LINUX ONLY.
+The made files were opened in LibreOffice (Word, PowerPoint) and Chrome (web page; each Excel cell as a line of its own),
+and every number compared with the page by the PLACES of its figures, as a person sees it. REAL Word, PowerPoint and Excel
+are not here: for Word the repair rests on the standard's rule (a number is a run without <w:rtl/>), which nobody has seen
+in Word itself. The Mac app's engine (PDFium) was not run: this tip does not hold L145's repair, so that gate is at the join.
+Tools, pages and tables: /mnt/project-files/judge3/l129w/ (mk.mjs, mk2.mjs, edit129.mjs, j-l129.spec.ts, seen.py,
+within.py, same.py, cells.mjs, exp.sh; results/).
+
+1. Its own tests, before (14483cd6 = tests only) and after (d8fdfda0)
+   export/numbers.test.ts: cannot run before (its module is the repair); 9 passed after.
+   warraq-core mixed_lines: 13 passed, 1 failed before; 14 passed after.
+   e2e export.spec.ts + export-office.spec.ts + mixed-lines.spec.ts: 1 failed (the new one), 13 passed before; 14 passed after.
+2. Neighbours on the repair: src/export 214 passed (2 skipped); warraq-text 119 passed; lint and types of the interface
+   clean; clippy with CI's Rust (1.100.1) on warraq-text and warraq-core clean; the engine builds for the browser.
+
+3. My own pages, through the real Export tool on both builds (seven formats a page)
+   "wrong" = the figures of a number of the page do not stand in that order in any line of the made file.
+
+   a) 18 pages, 304 lines: dates with hyphens, slashes and dots, phones with hyphens, blanks and brackets, ranges, account
+      numbers, times, money, percents, Arabic figures; at the start, middle and end of a sentence, before a Latin word, before
+      a figure, in brackets, two in one sentence, in a table; from Chrome (three fonts) and LibreOffice (two); each both set
+      from the left as its writer meant and typed bare.
+   kind                numbers  wrong before  wrong after
+   all                    1790           406           27
+   docx                    358            76            0
+   html                    358            80            5
+   pptx                    358            77            0
+   t.docx                  358            79            4
+   xlsx                    358            94           18
+      The 27 left are the same before and after and are not turned numbers: 16 are dates alone in a table cell, which Excel
+      keeps as real dates; 11 are lines that flowing Word and the web page join into one paragraph, where a number then
+      breaks over two lines (see row L217 for the joining).
+   b) 2 pages of things that hold figures and hyphens but are not numbers to set apart: e-mail, web and file names,
+      codes (ISO-9001-2015, AB-1234-56, 2026-SAVE-50), a version, an IBAN, an IP address, links.
+   kind                numbers  wrong before  wrong after
+   all                     235            45            0
+   docx                     47             9            0
+   html                     47             9            0
+   pptx                     47             9            0
+   t.docx                   47             9            0
+   xlsx                     47             9            0
+      No hidden sign lands inside an e-mail address, a web address, a link's target, a code or a file name.
+   c) 8 pages whose words were typed or corrected in ZOOD itself (the engine's text.replace, as Edit does).
+   kind                numbers  wrong before  wrong after
+   all                     600           112            6
+   docx                    120            18            0
+   html                    120            25            3
+   pptx                    120            25            1
+   t.docx                  120            25            1
+   xlsx                    120            19            1
+      The 6 left are joined lines, and one page on which Edit had already broken a phone number over two lines (Edit's own
+      half of this row is not under this tip).
+   Together: 2,625 sightings, 563 wrong before, 33 after. Right before and wrong after: NONE.
+
+4. Nothing else changes
+   My 28 pages: in Word (both ways), PowerPoint, Excel, web page and Markdown the text of every file is the same before and
+   after once U+200E and U+200F are taken out; plain text is the very same, byte for byte.
+   71 real and sample PDFs to Word, PowerPoint and Excel, one at a time on each build: 67 convert (4 ask for a password,
+   scans without words give no Excel), the same on both. 64 files have the very same text; 3 differ only by the hidden
+   signs, all of them round percents. One checked by eye (an InDesign guide): the page shows "75%", Word showed "%75"
+   before and shows "75%" after.
+
+5. Limits, all said by the builder or seen here
+   - An Excel cell that holds only a number is as it was (a real date stays a date).
+   - Plain text (.txt) is as it is read, on purpose.
+   - A number copied out of the made file together with its neighbours carries the hidden sign with it.
+   - The iPhone's own Word writer is not repaired (its own row).
+   - Seen in one real PDF, the same before and after, not this row: "501(c)(3)" and "#1Lib1Ref" in an Arabic line come out
+     as "3)501(c" and "1Lib1Ref#"; the engine reads them so on both builds.
