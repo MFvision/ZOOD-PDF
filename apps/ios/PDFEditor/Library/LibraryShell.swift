@@ -240,6 +240,7 @@ struct LibraryShell: View {
                 }
             } else if width > 0, restored {
                 regular
+                    .onAppear { DebugLaunch.note("columns are up, \(Int(width)) points wide") }
             } else {
                 // Built once it is known how wide the window is and which
                 // document it opens with (`columns(for:)`).
