@@ -63,6 +63,8 @@ function route(words: string, list: BookEntry[]): string {
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
   const ofThePage = asksOfThePage(words);
+  // Of all that was said, as the island asks it: without the reason "the picture black" was gone.
+  const mayDoIt = aCommandMayDoIt(words);
   const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || saidInPassing(words) || asksOfAnother(words);
   if (!question && (about || ofThePage || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
@@ -78,7 +80,7 @@ function route(words: string, list: BookEntry[]): string {
     const page = settingsPageAsked(words);
     if (page !== undefined) return `page:${page ?? 'general'}`;
   }
-  if (!question && !asksTheWorld(words) && (!ofThePage || aCommandMayDoIt(words))) {
+  if (!question && !asksTheWorld(words) && (!ofThePage || mayDoIt)) {
     const picked = fuzzyPick(words, list, true, !ofThePage);
     if (picked) return picked.kind === 'book' ? `book:${picked.step.id}` : `setting:${picked.ask.entry.id}=${picked.ask.value ?? ''}`;
     const offers = fuzzyOffers(words, list, true, !ofThePage).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
