@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chosenChips } from '../ai/chat/chips';
 import { answerIn } from '../ai/chat/prompts';
-import { LAYOUT_COMMANDS, declaresRightToLeft, rememberZoom, rememberedZoom } from '../embed/embedSettings';
+import { LAYOUT_COMMANDS, declaresRightToLeft, forgetZooms, rememberZoom, rememberedZoom } from '../embed/embedSettings';
 import { partOfDay } from '../home/Greeting';
 import { patternName } from '../quick/output';
 import { ringToolsFor } from '../quick/plan';
@@ -37,6 +37,11 @@ describe('settings that change what the app does', () => {
     expect(rememberedZoom('a.pdf')).toBe(1.46);
     expect(rememberedZoom('b.pdf')).toBe('fit-page');
     expect(rememberedZoom('c.pdf')).toBeNull();
+    // Taken off the recent files, and all of them cleared: no name stays.
+    forgetZooms('a.pdf');
+    expect([rememberedZoom('a.pdf'), rememberedZoom('b.pdf')]).toEqual([null, 'fit-page']);
+    forgetZooms();
+    expect([...items.values()].join()).not.toContain('b.pdf');
     Reflect.deleteProperty(globalThis, 'localStorage');
   });
 
