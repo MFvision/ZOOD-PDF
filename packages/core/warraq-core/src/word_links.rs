@@ -10,7 +10,7 @@
 //!
 //! Only a place that lies close round words is theirs. A button, or a card one
 //! can press anywhere, is drawn by the page and stays with its drawing.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use warraq_pdf::Matrix;
 use warraq_render::LookLine;
@@ -119,9 +119,18 @@ fn is_under_a_row(page: &[Row], (from, to): (f32, f32), top: f32, baseline: f32)
         && over.any(|row| (0.0..=UNDER * row.size).contains(&(top - row.baseline)))
 }
 
-/// The line of a paragraph a place lies close round words of, and how; `page`
-/// are all the rows of its page.
-fn round_words(lines: &[TextLine], page: &[Row], (x, y, w, h): Rect) -> Option<(usize, Link)> {
+/// The words a place lies round: their line of a paragraph, and how.
+struct Round {
+    line: usize,
+    link: Link,
+    /// Whether it lies over the white before its words too, which it may only
+    /// where the link began in the row above.
+    goes_on: bool,
+}
+
+/// The words of a paragraph a place lies close round; `page` are all the rows
+/// of its page.
+fn round_words(lines: &[TextLine], page: &[Row], (x, y, w, h): Rect) -> Option<Round> {
     lines.iter().enumerate().find_map(|(at, line)| {
         let (size, baseline) = set(line);
         let (above, below) = ((baseline - y) / size, (y + h - baseline) / size);
@@ -138,22 +147,76 @@ fn round_words(lines: &[TextLine], page: &[Row], (x, y, w, h): Rect) -> Option<(
         // wider than the word, and the blank before it, that had no room there.
         let next = lines.get(at + 1);
         let white = next.map_or(0.0, |next| first_word(next) / size + BESIDE);
-        if right > BESIDE && right <= white && letters_in(line, to, f32::MAX).is_none() {
-            right = left.max(0.0);
-        } else if left > BESIDE && left <= white && letters_in(line, f32::MIN, from).is_none() {
-            left = right.max(0.0);
+        let ends = [
+            letters_in(line, f32::MIN, from).is_none(),
+            letters_in(line, to, f32::MAX).is_none(),
+        ];
+        let is_after = [left, right].map(|side| side > BESIDE && side <= white);
+        let is_after = [is_after[0] && ends[0], is_after[1] && ends[1]];
+        // And has it begin in the next row at the other edge, over the white
+        // before the words where a text is set in the middle, or Arabic to the
+        // left (row L225). The row above shows where that edge is, but for the
+        // first word of this one, that had no room there.
+        let above_it = at.checked_sub(1).and_then(|at| lines.get(at)).map(Row::of);
+        let room = first_word(line) + BESIDE * size;
+        let is_before = above_it.map_or([false; 2], |row| {
+            [
+                left > BESIDE && ends[0] && x >= row.from - room,
+                right > BESIDE && ends[1] && x + w <= row.to + room,
+            ]
+        });
+        let is_white = [is_after[0] || is_before[0], is_after[1] || is_before[1]];
+        // Without the row above it would be a button as often as not.
+        let goes_on = is_white == [true; 2] || (is_white != [false; 2] && is_after == [false; 2]);
+        let close = |side: f32| if side > BESIDE { 0.0 } else { side.max(0.0) };
+        let (was_left, was_right) = (left, right);
+        if is_white[0] {
+            left = close(was_right);
         }
-        (left.abs() <= BESIDE && right.abs() <= BESIDE).then(|| {
-            let link = Link {
+        if is_white[1] {
+            right = close(was_left);
+        }
+        (left.abs() <= BESIDE && right.abs() <= BESIDE).then(|| Round {
+            line: at,
+            link: Link {
                 ids: vec![],
                 left,
                 right,
                 above: if is_later { ABOVE_PUT } else { above },
                 below,
-            };
-            (at, link)
+            },
+            goes_on,
         })
     })
+}
+
+/// A link of the page that lies close round words of a paragraph.
+struct Found {
+    id: String,
+    round: Vec<Round>,
+    places: Vec<Rect>,
+}
+
+/// Those of them whose words say they are links: one that lies over the white
+/// before its words does where a link that does the same is in the row above.
+fn that_go_on(mut found: Vec<Found>, acts: &HashMap<String, usize>) -> Vec<Found> {
+    // One that falls away can be what the next row's leaned on.
+    loop {
+        let rows: HashSet<(usize, usize)> = (found.iter())
+            .filter_map(|link| Some((*acts.get(&link.id)?, link)))
+            .flat_map(|(act, link)| link.round.iter().map(move |round| (act, round.line)))
+            .collect();
+        let many = found.len();
+        found.retain(|link| {
+            let act = acts.get(&link.id);
+            let above = |line: usize| Some((*act?, line.checked_sub(1)?));
+            (link.round.iter().filter(|round| round.goes_on))
+                .all(|round| above(round.line).is_some_and(|above| rows.contains(&above)))
+        });
+        if found.len() == many {
+            return found;
+        }
+    }
 }
 
 /// A blank is a link's only between two words that are. The place of a link
@@ -171,28 +234,36 @@ fn only_between(words: &mut [Word]) {
 }
 
 impl OwnLinks {
-    fn of(how: &HeldText, page: &[Row], links: Vec<(String, Vec<[f32; 4]>)>) -> OwnLinks {
-        let mut own = OwnLinks::default();
+    /// The links close round words of a text, as many as can be its own.
+    fn found(how: &HeldText, page: &[Row], links: Vec<(String, Vec<[f32; 4]>)>) -> Vec<Found> {
+        let mut found = vec![];
         let Some(back) = how.upright.invert().filter(|back| squared(*back)) else {
-            return own;
+            return found;
         };
-        let mut here: Vec<Vec<(LookLine, Has)>> = vec![vec![]; how.lines.len()];
         for (id, places) in links {
-            if own.links.len() >= MAX_LINKS {
+            if found.len() >= MAX_LINKS {
                 break;
             }
             let places: Vec<Rect> = (places.into_iter())
                 .map(|[x, y, w, h]| turned_box(back, (x, y, w, h)))
                 .collect();
             // One that is on other words too stays as it is.
-            let round: Option<Vec<(usize, Link)>> = (places.iter())
+            let round: Option<Vec<Round>> = (places.iter())
                 .map(|place| round_words(&how.lines, page, *place))
                 .collect();
-            let Some(round) = round.filter(|round| !round.is_empty()) else {
-                continue;
-            };
+            if let Some(round) = round.filter(|round| !round.is_empty()) {
+                found.push(Found { id, round, places });
+            }
+        }
+        found
+    }
+
+    fn of(how: &HeldText, found: Vec<Found>) -> OwnLinks {
+        let mut own = OwnLinks::default();
+        let mut here: Vec<Vec<(LookLine, Has)>> = vec![vec![]; how.lines.len()];
+        for Found { id, round, places } in found {
             let bit = 1 << own.links.len();
-            for ((line, _), (x, y, w, _)) in round.iter().zip(places) {
+            for (Round { line, .. }, (x, y, w, _)) in round.iter().zip(places) {
                 let look = LookLine {
                     from: x,
                     to: x + w,
@@ -203,7 +274,7 @@ impl OwnLinks {
                 here[*line].push((look, bit));
             }
             // Of a link of more rows, as the place that reaches up the least.
-            let all = round.into_iter().map(|(_, link)| link);
+            let all = round.into_iter().map(|round| round.link);
             let one = all.reduce(|a, b| if b.above < a.above { b } else { a });
             own.links.extend(one.map(|link| Link {
                 ids: vec![id],
@@ -335,11 +406,10 @@ impl Document {
         let page = self.edit_text(index)?;
         let page = page.held.iter().filter(|text| text.upright == how.upright);
         let page: Vec<Row> = page.flat_map(|text| &text.lines).map(Row::of).collect();
-        let mut own = OwnLinks::of(how, &page, links);
-        let ids: Vec<&str> = (own.links.iter().flat_map(|link| &link.ids))
-            .map(String::as_str)
-            .collect();
+        let found = OwnLinks::found(how, &page, links);
+        let ids: Vec<&str> = found.iter().map(|link| link.id.as_str()).collect();
         let acts = self.pdf.link_acts(index, &ids)?;
+        let mut own = OwnLinks::of(how, that_go_on(found, &acts));
         own.join(&acts);
         Ok(own)
     }
