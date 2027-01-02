@@ -2203,6 +2203,13 @@ const THEIRS = {
   'e2e.unrelated': { keep: 'me' },
 };
 
+/**
+ * Not something the person has: the number of the last thing stored, which the
+ * computer app raises with every one (`state/keptBeside.ts`, L178). The settings
+ * that were reset are stored, so it goes up; nothing else may have moved.
+ */
+const WRITES = 'zood.keptAt';
+
 test('Reset all settings puts every setting back exactly as it comes, and touches nothing else the person has', async ({ page, context, stayLocal: _ }) => {
   expect(Object.keys(MINE).sort(), 'a choice of the person’s own for every setting').toEqual(Object.keys(DEFAULT_SETTINGS).sort());
   const errors = watch(page);
@@ -2243,7 +2250,8 @@ test('Reset all settings puts every setting back exactly as it comes, and touche
   await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: unknown }).ring)).toEqual({ ring: true, background: false, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true });
 
   const after = await everythingKept(page);
-  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'warraq.preferences', 'e2e.host'].includes(key)));
+  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'warraq.preferences', 'e2e.host', WRITES].includes(key)));
+  expect(Number(after.storage[WRITES]), 'a number, and no less than it was').toBeGreaterThanOrEqual(Number(before.storage[WRITES] ?? 0));
   expect(untouched(after.storage), 'nothing else kept in the app was changed: recent files, starred, My details, signatures, counts').toEqual(untouched(before.storage));
   expect(after.databases, 'versions, recovery copies, chats and the Library are as they were').toEqual(before.databases);
   for (const [key, value] of Object.entries({ ...THEIRS, 'zood.zooms': zooms })) expect(JSON.parse(after.storage[key] ?? 'null'), key).toEqual(value);
@@ -2276,7 +2284,8 @@ test('the resets of one part (the drop panel, the shortcuts) put back that part 
 
   const after = await everythingKept(page);
   // Starting the panel again clears its counts, as it says; nothing else.
-  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'zood.dropUse', 'e2e.host'].includes(key)));
+  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'zood.dropUse', 'e2e.host', WRITES].includes(key)));
+  expect(Number(after.storage[WRITES]), 'a number, and no less than it was').toBeGreaterThanOrEqual(Number(before.storage[WRITES] ?? 0));
   expect(untouched(after.storage)).toEqual(untouched(before.storage));
   expect(after.databases).toEqual(before.databases);
   expect(errors).toEqual([]);
