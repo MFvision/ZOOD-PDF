@@ -119,7 +119,7 @@ async function saveAs(folder, name) {
   console.log(`the Save window, as it is answered:\n${describe(asked.slice(-25))}`);
   await key('enter');
   // Beside the file, or in the folder the system's window offers for what is made from it.
-  const places = [folder, ...['Downloads', 'Documents', 'Desktop'].map((one) => join(homedir(), one)), homedir()];
+  const places = [folder, ...readdirSync(work).map((one) => join(work, one)), ...['Downloads', 'Documents', 'Desktop'].map((one) => join(homedir(), one)), homedir()];
   const into = await until(`${name} on the disk`, () => places.find((one) => existsSync(join(one, name))), 60_000).catch((why) => {
     const made = spawnSync('find', [homedir(), work, '/private/tmp', '-type', 'f', '-mmin', '-2', '-iname', '*.pdf'], { encoding: 'utf8' }).stdout;
     throw new Error(`${why.message}; PDFs written in the last two minutes: ${made.trim() || 'none'}`);
@@ -222,9 +222,12 @@ const THINGS = {
     await press('AXCheckBox', 'Place signature');
     await sleep(1000);
     console.log(`the signatures offered:\n${describe(await tree())}`);
-    await press('AXImage', 'Signature').catch(() => press('AXButton', /Signature/));
-    await ask({ do: 'click', x: 470, y: 600 });
-    await sleep(1500);
+    // The mouse itself: the picture is no button, and does not answer a press by name.
+    await click('AXImage', 'Signature');
+    await until('the list of signatures to go', async () => !(await tree()).some((one) => is(one, 'AXButton', 'Remove signature')));
+    await sleep(800);
+    await ask({ do: 'click', x: 540, y: 200 });
+    await sleep(2000);
     const path = await save(folder);
     const bytes = readFileSync(path).toString('latin1');
     const { result } = await callOn('forms.inspect', path);
@@ -246,6 +249,8 @@ const THINGS = {
     const first = await callOn('images.list', path, { page: 0 });
     const words = (await textOf(path)).trim();
     must(first.result.images.length > 0 || words.length > 20, 'something is on the printed sheet');
+    console.log(`printed: ${words.replace(/\s+/g, ' ').slice(0, 400)}`);
+    for (const word of ['Contract between', 'Keep this line']) must(words.includes(word), `the printed sheet has "${word}"`);
   },
 };
 
