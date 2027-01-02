@@ -1,5 +1,5 @@
 import type { TextDirection, TextLineData, TextLink } from '../core/types';
-import type { OwnRun } from './looks';
+import type { Outline, OwnRun } from './looks';
 import type { ExportFont, ExportParagraph } from './paragraphs';
 import { numbersOf } from './numbers';
 import type { Stretch } from './numbers';
@@ -366,7 +366,7 @@ export interface LayoutTable extends ExportTable {
   size: number;
   font?: ExportFont;
   /** For each cell of `rows`: its text's colour (`rrggbb`) and place, and its own face and size where they differ from the table's. */
-  looks: ({ color: string; place: CellPlace; hidden?: boolean; font?: ExportFont; size?: number; runs?: OwnRun[] } | null)[][];
+  looks: ({ color: string; outline?: Outline; place: CellPlace; hidden?: boolean; font?: ExportFont; size?: number; runs?: OwnRun[] } | null)[][];
   /** Points between a cell's side and its text, the same each side: the usual inset of its cells. */
   margin: number;
 }

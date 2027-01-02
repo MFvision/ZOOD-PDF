@@ -120,6 +120,7 @@ interface RunLook {
   font?: ExportFont;
   size: number;
   color: string;
+  outline?: OwnLook['outline'];
   direction: SlideText['direction'];
   raised?: OwnLook['raised'];
   underline?: OwnLook['underline'];
@@ -128,7 +129,7 @@ interface RunLook {
 
 /**
  * A run's properties, in the schema's order (rFonts, b, bCs, i, iCs, strike,
- * color, sz, szCs, u, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
+ * outline, color, sz, szCs, u, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
  * into exactly, as wide as the page had it. `number`: it stands from the left,
  * and its hyphens would be signs of the right in a run from there.
  */
@@ -137,19 +138,22 @@ function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { wi
   const bold = (text.font?.weight ?? 400) >= 600;
   const italic = text.font?.italic ?? false;
   const size = halfPoints(text.size * scale);
-  const colour = /^[0-9a-f]{6}$/i.test(text.color) ? text.color.toUpperCase() : '000000';
+  const own = text.outline?.hollow ? text.outline.color : text.color;
+  const colour = /^[0-9a-f]{6}$/i.test(own) ? own.toUpperCase() : '000000';
   return (
     '<w:rPr>' +
     `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` +
     (bold ? '<w:b/><w:bCs/>' : '') +
     (italic ? '<w:i/><w:iCs/>' : '') +
     (text.strike ? '<w:strike/>' : '') +
+    (text.outline?.hollow ? '<w:outline/>' : '') +
     `<w:color w:val="${colour}"/>` +
     `<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>` +
     (text.underline ? '<w:u w:val="single"/>' : '') +
     (fit ? `<w:fitText w:val="${fit.width}" w:id="${fit.id}"/>` : '') +
     (text.raised ? `<w:vertAlign w:val="${text.raised > 0 ? 'superscript' : 'subscript'}"/>` : '') +
     (text.direction === 'rtl' && !number ? '<w:rtl/>' : '') +
+    (text.outline && !text.outline.hollow && !hidden ? `<w14:textOutline w14:w="6350"><w14:solidFill><w14:srgbClr w14:val="${text.outline.color}"/></w14:solidFill></w14:textOutline>` : '') +
     // A scan's text: there to find and copy, not to see.
     (hidden ? '<w14:textFill><w14:noFill/></w14:textFill>' : '') +
     '</w:rPr>'
@@ -334,7 +338,7 @@ export function layoutTableXml(table: LayoutTable, scale: number, hidden: boolea
       const fits = box && box[3] < table.size * 1.8 && box[2] >= room * 0.75 && box[2] <= room * 1.05 && text.length > 1;
       const fit = fits ? { width: Math.max(1, twips(box[2] * scale)), id: (fitIds += 1) } : undefined;
       const properties = propertiesOf(
-        { font: look?.font ?? table.font, size: look?.size ?? table.size, color: look?.color ?? '000000', direction: cellRtl ? 'rtl' : 'ltr' },
+        { font: look?.font ?? table.font, size: look?.size ?? table.size, color: look?.color ?? '000000', outline: look?.outline, direction: cellRtl ? 'rtl' : 'ltr' },
         scale,
         hidden || look?.hidden === true,
         fit,

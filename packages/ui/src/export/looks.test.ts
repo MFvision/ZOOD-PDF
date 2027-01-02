@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TextRunData } from '../core/types';
-import { cellRuns, joinedRuns, mainLook, near, ownRuns, readable, readableRuns, shownColor, styledPieces } from './looks';
+import { cellRuns, joinedRuns, mainLook, near, outlinedRuns, outlineOf, ownRuns, readable, readableRuns, shownColor, styledPieces } from './looks';
 
 const arial = { family: 'Arial', weight: 400, italic: false };
 const bold = { ...arial, weight: 700 };
@@ -82,6 +82,26 @@ describe('words of another look', () => {
       { text: 'e', look: { size: 9 } },
       { text: 'f' },
     ]);
+  });
+
+  it('says what the line round letters is, and when nothing but it is seen', () => {
+    // LibreOffice's "Outline": white inside, on white paper. A browser's white words with a black edge, on navy.
+    expect(outlineOf('FFFFFF', '000000', 'FDFDFD')).toEqual({ color: '000000', hollow: true });
+    expect(outlineOf('FFFFFF', '000000', '0B1B4A')).toEqual({ color: '000000', hollow: false });
+    // Not filled at all.
+    expect(outlineOf('C21807', 'C21807', 'FFFFFF')).toEqual({ color: 'C21807', hollow: true });
+    // An edge in the colour of the page is not seen.
+    expect(outlineOf('000000', 'FFFFFF', 'FFFFFF')).toBeUndefined();
+    const hollow = { color: 'FFFFFF', outline: '000000' };
+    const line = { text: 'one two', runs: [run(0, 4), run(4, 7, hollow)] };
+    expect(mainLook([line])).not.toHaveProperty('outline');
+    const own = outlinedRuns(ownRuns(line, main), main, 'FFFFFF');
+    expect(own).toEqual([{ from: 4, to: 7, look: { color: 'FFFFFF', outline: { color: '000000', hollow: true } } }]);
+    expect(readableRuns(own)).toEqual(own);
+    // And a plain word among outlined ones.
+    const most = mainLook([{ text: 'ab three', runs: [run(0, 3), run(3, 8, hollow)] }]);
+    expect(most).toMatchObject({ color: 'FFFFFF', outline: '000000' });
+    expect(ownRuns({ text: 'ab three', runs: [run(0, 3), run(3, 8, hollow)] }, most)).toEqual([{ from: 0, to: 3, look: { color: '000000', outline: null } }]);
   });
 
   it('never leaves words in a colour that cannot be read on what is behind them', () => {

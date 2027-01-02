@@ -28,6 +28,12 @@ const SLANT: f64 = 0.3;
 /// purpose: what rounding leaves is less, and more is no writing.
 const LEANING: std::ops::RangeInclusive<f64> = 0.05..=1.0;
 
+/// The line round letters that are nothing else, in their size, is at most so
+/// thick where they are to be seen as hollow.
+const THIN_OUTLINE: f64 = 0.06;
+/// Colours no farther apart than this, in each of red, green and blue, are one.
+const SAME_COLOUR: u8 = 16;
+
 /// One glyph as it was drawn, in the space of `PositionedGlyph`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GlyphLook {
@@ -46,6 +52,10 @@ pub struct GlyphLook {
     pub leaning: bool,
     /// Red, green, blue; `None` for a pattern, and for text that is not seen.
     pub color: Option<[u8; 3]>,
+    /// The colour of a line drawn round it in another colour than it is
+    /// filled with, or that is all there is of it (the same as `color` then):
+    /// outline letters, as LibreOffice and a browser make them.
+    pub outline: Option<[u8; 3]>,
 }
 
 /// A level line the page draws, thin enough to be one under or through words.
@@ -194,6 +204,11 @@ impl LookDevice {
     }
 }
 
+/// Whether two colours are told apart by a reader.
+fn apart(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).any(|(a, b)| a.abs_diff(b) > SAME_COLOUR)
+}
+
 fn color_of(paint: &Paint<'_>) -> Option<[u8; 3]> {
     match paint {
         Paint::Color(c) => {
@@ -294,7 +309,13 @@ impl<'a> Device<'a> for LookDevice {
         match mode {
             GlyphDrawMode::Stroke(_) if filled == Some(drawn) => {
                 if let Some(last) = self.looks.glyphs.last_mut() {
-                    last.thickened = true;
+                    // Round it in its own colour it is bold; in another it is outlined.
+                    match color_of(paint) {
+                        Some(line) if last.color.is_none_or(|fill| apart(fill, line)) => {
+                            last.outline = Some(line);
+                        }
+                        _ => last.thickened = true,
+                    }
                 }
                 return;
             }
@@ -327,6 +348,19 @@ impl<'a> Device<'a> for LookDevice {
         let advance = advance
             .filter(|w| w.is_finite() && (0.0..10_000.0).contains(w))
             .map_or(0.0, |w| w * across as f32);
+        let color = match mode {
+            GlyphDrawMode::Invisible => None,
+            _ => color_of(paint),
+        };
+        // A line as thick as a stroke of the letters fills them.
+        let hollow = match mode {
+            GlyphDrawMode::Stroke(stroke) => {
+                let c = transform.as_coeffs();
+                let scale = (c[0] * c[3] - c[1] * c[2]).abs().sqrt();
+                f64::from(stroke.line_width) * scale <= f64::from(size) * THIN_OUTLINE
+            }
+            _ => false,
+        };
         looks.glyphs.push(GlyphLook {
             x,
             y,
@@ -335,10 +369,8 @@ impl<'a> Device<'a> for LookDevice {
             font,
             thickened: bold,
             leaning: LEANING.contains(&lean),
-            color: match mode {
-                GlyphDrawMode::Invisible => None,
-                _ => color_of(paint),
-            },
+            color,
+            outline: color.filter(|_| hollow),
         });
     }
     fn draw_image(&mut self, _: Image<'a, '_>, _: Affine) {}

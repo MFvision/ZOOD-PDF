@@ -11,6 +11,15 @@ import type { ExportFont } from './paragraphs';
  * 2026-12-31 a paragraph had one look, and those words came out plain.
  */
 
+/**
+ * A line round letters: its colour (`RRGGBB`), and whether nothing is seen in
+ * them but what is behind them.
+ */
+export interface Outline {
+  color: string;
+  hollow: boolean;
+}
+
 /** What a stretch has of its own; what is absent is as the rest of its paragraph. */
 export interface OwnLook {
   font?: ExportFont;
@@ -18,6 +27,8 @@ export interface OwnLook {
   size?: number;
   /** `RRGGBB`. */
   color?: string;
+  /** A line round its letters; null for none, where the rest have one. */
+  outline?: Outline | null;
   /** Above the line (a power, a footnote's number), or under it. */
   raised?: 1 | -1;
   /** A line under it, or through it. */
@@ -37,6 +48,8 @@ export interface MainLook {
   font?: ExportFont;
   size?: number;
   color?: string;
+  /** The colour of the line round its letters, as `TextRunData` has it. */
+  outline?: string;
 }
 
 /** Sizes and colours closer than this are the same to a reader, and a run each would only be in the way. */
@@ -71,9 +84,36 @@ export function shownColor(ink: string | null | undefined, main: string | undefi
   return ink === undefined && main && readable(main, paper) ? main : '000000';
 }
 
-/** `runs` without the colours that could not be read on `paper`. */
+/** How far a fill may be from what is behind it, in each of red, green and blue, and not be seen there. */
+const UNSEEN = 40;
+
+/**
+ * The line round letters filled with `color` on `ground`: outline letters, a
+ * heading's as a rule, came out filled, in the grey their thin line has in a
+ * picture of the page (L198). Undefined where there is none to be seen.
+ */
+export function outlineOf(color: string | undefined, outline: string | undefined, ground: string): Outline | undefined {
+  if (!outline || near(outline, ground)) return undefined;
+  if (!color || color === outline) return { color: outline, hollow: true };
+  // A fill in the ground's colour is left out: LibreOffice draws the fill of
+  // letters that have one and no line round them, and the words were gone.
+  return { color: outline, hollow: near(color, ground, UNSEEN) };
+}
+
+/** `runs` with the line round their letters as it is seen on `ground`. `main` is what the rest of the text is set in. */
+export function outlinedRuns(runs: readonly OwnRun[], main: MainLook, ground: string): OwnRun[] {
+  return runs.map((run) => {
+    const outline = run.look.outline;
+    if (!outline) return run;
+    const { outline: _, ...look } = run.look;
+    const seen = outlineOf(look.color ?? main.color, outline.color, ground);
+    return { ...run, look: seen ? { ...look, outline: seen } : look };
+  });
+}
+
+/** `runs` without the colours that could not be read on `paper`. Hollow letters have none. */
 export function readableRuns(runs: readonly OwnRun[], paper?: string): OwnRun[] {
-  return runs.map((run) => (run.look.color && !readable(run.look.color, paper) ? { ...run, look: { ...run.look, color: '000000' } } : run));
+  return runs.map((run) => (run.look.color && !run.look.outline?.hollow && !readable(run.look.color, paper) ? { ...run, look: { ...run.look, color: '000000' } } : run));
 }
 
 type Line = Pick<TextLineData, 'text' | 'font' | 'size' | 'runs'>;
@@ -81,21 +121,24 @@ type Line = Pick<TextLineData, 'text' | 'font' | 'size' | 'runs'>;
 /** What most of the letters of `lines` are set in. */
 export function mainLook(lines: readonly Line[]): MainLook {
   const colors = new Map<string, number>();
+  const outlines = new Map<string | undefined, number>();
   const pieces: Line[] = [];
   for (const line of lines) {
     for (const run of line.runs ?? []) {
       const text = line.text.slice(run.from, run.to);
       const letters = text.replace(/\s/g, '').length;
       if (run.color && letters > 0) colors.set(run.color, (colors.get(run.color) ?? 0) + letters);
+      if (letters > 0) outlines.set(run.outline, (outlines.get(run.outline) ?? 0) + letters);
       if (!run.raised) pieces.push({ text, font: run.font, size: run.size });
     }
   }
   const color = [...colors].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const outline = [...outlines].sort((a, b) => b[1] - a[1])[0]?.[0];
   // The line's own word on it first: it is what the rest of the export goes by.
   const own = ownType(lines);
   const other = own.font && own.size !== undefined ? {} : ownType(pieces);
   const [font, size] = [own.font ?? other.font, own.size ?? other.size];
-  return { ...(font ? { font } : {}), ...(size !== undefined ? { size } : {}), ...(color ? { color } : {}) };
+  return { ...(font ? { font } : {}), ...(size !== undefined ? { size } : {}), ...(color ? { color } : {}), ...(outline ? { outline } : {}) };
 }
 
 /** A word of Arabic: its letters join, and are cut from each other when a run ends between them. */
@@ -137,6 +180,7 @@ export function ownRuns(line: Pick<TextLineData, 'text' | 'runs'>, main: MainLoo
     if (run.raised) look.raised = run.raised > 0 ? 1 : -1;
     else if (main.size !== undefined && Math.abs(run.size - main.size) > SAME.size) look.size = run.size;
     if (run.color && main.color && !near(run.color, main.color)) look.color = run.color;
+    if (run.outline !== main.outline && (run.outline || main.outline)) look.outline = run.outline ? { color: run.outline, hollow: run.outline === (run.color ?? run.outline) } : null;
     if (run.underline) look.underline = true;
     if (run.strike) look.strike = true;
     if (Object.keys(look).length > 0) add(out, { from, to, look });
@@ -145,7 +189,7 @@ export function ownRuns(line: Pick<TextLineData, 'text' | 'runs'>, main: MainLoo
 }
 
 function alike(a: OwnLook, b: OwnLook): boolean {
-  return sameFont(a.font, b.font) && a.size === b.size && a.color === b.color && a.raised === b.raised && a.underline === b.underline && a.strike === b.strike;
+  return sameFont(a.font, b.font) && a.size === b.size && a.color === b.color && a.outline?.color === b.outline?.color && (a.outline === null) === (b.outline === null) && a.raised === b.raised && a.underline === b.underline && a.strike === b.strike;
 }
 
 /** Puts `run` after the others, as one with the last where they meet and look the same. */

@@ -107,11 +107,18 @@ fn a_word_that_is_outlined_is_set_as_its_letters_are() {
     assert_eq!(lines.len(), 9);
     for line in lines {
         let runs = line["runs"].as_array().unwrap();
-        // Plain and outlined, bold, outlined.
+        // Plain, outlined, bold, outlined.
         let weights: Vec<_> = (runs.iter())
             .map(|r| r["font"]["weight"].as_u64().unwrap())
             .collect();
-        assert_eq!(weights, [400, 700, 400], "{line}");
+        assert_eq!(weights, [400, 400, 700, 400], "{line}");
         assert!(runs.iter().all(|r| r["color"] == "000000"), "{line}");
+        // The edge's own colour is said beside the letters' (row L198).
+        let edges: Vec<_> = runs.iter().map(|r| r["outline"].as_str()).collect();
+        assert_eq!(
+            edges,
+            [None, Some("CC0000"), None, Some("CC0000")],
+            "{line}"
+        );
     }
 }

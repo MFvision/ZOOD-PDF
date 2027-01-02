@@ -232,7 +232,7 @@ export const WORDPROCESSING: Record<string, Model> = {
       'w:divId', 'w:cnfStyle', 'w:rPr', 'w:sectPr', 'w:pPrChange',
     ].map((name) => opt(name)),
   },
-  'w:rPr': { children: [...RUN_PROPERTIES, opt('w14:textFill')] },
+  'w:rPr': { children: [...RUN_PROPERTIES, opt('w14:textOutline'), opt('w14:textFill')] },
   'w:r': { children: [opt('w:rPr'), many('w:t', 'w:br', 'w:tab', 'w:drawing', 'mc:AlternateContent')] },
   'w:sectPr': {
     children: [

@@ -27,6 +27,11 @@ let loading: Promise<Wallet> | null = null;
 let unreadable = false;
 /** Whether the last read found details kept in the store, rather than nothing saved yet. */
 let foundKept = false;
+/** What the store had when it was last read or written here: `current` may be ahead of it, with a change on its way. */
+let held: Wallet | null = null;
+/** The interface's word for "Me": what the first profile is called before the person names it, and again once it is forgotten. */
+let me = '';
+const firstNameFor = (wallet: Wallet): string => me || (wallet.profiles[0]?.name ?? '');
 const listeners = new Set<() => void>();
 
 /** `back`: a change that could not be kept is taken back here; what is typed is not. */
@@ -49,6 +54,7 @@ export const UNREADABLE = 'E_PROFILE_UNREADABLE';
  */
 export function loadWallet(firstName: string): Promise<Wallet> {
   followOthers();
+  me = firstName;
   if (current) return Promise.resolve(current);
   loading ??= quietly(() => profileStore().load())
     .then((raw) => {
@@ -62,6 +68,7 @@ export function loadWallet(firstName: string): Promise<Wallet> {
       (raw) => {
         const wallet = readWallet(raw, firstName);
         foundKept = raw !== null && raw !== undefined;
+        held = wallet;
         publish(wallet);
         clearFailure('detailsRead');
         return wallet;
@@ -103,7 +110,7 @@ export async function saveWallet(next: Wallet, wanted?: () => void): Promise<voi
   if (current === null) {
     // Not read yet, or the read failed: read first. A failure rejects here
     // (and is said by `loadWallet`); the store is not touched.
-    await loadWallet(next.profiles[0]?.name ?? '');
+    await loadWallet(firstNameFor(next));
     // Readable after all, and not empty: `next` was made without them (on
     // the empty card of a read that failed), so it is not written over
     // them. They show now, and the change can be made again on top of them
@@ -118,11 +125,12 @@ export async function saveWallet(next: Wallet, wanted?: () => void): Promise<voi
       // Kept when last seen here, and nothing there now: Forget was pressed in
       // another window, whose word of it did not arrive. Only what is new is
       // kept; written whole, this window's copy brought back what was forgotten (L206).
-      const there = raw ? readWallet(raw, next.profiles[0]?.name ?? '') : before && foundKept ? forgotten(before, next) : null;
+      const there = raw ? readWallet(raw, firstNameFor(next)) : before && foundKept ? forgotten(before, next, firstNameFor(next)) : null;
       const kept = before && there ? mergeWallets(before, there, next) : next;
       wanted?.();
       await profileStore().save(kept);
       foundKept = true;
+      held = kept;
       // Changed here again meanwhile: that change is on its way too, and stays.
       publish(current === next || current === null ? kept : mergeWallets(next, kept, current));
       if (!isTauriHost()) tellOthers();
@@ -154,13 +162,16 @@ function followOthers(): void {
   listening = true;
   const again = () => {
     void inTurn(async () => {
-      const before = current;
-      if (before === null) return;
+      if (current === null) return;
       const raw = await profileStore().load();
-      const kept = readWallet(raw, before.profiles[0]?.name ?? '');
+      const kept = readWallet(raw, firstNameFor(current));
       foundKept = raw !== null && raw !== undefined;
       if (!foundKept) changeTakenOut(() => []);
-      if (current !== null) publish(current === before ? kept : mergeWallets(before, kept, current));
+      // Measured from what was kept, not from what is shown: a change made here whose
+      // own turn is still to come was taken off the screen by this (2027-01-02).
+      const before = held;
+      held = kept;
+      if (current !== null) publish(before === null || current === before ? kept : mergeWallets(before, kept, current));
     }).catch(onlyLogged('reading My details again after another window saved them'));
   };
   if (isTauriHost()) onHostEvent<string>(KEPT_EVENT, (from) => from !== currentWindowLabel() && again());
@@ -284,12 +295,14 @@ export function useTakenOut(): readonly TakenOut[] {
  * read again: it works without reading them.
  */
 export async function forgetWallet(firstName: string): Promise<void> {
+  me = firstName;
   typeWallet(null);
   await inTurn(() => profileStore().clear());
   foundKept = false;
   // Forgotten is forgotten: nothing of it waits behind an Undo.
   changeTakenOut(() => []);
-  publish(readWallet(null, firstName));
+  held = readWallet(null, firstName);
+  publish(held);
   if (!isTauriHost()) tellOthers();
   clearFailure('detailsRead');
 }
@@ -323,6 +336,7 @@ export function resetWalletForTests(): void {
   typeWallet(null);
   writes = Promise.resolve();
   takenOut = [];
+  held = null;
   publish(null);
 }
 

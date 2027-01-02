@@ -55,6 +55,9 @@ const NEARLY: f32 = 0.1;
 const WIDEST_SPACE: f32 = 0.6;
 const WIDEST_LETTER: f32 = 0.8;
 const SLACK: f32 = 0.12;
+/// How much wider one space of a text is than another where its lines were
+/// filled, at least, in their size: less is how a page's numbers are rounded.
+const FILLED: f32 = 0.03;
 /// Things beside a line that are told apart, at most, and how many of one kind
 /// are looked through for them, over a whole page: a hostile page may set all
 /// it has on one line.
@@ -941,8 +944,9 @@ impl Sheet {
         // Lines set out to both edges ran out of room: where a writer ends
         // one of these there is more than a word's room between its words.
         let whole = &lines[..lines.len() - 1];
-        let justified =
-            whole.len() > 1 && (whole.iter()).all(|l| width - l.width < SLACK * l.height / 1.2);
+        let justified = whole.len() > 1
+            && (whole.iter()).all(|l| width - l.width < SLACK * l.height / 1.2)
+            && were_filled(whole);
         let papers: Vec<(f32, f32)> = (lines.iter())
             .map(|line| self.paper_beside(line, page))
             .collect();
@@ -961,6 +965,10 @@ impl Sheet {
         let mut spared = false;
         for (k, end) in ends.iter_mut().enumerate() {
             let line = &lines[k];
+            if are_entries(line, &lines[k + 1]) {
+                *end = End::Ended;
+                continue;
+            }
             let mut paper = papers[k];
             match column.filter(|_| text.alignment != Alignment::Center) {
                 Some(end) if rtl => paper.0 = paper.0.min((line.x - end).max(0.0)),
@@ -1201,6 +1209,83 @@ fn nowhere_ends(lines: &[TextLine]) -> bool {
     lines.len() > 3 && !words.any(ends)
 }
 
+/// What stands between the things a sentence lists.
+const BETWEEN: [char; 9] = [',', '،', ';', '؛', '-', '–', '+', '&', '/'];
+
+/// Whether a line stops between two things that a sentence lists.
+fn lists_on(line: &TextLine, next: &TextLine) -> bool {
+    line.text.trim_end().ends_with(BETWEEN)
+        || (next.text.split_whitespace().next())
+            .is_some_and(|word| word.chars().all(|c| BETWEEN.contains(&c)))
+}
+
+/// What a text looks like when its numbers and its codes are others: "Room 000"
+/// for each room there is, and "AA-0000" for each code.
+fn pattern(text: &str) -> String {
+    let of = |c: char| match c {
+        _ if c.is_numeric() => '0',
+        _ if c.is_uppercase() => 'A',
+        _ => c,
+    };
+    text.trim().chars().map(of).collect()
+}
+
+/// Whether a line is several things that look the same one after another, as
+/// the numbers are that a sentence lists.
+fn is_several(line: &TextLine) -> bool {
+    let mut all = line.text.split_whitespace().map(pattern);
+    let first = all.next();
+    let mut rest = all.peekable();
+    rest.peek().is_some() && rest.all(|own| Some(own) == first)
+}
+
+/// Whether a line is one long number and no more, such as a telephone's, or a
+/// label with one: "Fax: 011 465 7789", "VAT 300012345600003". An amount is
+/// none: a sentence has those after its words too.
+fn is_one_number(line: &TextLine) -> bool {
+    let text = line.text.trim();
+    let own = match text.split_once(':') {
+        Some((label, own)) if label.split_whitespace().count() <= 3 => own,
+        Some(_) => return false,
+        None => match text.split_once(char::is_whitespace) {
+            Some((label, own)) if label.chars().all(char::is_alphabetic) => {
+                if label.starts_with(char::is_lowercase) {
+                    return false;
+                }
+                own
+            }
+            _ => text,
+        },
+    };
+    let digits = own.chars().filter(|c| c.is_numeric()).count();
+    let sign = |c: char| c.is_numeric() || c.is_whitespace() || "+-()/".contains(c);
+    (6..=20).contains(&digits) && own.chars().all(sign)
+}
+
+/// Whether two lines are each a thing of its own by what they say: telephone
+/// numbers under each other, rooms, codes. No sentence runs on from the one to
+/// the other, however little room there is beside them (L219). It does through
+/// the numbers that it lists.
+fn are_entries(line: &TextLine, next: &TextLine) -> bool {
+    let numbered = |line: &TextLine| line.text.chars().any(char::is_numeric);
+    if lists_on(line, next) || is_several(line) || is_several(next) {
+        return false;
+    }
+    (is_one_number(line) && is_one_number(next))
+        || (numbered(line) && pattern(&line.text) == pattern(&next.text))
+}
+
+/// Whether lines that are all as long as each other were filled to be so: what
+/// fills them is wider on one line than on the next. Spaces that are all alike
+/// filled nothing, and the lines are as long by chance, or by what they say.
+/// Arabic letters may have been drawn out instead.
+fn were_filled(lines: &[TextLine]) -> bool {
+    let all = lines.iter().flat_map(spaces);
+    let (least, most) = all.fold((f32::MAX, 0.0), |(a, b), s| (a.min(s), f32::max(b, s)));
+    let arabic = |line: &TextLine| line.direction == Direction::Rtl;
+    most - least > FILLED || lines.iter().any(arabic)
+}
+
 /// Whether the last line is much shorter than the longest, as that of a text
 /// that runs on mostly is.
 fn stops_short(lines: &[TextLine]) -> bool {
@@ -1217,8 +1302,25 @@ const LEANING: &str = " a an the of to in for and or with at by on from as is ar
 fn likely_ended(line: &TextLine, next: &TextLine, text: &Signs) -> bool {
     // Numbers one under another are no sentence, though one may end in a year.
     let figures = |line: &TextLine| !line.text.chars().any(char::is_alphabetic);
+    // But a sentence may list them, line after line.
+    let numbers = |line: &TextLine| {
+        let all = || line.text.split_whitespace();
+        let number = |word: &&str| word.contains(char::is_numeric);
+        let sign = |word: &str| word.chars().all(|c| BETWEEN.contains(&c));
+        let only = all().all(|word| number(&word) || sign(word));
+        if only {
+            all().filter(number).count()
+        } else {
+            0
+        }
+    };
+    let listed = !text.needless && lists_on(line, next) && numbers(next) > 0;
+    if listed && numbers(line) > 1 {
+        return false;
+    }
     let mut points = match (figures(line), figures(next)) {
-        (true, true) => return true,
+        (true, true) if !listed => return true,
+        (true, true) => 0,
         (false, false) => 0,
         _ => 4,
     };
@@ -1384,6 +1486,54 @@ mod tests {
         assert_eq!(ends(&["900", "7500", "12"], 72.0), [Ended, Ended]);
     }
 
+    /// Numbers under each other are as long as each other, and so are names
+    /// that differ by their number alone: nothing was filled out to be so
+    /// (L219).
+    #[test]
+    fn lines_alike_by_nature_were_ended_each_for_itself() {
+        use End::Ended;
+        for own in [
+            &["011 465 7788", "012 555 0134", "013 555 0199"][..],
+            &["011 465 7788"; 8],
+            &["0555550134", "0125550134", "0135550199", "0505550134"],
+            &["Room 101", "Room 102", "Room 103"],
+            &["Room 101"; 9],
+            &["AB-1234", "CD-5678", "EF-9012", "GH-3456"],
+            &["SA03 8000 0000", "SA44 2000 0001", "SA12 1000 0002"],
+        ] {
+            assert_eq!(ends(own, 72.0), vec![Ended; own.len() - 1], "{own:?}");
+        }
+        for own in [&["غرفة 101"; 3][..], &["غرفة 101"; 9]] {
+            assert_eq!(ends(own, 528.0), vec![Ended; own.len() - 1], "{own:?}");
+        }
+        for own in [
+            &[
+                "Tel: 011 465 7788",
+                "Fax: 011 465 7789",
+                "Mobile: 050 123 4567",
+            ][..],
+            &["VAT 300012345600003", "CR 1010123456", "ID 7001234567"],
+        ] {
+            let wide = own.iter().map(|text| text.len()).max().unwrap() as f32;
+            let end = 72.0 + LETTER * wide + 2.0;
+            let mut tight = sheet();
+            tight.uprights = Shelf::new([([end, 90.0, end + 0.4, 200.0], ())]);
+            assert_eq!(
+                ends_on(&tight, &lines(own, 72.0), &[]),
+                [Ended; 2],
+                "{own:?}"
+            );
+        }
+        // In a column with no room for another number beside them.
+        let (own, rule) = (
+            lines(&["011 465 7788"; 4], 72.0),
+            [134.0, 90.0, 134.4, 200.0],
+        );
+        let mut tight = sheet();
+        tight.uprights = Shelf::new([(rule, ())]);
+        assert_eq!(ends_on(&tight, &own, &[]), [Ended; 3]);
+    }
+
     #[test]
     fn a_line_that_reaches_as_far_as_any_was_not() {
         use End::Full;
@@ -1395,6 +1545,36 @@ mod tests {
         let short = "wordy ".repeat(12);
         let long = format!("{} is", "unbelievably".repeat(2));
         assert_eq!(ends(&[short.trim(), &long], 72.0), [Full]);
+    }
+
+    /// A sentence may have numbers all along its lines (L219).
+    #[test]
+    fn a_sentence_that_lists_numbers_runs_on_through_them() {
+        use End::Full;
+        for own in [
+            [
+                "10231, 10238, 10245,",
+                "10252, 10259, 10266,",
+                "10273, 10280, 10287",
+            ],
+            [
+                "10231 - 10238 - 10245",
+                "- 10252 - 10259 -",
+                "10273 - 10280 - 10287",
+            ],
+            [
+                "AB-1200, AB-1213, AB-1226,",
+                "AB-1239, AB-1252, AB-1265,",
+                "AB-1278",
+            ],
+            [
+                "12/05/2026, 14/05/2026,",
+                "18/05/2026, 20/05/2026,",
+                "22/05/2026, 24/05/2026",
+            ],
+        ] {
+            assert_eq!(ends(&own, 72.0), [Full, Full], "{own:?}");
+        }
     }
 
     /// With free paper beside all of it, a narrow paragraph is told by its

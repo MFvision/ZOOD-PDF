@@ -1,16 +1,21 @@
-import { PAGE_COUNT, PAGE_NUMBER, blockText, withRuns } from './blocks';
+import { PAGE_COUNT, PAGE_NUMBER, blockText, mapInside, withRuns } from './blocks';
 import type {
   Block,
   BlockAlign,
   BorderLine,
   CellBorders,
+  ColumnsBlock,
+  EdgeLine,
   FrameBlock,
   Furniture,
   ImageBlock,
+  PageBorder,
+  ParagraphBorder,
   ReadDocument,
   SectionBlock,
   SourcePage,
   SourcePicture,
+  TabStop,
   TableBlock,
   TableCell,
   TextBlock,
@@ -23,14 +28,17 @@ import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from
 /**
  * A Word document (.docx) read into blocks for the core to typeset: its
  * paragraphs with their direction, alignment, size, spacing, indent and
- * shading; within them bold, italic, underline, strike-through, colour and
- * links; headings kept with what follows them; numbered and bulleted lists
+ * shading, the spaces as they were typed, tabs at their stops with what
+ * fills the way to them, and the frame round them; within them bold, italic,
+ * underline, strike-through, colour, text marker, raised and lowered
+ * characters and links; headings kept with what follows them; numbered and bulleted lists
  * with their markers counted as Word counts them; tables with their column
  * widths, merged cells, shading, repeated header rows and the borders they
  * have, their own or their style's (none, where neither gives any); pictures (PNG,
  * JPEG, GIF, BMP, WebP, TIFF) at their size, in the text or in a cell; page
- * breaks and sections of another page size; and each section's headers and
- * footers — the first page's own, the even pages' — with page numbers.
+ * breaks and sections of another page size, in columns where they are, with
+ * the frame round their pages; and each section's headers and footers — the
+ * first page's own, the even pages' — with page numbers.
  *
  * What stands apart from the text on Word's page is kept in it: a text
  * box's words after the paragraph it hangs from, footnotes and endnotes at
@@ -43,7 +51,7 @@ import { hasPart, partText, pictureMime, readParts, relsPath, resolvePart } from
  * so it reads as Word shows it; Wingdings and Symbol characters become the
  * Unicode signs they draw (☐, ☑, ✓, •).
  *
- * Not read: columns; and comments and files embedded whole (`w:altChunk`),
+ * Not read: comments and files embedded whole (`w:altChunk`),
  * which are counted. Charts and SmartArt are counted with the pictures left
  * out; SmartArt's words are kept, after its paragraph.
  * Tracked insertions are kept and deletions left out, as the document reads
@@ -86,7 +94,22 @@ interface Props {
   fontCsTheme?: string;
   /** `w:rtl`: the run is right to left. */
   rtl?: boolean;
+  /** Its first line's indent over the others'. */
+  first?: number;
+  /** Its tab stops, a style's with its own; one taken away is `clear`. */
+  tabs?: Stop[];
+  border?: ParagraphEdges;
+  /** `w:vertAlign`: 'super', 'sub', or '' for on the line. */
+  script?: 'super' | 'sub' | '';
+  /** The text marker, or '' for none; and the shade behind the letters (`w:shd`), likewise. */
+  highlight?: string;
+  runShade?: string;
 }
+
+type Stop = Omit<TabStop, 'align'> & { align: NonNullable<TabStop['align']> | 'clear' };
+
+/** A paragraph's frame as it says it: `null` where it says there is none. */
+type ParagraphEdges = Partial<Record<'top' | 'bottom' | 'left' | 'right' | 'between', EdgeLine | null>>;
 
 /** The theme's fonts (`a:minorFont`, `a:majorFont`). */
 interface ThemeFonts {
@@ -142,6 +165,10 @@ interface Context {
   truncated?: boolean;
   /** Reading a header or footer: the page it is on. Only there is a page's number Warraq's own. */
   furniture?: { page: SourcePage; kind: 'header' | 'footer' };
+  /** Points between the tab stops a paragraph does not set itself. */
+  tabEvery: number;
+  /** A paragraph with a frame was read. */
+  framed?: boolean;
   /** The footnotes and endnotes the text refers to, in the order it does. */
   notes: { part: string; id: string; mark: string }[];
   theme: ThemeFonts;
@@ -186,6 +213,62 @@ function jc(value: string | undefined): BlockAlign | undefined {
   }
 }
 
+/** The most tab stops a paragraph sets: Word's own limit is 64. */
+const MAX_TABS = 64;
+
+const TAB_ALIGN: Record<string, Stop['align']> = {
+  left: 'start',
+  start: 'start',
+  num: 'start',
+  center: 'center',
+  right: 'end',
+  end: 'end',
+  decimal: 'decimal',
+  clear: 'clear',
+};
+const LEADERS: Record<string, TabStop['leader']> = { dot: '.', hyphen: '-', underscore: '_', heavy: '_', middleDot: '·' };
+
+/** `w:tab` of a paragraph's tab stops; a bar drawn down the page is none. */
+function tabStop(tab: XmlElement): Stop[] {
+  const at = number(attr(tab, 'pos'));
+  const align = TAB_ALIGN[attr(tab, 'val') ?? 'left'];
+  if (at === undefined || !align || at < 0) return [];
+  const leader = LEADERS[attr(tab, 'leader') ?? ''];
+  return [{ at: twips(at), align, ...(leader ? { leader } : {}) }];
+}
+
+/** A line round a paragraph or a page, `space` points from it; null for none. */
+function edgeLine(node: XmlElement): EdgeLine | null {
+  if (['nil', 'none'].includes(attr(node, 'val') ?? 'none')) return null;
+  return {
+    color: hexColour(attr(node, 'color')) ?? '#000000',
+    // Eighths of a point.
+    width: Math.max(0.25, Math.min(MAX_BORDER, (number(attr(node, 'sz')) ?? 4) / 8)),
+    // Word allows no more than 31 points.
+    space: Math.max(0, Math.min(31, number(attr(node, 'space')) ?? 0)),
+  };
+}
+
+/** The colours of Word's text marker. */
+const MARKERS: Record<string, string> = {
+  black: '#000000',
+  blue: '#0000ff',
+  cyan: '#00ffff',
+  green: '#00ff00',
+  magenta: '#ff00ff',
+  red: '#ff0000',
+  yellow: '#ffff00',
+  white: '#ffffff',
+  darkBlue: '#000080',
+  darkCyan: '#008080',
+  darkGreen: '#008000',
+  darkMagenta: '#800080',
+  darkRed: '#800000',
+  darkYellow: '#808000',
+  darkGray: '#808080',
+  lightGray: '#c0c0c0',
+};
+
 function paragraphProps(pPr: XmlElement | null): Props {
   const props: Props = {};
   if (!pPr) return props;
@@ -206,6 +289,21 @@ function paragraphProps(pPr: XmlElement | null): Props {
     // `left` is the start of the paragraph in either direction (ECMA-376 §17.3.1.12).
     const start = number(attr(ind, 'start') ?? attr(ind, 'left'));
     if (start !== undefined) props.indent = twips(start);
+    // `hanging` wins where both are given (§17.3.1.12).
+    const hanging = number(attr(ind, 'hanging'));
+    const first = number(attr(ind, 'firstLine'));
+    if (hanging !== undefined) props.first = -twips(hanging);
+    else if (first !== undefined) props.first = twips(first);
+  }
+  const tabs = firstChild(pPr, 'tabs');
+  if (tabs) props.tabs = childElements(tabs, 'tab').slice(0, MAX_TABS).flatMap(tabStop);
+  const frame = firstChild(pPr, 'pBdr');
+  if (frame) {
+    props.border = {};
+    for (const side of ['top', 'bottom', 'left', 'right', 'between'] as const) {
+      const node = firstChild(frame, side) ?? (side === 'left' ? firstChild(frame, 'start') : side === 'right' ? firstChild(frame, 'end') : null);
+      if (node) props.border[side] = edgeLine(node);
+    }
   }
   const outline = number(attr(firstChild(pPr, 'outlineLvl'), 'val'));
   if (outline !== undefined && outline < 9) props.outline = outline;
@@ -249,6 +347,12 @@ function runProps(rPr: XmlElement | null): Props {
     if (props.fontCs && !props.fontCsTheme) props.fontCsTheme = '';
   }
   props.rtl = on(firstChild(rPr, 'rtl'));
+  const script = attr(firstChild(rPr, 'vertAlign'), 'val');
+  if (script !== undefined) props.script = script === 'superscript' ? 'super' : script === 'subscript' ? 'sub' : '';
+  const marker = attr(firstChild(rPr, 'highlight'), 'val');
+  if (marker !== undefined) props.highlight = MARKERS[marker] ?? '';
+  const shade = firstChild(rPr, 'shd');
+  if (shade) props.runShade = hexColour(attr(shade, 'fill')) ?? '';
   return props;
 }
 
@@ -309,6 +413,12 @@ function merge(a: Props, b: Props): Props {
   for (const [key, value] of Object.entries(b) as [keyof Props, Props[keyof Props]][]) {
     if (value !== undefined) (out as Record<string, unknown>)[key] = value;
   }
+  // Stops and sides are said one by one: what `b` does not name stays.
+  if (a.tabs && b.tabs) {
+    const said = new Set(b.tabs.map((stop) => Math.round(stop.at * 20)));
+    out.tabs = [...a.tabs.filter((stop) => !said.has(Math.round(stop.at * 20))), ...b.tabs];
+  }
+  if (a.border && b.border) out.border = { ...a.border, ...b.border };
   return out;
 }
 
@@ -691,47 +801,70 @@ interface Run extends TextRun {
 export const LTR_ISOLATE = '\u2066';
 export const POP_ISOLATE = '\u2069';
 
+/** What cuts a line of text into stretches laid out on their own. */
+const CUTS = /[\n\t]/;
+const LATIN_OR_DIGIT = /[0-9A-Za-z\u00C0-\u024F\u0660-\u0669\u06F0-\u06F9]/;
+
 /**
  * In a right-to-left paragraph, runs Word does not mark right to left and
  * that hold no Arabic letter are laid out left to right as a whole, numbers,
  * slashes, dashes and brackets included: "(27/01/2026 - 27/01/2027)" reads
  * as written, not with its dates swapped. Such a stretch of runs (with a
- * digit or a Latin letter in it) is isolated, as Word shows it.
+ * digit or a Latin letter in it) is isolated, as Word shows it, and with it
+ * the rest of a word or a number that only part of is in those runs: "10" and
+ * a "2" set as a power were shown as 210, and "H", "2", "O" as 2OH (L237).
  */
 export function isolateLtrRuns(runs: Run[]): void {
+  const text = runs.map((r) => r.text).join('');
+  // Whether each letter is in a run laid out left to right.
+  const ltr: boolean[] = [];
+  for (const r of runs) {
+    const own = !r.rtl && !ARABIC_LETTER.test(r.text);
+    for (let k = 0; k < r.text.length; k += 1) ltr.push(own && !CUTS.test(r.text[k]!));
+  }
+  const joins = (k: number) => k >= 0 && k < text.length && !/\s/.test(text[k]!) && !ARABIC_LETTER.test(text[k]!);
+  const opens = new Set<number>();
+  const closes = new Set<number>();
   let k = 0;
-  while (k < runs.length) {
-    const ltr = (r: Run) => !r.rtl && !ARABIC_LETTER.test(r.text) && !r.text.includes('\n');
-    if (!ltr(runs[k]!)) {
+  while (k < text.length) {
+    if (!ltr[k]) {
       k += 1;
       continue;
     }
     let end = k;
-    while (end + 1 < runs.length && ltr(runs[end + 1]!)) end += 1;
-    const text = runs
-      .slice(k, end + 1)
-      .map((r) => r.text)
-      .join('');
-    if (/[0-9A-Za-z]/.test(text)) {
-      // The isolate holds what the reader sees, not the spaces around it.
-      let first = k;
-      while (first <= end && runs[first]!.text.trim() === '') first += 1;
-      let last = end;
-      while (last >= first && runs[last]!.text.trim() === '') last -= 1;
-      if (first <= last) {
-        const a = runs[first]!;
-        const lead = /^\s*/.exec(a.text)![0];
-        a.text = `${lead}${LTR_ISOLATE}${a.text.slice(lead.length)}`;
-        const b = runs[last]!;
-        const trail = /\s*$/.exec(b.text)![0];
-        b.text = `${b.text.slice(0, b.text.length - trail.length)}${POP_ISOLATE}${trail}`;
-      }
+    while (end < text.length && ltr[end]) end += 1;
+    // The isolate holds what the reader sees, not the spaces around it.
+    let from = k;
+    let to = end;
+    while (from < to && /\s/.test(text[from]!)) from += 1;
+    while (to > from && /\s/.test(text[to - 1]!)) to -= 1;
+    k = end;
+    if (!/[0-9A-Za-z]/.test(text.slice(from, to))) continue;
+    // What it touches with no space between, as far as its last letter or figure.
+    let before = from;
+    for (let n = from - 1; joins(n); n -= 1) if (LATIN_OR_DIGIT.test(text[n]!)) before = n;
+    let after = to;
+    for (let n = to; joins(n); n += 1) if (LATIN_OR_DIGIT.test(text[n]!)) after = n + 1;
+    // It may reach the stretch before it: the two are one.
+    if (closes.has(before)) closes.delete(before);
+    else opens.add(before);
+    closes.add(after);
+    k = Math.max(k, after);
+  }
+  if (opens.size === 0) return;
+  let at = 0;
+  for (const r of runs) {
+    let out = '';
+    for (let n = 0; n < r.text.length; n += 1) {
+      if (opens.has(at + n)) out += LTR_ISOLATE;
+      out += r.text[n]!;
+      if (closes.has(at + n + 1)) out += POP_ISOLATE;
     }
-    k = end + 1;
+    at += r.text.length;
+    r.text = out;
   }
 }
 
-/** A picture or a text box found in a paragraph, with what its drawing says of it. */
 interface Drawn {
   width?: number;
   height?: number;
@@ -746,7 +879,10 @@ interface ReadParagraph {
   runs: Run[];
   pictures: (Drawn & { index: number })[];
   boxes: (Drawn & { content: XmlElement })[];
-  pageBreak: boolean;
+  /** A page or column break, and whether its words come after it. */
+  break?: { type: 'pageBreak' | 'columnBreak'; before: boolean };
+  /** Tabs that go to the line's start, middle or end whatever its stops are (`w:ptab`). */
+  absolute: TabStop[];
 }
 
 /** What is kept of one of `mc:AlternateContent`'s versions: words, a text box, a picture. */
@@ -1004,7 +1140,7 @@ function noteMark(context: Context, reference: XmlElement): string {
 }
 
 function readRuns(p: XmlElement, base: Props, context: Context): ReadParagraph {
-  const out: ReadParagraph = { runs: [], pictures: [], boxes: [], pageBreak: false };
+  const out: ReadParagraph = { runs: [], pictures: [], boxes: [], absolute: [] };
   const fields: Field[] = [];
   const showing = () => fields.every((f) => f.result && !f.replaced);
   const push = (text: string, props: Props, link: string | undefined) => {
@@ -1032,6 +1168,9 @@ function readRuns(p: XmlElement, base: Props, context: Context): ReadParagraph {
     if (props.strike) run.strike = true;
     if (props.color) run.color = props.color;
     if (link) run.link = link;
+    if (props.script) run.script = props.script;
+    const marker = props.highlight || props.runShade;
+    if (marker && marker !== '#ffffff') run.highlight = marker;
     out.runs.push(run);
   };
   const run = (node: XmlElement, link: string | undefined) => {
@@ -1079,13 +1218,24 @@ function readRuns(p: XmlElement, base: Props, context: Context): ReadParagraph {
           text += textOf(child);
           break;
         case 'tab':
-        case 'ptab':
-          text += ' ';
+          text += '\t';
           break;
-        case 'br':
-          if (attr(child, 'type') === 'page') out.pageBreak = true;
-          else text += '\n';
+        case 'ptab': {
+          text += '\t';
+          const align = TAB_ALIGN[attr(child, 'alignment') ?? 'left'];
+          const leader = LEADERS[attr(child, 'leader') ?? ''];
+          const at = align === 'center' ? 0.5 : align === 'end' ? 1 : 0;
+          if (at > 0 && out.absolute.length < MAX_TABS) out.absolute.push({ at, part: true, align: at === 1 ? 'end' : 'center', ...(leader ? { leader } : {}) });
           break;
+        }
+        case 'br': {
+          const kind = attr(child, 'type');
+          if (kind === 'page' || kind === 'column') {
+            const nothing = !text.trim() && out.runs.every((r) => !r.text.trim()) && out.pictures.length === 0;
+            out.break = { type: kind === 'page' ? 'pageBreak' : 'columnBreak', before: nothing };
+          } else text += '\n';
+          break;
+        }
         case 'cr':
           text += '\n';
           break;
@@ -1266,9 +1416,13 @@ function paragraph(p: XmlElement, context: Context, depth = 0): Paragraph {
   if (props.pageBreakBefore) blocks.push({ type: 'pageBreak' });
   const text = read.runs.map((r) => r.text).join('');
   const drawn = read.pictures.length + read.boxes.length;
+  // A break its words come after stands before them; one with no words at
+  // all leaves its own empty line behind, on the page it ends.
+  const leads = read.break?.before === true && (text.trim().length > 0 || drawn > 0);
+  if (read.break && leads) blocks.push({ type: read.break.type });
   // A paragraph deleted with tracking, mark and all, is not there: no empty line, no number.
   const mark = firstChild(pPr, 'rPr');
-  if (text.length === 0 && drawn === 0 && !read.pageBreak && (firstChild(mark, 'del') || firstChild(mark, 'moveFrom'))) {
+  if (text.length === 0 && drawn === 0 && !read.break && (firstChild(mark, 'del') || firstChild(mark, 'moveFrom'))) {
     return { blocks, runs: [], props, plain: true };
   }
   // The paragraph takes the size most of its letters have.
@@ -1295,6 +1449,22 @@ function paragraph(p: XmlElement, context: Context, depth = 0): Paragraph {
     shape.marker = listMarker.text;
     shape.indent = Math.max(shape.indent ?? 0, (shape.size ?? 11) * 1.8);
   }
+  const first = listMarker ? 0 : (props.first ?? 0);
+  const typed = first !== 0 || TYPED.test(text);
+  if (typed) {
+    shape.typed = true;
+    if (first !== 0) shape.firstIndent = first;
+    if (text.includes('\t')) {
+      const stops = read.absolute.length > 0 ? read.absolute : (props.tabs ?? []).filter((stop): stop is TabStop & { align: 'start' } => stop.align !== 'clear');
+      if (stops.length > 0) shape.tabs = [...stops].sort((a, b) => a.at - b.at).slice(0, MAX_TABS);
+      if (context.tabEvery !== 36) shape.tabEvery = context.tabEvery;
+    }
+  }
+  const border = frameOf(props);
+  if (border) {
+    shape.border = border;
+    context.framed = true;
+  }
   if (text.length > 0 || drawn === 0 || listMarker) {
     const family = mainFamily(read.runs);
     if (family) shape.font = family;
@@ -1313,8 +1483,49 @@ function paragraph(p: XmlElement, context: Context, depth = 0): Paragraph {
     blocks.push(place ? { ...place, blocks: [{ ...image, spaceBefore: 0, spaceAfter: 0 }] } : image);
   }
   for (const box of read.boxes) addAll(blocks, boxBlocks(box, context, depth));
-  if (read.pageBreak) blocks.push({ type: 'pageBreak' });
-  return { blocks, runs: read.runs, props, plain: drawn === 0 && !listMarker && read.runs.every((r) => !r.link) };
+  if (read.break && !leads) blocks.push({ type: read.break.type });
+  const plain = drawn === 0 && !listMarker && !border && !typed && read.runs.every((r) => !r.link && !r.script && !r.highlight);
+  return { blocks, runs: read.runs, props, plain };
+}
+
+/** White space that says something: a tab, blanks that push words apart or that have a line under them. */
+const TYPED = /\t|\S {2,}| {2,}\S/;
+
+/** A paragraph's frame, if it has one. */
+function frameOf(props: Props): (ParagraphBorder & { between?: EdgeLine }) | undefined {
+  const { border } = props;
+  if (!border) return undefined;
+  const [start, end] = props.bidi ? [border.right, border.left] : [border.left, border.right];
+  const out: ParagraphBorder & { between?: EdgeLine } = {
+    ...(border.top ? { top: border.top } : {}),
+    ...(border.bottom ? { bottom: border.bottom } : {}),
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    ...(border.between ? { between: border.between } : {}),
+  };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Paragraphs one after the other with the same frame are in one, as Word
+ * draws them: no line between them but the one they say (`w:between`).
+ */
+function framesJoined(blocks: Block[]): Block[] {
+  const inside = mapInside(blocks, framesJoined);
+  const key = (block: Block | undefined) =>
+    block?.type === 'text' && block.border ? JSON.stringify([block.border, block.indent ?? 0, Math.min(0, block.firstIndent ?? 0), block.dir]) : undefined;
+  const keys = inside.map(key);
+  return inside.map((block, k): Block => {
+    if (block.type !== 'text' || !block.border) return block;
+    const { between, ...border }: ParagraphBorder & { between?: EdgeLine } = block.border;
+    if (keys[k + 1] === keys[k]) delete border.bottom;
+    if (keys[k - 1] === keys[k]) {
+      delete border.top;
+      if (between) border.top = between;
+      border.joined = true;
+    }
+    return { ...block, border };
+  });
 }
 
 /** The most tables and text boxes inside one another: past it, a table is read as its paragraphs. */
@@ -1642,11 +1853,55 @@ function sectionPage(section: XmlElement | null): SourcePage | undefined {
     margins: [side('top', 1440), side('right', 1440), side('bottom', 1440), side('left', 1440)],
     header: side('header', 720),
     footer: side('footer', 720),
+    ...pageFrame(section, twips(w), twips(h), [side('top', 1440), side('right', 1440), side('bottom', 1440), side('left', 1440)]),
+  };
+}
+
+/** The frame round a section's pages (`w:pgBorders`), measured from the page's edges or from its text. */
+function pageFrame(section: XmlElement | null, width: number, height: number, margins: readonly number[]): { border?: PageBorder } {
+  const frame = firstChild(section, 'pgBorders');
+  if (!frame) return {};
+  const border: PageBorder = {};
+  const fromText = attr(frame, 'offsetFrom') !== 'page';
+  for (const [k, side] of (['top', 'right', 'bottom', 'left'] as const).entries()) {
+    const node = firstChild(frame, side);
+    const line = node && edgeLine(node);
+    if (!line) continue;
+    const space = fromText ? margins[k]! - (line.space ?? 0) - line.width : (line.space ?? 0);
+    border[side] = { ...line, space: Math.max(0, Math.min(space, Math.min(width, height) / 3)) };
+  }
+  if (Object.keys(border).length === 0) return {};
+  const on = attr(frame, 'display');
+  if (on === 'firstPage') border.on = 'first';
+  if (on === 'notFirstPage') border.on = 'notFirst';
+  return { border };
+}
+
+/** The most columns a page is given: Word's own limit. */
+const MAX_COLUMNS = 45;
+
+/** A section's columns (`w:cols`), when it has more than one. */
+function sectionColumns(section: XmlElement | null, page: SourcePage | undefined): Omit<ColumnsBlock, 'type' | 'blocks' | 'balance'> | null {
+  const cols = firstChild(section, 'cols');
+  const given = childElements(cols, 'col').slice(0, MAX_COLUMNS);
+  const many = Math.min(MAX_COLUMNS, Math.floor(number(attr(cols, 'num')) ?? 1));
+  const own = on(cols, 'equalWidth') === false && given.length > 0;
+  const room = page ? page.width - page.margins[1] - page.margins[3] : 468;
+  const gap = twips(Math.max(0, number(attr(cols, 'space')) ?? 720));
+  const equal = (room - gap * (many - 1)) / many;
+  const columns = own
+    ? given.map((col) => ({ width: twips(Math.max(0, number(attr(col, 'w')) ?? 0)), gap: twips(Math.max(0, number(attr(col, 'space')) ?? 0)) }))
+    : Array.from({ length: Math.max(0, many) }, () => ({ width: equal, gap }));
+  if (columns.length < 2 || columns.some((c) => !(c.width > 0))) return null;
+  return {
+    columns,
+    ...(on(firstChild(section, 'bidi')) ? { rtl: true } : {}),
+    ...(attr(cols, 'sep') !== undefined && on(cols, 'sep') ? { line: true } : {}),
   };
 }
 
 const samePage = (a: SourcePage | undefined, b: SourcePage | undefined) =>
-  !a || !b || (Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && a.margins.every((m, k) => Math.abs(m - b.margins[k]!) < 1));
+  !a || !b || (Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && a.margins.every((m, k) => Math.abs(m - b.margins[k]!) < 1) && JSON.stringify(a.border) === JSON.stringify(b.border));
 
 function readRels(parts: Record<string, Uint8Array>, part: string): Rels {
   const rels: Rels = new Map();
@@ -1664,6 +1919,7 @@ function inPart<T>(part: string, context: Context, furniture: Context['furniture
   const out = read(own);
   context.leftOut = own.leftOut;
   context.truncated = own.truncated;
+  context.framed ||= own.framed;
   return out;
 }
 
@@ -1798,6 +2054,13 @@ function pageNumbers(section: XmlElement | null): Pick<SectionBlock, 'start' | '
   };
 }
 
+/** Points between a document's usual tab stops. */
+function tabEvery(settings: string | null): number {
+  const own = number(attr(firstChild(parseXml(settings ?? ''), 'defaultTabStop'), 'val'));
+  // Half an inch, unless it says so; one of nothing would never move on.
+  return own !== undefined && own >= 20 ? twips(own) : 36;
+}
+
 /** Whether `bytes` is a Word document: a zip with `word/document.xml`. */
 export function isDocx(bytes: Uint8Array): boolean {
   return hasPart(bytes, 'word/document.xml');
@@ -1837,6 +2100,7 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
     pictureIndex: new Map(),
     leftOut: 0,
     theme: readThemeFonts(partText(parts, 'word/theme/theme1.xml')),
+    tabEvery: tabEvery(partText(parts, 'word/settings.xml')),
   };
   const read = body(firstChild(root, 'body'), context);
   const parted = furnitureParts(read, context);
@@ -1852,7 +2116,15 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
     if (k > 0) {
       const { page } = s;
       if (page && !samePage(page, sections[k - 1]!.page ?? first)) {
-        blocks.push({ type: 'page', width: page.width, height: page.height, margins: page.margins, header: page.header, footer: page.footer });
+        blocks.push({
+          type: 'page',
+          width: page.width,
+          height: page.height,
+          margins: page.margins,
+          header: page.header,
+          footer: page.footer,
+          ...(page.border ? { border: page.border } : {}),
+        });
       } else if (attr(firstChild(s.section, 'type'), 'val') !== 'continuous') blocks.push({ type: 'pageBreak' });
     }
     const carried = furniture(s.parts, s.page ?? first);
@@ -1866,16 +2138,25 @@ export function readDocx(bytes: Uint8Array): ReadDocument {
     }
     if (carried) current = carried;
     if (k === 0) opening = carried;
-    addAll(blocks, s.blocks);
+    const columns = sectionColumns(s.section, s.page ?? first);
+    if (!columns) {
+      addAll(blocks, s.blocks);
+      return;
+    }
+    // What goes on under them on the same page has them equally long.
+    const next = sections[k + 1];
+    const balance = next !== undefined && attr(firstChild(next.section, 'type'), 'val') === 'continuous';
+    blocks.push({ type: 'columns', ...columns, ...(balance ? { balance } : {}), blocks: s.blocks });
   });
-  while (blocks.length > 0 && blocks[blocks.length - 1]!.type === 'pageBreak') blocks.pop();
+  while (['pageBreak', 'columnBreak'].includes(blocks[blocks.length - 1]?.type ?? '')) blocks.pop();
   addAll(blocks, noteBlocks(context));
-  const header = opening?.header ?? [];
-  const footer = opening?.footer ?? [];
+  const joined = (list: Block[]) => (context.framed ? framesJoined(list) : list);
+  const header = joined(opening?.header ?? []);
+  const footer = joined(opening?.footer ?? []);
   const core = parseXml(partText(parts, 'docProps/core.xml') ?? '');
   const title = textOf(firstChild(core, 'title')).trim();
   return {
-    blocks,
+    blocks: joined(blocks),
     header: header.length > 0 ? header : undefined,
     footer: footer.length > 0 ? footer : undefined,
     pictures: context.pictures,

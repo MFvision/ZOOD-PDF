@@ -9,6 +9,33 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Word to PDF: tabs, powers, the text marker, frames and columns (2027-01-02, L236, L237, L239 and the Word half of L240 of `docs/bugs/BUGS.md`)
+
+A tab was one blank, so the two signatures of a contract ran together and a list of contents lost
+its dots and the edge of its numbers. 10² was set level and read 102, and in an Arabic line 210;
+H₂O read 2OH. The text marker, a frame round a paragraph and the frame round the page were left
+out, and a section in columns came out as one.
+
+- **The engine** (`warraq-pdf/src/create.rs`) breaks a line with tabs itself: stops on the left,
+  right, middle or the decimal point, with dots, dashes or a line before them, and the even stops
+  after the last one. A tab is measured from the side the text starts on, so Arabic needs nothing of
+  its own. Columns are a block (`{type: "columns"}`, `Typesetter::in_columns`): what stands before
+  the end of a section is shared out level, as Word does, and a column break is honoured.
+- **The Word reader** (`create/docx.ts`) reads the stops of a style and of a paragraph as one list,
+  the first line's indent, the alignment tab of newer headers (`w:ptab`), the marker, raised and
+  lowered letters, frames (neighbours with the same one share it) and the page's frame.
+- **Arabic.** A number or a Latin word of which only a piece is marked left to right stays one piece
+  (`isolateLtrRuns`): Word marks the 2 of 10² by itself.
+
+**Chosen.** A double, dashed or picture frame is one plain line of its colour. A line of underscores
+is drawn, because the underscores of Arabic faces do not join. Letters raised by a distance of their
+own (`w:position`) are set level, as before.
+
+**Checked on Linux only:** `word_layout.rs`, `docx.layout.test.ts`, `create.spec.ts` (the page's
+letters read by Chrome's reader, in both languages) and pictures beside LibreOffice's. Not compared
+with Microsoft Word itself. The iPhone gets it only when its `converter.js`
+(`pnpm --filter @warraq/ui build:phone-converter`) and its engine are built again from this code.
+
 ## Redact on the computer: the file's earlier versions go with the save (2027-01-01)
 
 After a redaction was saved, File › Versions still held the file from before it, one click away, and
@@ -493,6 +520,15 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
 - **After Forget in one window, a detail kept in another that had not heard of it** is the only one there (L206). Written
   whole, that window's copy brought the forgotten ones back. Only if the host's word is lost, a made-up case.
   The same where a new name had been typed after Forget: what the other window keeps goes to the new profile (L218).
+  A second profile changed there comes back with the change alone, without its old name ("Me 2"), and the first has the
+  interface's word again (L242).
+- **An address, bank account or own detail added in each window**: both are kept now, where the later list was taken whole
+  (L242, `mergeNameless`). One changed in both is joined box by box only while it is still the same one: the same number,
+  or no more than one box of it changed. One box in common was enough at first, and a person's accounts all have one
+  holder: a new account at Al Rajhi got the number of the old one at SNB. Where it cannot be told, both are kept: one
+  account may then be there twice, never one made of two.
+- **Another window's word arriving between two changes made here** took the second off the screen until the next change; it
+  was in the store all along (found while mending L242).
 
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.
@@ -2327,6 +2363,17 @@ a list or a table changed the lines round it. Not released.
   wrongly from 229 to 252 of some 2,300 each; of 2,008 real PDFs 8 are read otherwise. Limit: a narrow box of several short
   paragraphs without room between them is still a guess. Sample: `tests/fixtures/edit/separate-lines.pdf`; test:
   `edit_separate_lines.rs`. Not tried on Windows, a Mac or the iPhone.
+- **Telephone numbers under each other stay on their lines (L219 and L245, 2027-01-02).** Lines that are as long as
+  each other by what they say (numbers, rooms, codes, a label with a date) were taken for a text set out to both edges, so a
+  corrected number moved the others between the lines; and a card of "Tel: ...", "Fax: ..." ran together in a cell as wide as
+  its words. Two lines that are one long number each, with a short label or none, or the same but for their numbers, are
+  each their own now, however narrow their column; and lines count as set out to both edges only where their spaces
+  differ (`are_entries`, `were_filled` in `line_ends.rs`). A sentence that lists numbers runs on through them: its
+  lines stop after a comma or a dash, or hold several numbers that look alike. On 492 PDFs (the first 12 pages of
+  each) 54 pages are read otherwise: numbers and dates that ran together are on lines of their own, though a line of
+  other words under them ("Due: 14/06/2026", "Order 118") can still run on. In a cell as narrow as its numbers a longer
+  one still takes a second line. Sample: `tests/fixtures/edit/alike-lines.pdf`; test: `edit_alike_lines.rs`. Not tried
+  on Windows, a Mac or the iPhone.
 - **Two more of these (2027-01-01).** PDF to Word and Excel asked another question about bold and did not
   know of the browser's own: nearly every Arabic heading of a page printed from Chrome, ZOOD's own
   guides too, came plain (96 of 452 sample pages). Both ask `PageFonts::holds` now
@@ -2498,8 +2545,15 @@ PDFium; the Windows installer carries no PDFium library.
   file says the colour itself. The file's colour is now taken wherever the picture shows some of
   it (`inkOf` in `export/runExport.ts`, `INK_OWN` and `INK_NEAR`); the picture still decides
   where something else lies over the words.
-  Hollow letters (an outline only, filled in the colour of the page) have no colour of their own
-  there: they get that of their outline, as the picture shows it, so a hair-thin black one is grey.
+- **Outline letters stay outline letters** (row L198, 2027-01-02). White letters with a black line
+  round them came out filled, in the grey the picture shows of so thin a line, and bold in
+  PowerPoint. `export.lines` now says the line's own colour beside the fill (`outline`), Word gets
+  its own "Outline" for hollow letters and a text outline for filled ones, PowerPoint a line round
+  the letters. Judge's pages: 120 of 120 lines right, 90 before; 347 of 348 of the smaller ones,
+  339 before. Left: words a browser prints with an edge and no fill at all come out filled in the
+  edge's colour, as before. Looked at in LibreOffice only, not in Word or PowerPoint.
+  Hollow letters are written without a fill: filled in the ground's own colour, LibreOffice drew
+  the fill and not the line, and a navy slide was empty. It shows them full, in the line's colour.
 - **One Excel cell lost its green** on a page whose green slowly changes down the table:
   `mostColour` (`export/tables.ts`) now counts the dots near the commonest colour, not only
   those exactly like it.
