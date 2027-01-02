@@ -25,6 +25,7 @@ pub mod ending;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
+pub mod kept_page;
 pub mod library;
 pub mod lnk;
 pub mod menu;
@@ -512,6 +513,7 @@ pub fn run() {
         .manage(saved_signatures::SavedSignaturesState::default())
         .manage(fonts::FontState::default())
         .manage(recent::RecentState::default())
+        .manage(kept_page::KeptPageState::default())
         .manage(session::SessionState::default())
         .manage(places::PlacesState::default())
         .manage(updates::UpdateState::default())
@@ -538,6 +540,9 @@ pub fn run() {
             turn.over();
             // First: what holds the main thread up is written down (src/stall.rs).
             stall::start(app.handle());
+            // Before any window is made: what its page stored just before ZOOD
+            // was ended by force (src/kept_page.rs).
+            app.handle().plugin(kept_page::hand_over(app.handle()))?;
             // Before any model works in this run: whether the last one ended in
             // the middle of a model's work (src/ai_health.rs).
             if let Ok(dir) = app.path().app_data_dir() {
@@ -700,6 +705,7 @@ pub fn run() {
             saved_signatures::saved_signatures_get,
             saved_signatures::saved_signatures_set,
             fonts::font_installed,
+            kept_page::page_keep,
             recent::recent_remember,
             recent::recent_path,
             recent::recent_forget,

@@ -303,6 +303,18 @@ and the system's, which ends an app that has no window at all (`RunEvent::ExitRe
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
 ## My details are kept as they are typed (2027-01-02, L162 of `docs/bugs/BUGS.md`)
+## A setting changed just before ZOOD is ended by force is kept (2027-01-02, L178 of `docs/bugs/BUGS.md`)
+
+The page's own storage is on the disk some seconds after a change, so the look chosen, or the recent files' new entry, a
+second before ZOOD was ended from Task Manager or crashed was gone at the next start. What the page stores goes to the host
+too, which writes it at once (`page-kept.json`, `kept_page.rs`, `state/keptBeside.ts`) and hands it to every page before
+its code runs. Each write has a number that only grows, in both places: only what is newer than the storage's own number
+is put back. Pictures of recent files over 64 KB are left to the storage, and a kept AI key is not handed over.
+
+Tests: `keptBeside.test.ts`, `kept_page.rs`, `ended-by-force.spec.ts` (a next start with the storage as it was before).
+On Linux only; ending the real app from Windows' Task Manager is still to be measured again.
+
+## My details are kept as they are typed (2027-01-02, L162 and L196 of `docs/bugs/BUGS.md`)
 
 Details typed in Settings without pressing Save were lost without a word. The first repair kept them when their page was
 left or ZOOD was closed; the judge found two ways left, and one old fault beside them.
@@ -317,7 +329,8 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
 - **Each window held the details as it first read them**: what was saved in Settings was not known to Ask ZOOD's window,
   which then wrote its old copy back. A write now reads the store first and joins the two (`mergeWallet.ts`: what each
   changed since they were the same), and the host tells the other windows (`warraq://details-kept`). Where both changed
-  the same box, the last one written stays.
+  the same box, the last one written stays. The signatures, the settings and the starred files already followed the other
+  windows; the Memory is part of My details and had the same fault. 0.4.45 has it too, by its code.
 
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.

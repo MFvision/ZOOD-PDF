@@ -1,6 +1,10 @@
 import { clearFailure, onlyLogged, reportFailure } from '../core/failures';
 import type { Lang } from '../i18n/messages';
 import type { PremiumLook } from '../styles/premiumThemes';
+import { keepBeside, putBackKept } from './keptBeside';
+
+// Before the first read, which is as the settings' own module loads.
+putBackKept();
 
 /** Everything remembered between sessions (names only, no document bytes). */
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -77,7 +81,9 @@ let writeFailed = false;
  */
 export function writeJson(key: string, value: unknown): void {
   try {
-    globalThis.localStorage?.setItem(key, JSON.stringify(value));
+    const text = JSON.stringify(value);
+    globalThis.localStorage?.setItem(key, text);
+    keepBeside(key, text);
     if (writeFailed) {
       writeFailed = false;
       clearFailure('settingKept');
