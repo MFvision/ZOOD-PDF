@@ -231,11 +231,15 @@ fn part(rows: &[Row], cells: &[Vec<LineCell>], under: &[Vec<LineCell>]) -> Vec<V
                 .collect();
             // One text that no wide gap parts, right over a line with a title for
             // each column, and not over all of them, is the name of the table:
-            // unless it stands as close to that line as the next one does.
+            // unless it stands as close to that line as the next one of them does.
+            // One in other letters is no title but the first line of a row, such
+            // as a name of two lines: that one's room says nothing of them.
             let words = |(a, b): &(f32, f32)| b - a <= WIDER * word;
             let down = |k: usize| Some(baseline(rows.get(k + 1)?) - baseline(&rows[k]));
+            let goes_on = (rows.get(k + 1).zip(rows.get(k + 2)))
+                .is_some_and(|(titles, next)| !is_set_apart(titles, next));
             let over_one = cells.get(k + 1).is_some_and(|c| c.len() == columns.len())
-                && down(k + 1).is_none_or(|next| down(k) > Some(next * APART));
+                && (!goes_on || down(k + 1).is_none_or(|next| down(k) > Some(next * APART)));
             let over_few = own.len() == 1 && cuts.len() + 1 < columns.len();
             let name = over_one && over_few && cuts.iter().all(words);
             if cuts.is_empty() || name {
