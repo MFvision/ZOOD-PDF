@@ -51,6 +51,36 @@ jobs:
       - name: cargo check for wasm32 (one core, two builds)
         run: cargo check --target wasm32-unknown-unknown -p warraq-core
 
+  # The same engine tests with PDFium painting, as the Mac app has it. The job
+  # above draws with our own reader, as Windows, the browser and the iPhone do:
+  # 61 of 648 failed this way and nobody knew (2027-01-01, L145 in
+  # docs/bugs/BUGS.md). The library is the one pypdfium2 carries for Linux.
+  rust-pdfium:
+    name: rust (PDFium, as on a Mac)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: The PDFium library
+        run: |
+          # One fixed version: a newer PDFium may paint otherwise on a day nothing changed here.
+          pip install pypdfium2==5.15.2
+          dir=$(python3 -c 'import importlib.util as u; print(u.find_spec("pypdfium2_raw").submodule_search_locations[0])')
+          test -f "$dir/libpdfium.so"
+          echo "PDFIUM_LIB_DIR=$dir" >> "$GITHUB_ENV"
+      - name: cargo test, PDFium painting
+        working-directory: packages/core
+        # One at a time: side by side, PDFium has failed another test each time.
+        run: cargo test --no-fail-fast -p warraq-render -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium -- --test-threads=1
+
   # (b) The JS side: WASM core, lint and tests of every package, the web host
   #     and the browser extension (zip + Chrome --pack-extension validation).
   web:

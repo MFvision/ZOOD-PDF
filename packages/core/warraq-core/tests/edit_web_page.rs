@@ -286,6 +286,48 @@ fn a_link_goes_with_the_word_it_was_on_and_no_neighbour_gets_it() {
     );
 }
 
+/// All a text says is the link: a word typed before it or after it is no part
+/// of it, and nothing is once it says something else (row L131).
+#[test]
+fn a_word_typed_beside_a_link_is_no_part_of_it() {
+    for (page_no, to, before, after, words, new) in [
+        (
+            ENGLISH,
+            "region",
+            "Send a signed copy to the ",
+            " today",
+            "regional office",
+            "Lunch is served at noon",
+        ),
+        (
+            ARABIC,
+            "ar",
+            "تكتب النسخة الموقعة على ",
+            " ثم ترسل",
+            "نموذج الطلب",
+            "يغلق المكتب يوم الجمعة",
+        ),
+    ] {
+        let (first, last) = if page_no == ARABIC {
+            ("افتح", "فورا")
+        } else {
+            ("Open", "soon")
+        };
+        let mut doc = page();
+        let all = format!("{before}{words}{after}");
+        correct(&mut doc, page_no, &all, words);
+        for said in [format!("{words} {last}"), format!("{first} {words}")] {
+            let mut doc = open(doc.save().unwrap());
+            correct(&mut doc, page_no, words, &said);
+            let is = links(&mut doc, page_no, to);
+            assert_eq!(is.len(), 1, "{said}");
+            assert_over(&doc, page_no, is[0], words);
+        }
+        correct(&mut doc, page_no, words, new);
+        assert!(links(&mut doc, page_no, to).is_empty(), "{new}");
+    }
+}
+
 #[test]
 fn a_button_stays_what_one_presses() {
     let mut doc = page();

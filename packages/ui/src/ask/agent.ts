@@ -3,7 +3,7 @@ import { siteAsked } from './followUp';
 import { refersBack } from './journal';
 import { ASK_TOOLS } from './plan';
 import type { AskTool } from './plan';
-import { settingAsked } from './settingsBook';
+import { opensPdfs, settingAsked } from './settingsBook';
 import { shortcutAsked } from './shortcuts';
 
 /**
@@ -170,7 +170,7 @@ const JOIN_WORD = /^(?:and|then|also|plus|afterwards|ثم|بعدين|وبعدي�
 const LEAD_IN =
   /^(?:(?:and|then|also|plus|so|ok|okay|well|now|first|next|finally|lastly|after that|afterwards|please|pls|kindly|just|can you|could you|would you|will you|i want you to|i need you to|i would like you to|i d like you to|i want to|i need to|lets|let s|hey zood|zood|um|uh|like|basically|actually|what i (?:need|want) is|what i d like is|the first thing is|first of all)(?: |$))+/;
 const LEAD_IN_AR =
-  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|احتاج|محتاج|نبي|نبغي|نبغا|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
+  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|رجاء|رجاءا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|احتاج|محتاج|نبي|نبغي|نبغا|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
 
 /** The words as they are compared, without the courtesies and joining words in front. */
 function plainOf(words: string): string {
@@ -253,10 +253,10 @@ const TOOL_NAMES: Record<AskTool, RegExp> = {
   unlock:
     /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|ازاله|احذف|حذف|الغ)\S*(?: \S+){0,2} (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم (?:ال)?سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
   rotate:
-    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
+    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|(?:تدور|تلف|تقلب) (?:ال|ها?ل)?صفح\S*|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
   extract:
     /\b(?:extract|take out|pull out|keep only|save only)\b.{0,24}\bpages?\b|\bextract pages?\b|\bpages? \d+ ?(?:-|to|through|and) ?\d+\b.{0,16}\b(?:out|only|new)\b|(?:استخرج|طلع|اسحب|خذ)\S*(?: لي)?(?: \S+){0,2} (?:ال)?صفح\S*|صفح\S* (?:من )?\d+ (?:الي|ل|-) ?\d+/,
-  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:قسم|تقسيم|افصل|فصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
+  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:ت?قسم|تقسيم|ا?فصل|تفصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
   resize: /\bresiz\w*|\bpage size\b|\b(?:to|as) (?:a[345]|letter|legal)\b|\b(?:a4|a3|a5|letter) size\b|(?:حجم|مقاس|قياس) (?:ال)?(?:صفح|ورق)\S*|(?:مقاس|قياس|ورق) a[345]|غير\S* (?:ال)?مقاس/,
   numbers: /\bpage numbers?\b|\bnumber (?:the |all |each )?pages?\b|\bnumbering\b|\badd numbers\b|(?:^| )و?[تيا]?(?:رقم|ترقيم|ارقام)\S*(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?صفح\S*|(?:^| )و?ترقيم(?= |$)|(?:^| )و?رقم(?:ه|ها)(?= |$)/,
   watermark: /\bwatermark\w*|\bstamp\b|علامه مائيه|(?:^| )و?(?:ختم|اختم)\S*(?= |$)/,
@@ -319,6 +319,8 @@ export function toolsNamed(words: string): AskTool[] {
   const said = withPdf(words);
   const turn = turnedInto(said);
   let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'topdf' && turn === 'pdf') || (tool === 'compress' && (WANTED_SMALLER.test(plainOf(words)) || ASKED_SMALLER.test(normalize(words)))));
+  // «خل ملفات بي دي اف تنفتح عند زود» is about which program opens them.
+  if (opensPdfs(words)) named = named.filter((tool) => tool !== 'topdf');
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
@@ -366,15 +368,15 @@ const WANTED_SMALLER = new RegExp(
 const KIND = `(?:(?:هذا|هذه|هذي) )?(?:الي |لملف |ملف |نسخه |بصيغه |ك )*(?:ها|هال|ال|لل|ل|ك)?(?:${NO_PDF}|pdf)`;
 const WANTED_AS = new RegExp(
   [
-    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|جهز|طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:لو سمحت|الحين|الان|بسرعه|من فضلك|(?:عشان|علشان) .*))?$`,
-    String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
+    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|[اتن]?جهز|[اتن]?طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:هذا|هذي|هذه|ذا))?(?: (?:لو سمحت|الحين|الان|اليوم|بكره|بسرعه|من فضلك|(?:عشان|علشان|قبل|بعد) .*))?$`,
+    String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?| reports?| letters?| contracts?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
   ].join('|'),
   'u',
 );
 // Nothing but from what to what: «وورد الى بي دي اف».
 const TURNED_ONLY = new RegExp(`^${KIND} (?=الي |ل(?:لل|ل)?(?:ملف |pdf))${KIND}$`, 'u');
 // A file wanted, and not one said to be there: «الملف وورد مو بي دي اف», «عندي وورد ونسخة بي دي اف».
-const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
+const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني|لو سمحت|من فضلك)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
 const NOT_SO = /(?:^| )(?:و?(?:مو|مهو|ليس|ليست|ما|لا|بدون|او|ولا))(?= |$)/u;
 
 /**
@@ -393,8 +395,12 @@ const ASKED_SMALLER = new RegExp(
   'u',
 );
 
+// «هل ممكن تدمج الملفين؟»: a request, as «ممكن تدمج الملفين» is, and no question whether it can be done.
+const POLITELY_ASKED = /^\s*هل (?=(?:ممكن|تقدر|تقدرين|تستطيع|بامكانك|بإمكانك|يمديك) (?:انك |إنك |ان |أن )?ت)/;
+
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */
-export function toolCommand(words: string): AskTool | null {
+export function toolCommand(asked: string): AskTool | null {
+  const words = asked.replace(POLITELY_ASKED, '');
   if (ASKED_SMALLER.test(normalize(words))) return 'compress';
   if (asks(words)) return null;
   if (WANTED_SMALLER.test(plainOf(words))) return 'compress';
@@ -1086,7 +1092,9 @@ function settleOne(step: Step, source: boolean): Step {
     const command = STARTS_DOING.test(said) || siteAsked(words) !== null || asksToFind(words);
     if (asks(words) && !command) return { kind: 'answer', words };
     // «احم الملف», "protect the file": a quick tool's own command is that tool, whatever it was called.
-    const tool = settingAsked(words) === null && siteAsked(words) === null && ABOUT_A_FILE.test(normalize(words)) ? toolCommand(words) : null;
+    // Into a PDF names the file by its kind: «نبي الوورد بي دي اف قبل الاجتماع».
+    const commanded = settingAsked(words) === null && siteAsked(words) === null ? toolCommand(words) : null;
+    const tool = commanded === 'topdf' || ABOUT_A_FILE.test(normalize(words)) ? commanded : null;
     if (tool) return { kind: 'tool', words, tool };
     const after = settingAsked(words) === null && siteAsked(words) === null ? toolAfterStating(words) : null;
     if (after) return { kind: 'tool', words, tool: after };

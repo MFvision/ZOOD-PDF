@@ -481,23 +481,69 @@ export function detailLeftOut(reply: string, window: string): LeftOut | null {
 /** The words of a text by themselves, for holding one beside another. */
 const bareWords = (text: string) => normalize(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
+/** Whether two words are one read twice: the same, or a letter more, less or other in a word of four or more. */
+function readAs(one: string, other: string): boolean {
+  if (one === other) return true;
+  if (one.length < 4 || other.length < 3 || Math.abs(one.length - other.length) > 1) return false;
+  let at = 0;
+  while (at < one.length && one[at] === other[at]) at += 1;
+  const [left, right] = [one.slice(at), other.slice(at)];
+  return left.slice(1) === right.slice(1) || left.slice(1) === right || left === right.slice(1);
+}
+
+/**
+ * How many words of `said` are not where they would be had they been copied
+ * from `theirs`, one sentence of the window, at the place in it that fits
+ * best: another word or one missing counts as one, and one that `said` adds as
+ * two, since a picture misreads words and an answer adds them. Two words the
+ * picture ran together, or one it cut in two, are the same words.
+ */
+function wordsOtherwise(said: readonly string[], theirs: readonly string[]): number {
+  // Row by row: what `said` up to this word costs when it ends at each place of `theirs`. It may begin and end anywhere.
+  const rows: number[][] = [theirs.map(() => 0).concat(0)];
+  for (let i = 1; i <= said.length; i += 1) {
+    const row = [2 * i];
+    const [word, before] = [said[i - 1]!, said[i - 2]];
+    for (let j = 1; j <= theirs.length; j += 1) {
+      const [read, earlier] = [theirs[j - 1]!, theirs[j - 2]];
+      let least = Math.min(rows[i - 1]![j - 1]! + (readAs(word, read) ? 0 : 1), rows[i - 1]![j]! + 2, row[j - 1]! + 1);
+      if (earlier !== undefined && readAs(word, earlier + read)) least = Math.min(least, rows[i - 1]![j - 2]!);
+      if (before !== undefined && readAs(before + word, read)) least = Math.min(least, rows[i - 2]![j - 1]!);
+      row.push(least);
+    }
+    rows.push(row);
+  }
+  return Math.min(...rows[said.length]!);
+}
+
+/** The most of a window and of a reply held beside each other, in words. */
+const MAX_HELD = 1500;
+const MAX_SENTENCE = 80;
+const MAX_ASKED = 200;
+
 /**
  * Whether a reply is mostly the sentences it answers, sent back as they came:
  * «كيف حالك؟ متى نجتمع بخصوص الميزانية؟» was answered with itself by the
  * lighter model and pasted (2027-01-01). Sentences of three words or more are
  * held beside the window; a greeting that is in both is no echo. The window
- * was read from a picture, so a word of it may be misread («هل» was "Ja"): a
- * question put back needs most of its words in their order, a statement all,
- * since "I agree to move the delivery to Sunday" uses their words and answers.
+ * was read from a picture, so a word of it may be misread («هل» was "Ja", and
+ * on GitHub's machine a word in the middle of four): a question put back may
+ * have one word of four otherwise, two of seven, and "Can we meet about the
+ * budget on Sunday?" adds its own. A statement has to be theirs to the letter, since "I
+ * agree to move the delivery to Sunday" uses their words and answers, and
+ * «أرسل» for «نرسل» is a letter and another person.
  */
 export function sendsItBack(reply: string, window: string): boolean {
-  const theirs = ` ${bareWords(window).join(' ')} `;
+  const read = bareWords(window).slice(0, MAX_HELD);
+  const theirs = ` ${read.join(' ')} `;
+  const asked = window.split(/[.!?؟]+/).map(bareWords).filter((words) => words.length >= 3).slice(0, MAX_ASKED);
   const sentences = (reply.match(/[^.!?؟\n،؛,;:]+[.!?؟]?/g) ?? [])
-    .map((said) => ({ words: bareWords(said), question: /[?؟]$/.test(said) }))
+    .map((said) => ({ words: bareWords(said).slice(0, MAX_SENTENCE), question: /[?؟]$/.test(said) }))
     .filter(({ words }) => words.length >= 3);
   const back = sentences.filter(({ words, question }) => {
-    const pairs = words.slice(1).filter((word, i) => theirs.includes(` ${words[i]} ${word} `)).length;
-    return pairs >= (question ? 0.6 : 1) * (words.length - 1);
+    if (theirs.includes(` ${words.join(' ')} `)) return true;
+    const most = Math.max(1, Math.floor(words.length * 0.3));
+    return question && words.length >= 4 && asked.some((one) => wordsOtherwise(words, one.slice(0, MAX_HELD)) <= most);
   });
   const count = (all: typeof sentences) => all.reduce((sum, { words }) => sum + words.length, 0);
   return count(back) >= 4 && count(back) > 0.6 * count(sentences);

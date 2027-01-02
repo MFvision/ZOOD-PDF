@@ -371,6 +371,47 @@ describe('a draft that is no reply', () => {
     expect(replyFault('أهلاً بك يا محمد، هل توافق على تغيير موعد التسليم إلى الأحد؟', ['Dear Mohammed,', 'Ja توافق على تغيير موعد التسليم إلى الأحد؟', 'Regards, Sara'].join('\n'), style)).toBe('echo');
     expect(replyFault('Hi Sara,\n\nWhen can we meet about the budget?\n\nMohammed', email('Hi Mohammed, when can we meet about the budget?', 'Sara'), style)).toBe('echo');
   });
+  // Read from a picture, any word may come out otherwise: on GitHub's machine one did, and their own words were pasted (2027-01-01).
+  it('is theirs sent back whichever one word of it was misread, lost a letter, was cut in two or ran into the next', () => {
+    const asked = ['متى نجتمع بخصوص الميزانية', 'When can we meet about the budget', 'هل توافق على تغيير موعد التسليم إلى الأحد', 'Could you send the signed contract'];
+    const missed: string[] = [];
+    for (const question of asked) {
+      const words = question.split(' ');
+      for (const [at, word] of words.entries()) {
+        const half = Math.ceil(word.length / 2);
+        // A word not read at all looks like one of the answer's own, so a short question may lose none.
+        for (const read of ['Lif', `${word.slice(0, half - 1)}${word.slice(half)}`, `${word.slice(0, half)} ${word.slice(half)}`, ...(words.length >= 7 ? [''] : [])]) {
+          const window = email([...words.slice(0, at), read, ...words.slice(at + 1)].filter(Boolean).join(' ') + '؟', 'شكرا، سارة');
+          if (replyFault(`مرحباً، ${question}؟`, window, style) !== 'echo') missed.push(`${question}: ${word} as "${read}"`);
+        }
+        if (at > 0) {
+          const window = email([...words.slice(0, at - 1), `${words[at - 1]}${word}`, ...words.slice(at + 1)].join(' ') + '؟');
+          if (replyFault(`مرحباً، ${question}؟`, window, style) !== 'echo') missed.push(`${question}: joined at ${word}`);
+        }
+      }
+    }
+    // Two words of seven, as a line of Arabic was really read («أنا مريض اليوم وما راح أقدر أحضر» had "Lif" and "aly").
+    for (let one = 0; one < 7; one += 1) for (let two = one + 1; two < 7; two += 1) {
+      const read = asked[1]!.split(' ').map((word, at) => (at === one || at === two ? 'aly' : word)).join(' ');
+      if (replyFault(`Hi Sara, ${asked[1]}?`, email(`${read}?`, 'Thanks, Sara'), style) !== 'echo') missed.push(read);
+    }
+    expect(missed).toEqual([]);
+  });
+  it('is no echo when their words are used to answer, or to ask something of one\'s own', () => {
+    for (const [reply, window] of [
+      ['Can we meet about the budget on Sunday?', email('Hi Mohammed, when can we meet about the budget?')],
+      ['هل يناسبك أن نجتمع بخصوص الميزانية يوم الأحد؟', meeting],
+      ['متى نجتمع؟ الأحد يناسبني بخصوص الميزانية.', meeting],
+      ['نجتمع الأحد بخصوص الميزانية.', meeting],
+      ['Could you send me the invoice number first?', email('Could you send the signed contract?')],
+      ['ممكن نغير موعد التسليم إلى الاثنين بدل الأحد؟', email('هل توافق على تغيير موعد التسليم إلى الأحد؟')],
+      ['سأرسل لك العقد الموقع اليوم.', email('ممكن ترسل لي العقد الموقع اليوم؟')],
+      ['نعم، نرسل لك الفاتورة بكرة إن شاء الله.', email('ممكن ترسل لنا الفاتورة بكرة؟')],
+      ['I will send the signed contract today. Which address should I use?', email('Could you send the signed contract today?')],
+      ['Yes, we can meet about the budget. Is Sunday at ten good for you?', email('When can we meet about the budget?')],
+    ] as const)
+      expect(replyFault(reply, window, style), reply).not.toBe('echo');
+  });
   it('is not in the language they wrote in', () => {
     expect(replyFault('Dear Sara,\n\nThank you for the late reply. I will send you the invoice as soon as possible.', email('نعتذر عن التأخير، نرسل لك الفاتورة بكرة'), style)).toBe('notArabic');
     expect(replyFault('I am sorry to hear that. Get well soon, we will tell you what was said.', email('Lif مريض اليوم وما aly أقدر أحضر الاجتماع'), style)).toBe('notArabic');

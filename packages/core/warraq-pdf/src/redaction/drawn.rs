@@ -5,13 +5,19 @@ use std::collections::{BTreeSet, HashSet};
 
 use lopdf::{Dictionary, Object, ObjectId};
 
-use super::walk::{used_names, Group, MAX_FORM_BYTES};
+use super::walk::{used_fonts_and_lists, used_names, Group, MAX_FORM_BYTES, SAID};
 use crate::PdfDocument;
 
 /// What is known so far of what the pages draw.
 #[derive(Default)]
-struct Found<'a> {
-    drawn: HashSet<ObjectId>,
+pub(super) struct Found<'a> {
+    pub drawn: HashSet<ObjectId>,
+    /// The lists of properties that are named, whosever they are.
+    named: BTreeSet<Vec<u8>>,
+    /// Something could not be read: it may draw and name anything.
+    unread: bool,
+    /// Letters that are drawings count as drawn only where their font is set.
+    strict: bool,
     /// Drawn, and not looked into yet.
     met: Vec<ObjectId>,
     /// The resources of every page and form that was looked into.
@@ -26,12 +32,16 @@ impl PdfDocument {
     /// the looks of its annotations do. Where that is in doubt an object
     /// counts as drawn: another page may not lose a picture.
     pub(super) fn drawn_by_pages(&self) -> HashSet<ObjectId> {
-        self.drawn_by(&self.pages)
+        self.drawn_by(&self.pages, false).drawn
     }
 
-    /// The same of some of them.
-    pub(super) fn drawn_by(&self, pages: &[ObjectId]) -> HashSet<ObjectId> {
-        let mut found = Found::default();
+    /// The same of some of them; `strict`, without the letters drawn as
+    /// pictures that no text there is set in.
+    pub(super) fn drawn_by(&self, pages: &[ObjectId], strict: bool) -> Found<'_> {
+        let mut found = Found {
+            strict,
+            ..Found::default()
+        };
         for page in pages {
             let content = self.content_as_one(*page).ok();
             self.draws(content.as_deref(), self.page_resources(*page), &mut found);
@@ -55,7 +65,44 @@ impl PdfDocument {
             }
             self.follow_all(&mut found);
         }
-        found.drawn
+        found
+    }
+
+    /// What `resources` lists that nothing `found` draws or uses: it may be a
+    /// redacted word once more, which no mark can be put over.
+    pub(super) fn idle_in(
+        &self,
+        resources: &Dictionary,
+        found: &Found,
+    ) -> Vec<(&'static [u8], Vec<u8>)> {
+        let mut idle = Vec::new();
+        // Whether it, or what it is made of, is drawn by nothing.
+        let undrawn = |held: &Object| {
+            let mut met = Vec::new();
+            crate::hidden::collect_refs(held, &mut met, 0);
+            met.iter().any(|id| !found.drawn.contains(id))
+        };
+        for group in [Group::XObject, Group::Pattern, Group::State, Group::Font] {
+            for (name, held) in self.group_of(resources, group.key()).into_iter().flatten() {
+                if undrawn(held) && (group != Group::Font || self.draws_its_letters(held)) {
+                    idle.push((group.key(), name.clone()));
+                }
+            }
+        }
+        let lists = self.group_of(resources, b"Properties");
+        for (name, held) in lists.into_iter().flatten().filter(|_| !found.unread) {
+            let says = |list: &Dictionary| SAID.iter().any(|key| list.has(key));
+            if !found.named.contains(name) && self.dict_of(held).is_some_and(says) {
+                idle.push((b"Properties", name.clone()));
+            }
+        }
+        idle
+    }
+
+    /// A font of letters that are drawings themselves, and can be words.
+    fn draws_its_letters(&self, font: &Object) -> bool {
+        let font = self.dict_of(font);
+        font.is_some_and(|d| super::subtype(d) == b"Type3")
     }
 
     fn follow_all<'a>(&'a self, found: &mut Found<'a>) {
@@ -91,12 +138,15 @@ impl PdfDocument {
             if !found.lists.iter().any(|l| std::ptr::eq(*l, resources)) {
                 found.lists.push(resources);
                 for (_, font) in self.group_of(resources, b"Font").into_iter().flatten() {
-                    found.meet(Some(font));
+                    if !found.strict || !self.draws_its_letters(font) {
+                        found.meet(Some(font));
+                    }
                 }
             }
         }
         let Some(content) = content else {
             // What cannot be read may draw all it names.
+            found.unread = true;
             for (_, held) in resources.into_iter().flatten() {
                 match self.dict_of(held) {
                     Some(group) => group.iter().for_each(|(_, o)| found.meet(Some(o))),
@@ -105,7 +155,13 @@ impl PdfDocument {
             }
             return;
         };
-        for (group, name) in used_names(content) {
+        let mut used = used_names(content);
+        if found.strict {
+            let (fonts, lists) = used_fonts_and_lists(content);
+            used.extend(fonts.into_iter().map(|name| (Group::Font, name)));
+            found.named.extend(lists);
+        }
+        for (group, name) in used {
             match resources.and_then(|r| self.named(r, group, &name)) {
                 Some(held) => found.meet(Some(held)),
                 None => {

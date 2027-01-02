@@ -228,6 +228,81 @@ fn a_mark_holds_what_the_shadow_paints_too() {
     }
 }
 
+/// How many letters go from the file when every match of `word` on `page` is
+/// redacted: those one sees and those of the shadows under them.
+fn letters_taken(file: &[u8], page: usize, word: &str) -> u64 {
+    let asked = json!({ "query": word, "pages": [page] }).to_string();
+    let found = open(file).call("redact.find", &asked, vec![]).unwrap().json;
+    let found: Value = serde_json::from_str(&found).unwrap();
+    let marks: Vec<Value> = (found["matches"].as_array().unwrap().iter())
+        .map(|m| json!({ "page": page, "rects": m["rects"] }))
+        .collect();
+    assert_eq!(marks.len(), 1, "{word}, page {}", page + 1);
+    let marks = json!({ "marks": marks }).to_string();
+    let out = call_static("redact.apply", &marks, vec![file.to_vec()]).unwrap();
+    let left = lines(&open(&out.blobs[0]), page).join(" ");
+    assert!(!left.contains(word), "{word}, page {}: {left}", page + 1);
+    let said: Value = serde_json::from_str(&out.json).unwrap();
+    said["glyphs"].as_u64().unwrap()
+}
+
+/// A bracket beside a redacted word stays whole, and its shadow with it. The
+/// box is made to reach round the word's shadow, and took the letter of one
+/// bracket in «(الرياض)» and the shadow of the other (2027-01-01).
+///
+/// `shadowed-brackets.pdf` has, for each of three fonts, a page with no shadow
+/// and then four with one: a shadow, a large one, one up and to the left, and
+/// two at once.
+#[test]
+fn what_stands_beside_a_shadowed_word_keeps_its_letter_and_its_shadow() {
+    let file = fixture("shadowed-brackets.pdf");
+    let copies = [1, 2, 2, 2, 3];
+    let mut wrong = vec![];
+    for font in 0..3 {
+        let plain = letters_taken(&file, font * copies.len(), "الرياض");
+        for (k, times) in copies.iter().enumerate() {
+            let taken = letters_taken(&file, font * copies.len() + k, "الرياض");
+            // The large one stands further off than a bracket is wide: no box
+            // takes the word's last shadow and leaves the bracket over it. One
+            // letter goes with the word there, and no more.
+            let with_it = u64::from(k == 2);
+            if !(plain * times..=plain * times + with_it).contains(&taken) {
+                wrong.push(format!(
+                    "font {font}, shadow {k}: {taken} letters, not {plain} times {times}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same in Latin letters, the shadow to each side; and a word with a
+/// shadow between brackets that have none.
+#[test]
+fn a_bracket_beside_a_shadowed_word_stays_on_either_side() {
+    for (dx, dy) in [(2, -2), (4, -3), (-3, 2), (-4, 0), (4, 0), (0, -4)] {
+        let whole = format!(
+            "BT /F 20 Tf .6 g {} {} Td (Signed by \\(Haddad\\) today) Tj \
+             0 g {} {} Td (Signed by \\(Haddad\\) today) Tj ET",
+            50 + dx,
+            100 + dy,
+            -dx,
+            -dy
+        );
+        assert_eq!(letters_taken(&drawn(&whole), 0, "Haddad"), 12, "{dx} {dy}");
+        // «(» is 6.66 wide at this size, and «Haddad» 69.
+        let word_only = format!(
+            "BT /F 20 Tf 0 g 50 100 Td (\\() Tj .6 g {} {dy} Td (Haddad) Tj \
+             0 g {} {} Td (Haddad) Tj 70.04 0 Td (\\) today) Tj ET",
+            6.66 + f64::from(dx),
+            -dx,
+            -dy
+        );
+        let taken = letters_taken(&drawn(&word_only), 0, "Haddad");
+        assert_eq!(taken, 12, "{dx} {dy}, no shadow beside");
+    }
+}
+
 /// Copy takes this engine's words where a selection is drawn twice, and the
 /// screen's own reader's elsewhere: it has to be told which this is.
 #[test]

@@ -4,6 +4,10 @@ use warraq_text::{reconstruct_lines, Direction, PositionedGlyph};
 
 use super::{page_items, Drawn, FoundTable, PageItem};
 
+mod broken;
+mod names;
+mod titles;
+
 const SIZE: f32 = 10.0;
 /// Every letter's width, and a space's.
 const WIDE: f32 = 5.0;
@@ -57,6 +61,7 @@ impl Page {
                 gid: 0,
                 font: self.font,
                 typed: false,
+                told: None,
             });
         }
     }

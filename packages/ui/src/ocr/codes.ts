@@ -25,7 +25,7 @@ export const isCode = (text: string) => /^[A-Za-z][A-Za-z0-9]{0,4}$/.test(text) 
 /** So many plain codes above and under a cell make its column one of codes. */
 const LEAST_CODES = 2;
 
-const beside = (a: LineWord, b: LineWord) =>
+export const beside = (a: LineWord, b: LineWord) =>
   Math.min(a.box[2], b.box[2]) - Math.max(a.box[0], b.box[0]) >= 0.5 * Math.min(a.box[2] - a.box[0], b.box[2] - b.box[0]);
 
 /** The lines that hold one word, itself like a code and in a column of them. */

@@ -32,6 +32,11 @@ allocation is a trap, not an error):
 7. **A box's pictures through two references.** `Dict::get_through_two`
    (`src/object/dict.rs`), for an annotation's `/AP` alone: PDFium draws such a
    box, and its paper lacked the tick (2027-01-01).
+8. **A stream with a wrong length ends at the first word that ends one.**
+   `first_end` (`src/object/stream.rs`): `endstream` or `endobj`, where PDFium
+   ends it. It went on past an `endobj`, and the page's text said more than the
+   page showed (2027-01-01).
 
 Tests: `packages/core/warraq-core/tests/hostile.rs`, and `drawn_states.rs`
-beside it for 4 to 7.
+beside it for 4 to 7. 8: `damaged_pages.rs`, and in
+`stream.rs` itself.

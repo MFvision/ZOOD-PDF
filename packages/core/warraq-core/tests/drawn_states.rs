@@ -358,3 +358,60 @@ fn flags_behind_two_references_say_nothing_in_a_packed_file_either() {
         assert_eq!(ink_of(packed) > 300, shown, "/F {flags}");
     }
 }
+
+/// The same where the file has a form and the box is one of its fields, as
+/// nearly every box is. Painted by PDFium, in the computer app, only such a
+/// box was there at all, and one that names no state was not (2027-01-01).
+#[test]
+fn a_box_is_drawn_the_same_in_a_form_and_in_none() {
+    let one = "/AP << /N 5 0 R >>";
+    let states = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    for (flags, widget, shown, said) in [
+        ("4", "/AS /Yes", true, "ticked"),
+        ("0", "/AS /Yes", true, "shown, not printed"),
+        ("4", "/AS /Off /V /Yes", false, "/AS decides"),
+        ("4", "/V /Yes", true, "its own value"),
+        ("4", "/Parent 7 0 R", true, "its question's value"),
+        ("4", "/V /Unknown", false, "a value with no picture"),
+        ("4", "/AS 5", false, "nonsense"),
+        ("2", "/AS /Yes", false, "hidden"),
+        ("36", "/AS /Yes", false, "on paper only"),
+        ("-4", "/AS /Yes", false, "every bit but two"),
+        ("10 0 R", "/AS /Yes", false, "said elsewhere"),
+        ("35 0 R", "/AS /Yes", true, "behind two references"),
+        ("4", "/V (Sara)", true, "a text field"),
+        ("4", "ONE", true, "one picture, no state"),
+    ] {
+        let mut objects = objects_saying(flags, widget, "", "0 g 0 0 20 20 re f");
+        if widget == "ONE" || widget.contains("Sara") {
+            objects[3] = objects[3].replace(states, one).replace("ONE", "");
+        }
+        if widget.contains("Sara") {
+            objects[3] = objects[3].replace("/FT /Btn", "/FT /Tx");
+        }
+        let loose = objects.clone();
+        objects[0] = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>".into();
+        let nameless = objects.clone();
+        objects[3] = objects[3].replace("/FT", "/T (agreed) /FT");
+        for (objects, place) in [
+            (loose, "no form"),
+            (nameless, "a form, no name"),
+            (objects, "a form"),
+        ] {
+            assert_eq!(ink_of(file_of(&objects)) > 300, shown, "{said}, {place}");
+        }
+    }
+}
+
+/// A drop-down nothing was chosen in, with no picture of its own, is empty on
+/// the page: PDFium puts a grey arrow there, and the computer app printed it.
+#[test]
+fn an_empty_drop_down_has_no_arrow_on_the_page() {
+    let states = "/AP << /N << /Yes 5 0 R /Off 6 0 R >> >>";
+    let mut objects = objects_saying(4, "/T (city) /Ff 131072 /Opt [(Riyadh) (Jeddah)]", "", "");
+    objects[0] = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>".into();
+    objects[3] = objects[3].replace(states, "").replace("/Btn", "/Ch");
+    let doc = Document::open(file_of(&objects), None).unwrap();
+    let page = doc.render_page(0, 2.0).unwrap();
+    assert!(page.rgba.iter().all(|value| *value == 255));
+}

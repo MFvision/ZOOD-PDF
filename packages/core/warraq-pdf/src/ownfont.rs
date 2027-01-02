@@ -540,7 +540,7 @@ impl<'a> PageFonts<'a> {
         let face = self.font_object(run).and_then(|f| {
             let font = resolve(&self.pdf.doc, f).as_dict().ok()?;
             let mut face = face_of(&self.pdf.doc, font)?;
-            if drawn_name(&self.pdf.doc, font).is_some_and(|name| self.holds(name)) {
+            if drawn_name(&self.pdf.doc, font).is_some_and(|name| self.drawn_bold(font, name)) {
                 face.weight = face.weight.max(MADE_BOLD);
             }
             Some(face)
@@ -566,16 +566,41 @@ impl<'a> PageFonts<'a> {
     }
 
     /// Whether the letters the page draws itself of the font called `base`
-    /// are bold that a browser made (`holds`): all of its fonts of that name.
+    /// are bold that the file calls plain (`drawn_bold`): all of its fonts of that name.
     pub fn made_bold(&self, base: &str) -> bool {
         let fonts = self.fonts.iter().flat_map(|fonts| fonts.iter());
         let mut drawn = fonts
             .take(MAX_PAGE_FONTS)
             .filter_map(|(_, f)| resolve(&self.pdf.doc, f).as_dict().ok())
-            .filter_map(|f| drawn_name(&self.pdf.doc, f))
-            .filter(|name| bare(&String::from_utf8_lossy(name)) == base)
+            .filter_map(|f| Some((f, drawn_name(&self.pdf.doc, f)?)))
+            .filter(|(_, name)| bare(&String::from_utf8_lossy(name)) == base)
             .peekable();
-        drawn.peek().is_some() && drawn.all(|name| self.holds(name))
+        drawn.peek().is_some() && drawn.all(|(font, name)| self.drawn_bold(font, name))
+    }
+
+    /// Whether the letters the page draws itself of `font`, called `name`, are
+    /// bold though the file does not say so: a browser made them so (`holds`),
+    /// or nothing at all says how bold they are and they are as thick as bold
+    /// ones, as LibreOffice writes them (`thick`).
+    fn drawn_bold(&self, font: &Dictionary, name: &[u8]) -> bool {
+        let doc = &self.pdf.doc;
+        let says = || {
+            let descriptor = resolve(doc, font.get(b"FontDescriptor").ok()?);
+            descriptor.as_dict().ok()?.get(b"FontWeight").ok()
+        };
+        if self.holds(name) || says().is_some() {
+            return self.holds(name);
+        }
+        let called = |name: &[u8]| bare(&String::from_utf8_lossy(name)).to_owned();
+        let own = called(name);
+        let plain = (self.fonts.iter().flat_map(|fonts| fonts.iter()))
+            .take(MAX_PAGE_FONTS)
+            .filter_map(|(_, f)| resolve(doc, f).as_dict().ok())
+            .find(|f| {
+                let base = f.get(b"BaseFont").and_then(Object::as_name);
+                base.is_ok_and(|base| called(base) == own)
+            });
+        crate::thick::drawn_bold(doc, font, plain)
     }
 
     /// The name of the font whose letters the page draws itself in this run,

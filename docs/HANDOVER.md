@@ -39,6 +39,48 @@ the test's own, and the nine named ones fail on the code before. What came after
 mark's edge, the tags) has its own run, named in the pull request. No real iPhone. Redacting several files at once does not exist,
 on the phone or the computer: Batch only removes hidden information.
 
+## Libraries are loaded from ZOOD's own folder only (2027-01-01)
+
+- **The gap.** Windows starts an app in the folder of the file that was double clicked. The engine looked for
+  PDFium in the folder it was started in, and then by its name; the Windows app carries no PDFium, so there
+  that was the ordinary case, and a `pdfium.dll` sent beside a PDF would have run as ZOOD. Shown on Linux with
+  a real library beside the PDF (four of six ways of starting it); that Windows does the same was read, not tried.
+- **Now.** PDFium comes from the folder the app names in full, or not at all (`library` in
+  `warraq-render/src/pdfium_backend.rs`, test `pdfium_library.rs`). The released app names its own folder and
+  takes no other from outside (`pdfium_folder` in `core_bridge.rs`). Windows' mail library comes from Windows'
+  folder (`share.rs`). And the first thing the app does on Windows is to take the folder it was started in off the
+  places libraries are looked for in, for the ones Windows and other crates load by name
+  (`forget_the_start_folder` in `lib.rs`).
+- **Looked at and left.** The scan reader and voices (ONNX Runtime) and the AI engine (llama.cpp) are built into
+  the app. llama.cpp can look for its parts in the start folder, but only when it was built without any, which ours
+  is not (read in its source). Smart-card modules were held to full paths and known folders already.
+- **Held by** `a_library_is_loaded_from_a_folder_that_is_known` in `tests/one_way.rs`, for every file to come.
+- Not tried on a Windows PC or a Mac; the Windows lines were compiled for Windows by themselves.
+## The computer app's pictures of a page: forms and scans as in a browser (2027-01-01, L145 of `docs/bugs/BUGS.md`)
+
+The Windows and Mac apps paint a page with PDFium wherever a person is shown a picture of it: Print
+on Windows, Present, Export to pictures, the quick tools, Compare. The engine's tests are run with
+our own drawing, so nobody had run them that way; 61 failed. This is the part about pictures; what
+the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
+
+- **Forms.** PDFium paints only the boxes it knows as fields. A tick in a file with no form, or in a
+  box with no name or no state said, was missing; an empty drop-down with no picture of its own got
+  a grey arrow. `warraq-render/src/fields.rs` finds those boxes, and they are laid on PDFium's page
+  from our own drawing. Every other box stays PDFium's.
+- **Reading a scan.** OCR was given PDFium's picture there and ours in a browser, where every repair
+  of it was tried. Six scanned pages of the corpus, read both ways with the same reader: other words
+  on three of them, 543 and 540 in all. OCR asks for `ocr.look` now, which is ours everywhere.
+- **One row short.** A page whose height does not come out even was drawn a row of points shorter
+  than in a browser, squeezed by that much.
+- The scan cut by the page's corner, the references of `golden.rs` and the scans beside a redaction
+  mark were right; their tests ask our own drawing now, and the last also that a person is shown
+  the redacted page as it is.
+
+675 pages of this repository's PDFs drawn both ways: 15 files looked otherwise, 6 do now: one in a single
+spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
+or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
+its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the
@@ -56,6 +98,13 @@ there no size fits.
 
 Tests: `edit_room.rs`, `ops.rs`, `edit-room.spec.ts`. What is under a text is never moved down to make room: that is
 left to the person, as before. Run on Linux only; the iPhone's words were changed and not built.
+
+**A table's cell ends at its line** (L128, same day). A line drawn within a third of the letters' size under the
+words was taken for the tails of their letters, so a cell made four words or more longer was set on it or under it
+and said to fit. A line that goes on past the words on both sides, whole, dashed or dotted, ends the room now
+(`line_under` in `room.rs`); one under the words alone is still their underline. The letters get smaller instead, or
+it is said that there is no room. Left: where two boxes of one column stand so close that Edit reads them as one
+text, they are one text; and words in a coloured box with no line round it may still run on to the paper.
 
 ## Edit: lists, first lines and labels stay where they are when a word is corrected (2027-01-01, L61 of `docs/bugs/BUGS.md`)
 
@@ -135,6 +184,31 @@ tries before, none now.
 
 Run on Linux only, in the engine and the web app. Known and left: a table whose first column stands less than about 1.6
 letters' size from the next is read as running lines (older; 124 cells on the same pages).
+## Column titles of several lines in a table without lines (2027-01-01, L108 of `docs/bugs/BUGS.md`)
+
+An Excel sheet saved as PDF
+without grid lines, or a Word table without borders. Its rows stand as close as the lines of a
+title, so each line of the titles came out as a row of its own in Word and Excel: all 180 such
+tables made with LibreOffice, all right now. `tables/titled.rs` tells titles from the rows under
+them by what they hold (words over figures, or other letters) and how they stand (each line under
+the last, all ending, beginning or centred at one height). The checker sent the first repair back:
+a row of words whose name runs over two lines ("Water / pumps", "Closed", "Jeddah") was taken for
+titles, and the row over it fell out of the table. A name alone is no row of titles now, nor is a
+row under one in the same letters. The second was sent back too: of 1,320 new tables 14 that were
+right were wrong, 11 of them with a name of two lines at the TOP of its row, as Word and web
+pages set it, which fell apart where I had looked for Excel's names at the FOOT. What tells the
+two: a name stands a hair nearer to the row it is of (`nearer_side` in `columns.rs`; Word's rows
+are as close as its lines, or up to 0.3 of a point off). Then small letters, and where nothing
+tells, the top. The name of a table and a note under its titles ran into them as well: not now.
+Of 7,300 tables made for it (Word and Excel files printed by LibreOffice, pages printed by
+Chrome, and the checkers' own) 2,324 were right in every row before, 3,787 now, and none that was
+right is wrong. 961 pages of this repository's PDFs: the last repair changed none. Still wrong: a
+title whose first or last line stands alone at the first column is taken for the table's name or
+a part's; the title of a part set at the far end of the table can go into the last title; Arabic
+titles that fill their columns to the last point can run together; names at the foot of rows
+exactly as close as lines, and in no small letters, go to the row over them, as before. Linux only; not
+one sheet saved by Microsoft's Excel.
+
 ## A framed table of two rows keeps its rows apart (2027-01-01, L123 of `docs/bugs/BUGS.md`)
 
 PDF to Word and Excel joined the two rows of a small table that has a shaded heading and one frame,
@@ -192,7 +266,18 @@ LibreOffice and not from Word itself; no result was opened in Word or Excel.
   on the screen when it also held a text left open: our index led back to the wrong one. It is now
   saved with a whole index of its own (`add_what_stands` in `incremental.rs`). Seen with PDFium on
   60 and 127 damaged files; 862 saves of 788 sound ones are byte for byte as before.
+- **A page that read otherwise than it looks** (L125; made-up files only). Content whose length is
+  wrong and that holds the word `endobj` or `endstream` itself: PDFium ends it at the first, so the
+  screen ends there, and the text read, Extract, Flatten and PDF/A went on past it. Both readers of
+  the engine stop there now (`recover_stream_length` in `vendor/lopdf`, `first_end` in
+  `vendor/hayro-syntax`; the rule is the one of `Ends::data`). Asked of PDFium: 23 of the checker's
+  50 files differed and none does now; of 3,000 made at random 545, and 1. Of 6,000 three differ
+  still, whose content also says `9 0 obj`, as if an object began there. All 335 PDFs of this
+  repository that were asked read as before. Beside it, in a file with a password, a wrong
+  length lost the last byte of what was protected when it looked like a line end (7 pieces of 2,000
+  could not be opened): kept now, as L69 did where the length was missing.
 - Run on Linux only.
+
 ## Changing tabs: the page box and the top of a file (2027-01-01, G23 of `docs/bugs/BUGS.md`)
 
 - Page Down and another tab clicked at once, while the pages were still gliding: the other file's
@@ -323,9 +408,27 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   between what was drawn before and after stays a gap between two words. On the judge's 390 filled
   forms all 3,000 values are read, 456 before. Of 375 PDFs four read differently: 190 words of a UN
   document that were broken in two are whole. "Whole word" in search looks past the line.
-- **Left:** corrected in Edit, a line of underscores or dots is written again as the text says it,
-  with no signs under the words, so it ends a little sooner. An English label beside an Arabic value
-  on a right-to-left form ("Name: سارة") still reads in the wrong order (row L78's work).
+- **In Edit what is filled in is a text of its own** (rows L93 and L121). A name corrected on a line of
+  underscores, dots or dashes took the line with it: the label, the line and the field below were set
+  again in the font of the correction, with no line under the name and an end that came too soon.
+  Words written over such a row are told from it by what draws them (`filled_in.rs` in
+  `warraq-core`), and are corrected, moved or deleted alone. A longer one runs on over the rest of its
+  line in its own size, and over large dots too (Amiri's stopped it, and it came back in small print).
+  On the judge's filled forms all 1,800 values on such lines were corrected one by one: each alone,
+  and nothing else on the page changed. 375 sample PDFs read in Edit as before. Words drawn in one
+  piece with their label stay one text with it, and a value on underlined spaces is corrected with
+  its label, whose line stays whole as it did.
+- **A vowel sign that leans out of its word** (row L114): the tanween of «كِتَابٍ» stands a thirtieth of
+  its size past the word, was taken for the next one's, and stayed in the file when the word was
+  redacted on the computer. A sign has the place of the letter it is drawn for now
+  (`signs_with_their_letters` in `warraq-core/src/lib.rs`). Of 6,078 marks on 75 files 7 changed.
+- **A sign between a letter that goes and one that stays** (row L132): «كِتَابَ» redacted inside
+  «الْكِتَابَ» took the sukun of the ل too. The engine asks the page's drawing whose such a sign is now
+  (`signs_on` in `tools/redact.rs`, `goes` in `redaction/walk.rs`), only when it meets one. A sign that
+  is not plainly the staying letter's still goes: none of a redacted word is left behind.
+- **Left:** an English label beside an Arabic value on a right-to-left form ("Name: سارة") still reads
+  in the wrong order (row L78's work). A number in such a form grows towards its label and wraps
+  when it meets it.
 - **Underlined words set down on a line that is there** (row L84), a form's or another word's, and
   then corrected lost their own line. Lines that lie over each other are told apart now by where
   their pieces begin and end (`strands` in `line_looks.rs`). A short line that lies wholly under the
@@ -376,6 +479,36 @@ Measured on Linux, in the engine and in the web app; not tried on a Mac, on Wind
   by a tile that says it lies outside the picture. None of 81,700 does now. The reader is a patched copy for it
   (`vendor/hayro-jpeg2000`).
 - Tests: `warraq-core/tests/turned_pictures.rs`, one in `warraq-render`, `e2e/turned-scan.spec.ts`.
+
+## Redact: the rarer places that said a word again (2027-01-01)
+
+The judge's second twenty kinds of page; 14 kept the word, none does now.
+
+- **A tag that held the word** keeps only what it is and where it stands. All else goes, the same from the tags
+  above it: how it is spoken, a file beside it (LaTeX can keep a formula's words there), what only its program
+  knows. Of its attributes, and its class's, what is numbers and names stays, and what is words goes. Other tags of that class lose
+  those words too.
+- **The page** loses settings, drawn letters (Type 3 fonts) and named properties with words that nothing on it
+  uses, the names of its parts to measure in, its files, and words under keys the rules do not know. The lists of
+  a form that was cut are cleaned the same way.
+
+**Measured:** 4 tests, all failing before; of the judge's 81 pages with the word under the mark or among the page's
+leftovers none keeps it; its 68 pages that draw in odd ways lose nothing (Poppler and PDFium); 728 redactions in real and
+test files come out the same. **Limits:** a file that a tag named and the list of attachments names too stays an
+attachment; another page that shares a list still names what this one dropped.
+
+## Redact: told when a bookmark, the title or the author still says the words (2027-01-01)
+
+A heading was blacked out and the list of bookmarks still had it, as the document's title may; they are no
+part of a page, so Apply leaves them, and nobody was told. Now both Apply steps count them
+(`tools/still_said.rs`, `bookmarksSaying` and `propertiesSaying` in `API.md`), and the notice after Apply says
+so and where to take them out: Remove hidden information. It goes when they were. Words are compared as Find
+compares them, whole words; a word covered in part counts whole; one letter alone is not looked for.
+
+**Measured:** of 1,215 redactions of a whole line in real and test files it spoke 24 times, each time rightly;
+the same 728 redactions as below answer alike, in about a tenth more time. **Not run:** Windows, Mac, iPhone; the
+iPhone's three lines in its summary after Apply are written and not built. **Not told of:** the names of attached
+files and layers, web addresses, and a picture of words (a scan with no text read from it).
 
 ## Redact: what says the word a second time, and what two drawings share (2027-01-01, after L126)
 
@@ -821,6 +954,24 @@ fixed, each with a test that fails on the commit before its fix.
   how it will go, no longer has the line (`saysHowItWillBe`). It is still a rule about words: a new
   wording can slip by.
 - **Esc just after a guided click** still took one more look at the screen. It does not now.
+- **Asked of one thing on the page, and ZOOD itself turned** (2027-01-01): «خل العنوان أسود» made the app
+  dark, «خل العنوان بالإنجليزي» made it English, "make the amount bigger" zoomed. What is asked of a title,
+  a word, a name, a date or the signature is now read as that (`ask/parts.ts`, two lists of things: a
+  missing one is one word there), and no setting, zoom or Compress answers it. Every thing with every
+  change is tried in `coverage.test.ts`. Of 57 requests written after the rule 4 still touched a setting
+  and 3 of those were repaired; «خل الكلام بالإنجليزي» still shows the spoken answers' setting. ZOOD has
+  no command that makes a title black by itself, so the model answers such a request.
+- **ZOOD as the program for PDFs**, asked for in any order of words, in both languages (`opensPdfs`,
+  `ask/settingsBook.ts`). It was known by whole phrases, and 8 of 20 wordings got only words. Another
+  thing said after it ("on page five") is not this.
+- **A reply that is the sender's own question** was pasted when the picture of their window was read
+  a little otherwise, as GitHub's machine did. The question is now held beside theirs word by word
+  (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of seven, and two run together
+  or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A short
+  question from which the picture lost a whole word is still not noticed.
+- **A tool asked for politely in Arabic with a question mark** («ممكن تضغط الملف؟») got an answer in words:
+  the mark made it a general question before the tools were looked at. Words that name one tool to run
+  are never that (`asksAGeneralQuestion`, `ask/content.ts`), nor is «هل ممكن…» or «هل تقدر…» before them.
 - **A file wanted in another language** («خل الملف بالعربي») turned the whole of ZOOD into Arabic. It is
   now a request about the file (`FILE_IN_A_LANGUAGE` in `ask/elsewhere.ts`).
 - **Flatten form** is one of Ask ZOOD's commands and is in the Edit menu, on while a form is open.
@@ -855,6 +1006,20 @@ page is not marked; the lighter model still gets facts of history wrong, and not
   a size only named in it ("email this 5 MB file to Sara", "print it if it is under 10 MB"); wanted at a size, also as a
   question ("can this be 5 MB instead?", «هل تقدر تخلي الملف أقل من ٥ ميجا؟»), the file goes to Compress. With no file chosen it says so. Not tried in the real app on Windows or a Mac, nor with the real
   model; a file shown in another program and not chosen in File Explorer is not measured.
+- **What a chosen file says is not made up** (2027-01-01). With a file chosen in the file window and not open, the
+  lighter model is told its name alone. "When does this contract end?" got "January 1, 2027", and "does this invoice
+  bill us for 500 MB?" got "$150 per month" (the break-test, 5 of 8). `ask/chosenFile.ts` knows what needs the words of
+  the file: questions, summaries, translations, replies to it. ZOOD says "I have not read Contract.pdf" and how to ask it
+  (a PDF in the AI tool, another file while it is on the screen), with a cross and no model. Lines the Library has of that
+  very file still go to the model; lines of another file do not stand for it. A part of a paper counts too with no file
+  named ("is there a termination clause?", «متى موعد الدفع؟»). No list of wordings is complete, so under every other answer a model writes
+  beside a chosen file stands "I have not read Contract.pdf: this is not from what it says". "How do I write a contract?", a tool, a
+  size and where the file is stay as they were. "What is this?" is left to the model. Not tried with the real model, nor
+  on Windows or a Mac.
+- **A paper open in front is read for a question about a part of it** (2027-01-01). "How much is the rent?" and «كم مبلغ العقد؟»
+  were taken for questions about the world, and the model said "no" or a name with the window unread. They are read from the
+  window now (`asksOfAPaper`), with "this is from what shows on your screen, not from every page" beside the answer. With nothing in
+  front to read, ZOOD says that it sees no paper. Not tried with the real model.
 
 ## Talking with ZOOD in the chat, and a form filled in by its questions (2026-12-31)
 
@@ -932,15 +1097,120 @@ was a bracket whose other half stands on another line. Not released.
   right about what it holds is now turned back by itself, whichever way its font goes
   (`turn_about_words`). The end of one pair and the start of another on one line, «نعم» قال «لا», have
   their words on the other side, and stay.
-- **Measured** on 316 files: 630 texts and lines of 67 files read otherwise, each in nothing but
-  which way a mark faces. Of their pairs 500 are better and none worse. The two lines a count calls
-  worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and right.
+- **Two leftovers of that, which the checker found,** are repaired with the next section: a word close
+  between two pairs that hold none, as in the blanks of a scanned form, "(....)سنة(....)", was taken for
+  what they hold; and of two pairs about one word, `]]رابط[[`, only the inner one was turned. Pairs are
+  now matched one inside another, from the left, and only what is left over is turned.
+- **Measured** on the first pages of 316 files: 630 texts and lines of 67 files read otherwise, each in
+  nothing but which way a mark faces. Of their pairs 500 are better and none worse. The two lines a
+  count calls worse, in `C_lo_bug171737…`, are the end of one quotation and the start of the next, and
+  right. Further in, pages 14 to 24 of the Arabic Wikibooks guide, were 16 doubled pairs turned half by
+  the first repair; all of its 57 are right since the second.
   On eight scanned statements all 158 amounts in brackets are right (20 were turned by the first
   repair). Of 354 made-up scanned rows 214 were right before any of this, all are now.
 - **Tests:** `mirrored_signs.rs` (pages of Chrome, Google Docs and InDesign, a scan that was read
   here, and a correction beside the marks), and six in `extract.rs`.
-- **Limit.** A line of an Arabic paragraph that begins with a Latin word is still taken for one that
-  runs the other way, as before: its words can come in the order they are seen.
+- **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
+
+## Lines that mix Arabic and English are read in the order they were typed (2027-01-01, L78, L96 and L97 of `docs/bugs/BUGS.md`)
+
+"Reader ومتصفح Chrome." in an Arabic text was read from its other end, ".Chrome ومتصفح Reader", and
+so was every English sentence that ends in an Arabic word: copied, searched, spoken, in Word and in
+Edit. A word corrected in such a line wrote the others to the page in that order. Not released.
+
+- **Why.** Such a line looks the same in a text that runs from the right and in one that runs from
+  the left, and a page does not say which it is. The reader took the letter at the right end of it.
+- **The rule now** (`warraq-text/src/ways.rs`): everything a line shows is weighed, which script most
+  of its words are in, which language its small words are of ("of", «في»), on which side of a word
+  its full stop stands, and what the lines over and under it say, whose edges tell which side a text
+  is set from. Each weight can be a third larger or smaller and the test pages are read as well. A
+  row of a table is no sentence: its cells are read one after another, each by itself. Columns that
+  stand close, in a contract set out to both its edges, are told by the gap between them being at the
+  same place in the line over or under. «16 GB» in the cell of an Arabic table is seen as "GB 16", and is
+  known for a size there (`ends_in_its_first_number`), as a date and an hour are.
+- **Two languages side by side.** A contract has its English beside its Arabic, and a form a label in
+  each. The row is read from one end, but in Edit each half is a text that runs its own way
+  (`run_their_own_way` in `paragraph.rs`): where its letters stand says which, or the lines of its text
+  over and under it, or the edge at which the names in its column begin. An edge of another table says
+  the less the further it is from theirs (`flush`): «الدمام» beside "Dammam", corrected to a longer name,
+  grew into the English one.
+- **Numbers and signs beside words of the other script** (`guests.rs`): what stands between an
+  Arabic word and "25 GB", "12 March", "A4", "(VAT)" is read where it was typed.
+- **Numbers that stand by themselves** (`numbers.rs`). "055 555 1234" in a cell of an Arabic table is
+  seen as "1234 555 055", and the "1-" of an item that stands apart from its words as "-1": they run as
+  their row does. A sheet sets its numbers from the left there as well, and most tell that: by the 0 or
+  the + a telephone number begins with, by groups of three, by a range that goes up, by a minus.
+  Edit takes words that were corrected by themselves: the number of their item then runs as they do
+  (`lines_beside`). And "1)" typed in such an item is read so, not as "1(": a text that is written on a
+  page names each sign as it is seen, as Word does and the papers ZOOD makes do (`parts` in `said.rs`).
+  Chrome and Edge, which turn every sign of such a line round, read «(عمد)» right now too, not
+  ")عمد("; Poppler, which turns none, has it the other way, as in the PDFs of Word.
+- **What an Arabic page has set from the left** (L141). A careful writer marks a telephone number so that
+  it is seen as it is written, "050 555 0134", and the foot of a letter has its addresses at the left
+  edge. The first version of this repair read both from their other end: the last group of that number
+  begins with a 0 as well, and a text from the left begins at that edge. A telephone number is known now
+  by how those of the countries around begin, each with its own length (`telephone_from` in
+  `numbers.rs`). One that tells nothing ("1234 5678 9012 3456") is told by how it is drawn: a browser draws
+  each group by itself where the text runs from the right, and the whole number in one text object where
+  it was set from the left (`tell_those_drawn_in_one_go`; the renderer says which object a letter is in,
+  `begin_text_object`). A date alone on its line, "06/13/2021", and a number with hyphens are drawn in one
+  go in any text, which says nothing: they stand as the lines about them do, in Word too. And the left
+  edge says little of a line that begins in Arabic at the right and ends there in an address or in a name
+  with a number, unless the full stops of the lines at that edge say which way they run (`lean` in
+  `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins at the left.
+- **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
+  goes with each of its letters (`PositionedGlyph::told`).
+- **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
+  right, where that did, and runs its own way (`way_of` in `said.rs`). The file says both: `/Dir` at which
+  edge the lines start, `/Words` which way they run where that is another. Where the words before were
+  of the other script too, and ran the way of their place all the same, those after them do: «32 GB» in
+  the place of «16 GB».
+- **Writing.** The lines of a corrected text run the way the whole text does, whichever word one of
+  them begins with (`Said::running`, `Levels` in `bidi.rs`), as in the box it is typed in. A `%` or
+  `°` stays on the side of its number where the page has it (`Signs`): by the standard, and in every
+  browser, that is the left after an Arabic word; where ZOOD writes new words it is the right, as
+  before. And the comma in "Street: طريق الملك فهد, Riyadh" was written into the file as part of the
+  word it is seen beside, so that other programs copied it there too (`follow_on` in `show.rs`).
+- **The mark that closes «ZOOD PDF» (L96)** was read turned, «ZOOD PDF«: after a Latin word Chrome
+  takes it from another glyph of Amiri and Noto Naskh, and marks only the first with what was typed.
+  Signs that are marked now say how their font names the others (`name_signs`).
+- **Signs that face the other way.** Chrome marks each bracket and quotation mark that it turns round,
+  and how a pair of those stands tells which way a line runs. Not "»gut«", as German has it, the arrows
+  of «التالي » السابق «», or two ":)": the first weigh little, the last are no pair. And an English page
+  of an Arabic document has its full stops on the left (".The end"). With no Arabic letter on it, it
+  was read as it is seen; a sign that is marked there tells now (`has_turned_signs` in `ways.rs`).
+- **Measured.** `tests/fixtures/mixed-lines/office-papers.pdf`, 12 pages made by Chrome of letters,
+  forms, notes, lists and tables in both languages: of 227 lines and texts 122 were read wrong, none
+  now; of the same in Edit 127, none now. Of 71 texts written again as they were read 32 moved on the
+  page or read otherwise afterwards, none now. Of 194 lines typed on a page with ZOOD 96 were read
+  otherwise, none now. In `two-languages.pdf`, two contracts, two forms and tables of sizes, dates and
+  hours: of 92 halves of a row 42 were not one text in Edit that runs its own way, none now; of 54 rows
+  and lines with a size 27 were read from its other end, none now. In `numbers.pdf`, numbers in cells, on
+  lines and before items: of 192 texts 34 were read otherwise, none now. In `set-from-the-left.pdf`: of 87
+  texts 23 were read otherwise by the first version of this repair, none now.
+- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated), the
+  unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
+  `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
+- **Limits.** Some lines cannot be told apart by what is seen: in an English line «عام 2021» looks
+  just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
+  line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop
+  can show to be wrong. So is an English page of an Arabic document that has no such sign on it. A sign
+  of money is read on the side it is seen. A number that a sheet sets from the left in an Arabic row and
+  that tells nothing ("8000 123 456") is read from its right end where it is not drawn in one go, and "5-"
+  in a cell is read "-5", as it is seen. A number that is set from the left after a word on its line, with
+  spaces between its groups («الجوال 050 555 0134»), is read from its last group, as it always was.
+- **Numbers in the digits of Arabic (2027-01-01):** joined by hyphens («٠١١-٢٢٢-٣٣٤٤») they were read
+  from their last group, and Find and redact passed over them. A hyphen joins no such digits
+  (`parts_its_numbers`, `guests.rs`), and the text under a scan is written to match
+  (`shape_word`, `ocr.rs`). Some programs draw a telephone number from the left all the same: one
+  of 9 to 14 digits that begins with ٠ there is read from there. So an account of that length whose
+  last group alone begins with ٠ is read from that group. "011-222-3344" after an Arabic word, which
+  Chrome turns round too, is read from its 0.
+- **Seen on the way, older than this and not repaired here:** a contract in two columns with no lines
+  drawn between its rows is taken for a table by Edit when the lines of the two stand level, and each
+  line is a text of its own. A text of two lines that is set out to both its edges is written again
+  without that: two lines do not tell. And while an English sentence is typed in the place of an Arabic
+  one, its box shows the full stop on the left; on the page it stands on the right.
 - **Not tried:** Windows, a Mac, the iPhone, which all read with this engine.
 
 ## Search finds a letter stored as two characters (2026-12-31, L5 of `docs/bugs/BUGS.md`)
@@ -1725,6 +1995,16 @@ a list or a table changed the lines round it. Not released.
   figures, it still stands a little lower. Sample: `tests/fixtures/edit/web-table.pdf`; tests:
   `edit_web_table.rs`, and in a browser `convert-quality.spec.ts`. The iPhone's Word and Excel ask the
   same engine; not tried there, nor on Windows or a Mac.
+- **Two leftovers of those (L130 and L131, 2027-01-01).** LibreOffice prints a variable font (Cairo, Noto
+  Naskh Arabic) as drawn letters too, calls bold "Regular" and gives it no sign at all: every bold word
+  turned plain when its line was corrected. How thick the letters are is measured now
+  (`warraq-pdf/src/thick.rs`), against the plain font of the same name on the page, or by itself where
+  there is none. Of 376 corrections on such pages 240 lost their bold before, and none now. And a link
+  followed the rule of the line under words: a word typed at its edge became part of it, and a wholly
+  new text kept it. Links have a stricter rule now (`carried_on_words` in `carry.rs`). The colour and the
+  line under the words still go on to a word typed at the end of a text that is all link. Sample:
+  `tests/fixtures/edit/drawn-bold.pdf`; tests: `edit_drawn_bold.rs`, `edit_web_page.rs`. Limit: a
+  weight between plain and bold could not be tried. Not tried on Windows, a Mac or the iPhone.
 - **Words that are shown as drawings are seen after a correction (L60).** Where a font has no bold
   face, Google Docs and older Chrome fill the letters' outlines, and write the words over them in
   no strength (`/ca 0`), to be found and copied; today's Chrome paints a title's running colours
@@ -1882,8 +2162,19 @@ unread. Not released.
   dates such as 11/11/2011 are still misread, on pages that are named.
   Numbers inside the lines of a table and in brackets are checked against their print too (110 was
   saved as 10, 11,100.00 as 11,700.00, «(11)» as 11). On a Mac the dot of a letter was taken for a
-  line of its own and saved as a «0» the page does not have; a dot inside a line is no line now. What still cannot be told names the page: two
-  numbers in one cell, a length read as letters.
+  line of its own and saved as a «0» the page does not have; a dot inside a line is no line now.
+  Lengths, areas and weights keep their number («120م» was saved as «0م», «12كم» as «2م», "12m" as 1200,
+  in tables and in sentences, and not every page was named): the unit is found by its print, which is the
+  same all down a column, and the number beside it is read by itself (`ocr/units.ts`, 2027-01-01). «120م²»
+  and «2.5م» too. On a Mac every «كم» of a table came back as «م»: the stroke of its «ك» tells them apart.
+  «سم», «لتر», «طن» and «كغ» are told from their number by how they hang under it and read alone; a cell's frame
+  is no longer part of its print, and numbers in frames are read better for it. 250g was 2509 and 15L «15ا».
+  Percent signs, minus signs and first points keep their place (`ocr/edges.ts`, 2027-01-01): 15% was saved
+  as 1596 in a table and as 9015 in an Arabic sentence, -7 as 7, .5 as 5. In an Arabic line the sign stands
+  on the left of the number in print and is written after it. A dash alone in a column of numbers is kept.
+  What still cannot be told names the page: two numbers in one cell, lengths in Arabic
+  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test),
+  11% and 2.5% on some pages.
 - **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
   Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
   and get no borders; tables without lines keep every row when their cells wrap.

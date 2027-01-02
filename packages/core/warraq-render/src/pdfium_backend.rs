@@ -4,20 +4,26 @@
 //! edited and redacted the same way on every system.
 use crate::{Bitmap, RenderDoc, RenderError};
 use pdfium_render::prelude::*;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use warraq_text::PositionedGlyph;
 
 static PDFIUM: OnceLock<Option<Pdfium>> = OnceLock::new();
 
+/// The library, in the folder `PDFIUM_LIB_DIR` names (the app sets it to its
+/// own), and from nowhere else. It used to be looked for in the folder the app
+/// was started in, and then by its name: a PDF opened by a double click starts
+/// ZOOD in the PDF's folder, and a library lying beside it was run as ZOOD's
+/// (2027-01-01). A folder that is not named in full is one of those.
+fn library() -> Option<PathBuf> {
+    let folder = PathBuf::from(std::env::var_os("PDFIUM_LIB_DIR")?);
+    let library = Pdfium::pdfium_platform_library_name_at_path(&folder);
+    (folder.is_absolute() && library.is_file()).then_some(library)
+}
+
 fn pdfium() -> Option<&'static Pdfium> {
     PDFIUM
-        .get_or_init(|| {
-            let dir = std::env::var("PDFIUM_LIB_DIR").unwrap_or_else(|_| ".".into());
-            Pdfium::bind_to_library(Pdfium::pdfium_platform_library_name_at_path(&dir))
-                .or_else(|_| Pdfium::bind_to_system_library())
-                .ok()
-                .map(Pdfium::new)
-        })
+        .get_or_init(|| Pdfium::bind_to_library(library()?).ok().map(Pdfium::new))
         .as_ref()
 }
 
@@ -59,7 +65,7 @@ impl PdfiumDoc {
     fn paint(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError> {
         let (width, height) = self.text.page_size(index)?;
         // Refused before PDFium allocates anything (`MAX_PIXELS`).
-        crate::bitmap_size(width, height, scale)?;
+        let (across, down) = crate::bitmap_size(width, height, scale)?;
         let d = self.doc()?;
         if d.pages().len() as usize != self.text.page_count() {
             return Err(RenderError::Page(index));
@@ -72,18 +78,27 @@ impl PdfiumDoc {
         if (w - width).abs() > 1.0 || (h - height).abs() > 1.0 {
             return Err(RenderError::Page(index));
         }
-        let across = (w * scale).floor().max(1.0) as i32;
+        // Both sides, or the page is a row shorter than the same one drawn by
+        // the reader, whose boxes are laid on it below.
+        let (across, down) = (across.max(1), down.max(1));
+        let size = PdfRenderConfig::new().set_target_size(across as i32, down as i32);
         let img = p
-            .render_with_config(&PdfRenderConfig::new().set_target_width(across))
+            .render_with_config(&size)
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
             .as_image()
             .map_err(|e| RenderError::Render(format!("{e:?}")))?
             .to_rgba8();
-        Ok(Bitmap {
+        let mut page = Bitmap {
             width: img.width(),
             height: img.height(),
             rgba: img.into_raw(),
-        })
+        };
+        let boxes = crate::fields::left_to_us(&self.text.pdf, index);
+        if !boxes.is_empty() {
+            let ours = self.text.render(index, scale)?;
+            crate::fields::lay(&mut page, &ours, &boxes, scale);
+        }
+        Ok(page)
     }
 }
 
