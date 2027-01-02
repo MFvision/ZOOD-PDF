@@ -1605,6 +1605,12 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   of «التالي » السابق «», or two ":)": the first weigh little, the last are no pair. And an English page
   of an Arabic document has its full stops on the left (".The end"). With no Arabic letter on it, it
   was read as it is seen; a sign that is marked there tells now (`has_turned_signs` in `ways.rs`).
+  Without a bracket on it, as when somebody types English in an Arabic template of Word, nothing is
+  marked, and it read ".It ends with a full stop" (L184, 2027-01-02). Two full stops or commas at the
+  left end of its lines, before a word, tell it too, where next to none stand at a right end and the
+  lines do not begin one under another at the left (`stops_at_the_left`). Of 3,972 PDFs one other changed
+  the way it is read, a Saudi law that is set from the right in a font without letters' names. Left:
+  a page with one such sign only, and "[1] First" where nothing else tells.
 - **Measured.** `tests/fixtures/mixed-lines/office-papers.pdf`, 12 pages made by Chrome of letters,
   forms, notes, lists and tables in both languages: of 227 lines and texts 122 were read wrong, none
   now; of the same in Edit 127, none now. Of 71 texts written again as they were read 32 moved on the

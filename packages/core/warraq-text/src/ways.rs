@@ -145,6 +145,12 @@ const BEGINS_THERE: f32 = 2.0;
 /// What a text comes to of which the file says how it runs.
 const TOLD: f32 = 2.0;
 
+/// Full stops and commas at the left end of its lines that make a page without an
+/// Arabic letter one that runs from the right, and how many of them stand against
+/// each at a right end.
+const STOPS: usize = 2;
+const TO_ONE: usize = 8;
+
 // The same of the order of a row's cells.
 
 /// Words at the one end of it and a number at the other: words come first, but
@@ -292,6 +298,32 @@ impl<'a> Look<'a> {
             && (before.contains(&Kind::Digit)
                 || before.windows(3).any(within)
                 || self.visual[..before.len()].iter().any(|text| text == "@"))
+    }
+
+    /// Whether a sign that stands right after a word is at its left end, before a
+    /// letter, and whether one is at its right end. Not the one of ".NET" or
+    /// "...and so on": those begin a text that runs from the left.
+    fn stops(&self) -> (bool, bool) {
+        let letter = |k: usize| matches!(self.kinds.get(k), Some(Kind::Letter(_)));
+        let closing = |k: usize| self.kinds.get(k) == Some(&Kind::Closing);
+        let inked = |kind: &Kind| *kind != Kind::Blank;
+        let first = self.kinds.iter().position(inked).unwrap_or(0);
+        let last = self.kinds.iter().rposition(inked).unwrap_or(0);
+        let at_left = closing(first)
+            && letter(first + 1)
+            && self.visual[first] != ":"
+            && !self.begins_a_name(first..first + 1);
+        (at_left, last > first && closing(last))
+    }
+
+    /// Whether a sign stands right after its last word, and a number or the like
+    /// after that: "Total: (1,250.00)" is seen so in a text from the right too.
+    fn names_a_number(&self) -> bool {
+        let Some(word) = self.words.last() else {
+            return false;
+        };
+        let mut after = self.kinds[word.range.end..].iter();
+        after.next() == Some(&Kind::Closing) && after.any(|kind| *kind == Kind::Digit)
     }
 
     /// Its letters in one script.
@@ -532,6 +564,8 @@ struct Part {
     /// Whether it begins in Arabic there, and has an address or a name with a
     /// number at its left end.
     ends_in_a_name: bool,
+    /// Whether it is a word and the number it names ([`Look::names_a_number`]).
+    names_a_number: bool,
     signs: i32,
     /// What all of it comes to: over 0 for a text that runs from right to left.
     own: f32,
@@ -601,6 +635,7 @@ impl Part {
             number: look.number(),
             last,
             ends_in_a_name: last == Some(Direction::Rtl) && look.begins_with_an_address(),
+            names_a_number: look.names_a_number(),
             signs: signs + turned,
             own,
             weight: (words as f32 / A_FEW).min(1.0),
@@ -826,6 +861,37 @@ fn lean(lines: &[Seen], parts: &mut [Vec<Part>], left: &mut usize) {
 /// What says something of another, and how much of it counts there.
 type Beside = Vec<Vec<(usize, f32)>>;
 
+/// Whether a page without an Arabic letter runs from the right all the same, as
+/// an Arabic template does that somebody typed English in: a full stop, which is
+/// seen after its word, stands at the left end of its lines and not at the right.
+/// Lines that begin one under another at the left are none of such a page.
+fn stops_at_the_left(lines: &[Seen]) -> bool {
+    let inked = |text: &&String| !text.trim().is_empty();
+    let mut found: Vec<((f32, f32), f32)> = vec![];
+    let mut against = 0;
+    for line in lines {
+        let (at_left, at_right) = Look::at(line.visual, &line.typed).stops();
+        against += usize::from(at_right);
+        let first = line.visual.iter().position(|text| inked(&text));
+        let last = line.visual.iter().rposition(|text| inked(&text));
+        if let (true, Some(first), Some(last)) = (at_left, first, last) {
+            found.push((
+                (line.drawn[first].0, line.drawn[last].1),
+                line.size.max(1.0),
+            ));
+        }
+    }
+    if found.len() < STOPS || against * TO_ONE > found.len() {
+        return false;
+    }
+    let (mut left, mut right) = (0, 0);
+    for ((a, size), (b, _)) in found.iter().zip(&found[1..]) {
+        left += usize::from((a.0 - b.0).abs() < 0.5 * size);
+        right += usize::from((a.1 - b.1).abs() < 0.5 * size);
+    }
+    left <= right
+}
+
 /// How each of a page's lines is read, given in their order down the page, as
 /// are the letters that are of none of them.
 pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
@@ -836,7 +902,9 @@ pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
         line.visual.iter().any(rtl) || line.told.iter().any(told) || line.has_turned_signs()
     };
     let beside = (apart.iter()).any(|letter| letter.direction == Direction::Rtl);
-    if !(beside || lines.iter().any(from_right)) {
+    let arabic = lines.iter().any(|line| line.visual.iter().any(rtl));
+    let set_from_right = !arabic && stops_at_the_left(lines);
+    if !(beside || set_from_right || lines.iter().any(from_right)) {
         // As it is seen it is read.
         let whole = |line: &Seen| Way {
             stretches: vec![Stretch {
@@ -859,7 +927,13 @@ pub(crate) fn ways(lines: &[Seen], apart: &[Apart]) -> Vec<Way> {
         .map(|of| {
             of.iter()
                 .zip(&mut sums)
-                .map(|(part, sum)| part.direction(sum))
+                .map(|(part, sum)| match part.scripts {
+                    // As seen, but for what reads otherwise from the right.
+                    (false, true) if set_from_right && !part.names_a_number => {
+                        part.told.unwrap_or(Direction::Rtl)
+                    }
+                    _ => part.direction(sum),
+                })
                 .collect()
         })
         .collect();
@@ -1288,7 +1362,10 @@ mod tests {
             "Best regards,",
         ];
         assert_eq!(read(&page(&text, Rtl)), text);
-        let two = ["No sign that faces another is here.", "It ends with a full stop."];
+        let two = [
+            "No sign that faces another is here.",
+            "It ends with a full stop.",
+        ];
         assert_eq!(read(&page(&two, Rtl)), two);
         // From the left, and with its edges at the right, they are as they were.
         assert_eq!(read(&page(&text, Ltr)), text);
@@ -1308,8 +1385,17 @@ mod tests {
             &["...and so on", "...or not"],
             &[".5 mm", ".25 mm", ".75 mm"],
             &[": Ahmed", ": Riyadh", ": 12"],
-            &[".Where(x => x.Id > 5)", ".Select(x => x.Name)", ".ToList();"],
-            &[".Title", "The first line of it.", ".Body", "And the second."],
+            &[
+                ".Where(x => x.Id > 5)",
+                ".Select(x => x.Name)",
+                ".ToList();",
+            ],
+            &[
+                ".Title",
+                "The first line of it.",
+                ".Body",
+                "And the second.",
+            ],
             &[".The end"],
         ] {
             assert_eq!(read(&page(text, Ltr)), text);
