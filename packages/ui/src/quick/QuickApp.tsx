@@ -469,6 +469,7 @@ function QuickWindow() {
               {allDone ? t('quick.allDone') : t('quick.summary', { done: doneCount, failed: failedCount })}
               {leftOut.map((what, index) => (
                 <span key={index} className="quick-left-out">
+                  {what.of ? <bdi>{what.of}: </bdi> : null}
                   {t(what.key, what.params)}
                 </span>
               ))}

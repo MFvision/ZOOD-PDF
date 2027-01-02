@@ -175,7 +175,7 @@ const ocr: StepDefinition<OcrStep> = {
   },
   problem: (o) => (o.languages.length === 0 ? 'batch.problem.languages' : null),
   async run(doc, o, context) {
-    const { bytes } = await recognizeFile(
+    const { bytes, unread, unclear } = await recognizeFile(
       context.client,
       doc.bytes,
       doc.password,
@@ -187,6 +187,10 @@ const ocr: StepDefinition<OcrStep> = {
       // One Tesseract for the whole batch, not one a file.
       await context.recognizer(o.languages),
     );
+    // Said as Scan & OCR's own panel says it.
+    const named = (pages: number[]) => ({ pages: `\u2066${listOf(pages)}\u2069` });
+    if (unread.length > 0) context.onLeftOut({ key: 'ocr.unread', params: named(unread) });
+    if (unclear.length > 0) context.onLeftOut({ key: 'ocr.unclear', params: named(unclear) });
     return { ...doc, bytes };
   },
 };

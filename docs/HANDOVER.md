@@ -103,6 +103,61 @@ released.
   Swift was not compiled here.
 - **Waits on the owner:** a try on his PC, and what else "like Acrobat" should cover.
 
+## Conversions and scans (2026-12-31, PR #152)
+
+The break-test of that day found conversions with wrong values and scans that came out blank or
+unread. Not released.
+
+- **Scans.** Numbers in a table and numbers beside names are read (a second look at the page had
+  lost them all), with English ticked or not. Arabic digits (٤٥٨) are read for the first time, by
+  a small network of our own (`packages/ui/models/README.md`: how it was made, what it reads and
+  what it does not). Words have spaces between them when copied. A page with small print along its
+  foot is still a scan, and a page deleted while the scan is read stays deleted. Dirt on a page is
+  not read as words or numbers, and a blank page with only dirt on it is named as not read.
+  Tables of short names and small quantities are read (Tesseract dropped most of their lines,
+  before this work too), 91.1 no longer comes back as 911, and a page with print too unclear to
+  read is named in the result, in Scan & OCR and in a batch.
+  Dates and numbers made of 1s (11/11/2026, 11,111) keep them all: a 1 that was not read is put
+  back where its stroke stands in the picture, and the page is named. In the Inter typeface some
+  dates such as 11/11/2011 are still misread, on pages that are named.
+  Numbers inside the lines of a table and in brackets are checked against their print too (110 was
+  saved as 10, 11,100.00 as 11,700.00, «(11)» as 11). On a Mac the dot of a letter was taken for a
+  line of its own and saved as a «0» the page does not have; a dot inside a line is no line now.
+  Lengths, areas and weights keep their number («120م» was saved as «0م», «12كم» as «2م», "12m" as 1200,
+  in tables and in sentences, and not every page was named): the unit is found by its print, which is the
+  same all down a column, and the number beside it is read by itself (`ocr/units.ts`, 2027-01-01). «120م²»
+  and «2.5م» too. On a Mac every «كم» of a table came back as «م»: the stroke of its «ك» tells them apart.
+  «سم», «لتر», «طن» and «كغ» are told from their number by how they hang under it and read alone; a cell's frame
+  is no longer part of its print, and numbers in frames are read better for it. 250g was 2509 and 15L «15ا».
+  Percent signs, minus signs and first points keep their place (`ocr/edges.ts`, 2027-01-01): 15% was saved
+  as 1596 in a table and as 9015 in an Arabic sentence, -7 as 7, .5 as 5. In an Arabic line the sign stands
+  on the left of the number in print and is written after it. A dash alone in a column of numbers is kept.
+  What still cannot be told names the page: two numbers in one cell, lengths in Arabic
+  digits («١٢م»), a unit that no cell of its column was read with («50كغ» in one black-and-white test),
+  11% and 2.5% on some pages.
+- **Conversions.** Excel numbers, times and "ر.س" amounts are printed as Excel shows them; totals
+  Excel saved without a result are said, not silently blank; Word letterheads keep their pictures
+  and get no borders; tables without lines keep every row when their cells wrap.
+- **Sort** puts files away only when the one PDF made of them holds all of each.
+- **Where it was proven.** Linux, web build. The invoice number his Mac doubled
+  (INV-2026-0042), 22,144.29, 11/11/2026 and the Arabic numbers also on GitHub's Apple-silicon Mac. Nothing on Windows, and
+  the iPhone app reads scans with Apple's reader: of this it only gets the spaces between words
+  and the kept signs, which the engine writes, and that was not tried there.
+- **How a scan is read differs a little from machine to machine** (Chrome and WebAssembly draw
+  and add up slightly differently), so a scan test that passes on Linux can fail on a Mac. Moving
+  the test page by a pixel or two shows the same misses on Linux: do that before calling a change
+  to `ocr/lines.ts` done, and read pages nobody tuned it on: a repair of «V» and «IV» once made
+  a whole column of sevens into them, and only a judge's fresh page showed it.
+- **Known limits:** about 1 in 34 Arabic-digit numbers is not read or read wrong; handwriting is
+  not read; on a very dirty page a speck can still, seldom, be read as a number. A single ٠ in a
+  cell is not seen. A V, IV or II alone, or an S that is a 5, can be read as the other; the page is
+  then named. A code or an unsure number alone in its cell is read three more times and the
+  readings compared (`ocr/codes.ts`); an L alone in a cell is often not read, and the page is named.
+  Lengths with an Arabic unit («4م», «40م») are read in part, and the page is named for the rest.
+  `pdftotext` joins a number to the Arabic word after it («911غرام») in any PDF, one
+  printed by Chrome too; Chrome's own reader and ZOOD give «911 غرام». A number read wrong
+  with as many digits as the print has is not noticed: amounts off a poor scan need checking.
+
 ## The scissors open the document (N4, 2026-12-31, branch `fix/scissors`)
 
 "When you click on the scissors to cut things out, it does not open the document for you to cut

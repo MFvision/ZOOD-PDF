@@ -210,7 +210,7 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
       const fileName = out.name(first.name, group.length > 1 ? t('quick.suffix.together') : '', 'pdf');
       const written = await writeBatchResult(new Uint8Array(result.bytes), fileName, out.target(first.path));
       onOutput(group[0]!, written);
-      const leftOut = lostIn(result.report);
+      const leftOut = lostIn(result.report).map((what) => (group.length < files.length ? { ...what, of: first.name } : what));
       group.forEach((key, at) => {
         if (result.report.tooLarge.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'batch.error.tooBig' });
         else if (result.report.unreadable.includes(names[at]!)) onState(key, { state: 'failed', step: null, key: 'create.unreadable', params: { names: files[key]!.name } });
@@ -227,7 +227,11 @@ async function convertAll({ files, client, onePdf, signal, t, onState, onOutput 
 function lostIn(report: CreateReport): LeftOut[] {
   const lost: LeftOut[] = [];
   if (report.truncated) lost.push({ key: 'create.truncated', pages: true });
+  if (report.formulasLeftOut > 0) lost.push({ key: 'create.formulasLeftOut', params: { count: report.formulasLeftOut } });
   if (report.picturesLeftOut > 0) lost.push({ key: 'create.picturesLeftOut', params: { count: report.picturesLeftOut } });
+  if (report.embeddedLeftOut > 0) lost.push({ key: 'create.embeddedLeftOut', params: { count: report.embeddedLeftOut } });
+  if (report.commentsLeftOut > 0) lost.push({ key: 'create.commentsLeftOut', params: { count: report.commentsLeftOut } });
+  if (report.missingGlyphs > 0) lost.push({ key: 'create.missingGlyphs', params: { count: report.missingGlyphs } });
   return lost;
 }
 

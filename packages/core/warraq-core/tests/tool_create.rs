@@ -927,3 +927,304 @@ fn a_sign_the_paragraph_face_lacks_comes_from_another_face() {
         "{text}"
     );
 }
+
+/// A cell that holds blocks: its logo at its size and in its column, its
+/// list's markers inside its own box, a table in it, and a cell left bare.
+#[test]
+fn a_cell_of_blocks_holds_a_picture_a_list_and_a_table() {
+    let blocks = json!([
+        { "type": "table", "dir": "ltr", "widths": [1, 1], "rows": [
+            [
+                { "text": "ignored", "blocks": [
+                    { "type": "image", "index": 0, "width": 120, "height": 60, "align": "start", "dir": "ltr" },
+                    { "type": "text", "text": "Alpha", "marker": "1.", "indent": 20 },
+                    { "type": "text", "text": "Beta", "marker": "12.12.12.", "indent": 5 },
+                ] },
+                { "blocks": [
+                    { "type": "text", "text": "Above" },
+                    { "type": "table", "rows": [[{ "text": "Innera" }, { "text": "Innerb" }]] },
+                ] },
+            ],
+            [{ "bare": true }, { "text": "Below" }],
+        ] },
+    ]);
+    let (pdf, report) = document(blocks, vec![png(100, 50, [220, 20, 20])]);
+    assert_eq!(report["picturesLeftOut"], 0);
+    let page = text(&pdf).remove(0);
+    for word in [
+        "1.",
+        "Alpha",
+        "12.12.12.",
+        "Beta",
+        "Above",
+        "Innera",
+        "Innerb",
+        "Below",
+    ] {
+        assert_eq!(page.matches(word).count(), 1, "{word} in {page}");
+    }
+    assert!(!page.contains("ignored"));
+    let at = placed(&pdf, 0);
+    assert_eq!(at.len(), 1);
+    assert!((at[0][0] - 120.0).abs() < 0.1 && (at[0][3].abs() - 60.0).abs() < 0.1);
+    assert!((at[0][4] - (MARGIN + 4.0)).abs() < 0.1, "{:?}", at[0]);
+}
+
+/// A row of blocks taller than a page runs on over the next ones, between
+/// its lines, with its header again and nothing lost or said twice — also
+/// when what is tall is a row of a table inside the cell.
+#[test]
+fn a_cell_of_blocks_taller_than_a_page_loses_nothing() {
+    let lines = |tag: &str| -> Vec<Value> {
+        (0..120)
+            .map(|k| json!({ "type": "text", "text": format!("{tag}{k}x"), "spaceAfter": 2 }))
+            .collect()
+    };
+    let deep = json!([{ "type": "table", "rows": [[{ "blocks": lines("n") }]] }]);
+    let blocks = json!([
+        { "type": "text", "text": "start" },
+        { "type": "table", "headerRows": 1, "rows": [
+            [{ "text": "HEAD" }, { "text": "HEADB" }],
+            [{ "blocks": lines("a") }, { "text": "one" }],
+            [{ "text": "two" }, { "blocks": deep }],
+            [{ "blocks": [{ "type": "image", "index": 0, "width": 300, "height": 4000 }] }, { "text": "last" }],
+        ] },
+    ]);
+    let (pdf, _) = document(blocks, vec![png(30, 400, [20, 20, 220])]);
+    let pages = text(&pdf);
+    assert!((4..=12).contains(&pages.len()), "{} pages", pages.len());
+    let all = pages.join("\n");
+    let mut words: Vec<String> = ["a", "n"]
+        .iter()
+        .flat_map(|t| (0..120).map(move |k| format!("{t}{k}x")))
+        .collect();
+    words.extend(["one", "two", "last"].map(String::from));
+    for word in words {
+        let n = all.split_whitespace().filter(|w| **w == word).count();
+        assert_eq!(n, 1, "{word}");
+    }
+    assert_eq!(all.matches("HEADB").count(), pages.len());
+    // The tall picture is made to fit the page it is on.
+    let tall = (0..pages.len())
+        .flat_map(|k| placed(&pdf, k))
+        .next()
+        .unwrap();
+    assert!(tall[3].abs() < A4.1 - 2.0 * MARGIN, "{tall:?}");
+}
+
+/// The first page's own header, the even pages', and a later section's; the
+/// text starts under a header taller than the margin.
+#[test]
+fn each_section_has_its_headers_and_the_text_starts_under_them() {
+    let say = |t: &str| json!([{ "type": "text", "text": t }]);
+    let tall = json!([
+        { "type": "image", "index": 0, "width": 100, "height": 90 },
+        { "type": "text", "text": "FIRST" },
+        { "type": "frame", "x": 400, "y": 10, "width": 40, "height": 20,
+          "blocks": [{ "type": "image", "index": 0, "width": 40, "height": 20 }] },
+    ]);
+    let blocks = json!([
+        { "type": "section", "header": say("ODD"), "footer": say("FOOT \u{E000}"),
+          "first": { "header": tall }, "even": { "header": say("EVEN") } },
+        { "type": "text", "text": "page one" },
+        { "type": "pageBreak" }, { "type": "text", "text": "page two" },
+        { "type": "pageBreak" }, { "type": "text", "text": "page three" },
+        { "type": "pageBreak" },
+        { "type": "section", "header": say("LATER"), "first": {} },
+        { "type": "text", "text": "page four" },
+        { "type": "pageBreak" }, { "type": "text", "text": "page five" },
+    ]);
+    let (pdf, report) = document(blocks, vec![png(100, 50, [220, 20, 20])]);
+    assert_eq!(report["pages"], 5);
+    assert_eq!(report["picturesLeftOut"], 0);
+    let pages = text(&pdf);
+    let has = |k: usize, there: &[&str]| {
+        for word in ["FIRST", "ODD", "EVEN", "LATER", "FOOT"] {
+            assert_eq!(
+                pages[k].contains(word),
+                there.contains(&word),
+                "{word} on page {}: {}",
+                k + 1,
+                pages[k]
+            );
+        }
+    };
+    has(0, &["FIRST"]);
+    has(1, &["EVEN"]);
+    has(2, &["ODD", "FOOT"]);
+    has(3, &[]);
+    has(4, &["LATER"]);
+    assert_eq!(placed(&pdf, 0).len(), 2);
+    assert!(reddish(colour_at(&pdf, 0, 420.0 / A4.0, 20.0 / A4.1)));
+    // "page one" is under the 36 + 90 points the header takes.
+    let doc = Document::open(pdf, None).unwrap();
+    let lines = doc.extract_text(0).unwrap();
+    assert!(lines.find("FIRST") < lines.find("page one"), "{lines}");
+}
+
+/// Tables in cells in tables, past any a person makes: no panic, no hang.
+#[test]
+fn tables_nested_without_end_are_bounded() {
+    let mut inner = json!([{ "type": "text", "text": "x" }]);
+    for _ in 0..20 {
+        inner = json!([{ "type": "table", "headerRows": 1, "rows": [[{ "blocks": inner }, { "text": "y" }]] }]);
+    }
+    let (_, report) = document(inner, vec![]);
+    assert_eq!(report["pages"], 1);
+    // A header as tall as the page, repeated for a row that never fits under it.
+    let head = "h\n".repeat(200);
+    let (_, report) = document(
+        json!([{ "type": "table", "headerRows": 1, "rows": [[{ "text": head }], [{ "text": "a\n".repeat(90) }]] }]),
+        vec![],
+    );
+    assert!(report["pages"].as_u64().unwrap() < 200);
+}
+
+/// Every line and box a page draws: `[x0, y0, x1, y1]` with its width.
+fn rules(pdf: &[u8]) -> Vec<([f32; 4], f32)> {
+    let doc = lopdf::Document::load_mem(pdf).unwrap();
+    let page = doc.get_pages()[&1];
+    let content = lopdf::content::Content::decode(&doc.get_page_content(page)).unwrap();
+    let n = |o: &lopdf::Object| o.as_float().unwrap_or(0.0);
+    let (mut from, mut path, mut width, mut out) = ([0.0; 2], None, 0.0, Vec::new());
+    for op in content.operations {
+        let v: Vec<f32> = op.operands.iter().map(n).collect();
+        match op.operator.as_str() {
+            "w" => width = v[0],
+            "m" => from = [v[0], v[1]],
+            "l" => path = Some([from[0], from[1], v[0], v[1]]),
+            "re" => path = Some([v[0], v[1], v[0] + v[2], v[1] + v[3]]),
+            "S" => out.extend(path.take().map(|p| (p, width))),
+            "f" => path = None,
+            _ => {}
+        }
+    }
+    out
+}
+
+/// A table with its own rules draws those and no other, at their width; one
+/// that says nothing keeps its grey boxes.
+#[test]
+fn a_table_draws_only_the_rules_it_lists() {
+    let rule = json!({ "color": "#ff0000", "width": 2 });
+    let table = |own: bool, dir: &str| {
+        json!([{ "type": "table", "ownBorders": own, "dir": dir, "headerRows": 1, "rows": [
+            [{ "text": "a", "borders": { "bottom": rule, "start": rule } }, { "text": "b" }],
+            [{ "text": "c" }, { "text": "d" }],
+        ] }])
+    };
+    assert_eq!(rules(&document(table(false, "ltr"), vec![]).0).len(), 4);
+    for dir in ["ltr", "rtl"] {
+        let found = rules(&document(table(true, dir), vec![]).0);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found.iter().all(|r| r.1 == 2.0));
+        let side = found.iter().find(|r| r.0[0] == r.0[2]).unwrap();
+        let edge = if dir == "ltr" { MARGIN } else { A4.0 - MARGIN };
+        assert!((side.0[0] - edge).abs() < 0.1, "{side:?}");
+    }
+}
+
+/// A logo merged down three rows is over all three, which stay as tall as
+/// their own words need; the last is taller where they are too short.
+#[test]
+fn a_cell_merged_down_rows_does_not_make_the_first_one_tall() {
+    let table = |height: f32, before: usize| {
+        let mut blocks: Vec<Value> = (0..before)
+            .map(|k| json!({ "type": "text", "text": format!("before {k}") }))
+            .collect();
+        let up = json!({ "mergeUp": true, "fill": "#eeeeee" });
+        blocks.push(json!({ "type": "table", "dir": "ltr", "ownBorders": true, "rows": [
+            [{ "blocks": [{ "type": "image", "index": 0, "width": 60, "height": height, "align": "start", "dir": "ltr" }] }, { "text": "one" }],
+            [up, { "text": "two" }],
+            [up, { "text": "three" }],
+            [{ "text": "after" }, { "text": "four" }],
+        ] }));
+        document(json!(blocks), vec![png(60, 60, [220, 20, 20])]).0
+    };
+    // Where each word stands, from the top of its page.
+    let at = |pdf: &[u8], page: usize, word: &str| -> f32 {
+        let mut doc = Document::open(pdf.to_vec(), None).unwrap();
+        let args = json!({ "page": page }).to_string();
+        let v = value(&doc.call("export.lines", &args, vec![]).unwrap());
+        let lines = v["lines"].as_array().unwrap();
+        let line = lines
+            .iter()
+            .find(|l| l["text"].as_str().unwrap().contains(word))
+            .unwrap_or_else(|| panic!("no {word} in {v}"));
+        line["y"].as_f64().unwrap_or_else(|| panic!("{line}")) as f32
+    };
+    let short = table(40.0, 0);
+    let row = at(&short, 0, "two") - at(&short, 0, "one");
+    assert!(row < 30.0, "the first row is {row} tall");
+    assert!((at(&short, 0, "four") - at(&short, 0, "three") - row).abs() < 0.5);
+    let tall = table(200.0, 0);
+    assert!((at(&tall, 0, "three") - at(&tall, 0, "two") - row).abs() < 0.5);
+    let below = at(&tall, 0, "four") - at(&tall, 0, "one");
+    assert!((200.0..215.0).contains(&below), "{below}");
+    // The cells it runs over are shaded before it is drawn, not after.
+    assert!(reddish(colour_at(
+        &tall,
+        0,
+        (MARGIN + 30.0) / A4.0,
+        (MARGIN + 150.0) / A4.1
+    )));
+    // Two of them, one starting a row under the other: only the last row is taller.
+    let up = json!({ "mergeUp": true });
+    let long = |n: usize| "line\n".repeat(n);
+    let (steps, _) = document(
+        json!([{ "type": "table", "dir": "ltr", "rows": [
+            [{ "text": long(5) }, { "text": "b1" }, { "text": "one" }],
+            [up, { "text": long(9) }, { "text": "two" }],
+            [up, up, { "text": "three" }],
+            [up, up, { "text": "four" }],
+        ] }]),
+        vec![],
+    );
+    for (a, b) in [("one", "two"), ("two", "three"), ("three", "four")] {
+        let gap = at(&steps, 0, b) - at(&steps, 0, a);
+        assert!((gap - row).abs() < 0.5, "{a} to {b}: {gap}");
+    }
+    // Near the foot of a page the three rows go to the next one together.
+    let near = table(150.0, 25);
+    assert!(text(&near)[1].contains("one"), "{:?}", text(&near));
+    assert_eq!(placed(&near, 1).len(), 1);
+    // Taller than a page can hold: nothing is lost, nothing hangs.
+    assert_eq!(
+        placed(&table(5000.0, 0), 0).len() + placed(&table(5000.0, 3), 1).len(),
+        2
+    );
+}
+
+/// A heading nearly a page tall is not repeated: it left the rows under it
+/// one line a page.
+#[test]
+fn a_heading_taller_than_a_third_of_the_page_is_not_repeated() {
+    let rows = |lines: usize| -> usize {
+        let mut rows = vec![json!([{ "text": "HEAD\n".repeat(lines) }])];
+        rows.extend((0..100).map(|k| json!([{ "text": format!("row {k}") }])));
+        let (pdf, _) = document(
+            json!([{ "type": "table", "headerRows": 1, "rows": rows }]),
+            vec![],
+        );
+        text(&pdf).iter().filter(|p| p.contains("HEAD")).count()
+    };
+    assert!(rows(3) > 1);
+    assert_eq!(rows(25), 1);
+}
+
+/// A section's pages count from where it says, in the numerals it says.
+#[test]
+fn page_numbers_start_again_where_a_section_says() {
+    let foot = json!([{ "type": "text", "text": "p\u{E000}q" }]);
+    let blocks = json!([
+        { "type": "section", "footer": foot, "start": 3, "numbers": "lowerRoman" },
+        { "type": "text", "text": "a" }, { "type": "pageBreak" }, { "type": "text", "text": "b" },
+        { "type": "pageBreak" },
+        { "type": "section", "footer": foot, "start": 1, "even": { "footer": [{ "type": "text", "text": "EVEN \u{E000}" }] } },
+        { "type": "text", "text": "c" }, { "type": "pageBreak" }, { "type": "text", "text": "d" },
+    ]);
+    let pages = text(&document(blocks, vec![]).0);
+    for (page, says) in pages.iter().zip(["piiiq", "pivq", "p1q", "EVEN 2"]) {
+        assert!(page.contains(says), "{says} in {page}");
+    }
+}

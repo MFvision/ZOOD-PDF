@@ -16,6 +16,7 @@ pub mod incremental;
 pub mod layers;
 mod lex;
 pub mod links;
+pub mod looks;
 pub mod marked;
 pub mod marks;
 pub mod ocr;

@@ -23,7 +23,7 @@ use warraq_pdf::LinkTarget;
 use warraq_text::{Direction, TextLine};
 
 use super::{args, Reply};
-use crate::tables::{page_items, LineCell, PageItem};
+use crate::tables::{page_items, LineCell, PageItem, TableCell};
 use crate::{CoreError, Document};
 
 #[derive(Deserialize)]
@@ -119,7 +119,7 @@ pub fn call(
     match name {
         "tables" => {
             let a: Page = args(json)?;
-            let lines = doc.text_lines(a.page)?;
+            let (lines, glyphs) = doc.lines_and_glyphs(a.page)?;
             let rules = doc.drawing(a.page)?.rules;
             let cells = |cells: &[LineCell]| -> Vec<Value> {
                 cells
@@ -127,26 +127,42 @@ pub fn call(
                     .map(|c| json!({ "text": c.text, "x0": c.x0, "x1": c.x1, "direction": dir(c.direction) }))
                     .collect()
             };
-            let items: Vec<Value> = page_items(&lines, &rules)
+            let items: Vec<Value> = page_items(&lines, &glyphs, &rules)
                 .iter()
                 .map(|item| match item {
-                    PageItem::Table(t) => json!({
-                        "kind": "table",
-                        "ruled": t.ruled,
-                        "direction": dir(t.direction),
-                        "left": t.left,
-                        "top": t.top,
-                        "widths": t.widths,
-                        "heights": t.heights,
-                        "rows": t.grid.iter().map(|row| row.iter().map(|cell| match cell {
-                            Some(c) => match c.bounds {
-                                Some([x0, y0, x1, y1]) => json!({ "text": c.text, "rows": c.rows, "columns": c.columns, "box": [x0, y0, x1 - x0, y1 - y0] }),
-                                None => json!({ "text": c.text, "rows": c.rows, "columns": c.columns }),
-                            },
-                            None => Value::Null,
-                        }).collect::<Vec<_>>()).collect::<Vec<_>>(),
-                    }),
-                    PageItem::Line { text, direction, cells: c, .. } => json!({
+                    PageItem::Table(t) => {
+                        // Read off a page set sideways, it has no place on the page as shown.
+                        let cell = |c: &TableCell| {
+                            let mut cell =
+                                json!({ "text": c.text, "rows": c.rows, "columns": c.columns });
+                            if let (Some([x0, y0, x1, y1]), true) = (c.bounds, t.placed) {
+                                cell["box"] = json!([x0, y0, x1 - x0, y1 - y0]);
+                            }
+                            cell
+                        };
+                        let mut table = json!({
+                            "kind": "table",
+                            "ruled": t.ruled,
+                            "direction": dir(t.direction),
+                            "widths": t.widths,
+                            "rows": t.grid.iter().map(|row| row.iter().map(|c| match c {
+                                Some(c) => cell(c),
+                                None => Value::Null,
+                            }).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                        });
+                        if t.placed {
+                            table["left"] = json!(t.left);
+                            table["top"] = json!(t.top);
+                            table["heights"] = json!(t.heights);
+                        }
+                        table
+                    }
+                    PageItem::Line {
+                        text,
+                        direction,
+                        cells: c,
+                        ..
+                    } => json!({
                         "kind": "line",
                         "text": text,
                         "direction": dir(*direction),

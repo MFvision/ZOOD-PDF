@@ -240,6 +240,24 @@ impl Document {
         self.read_glyphs(index, Reading::Content)
     }
 
+    /// `text_lines` and the glyphs they were read from, from one reading of
+    /// the page when its lines are not kept yet.
+    #[allow(clippy::type_complexity)]
+    pub fn lines_and_glyphs(
+        &self,
+        index: usize,
+    ) -> Result<(Vec<TextLine>, Vec<warraq_text::PositionedGlyph>), CoreError> {
+        let kept = self
+            .lines_cache
+            .borrow()
+            .get(&(index, Reading::Content))
+            .cloned();
+        match kept {
+            Some(lines) => Ok((lines, self.glyphs(index)?)),
+            None => self.read_lines(index, Reading::Content),
+        }
+    }
+
     /// What the page draws besides text: its lines along the axes (table
     /// rules, form boxes) and its pictures, in the same space as `text_lines`.
     pub fn drawing(&self, index: usize) -> Result<warraq_render::Drawing, CoreError> {
@@ -256,6 +274,17 @@ impl Document {
         if let Some(l) = self.lines_cache.borrow().get(&(index, reading)) {
             return Ok(l.clone());
         }
+        Ok(self.read_lines(index, reading)?.0)
+    }
+
+    /// Reads the page's lines, keeps them, and gives those `reading` takes
+    /// with their glyphs.
+    #[allow(clippy::type_complexity)]
+    fn read_lines(
+        &self,
+        index: usize,
+        reading: Reading,
+    ) -> Result<(Vec<TextLine>, Vec<warraq_text::PositionedGlyph>), CoreError> {
         // The page's text and all of it come from one reading of the page,
         // and are kept together: search after Export or Compare reads no page
         // twice. On a page without Warraq's marks they are the same lines.
@@ -272,7 +301,7 @@ impl Document {
                 _ => reconstruct_lines(&set.glyphs),
             };
             if *r == reading {
-                wanted = Some(lines.clone());
+                wanted = Some((lines.clone(), set.glyphs));
             }
             first.get_or_insert_with(|| lines.clone());
             self.lines_cache.borrow_mut().insert((index, *r), lines);

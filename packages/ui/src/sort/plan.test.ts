@@ -10,6 +10,7 @@ import {
   splitSuggestions,
   suggest,
   topicOfText,
+  wholeInOne,
   topicsOf,
 } from './plan';
 import type { FileKind, FileLook, SortFile, Topic } from './plan';
@@ -132,4 +133,12 @@ describe('folders and the whole', () => {
     const folders = suggest(files, looks, word, guessed).find((s) => s.kind === 'folders');
     expect(folders && 'shelves' in folders && folders.shelves.some((s) => s.shelf === 'ids')).toBe(true);
   });
+});
+
+it('files are only put away when the one PDF made of them holds all of each', () => {
+  const whole = { unreadable: [], tooLarge: [], truncated: false };
+  expect(wholeInOne(whole)).toBe(true);
+  expect(wholeInOne({ ...whole, unreadable: ['scan 2.png'] })).toBe(false);
+  expect(wholeInOne({ ...whole, tooLarge: ['scan 2.png'] })).toBe(false);
+  expect(wholeInOne({ ...whole, truncated: true })).toBe(false);
 });

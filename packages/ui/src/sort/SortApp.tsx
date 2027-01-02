@@ -51,7 +51,7 @@ import { defaultLook, readPreferences } from '../state/preferences';
 import { languageOf } from '../ask/plan';
 import { talk } from '../ask/voice';
 import { guessTopics } from './ai';
-import { KIND_ORDER, filesOf, stemOf, suggest, topicsOf } from './plan';
+import { KIND_ORDER, filesOf, stemOf, suggest, topicsOf, wholeInOne } from './plan';
 import type { FileLook, Shelf, SortFile, Suggestion, SuggestionKind, Topic } from './plan';
 import { readAnswer } from './voice';
 
@@ -205,7 +205,9 @@ function SortWindow() {
           bytes = made[0];
         } else {
           const sources = s.files.map((i, k) => ({ name: fileName(i), bytes: blobs[k]! }));
-          bytes = (await createPdf(sources, DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client))).bytes;
+          const together = await createPdf(sources, DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client));
+          if (!wholeInOne(together.report)) throw new Error('E_COMBINE: a file could not be read');
+          bytes = together.bytes;
         }
         const written = await write(bytes, s.name || t('sort.mergedName'));
         const next = await sortMade([written]);

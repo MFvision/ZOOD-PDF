@@ -278,7 +278,8 @@ impl PdfDocument {
     ) -> Option<&'a Object> {
         // Bounded: a hostile file can make its `/Parent` chain a loop.
         for _ in 0..64 {
-            if let Ok(v) = dict.get(key) {
+            // A key given as `null` is a key not given (ISO 32000 §7.3.9).
+            if let Some(v) = dict.get(key).ok().filter(|v| !v.is_null()) {
                 return Some(v);
             }
             let parent = dict.get(b"Parent").ok()?.as_reference().ok()?;

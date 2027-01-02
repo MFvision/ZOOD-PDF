@@ -13,7 +13,7 @@ vi.mock('../core/host-tauri', () => ({
 vi.mock('../create/environment', () => ({ appCreateEnvironment: () => ({}) }));
 vi.mock('../create/createPdf', () => ({ DEFAULT_CREATE_OPTIONS: {}, createPdf: vi.fn() }));
 
-const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
+const WHOLE: CreateReport = { pages: 1, missingGlyphs: 0, picturesLeftOut: 0, formulasLeftOut: 0, commentsLeftOut: 0, embeddedLeftOut: 0, truncated: false, unreadable: [], tooLarge: [] };
 
 /** Convert to PDF on `paths`, with what making the PDF reports; each file's last state. */
 async function convert(paths: string[], onePdf: boolean, report: (names: string[]) => Partial<CreateReport>): Promise<FileState[]> {
@@ -45,6 +45,14 @@ describe('the quick tools, Convert to PDF', () => {
   it('knows which of two files of one name was left out', async () => {
     const states = await convert(['/x/a.png', '/y/a.png'], true, (names) => ({ unreadable: [names[1]!] }));
     expect(states.map((s) => s.state)).toEqual(['done', 'failed']);
+  });
+
+  it('says every thing the PDF went without, and of which file when several were made', async () => {
+    const lost = () => ({ formulasLeftOut: 1, commentsLeftOut: 2, embeddedLeftOut: 3, missingGlyphs: 4 });
+    const keys = ['create.formulasLeftOut', 'create.embeddedLeftOut', 'create.commentsLeftOut', 'create.missingGlyphs'];
+    expect((await convert(['/a.docx'], false, lost))[0]).toMatchObject({ leftOut: keys.map((key) => ({ key })) });
+    const [, second] = await convert(['/a.docx', '/b.docx'], false, (names) => (names[0] === 'b.docx' ? lost() : {}));
+    expect(second).toMatchObject({ leftOut: keys.map((key) => ({ key, of: 'b.docx' })) });
   });
 
   it('says so when a file was cut short or lost pictures', async () => {
