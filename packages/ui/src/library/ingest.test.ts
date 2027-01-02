@@ -35,6 +35,7 @@ function fakeCore(options: { images?: number } = {}) {
   const calls: CoreCall[] = [];
   const opened: { password?: string }[] = [];
   const rendered: number[] = [];
+  const held = new Set<string>();
   let handles = 0;
   const client: Pick<CoreClient, 'open' | 'callStatic'> = {
     async open(bytes, password) {
@@ -65,6 +66,8 @@ function fakeCore(options: { images?: number } = {}) {
         const pages = options.images ?? 1;
         return { result: { pages, leftOut: [] } as T, blobs: [fakePdf(Array.from({ length: pages }, () => ''))] };
       }
+      if (op === 'library.forget') return { result: { forgotten: (args as { keys: string[] }).keys.filter((key) => held.has(key)) } as T, blobs: [] };
+      if (op === 'library.add') held.add((args as { key: string }).key);
       const add = args as { text?: { page: number; text: string }[]; pages?: number };
       const chars = (add.text ?? []).reduce((sum, page) => sum + page.text.length, 0);
       return { result: { added: true, pages: add.pages ?? 0, chars } as T, blobs: [] };
@@ -329,18 +332,27 @@ describe('every file is hostile input', () => {
     expect(run.added).toBe(1);
   });
 
-  it('no longer knows a file by its words once it was given a password', async () => {
+  it('no longer knows a file by its words once it was given a password, and keeps its tags', async () => {
     const ledger = memoryLedger();
+    const core = fakeCore();
     const open = file('contract.pdf', fakePdf(['عقد إيجار']));
-    const first = await ingest([open], { ledger });
-    expect(first.run.added).toBe(1);
+    await ingest([open], { ledger, client: core.client });
     // The same file, saved since with a password.
     const locked = file('contract.pdf', fakePdf(['عقد إيجار'], 'secret'), { modified: open.modified + 1000 });
-    const again = await ingest([locked], { ledger });
-    expect(again.run.files[0]!.skipped).toBe('needsPassword');
-    expect(again.core.calls.filter((call) => call.op === 'library.forget').map((call) => call.args)).toEqual([{ handle: 7, keys: [open.key] }]);
-    expect(again.run.forgotten).toEqual([open.key]);
+    const { run } = await ingest([locked], { ledger, client: core.client });
+    expect(run.files[0]!.skipped).toBe('needsPassword');
+    expect(core.calls.filter((call) => call.op === 'library.forget').map((call) => call.args)).toEqual([{ handle: 7, keys: [open.key], words: true }]);
+    expect(run.forgotten).toEqual([open.key]);
     expect(ledger.mark(open.key)).toBeUndefined();
+  });
+
+  it('nor when the app was closed before the index was written, and the ledger had let go of it', async () => {
+    const core = fakeCore();
+    const open = file('contract.pdf', fakePdf(['عقد إيجار']));
+    await ingest([open], { client: core.client });
+    const locked = file('contract.pdf', fakePdf(['عقد إيجار'], 'secret'), { modified: open.modified + 1000 });
+    const { run } = await ingest([locked, file('never read.pdf', fakePdf(['نص'], 'secret'))], { client: core.client });
+    expect(run.forgotten).toEqual([open.key]);
   });
 
   it('keeps what it knows of a file that cannot be fetched just now', async () => {
