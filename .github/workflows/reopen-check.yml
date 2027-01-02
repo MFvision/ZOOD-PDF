@@ -170,6 +170,8 @@ jobs:
         env:
           SPECS: ${{ inputs.specs }}
           PLAYWRIGHT_FORCE_TTY: '0'
+          # The page under a tab must be that tab's, whenever the second file comes (row L171).
+          ZOOD_RACE: must
         run: |
           if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web

@@ -1,6 +1,8 @@
 # The specs run in the installed app, one a line (README.md says why these).
 e2e/installed-engine.spec.ts
 e2e/installed-print.spec.ts
+e2e/installed-together.spec.ts
+e2e/installed-racing.spec.ts
 e2e/redact-apply.spec.ts
 e2e/redact-search.spec.ts
 e2e/edit-looks.spec.ts

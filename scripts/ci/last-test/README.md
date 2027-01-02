@@ -17,6 +17,10 @@ By hand, `.github/workflows/reopen-check.yml` ("last test (installers)"):
 | `specs` | with `clicks` alone: only these specs. With `mac` alone: only the things with this word |
 | `old` | the version people have now (0.4.45) |
 
+One more part, `build`, is never in `all`: it builds the Windows app of the
+commit given as `run` with `trial.patch` over it, and `clicks` then tries that
+app. So a repair that waits for its judge is proven in the real app first.
+
 The job `verdict` ends every run with one list and one line: `NOT PASSED`,
 `PASSED once`, or `PASSED, for the second time in a row on the same files`. It
 compares the files by sha256, and it also asks for the whole result of CI, of
@@ -26,7 +30,7 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 
 | Part | On | What it does |
 | --- | --- | --- |
-| `clicks` | 6 Windows machines | our browser specs (`specs.txt`) inside the **installed app**: its own engine, Windows' real Open and Save windows, saved files read back from the disk; print, through Windows' printer to sheets that are read; which engine draws |
+| `clicks` | 6 Windows machines | our browser specs (`specs.txt`) inside the **installed app**: its own engine, several PDFs chosen together (one window, and the right page under each tab, whenever the second one comes), Windows' real Open and Save windows, saved files read back from the disk; print, through Windows' printer to sheets that are read; which engine draws |
 | `plain` | Windows | as a person, nothing reaching into the app: version, 45 seconds open, double-click and a save, coming back where it was left, the ring, right-click tools, Quick View, Ask ZOOD's key, screenshots, memory and processor at rest, uninstalling |
 | `scaled` | Windows | the same app on a screen at 175 %, the most GitHub offers: the ring and its drop panel, right-click tools, Quick View, and six of the specs |
 | `update` | Windows | 0.4.45 used (tabs, My details, a look, a signature, a Library file, models and voices), then the new installer as the updater runs it, and all of it looked for again; then uninstalled, and the person's own file is still there |
@@ -46,6 +50,14 @@ the iPhone and iPad run and of the Store package at exactly the tested commit.
 - Both empty the app's data, so they refuse to run anywhere but on GitHub.
 - `on-build.patch` brings the specs' half (`installed.ts` and its friends) to a
   build that does not hold it yet. Once it is in the tree the patch is not used.
+
+- What the installed app cannot be asked is in `apps/web/installed.config.ts`
+  (`NOT_HERE`), each with its reason: a stand-in of the desktop or of a model,
+  a touch screen. All of it runs in the browser, in CI.
+- Ending ZOOD in every way a person or Windows does, one second after
+  something was saved, is `e2e/installed-ended.spec.ts`. Ask for it by name: it
+  fails today for a setting and a recent file with Task Manager (a row of the
+  bug list), and passes for My details and signatures.
 
 ## What no test covers
 
