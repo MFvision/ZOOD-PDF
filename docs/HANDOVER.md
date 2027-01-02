@@ -1040,6 +1040,26 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   says more than before (`BEGINS_THERE`). An Arabic page whose lines ALL stand at the left edge, none of
   them with a sign that tells, is taken for an English one: of two readings that look the same this is the
   likelier.
+- **Numbers of a sentence that is corrected (L129).** In an Arabic text no hyphen joins digits that
+  follow an Arabic letter (UAX #9): "2026-05-14" is seen there as "14-05-2026", in a browser, in
+  LibreOffice and in ZOOD. Many a writer has therefore typed it from its end, to have it seen the right
+  way round. Nobody can tell from the page which it was, and ZOOD reads such a number as it is seen. But
+  then Edit's box and the page set it by the same rule once another word was corrected, and a date, a
+  telephone number or a range that nobody had touched had its parts turned round, with nothing said:
+  after 730 of 841 corrections on the judge's pages in version 1.0 so far. What Edit takes for the text
+  is now the one that is seen as the page has it (`seen_again.rs`): a number is tried in the orders it
+  can have been typed in, by itself and with the signs beside it, and the first that is seen where it
+  stands is taken. Copy, search and everything else read as before.
+- **What stands before such a number may be what is changed.** The letter there says from which end its
+  parts run, so it still turned round when the word before it was deleted, translated or put in: after
+  239 of the fourth judge's 1,077 tries. The engine now says of each how it is typed after an Arabic
+  letter, after another one and with none before it (`seen_numbers`, `text.numbers`), and the box types it
+  so as soon as another kind stands there (`edit/numbers.ts`). Undo takes that back together with what was
+  typed. A number that the person types is left as they typed it. The box hands over what it shows
+  (`asTyped`); where a caller hands over no more than a text, what is the same in both is taken for what
+  nobody touched (`untouched.rs`). A number keeps its bold digits and the line under it when it is typed
+  from its other end (`carry.rs`). Groups that only blanks part ("055 555 1234") run as their sentence
+  does: nothing holds them together in any program. The iPhone's own box does not ask for this yet.
 - **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
   goes with each of its letters (`PositionedGlyph::told`).
 - **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
@@ -1070,9 +1090,11 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   and lines with a size 27 were read from its other end, none now. In `numbers.pdf`, numbers in cells, on
   lines and before items: of 192 texts 34 were read otherwise, none now. In `set-from-the-left.pdf`: of 87
   texts 23 were read otherwise by the first version of this repair, none now.
-- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated), the
-  unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs` and `extract.rs`, and
-  `e2e/mixed-lines.spec.ts`: copied from the page, corrected in Edit and saved.
+- **Tests:** `warraq-core/tests/mixed_lines.rs` (read, opened in Edit, written again, typed, translated),
+  `kept_numbers.rs` (every number of a page where it was after each correction, and Edit's box shows what
+  the page does), the unit tests in `ways.rs`, `guests.rs`, `bidi.rs`, `said.rs`, `show.rs`,
+  `seen_again.rs` and `extract.rs`, and `e2e/mixed-lines.spec.ts`: copied from the page, corrected in
+  Edit and saved.
 - **Limits.** Some lines cannot be told apart by what is seen: in an English line «عام 2021» looks
   just as «2021 عام» does, and is read so; "12 March" alone in an Arabic text reads "March 12". A
   line of Latin words alone in an Arabic paragraph is read from the left, which only its full stop

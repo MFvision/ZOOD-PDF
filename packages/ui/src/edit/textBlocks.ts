@@ -51,6 +51,11 @@ export interface WithWords {
   width?: number;
   /** The person has gone on to something else: the block is not left chosen. */
   leave?: boolean;
+  /**
+   * The words are as they were seen in the box, their numbers too (`KeptNumbers`).
+   * Without it the engine sets those that nobody touched as they were seen.
+   */
+  asTyped?: boolean;
 }
 
 /** Whether a block's words can be moved: not the unseen words over a scan's picture. */

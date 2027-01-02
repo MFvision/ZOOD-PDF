@@ -22,7 +22,7 @@ use crate::line_looks::PageLooks;
 use crate::room::{self, Room};
 use crate::word_lines::OwnLines;
 use crate::word_looks::TextLooks;
-use crate::{CoreError, Document, LetterInk};
+use crate::{untouched, CoreError, Document, LetterInk};
 
 /// The least and the most a block may be scaled by at once.
 const SCALE: std::ops::RangeInclusive<f32> = 0.2..=5.0;
@@ -77,6 +77,19 @@ pub struct ParagraphFont {
     pub run: Option<f32>,
 }
 
+/// A number of a paragraph that turns round when something else stands before
+/// it: where it is in the text, counted in UTF-16, and how to type it for it to
+/// be seen as it is (`warraq_text::SeenNumber`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TextNumber {
+    pub from: usize,
+    pub to: usize,
+    /// After an Arabic letter, after another one, and with none before it.
+    pub arabic: String,
+    pub latin: String,
+    pub first: String,
+}
+
 /// The size a substitute face is drawn at so the paragraph's own words take
 /// the width they `had` before, line by line: `said` is its lines as they
 /// would be in that face, set in `size`. Drawn at the original's size, a substitute can be much
@@ -102,7 +115,7 @@ pub(crate) fn size_matching_width(had: &[f32], said: &Said<'_>, size: f32) -> f3
 /// their own way (`way_of`). Where its own words were all of the script that runs
 /// the other way, and were seen to run its way all the same, as "GB 16" is in the
 /// cell of an Arabic table, they do so too.
-fn way_there(text: &Paragraph, lines: &[TextLine]) -> impl Fn(&str) -> Direction {
+pub(crate) fn way_there(text: &Paragraph, lines: &[TextLine]) -> impl Fn(&str) -> Direction {
     let set = text.direction;
     let seen = |line: &TextLine| line.way_seen() == Some(set);
     let so = way_of(&text.text, set) != set && lines.iter().any(seen);
@@ -228,6 +241,49 @@ impl Document {
         Ok(self
             .replace_text(index, para_index, new_text, font, (0.0, 0.0), None)?
             .1)
+    }
+
+    /// The numbers of a text that turn round when something else stands before
+    /// them, each with how to type it for it to be seen as it is.
+    pub fn text_numbers(
+        &self,
+        index: usize,
+        para_index: usize,
+    ) -> Result<Vec<TextNumber>, CoreError> {
+        let (para, how, _) = self.paragraph(index, para_index)?;
+        // Counted as JavaScript and Swift's NSString count: in UTF-16.
+        let mut at = 0;
+        let mut places: Vec<usize> = vec![];
+        for c in para.text.chars() {
+            places.push(at);
+            at += c.len_utf16();
+        }
+        places.push(at);
+        Ok((how.numbers(&para).into_iter())
+            .map(|(from, number)| TextNumber {
+                from: places[from],
+                to: places[from + number.at.len()],
+                arabic: number.after_arabic,
+                latin: number.after_latin,
+                first: number.first,
+            })
+            .collect())
+    }
+
+    /// `new_text` in the place of a paragraph, with each number that it took
+    /// over from it typed so that it is seen as it was there.
+    pub fn with_its_numbers(
+        &self,
+        index: usize,
+        para_index: usize,
+        new_text: &str,
+    ) -> Result<String, CoreError> {
+        let (para, how, _) = self.paragraph(index, para_index)?;
+        let way = way_there(&para, &how.lines)(new_text);
+        let numbers = how.numbers(&para);
+        Ok(untouched::with_its_numbers(
+            &para.text, &numbers, new_text, way,
+        ))
     }
 
     /// Replace a paragraph with `new_text`, where it is or moved `by`, and

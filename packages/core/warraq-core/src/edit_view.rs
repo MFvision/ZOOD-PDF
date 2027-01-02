@@ -15,14 +15,15 @@ use warraq_pdf::blocks::{turn_and_scale, BlockInfo, Held, TextRun};
 use warraq_pdf::word_looks::Seen;
 use warraq_pdf::Matrix;
 use warraq_text::{
-    edit_paragraphs, is_mark_or_control, is_rtl_char, lines_beside, whole_paragraph, Paragraph,
-    Piece, PositionedGlyph, TextLine,
+    edit_paragraphs, is_mark_or_control, is_rtl_char, keep_as_seen, lines_beside, seen_numbers,
+    whole_paragraph, AsRead, Paragraph, Piece, PositionedGlyph, SeenNumber, TextLine,
 };
 
 use crate::filled_in::{filled_in, ruled, Ruled};
 use crate::line_ends::{Beside, Bounds, Cells, End, Sheet, Shelf};
 use crate::line_looks::{at_one_place, PageLooks};
 use crate::tables::{cell_pieces, FoundTable};
+use crate::text::way_there;
 use crate::word_looks::SeenLine;
 use crate::{CoreError, Document, GlyphSet, Reading};
 
@@ -275,6 +276,9 @@ pub(crate) struct HeldText {
     /// How often its writer ended it after each of its lines but the last, as
     /// far as that is known (`Layout::breaks`).
     pub breaks: Vec<u32>,
+    /// How each of its lines was read, where a number of it was in another
+    /// order (`as_set_again`).
+    read: Vec<Option<AsRead>>,
     /// What draws it.
     pub held: Held,
     /// The ink of the signs it is written on, a form's line of underscores or
@@ -899,6 +903,35 @@ impl HeldText {
             .or_else(|| (self.lines.len() > 1 && !self.typed()).then(|| self.edges()))
     }
 
+    /// The numbers of its text, which is `said`, that turn round when something
+    /// else stands before them; and where each begins among the characters of
+    /// it.
+    pub fn numbers(&self, said: &Paragraph) -> Vec<(usize, SeenNumber)> {
+        let way = way_there(said, &self.lines)(&said.text);
+        let text: Vec<char> = said.text.chars().collect();
+        // Where each line begins: one blank is between two, or the breaks.
+        let known = self.breaks.len() + 1 == self.lines.len();
+        let mut from = 0;
+        let starts: Vec<usize> = (self.lines.iter().enumerate())
+            .map(|(k, line)| {
+                let breaks = self.breaks.get(k).filter(|_| known);
+                let start = from;
+                from += line.text.chars().count() + breaks.map_or(1, |n| (*n).max(1) as usize);
+                start
+            })
+            .collect();
+        let numbers = seen_numbers(&self.lines, &self.read, way, |k| ends(&self.breaks, k));
+        (numbers.into_iter())
+            .map(|number| (starts[number.line] + number.at.start, number))
+            .filter(|(from, number)| {
+                let its = self.lines[number.line].text.chars();
+                let its = its.skip(number.at.start).take(number.at.len());
+                let there = text.get(*from..*from + number.at.len());
+                there.is_some_and(|there| its.eq(there.iter().copied()))
+            })
+            .collect()
+    }
+
     /// Whether its writer ended each of its lines, so that none of them is
     /// known to have run out of room.
     fn typed(&self) -> bool {
@@ -922,6 +955,30 @@ fn with_breaks(lines: &[TextLine], breaks: &[u32]) -> Option<String> {
         out.push_str(&line.text);
     }
     Some(out)
+}
+
+/// Takes the numbers of a text in the order in which they are seen as they are
+/// when it is set again: in the box it is corrected in, and on the page after.
+/// Answers how each of its lines was read.
+fn as_set_again(
+    para: &mut Paragraph,
+    lines: &mut [TextLine],
+    breaks: &[u32],
+) -> Vec<Option<AsRead>> {
+    let way = way_there(para, lines)(&para.text);
+    let read = keep_as_seen(lines, way, |k| ends(breaks, k));
+    if read.iter().any(Option::is_some) {
+        let said = with_breaks(lines, breaks).or_else(|| Some(whole_paragraph(lines)?.text));
+        if let Some(said) = said {
+            para.text = said;
+        }
+    }
+    read
+}
+
+/// Whether its writer ended a text after the line `k` of it.
+fn ends(breaks: &[u32], k: usize) -> bool {
+    breaks.get(k).is_some_and(|n| *n > 0)
 }
 
 /// A block's letters as a line, when none of them says anything: a file whose
@@ -1172,7 +1229,7 @@ impl Document {
                 [line] => level(line),
                 _ => None,
             };
-            let (lines, upright, bbox) = match turned {
+            let (mut lines, upright, bbox) = match turned {
                 Some((line, upright)) => {
                     let bbox = (line.x, line.y, line.width, line.height);
                     // A turned line's own box is loose all round.
@@ -1181,6 +1238,7 @@ impl Document {
                 }
                 None => (lines, Matrix::IDENTITY, para.bbox),
             };
+            let read = as_set_again(&mut para, &mut lines, &breaks);
             let answer = para.lines.first().is_some_and(|line| *line >= form);
             let at = match answer {
                 true => place_in_reading(&out.paragraphs, &para),
@@ -1193,6 +1251,7 @@ impl Document {
                 lines,
                 bbox,
                 breaks,
+                read,
                 held,
                 on,
             };
@@ -1202,7 +1261,8 @@ impl Document {
         let mut before = view.lines.len();
         for text in &page.blocks {
             let (block, upright, scale) = (&text.info, text.upright, text.scale);
-            let lines: Vec<TextLine> = text.lines.iter().map(|(line, _)| line.clone()).collect();
+            let mut lines: Vec<TextLine> =
+                text.lines.iter().map(|(line, _)| line.clone()).collect();
             let Some(mut para) = whole_paragraph(&lines) else {
                 continue;
             };
@@ -1220,6 +1280,7 @@ impl Document {
             if let Some(said) = with_breaks(&lines, breaks) {
                 para.text = said;
             }
+            let read = as_set_again(&mut para, &mut lines, breaks);
             para.bbox = turned_box(upright, bbox);
             for i in &mut para.lines {
                 *i += before;
@@ -1236,6 +1297,7 @@ impl Document {
                     lines,
                     bbox,
                     breaks: breaks.clone(),
+                    read,
                     held: Held::Block(block.id),
                     on,
                 },

@@ -15,6 +15,7 @@ pub mod normalize;
 mod numbers;
 pub mod paragraph;
 pub mod search;
+mod seen_again;
 pub mod shape;
 mod ways;
 
@@ -40,4 +41,5 @@ pub use paragraph::{
     LayoutStyle, Marker, Paragraph, Piece, Ruled, SetLine,
 };
 pub use search::{find_in_lines, Match};
+pub use seen_again::{from_its_other_end, keep_as_seen, seen_numbers, AsRead, SeenNumber};
 pub use shape::{clusters, ShapedGlyph, Shaper};
