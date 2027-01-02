@@ -68,6 +68,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.what.outputs.commit }}
@@ -138,6 +140,8 @@ jobs:
       matrix:
         shard: ${{ fromJSON(inputs.specs == '' && '[1, 2, 3, 4, 5, 6]' || '[1, 2]') }}
     steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.what.outputs.commit }}
@@ -194,6 +198,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.what.outputs.commit }}
@@ -229,6 +235,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.what.outputs.commit }}
@@ -289,6 +297,8 @@ jobs:
     env:
       OLD: ${{ inputs.old || '0.4.45' }}
     steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.what.outputs.commit }}

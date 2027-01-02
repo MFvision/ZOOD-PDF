@@ -21,7 +21,7 @@ index ddfd8b13..91c10363 100644
    await page.keyboard.press('Enter');
  }
 diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
-index a20d43e0..ca7183bc 100644
+index a20d43e0..611f557c 100644
 --- a/apps/web/e2e/helpers.ts
 +++ b/apps/web/e2e/helpers.ts
 @@ -1,6 +1,7 @@
@@ -32,17 +32,20 @@ index a20d43e0..ca7183bc 100644
  
  export const corpus = (name: string): string =>
    fileURLToPath(new URL(`../../../tests/corpus/arabic/${name}`, import.meta.url));
-@@ -99,7 +100,8 @@ async function poseAsMac(page: Page): Promise<void> {
+@@ -99,7 +100,11 @@ async function poseAsMac(page: Page): Promise<void> {
   * providers, faked so no request reaches Anthropic or a local model — and
   * what it expects the policy to refuse (`refuse`). Anything else still fails.
   */
 -export const test = base.extend<{ stayLocal: string[] }>({
-+const inTheApp = base.extend({ page: async ({ baseURL: _ }, use, info) => installedPage(info, use) });
++const inTheApp = base.extend({
++  page: async ({ baseURL: _ }, use, info) => installedPage(info, use),
++  context: async ({ page }, use) => use(page.context()),
++});
 +export const test = (INSTALLED ? inTheApp : base).extend<{ stayLocal: string[] }>({
    stayLocal: async ({ page, baseURL }, use) => {
      if (process.env.ZOOD_POSE === 'mac') await poseAsMac(page);
      const outside: string[] = [];
-@@ -108,6 +110,7 @@ export const test = base.extend<{ stayLocal: string[] }>({
+@@ -108,6 +113,7 @@ export const test = base.extend<{ stayLocal: string[] }>({
        const url = request.url();
        const own = handled.get(page);
        if (under(own?.answered, url) || under(own?.refused, url)) return;
@@ -50,7 +53,7 @@ index a20d43e0..ca7183bc 100644
        if (!url.startsWith(`${home}/`) && !/^(blob|data):/.test(url)) outside.push(url);
      });
      // EmbedPDF's Arabic fallback font and its stamps were 404s once.
-@@ -239,7 +242,8 @@ export const documentStatus = (page: Page): Locator =>
+@@ -239,7 +245,8 @@ export const documentStatus = (page: Page): Locator =>
  
  /** Opens a PDF the way a person does, and waits until EmbedPDF has drawn it. */
  export async function openPdf(page: Page, file: string): Promise<void> {
@@ -837,10 +840,10 @@ index 00000000..ef040ea8
 +}
 diff --git a/apps/web/e2e/installed.ts b/apps/web/e2e/installed.ts
 new file mode 100644
-index 00000000..e9627574
+index 00000000..2fc5d995
 --- /dev/null
 +++ b/apps/web/e2e/installed.ts
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,360 @@
 +import { chromium } from '@playwright/test';
 +import type { Browser, Page, TestInfo } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
@@ -876,13 +879,13 @@ index 00000000..e9627574
 +
 +const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 +
-+async function until<T>(what: string, ask: () => T | Promise<T>, ms: number): Promise<NonNullable<T>> {
++async function until<T>(what: string, ask: () => T | Promise<T>, ms: number, every = 200): Promise<NonNullable<T>> {
 +  const end = Date.now() + ms;
 +  for (;;) {
 +    const answer = await ask();
 +    if (answer) return answer;
 +    if (Date.now() > end) throw new Error(`waited ${ms / 1000} s for ${what}`);
-+    await pause(200);
++    await pause(every);
 +  }
 +}
 +
@@ -1028,7 +1031,14 @@ index 00000000..e9627574
 +export async function attach(_info: TestInfo): Promise<App> {
 +  const folder = mkdtempSync(join(tmpdir(), 'zood-app-'));
 +  const browser = await until('the app to answer', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null), 60_000);
-+  const page = await until('the main window', () => browser.contexts().flatMap((one) => one.pages()).find((one) => one.url() === `${HOME}/`), 30_000);
++  const page = await until('the main window', async () => {
++    const all = browser.contexts().flatMap((one) => one.pages()).filter((one) => one.url() === `${HOME}/`);
++    if (all.length < 2) return all[0];
++    // Two starts at once once made two main windows, one of them empty (row L176, `installed-together.spec.ts`).
++    console.log(`${all.length} main windows are open; the one with tabs in it is looked at`);
++    for (const one of all) if (await one.getByRole('tab').count()) return one;
++    return all[0];
++  }, 30_000);
 +  await page.setViewportSize({ width: 1400, height: 1000 });
 +  app = { browser, page, folder, known: new Set() };
 +
@@ -1052,8 +1062,10 @@ index 00000000..e9627574
 +    if (event !== 'download') return on(event, heard);
 +    listening.add(heard);
 +    void (async () => {
++      // One look for the whole time it listens: two Saves in a row are told apart by it.
++      const seen = stamps();
 +      while (listening.has(heard) && app?.page === page) {
-+        const file = await written(3_600_000, () => listening.has(heard)).catch(() => null);
++        const file = await written(3_600_000, () => listening.has(heard), seen).catch(() => null);
 +        if (file && listening.has(heard)) heard(file);
 +      }
 +    })();
@@ -1071,7 +1083,8 @@ index 00000000..e9627574
 +  // pushed the page down in the middle of a test.
 +  await page.addInitScript(() => {
 +    localStorage.setItem('warraq.tour', JSON.stringify({ seen: true, version: 100000 }));
-+    const settings = JSON.parse(localStorage.getItem('zood.settings') ?? '{}') as Record<string, unknown>;
++    // A new person's Home shows the grid of every tool, as the specs expect it (`helpers.ts`, which finds these settings there already).
++    const settings = JSON.parse(localStorage.getItem('zood.settings') ?? '{"hiddenHomeSections":[]}') as Record<string, unknown>;
 +    if (!('checkUpdates' in settings)) localStorage.setItem('zood.settings', JSON.stringify({ ...settings, checkUpdates: false }));
 +  });
 +  return app;
@@ -1080,21 +1093,31 @@ index 00000000..e9627574
 +const stamp = (path: string) => (existsSync(path) ? `${statSync(path).mtimeMs} ${statSync(path).size}` : 'none');
 +let copies = 0;
 +
-+/** The next file the app writes: where its Save window is told to, or over a file it knows. */
-+async function written(ms: number, wanted: () => boolean = () => true): Promise<Written> {
++const stamps = () => new Map([...app!.known].map((path) => [path, stamp(path)]));
++
++/** The next file the app writes: where its Save window is told to, or over a file it knows. `before` is how those were, and is kept up to date. */
++async function written(ms: number, wanted: () => boolean = () => true, before = stamps()): Promise<Written> {
 +  const { folder, known } = app!;
-+  const before = new Map([...known].map((path) => [path, stamp(path)]));
 +  const into = join(folder, `saved-${++copies}`);
 +  const done = (path: string) => {
 +    known.add(path);
++    before.set(path, stamp(path));
 +    const copy = join(folder, `copy-${++copies}`, basename(path));
 +    mkdirSync(dirname(copy), { recursive: true });
 +    copyFileSync(path, copy);
 +    return new Written(copy, basename(path));
 +  };
++  let looked = 0;
 +  return until('the app to save', async () => {
 +    if (!wanted()) throw new Error('no longer listened for');
-+    for (const [path, was] of before) if (stamp(path) !== was) return done(path);
++    for (const path of known) {
++      const was = before.get(path);
++      if (was === undefined) before.set(path, stamp(path));
++      else if (stamp(path) !== was) return done(path);
++    }
++    // The file's time is looked at all the while, the windows of Windows now and then: that takes longer.
++    if (Date.now() - looked < 400) return null;
++    looked = Date.now();
 +    const name = await panel();
 +    if (name === null) return null;
 +    mkdirSync(into, { recursive: true });
@@ -1102,7 +1125,7 @@ index 00000000..e9627574
 +    await hands(`fill ${join(into, basename(name))}`);
 +    const file = await until(`${name} on the disk`, () => readdirSync(into).find((one) => !one.startsWith('.zood-saving-')), 60_000);
 +    return done(join(into, file));
-+  }, ms);
++  }, ms, 15);
 +}
 +
 +/** Answers the next file window with a path of the test's own, and gives the path back once the file is there and whole. */
@@ -1287,6 +1310,28 @@ index 31d4e7fb..2495b6e8 100644
    return page.evaluate(
      () =>
        new Promise<number>((resolve) => {
+diff --git a/apps/web/e2e/signatures.spec.ts b/apps/web/e2e/signatures.spec.ts
+index c105f0b2..760ed176 100644
+--- a/apps/web/e2e/signatures.spec.ts
++++ b/apps/web/e2e/signatures.spec.ts
+@@ -46,7 +46,7 @@ async function drag(page: Page, target: Locator, from: [number, number], to: [nu
+ async function openCertificate(page: Page): Promise<void> {
+   await chooseTool(page, 'Digital signature');
+   await panel(page).getByRole('tab', { name: 'Sign' }).click();
+-  await panel(page).getByLabel('Certificate file (.p12, .pfx)').setInputFiles(P12);
++  await panel(page).getByLabel('Certificate file (.p12, .pfx)', { exact: true }).setInputFiles(P12);
+   await panel(page).getByLabel('Its password').fill('warraq-test');
+   await panel(page).getByRole('button', { name: 'Open the certificate' }).click();
+   await expect(panel(page).locator('.signature-identity')).toContainText(SIGNER);
+@@ -293,7 +293,7 @@ test.describe('Digital signatures', () => {
+     await expect(panel(page)).toContainText('Trusted timestamps are added by the desktop app');
+     await expect(panel(page).getByLabel('Add a trusted timestamp')).toHaveCount(0);
+     // A wrong password is named as such.
+-    await panel(page).getByLabel('Certificate file (.p12, .pfx)').setInputFiles(P12);
++    await panel(page).getByLabel('Certificate file (.p12, .pfx)', { exact: true }).setInputFiles(P12);
+     await panel(page).getByLabel('Its password').fill('not it');
+     await panel(page).getByRole('button', { name: 'Open the certificate' }).click();
+     await expect(panel(page).getByRole('alert')).toContainText('password is wrong');
 diff --git a/apps/web/e2e/standards.spec.ts b/apps/web/e2e/standards.spec.ts
 index b867d794..1ad4cb74 100644
 --- a/apps/web/e2e/standards.spec.ts
@@ -1378,11 +1423,34 @@ index c041bf41..3a2aacbf 100644
      await page.goto('/');
 diff --git a/apps/web/installed.config.ts b/apps/web/installed.config.ts
 new file mode 100644
-index 00000000..3cd50f6e
+index 00000000..1c3734d5
 --- /dev/null
 +++ b/apps/web/installed.config.ts
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,40 @@
 +import { defineConfig } from '@playwright/test';
++
++/**
++ * What cannot be asked of the installed app, and why. Each is proven in the
++ * browser, in CI. Nothing is listed here because it failed: only because its
++ * own means (a stand-in, a touch screen) are not there, or because the app is
++ * meant to differ.
++ */
++const NOT_HERE = [
++  // They bring a stand-in of the desktop, where the real one is now.
++  /open-save\.spec\.ts.*\b(A14|A17|B1|B2|B3):/,
++  /protected-copies\.spec\.ts.*Combine in the quick window/,
++  // They bring a stand-in of the model, which the app downloads for itself.
++  /wallet\.spec\.ts.*"remember that" keeps a note/,
++  /learn-details\.spec\.ts.*the chat keeps what you say of yourself/,
++  // Right only in a browser: no timestamps there; fonts of the computer that it cannot reach; a page loaded again starts at Home.
++  /signatures\.spec\.ts.*the browser build says why/,
++  /convert-quality\.spec\.ts.*PowerPoint to PDF and back: each text in a face/,
++  /combine\.spec\.ts.*from the home screen: add, reorder/,
++  // EmbedPDF's own Print, which the app replaces with its own.
++  /typed-on-page\.spec\.ts.*with a menu or a window of the viewer open/,
++  // These machines have no touch screen.
++  /typed-on-page\.spec\.ts.*under a finger/,
++];
 +
 +/**
 + * The browser tests, run in the installed Windows app (`e2e/installed.ts`):
@@ -1391,6 +1459,7 @@ index 00000000..3cd50f6e
 + */
 +export default defineConfig({
 +  testDir: './e2e',
++  grepInvert: NOT_HERE,
 +  timeout: 180_000,
 +  expect: { timeout: 30_000 },
 +  fullyParallel: false,
