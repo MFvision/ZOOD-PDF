@@ -342,11 +342,12 @@ export async function useAction(page: Page, name: string): Promise<string> {
 /** The box words are typed in on a page of the reading view; there once the page was clicked with the text tool. */
 export const typingOnPage = (page: Page): Locator => page.locator('.embed-text textarea');
 
-/** Marked but not yet applied redactions, as EmbedPDF counts them. */
+/** Marked but not yet applied redactions, as EmbedPDF counts them; -1 while it has no document open yet. */
 export async function pendingRedactions(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const registry = await (document.querySelector('embedpdf-container') as unknown as EmbedElement).registry;
     const id = registry.getPlugin('document-manager')?.provides?.().getActiveDocumentId() ?? '';
+    if (!id) return -1;
     return Number(registry.getPlugin('redaction')?.provides?.().forDocument(id).getState().pendingCount ?? 0);
   });
 }
