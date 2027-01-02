@@ -224,7 +224,7 @@ fn pair_alike(
     old: &[Word],
     new: &[&[char]],
     from: &mut [Option<usize>],
-    is_like: fn(&[(char, Has)], &[char]) -> bool,
+    is_like: impl Fn(&[(char, Has)], &[char]) -> bool,
 ) {
     let (mut o, mut n) = (0, 0);
     while n < new.len() {
