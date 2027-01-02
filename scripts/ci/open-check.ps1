@@ -11,7 +11,9 @@
 #      the file is the tab in front;
 #   2. another PDF with the app already running: the same window takes it,
 #      and no second copy stays;
-#   3. three PDFs at once (three selected in Explorer, then Enter);
+#   3. three PDFs at once (three selected in Explorer, then Enter), with the
+#      app running, closed, and waiting in the background: one window takes
+#      all three (L176 of docs/bugs/BUGS.md: a second, empty one was made);
 #   4. the app started with --background (as at sign-in: no window), then a
 #      PDF; and the app started with --background and a PDF named beside it;
 #   5. a PDF with an Arabic name, and one down a long path with spaces;
@@ -107,19 +109,18 @@ public static class Shell {
   static extern int RegDeleteKeyEx(IntPtr root, string key, uint view, uint reserved);
   [DllImport("shell32.dll")] static extern void SHChangeNotify(int what, uint flags, IntPtr one, IntPtr two);
 
-  // Does this process show an editor window: visible, on the screens, and
+  // How many editor windows this process shows: visible, on the screens, and
   // the size of a window a person works in? The ring, the drop panel and
   // the bubble are visible too, but small or waiting far off the screens.
-  public static bool HasEditorWindow(int pid) {
-    bool found = false;
+  public static int EditorWindows(int pid) {
+    int found = 0;
     EnumWindows(delegate(IntPtr hwnd, IntPtr l) {
       uint owner;
       GetWindowThreadProcessId(hwnd, out owner);
       RECT r;
       if (owner == (uint)pid && IsWindowVisible(hwnd) && GetWindowRect(hwnd, out r)
           && r.Right - r.Left >= 500 && r.Bottom - r.Top >= 350 && r.Right > 0 && r.Bottom > 0 && r.Left > -10000 && r.Top > -10000) {
-        found = true;
-        return false;
+        found++;
       }
       return true;
     }, IntPtr.Zero);
@@ -231,12 +232,12 @@ $exe = $null
 function Running {
   @(Get-Process -Name 'warraq-desktop' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $script:exe })
 }
-function HasWindow {
-  foreach ($one in (Running)) {
-    if ([Shell]::HasEditorWindow($one.Id)) { return $true }
-  }
-  return $false
+function Windows {
+  $all = 0
+  foreach ($one in (Running)) { $all += [Shell]::EditorWindows($one.Id) }
+  return $all
 }
+function HasWindow { return (Windows) -gt 0 }
 # Ends the copies this script started (the installed program's only).
 function StopApp {
   foreach ($one in (Running)) { $one.CloseMainWindow() | Out-Null }
@@ -380,18 +381,29 @@ try {
   Check ((Running).Count -eq 1) "2 warm: one copy of the app runs, not two ($((Running).Count))"
   Shot '2-warm'
 
-  # 3. Three at once.
-  $three = @('one of three.pdf', 'two of three.pdf', 'three of three.pdf') | ForEach-Object { Copy-Sample $_ }
-  $mark = Mark
-  foreach ($file in $three) { OpenInShell $file }
-  foreach ($file in $three) {
-    $name = Split-Path $file -Leaf
-    Check (WaitFor { Said (InFront $name) $mark } 90) "3 three at once: $name opened"
+  # 3. Three at once: with the app running, then closed, then in the background.
+  function ThreeAtOnce($when, $about) {
+    $three = @('one', 'two', 'three') | ForEach-Object { Copy-Sample "$_ of three $about.pdf" }
+    $mark = Mark
+    foreach ($file in $three) { OpenInShell $file }
+    foreach ($file in $three) {
+      $name = Split-Path $file -Leaf
+      Check (WaitFor { Said (InFront $name) $mark } 90) "3 three at once, app ${when}: $name opened"
+    }
+    Check (-not (Said 'could not be read' $mark)) "3 three at once, app ${when}: none was turned away"
+    Start-Sleep -Seconds 3
+    Check ((Running).Count -eq 1) "3 three at once, app ${when}: one copy of the app runs ($((Running).Count))"
+    Check ((Windows) -eq 1) "3 three at once, app ${when}: one window shows, not two ($(Windows))"
+    Shot "3-three-$about"
   }
-  Check (-not (Said 'could not be read' $mark)) '3 three at once: none was turned away'
-  Start-Sleep -Seconds 3
-  Check ((Running).Count -eq 1) "3 three at once: one copy of the app runs ($((Running).Count))"
-  Shot '3-three'
+  ThreeAtOnce 'running' 'warm'
+  StopApp
+  ThreeAtOnce 'closed' 'cold'
+  StopApp
+  Start-Process -FilePath $exe -ArgumentList '--background' | Out-Null
+  Check (WaitFor { (Running).Count -ge 1 } 30) '3 three at once: the app starts in the background'
+  Start-Sleep -Seconds 10
+  ThreeAtOnce 'in the background' 'waiting'
 
   # 4. In the background (no window), then a PDF.
   StopApp
