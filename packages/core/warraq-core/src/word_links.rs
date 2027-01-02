@@ -5,6 +5,8 @@
 //! stand there (row L83). Words that are changed keep their link as they keep
 //! the line under them (`word_lines`): each new letter has the one that was on
 //! the letter it stands for, and the place is where those letters stand now.
+//! Only, a word that is typed beside them is no part of the link, and a text
+//! that is written wholly anew has none (`carried_on_words`).
 //!
 //! Only a place that lies close round words is theirs. A button, or a card one
 //! can press anywhere, is drawn by the page and stays with its drawing.
@@ -12,7 +14,7 @@ use warraq_pdf::Matrix;
 use warraq_render::LookLine;
 use warraq_text::TextLine;
 
-use crate::carry::{Has, Word};
+use crate::carry::{carried_on_words, Has, Word};
 use crate::edit_view::{turned_box, HeldText, Rect};
 use crate::word_lines::{carried_to, set, stretches, words_of};
 use crate::{CoreError, Document};
@@ -130,7 +132,7 @@ impl OwnLinks {
         let Some(how) = how else {
             return out;
         };
-        let has = carried_to(&self.words, &how.lines);
+        let has = carried_to(&self.words, &how.lines, carried_on_words);
         for (line, (chars, has)) in how.lines.iter().zip(has) {
             let (size, baseline) = set(line);
             for (k, (link, (_, places))) in self.links.iter().zip(&mut out).enumerate() {

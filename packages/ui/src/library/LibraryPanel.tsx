@@ -25,6 +25,7 @@ import { friendlyError } from '../batch/friendlyError';
 import { useI18n } from '../i18n/useT';
 import type { TKey } from '../i18n/messages';
 import { useAppDispatch, useServices } from '../state/AppContext';
+import { oneWindowAtATime } from '../core/windows';
 import { LIBRARY_ACCEPT } from './kinds';
 import type { LibraryKind } from './kinds';
 import { badRange, filterCount, noFilters, toFilters, toggle } from './filters';
@@ -34,6 +35,7 @@ import type { IngestFile, IngestProgress, IngestRun, IngestedFile } from './inge
 import { storedLedger } from './ledger';
 import { LIBRARY_KINDS, coreLibrary, missingLibraryEngine } from './ops';
 import type { IndexedDocument, LibraryStats, SearchHit, TagRule } from './ops';
+import { libraryAtRest, owedKeys, whileLibraryIsOpen } from './reread';
 import { announceLibraryChanged, onLibraryRequest, takeLibraryRequest } from './request';
 import { addRule, parseTags, removeRule, ruleKey, ruleWords } from './rules';
 import { snippet } from './snippet';
@@ -190,6 +192,8 @@ export function LibraryPanel() {
         // panel shows (below), never "an empty Library": opened empty, the
         // next file added was written over the whole index, and the next
         // tag over every tag and star.
+        // (And not while a file just saved is read into it: `reread.ts`.)
+        await libraryAtRest();
         const kept = await quietly(() => store.current.readIndex());
         const kept2 = await quietly(() => store.current.readMeta());
         const { handle: id } = await library.open(kept ?? undefined);
@@ -219,8 +223,11 @@ export function LibraryPanel() {
 
   /** Writes the index back to this device, and reads its totals again. */
   const keep = useCallback(async (id: number) => {
+    // What another window saved with words taken out, and is not read here yet.
+    const owed = owedKeys((await quietly(() => store.current.readMeta())).files);
+    if (owed.length > 0) await ops.current.forget(id, owed, true);
     const saved = await ops.current.save(id);
-    await store.current.writeIndex(saved.data);
+    await oneWindowAtATime('library', () => store.current.writeIndex(saved.data));
     setStats(await ops.current.stats(id));
     announceLibraryChanged();
   }, []);
@@ -231,6 +238,9 @@ export function LibraryPanel() {
     await orReport('libraryKeep', () => store.current.writeMeta(next), { again: true });
     announceLibraryChanged();
   }, []);
+
+  /** The results on screen, looked up again: a file they name has lost its words since. */
+  const lookAgain = useRef(() => Promise.resolve());
 
   /** Reads a list of files into the index, showing how far it has come. */
   const run = useCallback(
@@ -258,6 +268,10 @@ export function LibraryPanel() {
         // Not read is not empty: written back from an empty one, every tag, star and folder was gone.
         const before = await quietly(() => store.current.readMeta());
         const records = { ...before.files };
+        // A file no longer read: the picture of its first page goes with its words.
+        if (answer.forgotten.length > 0) {
+          await orReport('libraryKeep', () => store.current.forgetThumbs(answer.forgotten), { again: true });
+        }
         for (const file of answer.files) {
           if (!file.added) continue;
           records[file.key] = {
@@ -270,6 +284,7 @@ export function LibraryPanel() {
         const folders = folder && !before.folders.some((one) => one.id === folder.id) ? [...before.folders, folder] : before.folders;
         await rememberMeta({ folders, files: records });
         await keep(handle);
+        if (answer.forgotten.length > 0) await lookAgain.current();
         setOutcome(answer);
         setRemaining(files.filter((file) => answer.remaining.includes(file.key)));
         // The readers draw a small picture of each file's first page; it is
@@ -286,7 +301,7 @@ export function LibraryPanel() {
         }
       } catch (problem) {
         trouble(problem);
-        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], took: 0 });
+        if (done.length > 0) setOutcome({ files: done, added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], forgotten: [], took: 0 });
       } finally {
         stopper.current = null;
         setRunning(false);
@@ -629,6 +644,23 @@ export function LibraryPanel() {
     });
     return () => off();
   }, [forgetKeys, watching?.watching]);
+  // A file saved with something redacted while the Library is open: read here, where the index is held.
+  useEffect(() => {
+    lookAgain.current = () => (asked ? look(asked, filters, shown) : Promise.resolve());
+  });
+  useEffect(
+    () =>
+      handle === null
+        ? undefined
+        : whileLibraryIsOpen({
+            forget: (key) => ops.current.forget(handle, [key], true),
+            read: async (file) => {
+              await runWatched.current([file]);
+              await lookAgain.current();
+            },
+          }),
+    [handle],
+  );
   // The watcher is the host's, and outlives this panel unless it is stopped.
   useEffect(() => () => void stopNativeWatch().catch(() => undefined), []);
 

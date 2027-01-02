@@ -382,29 +382,44 @@ pub(crate) fn dict_dup(input: ParserInput) -> NomResult<Dictionary> {
 /// Recover the sole EOL-framed `endstream` immediately followed by `endobj`.
 /// The caller must pass only bytes up to the current indirect-object boundary
 /// so the scan cannot cross into a neighboring object.
+///
+/// ZOOD: nothing when `endstream` or `endobj` stands as a word of its own before
+/// that one. PDFium ends the data at the first, and this went on past it;
+/// `warraq-pdf`'s `mend.rs` reads such a stream as PDFium does.
 fn recover_stream_length(input: ParserInput) -> Option<(ParserInput, ParserInput)> {
     const ENDSTREAM: &[u8] = b"endstream";
+    const ENDOBJ: &[u8] = b"endobj";
     let mut recovered = None;
+    let blank = |at: usize| input.get(at).is_none_or(|&byte| is_whitespace(byte));
+    let is_word = |at: usize, word: &[u8]| {
+        input[at..].starts_with(word) && at.checked_sub(1).is_none_or(blank) && blank(at + word.len())
+    };
 
     for (position, candidate) in input.windows(ENDSTREAM.len()).enumerate() {
+        if recovered.is_none() && is_word(position, ENDOBJ) {
+            return None;
+        }
         if candidate != ENDSTREAM {
             continue;
         }
 
         let data_end = if input[..position].ends_with(b"\r\n") {
-            position - 2
+            Some(position - 2)
         } else if input[..position].ends_with(b"\n") || input[..position].ends_with(b"\r") {
-            position - 1
+            Some(position - 1)
         } else {
-            continue;
+            None
         };
         let after_endstream = &input[position + ENDSTREAM.len()..];
-        let Ok((after_endobj, _)) = preceded(space, tag(&b"endobj"[..])).parse(after_endstream) else {
+        let ends_object = preceded(space, tag(&b"endobj"[..]))
+            .parse(after_endstream)
+            .is_ok_and(|(rest, _)| rest.first().is_none_or(|&byte| is_whitespace(byte)));
+        let Some(data_end) = data_end.filter(|_| ends_object) else {
+            if recovered.is_none() && is_word(position, ENDSTREAM) {
+                return None;
+            }
             continue;
         };
-        if after_endobj.first().is_some_and(|&byte| !is_whitespace(byte)) {
-            continue;
-        }
         if recovered.is_some() {
             return None;
         }
@@ -450,7 +465,11 @@ fn stream<'a>(
                     "Stream Length is {length}, but the unambiguous object boundary gives {} bytes; using the recovered length.",
                     data.len()
                 );
-                Ok((remaining, Object::Stream(Stream::new(dict, data.to_vec()))))
+                let mut stream = Stream::new(dict, data.to_vec());
+                // ZOOD: where the data starts is kept, because the line end cut
+                // from it may be the last byte of what a password protects.
+                stream.start_position = Some(input.len() - i.len());
+                Ok((remaining, Object::Stream(stream)))
             }
             Err(_) => Err(nom::Err::Failure(NomError::from_error_kind(i, ErrorKind::LengthValue))),
         }

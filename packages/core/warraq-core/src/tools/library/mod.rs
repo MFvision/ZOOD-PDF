@@ -123,6 +123,9 @@ struct Add {
 struct Forget {
     handle: u32,
     keys: Vec<String>,
+    /// Only what is written in them: the files stay in the index, with their tags.
+    #[serde(default)]
+    words: bool,
 }
 
 #[derive(Deserialize, Default)]
@@ -229,6 +232,12 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
         "add" => add(args(json)?, blobs),
         "forget" => {
             let a: Forget = args(json)?;
+            if a.words {
+                let (found, left) = with_index(a.handle, |index| {
+                    (index.forget_words(&a.keys), index.documents())
+                })?;
+                return Reply::of(&serde_json::json!({ "documents": left, "forgotten": found? }));
+            }
             let left = with_index(a.handle, |index| index.forget(&a.keys))?;
             Reply::of(&serde_json::json!({ "documents": left }))
         }

@@ -4,7 +4,10 @@
 //! field fonts do not have either: a tick, an arrow, Turkish, Greek or
 //! Cyrillic letters. All of those were stored in the field and drawn as
 //! nothing in the saved file (the break-test of 2026-12-31).
+use warraq_text::mirror_bracket;
 use warraq_text::normalize::is_mark_or_control;
+
+use crate::show::as_seen;
 
 use super::{visual_runs_in, Direction, Error, Result, ShapedGlyph, Shaper};
 
@@ -174,7 +177,7 @@ impl<'a> Faces<'a> {
                 let (Some(f), Some(part)) = (self.list.get(face), text.get(from..to)) else {
                     continue;
                 };
-                for g in f.shaper.shape_run(part, run.direction) {
+                for g in as_seen(&f.shaper, f.shaper.shape_run(part, run.direction)) {
                     out.glyphs.push(ShapedGlyph {
                         offset: g.offset + from + run.range.start,
                         ..g
@@ -201,6 +204,10 @@ pub(super) fn comb_units(text: &str) -> Vec<String> {
         }
         if run.direction == Direction::Rtl {
             own.reverse();
+            // Each is drawn by itself, so a "(" has to be the ")" it is seen as.
+            for unit in &mut own {
+                *unit = unit.chars().map(mirror_bracket).collect();
+            }
         }
         units.extend(own);
     }

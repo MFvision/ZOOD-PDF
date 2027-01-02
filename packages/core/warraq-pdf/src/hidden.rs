@@ -129,6 +129,16 @@ pub struct HiddenReport {
 }
 
 /// Lines of detail kept per kind.
+/// The most of an XMP packet that is read for its texts.
+const MAX_XMP: usize = 16 << 20;
+/// What of it a person wrote, by the prefixes every writer uses.
+const XMP_TEXTS: [&str; 5] = [
+    "dc:title",
+    "dc:creator",
+    "dc:description",
+    "dc:subject",
+    "pdf:Keywords",
+];
 const MAX_DETAILS: usize = 12;
 /// The most a content stream may decode to here.
 const MAX_CONTENT: usize = 64 << 20;
@@ -233,6 +243,44 @@ impl PdfDocument {
 
     fn resolve_dict<'a>(&'a self, o: Option<&'a Object>) -> Option<&'a Dictionary> {
         self.deref(o?)?.as_dict().ok()
+    }
+
+    /// The document's own properties that are text: the information dictionary's
+    /// by their keys, and what the file's XMP packet says of the same.
+    pub fn properties(&self) -> Vec<(String, String)> {
+        let mut out = vec![];
+        if let Some(info) = self.resolve_dict(self.doc.trailer.get(b"Info").ok()) {
+            for (key, value) in info.iter() {
+                if let Some(text) = self.deref(value).and_then(|v| v.as_str().ok()) {
+                    let key = String::from_utf8_lossy(key).into_owned();
+                    out.push((key, decode_text_string(text)));
+                }
+            }
+        }
+        let packet = (self.doc.catalog().ok())
+            .and_then(|c| self.deref(c.get(b"Metadata").ok()?)?.as_stream().ok())
+            .and_then(|stream| match stream.dict.has(b"Filter") {
+                true => stream.decompressed_content_with_limit(MAX_XMP).ok(),
+                false => Some(stream.content.clone()),
+            })
+            .unwrap_or_default();
+        let packet = String::from_utf8_lossy(&packet);
+        for name in XMP_TEXTS {
+            let Some((_, rest)) = packet.split_once(&format!("<{name}")) else {
+                continue;
+            };
+            let Some((inside, _)) = rest.split_once(&format!("</{name}>")) else {
+                continue;
+            };
+            // What stands between the tags, each text on its own line.
+            let texts = inside
+                .split('<')
+                .filter_map(|part| Some(part.split_once('>')?.1));
+            let texts = texts.collect::<Vec<_>>().join("\n");
+            out.push((name.to_string(), texts));
+        }
+        out.retain(|(_, text)| !text.trim().is_empty());
+        out
     }
 
     /// Every (key, value) of a name tree, in order, bounded.

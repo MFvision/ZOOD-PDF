@@ -6,6 +6,8 @@ pub mod hayro_backend;
 mod looks;
 pub use looks::{GlyphLook, LookLine, Looks};
 #[cfg(feature = "pdfium")]
+mod fields;
+#[cfg(feature = "pdfium")]
 pub mod pdfium_backend;
 
 use std::sync::Arc;
@@ -84,6 +86,8 @@ pub struct MarkedGlyphs {
     /// The operators that show text, in the order they are met, those that
     /// draw nothing too: where the pen stands as each begins, in page space.
     pub shows: Vec<(f32, f32)>,
+    /// The text object (`BT` … `ET`) each of those is in, counted from 1.
+    pub objects: Vec<u32>,
     /// How many of those are the page's own content's.
     pub page_shows: usize,
     /// Where the pen stood for each glyph, in page space. That is not always
@@ -132,11 +136,21 @@ pub const MAX_LETTERS: usize = 20_000;
 /// A page's glyphs, the marked content they stand in, and what each paints.
 pub type InkedGlyphs = (Vec<PositionedGlyph>, MarkedGlyphs, Vec<Option<[f32; 4]>>);
 
+/// What an engine that draws pages answers. Each says all of it: one that
+/// answered "nothing known" by leaving a question out took bold, colour and
+/// size from Edit and Word in the computer app, and in no browser.
 pub trait RenderDoc {
     fn page_count(&self) -> usize;
     /// Page size in points after rotation.
     fn page_size(&self, index: usize) -> Result<(f32, f32), RenderError>;
+    /// The page as it is shown, for a person.
     fn render(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError>;
+    /// The page drawn for the engine to look at: what is round some words,
+    /// what a picture under them shows, where a scanned form has its blanks.
+    /// The engine that reads the page draws it, whatever paints it for a
+    /// person, or the answer would depend on the system: painted by PDFium, a
+    /// scan had other blanks on a computer than in a browser.
+    fn look(&self, index: usize, scale: f32) -> Result<Bitmap, RenderError>;
     /// Positioned glyphs of a page in content order (page space, y down, points).
     fn glyphs(&self, index: usize) -> Result<Vec<PositionedGlyph>, RenderError>;
     /// `glyphs`, with the marked-content sequences each was drawn in.
@@ -146,9 +160,7 @@ pub trait RenderDoc {
     ) -> Result<(Vec<PositionedGlyph>, MarkedGlyphs), RenderError>;
     /// The page's content as it was read to be drawn, white space between
     /// its streams; `None` when there is none, or it is not known.
-    fn content(&self, _index: usize) -> Option<&[u8]> {
-        None
-    }
+    fn content(&self, index: usize) -> Option<&[u8]>;
     /// The page's own axis-aligned lines, visible ones only (annotations
     /// excluded; none when there are more than `MAX_RULES`), and its pictures.
     fn drawing(&self, index: usize) -> Result<Drawing, RenderError>;
@@ -156,14 +168,9 @@ pub trait RenderDoc {
     /// space: `[x0, top, x1, bottom]`. `None` for one that paints nothing, a
     /// space or a letter of a scan's invisible text; no boxes at all where the
     /// backend cannot say.
-    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError> {
-        let (glyphs, marked) = self.marked_glyphs(index)?;
-        Ok((glyphs, marked, Vec::new()))
-    }
+    fn inked_glyphs(&self, index: usize) -> Result<InkedGlyphs, RenderError>;
     /// What each glyph of the page is set in; none where the backend cannot say.
-    fn looks(&self, _index: usize) -> Result<Looks, RenderError> {
-        Ok(Looks::default())
-    }
+    fn looks(&self, index: usize) -> Result<Looks, RenderError>;
 }
 
 /// `bytes` are shared, not copied: a 268 MB file was held once by the object

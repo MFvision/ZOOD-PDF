@@ -51,6 +51,12 @@ Ubuntu, the fixed Rust version ("Rust version", below) with the `wasm32-unknown-
 4. `cargo check --target wasm32-unknown-unknown -p warraq-core`: the "one core, two builds" gate. A
    feature that compiles only natively fails here (`docs/architecture.md`, Principles).
 
+### `rust-pdfium`: the same engine tests, PDFium painting
+
+The Mac app paints its pages with PDFium (its library is in the bundle); Windows, the browser and the iPhone
+draw with our own reader. The engine's tests run once more that way, with the Linux library of one fixed
+version of `pypdfium2`.
+
 ### `web`: WASM core, interface, web host, extension
 
 Ubuntu, Node 22, pnpm through `pnpm/action-setup` (the version is the `packageManager` field in the

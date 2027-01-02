@@ -9,6 +9,10 @@ use std::ops::Range;
 /// Pairs of an old word and a new one compared at most: a thousand words
 /// changed at both ends. Of more, those between are taken for new ones.
 const MAX_COMPARED: usize = 1 << 20;
+/// Of a text, and of one put in its place, the part that has to have stayed
+/// for it to be that text changed, one in so many letters: a wholly new one
+/// has a "the" or a "من" in common with it too.
+const STAYED_OF: usize = 4;
 
 /// What a letter has of the kinds that are told apart, a bit each.
 pub(crate) type Has = u64;
@@ -88,7 +92,92 @@ pub(crate) fn stands_for(old: &[Word], new: &[&[char]]) -> Vec<Option<usize>> {
 /// what those had, each what its own had; and words that were put in have
 /// what was there between the two they stand between.
 pub(crate) fn carried(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
-    let from = stands_for(old, new);
+    carry(old, new, &stands_for(old, new), between)
+}
+
+/// The same of what was put on certain words, as a link is, and is not how
+/// the text is written: a word that is put in beside them has none of it, at
+/// the end of a text either, and a wholly new text has nothing of it (row
+/// L131).
+pub(crate) fn carried_on_words(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
+    let mut from = stands_for(old, new);
+    if is_new(old, new, &from) {
+        return new.iter().map(|word| (vec![0; word.len()], 0)).collect();
+    }
+    pair_alike(old, new, &mut from);
+    carry(old, new, &from, |old, o| {
+        if o == 0 || o >= old.len() {
+            0
+        } else {
+            between(old, o)
+        }
+    })
+}
+
+/// How many letters a word and another have in common at their two ends, or
+/// all when they are the same letters in another order.
+fn in_common(old: &[(char, Has)], new: &[char]) -> usize {
+    let start = old.iter().zip(new).take_while(|(a, b)| a.0 == **b).count();
+    let rest = old[start..].iter().rev().zip(new[start..].iter().rev());
+    let ends = start + rest.take_while(|(a, b)| a.0 == **b).count();
+    if ends == new.len() || old.len() != new.len() {
+        return ends;
+    }
+    let mut a: Vec<char> = old.iter().map(|(c, _)| *c).collect();
+    let mut b = new.to_vec();
+    a.sort_unstable();
+    b.sort_unstable();
+    if a == b {
+        new.len()
+    } else {
+        ends
+    }
+}
+
+/// Whether one word is the other written a little differently.
+fn alike(old: &[(char, Has)], new: &[char]) -> bool {
+    in_common(old, new) * 2 >= old.len().max(new.len())
+}
+
+/// Whether next to nothing of the old text stayed in the new one.
+fn is_new(old: &[Word], new: &[&[char]], from: &[Option<usize>]) -> bool {
+    let stayed: usize = (new.iter().zip(from))
+        .filter_map(|(word, from)| Some((&old[(*from)?].letters, *word)))
+        .filter(|(was, word)| alike(was, word))
+        .map(|(was, word)| in_common(was, word))
+        .sum();
+    let was: usize = old.iter().map(|word| word.letters.len()).sum();
+    let is: usize = new.iter().map(|word| word.len()).sum();
+    stayed * STAYED_OF < was.min(is)
+}
+
+/// Where other words came for more or fewer, those that are an old one written
+/// a little differently stand for it: "portal, today" for "portal".
+fn pair_alike(old: &[Word], new: &[&[char]], from: &mut [Option<usize>]) {
+    let (mut o, mut n) = (0, 0);
+    while n < new.len() {
+        if let Some(own) = from[n] {
+            (o, n) = (own + 1, n + 1);
+            continue;
+        }
+        let come = from[n..].iter().take_while(|from| from.is_none()).count();
+        let next = from.get(n + come).copied().flatten().unwrap_or(old.len());
+        let like = |a: usize, b: usize| alike(&old[o + a].letters, new[n + b]);
+        for (a, b) in longest_common(next - o, come, like) {
+            from[n + b] = Some(o + a);
+        }
+        n += come;
+    }
+}
+
+/// What each new word has of the old ones, `from` the ones they stand for;
+/// `put_in` says what the place before an old word has.
+fn carry(
+    old: &[Word],
+    new: &[&[char]],
+    from: &[Option<usize>],
+    put_in: impl Fn(&[Word], usize) -> Has,
+) -> Vec<(Vec<Has>, Has)> {
     let mut out: Vec<Vec<Has>> = Vec::with_capacity(new.len());
     // The old word after the last that one of them stands for.
     let mut o = 0;
@@ -103,7 +192,7 @@ pub(crate) fn carried(old: &[Word], new: &[&[char]]) -> Vec<(Vec<Has>, Has)> {
         let come = from[n..].iter().take_while(|from| from.is_none()).count();
         let next = from.get(n + come).copied().flatten().unwrap_or(old.len());
         let has = if o == next {
-            between(old, o)
+            put_in(old, o)
         } else {
             most(old[o..next].iter().flat_map(|word| &word.letters))
         };
@@ -233,8 +322,14 @@ mod tests {
         out
     }
 
+    type Carried = fn(&[Word], &[&[char]]) -> Vec<(Vec<Has>, Has)>;
+
     /// `new` in the place of `old`, written the same way.
     fn put(old: &str, new: &str) -> String {
+        put_by(carried, old, new)
+    }
+
+    fn put_by(carried: Carried, old: &str, new: &str) -> String {
         let words: Vec<Vec<char>> = new.split(' ').map(|w| w.chars().collect()).collect();
         let words: Vec<&[char]> = words.iter().map(Vec::as_slice).collect();
         let mut out = String::new();
@@ -339,6 +434,66 @@ mod tests {
             ),
         ] {
             assert_eq!(put(old, new), want, "{new:?} for {old:?}");
+        }
+    }
+
+    #[test]
+    fn a_link_stays_on_its_own_words() {
+        for (old, new, want) in [
+            // Put in beside it, at the ends of the text and inside it.
+            ("OPEN_IT", "now open it", "now OPEN_IT"),
+            ("OPEN_IT", "open it now", "OPEN_IT now"),
+            ("OPEN_IT", "open now it", "OPEN_NOW_IT"),
+            ("see THE_DESK", "see the desk now", "see THE_DESK now"),
+            ("THE_DESK is it", "so the desk is it", "so THE_DESK is it"),
+            (
+                "see THE_DESK or",
+                "see the desk, now or",
+                "see THE_DESK, now or",
+            ),
+            (
+                "see THE_DESK or",
+                "see at the desk or",
+                "see at THE_DESK or",
+            ),
+            // Two of them, side by side.
+            ("HOME ABOUT", "home and about", "HOME and ABOUT"),
+            // Another word in its place, and its own written differently.
+            ("see THE_DESK or", "see the hall or", "see THE_HALL or"),
+            (
+                "see NOON or so",
+                "see monday morning or so",
+                "see MONDAY_MORNING or so",
+            ),
+            ("PORTAL", "portals", "PORTALS"),
+            ("PORTAL", "oprtal", "OPRTAL"),
+            ("OPEN", "poen", "POEN"),
+            ("ID", "di", "DI"),
+            // Cut short to what it is on, and made much longer.
+            (
+                "please read all of THE_RULES today",
+                "the rules",
+                "THE_RULES",
+            ),
+            (
+                "THE_RULES",
+                "please read the rules before you come along on monday",
+                "please read THE_RULES before you come along on monday",
+            ),
+            // A wholly new text, a word of it there by chance, and as many.
+            (
+                "OPEN_THE_STAFF_PORTAL",
+                "lunch is at noon",
+                "lunch is at noon",
+            ),
+            (
+                "send it to THE_REGIONAL_OFFICE today",
+                "nobody comes to work on sunday in the afternoon",
+                "nobody comes to work on sunday in the afternoon",
+            ),
+        ] {
+            let got = put_by(carried_on_words, old, new);
+            assert_eq!(got, want, "{new:?} for {old:?}");
         }
     }
 

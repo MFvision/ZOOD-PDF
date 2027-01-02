@@ -9,6 +9,7 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { EmbedToolPanel } from '../tools/EmbedToolPanel';
 import type { ToolDefinition } from '../tools/tools';
+import { afterRemoving } from './tookToo';
 import { PATTERNS, defaultChoices, detailText, marksOf, placed } from './findings';
 import type { FoundMatch, HiddenKind, HiddenReport, PatternKind } from './findings';
 import './redact.css';
@@ -222,6 +223,7 @@ function HiddenInformation() {
   const { t, lang } = useI18n();
   const services = useServices();
   const dispatch = useAppDispatch();
+  const { tookToo } = useAppState();
   const ready = useReady();
   const [busy, setBusy] = useState<'checking' | 'removing' | null>(null);
   const [report, setReport] = useState<HiddenReport | null>(null);
@@ -265,6 +267,7 @@ function HiddenInformation() {
       // earlier revision comes back — nor does Undo bring it back.
       const written = blobs[0];
       await services.replaceFile(written.slice(0), bytes, { forgetHistory: true });
+      if (tookToo && tookToo.tab === services.activeTab) dispatch({ type: 'TOOK_TOO', took: afterRemoving(tookToo, chosen) });
       setReport(await inspect(written));
       setChosen(new Set());
       setDone(true);

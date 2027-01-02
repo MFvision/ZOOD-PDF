@@ -120,7 +120,9 @@ fn send(path: &Path) -> Result<(), String> {
 #[cfg(windows)]
 fn send(path: &Path) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32,
+    };
     use windows_sys::Win32::System::Mapi::{
         MapiFileDescW, MapiMessageW, MAPI_DIALOG, MAPI_LOGON_UI, MAPI_USER_ABORT, SUCCESS_SUCCESS,
     };
@@ -132,7 +134,13 @@ fn send(path: &Path) -> Result<(), String> {
     // SAFETY: plain Win32 calls with NUL-terminated buffers that outlive them;
     // the function pointer is MAPISendMailW's, as its exported name says.
     unsafe {
-        let module = LoadLibraryW(library.as_ptr());
+        // Windows' own, by its folder: asked for by name alone it could be
+        // one lying where the app was started.
+        let module = LoadLibraryExW(
+            library.as_ptr(),
+            std::ptr::null_mut(),
+            LOAD_LIBRARY_SEARCH_SYSTEM32,
+        );
         if module.is_null() {
             return Err("E_MAIL: no mail program is set up on this computer".into());
         }

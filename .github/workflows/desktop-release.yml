@@ -333,6 +333,15 @@ jobs:
           $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           ./scripts/ci/open-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check -TakeBackChoice
 
+      # Every build machine has Microsoft's C++ runtime, a person's PC may not:
+      # the installed app is started with it taken away, and with files of its
+      # libraries' names beside the PDF (row L172). It puts everything back.
+      - name: start without the C++ runtime (the installed app)
+        if: matrix.platform == 'windows-x86_64'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          ./scripts/ci/alone-check.ps1 -Installer $setup.FullName -Sample tests/fixtures/layers/layers.pdf -Out open-check/alone
       - name: keep the open check's log and screenshots
         if: always()
         continue-on-error: true

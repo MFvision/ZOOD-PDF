@@ -386,6 +386,42 @@ fn macos_declares_pdf_documents_and_takes_files_finder_opens() {
     );
 }
 
+/// Windows comes without Microsoft's C++ runtime, and the program asks for it
+/// as it starts: without it ZOOD did not open, and a file of that name beside
+/// a PDF was run in its place (row L172). The app brings it, beside the
+/// program, and Windows is told to look nowhere but there and in its own
+/// folder. That it works is tried on Windows by `scripts/ci/alone-check.ps1`,
+/// which every build that makes an installer runs.
+#[test]
+fn windows_gets_the_cpp_runtime_with_the_app() {
+    let windows = json("tauri.windows.conf.json");
+    let resources = &windows["bundle"]["resources"];
+    assert_eq!(
+        resources["resources/windows/runtime/*.dll"],
+        serde_json::json!(""),
+        "the C++ runtime is no longer put beside the program"
+    );
+    let build = std::fs::read_to_string(manifest().join("build.rs")).expect("build.rs");
+    for part in [
+        "msvcp140.dll",
+        "msvcp140_1.dll",
+        "vcruntime140.dll",
+        "vcruntime140_1.dll",
+        "rustc-link-arg-bins=/DEPENDENTLOADFLAG:0xA00",
+    ] {
+        assert!(build.contains(part), "build.rs no longer has {part}");
+    }
+    for workflow in ["ci.yml", "desktop-release.yml", "desktop-windows.yml"] {
+        let text =
+            std::fs::read_to_string(manifest().join("../../../.github/workflows").join(workflow))
+                .expect(workflow);
+        assert!(
+            text.contains("scripts/ci/alone-check.ps1"),
+            "{workflow} no longer tries the app without the C++ runtime"
+        );
+    }
+}
+
 /// Windows: a .pdf is associated with the app, under the file class whose
 /// icon the installer hook replaces with the document icon it installs.
 #[test]
@@ -398,18 +434,15 @@ fn windows_gives_pdf_files_the_document_icon() {
 
     // The Windows file replaces the resources list as a whole: PDFium's
     // notices must stay in it beside the icon.
-    let resources: Vec<&str> = bundle["resources"]
-        .as_array()
-        .expect("resources")
-        .iter()
-        .filter_map(|r| r.as_str())
-        .collect();
+    let resources = bundle["resources"].as_object().expect("resources");
     for needed in [
         "resources/pdfium/LICENSE",
         "resources/windows/pdf-document.ico",
     ] {
-        assert!(
-            resources.contains(&needed),
+        // Under the same path as in the tree: the hooks name it there.
+        assert_eq!(
+            resources.get(needed).and_then(|to| to.as_str()),
+            Some(needed),
             "tauri.windows.conf.json no longer bundles {needed}"
         );
     }
@@ -678,9 +711,20 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
     // Before setup the files only wait; setup lets them be read and shows
     // the editor for them.
     assert!(
-        lib.contains("if !SET_UP.load(") && lib.contains("queue.waiting_paths()"),
+        lib.contains("if !EARLY.is_ready() {") && lib.contains("queue.waiting_paths()"),
         "files macOS names before setup has run would be lost"
     );
+    // On Windows the other starts of several PDFs chosen together wait too,
+    // and the main window has one maker: two were made (L176, 2027-01-01).
+    assert!(
+        lib.contains("= EARLY.keep((args, cwd)) else {")
+            && lib.contains("in EARLY.ready() {")
+            && lib.contains("let turn = starting::turn();")
+            && lib.contains("turn.over();"),
+        "a start that comes while this one is starting would make a window of its own"
+    );
+    let quick = repo_file("apps/desktop/src-tauri/src/quick.rs");
+    assert!(quick.contains("MAKING.once("));
     // A background launch with a file shows the editor.
     assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
 

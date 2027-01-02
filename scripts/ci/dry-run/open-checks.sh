@@ -24,6 +24,9 @@
 # and the Windows one a fourth time:
 #   an app that does not bring a double-clicked    the same, at step 7
 #     file to the front
+# and a fifth time:
+#   an app that makes a second window when files   the same, at step 3
+#     come together (L176)
 #
 # What this proves: the check's own logic, start to finish. What it cannot:
 # the installer, the registry, the shell, Launch Services and the app itself.
@@ -47,17 +50,18 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/zood-open-dry-run.XXXXXX")"
 failures=0
 
 # The stand-in app's faults, and the one step each must fail.
-faults=("" "no-front:second.pdf" "save-fails" "no-front:double click me while running.pdf")
-names=("correct" "second-not-in-front" "save-fails" "double-click-not-in-front")
-expects=("" "2 warm: the file is the tab in front" "6 save:" "7 double-click, app running: the file is the tab in front")
+faults=("" "no-front:second.pdf" "save-fails" "no-front:double click me while running.pdf" "two-windows")
+names=("correct" "second-not-in-front" "save-fails" "double-click-not-in-front" "two-windows")
+expects=("" "2 warm: the file is the tab in front" "6 save:" "7 double-click, app running: the file is the tab in front" "3 three at once, app")
 says=("a correct app: the check passes" \
   "an app that does not bring the second file to the front: the check fails at that step only" \
   "an app whose save fails: the check fails at step 6 only" \
-  "an app that does not bring a double-clicked file to the front: the check fails at step 7 only")
+  "an app that does not bring a double-clicked file to the front: the check fails at step 7 only" \
+  "an app that makes a second window for a file: the check fails at step 3 only")
 # Windows only: what the check must say of the double-click in each.
 tried="7 double-click: tried with the mouse"
-clicks=("$tried" "$tried" "7 double-click: NOT PROVEN here" "$tried")
-cases() { if [ "$1" = windows ]; then echo 0 1 2 3; else echo 0 1 2; fi; }
+clicks=("$tried" "$tried" "7 double-click: NOT PROVEN here" "$tried" "$tried")
+cases() { if [ "$1" = windows ]; then echo 0 1 2 3 4; else echo 0 1 2; fi; }
 
 pwsh="${PWSH:-$(command -v pwsh || true)}"
 # What the bundle says it opens, as Tauri's bundler writes it from this file.

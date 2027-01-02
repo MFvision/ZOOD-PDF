@@ -122,7 +122,7 @@ struct Picture {
 
 impl Picture {
     fn of(doc: &Document, scale: f32) -> Picture {
-        let bitmap = doc.render_page(0, scale).unwrap();
+        let bitmap = doc.look_at_page(0, scale).unwrap();
         Picture {
             width: bitmap.width as usize,
             height: bitmap.height as usize,
@@ -2792,7 +2792,7 @@ mod word_lines {
     /// The pixels of a colour in a row of the page, as stretches: a dashed
     /// line has many.
     fn stretches(doc: &Document, y: f32, is: impl Fn(&[u8]) -> bool) -> Vec<usize> {
-        let bitmap = doc.render_page(0, 4.0).unwrap();
+        let bitmap = doc.look_at_page(0, 4.0).unwrap();
         let width = bitmap.width as usize;
         let row = (y * 4.0).round() as usize * width * 4;
         let (dots, _) = bitmap.rgba[row..row + width * 4].as_chunks::<4>();

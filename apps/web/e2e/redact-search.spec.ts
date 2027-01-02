@@ -29,14 +29,18 @@ const corpus = (path: string) => fileURLToPath(new URL(`../../../tests/corpus/ar
 
 /**
  * Words whose mark touched a letter that is not theirs, or missed one that is,
- * and how often each stands on the first page (2027-01-01).
+ * and how often each stands on the first page, or all that is found for it
+ * (2027-01-01).
  */
-const NEIGHBOURS: [what: string, file: string, word: string, times: number][] = [
+const NEIGHBOURS: [what: string, file: string, word: string, times: number | string][] = [
   ['the line above, in a Google Docs file', 'realworld/D_gdocs_digital_safety_guide_ar_skia_m130.pdf', 'لمساعدك', 1],
   ['the line above, in a Word file', 'realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf', 'مرحلة', 1],
   ['the letter it is joined to', 'generated/chrome-windows-arial-tahoma-times.pdf', 'فاتورة', 2],
   ['the next word, in Nastaliq', 'generated/chrome-nastaliq-urdu-prose.pdf', 'میں', 2],
   ['its own vowel signs under the line', 'generated/coretext-albayan-tashkeel.pdf', 'اللهِ', 1],
+  // Found inside «الْكِتَابَ» too, whose ل stays with its sukun, which stands
+  // right between the two (L132).
+  ['its own vowel sign that leans out of it', 'generated/coretext-albayan-tashkeel.pdf', 'كِتَابٍ', 'كِتَابَكِتَابًكِتَابٌكِتَابٍ'],
 ];
 
 const panel = (page: Page) => page.locator('.pane-end');
@@ -149,7 +153,7 @@ test.describe('Redact: find and redact', () => {
         (was) => !after.some((is) => is.char === was.char && Math.abs(is.left - was.left) < 0.6 && Math.abs(is.top - was.top) < 0.6),
       );
       const sorted = (letters: string[]) => letters.sort().join('');
-      expect(sorted(lost.map((letter) => letter.char))).toBe(sorted([...word.repeat(times)]));
+      expect(sorted(lost.map((letter) => letter.char))).toBe(sorted([...(typeof times === 'number' ? word.repeat(times) : times)]));
     });
   }
 

@@ -85,3 +85,24 @@ test.describe('an item of a list written longer than its room', () => {
     });
   }
 });
+
+// A table's line drawn close under the words was taken for the tails of their letters, and the cell was set over it
+// (L128). The pages are made up, printed by Chrome with a line under each row.
+const CELLS = [
+  { language: 'English', file: 'cell-lines-en.pdf', words: 'Deliver the boxes', end: 'glass', line: 86.2, more: 'with great care and no haste because the glass' },
+  { language: 'Arabic', file: 'cell-lines-ar.pdf', words: 'يرجى تسليم', end: 'الذي في', line: 84.7, more: 'بعناية شديدة وبدقة كبيرة لأن الزجاج الذي في' },
+];
+for (const { language, file, words, end, line, more } of CELLS) {
+  test(`a table cell written longer ends above its line, in ${language}`, async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/edit/${file}`, import.meta.url)));
+    await enterEditText(page);
+    await addTo(page.locator('section[data-page="1"]'), words, more);
+    await expect(page.getByText('The new text was made smaller to fit')).toBeVisible();
+    await expect(page.getByText(NO_ROOM)).toHaveCount(0);
+
+    const last = await lettersAt(await save(page), 0, end);
+    const foot = Math.min(...last.map(({ bottom, top }) => Math.min(bottom, top)));
+    expect(foot, 'its last letters are over the line').toBeGreaterThan(841.9 - line);
+  });
+}

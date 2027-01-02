@@ -8,7 +8,7 @@ import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
 import { documentStem } from '../state/saveFile';
 import { useSettings } from '../state/settings';
-import { dropRecovery, isSaved, keepRecovery, pendingRecoveries, recoveryKey, RUN } from './versions';
+import { dropRecovery, isSaved, keepUnsaved, onCopiesGone, pendingRecoveries, recoveryKey, RUN, savesOf } from './versions';
 import type { Recovery } from './versions';
 
 /**
@@ -56,6 +56,9 @@ export function HistoryEffects() {
     });
   }, []);
 
+  // One offered is gone: its file was saved since with something taken out for good.
+  useEffect(() => onCopiesGone((keys) => setOffers((list) => list.filter((offer) => !keys.includes(offer.tab)))), []);
+
   // Autosave. When the copy cannot be kept (storage full or blocked) the
   // person is told to save by hand: autosave that has stopped working with
   // no word is worse than none. Said once per run of failures, not every
@@ -74,7 +77,7 @@ export function HistoryEffects() {
     if (!settings.autosave) return;
     const timer = setInterval(() => {
       const { document } = stateRef.current;
-      const { activeTab, canUndo, readForSave, documentGeneration } = servicesRef.current;
+      const { activeTab, canUndo, readForSave, documentGeneration, takenOutUnsaved, fileAsSaved } = servicesRef.current;
       // The tabs behind the one on screen, too: work done in a tab and left
       // within the minute had no copy at all (launch review, 2026-11-15).
       // Each tab's parked document is kept once, not every minute.
@@ -82,9 +85,9 @@ export function HistoryEffects() {
         const parked = tab.parked;
         if (tab.key === activeTab || !tab.edited || !parked || keptParked.current.has(parked)) continue;
         keptParked.current.add(parked);
-        void parked
-          .arrayBuffer()
-          .then((bytes) => keepRecovery(recoveryKey(tab.key), { name: tab.name, bytes, path: tab.path }))
+        const since = savesOf(tab.key);
+        void Promise.all([parked.arrayBuffer(), fileAsSaved(tab.key)])
+          .then(([bytes, own]) => keepUnsaved(tab.key, since, { name: tab.name, bytes, path: tab.path, ...(takenOutUnsaved(tab.key) && { takenOut: true }) }, own))
           .then(autosaveWorked, (error: unknown) => {
             // Tried again next time round.
             keptParked.current.delete(parked);
@@ -101,12 +104,14 @@ export function HistoryEffects() {
       void (async () => {
         if (!changed) return dropRecovery(recoveryKey(activeTab));
         if (keptState.current === documentGeneration()) return;
+        const since = savesOf(activeTab);
+        const own = await fileAsSaved(activeTab);
         const read = await readForSave();
         if (!read) return;
         const { bytes, generation } = read;
         if (await isSaved(activeTab, bytes)) await dropRecovery(recoveryKey(activeTab));
         else {
-          await keepRecovery(recoveryKey(activeTab), { name, bytes: bytes.buffer, path });
+          await keepUnsaved(activeTab, since, { name, bytes: bytes.buffer, path, ...(takenOutUnsaved(activeTab) && { takenOut: true }) }, own);
           autosaveWorked();
         }
         // Only now: a copy that could not be kept is tried again next time round.
@@ -142,7 +147,7 @@ export function HistoryEffects() {
     await services.openFile(keepNativePath(new File([first.bytes], first.name, { type: 'application/pdf' }), first.path), undefined, {
       recent: false,
       unsaved: true,
-      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }) },
+      recovered: { copy: first.tab, beside: t('recovery.beside', { name: documentStem(first.name) }), takenOut: first.takenOut, saved: first.saved },
     });
   };
   // Only what was offered. The store also holds the copies of the documents

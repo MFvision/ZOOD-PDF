@@ -431,3 +431,156 @@ fn a_form_on_two_pages_goes_when_both_are_redacted() {
     let left = readable(&doc.redacted(&marks, None).unwrap().0);
     assert!(!left.contains("Secret"), "{left}");
 }
+
+/// The rarer ways a tag says its words again (the judge's second twenty pages,
+/// 2027-01-01): how they are spoken, a formula written out in a file beside it,
+/// what a class of tags says, and what only the program that wrote it knows.
+#[test]
+fn what_a_tag_says_in_rarer_ways_goes() {
+    for said in [
+        "/Phoneme (Secret) /PhoneticAlphabet /ipa",
+        "/AF [24 0 R]",
+        "/XX_Words (Secret)",
+        "/C /about",
+        "/C [/mine 0]",
+        "/A 26 0 R",
+        "/A [<< /O /Layout /Width 9 >> 26 0 R]",
+        "/A << /O /HTML-4.01 /title (Secret) /width 9 >>",
+        "/A << /O /HTML-4.01 /alt 27 0 R /words [(Secret)] /width 9 >>",
+    ] {
+        let left = left_of(file(
+            &format!("/P << /MCID 0 >> BDC {WORD} EMC /P << /MCID 1 >> BDC {KEPT} EMC"),
+            "",
+            ("", TREE),
+            &[
+                (
+                    20,
+                    "<< /Type /StructTreeRoot /K 21 0 R /ClassMap << /about << /O /Table /Summary (Secret) /RowSpan 2 >> \
+                     /mine [<< /O /UserProperties /P [<< /N (n) /V (Secret) >>] >>] /other << /O /Table /Summary (Another) >> >> >>"
+                        .into(),
+                ),
+                (21, "<< /S /Document /P 20 0 R /K [22 0 R 23 0 R] >>".into()),
+                (22, format!("<< /S /Formula /P 21 0 R /Pg 3 0 R {said} /K 0 >>")),
+                (23, "<< /S /P /P 21 0 R /Pg 3 0 R /C /other /XX_Words (Mine) /K 1 >>".into()),
+                (24, "<< /Type /Filespec /F (a.xml) /AFRelationship /Alternative /EF << /F 25 0 R >> >>".into()),
+                (25, stream("/Type /EmbeddedFile", "<math>Secret</math>")),
+                (26, stream("/O /UserProperties", "Secret")),
+                (27, "(Secret)".into()),
+            ],
+        ));
+        // A class that no tag here has is as it was.
+        let classes = match said {
+            s if s.starts_with("/C /about") => 1,
+            s if s.starts_with("/C [") => 1,
+            _ => 2,
+        };
+        assert_eq!(left.matches("Secret").count(), classes, "{said}: {left}");
+        for kept in ["Kept", "Another", "(Mine)", "/RowSpan 2"] {
+            assert!(left.contains(kept), "{said}: {kept}: {left}");
+        }
+        assert_eq!(left.contains("idth 9"), said.contains("idth 9"), "{said}");
+    }
+}
+
+/// And the page: its lists of settings, letters and properties that nothing on
+/// it uses, and what it keeps beside them.
+#[test]
+fn what_the_page_lists_and_does_not_use_goes() {
+    let other = form(&format!("/Resources << {FONTS} >>"), WORD);
+    let letters = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] \
+                   /Encoding << /Differences [65 /a] >> /FirstChar 65 /LastChar 65 /Widths [9] \
+                   /CharProcs << /a 8 0 R >> /Resources << /Font << /F1 5 0 R >> >> >>";
+    for (resources, page) in [
+        ("/ExtGState << /GS 7 0 R >>", ""),
+        (
+            "/ExtGState << /GS << /SMask << /S /Alpha /G 6 0 R >> >> >>",
+            "",
+        ),
+        ("/Font << /F1 5 0 R /T3 9 0 R >>", ""),
+        ("/Properties << /MC 10 0 R >>", ""),
+        ("/Properties << /MC << /ActualText (Secret) >> >>", ""),
+        (
+            "",
+            "/VP [<< /Type /Viewport /BBox [0 0 9 9] /Name (Secret) >> 11 0 R]",
+        ),
+        ("", "/AF [12 0 R]"),
+        ("", "/XX_Words (Secret)"),
+        (
+            "",
+            "/SeparationInfo << /Pages [3 0 R] /DeviceColorant (Secret) >>",
+        ),
+    ] {
+        let left = left_of(file(
+            KEPT,
+            resources,
+            (&format!("{page} /Rotate 0 /UserUnit 1.5 /Tabs /S"), ""),
+            &[
+                (6, other.clone()),
+                (7, "<< /SMask << /S /Alpha /G 6 0 R >> >>".into()),
+                (8, stream("", &format!("9 0 d0 {WORD}"))),
+                (9, letters.into()),
+                (10, "<< /ActualText (Secret) >>".into()),
+                (
+                    11,
+                    "<< /Type /Viewport /BBox [0 0 8 8] /Name (Secret) >>".into(),
+                ),
+                (12, "<< /Type /Filespec /F (Secret) >>".into()),
+            ],
+        ));
+        assert!(!left.contains("Secret"), "{resources} {page}: {left}");
+        for kept in ["Kept", "/UserUnit 1.5", "/Tabs/S"] {
+            assert!(left.contains(kept), "{resources} {page}: {kept}: {left}");
+        }
+        assert_eq!(left.contains("/BBox[0 0 8 8]"), page.contains("/VP"));
+    }
+}
+
+/// What a form that is cut lists and does not draw, as the page's.
+#[test]
+fn what_a_form_lists_and_does_not_draw_goes() {
+    gone(file(
+        "/Fm Do",
+        "/XObject << /Fm 6 0 R >>",
+        ("", ""),
+        &[
+            (
+                6,
+                form(
+                    &format!("/Resources << {FONTS} /XObject << /Fx 7 0 R >> >>"),
+                    &format!("{WORD} {KEPT}"),
+                ),
+            ),
+            (7, form(&format!("/Resources << {FONTS} >>"), WORD)),
+        ],
+    ));
+}
+
+/// What is used stays, by whatever uses it: letters that are drawings, set by
+/// the page, by a setting, or by a form that has no list of its own.
+#[test]
+fn what_something_uses_stays_in_the_lists() {
+    let letters = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] \
+                   /Encoding << /Differences [65 /a] >> /FirstChar 65 /LastChar 65 /Widths [9] \
+                   /CharProcs << /a 8 0 R >> /Resources << /Font << /F1 5 0 R >> >> >>";
+    for content in [
+        "BT /T3 1 Tf 60 300 Td (A) Tj ET",
+        "/GS gs BT 60 300 Td (A) Tj ET",
+        "/Fm Do",
+        "/Span /MC BDC /Fm Do EMC",
+    ] {
+        let left = left_of(file(
+            &format!("{WORD} {content}"),
+            "/Font << /F1 5 0 R /T3 9 0 R >> /ExtGState << /GS 7 0 R >> /XObject << /Fm 6 0 R >> \
+             /Properties << /MC << /ActualText (Said) >> >>",
+            ("", ""),
+            &[
+                (6, form("", "BT /T3 1 Tf 60 300 Td (A) Tj ET")),
+                (7, "<< /Font [9 0 R 1] >>".into()),
+                (8, stream("", &format!("9 0 d0 {KEPT}"))),
+                (9, letters.into()),
+            ],
+        ));
+        assert!(left.contains("Kept"), "{content}: {left}");
+        assert_eq!(left.contains("Said"), content.contains("/MC"), "{content}");
+    }
+}

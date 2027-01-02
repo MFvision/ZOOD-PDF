@@ -11,7 +11,8 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const WASM_DIR = fileURLToPath(new URL('../../packages/ui/src/core-wasm/', import.meta.url));
+/** The engine that is measured: this tree's, or that of another tree (an older version), to compare with the same script. */
+const WASM_DIR = process.env.WARRAQ_BENCH_WASM ? `${process.env.WARRAQ_BENCH_WASM}/` : fileURLToPath(new URL('../../packages/ui/src/core-wasm/', import.meta.url));
 const round = (ms) => Math.round(ms * 10) / 10;
 
 async function one(path) {

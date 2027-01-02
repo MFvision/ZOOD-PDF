@@ -629,6 +629,45 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
     });
   });
 
+  describe('the colour of words, as the file gives it', () => {
+    it('a dark paragraph with white words in it is dark, and only those words are white', { timeout: 120_000 }, async () => {
+      const bytes = new Uint8Array(readFileSync(`${root}tests/corpus/arabic/realworld/B_wmf_welcome_to_wikipedia_arabic_indesign_cs5_p1-5.pdf`));
+      for (const [format, part, text] of [['pptx', 'ppt/slides/slide2.xml', /<a:r>.*?<\/a:r>/g], ['docx', 'word/document.xml', /<w:r>.*?<\/w:r>/g]] as const) {
+        const runs = (await fromPdf(bytes, 'welcome.pdf', format))[part]!.match(text)!;
+        const colour = (words: string) => /srgbClr val="(\w+)"|w:color w:val="(\w+)"/.exec(runs.find((run) => run.includes(words))!)!.slice(1).find(Boolean);
+        expect([format, colour('موسوعة في العال'), colour('مساهم')]).toEqual([format, '231F20', 'FFFFFF']);
+      }
+    });
+
+    /** The colours of the words on a slide made of a page with this content. */
+    const coloursOf = async (content: string): Promise<(string | undefined)[]> => {
+      const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Courier >> >> >> >>',
+        `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+      ];
+      const source = `%PDF-1.4\n${objects.map((body, k) => `${k + 1} 0 obj\n${body}\nendobj\n`).join('')}trailer << /Root 1 0 R /Size 5 >>\n%%EOF`;
+      const slide = (await fromPdf(new TextEncoder().encode(source), 'words.pdf', 'pptx'))['ppt/slides/slide1.xml']!;
+      return [...slide.matchAll(/srgbClr val="(\w+)"/g)].map((one) => one[1]);
+    };
+
+    it('small type, whose strokes are nowhere black all through, is black', async () => {
+      // Each line a tenth of a point further on, as a page's lines fall between its dots.
+      const colours = await coloursOf(Array.from({ length: 30 }, (_, k) => `BT /F1 ${(7.5 + k * 0.1).toFixed(2)} Tf 1 0 0 1 40 ${(760 - k * 22.13).toFixed(2)} Tm (light words ${k}) Tj ET`).join('\n'));
+      expect(colours.length).toBeGreaterThan(20);
+      expect(new Set(colours)).toEqual(new Set(['000000']));
+    });
+
+    it('hollow letters, filled in the colour of the page, are in the colour of their outline', async () => {
+      // As LibreOffice writes "Outline": black lines round white letters. They came out white on white.
+      const colours = await coloursOf(Array.from({ length: 10 }, (_, k) => `BT 0 0 0 RG 1 1 1 rg 2 Tr 0.5 w /F1 ${14 + k * 3} Tf 1 0 0 1 40 ${760 - k * 60} Tm (hollow words) Tj ET`).join('\n'));
+      expect(colours.length).toBeGreaterThan(5);
+      // No dot of so thin a line is black all through.
+      for (const colour of colours) expect(parseInt(colour!.slice(0, 2), 16)).toBeLessThan(140);
+    });
+  });
+
   describe('a PDF’s tables to Word and Excel', () => {
     let word: string;
     let sheets: Record<string, string>;

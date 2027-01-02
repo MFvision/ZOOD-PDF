@@ -234,8 +234,9 @@ and everything else go through the same `warraq-core` calls on every target: onl
 This crate therefore depends on `warraq-core` with `features = ["pdfium"]`. At startup `core_bridge::setup`
 sets `PDFIUM_LIB_DIR` to the first directory that actually holds the library:
 
-1. `$PDFIUM_LIB_DIR`, if it is already set — **that always wins**, so you can point the app at another build:
-   `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`
+1. debug builds only: `$PDFIUM_LIB_DIR`, if it is already set to a full path, so you can point the app at another
+   build: `PDFIUM_LIB_DIR=/path/to/lib pnpm --filter @warraq/desktop dev`. A release build ignores it: it loads
+   the app's own library or none (2027-01-01)
 2. the bundled resource (`محرر PDF.app/Contents/Resources/resources/pdfium/`)
 3. debug builds only: `src-tauri/resources/pdfium/`, then `.tools/pdfium/mac/lib/` at the repository root — so
    `tauri dev` works before anything has been bundled

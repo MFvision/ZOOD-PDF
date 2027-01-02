@@ -1,13 +1,15 @@
 //! Warraq core façade: the one API every host uses (native and WASM).
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use serde::Serialize;
 use std::sync::Arc;
+use warraq_pdf::blocks::{BlockInfo, Layout};
 use warraq_pdf::PdfDocument;
 use warraq_render::{Bitmap, RenderDoc};
 use warraq_text::{
-    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, PositionedGlyph,
-    SearchNormalization, TextLine,
+    find_in_lines, reconstruct_lines, second_copies, with_actual_text_and_homes, Direction,
+    PositionedGlyph, SearchNormalization, TextLine, Told,
 };
 
 pub mod blanks;
@@ -15,6 +17,7 @@ mod carry;
 mod edit_view;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod filled_in;
 mod ground;
 mod in_picture;
 mod indents;
@@ -101,19 +104,22 @@ enum Reading {
     Own,
 }
 
-/// The glyphs a reading takes.
 /// What one letter of a line paints, and where it stands.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LetterInk {
     /// The box of its ink, in page space, `[x0, top, x1, bottom]`.
     pub ink: [f32; 4],
-    /// The middle of the room the line gives it, on the baseline; none for a
-    /// dot or a vowel sign, which is given no room of its own. In some fonts
+    /// The middle of the room the line gives it, on the baseline; for a dot or
+    /// a vowel sign, which is given no room of its own, that of its letter,
+    /// and none where that cannot be told. In some fonts
     /// a letter's ink lies well beside it: Amiri draws the ح of «الحداد»
     /// under the ل before it.
     pub place: Option<(f32, f32)>,
+    /// How wide that room is; nothing where there is none.
+    pub wide: f32,
 }
 
+/// The glyphs a reading takes.
 #[derive(Default)]
 struct GlyphSet {
     glyphs: Vec<PositionedGlyph>,
@@ -121,6 +127,68 @@ struct GlyphSet {
     /// page draws, and which of `glyphs` says what it says: a run marked with
     /// `/ActualText` is one.
     from: Vec<(usize, Option<usize>)>,
+}
+
+/// How much nearer, in ems, a sign stands to its own letter than to another.
+const NEARER: f32 = 0.05;
+
+/// For each dot or vowel sign the letter it is drawn for: the nearest of the
+/// two that were drawn before and after it, and whether it stands over that one
+/// and clear of the other. One that stands as near to both has none.
+///
+/// Told by its own ink, the tanween at the end of «كِتَابٍ» hangs out of the
+/// word by a thirtieth of its size in Amiri: taken for the next word's, it was
+/// left out of the mark, and how a compiler rounds could decide it (L114,
+/// 2027-01-01).
+fn letters_of_signs(
+    glyphs: &[warraq_text::PositionedGlyph],
+    inks: &[Option<[f32; 4]>],
+) -> Vec<Option<(usize, bool)>> {
+    let blank = |k: usize| {
+        glyphs[k]
+            .text
+            .as_deref()
+            .is_some_and(|t| t.trim().is_empty())
+    };
+    let letters: Vec<usize> = (0..glyphs.len())
+        .filter(|k| moves_the_pen(&glyphs[*k]) && !blank(*k))
+        .collect();
+    let mut out = vec![None; glyphs.len()];
+    for k in 0..glyphs.len() {
+        let (false, Some(Some(ink))) = (moves_the_pen(&glyphs[k]), inks.get(k)) else {
+            continue;
+        };
+        let sign = ((ink[0] + ink[2]) / 2.0, (ink[1] + ink[3]) / 2.0);
+        let next = letters.partition_point(|l| *l < k);
+        let near = [next.checked_sub(1), Some(next)];
+        let near = near.into_iter().flatten().filter_map(|n| letters.get(n));
+        // How far outside the letter's room the sign stands, along its line.
+        let mut near: Vec<(f32, usize)> = near
+            .filter_map(|l| {
+                let g = &glyphs[*l];
+                let (s, c) = g.angle.sin_cos();
+                let (dx, dy) = (sign.0 - g.x, sign.1 - g.y);
+                let (along, across) = (dx * c - dy * s, dx * s + dy * c);
+                let (from, to) = (g.advance.min(0.0), g.advance.max(0.0));
+                let away = (from - along).max(along - to).max(0.0) / g.size;
+                (away <= 1.0 && across.abs() <= 1.5 * g.size).then_some((away, *l))
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out[k] = match near[..] {
+            [(_, l)] => Some((l, false)),
+            [(a, l), (b, _)] if b - a > NEARER => Some((l, a <= 0.0)),
+            _ => None,
+        };
+    }
+    out
+}
+
+/// Whether a glyph has a place of its own in the line, however narrow: Amiri
+/// gives the ح of «الحميد» a thirtieth of its size.
+fn moves_the_pen(g: &warraq_text::PositionedGlyph) -> bool {
+    let half = g.advance / 2.0;
+    half.is_finite() && half.abs() > 1e-3 * g.size.abs()
 }
 
 /// One reading of a page's glyphs.
@@ -202,10 +270,10 @@ pub(crate) fn open_renderer(
 pub struct Document {
     pdf: PdfDocument,
     render: Box<dyn RenderDoc>,
-    lines_cache: std::cell::RefCell<std::collections::HashMap<(usize, Reading), Vec<TextLine>>>,
+    lines_cache: std::cell::RefCell<HashMap<(usize, Reading), Vec<TextLine>>>,
     /// Where the letters stand that a page read so far draws twice, and a
     /// reading has once (`second_copies`); nothing for a page with none.
-    twice: std::cell::RefCell<std::collections::HashMap<usize, Vec<(f32, f32)>>>,
+    twice: std::cell::RefCell<HashMap<usize, Vec<(f32, f32)>>>,
     edit_cache: edit_view::Cache,
     /// The page last looked at for tables, and what was found on it.
     tables: std::cell::RefCell<Option<(usize, std::rc::Rc<tables::PageTables>)>>,
@@ -261,6 +329,19 @@ impl Document {
         Ok(self.render.render(index, scale.clamp(0.05, 8.0))?)
     }
 
+    /// A page drawn by the engine that reads it, whatever paints it for a
+    /// person (`warraq_render::RenderDoc::look`): the same dot for dot on every
+    /// system. What counts a page's dots asks for this one. PDFium draws thin
+    /// lines and small letters to whole dots, so that the same words moved by a
+    /// few points are not painted in the same ones.
+    pub fn look_at_page(
+        &self,
+        index: usize,
+        scale: f32,
+    ) -> Result<warraq_render::Bitmap, CoreError> {
+        Ok(self.render.look(index, scale.clamp(0.05, 8.0))?)
+    }
+
     /// A page as it is drawn, for an edit that looks at what is round the
     /// words: two pixels to a point, or fewer on a large page. An edit looks
     /// for the room there is and for what a picture under the words shows,
@@ -274,9 +355,9 @@ impl Document {
         let (width, height) = self.page_size(index)?;
         let scale = (2400.0 / width.max(height)).clamp(0.5, 2.0);
         let bitmap = Rc::new(if text {
-            self.render_page(index, scale)?
+            self.look_at_page(index, scale)?
         } else {
-            self.render_without_text(index, scale)?.0
+            self.textless(|render, _| render.look(index, scale))??
         });
         let mut seen = self.seen.borrow_mut();
         seen.retain(|((page, _), _)| *page == index);
@@ -364,14 +445,17 @@ impl Document {
         if inks.is_empty() {
             return Ok(vec![]);
         }
+        let wide: Vec<f32> = glyphs.iter().map(|g| g.advance.max(0.0)).collect();
+        let middle = |g: &warraq_text::PositionedGlyph| {
+            let half = g.advance / 2.0;
+            (g.x + half * g.angle.cos(), g.y - half * g.angle.sin())
+        };
         let places: Vec<Option<(f32, f32)>> = glyphs
             .iter()
-            .map(|g| {
-                let half = g.advance / 2.0;
-                // However narrow: Amiri gives the ح of «الحميد» a thirtieth
-                // of its size.
-                let wide = half.is_finite() && half.abs() > 1e-3 * g.size.abs();
-                wide.then(|| (g.x + half * g.angle.cos(), g.y - half * g.angle.sin()))
+            .zip(letters_of_signs(&glyphs, &inks))
+            .map(|(g, own)| match own {
+                Some((letter, _)) => Some(middle(&glyphs[letter])),
+                None => moves_the_pen(g).then(|| middle(g)),
             })
             .collect();
         let page = self.glyph_sets(index, glyphs, marked, &[Reading::Content, Reading::Marks])?;
@@ -392,11 +476,26 @@ impl Document {
                     out[line].push(LetterInk {
                         ink: *ink,
                         place: places.get(drawn).copied().flatten(),
+                        wide: wide.get(drawn).copied().unwrap_or(0.0),
                     });
                 }
             }
         }
         Ok(out)
+    }
+
+    /// The dots and vowel signs of a page that stand near two letters, over
+    /// one and clear of the other: where the pen stood before the sign, and before its
+    /// letter, in the same space as `text_lines`.
+    pub(crate) fn signs_of(&self, index: usize) -> Result<Vec<[(f32, f32); 2]>, CoreError> {
+        let (glyphs, _, inks) = self.render.inked_glyphs(index)?;
+        let pen = |k: usize| (glyphs[k].x, glyphs[k].y);
+        let own = letters_of_signs(&glyphs, &inks);
+        let told = own.iter().enumerate().filter_map(|(k, own)| match own {
+            Some((letter, true)) => Some([pen(k), pen(*letter)]),
+            _ => None,
+        });
+        Ok(told.collect())
     }
 
     fn cached_lines(&self, index: usize, reading: Reading) -> Result<Vec<TextLine>, CoreError> {
@@ -478,10 +577,13 @@ impl Document {
     fn glyph_sets(
         &self,
         index: usize,
-        glyphs: Vec<PositionedGlyph>,
+        mut glyphs: Vec<PositionedGlyph>,
         marked: warraq_render::MarkedGlyphs,
         readings: &[Reading],
     ) -> Result<PageGlyphs, CoreError> {
+        let object = |by: &u32| marked.objects.get(*by as usize).copied();
+        let drawn_in: Option<Vec<u32>> = marked.drawn_by.iter().map(object).collect();
+        warraq_text::tell_those_drawn_in_one_go(&mut glyphs, &drawn_in.unwrap_or_default());
         let sequences = self.pdf.marked_content(index).filter(|sequences| {
             sequences.len() == marked.tags.len()
                 && sequences.iter().zip(&marked.tags).all(|(s, t)| &s.tag == t)
@@ -522,6 +624,20 @@ impl Document {
                     .find_map(|k| block_of.get(*k as usize).copied().flatten())
             })
             .collect();
+        // Which way the words of each run: what it says is read so, not guessed.
+        let ways: HashMap<u32, Direction> = if held.iter().any(Option::is_some) {
+            let (_, blocks) = self.pdf.text_runs(index).unwrap_or_default();
+            let way = |b: &Layout| b.words.or(b.direction);
+            let way = |b: &BlockInfo| Some((b.id, way(&b.layout)?));
+            blocks.iter().filter_map(way).collect()
+        } else {
+            HashMap::new()
+        };
+        let told = |n: usize| {
+            let text = held[n]?;
+            let direction = *ways.get(&text)?;
+            Some(Told { text, direction })
+        };
         let page_glyphs = marked.page_glyphs.min(glyphs.len());
         // Words drawn twice, for a shadow or to look bold, are read once.
         let copies = second_copies(&glyphs, &marked.unseen, |n| {
@@ -536,7 +652,13 @@ impl Document {
             let members: Vec<usize> = wanted.filter(|&n| copies[n].is_none()).collect();
             let (glyphs, inside): (Vec<_>, Vec<_>) = members
                 .iter()
-                .map(|&n| (glyphs[n].clone(), inside[n].clone()))
+                .map(|&n| {
+                    let glyph = PositionedGlyph {
+                        told: told(n).or(glyphs[n].told),
+                        ..glyphs[n].clone()
+                    };
+                    (glyph, inside[n].clone())
+                })
                 .unzip();
             let (glyphs, homes) = match &texts {
                 Some(texts) => with_actual_text_and_homes(glyphs, &inside, texts),
@@ -564,7 +686,7 @@ impl Document {
             .collect();
         // Each block's glyphs, the blocks in the order they are met.
         let mut members: Vec<(u32, Vec<usize>)> = vec![];
-        let mut at: std::collections::HashMap<u32, usize> = Default::default();
+        let mut at: HashMap<u32, usize> = Default::default();
         for (n, id) in held.iter().enumerate() {
             let Some(id) = id.filter(|_| !is_mark[n]) else {
                 continue;
@@ -744,6 +866,15 @@ impl Document {
         index: usize,
         scale: f32,
     ) -> Result<(warraq_render::Bitmap, bool), CoreError> {
+        let scale = scale.clamp(0.05, 8.0);
+        self.textless(|render, hidden| {
+            let hidden = hidden.get(index).copied().unwrap_or(false);
+            Ok((render.render(index, scale)?, hidden))
+        })?
+    }
+
+    /// Asks something of the document without its text: see `Textless`.
+    fn textless<T>(&self, ask: impl FnOnce(&dyn RenderDoc, &[bool]) -> T) -> Result<T, CoreError> {
         if self.textless.borrow().is_none() {
             let (bytes, shown) = self.pdf.without_text()?;
             let render = open_renderer(&self.pdf, bytes, None)?;
@@ -752,8 +883,7 @@ impl Document {
         }
         let cached = self.textless.borrow();
         let (render, hidden) = cached.as_ref().expect("made above");
-        let bitmap = render.render(index, scale.clamp(0.05, 8.0))?;
-        Ok((bitmap, hidden.get(index).copied().unwrap_or(false)))
+        Ok(ask(render.as_ref(), hidden))
     }
 
     /// Rebuild the rasterizer from the edited document.

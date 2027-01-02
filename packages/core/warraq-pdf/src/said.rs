@@ -12,11 +12,12 @@ use std::ops::Range;
 
 use lopdf::{Object, StringFormat};
 use warraq_text::{
-    base_direction, mirror_bracket, set_lines, single_spaced, visual_runs_in, Alignment, Direction,
-    LayoutBox, LayoutStyle, Ruled, SetLine, ShapedGlyph, Shaper,
+    is_rtl_char, mirror_bracket, set_lines, single_spaced, Alignment, Direction, LayoutBox,
+    LayoutStyle, Levels, Ruled, SetLine, ShapedGlyph, Shaper, Signs,
 };
 
 use crate::ownfont::{needs_no_shaping, OwnFont};
+use crate::show::as_seen;
 use crate::{Error, Result};
 
 /// How thick the outline of letters drawn heavier than their font is, as a
@@ -105,14 +106,30 @@ pub struct Said<'a> {
     of: Vec<usize>,
     looks: Vec<Look>,
     faces: Vec<Face<'a>>,
-    /// How each of its own lines is set, for letters of the size `ruled_for`,
-    /// and where that line starts. None: from the edge, as wide as its words
-    /// are.
+    /// Which way each letter of it runs, and all of its lines.
+    levels: Levels,
+    way: Option<Direction>,
+    signs: Signs,
+    /// How each of its own lines is set, for letters of the size `ruled_for`.
+    /// None: from the edge, as wide as its words are.
     ruled: Vec<Ruled>,
     ruled_for: f32,
-    starts: Vec<usize>,
-    /// The direction each of those lines is read in.
-    bases: Vec<Direction>,
+}
+
+/// Which way the words of a text run whose lines start at the edge that such a
+/// text starts at: that way, whatever script they begin with. Not when none of
+/// their letters is of it and some are of the other: a sentence that takes the
+/// place of one in another language runs its own way.
+pub fn way_of(text: &str, set: Direction) -> Direction {
+    let of = |rtl: bool| {
+        text.chars()
+            .any(|c| c.is_alphabetic() && is_rtl_char(c) == rtl)
+    };
+    match (of(true), of(false)) {
+        (true, false) => Direction::Rtl,
+        (false, true) => Direction::Ltr,
+        _ => set,
+    }
 }
 
 /// Letters of one look that stand side by side in a line, as they are seen:
@@ -155,34 +172,51 @@ impl<'a> Said<'a> {
             of: Vec::with_capacity(text.len()),
             looks,
             faces,
+            levels: Levels::of("", None, Signs::Right),
+            way: None,
+            signs: Signs::Right,
             ruled: vec![],
             ruled_for: 1.0,
-            starts: vec![],
-            bases: vec![],
         };
         for (at, c) in single_spaced(text) {
             said.text.push(c);
             said.of.resize(said.text.len(), look_at(at));
         }
+        said.levels = Levels::of(&said.text, None, Signs::Right);
         said
+    }
+
+    /// The same words, all of their lines running this way, as the box does that
+    /// they are typed in, whichever script one of them begins with. The signs of
+    /// their numbers stand where `signs` says.
+    pub fn running(mut self, way: Direction, signs: Signs) -> Said<'a> {
+        (self.way, self.signs) = (Some(way), signs);
+        self.read_levels();
+        self
+    }
+
+    /// Once for all of it: asked again for each part that is measured, a text of
+    /// fourteen thousand words took ten times as long. A line of which nothing is
+    /// known runs as its first letter does.
+    fn read_levels(&mut self) {
+        let base = |line: usize| {
+            let known = self.ruled.get(line).and_then(|line| line.base);
+            self.way.or(known)
+        };
+        self.levels = Levels::of_lines(&self.text, base, self.signs);
+    }
+
+    /// Which way all of its lines run, where that is settled.
+    pub(crate) fn way(&self) -> Option<Direction> {
+        self.way
     }
 
     /// The same words in letters of `size`, each of its own lines set as
     /// `ruled` says, in their order. Its places stay where they are when the
     /// letters are made smaller (`resized`).
     pub fn ruled(mut self, ruled: Vec<Ruled>, size: f32) -> Said<'a> {
-        let ends = self.text.match_indices('\n').map(|(at, _)| at + 1);
-        self.starts = std::iter::once(0).chain(ends).collect();
-        // Once for each line: asked again for each part that is measured, a
-        // text of fourteen thousand words took ten times as long.
-        let lines = self.text.split('\n').enumerate();
-        self.bases = lines
-            .map(|(k, line)| {
-                let known = ruled.get(k).and_then(|line| line.base);
-                known.unwrap_or_else(|| base_direction(line))
-            })
-            .collect();
         self.ruled = ruled;
+        self.read_levels();
         self.resized(size)
     }
 
@@ -197,14 +231,6 @@ impl<'a> Said<'a> {
     /// What it says, with one blank between two words.
     pub fn text(&self) -> &str {
         &self.text
-    }
-
-    /// The direction the line is read in that holds the byte `at`: that of its
-    /// own first letter, whatever a part of it begins with, where it is not
-    /// known otherwise. None for a text whose lines nothing is said of.
-    pub(crate) fn base_at(&self, at: usize) -> Option<Direction> {
-        let line = self.starts.partition_point(|start| *start <= at);
-        self.bases.get(line.checked_sub(1)?).copied()
     }
 
     pub(crate) fn looks(&self) -> &[Look] {
@@ -233,11 +259,10 @@ impl<'a> Said<'a> {
 
     /// A part of it on one line, as it is seen there.
     pub(crate) fn parts(&self, range: Range<usize>) -> Vec<Part> {
-        let text = &self.text[range.clone()];
         let mut out: Vec<Part> = vec![];
-        for run in visual_runs_in(text, self.base_at(range.start)) {
+        for run in self.levels.runs(range.clone()) {
             let rtl = run.direction == Direction::Rtl;
-            let run = range.start + run.range.start..range.start + run.range.end;
+            let run = run.range;
             let mut alike = self.alike(run.clone());
             if rtl {
                 alike.reverse();
@@ -267,7 +292,7 @@ impl<'a> Said<'a> {
                         let shaped = |part: Range<usize>| -> Vec<ShapedGlyph> {
                             let from = part.start - range.start;
                             let glyphs = shaper.shape_run(&self.text[part], direction);
-                            let placed = glyphs.into_iter().map(|g| ShapedGlyph {
+                            let placed = as_seen(shaper, glyphs).into_iter().map(|g| ShapedGlyph {
                                 offset: g.offset + from,
                                 ..g
                             });
@@ -567,6 +592,39 @@ mod tests {
             .collect();
         let whole = Shaper::new(AMIRI).unwrap().shape_line(text);
         assert_eq!(shown, whole.iter().map(|g| g.gid).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_text_runs_the_way_it_is_set_to_whatever_word_it_begins_with() {
+        // The looks of its parts from left to right.
+        let seen = |said: Said| -> Vec<usize> {
+            let parts = said.parts(0..said.text.len());
+            parts.iter().map(|part| part.look).collect()
+        };
+        let two = |text| said(text, vec![Look::plain(0), larger(1.2)]);
+        let text = "Reader ممتاز";
+        assert_eq!(seen(two(text)), [0, 1]);
+        assert_eq!(
+            seen(two(text).running(Direction::Rtl, Signs::Right)),
+            [1, 0]
+        );
+        // An English sentence in the place of an Arabic one runs its own way, and
+        // an Arabic one in that of an English one.
+        for set in [Direction::Rtl, Direction::Ltr] {
+            assert_eq!(way_of("two words", set), Direction::Ltr);
+            assert_eq!(way_of("كلمتان 2", set), Direction::Rtl);
+            for text in [text, "12-15", ""] {
+                assert_eq!(way_of(text, set), set);
+            }
+        }
+        // The sign of a number stands on the side it is given.
+        let text = "نسبة 18%";
+        for (signs, looks) in [(Signs::Right, vec![0, 1, 0]), (Signs::Left, vec![1, 0])] {
+            let of = |byte: usize| usize::from(text[byte..].starts_with('%'));
+            let face = Face::given(AMIRI).unwrap();
+            let both = Said::new(text, of, vec![Look::plain(0), larger(1.2)], vec![face]);
+            assert_eq!(seen(both.running(Direction::Rtl, signs)), looks);
+        }
     }
 
     #[test]

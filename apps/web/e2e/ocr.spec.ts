@@ -284,6 +284,12 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
   const ITEMS = ['قلم أزرق', 'دفتر كبير', 'مسطرة خشب', 'ورق أبيض', 'حبر أسود', 'ممحاة', 'مقص حديد', 'غراء', 'مجلد أخضر', 'ظرف بريد', 'لاصق شفاف', 'دبابيس'];
   const rows = (quantities: string[]) => ITEMS.map((item, k) => tight(item + quantities[k]!));
   const lines = (t: string | undefined) => (t ?? '').split('\n').map(tight).filter(Boolean);
+  /** The pages the notice says to look at. */
+  const pagesNamed = (said: string) =>
+    (/may be missing: ([\d, –]+)/.exec(said)?.[1] ?? '').split(', ').flatMap((part) => {
+      const [from, to] = part.split('–').map(Number);
+      return Array.from({ length: (to ?? from!) - from! + 1 }, (_, k) => from! + k);
+    });
 
   test('a list of short names and small quantities is read line by line, and smudged amounts are told of', async ({ page, stayLocal: _ }) => {
     const { said, text } = await readFixture(page, 'list');
@@ -302,10 +308,7 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     // The 5 of A5 has the shape of an S, and is read as one: the page is named, and it alone.
     const codes = rows(['V', 'A4', 'IV', 'B12', 'XL', 'V', 'C3', 'VI', 'AB', 'A5', 'IV', 'M6']);
     expect(lines(text[2]).map((line) => line.replace(/AS$/, 'A5'))).toEqual(codes);
-    const named = (/may be missing: ([\d, –]+)/.exec(said)?.[1] ?? '').split(', ').flatMap((part) => {
-      const [from, to] = part.split('–').map(Number);
-      return Array.from({ length: (to ?? from!) - from! + 1 }, (_, k) => from! + k);
-    });
+    const named = pagesNamed(said);
     if (lines(text[2]).join() !== codes.join()) expect(named).toContain(3);
     // Beside the lengths of page 8 an item's name is not always read whole, and a 1 put back on page 10 was read by nobody: both may be named, as may page 11 for a 7 made a 1.
     expect(named.filter((n) => ![3, 8, 9, 10, 11].includes(n))).toEqual([]);
@@ -314,12 +317,13 @@ test.describe('Scan & OCR gives scanned pages a text layer, on this device', () 
     expect(lines(text[5])).toEqual(rows(['نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم', 'نعم', 'لا', 'نعم']));
     expect(lines(text[6])).toEqual(rows(['172', '57', '9959', '911', '105', '34', '12', '1100', '7', '250', '99.9', '1.5']));
     // «12م» was p12. Lengths it cannot read («4م» and «40م» in this face) name the page.
-const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
+    const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
     expect(lengths.length).toBeGreaterThanOrEqual(10);
     if (lengths.join() !== '6م,12م,3م,9م,15م,10م,6م,15م,9م,12م,3م,10م') expect(named).toContain(8);
     expect(lengths.join()).not.toContain('p');
     expect(`${text[7]}${text[8]}`).not.toMatch(/p\d/);
-    expect(named).toContain(9);
+    const weighed = text[8]?.match(/\d+(?:م|كغ)/g) ?? [];
+    if (weighed.join() !== '4م,6م,40م,3م,7كغ,9م,15م,6م,12م,9م,4م,10م') expect(named).toContain(9);
     // 11/11/2026 was saved as 1/11/2026 on a Mac, and here with the page moved by a pixel: two 1s read as one.
     const ones = ['11/11/2026', '1/11/2026', '11/1/2026', '1/1/2026', '12/11/2026', '11/12/2026', '10/11/2026', '1/12/2026', '1,100', '11.1', '110', '11,111'];
     for (const row of rows(ones).slice(0, 8)) expect(lines(text[9])).toContain(row);
@@ -331,6 +335,67 @@ const lengths = text[7]?.match(/[\dp]+م/g) ?? [];
     expect(lines(text[10]).filter((line) => ruled.includes(line)).length).toBeGreaterThanOrEqual(10);
     // In a line of Arabic a range keeps its order, and a number stands apart from the next word.
     for (const said of ['الموعد 10:30 صباحا', 'المدة من 5-7 أيام', 'النسبة 7.5 بالمئة', 'الكمية 1,500 حبة', 'نصف 1/2 كوب', 'الوزن 911 غرام']) expect(text[3]).toContain(said);
+  });
+
+  test('lengths, areas and weights keep their number and their unit, in a table and in a sentence', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'lengths');
+    const named = pagesNamed(said);
+    // «120م» was saved as «0م», «310م²» as «0م» and «12كم» as «2م», ten of twelve on a page, and not every page was named (2027-01-01).
+    const tables = [
+      ['120م', '85م', '200م', '4م', '310م', '95م', '140م', '7م', '1100م', '60م', '45م', '250م'],
+      ['120م²', '85م²', '200م²', '4م²', '310م²', '95م²', '140م²', '7م²', '1100م²', '60م²', '45م²', '250م²'],
+      ['12كم', '4كم', '350كم', '18كم', '7كم', '90كم', '11كم', '40كم', '5كم', '3كم', '111كم', '6كم'],
+      ['2.5م', '3م', '1.75م', '4م', '0.5م', '12م', '3.25م', '6م', '10م', '8.5م', '2م', '1.2م'],
+      ['50kg', '25kg', '5kg', '4kg', '10kg', '100kg', '75kg', '1kg', '30kg', '7kg', '11kg', '20kg'],
+    ];
+    tables.forEach((lengths, k) => {
+      const read = (text[k]!.match(/\d[\d.,]*\s?(?:كم|م|kg)²?/g) ?? []).map((one) => one.replace(/\s/g, ''));
+      // What is not read right names its page.
+      if (read.join() !== lengths.join()) expect(named, `page ${k + 1}: ${read.join(' ')}`).toContain(k + 1);
+      expect(lengths.filter((one) => read.includes(one)).length, `page ${k + 1}: ${read.join(' ')}`).toBeGreaterThanOrEqual(10);
+    });
+    const sentences = ['المساحة 120م شرقا', 'مساحة الأرض 450م وعرضها 15م', 'الطول 25م والعرض 18م', 'المسافة 12كم من المدينة', 'الوزن 50كغ لكل كيس', 'على عمق 2.5م تقريبا'];
+    const lengths = (from: string) => from.match(/\d[\d.,]*(?:كم|كغ|م)/g) ?? [];
+    if (lengths(text[5]!).join() !== lengths(sentences.join(' ')).join()) expect(named).toContain(6);
+    // In a frame of its own «120كم» was saved as «0كم», and «12طن» as «2طن».
+    const more = [
+      ['15كم', '120كم', '8كم', '3.5كم', '250كغ', '12كغ', '1.5كغ', '75كغ', '40كم', '9كغ', '110كم', '500كغ'],
+      ['30سم', '120سم', '5طن', '20لتر', '12طن', '45سم', '200لتر', '3طن', '60سم', '8لتر', '75سم', '40طن'],
+    ];
+    more.forEach((values, k) => {
+      const read = (text[6 + k]!.match(/\d[\d.,]*\s?(?:كم|كغ|سم|طن|لتر|[\u0621-\u064A]+)/g) ?? []).map((one) => one.replace(/\s/g, ''));
+      if (read.join() !== values.join()) expect(named, `page ${k + 7}: ${read.join(' ')}`).toContain(k + 7);
+      expect(values.filter((one) => read.includes(one)).length, `page ${k + 7}: ${read.join(' ')}`).toBeGreaterThanOrEqual(9);
+    });
+  });
+
+  test('percents, minus signs, first points and dashes alone are kept, in a table and in a sentence', async ({ page, stayLocal: _ }) => {
+    const { said, text } = await readFixture(page, 'percents');
+    const named = pagesNamed(said);
+    // 15% was saved as 1596, -7 as 7 and .5 as 5 (2027-01-01).
+    const tables = [
+      ['-7', '-1,250.00', '350', '-45.5', '1,100.00', '-110', '-3', '62', '-999', '-0.5', '15', '-12'],
+      ['15%', '7%', '100%', '2.5%', '50%', '20%', '4%', '75%', '12.5%', '5%', '33%', '0.5%'],
+      ['.5', '.75', '1.5', '.25', '7', '.1', '.05', '12', '.9', '3.25', '.33', '.6'],
+      ['(15%)', '(-7)', '40', '(2.5%)', '12', '(-350)', '(8%)', '95', '(60%)', '(-45)', '7', '(100%)'],
+    ];
+    tables.forEach((values, k) => {
+      // In a line of Arabic the sign on the left of a number comes after it: -7 is read back as «7-», and shown as it was printed.
+      const read = (text[k]!.match(/[-(.%]*\d[\d.,]*[%)-]*/g) ?? []).map((one) => one.replace(/^(\(?)(\d[\d.,]*?)([-.])(\)?)$/, '$1$3$2$4'));
+      // What is not read right names its page.
+      if (read.join() !== values.join()) expect(named, `page ${k + 1}: ${read.join(' ')}`).toContain(k + 1);
+      expect(values.filter((one) => read.includes(one)).length, `page ${k + 1}: ${read.join(' ')}`).toBeGreaterThanOrEqual(10);
+    });
+    // Arabic print sets the sign on the left, and it was read as 90 or 96: «9015 من المبلغ».
+    const percents = ['15%', '75%', '2.5%', '100%', '30%', '70%', '49%'];
+    for (const k of [4, 5]) {
+      const read: string[] = text[k]!.match(/[%\d][\d.,%]*/g) ?? [];
+      if (read.join() !== percents.join()) expect(named, `page ${k + 1}: ${read.join(' ')}`).toContain(k + 1);
+      expect(percents.filter((one) => read.includes(one)).length, `page ${k + 1}: ${read.join(' ')}`).toBeGreaterThanOrEqual(6);
+    }
+    // Each dash stands for none: it was left out, and must not become the minus of the number under it.
+    const listed = text[6]!.match(/(?<!\S)[-\d.,]+(?!\S)/g) ?? [];
+    expect([...listed].sort()).toEqual(['-', '12', '7', '-', '350', '40', '-', '95', '1,200', '15', '-', '62'].sort());
   });
 
   test('a scan with small print along its foot is still read', async ({ page, stayLocal: _ }) => {

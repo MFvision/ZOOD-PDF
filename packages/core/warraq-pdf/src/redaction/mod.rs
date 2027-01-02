@@ -73,6 +73,18 @@ pub struct RedactReport {
     pub comments: usize,
     /// And the boxes of a form, with what was filled in.
     pub fields: usize,
+    /// Dots and vowel signs taken out because they stand right between a
+    /// letter that goes and one that stays, and nobody said whose they are.
+    pub between: usize,
+}
+
+/// A dot or a vowel sign of page `page` whose letter is known. Both are where
+/// the pen stood before they were drawn, in points from the page's top-left.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SignOf {
+    pub page: usize,
+    pub sign: (f32, f32),
+    pub letter: (f32, f32),
 }
 
 impl RedactReport {
@@ -82,6 +94,7 @@ impl RedactReport {
         self.images += c.images;
         self.images_removed += c.images_removed;
         self.paths += c.paths;
+        self.between += c.between;
     }
 }
 
@@ -143,6 +156,8 @@ struct Work {
     marks: Vec<Rect>,
     /// Points in letters that go though no mark holds enough of them.
     letters: Vec<(f32, f32)>,
+    /// The signs whose letter is known.
+    signs: Vec<walk::Sign>,
     /// Painted over every mark.
     fill: Option<[f32; 3]>,
     /// The waiting redactions applied, by their place among the annotations.
@@ -182,6 +197,18 @@ impl PdfDocument {
         marks: &[RedactMark],
         fill: Option<[f32; 3]>,
     ) -> Result<(Vec<u8>, RedactReport)> {
+        self.redacted_knowing(marks, fill, &[])
+    }
+
+    /// As [`Self::redacted`], with the letters that `signs` belong to known: a
+    /// sign between a letter that goes and one that stays then goes with its
+    /// own, where it would go with either.
+    pub fn redacted_knowing(
+        &self,
+        marks: &[RedactMark],
+        fill: Option<[f32; 3]>,
+        signs: &[SignOf],
+    ) -> Result<(Vec<u8>, RedactReport)> {
         if self.was_encrypted {
             return Err(Error::Edit(
                 "E_PROTECTED: a protected file cannot be redacted without losing its password"
@@ -196,7 +223,22 @@ impl PdfDocument {
             };
             (page, work)
         });
-        self.redact_pages(pages.collect())
+        let mut pages = pages.collect();
+        self.know_signs(&mut pages, signs)?;
+        self.redact_pages(pages)
+    }
+
+    fn know_signs(&self, pages: &mut BTreeMap<usize, Work>, signs: &[SignOf]) -> Result<()> {
+        for of_page in signs.chunk_by(|a, b| a.page == b.page) {
+            let page = of_page[0].page;
+            if let Some(work) = pages.get_mut(&page) {
+                let [cx0, _, _, cy1] = self.display_frame(page)?.crop;
+                let user = |(x, y): (f32, f32)| (cx0 + x, cy1 - y);
+                let signs = of_page.iter().map(|s| (user(s.sign), user(s.letter)));
+                work.signs.extend(signs);
+            }
+        }
+        Ok(())
     }
 
     fn redact_pages(&self, pages: BTreeMap<usize, Work>) -> Result<(Vec<u8>, RedactReport)> {
@@ -287,13 +329,15 @@ impl PdfDocument {
     /// itself (its own colour and words), and gone as an annotation. Those
     /// not chosen still wait. `letters` are points on a page, from its
     /// top-left: a letter that holds one is taken out too, for a mark drawn
-    /// by hand, which takes every letter it touches.
+    /// by hand, which takes every letter it touches. `signs`: see
+    /// [`Self::redacted_knowing`].
     ///
     /// A protected file keeps its own protection.
     pub fn waiting_applied(
         &self,
         chosen: &[WaitingRedaction],
         letters: &[(usize, (f32, f32))],
+        signs: &[SignOf],
     ) -> Result<(Vec<u8>, RedactReport)> {
         if self.was_encrypted && self.sealer.is_none() {
             return Err(Error::Edit(
@@ -322,6 +366,7 @@ impl PdfDocument {
                 work.letters.push((cx0 + x, cy1 - y));
             }
         }
+        self.know_signs(&mut pages, signs)?;
         self.redact_pages(pages)
     }
 
@@ -405,7 +450,7 @@ impl PdfDocument {
         let mut looks = self.looks_of(page_id, &work.applied);
         let content = self.content_as_one(page_id)?;
         let resources = self.page_resources(page_id).cloned().unwrap_or_default();
-        let mut walker = Walker::new(self, &work.marks, &work.letters, seen);
+        let mut walker = Walker::new(self, &work.marks, &work.letters, &work.signs, seen);
         let outcome = walker.walk(&content, &resources, Matrix::IDENTITY, 0)?;
         report.add(walker.counts);
         let inner = std::mem::take(&mut walker.inner);
@@ -442,11 +487,24 @@ impl PdfDocument {
         let id = self.doc.add_object(stream);
         self.set_contents(page_id, Object::Reference(id))?;
         if let Ok(page) = self.doc.get_dictionary_mut(page_id) {
-            for key in [b"Thumb".as_slice(), b"PieceInfo", b"Metadata", b"AA"] {
+            for key in [
+                b"Thumb".as_slice(),
+                b"PieceInfo",
+                b"Metadata",
+                b"AA",
+                b"AF",
+                b"ID",
+                b"SeparationInfo",
+            ] {
                 page.remove(key);
             }
         }
-        self.drop_undrawn(page_id)?;
+        self.forget_own_words(page_id);
+        let copies: Vec<ObjectId> = (redrawn.values().flatten())
+            .filter(|(page, _)| *page == page_id)
+            .filter_map(|(_, copy)| *copy)
+            .collect();
+        self.drop_undrawn(page_id, &copies)?;
         let before = gone.len();
         self.drop_annotations_over(page_id, work, gone, report);
         if !outcome.mcids.is_empty() || !inner.is_empty() || gone.len() > before {
@@ -455,32 +513,128 @@ impl PdfDocument {
         Ok(())
     }
 
-    /// Takes off the page's list the forms, pictures and patterns that nothing
-    /// on it draws. Such a one may be the same words once more, and no mark can
-    /// be put over what is not seen.
-    fn drop_undrawn(&mut self, page_id: ObjectId) -> Result<()> {
-        let drawn = self.drawn_by(&[page_id]);
-        let mut idle: Vec<(walk::Group, Vec<u8>)> = Vec::new();
-        if let Some(resources) = self.page_resources(page_id) {
-            for group in [walk::Group::XObject, walk::Group::Pattern] {
-                let held = resources
-                    .get(group.key())
-                    .ok()
-                    .and_then(|o| self.dict_of(o));
-                for (name, held) in held.into_iter().flatten() {
-                    if held.as_reference().is_ok_and(|id| !drawn.contains(&id)) {
-                        idle.push((group, name.clone()));
-                    }
-                }
+    /// Takes off the page's list what nothing on it draws or uses: forms,
+    /// pictures, patterns, settings, letters that are drawings, and properties
+    /// that say words (`idle_in`). The same of the `copies` its forms were
+    /// redrawn as.
+    fn drop_undrawn(&mut self, page_id: ObjectId, copies: &[ObjectId]) -> Result<()> {
+        let found = self.drawn_by(&[page_id], true);
+        let listed = self.page_resources(page_id);
+        let idle = listed.map_or(vec![], |list| self.idle_in(list, &found));
+        let mut lists: Vec<(ObjectId, Dictionary)> = Vec::new();
+        for id in copies {
+            let held = self.doc.get_object(*id).and_then(Object::as_stream).ok();
+            let held = held.and_then(|s| self.dict_of(s.dict.get(b"Resources").ok()?));
+            let Some(list) = held else {
+                continue;
+            };
+            let idle = self.idle_in(list, &found);
+            if idle.is_empty() {
+                continue;
+            }
+            let mut list = list.clone();
+            for (group, name) in idle {
+                let held = list.get(group).ok().and_then(|o| self.dict_of(o));
+                let mut held = held.cloned().unwrap_or_default();
+                held.remove(&name);
+                list.set(group, Object::Dictionary(held));
+            }
+            lists.push((*id, list));
+        }
+        for (id, list) in lists {
+            if let Ok(Object::Stream(form)) = self.doc.get_object_mut(id) {
+                form.dict.set("Resources", Object::Dictionary(list));
             }
         }
         if !idle.is_empty() {
             self.own_resources(page_id)?;
             for (group, name) in idle {
-                self.own_group(page_id, group.key())?.remove(&name);
+                self.own_group(page_id, group)?.remove(&name);
             }
         }
         Ok(())
+    }
+
+    /// What the page says of itself in words goes: the names of its parts to
+    /// measure in (`/VP`), and what only the program that wrote it knows.
+    fn forget_own_words(&mut self, page_id: ObjectId) {
+        const KNOWN: [&[u8]; 27] = [
+            b"Type",
+            b"Parent",
+            b"LastModified",
+            b"Resources",
+            b"MediaBox",
+            b"CropBox",
+            b"BleedBox",
+            b"TrimBox",
+            b"ArtBox",
+            b"BoxColorInfo",
+            b"Contents",
+            b"Rotate",
+            b"Group",
+            b"B",
+            b"Dur",
+            b"Trans",
+            b"Annots",
+            b"StructParents",
+            b"PZ",
+            b"Tabs",
+            b"TemplateInstantiated",
+            b"PresSteps",
+            b"UserUnit",
+            b"VP",
+            b"OutputIntents",
+            b"DPart",
+            b"Hid",
+        ];
+        let Ok(page) = self.doc.get_dictionary(page_id) else {
+            return;
+        };
+        let wordy: Vec<Vec<u8>> = (page.iter())
+            .filter(|(key, held)| !KNOWN.contains(&&key[..]) && !self.wordless(held, 0))
+            .map(|(key, _)| key.clone())
+            .collect();
+        let parts = page.get(b"VP").ok().and_then(|o| match o {
+            Object::Reference(id) => self.doc.get_object(*id).ok(),
+            o => Some(o),
+        });
+        let parts: Option<Vec<Object>> = parts.and_then(|o| o.as_array().ok()).map(|parts| {
+            let nameless = |part: &Object| match self.dict_of(part) {
+                Some(part) => {
+                    let mut part = part.clone();
+                    part.remove(b"Name");
+                    Object::Dictionary(part)
+                }
+                None => part.clone(),
+            };
+            parts.iter().map(nameless).collect()
+        });
+        if let Ok(page) = self.doc.get_dictionary_mut(page_id) {
+            for key in wordy {
+                page.remove(&key);
+            }
+            if let Some(parts) = parts {
+                page.set("VP", Object::Array(parts));
+            }
+        }
+    }
+
+    /// Whether `o` holds numbers and names only, and can say nothing. What is
+    /// not looked into may say something.
+    fn wordless(&self, o: &Object, depth: usize) -> bool {
+        match o {
+            Object::Null
+            | Object::Boolean(_)
+            | Object::Integer(_)
+            | Object::Real(_)
+            | Object::Name(_) => true,
+            Object::Array(list) if depth < 4 => list.iter().all(|o| self.wordless(o, depth + 1)),
+            Object::Reference(id) if depth == 0 => {
+                let held = self.doc.get_object(*id);
+                held.is_ok_and(|o| self.wordless(o, depth + 1))
+            }
+            _ => false,
+        }
     }
 
     /// The page's annotations as its dictionary lists them.
@@ -966,40 +1120,98 @@ impl PdfDocument {
     /// may be shared, so the element gets its own.
     fn forget_attributes_of(&mut self, id: ObjectId) {
         let held = self.doc.get_dictionary(id).ok();
-        let Some(held) = held.and_then(|d| d.get(b"A").ok()) else {
-            return;
-        };
+        let held = held.and_then(|d| d.get(b"A").ok());
+        if let Some(left) = held.and_then(|held| self.without_words(held)) {
+            if let Ok(element) = self.doc.get_dictionary_mut(id) {
+                element.set("A", left);
+            }
+        }
+    }
+
+    /// Attributes (one, or a list of them) without what says something in
+    /// words; `None` when nothing does.
+    fn without_words(&self, attributes: &Object) -> Option<Object> {
         let resolved = |o: &Object| match o {
             Object::Reference(id) => self.doc.get_object(*id).cloned().unwrap_or(Object::Null),
             o => o.clone(),
         };
-        let held = match resolved(held) {
+        let mut held = match resolved(attributes) {
             Object::Array(list) => list.iter().map(resolved).collect(),
             one => vec![one],
         };
-        let words = |o: &Object| {
-            let d = o.as_dict().ok();
-            d.is_some_and(|d| {
-                let owner = d.get(b"O").and_then(Object::as_name);
-                owner.is_ok_and(|n| n == b"UserProperties") || d.has(b"Summary") || d.has(b"Short")
-            })
+        let mut changed = false;
+        for attribute in &mut held {
+            if let Object::Stream(s) = attribute {
+                // Its words are the stream; how it is set stands in its dictionary.
+                *attribute = Object::Dictionary(s.dict.clone());
+                changed = true;
+            }
+            let Object::Dictionary(d) = attribute else {
+                continue;
+            };
+            let owner = d.get(b"O").and_then(Object::as_name);
+            let words: Vec<Vec<u8>> = match owner {
+                Ok(b"UserProperties") => d.iter().map(|(key, _)| key.clone()).collect(),
+                // Whose attribute it is, and the cells that are its headings:
+                // what of those was redacted goes by itself.
+                _ => (d.iter())
+                    .filter(|(key, _)| !matches!(&key[..], b"O" | b"NS" | b"Headers"))
+                    .filter(|(_, value)| !self.wordless(value, 0))
+                    .map(|(key, _)| key.clone())
+                    .collect(),
+            };
+            changed |= !words.is_empty();
+            for key in words {
+                d.remove(&key);
+            }
+        }
+        changed.then_some(Object::Array(held))
+    }
+
+    /// The same of the classes that `elements` name, whose attributes are kept
+    /// once for all elements of a class.
+    fn forget_classes_of(&mut self, root: ObjectId, elements: &BTreeSet<ObjectId>) {
+        let mut named: BTreeSet<Vec<u8>> = BTreeSet::new();
+        for id in elements {
+            let held = self.doc.get_dictionary(*id).ok();
+            let held = held.and_then(|d| d.get(b"C").ok()).map(|o| match o {
+                Object::Reference(id) => self.doc.get_object(*id).unwrap_or(&Object::Null),
+                o => o,
+            });
+            match held {
+                Some(Object::Name(name)) => {
+                    named.insert(name.clone());
+                }
+                Some(Object::Array(list)) => {
+                    named.extend(
+                        list.iter()
+                            .filter_map(|o| o.as_name().ok())
+                            .map(<[u8]>::to_vec),
+                    );
+                }
+                _ => {}
+            }
+        }
+        let map = self.doc.get_dictionary(root).ok();
+        let map = map.and_then(|d| self.dict_of(d.get(b"ClassMap").ok()?));
+        let Some(map) = map else {
+            return;
         };
-        if !held.iter().any(words) {
+        let left: Vec<(Vec<u8>, Object)> = (named.into_iter())
+            .filter_map(|name| {
+                let left = self.without_words(map.get(&name).ok()?)?;
+                Some((name, left))
+            })
+            .collect();
+        if left.is_empty() {
             return;
         }
-        let mut left: Vec<Object> = Vec::new();
-        for mut attribute in held {
-            if let Object::Dictionary(d) = &mut attribute {
-                if matches!(d.get(b"O"), Ok(Object::Name(n)) if n == b"UserProperties") {
-                    *d = Dictionary::new();
-                }
-                d.remove(b"Summary");
-                d.remove(b"Short");
-            }
-            left.push(attribute);
+        let mut map = map.clone();
+        for (name, attributes) in left {
+            map.set(name, attributes);
         }
-        if let Ok(element) = self.doc.get_dictionary_mut(id) {
-            element.set("A", Object::Array(left));
+        if let Ok(root) = self.doc.get_dictionary_mut(root) {
+            root.set("ClassMap", Object::Dictionary(map));
         }
     }
 
@@ -1155,10 +1367,18 @@ impl PdfDocument {
             }
         }
         self.forget_names_of(root, &holders);
+        hit.remove(&root);
+        self.forget_classes_of(root, &hit);
         for id in hit {
             self.forget_attributes_of(id);
+            // What an element is and where it stands. All else says something
+            // of it: in words, by how they are spoken, in a file beside it.
+            const KEPT: [&[u8]; 12] = [
+                b"Type", b"S", b"P", b"ID", b"Ref", b"Pg", b"K", b"A", b"C", b"R", b"Lang", b"NS",
+            ];
             if let Ok(d) = self.doc.get_dictionary_mut(id) {
-                for key in [b"ActualText".as_slice(), b"Alt", b"E", b"T"] {
+                let all: Vec<Vec<u8>> = d.iter().map(|(key, _)| key.clone()).collect();
+                for key in all.iter().filter(|key| !KEPT.contains(&&key[..])) {
                     d.remove(key);
                 }
             }

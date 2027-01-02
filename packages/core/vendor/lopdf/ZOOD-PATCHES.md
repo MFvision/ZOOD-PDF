@@ -25,6 +25,11 @@ as it is asked, however long it is: a file of two megabytes took a minute to ope
 6. **A file with no index.** `scan_object_markers` looks for an `endstream` no more
    once none is left, and `payload_end_by_length` looks back no further than
    `MAX_HINT` for a stream's dictionary (L48).
+7. **A stream with a wrong length.** `recover_stream_length` (`src/parser/mod.rs`)
+   gives up when `endstream` or `endobj` stands as a word before the end it found:
+   PDFium ends the data there, and so does `mend.rs`, which reads what is given up.
+   What it does recover says where it starts, so that `mend.rs` can give back a last
+   byte that was taken for a line end (L125).
 
 Two of the limits are counted for one thread, so the `rayon` feature stays off.
 

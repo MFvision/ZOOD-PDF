@@ -21,6 +21,7 @@ pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
 pub mod drives;
+pub mod ending;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
@@ -52,6 +53,7 @@ pub mod signing;
 pub mod sort;
 pub mod speech;
 pub mod stall;
+mod starting;
 pub mod system;
 pub mod updates;
 
@@ -122,6 +124,14 @@ fn files_in_args<R: Runtime>(
 /// files go to the window already open, which comes to the front, and the
 /// second process exits (tauri-plugin-single-instance).
 fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
+    // Several PDFs chosen together with ZOOD closed: the other starts come
+    // while this one is still making its window (src/starting.rs). `setup`
+    // takes them when it is done.
+    let Some((args, cwd)) = EARLY.keep((args, cwd)) else {
+        core_bridge::debug_log("second launch: kept until this copy is ready");
+        return;
+    };
+    let coming = ending::coming(app);
     let cwd = PathBuf::from(cwd);
     // A quick tool picked in the file manager: a small window of its own,
     // not the editor (src/quick.rs).
@@ -153,17 +163,18 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
     // then opened nothing.
     let app = app.clone();
     std::thread::spawn(move || {
-        if quick::show_editor(&app).is_none() {
+        let _coming = coming;
+        if !quick::show_editor(&app) {
             ring::log("second launch: the editor window could not open");
         }
         announce_open(&app);
     });
 }
 
-/// Set once `setup` has run: the editor window and the file scope are ready.
-/// A PDF opened from Finder that launches the app arrives before then
-/// (macOS sends it while the app is still starting), and must only wait.
-static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Starts that came before `setup` had run: until then the editor window and
+/// the file scope are not ready, and a PDF opened from Finder that launches the
+/// app (macOS sends it while the app is still starting) must only wait.
+static EARLY: starting::Early<(Vec<String>, String)> = starting::Early::new();
 
 /// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
 /// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
@@ -181,11 +192,11 @@ fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
     wait_for_editor(app, &files, None);
     // Still starting: `setup` lets the file be read, shows the editor, and
     // the page takes what waits when it boots.
-    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
+    if !EARLY.is_ready() {
         return;
     }
     allow_waiting(app, &files);
-    if quick::show_editor(app).is_none() {
+    if !quick::show_editor(app) {
         ring::log("finder opened: the editor window could not open");
     }
     announce_open(app);
@@ -443,11 +454,29 @@ fn read_file_bytes<R: Runtime>(
     read.map(tauri::ipc::Response::new)
 }
 
+/// Takes the folder the app was started in off the places Windows looks for a
+/// library in. Windows starts an app in the folder of the file that was double
+/// clicked, and a library that is asked for by its name and is nowhere else
+/// would be taken from there: from beside a PDF somebody sent (2027-01-01).
+/// The app's own folder and Windows' own stay. A Mac does not look there for
+/// an app that names its libraries in full, as this one does.
+fn forget_the_start_folder() {
+    #[cfg(windows)]
+    // SAFETY: an empty text, its closing zero alone, is what the call takes
+    // for this. It fails only for a text that is no path.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(&0);
+    }
+}
+
 /// Builds and runs the Tauri application. On iOS and Android (Tauri 2's
 /// mobile targets, not built yet: docs/STATUS.md) this is the app's entry
 /// point, as `main` is on the desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    forget_the_start_folder();
+    // Until this start is the app, or has handed its files to the one that is.
+    let turn = starting::turn();
     tauri::Builder::default()
         // First, so a second launch hands its file over before anything else
         // of it starts.
@@ -504,7 +533,8 @@ pub fn run() {
         })
         // Points warraq-render at the bundled PDFium and starts the core thread
         // before the window can invoke anything (see `core_bridge`).
-        .setup(|app| {
+        .setup(move |app| {
+            turn.over();
             // First: what holds the main thread up is written down (src/stall.rs).
             stall::start(app.handle());
             // Before any model works in this run: whether the last one ended in
@@ -592,7 +622,11 @@ pub fn run() {
             if editor {
                 quick::show_editor(app.handle());
             }
-            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
+            // The starts that came meanwhile, in their order: in the queue
+            // before the new window's page first asks for it.
+            for (args, cwd) in EARLY.ready() {
+                second_launch(app.handle(), args, cwd);
+            }
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -830,8 +864,6 @@ pub fn run() {
             system::open_default_apps,
         ]))
         .on_window_event(|window, event| {
-            // The last window of a run that is not kept in the background
-            // ends it: the ring's hidden window must not keep it alive.
             // A window with unsaved changes asks before it closes (src/quit.rs).
             if let WindowEvent::CloseRequested { api, .. } = event {
                 quit::close_asking(window, api);
@@ -852,12 +884,7 @@ pub fn run() {
                 quick::window_gone(app, window.label());
                 // Its chat's microphone closes with it.
                 ask::talk::closed(app, window.label());
-                let others = app.webview_windows().keys().any(|label| {
-                    label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
-                });
-                if !others && !ring::background() {
-                    app.exit(0);
-                }
+                ending::end_if_done(app, Some(window.label()));
                 return;
             }
             let WindowEvent::DragDrop(drag) = event else {
@@ -986,12 +1013,13 @@ pub fn run() {
         .expect("error while building Warraq")
         .run(|app, event| {
             // Kept ready in the background: closing the last window does not
-            // end the app (the tray's Quit does).
+            // end the app (the tray's Quit does). Nor while the next window
+            // is being made (src/ending.rs).
             if let tauri::RunEvent::ExitRequested {
                 api, code: None, ..
             } = &event
             {
-                if ring::background() {
+                if ring::background() || ending::window_coming() {
                     api.prevent_exit();
                 }
             }

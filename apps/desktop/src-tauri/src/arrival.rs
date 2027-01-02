@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindowBuilder};
 
-const LABEL: &str = "arrival";
+pub const LABEL: &str = "arrival";
 /// What the window shows. Payload: `{ way: "in" | "out", name, kind, picture, from: { x, y } | null }`.
 pub const ARRIVE_EVENT: &str = "arrival://file";
 /// How long the window stays after the last file came.
@@ -128,6 +128,7 @@ fn present<R: Runtime>(
                 if let Some(window) = later.get_webview_window(LABEL) {
                     let _ = window.hide();
                 }
+                crate::ending::soon(&later);
             });
         });
     });

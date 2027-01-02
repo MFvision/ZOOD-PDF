@@ -183,8 +183,8 @@ fn shown(doc: &Pdf, content: &[u8], fonts: &Dictionary) -> Vec<Shown> {
     out
 }
 
-/// Every word ZOOD wrote in the file, as another reader takes it.
-fn words(pdf: &[u8]) -> Vec<String> {
+/// What ZOOD wrote in the file, each page's and each form's by itself.
+fn written(pdf: &[u8]) -> Vec<Vec<Shown>> {
     let doc = Pdf::load_mem(pdf).unwrap();
     let mut streams: Vec<(Vec<u8>, Dictionary)> = Vec::new();
     for id in doc.get_pages().into_values() {
@@ -204,12 +204,27 @@ fn words(pdf: &[u8]) -> Vec<String> {
             streams.push((stream.get_plain_content().unwrap(), fonts.clone()));
         }
     }
+    let shown = |(content, fonts): &(Vec<u8>, Dictionary)| shown(&doc, content, fonts);
+    streams.iter().map(shown).collect()
+}
+
+/// The signs of a pair ZOOD wrote in the file, from left to right, as they are
+/// named there.
+fn signs(pdf: &[u8]) -> String {
+    let mut all: Vec<Shown> = written(pdf).into_iter().flatten().collect();
+    all.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let all = all.iter().flat_map(|g| g.text.chars());
+    all.filter(|c| "()[]«»".contains(*c)).collect()
+}
+
+/// Every word ZOOD wrote in the file, as another reader takes it.
+fn words(pdf: &[u8]) -> Vec<String> {
     let mut out = Vec::new();
-    for (content, fonts) in streams {
+    for glyphs in written(pdf) {
         let mut word = String::new();
         let mut last: Option<(f32, f32)> = None;
         let mut before: Option<(f32, String)> = None;
-        for g in shown(&doc, &content, &fonts) {
+        for g in glyphs {
             // A letter drawn twice in one place is taken for bold; MuPDF calls
             // a tenth of an em one place, and read Amiri's "ججه" as "جه".
             let again = before
@@ -475,4 +490,58 @@ fn a_scans_text_layer_and_a_signature_are_read_by_others() {
         text,
     );
     assert!(signed.is_empty(), "signature: {signed:#?}");
+}
+
+/// Chrome and Edge put a line of Arabic in the order it is read and turn every
+/// sign of it round: a sign is named in the file as it is seen. (Firefox and
+/// Poppler turn none, and have these turned.) Named as it was typed, "(نص)" in a header was found
+/// and copied as ")نص(".
+#[test]
+fn signs_are_named_as_they_are_seen() {
+    let text = "(نص) «قول» [بند] 1)";
+    let (blank, amiri) = (page("Page", "Inter-Variable"), font("Amiri-Regular"));
+    let mark = |mark: Value| {
+        let args = json!({ "mark": mark, "pages": [], "fontBlob": 1 });
+        made("marks.add", &args, vec![blank.clone(), amiri.clone()])
+    };
+    let field = json!({ "fields": [{
+        "page": 0, "kind": "text", "name": "a", "tooltip": "a",
+        "rect": [60.0, 400.0, 500.0, 430.0], "rtl": true,
+    }]});
+    let form = made("forms.create", &field, vec![blank.clone()]);
+    let filled = json!({ "values": [{ "name": "a", "value": text }] });
+    let signed = json!({
+        "p12Password": "warraq-test", "page": 0,
+        "rect": [60.0, 400.0, 500.0, 480.0], "lines": [text],
+        "time": 1_789_837_200, "offsetMinutes": 180,
+    });
+    let signer = repo("tests/fixtures/signatures/signer-rsa-legacy.p12");
+    let wrong: Vec<String> = [
+        (
+            "a header",
+            mark(json!({ "kind": "header", "slots": ["", text, ""], "size": 11 })),
+        ),
+        (
+            "a watermark",
+            mark(json!({ "kind": "watermark", "text": text, "size": 40, "rotation": 0 })),
+        ),
+        (
+            "a filled field",
+            made("forms.fill", &filled, vec![form, amiri.clone()]),
+        ),
+        (
+            "a signature",
+            made(
+                "signatures.sign",
+                &signed,
+                vec![blank.clone(), signer, amiri.clone()],
+            ),
+        ),
+    ]
+    .into_iter()
+    .map(|(place, pdf)| (place, signs(&pdf)))
+    .filter(|(_, named)| !named.contains("([]«»()"))
+    .map(|(place, named)| format!("{place}: {named}"))
+    .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

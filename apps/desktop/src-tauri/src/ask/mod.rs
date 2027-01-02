@@ -1167,6 +1167,8 @@ pub fn ask_hide<R: Runtime>(app: AppHandle<R>, state: State<'_, AskState>) {
     if let Some(front) = front {
         focus::restore(&front);
     }
+    // ZOOD's last window may have closed while the island was up.
+    crate::ending::soon(&app);
 }
 
 /// The island gives the keyboard back to the app in front before, and

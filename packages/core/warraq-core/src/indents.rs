@@ -80,8 +80,9 @@ type Places = Vec<(f32, f32)>;
 /// What is between the words of a row.
 #[derive(Default)]
 struct Gaps {
-    /// The words with more than a blank before them, by their numbers in it.
-    wide: Vec<usize>,
+    /// The words with more than a blank before them, by their numbers in it,
+    /// and where what comes after that begins.
+    wide: Vec<(usize, f32)>,
     /// How much wider that makes it than blanks would.
     loose: f32,
     /// What is between most of its words.
@@ -96,10 +97,17 @@ fn apart(words: &[(f32, f32)], size: f32, runs_on: bool) -> Gaps {
     let mut across: Vec<usize> = (0..words.len()).collect();
     across.sort_by(|a, b| words[*a].0.total_cmp(&words[*b].0));
     // Each gap with the word after it, where that is the next to be read too:
-    // words of the other direction stand the other way round.
-    let gaps: Vec<(f32, Option<usize>)> = (across.windows(2))
-        .map(|pair| (words[pair[1]].0 - words[pair[0]].1, pair))
-        .map(|(gap, pair)| (gap, (pair[1] == pair[0] + 1).then_some(pair[1])))
+    // words of the other direction stand the other way round. Where all that
+    // was read so far stands before the gap, the word after it is the next one,
+    // at whichever end of such words it stands.
+    let mut furthest = 0;
+    let gaps: Vec<(f32, Option<usize>)> = (across.windows(2).enumerate())
+        .map(|(n, pair)| {
+            furthest = pair[0].max(furthest);
+            let next = (pair[1] == pair[0] + 1).then_some(pair[1]);
+            let next = next.or_else(|| (furthest == n).then_some(n + 1));
+            (words[pair[1]].0 - words[pair[0]].1, next)
+        })
         .collect();
     let mut sizes: Vec<f32> = gaps.iter().map(|(gap, _)| *gap).collect();
     sizes.sort_by(f32::total_cmp);
@@ -113,17 +121,18 @@ fn apart(words: &[(f32, f32)], size: f32, runs_on: bool) -> Gaps {
             && !even
             && (!runs_on || (sizes.len() > 1 && gap > WIDER_THAN_OTHERS * usual))
     };
-    let wide: Vec<(f32, usize)> = (gaps.iter())
-        .filter_map(|(gap, next)| Some((*gap, (*next)?)).filter(|(gap, _)| wide(*gap)))
+    let wide: Vec<(f32, usize, f32)> = (gaps.iter().zip(&across[1..]))
+        .filter_map(|((gap, next), at)| Some((*gap, (*next)?, words[*at].0)))
+        .filter(|(gap, ..)| wide(*gap))
         .collect();
     let blank = if usual > WIDE * size {
         BLANK * size
     } else {
         usual.max(0.0)
     };
-    let loose = wide.iter().map(|(gap, _)| (gap - blank).max(0.0)).sum();
+    let loose = wide.iter().map(|(gap, ..)| (gap - blank).max(0.0)).sum();
     Gaps {
-        wide: wide.into_iter().map(|(_, word)| word).collect(),
+        wide: wide.into_iter().map(|(_, word, at)| (word, at)).collect(),
         loose,
         usual: Some(usual),
     }
@@ -237,7 +246,7 @@ impl Indents {
                 if before > first_word {
                     stops.push((before, from));
                 }
-                stops.extend(gaps.wide.into_iter().map(|n| (before + n, placed[n].0)));
+                stops.extend(gaps.wide.into_iter().map(|(n, at)| (before + n, at)));
                 if !text.is_empty() {
                     text.push(' ');
                     places = places.map(|mut all: Places| {
@@ -256,11 +265,13 @@ impl Indents {
                 out.rows.push((first_word, out.words.len() - 1));
             }
             if rows.is_empty() {
-                // Where the letter begins that comes after the number.
+                // Where the words begin that come after the number. Of words of
+                // the other direction the first letter stands at the far end.
                 marked = marker_and_words(&text).and_then(|(_, at)| {
                     let letter = text.get(..at)?.chars().count();
-                    let (from, _) = places.as_ref()?.get(letter)?;
-                    Some(*from).filter(|from| *from > start)
+                    let words = places.as_ref()?.get(letter..)?.iter();
+                    let from = words.map(|place| place.0).fold(f32::MAX, f32::min);
+                    Some(from).filter(|from| *from > start && *from < f32::MAX)
                 });
             }
             // The direction is that of the most of it: a number has none.

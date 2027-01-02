@@ -21,14 +21,16 @@ type Keep = (move: () => void) => boolean;
  * Listened for from the start, since EmbedPDF's own plugins come later than
  * the first key can.
  */
-export function installEarlyMoves(onceThere: Keep, onceArrived: Keep): () => void {
+export function installEarlyMoves(onceThere: Keep, onceArrived: Keep, afterOthers: Keep): () => void {
   const pages = () => {
     const viewer = document.querySelector<HTMLElement>('.embed-viewer');
     return viewer && viewer.offsetParent !== null ? viewer : null;
   };
 
   const onKey = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || !readingKey(event)) return;
+    const plain = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+    const aside = plain && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+    if (event.defaultPrevented || (!aside && !readingKey(event))) return;
     const viewer = pages();
     if (!viewer || isCovered()) return;
     const path = event.composedPath();
@@ -39,7 +41,8 @@ export function installEarlyMoves(onceThere: Keep, onceArrived: Keep): () => voi
     const { key, shiftKey } = event;
     const again = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }));
     // Waited for, or on its way and not on screen yet: End pressed then was lost in going to the page.
-    if (!onceThere(again) && !onceArrived(again)) return;
+    // An arrow to the side is EmbedPDF's own, and waits only for the keys before it.
+    if (aside ? !afterOthers(again) : !onceThere(again) && !onceArrived(again)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };

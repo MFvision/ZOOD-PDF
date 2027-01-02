@@ -42,7 +42,7 @@ using System; using System.Diagnostics; using System.IO;
 public static class Shell {
   public static string Program; public static string State; public static bool Keeps; static bool chosen = true;
   public static bool SetProcessDPIAware() { return true; }
-  public static bool HasEditorWindow(int pid) { return File.Exists(Path.Combine(State, "window." + pid)); }
+  public static int EditorWindows(int pid) { return Directory.GetFiles(State, "window." + pid + ".*").Length; }
   public static int OpenWithClass(string file, string fileClass) {
     var info = new ProcessStartInfo(Program); info.ArgumentList.Add(file); info.UseShellExecute = false;
     Process.Start(info); return 0;

@@ -51,6 +51,8 @@ import type { RedactionMark, ViewCommand, ViewToggles } from '../embed/embedCont
 import { installViewText } from '../embed/embedText';
 import { keepPlace } from '../embed/samePlace';
 import { tookToo } from '../redact/tookToo';
+import type { RedactAnswer } from '../redact/tookToo';
+import { keptOnDevice } from '../ai/chat/kept';
 import { emptyRequiredFields } from '../forms/requiredFields';
 import { uuidV4 } from '@embedpdf/models';
 import { loadEditFont, loadFieldFaces } from '../edit/editFont';
@@ -79,7 +81,8 @@ import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
 import { getSettings, subscribeSettings } from './settings';
-import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
+import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
+import type { KeptFile } from '../history/versions';
 import { drawPages, mountSheet } from '../print/printPages';
 import { keepFirstPage } from '../home/recentPicture';
 import { letGoOf } from '../library/sources';
@@ -200,9 +203,10 @@ export interface OpenOptions {
    * that tab shows them, in place of what the file on disk holds. `copy` is
    * the key of its safety copy, which becomes the tab's own
    * (`adoptRecovery`). `beside` is the name it opens under in a tab of its
-   * own, when that tab has newer work not saved yet.
+   * own, when that tab has newer work not saved yet. `takenOut`: something
+   * was redacted in it (`history/versions.ts`).
    */
-  recovered?: { copy: string; beside: string };
+  recovered?: { copy: string; beside: string; takenOut?: boolean; saved?: string };
   /**
    * Opened from outside the window (double-clicked in Explorer, "Open with",
    * a second launch): the person asked for this file by name, so twelve open
@@ -358,7 +362,7 @@ export interface AppServices {
   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
   embedOpened: () => void;
   /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
-  embedLoaded: (bytes: ArrayBuffer) => void;
+  embedLoaded: (bytes: ArrayBuffer, id: string) => void;
   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
   viewFailed: (firstOpen: boolean) => void;
   /** Runs one of the EmbedPDF viewer's registered commands (ADR-0007). */
@@ -531,6 +535,10 @@ export interface AppServices {
   readForSave: () => Promise<ReadAt<Uint8Array<ArrayBuffer>> | null>;
   /** The state of the document on screen now, as `readForSave` numbers it: the same number is the same file. */
   documentGeneration: () => number;
+  /** Something was taken out of tab `tab`'s document for good (Redact) since it was last saved. */
+  takenOutUnsaved: (tab: number) => boolean;
+  /** The file of a tab as it was opened or last saved; null when that is not known. */
+  fileAsSaved: (tab: number) => Promise<ArrayBuffer | null>;
   /** The file of `generation` was written: "Edited" goes only if nothing changed since. True when it went. */
   markSaved: (generation: number) => boolean;
   /** Where Save writes while `target` claims it; `null` gives Save back to the device. */
@@ -818,6 +826,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const embedBytesRef = useRef<ArrayBuffer | null>(null);
   const redactedRef = useRef(false);
   /**
+   * Something was taken out of a tab's document for good (Redact), and the
+   * file was not saved since: the generation that first had it out. The save
+   * that writes it takes the copies from before away (`savedWithoutIt`).
+   */
+  const takenOutAt = useRef(new Map<number, number>());
+  /**
    * The view is given another file (null: it is closed). The only way to do
    * it: from here a read takes these bytes, until the view has loaded them
    * (`readView`). At once, and never again when React draws them: an effect
@@ -1036,15 +1050,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changes, viewChanges, pageCopies, penSettled],
   );
 
+  /** The file of tab `key` as it was opened or last saved; null when that is not known. */
+  const fileAsSaved = useCallback(async (key: number): Promise<ArrayBuffer | null> => {
+    if (key === activeTabRef.current) return savedBytesRef.current;
+    const tab = tabsRef.current.find((one) => one.key === key);
+    return (await (tab?.saved ?? tab?.parked)?.arrayBuffer()) ?? null;
+  }, []);
   /**
    * Whether `bytes` are the file tab `key` was opened from, or last saved as:
    * what is on the disk, whatever was done in the tab since. True when that
    * is not known: nothing is then said to have changed.
    */
   const holds = useCallback(async (tab: DocTab<SaveTarget>, bytes: ArrayBuffer): Promise<boolean> => {
-    const own = tab.key === activeTabRef.current ? savedBytesRef.current : await (tab.saved ?? tab.parked)?.arrayBuffer();
+    const own = await fileAsSaved(tab.key);
     return !own || sameBytes(own, bytes);
-  }, []);
+  }, [fileAsSaved]);
 
   /** The tab this file is already open in, with the same things in it. */
   const tabHolding = useCallback(
@@ -1388,7 +1408,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         pictureBlocked.current = false;
         // One that could not be kept again stays where it was, for the next start.
         if (options?.recovered) {
-          void adoptRecovery(options.recovered.copy, live, { name: file.name, bytes: kept, path: nativePathOf(file) }).catch(onlyLogged('keeping the copy of work brought back'));
+          // (Of the file as it is now: whatever is done to it from here comes after.)
+          if (options.recovered.takenOut) takenOutAt.current.set(live, truth.generation());
+          void adoptRecovery(options.recovered.copy, live, { name: file.name, bytes: kept, path: nativePathOf(file), ...(options.recovered.takenOut && { takenOut: true }), ...(options.recovered.saved && { saved: options.recovered.saved }) }).catch(onlyLogged('keeping the copy of work brought back'));
         }
         // A file from a drive is listed with its drive, and pictured there
         // under the drive's own key (`cloud/`) — not among this device's.
@@ -2086,7 +2108,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * EmbedPDF has loaded the bytes it was given: from here its own copy is
    * the one to read. Until then the bytes themselves are (`docTruth.ts`).
    */
-  const embedLoaded = useCallback((bytes: ArrayBuffer) => truth.viewLoaded(bytes), [truth]);
+  const embedLoaded = useCallback((bytes: ArrayBuffer, id: string) => truth.viewLoaded(bytes, id), [truth]);
 
   /** EmbedPDF opened a file: a switch back to it is complete. */
   const embedOpened = useCallback(() => {
@@ -2127,6 +2149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       },
       onHistory: setEmbedHistory,
       onChange: () => {
+        truth.viewChanged();
         truth.changed();
         // Something drawn or filled in: what had been undone before it can no
         // longer be redone, or the redo would put back a file without it.
@@ -2337,6 +2360,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // to bytes it has not loaded, so they are the file. This used to wait
     // for the view, up to 20 s, and then asked it anyway: on a 95-page file
     // Save wrote the page that had just been deleted (2026-12-21).
+    // Unless something was done there all the same: then the page showed
+    // another document than the one in front. Save waits until it shows the
+    // right one, or says it could not save; it never says "saved" of a file
+    // without what the person just did.
+    if (truth.viewStrayed()) await truth.whenViewCaughtUp(HANDOVER_LIMIT_MS);
     const behind = truth.viewBehind<ArrayBuffer>();
     // A copy: the caller may hand its bytes to the engine, which takes them over.
     if (behind) return { bytes: behind.slice(0), generation: truth.generation() };
@@ -2349,6 +2377,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // tool down before then discards them — a first attempt at this did exactly
     // that — so while a drawing tool is active, Save waits the strokes out.
     const id = provides<{ getActiveDocumentId(): string | null }>('document-manager')?.getActiveDocumentId();
+    // Another document on the page than the one in front: its bytes are never this file's.
+    if (!truth.viewShows(id ?? null)) throw new NotCurrentError();
     if (id) {
       const scope = provides<{
         forDocument(documentId: string): {
@@ -3016,6 +3046,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (change: (copy: RemoteDocument) => Promise<boolean>) => viewChanges.track(changePagesInViewNow(change)),
     [viewChanges, changePagesInViewNow],
   );
+  /** The document on screen has something out of it for good: said once it has taken its place. */
+  const tookOutForGood = useCallback(() => {
+    const tab = activeTabRef.current;
+    if (tab !== null && !takenOutAt.current.has(tab)) takenOutAt.current.set(tab, truth.generation());
+  }, [truth]);
+  const takenOutUnsaved = useCallback((tab: number) => takenOutAt.current.has(tab), []);
   /**
    * Apply redactions, made as a tool makes a change: on the file as it is on
    * screen, by Warraq's core, and what comes of it takes the document's
@@ -3032,7 +3068,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!own || generation === undefined) throw new NotCurrentError();
         return await underWay(
           (async () => {
-            const { result, blobs } = await client.callStatic<{ comments: number; fields: number; imagesRemoved: number }>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
+            const { result, blobs } = await client.callStatic<RedactAnswer>('redact.applyWaiting', { password: passwordRef.current ?? null, names }, [own]);
             // Pressed twice: the first press applied them.
             if (!blobs[0]) return true;
             if (!writtenIsCurrent(truth, generation) || !truth.settled()) throw new NotCurrentError();
@@ -3040,6 +3076,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             // The copies kept for Undo hold what was taken out, and so does
             // every update of the bytes from before.
             setHistory(EMPTY_EDIT_STACK);
+            tookOutForGood();
             clearFailure('redactApply');
             dispatch({ type: 'TOOK_TOO', took: tookToo(activeTabRef.current, result) });
             return true;
@@ -3053,7 +3090,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [client, truth, underWay, stillOpen, setHistory],
+    [client, truth, underWay, stillOpen, setHistory, tookOutForGood],
   );
   const applyingRedactions = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
@@ -3658,8 +3695,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refuseStale();
       }
       await replaceCurrentFile(bytes, { before });
+      if (options?.forgetHistory) tookOutForGood();
     },
-    [changes, truth, readDocument, replaceCurrentFile],
+    [changes, truth, readDocument, replaceCurrentFile, tookOutForGood],
   );
 
   /** `replaceFile`, for the panels: a file made from an older state of the document is refused. */
@@ -4009,7 +4047,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    * After a save (Settings › History): the file as it was before goes to its
    * earlier versions, and the tab needs no recovery copy any more.
    */
-  const afterSave = useCallback((bytes: Uint8Array<ArrayBuffer>, name: string) => {
+  const afterSave = useCallback((bytes: Uint8Array<ArrayBuffer>, name: string, withoutIt: boolean) => {
     const tab = activeTabRef.current;
     const path = tabsRef.current.find((one) => one.key === tab)?.path;
     const before = savedBytesRef.current;
@@ -4017,10 +4055,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     savedBytesRef.current = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer : bytes.slice().buffer;
     // The save itself is done. An earlier version that could not be kept is
     // said: File › Earlier versions was simply shorter, with no word why.
-    if (before) void orReport('versionKeep', () => keepVersion(fileKey(name, path), name, before), { again: true });
+    // Not one that still holds what was taken out for good (`savedWithoutIt`).
+    if (withoutIt) {
+      if (tab !== null) takenOutAt.current.delete(tab);
+    } else if (before && tab !== null) {
+      const now = savedBytesRef.current;
+      void orReport('versionKeep', () => keepVersion({ tab, name, path, saved: before }, now), { again: true });
+    }
     // Only drops a recovery copy that is no longer needed; one left behind is offered once and harms nothing.
     if (tab !== null) void noteSaved(tab, bytes).catch(onlyLogged('dropping the recovery copy after a save'));
   }, []);
+
+  /**
+   * The file of `generation`, tab `tab`'s, was written to `path` (none: it is
+   * known by its name). True when something was taken out of it for good
+   * since the save before. What the app keeps of the file from then goes:
+   * File › Versions offered the words back one click away, and the Library
+   * went on finding them (2027-01-01). Of this file alone: saved as a new
+   * one, the original is as it was, and so are its versions.
+   */
+  const savedWithoutIt = useCallback(
+    (tab: number | null, generation: number, bytes: Uint8Array<ArrayBuffer>, name: string, path: string | undefined): boolean => {
+      const since = tab === null ? undefined : takenOutAt.current.get(tab);
+      if (tab === null || since === undefined || since > generation) return false;
+      // Before `afterSave` puts the new one in its place.
+      const before = fileAsSaved(tab);
+      const forget = async () => {
+        const file: KeptFile = { tab, name, path, saved: await before };
+        // What the AI wrote of a document is kept by its words, not by its file: all of it, and written again when asked.
+        await Promise.all([forgetKept(file), keptOnDevice().clear(), path && (await import('../library/reread')).rereadInLibrary(client, path, bytes.slice().buffer)]);
+      };
+      const clear = () => void orReport('takenOut', forget, { again: true, retry: clear });
+      clear();
+      return true;
+    },
+    [client, fileAsSaved],
+  );
 
   /**
    * The file of `generation` was written. "Edited" goes only if that is
@@ -4093,27 +4163,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
         refused = checks?.takeRefused() ?? null;
         unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
         backToBox?.();
+        // The tab it was read from: another may be chosen while it is written.
+        const live = activeTabRef.current;
+        const from = tabsRef.current.find((tab) => tab.key === live)?.path;
+        let path = from;
         const target = toDevice ? null : saveTarget.current;
         if (target) {
           const outcome = await target.save(bytes, name);
           if (!outcome.saved) return false;
           forgetRecentThumbnail(name);
-          if (markSaved(generation)) afterSave(bytes, name);
+          const withoutIt = savedWithoutIt(live, generation, bytes, name, from);
+          if (markSaved(generation)) afterSave(bytes, name, withoutIt);
           saved(outcome.toast);
           return true;
         }
         if (isTauriHost()) {
           // The panel opens beside the file, not in the last folder used
           // (Downloads, on the owner's PC). Cancelling it is not a failure.
-          const live = activeTabRef.current;
           const drive = saveTarget.current;
-          const from = tabsRef.current.find((tab) => tab.key === live)?.path;
           const written = await saveDocumentFile(bytes, besideFile(from, pdfFileName(name)));
           if (!written) return false;
           // A file that lives in a drive stays that one: this was a copy of it.
           if (!drive) {
             becomeFile(live, written, bytes.byteLength);
-            name = written.name;
+            ({ name, path } = written);
           }
         } else {
           downloadPdf(bytes, name);
@@ -4123,7 +4196,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // when the file is next opened (home/recentPicture.ts).
         forgetRecentThumbnail(name);
         // A copy on the device of a file that lives in a drive is not that file saved.
-        if ((!toDevice || !saveTarget.current) && markSaved(generation)) afterSave(bytes, name);
+        if (!toDevice || !saveTarget.current) {
+          const withoutIt = savedWithoutIt(live, generation, bytes, name, path);
+          if (markSaved(generation)) afterSave(bytes, name, withoutIt);
+        }
         saved('file.saved');
         return true;
       } catch (error) {
@@ -4140,7 +4216,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [readForSave, markSaved, afterSave, becomeFile],
+    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt],
   );
   useEffect(() => {
     saveForClose.current = () => save(false);
@@ -4261,6 +4337,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       bytesForSave,
       readForSave,
       documentGeneration: truth.generation,
+      takenOutUnsaved,
+      fileAsSaved,
       markSaved,
       claimSave,
       saveClaim,
@@ -4360,6 +4438,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       bytesForSave,
       readForSave,
       truth,
+      takenOutUnsaved,
+      fileAsSaved,
       markSaved,
       claimSave,
       saveClaim,

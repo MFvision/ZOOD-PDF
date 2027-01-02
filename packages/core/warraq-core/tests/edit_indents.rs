@@ -204,6 +204,28 @@ fn a_corrected_text_begins_its_rows_where_it_did() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// An item that begins with words of the other language ("1. Outlook لا يعمل",
+/// "3. شركة نور signs"): the first letter read after the number is the far
+/// end of them. Taken for the place the words begin at, it moved them away
+/// from the number by as much as they are wide (2027-01-02). The same after
+/// a label with room behind it. `first-words.pdf` was printed by Chrome.
+#[test]
+fn words_of_the_other_language_stay_beside_their_number() {
+    let sample = || open("fixtures/edit/first-words.pdf");
+    let mut wrong = vec![];
+    for page in 0..2 {
+        let texts = sample().paragraphs(page).unwrap();
+        for (text, said) in texts.iter().map(|text| &text.text).enumerate() {
+            let mut doc = sample();
+            let was = rows(&doc, page, text);
+            let at = write(&mut doc, page, text, &corrected(said), None);
+            let what = moved(&was, &rows(&doc, page, at));
+            wrong.extend(what.iter().map(|what| format!("{said:.30}: {what}")));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The rows of a justified text that are full end where they did.
 #[test]
 fn a_justified_text_keeps_both_its_edges() {

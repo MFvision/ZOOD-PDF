@@ -286,4 +286,23 @@ describe('a sheet you can add up', () => {
     expect(styles).toContain('<color rgb="FFFFFFFF"/>');
     expect(styles).toContain('<left style="thin">');
   });
+
+  it('a shade that slowly changes down a table leaves no cell white', () => {
+    const rows = 12;
+    const found: TableItem = { ...table(Array.from({ length: rows }, (_, r) => [cell(`n${r}`)]), 'ltr'), left: 0, top: 0, heights: Array.from({ length: rows }, () => 20) };
+    const rgba = new Uint8Array(80 * 20 * rows * 4);
+    const green = (y: number) => [0xa1 + y * 0.1, 0xc9 + y * 0.06, 0x53 + y * 0.2].map(Math.round) as [number, number, number];
+    for (let y = 0; y < 20 * rows; y += 1) for (let x = 0; x < 80; x += 1) rgba.set([...green(y), 255], (y * 80 + x) * 4);
+    fillCells(found, rgba, 80, 20 * rows, 1);
+    found.rows.forEach((row, r) => {
+      const [fill, middle] = [row[0]!.fill, green(r * 20 + 10)];
+      expect(fill, `row ${r}`).toBeDefined();
+      middle.forEach((v, k) => expect(Math.abs(parseInt(fill!.slice(k * 2, k * 2 + 2), 16) - v)).toBeLessThanOrEqual(4));
+    });
+    // Half one colour and half another is neither.
+    for (let y = 0; y < 20; y += 1) for (let x = 0; x < 80; x += 1) rgba.set(x < 40 ? [200, 40, 40, 255] : [40, 40, 200, 255], (y * 80 + x) * 4);
+    const two: TableItem = { ...table([[cell('a')]], 'ltr'), left: 0, top: 0, heights: [20] };
+    fillCells(two, rgba, 80, 20, 1);
+    expect(two.rows[0]![0]!.fill).toBeUndefined();
+  });
 });

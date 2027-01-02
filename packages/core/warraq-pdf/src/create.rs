@@ -1380,7 +1380,7 @@ impl<'a> Typesetter<'a> {
             return;
         }
         // A bracket in a right-to-left run is drawn mirrored: "(" shows as
-        // ")". Its glyph reads as the shape it shows, as in Word's PDFs, so
+        // ")". Its glyph reads as the shape it shows (`show::as_seen`), so
         // a reader that puts the line in reading order turns it back and
         // "(FCFS)" never comes out as ")FCFS(".
         let rtl: Vec<std::ops::Range<usize>> = visual_runs_in(&text, Some(dir))

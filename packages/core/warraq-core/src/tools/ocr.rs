@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{args, Reply};
-use crate::CoreError;
+use crate::{CoreError, Document};
 
 #[derive(Deserialize, Serialize, Clone)]
 struct Word {
@@ -71,6 +71,27 @@ fn pdf_date(date: Option<&str>) -> &str {
             d
         }
         _ => "D:20000101000000Z",
+    }
+}
+
+#[derive(Deserialize)]
+struct Look {
+    page: usize,
+    scale: f32,
+}
+
+pub fn call(doc: &Document, name: &str, json: &str) -> Result<Reply, CoreError> {
+    match name {
+        // The page to read words off. Not `render_page`: in the computer app
+        // PDFium paints that one, and a scan was read there from another
+        // picture than the one its reading was tried on (2027-01-01).
+        "look" => {
+            let a: Look = args(json)?;
+            let bitmap = doc.look_at_page(a.page, a.scale)?;
+            let size = serde_json::json!({ "width": bitmap.width, "height": bitmap.height });
+            Ok(Reply::of(&size)?.with_blob(bitmap.rgba))
+        }
+        _ => Err(CoreError::UnknownOp(format!("ocr.{name}"))),
     }
 }
 

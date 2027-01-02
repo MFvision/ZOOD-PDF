@@ -90,6 +90,18 @@ async function poseAsMac(page: Page): Promise<void> {
 }
 
 /**
+ * Types an answer over what a form's box holds, key by key. `fill()` puts the
+ * words into the box by script: it filled in forms in which no key a person
+ * pressed arrived (2027-01-02).
+ */
+export async function typeAnswer(box: Locator, words: string): Promise<void> {
+  await box.click();
+  await box.press('ControlOrMeta+a');
+  if (words) await box.page().keyboard.type(words, { delay: 5 });
+  else await box.press('Delete');
+}
+
+/**
  * Every test fails if anything leaves the app, or if the app asks for a file
  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
  * box; Warraq must not (N1, N7). A request the CSP blocks, or one that comes
@@ -342,11 +354,12 @@ export async function useAction(page: Page, name: string): Promise<string> {
 /** The box words are typed in on a page of the reading view; there once the page was clicked with the text tool. */
 export const typingOnPage = (page: Page): Locator => page.locator('.embed-text textarea');
 
-/** Marked but not yet applied redactions, as EmbedPDF counts them. */
+/** Marked but not yet applied redactions, as EmbedPDF counts them; -1 while it has no document open yet. */
 export async function pendingRedactions(page: Page): Promise<number> {
   return page.evaluate(async () => {
     const registry = await (document.querySelector('embedpdf-container') as unknown as EmbedElement).registry;
     const id = registry.getPlugin('document-manager')?.provides?.().getActiveDocumentId() ?? '';
+    if (!id) return -1;
     return Number(registry.getPlugin('redaction')?.provides?.().forDocument(id).getState().pendingCount ?? 0);
   });
 }

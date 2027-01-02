@@ -158,6 +158,39 @@ fn ask_zood_presses_keys_and_the_mouse_through_its_hands_only() {
     );
 }
 
+/// A library runs with all the app may do. Opened by a double click, the app
+/// is started in the PDF's folder, and a library asked for by name alone may
+/// be one lying beside the PDF (PDFium was, 2027-01-01).
+#[test]
+fn a_library_is_loaded_from_a_folder_that_is_known() {
+    hold(
+        &["LoadLibrary", "Library::new(", "Pkcs11::new(", "dlopen("],
+        &[],
+        &[
+            (
+                "share.rs",
+                2,
+                "Windows' mail library, from Windows' own folder only (the import and the call)",
+            ),
+            (
+                "signing.rs",
+                1,
+                "a smart card's module, by the full path `module_path` lets through",
+            ),
+        ],
+        "Name the library by its full path, in a folder that is the app's or the system's.",
+    );
+    let sources = sources();
+    assert!(sources["share.rs"].contains("LOAD_LIBRARY_SEARCH_SYSTEM32,\n        );"));
+    // And for the libraries other crates and Windows itself load by name:
+    // before anything else, the folder the app was started in is taken off
+    // the places Windows looks in.
+    assert!(sources["lib.rs"].contains("pub fn run() {\n    forget_the_start_folder();\n"));
+    assert!(sources["lib.rs"].contains("SetDllDirectoryW(&0)"));
+    // A build for people takes no folder named from outside.
+    assert!(sources["core_bridge.rs"].contains("cfg!(debug_assertions) && dir.is_absolute()"));
+}
+
 #[test]
 fn the_reader_of_sources_leaves_out_comments_and_tests_only() {
     let text =

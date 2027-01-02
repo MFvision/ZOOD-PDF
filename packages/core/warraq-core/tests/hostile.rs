@@ -1071,6 +1071,37 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
             ],
         ),
     );
+    // Letters a page draws itself are measured, to tell whether they are bold.
+    let long = "0 0 m 1 1 l ".repeat(20_000);
+    let deep = "q ".repeat(50_000);
+    let matrices = "1e10 0 0 1e10 0 0 cm ".repeat(200);
+    for (case, matrix, letter) in [
+        ("empty", "0.001 0 0 0.001 0 0", ""),
+        ("endless numbers", "0.001 0 0 0.001 0 0", "1e38 1e38 m -1e38 1e38 l 1e400 -1e38 l 99999999999999999999999999999999999999999999 0 l h f"),
+        ("endless curves", "0.001 0 0 0.001 0 0", "0 0 m 1e30 1e30 1e30 1e30 1e30 1e30 c 0 0 0 0 v 0 0 0 0 y h f"),
+        ("one point", "0.001 0 0 0.001 0 0", "5 5 m 5 5 l h f"),
+        ("no end", "0.001 0 0 0.001 0 0", long.as_str()),
+        ("deep", "0.001 0 0 0.001 0 0", deep.as_str()),
+        ("many matrices", "0.001 0 0 0.001 0 0", matrices.as_str()),
+        ("garbage", "0.001 0 0 0.001 0 0", "<<>>(((( m l c h f [ ] /x BT ET 1 2 3 4 5 6 7 8 9 c Q Q Q cm 1 cm BI ID"),
+        ("a matrix of nothing", "0 0 0 0 0 0", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+        ("a short matrix", "0.001", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+        ("an endless matrix", "1e38 0 0 1e38 0 0", "0 0 m 0 700 l 90 700 l 90 0 l h f"),
+    ] {
+        let font = format!("<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [{matrix}] /CharProcs << /a 7 0 R /b 7 0 R /c 5 0 R /d 99 0 R >> /Encoding << /Differences [97 /a /b /c /d] >> /FirstChar 97 /LastChar 100 /Widths [500 500 500 500] /FontDescriptor 6 0 R /Resources << >> >>");
+        add(
+            &format!("a letter the page draws itself: {case}"),
+            page_with(
+                b"BT /F1 12 Tf 72 700 Td (abab) Tj ET",
+                "<< /Font << /F1 5 0 R >> >>",
+                &[
+                    s(&font),
+                    s("<< /Type /FontDescriptor /FontName /ABCDEF+Cairo-Regular /Flags 4 >>"),
+                    stream("", format!("500 0 d0 {letter}").as_bytes()),
+                ],
+            ),
+        );
+    }
     add(
         "simple font with /Differences past 255 and /FirstChar > /LastChar",
         page_with(
@@ -1741,6 +1772,24 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
         add(
             "a table of eight thousand cells",
             page(&content, "", vec![]),
+        );
+    }
+    {
+        // Each answer on a form's line of signs is told from that line.
+        let (mut line, mut lines) = (String::from("BT /F1 1 Tf\n"), String::from("BT /F1 1 Tf\n"));
+        for k in 0..15_000 {
+            let x = k as f32 * 0.038;
+            line += &format!("1 0 0 1 {x:.3} 700 Tm (____) Tj 1 0 0 1 {x:.3} 700 Tm (a) Tj\n");
+            let (x, y) = (k / 800 * 30, 840 - k % 800);
+            lines += &format!("1 0 0 1 {x} {y} Tm (________) Tj 1 0 0 1 {x}.5 {y} Tm (a b) Tj\n");
+        }
+        add(
+            "fifteen thousand answers on one line",
+            page(&line, "", vec![]),
+        );
+        add(
+            "fifteen thousand lines with an answer",
+            page(&lines, "", vec![]),
         );
     }
     v
@@ -2833,6 +2882,66 @@ fn large_points_under_many_marks_never_stop_a_redaction() {
         });
         eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
         check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Whose a sign between two letters is, is asked of a page when a redaction
+/// meets one (L132). Every letter of these pages meets one: side by side, all
+/// at one place, and with more signs at a place than a letter carries.
+#[test]
+fn signs_between_letters_never_stop_a_redaction() {
+    if !optimised_or_asked("signs_between_letters_never_stop_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let font = "<< /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+                /FirstChar 65 /LastChar 66 /Widths [500 0] >> >> >>";
+    let page = |show: String| {
+        let content = format!("BT /F 10 Tf 1 0 0 1 50 700 Tm {show} ET");
+        page_with(content.as_bytes(), font, &[])
+    };
+    let pairs = 40_000;
+    let cases = [
+        (
+            "side by side",
+            format!("0.2 Tz ({}) Tj", "AB".repeat(pairs)),
+        ),
+        (
+            "at one place",
+            format!("[{}] TJ", "(AB) 500 ".repeat(pairs)),
+        ),
+        (
+            "many at each place",
+            format!(
+                "0.2 Tz ({}) Tj",
+                format!("A{}", "B".repeat(99)).repeat(pairs / 50)
+            ),
+        ),
+    ];
+    // Every second stripe of the page goes.
+    let rects: Vec<String> = (0..200)
+        .map(|i| {
+            let x = 50.0 + i as f32 * 2.0;
+            format!(r#"{{"x":{x},"y":70,"width":1,"height":90}}"#)
+        })
+        .collect();
+    let marks = format!(
+        r#"{{"marks":[{{"page":0,"rects":[{}]}}]}}"#,
+        rects.join(",")
+    );
+    let mut failures = vec![];
+    for (name, show) in cases {
+        let bytes = page(show);
+        let len = bytes.len();
+        let marks = marks.clone();
+        let outcome = measured(name, move || {
+            let out = call_static("redact.apply", &marks, vec![bytes]).unwrap();
+            let report: serde_json::Value = serde_json::from_str(&out.json).unwrap();
+            assert!(report["glyphs"].as_u64().unwrap() > 10_000, "{report}");
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, len, &outcome, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

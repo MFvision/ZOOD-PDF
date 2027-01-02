@@ -167,6 +167,17 @@ export type PreparePixels = (
   dpi: number,
 ) => Promise<{ page: RenderedPageData; angle: number }>;
 
+/**
+ * Page `index` as it is read. Not `render_page`: in the computer app that one
+ * is painted by PDFium, so a scan was read there from another picture than in
+ * a browser, and words were found in one and not the other (2027-01-01).
+ */
+async function lookAt(doc: Pick<RemoteDocument, 'call'>, index: number, scale: number): Promise<RenderedPageData> {
+  const { result, blobs } = await doc.call<{ width: number; height: number }>('ocr.look', { page: index, scale });
+  if (!blobs[0]) throw new Error('E_RENDER: no picture of the page');
+  return { ...result, rgba: new Uint8ClampedArray(blobs[0]) };
+}
+
 /** What `scanOf` asks of an open file. */
 type PageReader = Pick<RemoteDocument, 'extract_text' | 'text_lines' | 'pageSizes' | 'call'>;
 
@@ -299,7 +310,7 @@ export async function readPagesWith(doc: RemoteDocument, how: ReadPagesOptions):
       onProgress({ page: k + 1, of: targets.length });
       const size = doc.pageSizes[index] ?? [612, 792];
       const scale = renderScale(size);
-      const drawn = await doc.render_page(index, scale);
+      const drawn = await lookAt(doc, index, scale);
       const { page: render, angle: slant } = await prepare(drawn, options.cleanup, scale * 72);
       if (signal?.aborted) break;
       drawRgba(canvas, render);

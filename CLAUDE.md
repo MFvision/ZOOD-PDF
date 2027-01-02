@@ -204,6 +204,11 @@ cargo test --manifest-path packages/core/Cargo.toml
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --test tool_pages  # one suite
 cargo check --manifest-path packages/core/Cargo.toml --target wasm32-unknown-unknown -p warraq-core
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ffi ffi::  # iOS C ABI
+# the same tests as the Mac app is built, PDFium painting (Windows has no PDFium; pip install pypdfium2;
+# a target folder of its own). A run without it says nothing about the Mac (2027-01-01).
+PDFIUM_LIB_DIR=$(python3 -c "import pypdfium2_raw,os;print(os.path.dirname(pypdfium2_raw.__file__))") \
+  CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo test --manifest-path packages/core/Cargo.toml \
+  --features warraq-core/pdfium,warraq-render/pdfium
 
 # Desktop host (a Mac or Windows; it does not compile in a Linux cloud session)
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
@@ -218,6 +223,10 @@ scripts/ci/dry-run/open-checks.sh
 pnpm build:core && pnpm --filter @warraq/web build
 pnpm --filter @warraq/web exec playwright test e2e/compress.spec.ts   # one spec
 pnpm --filter @warraq/web e2e                                         # all of them (long)
+# Browser tests, the Mac app's way: native engine, PDFium painting (Windows paints as a browser does)
+CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo build --profile ios --manifest-path packages/core/Cargo.toml \
+  -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium --example computer_core
+pnpm --filter @warraq/web exec playwright test -c playwright.computer.config.ts e2e/export-office.spec.ts
 ```
 
 Everything CI runs, with one verdict (the Mac; the script is zsh):
@@ -346,6 +355,9 @@ The engine (Rust):
 - **A tool's work is an op.** Add `"<tool>.<verb>"` in `warraq-core/src/tools/<tool>.rs`
   (arguments are camelCase JSON, bytes travel as blobs) and describe it in `API.md`. The
   bridges carry any op, so the WASM bindings, worker and desktop bridge need no change.
+- **Every question of `RenderDoc` is answered by both of its engines.** It has no default answers:
+  one of them told the computer app "nothing known" about bold, colour and ink while every browser
+  check passed. PDFium only paints what a person sees; what the engine looks at is `look`.
 - **No panic on anything read from a file:** no `unwrap`, `expect` or bare indexing on parsed
   data outside tests. In a browser a panic ends the engine for that tab.
 - **Limits are named constants** (`MAX_*`) beside the code they guard, with the reason. A new
@@ -362,6 +374,9 @@ The desktop host (Rust, Tauri):
   called only after `isTauriHost()`. The web app must still work without it.
 - It ships on Windows and macOS: code under `#[cfg(target_os = …)]` must compile on both.
 - Files are read and written only at paths the person picked or dropped.
+- **Windows is given no library from outside.** The program and what it needs come from its own folder or Windows'
+  (`build.rs` brings Microsoft's C++ runtime, L172); a library is loaded by its full path only. A new C++ part
+  that asks for another file is caught by `scripts/ci/alone-check.ps1`, never by a build machine as it is.
 - The app's own small files go through `src/kept.rs` (or `save::keep`, which the settings
   fixed in 0.4.45 write with): a missing file is "nothing yet", an unreadable one is an error
   (never written over), a damaged one is set aside first, and a write is atomic and returns
@@ -559,12 +574,16 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A model or voice the app can no longer download, because its maker replaced the file (2026-11-21, out for six weeks) | `scripts/ci/model-addresses.mjs`, in the first job of `desktop-release.yml`: every address, size and SHA-256, the iPhone's too |
 | A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
 | An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
+| Something the app keeps of a file besides the file (the index, page 1's picture, Undo, marks not applied) still saying what was redacted or protected (2027-01-01, the iPhone) | `RedactLeftoversTests.swift`, `phone_redact.rs`; `library/ingest.test.ts` and `e2e/redact-copies.spec.ts` for the computer (versions, copies after a crash, the index, a second window). A new thing kept goes in `savedWithoutIt` (`AppContext.tsx`): nothing stops one that does not |
 | A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
 | One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
 | The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
 | A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
 | A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
+| A window kept out of sight that keeps ZOOD running for good (2027-01-01, Windows) | `src/ending.rs`: a test counts every window made off the taskbar against the list there |
+| ZOOD ending between two windows, so that what was just asked for is lost (2027-01-02, two right-click tools) | `ending::coming`, held from the asking until the window is made; its test names the five places. A new place that makes a window a person asked for: nothing |
 | A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
+| A second main window made while the first is being made (L176: three PDFs opened with ZOOD closed, old and never seen until windows were counted) | `scripts/ci/open-check.ps1` opens three at once with ZOOD running, closed and in the background, and counts its windows. In the host `quick::show_editor` is the one maker (`src/starting.rs`). The small windows (ring, island) are made ahead one by one: nothing stops two there |
 | Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. In the host the hands take the act they press for and look before each press (`ask/still.rs`), and `src-tauri/tests/one_way.rs` keeps every press in `ask/hands.rs`. A new kind of request gets a line in the first script |
 | Something called done that was not: a claim of the model's ticked, a cancelled Save (2026-12-31, and twice more with other wordings the same day, because the words were judged) | In the island a tick needs an act of the host (`acted`) or a lane's proof: a step with neither ends `answered`, with no mark. `e2e/ask-truth.mjs`; `e2e/ask-editor.spec.ts`. Never decide a tick from words again; `ask/orders.ts` decides only what is said beside an answer. A new command that ends later than it answers must return how it ended (`shell/askBridge.ts`): nothing stops one that does not |
 | An order worded as a question answered with a bare "it is done" (2027-01-01, three times, because the wordings were listed) | `checks.test.ts` over `ask/questions.cases.ts`: the answer is judged, not the wording (`onlySaysItIsDone`). It missed about one in three it had not seen: try new ones, and add them |
@@ -578,6 +597,7 @@ the mistake shipped. Remove a row once its mistake cannot happen.
 | A setting changed by a word said in passing: "say it again", "none of them", "my car is red" (2027-01-01, twice) | `ask/fuzzy.test.ts`: a choice's own word has to be asked for, or be all that was said (`choiceAskedFor`). A new choice made of everyday words goes in `WEAK` (`ask/fuzzy.ts`): nothing stops one that does not |
 | The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
 | A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
+| A form tested by putting words into its boxes with `fill()`, when no key a person presses arrives (fields that size their own letters, 2027-01-02) | `e2e/form-auto-size.spec.ts` types with the keys, into every kind of such a field. In other specs use `typeAnswer` (`e2e/helpers.ts`): nothing stops one that does not |
 | A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
 | A conversion or cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
 | Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |

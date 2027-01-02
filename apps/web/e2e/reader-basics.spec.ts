@@ -569,6 +569,58 @@ test.describe('viewing: one page at a time', () => {
     expect(await embedPage(page), 'down twice, left').toBe(4);
   });
 
+  test('an arrow to the side waits for the keys pressed before it', async ({ page, stayLocal: _ }) => {
+    // Pressed while two keys before it waited for their page, it turned from
+    // the page under way and the two were lost: page 1, where it is 3 (row
+    // L127, one of 57 runs with random keys, 2027-01-01).
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    for (const [keys, expected] of [
+      [['ArrowDown', 'PageDown', 'PageDown', 'ArrowLeft'], 3],
+      [['Home', 'PageDown', 'ArrowRight', 'PageUp', 'ArrowRight'], 3],
+    ] as [string[], number][]) {
+      await page.evaluate((list) => {
+        for (const key of list) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true }));
+      }, keys);
+      await page.waitForTimeout(1500);
+      expect(await embedPage(page), keys.join(', ')).toBe(expected);
+    }
+  });
+
+  test('keys pressed on a busy computer are done in the order they were pressed', async ({ page, stayLocal: _ }) => {
+    // A key pressed while its page is on its way is done a moment later, and on
+    // a busy computer the next key was heard before that: Home went to page 1,
+    // the Page Down before it turned to page 2, and Arrow Down showed page 3
+    // (row L127, 2027-01-01). Here every such moment is a quarter of a second.
+    await page.addInitScript(() => {
+      const wait = window.setTimeout.bind(window);
+      window.setTimeout = ((act: TimerHandler, ms?: number, ...rest: unknown[]) => wait(act, ms || 250, ...rest)) as typeof window.setTimeout;
+    });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    /** The second key before the view has moved for the first, the third once it is there. */
+    const press = (keys: [string, string, string]) =>
+      page.evaluate(async (list) => {
+        const down = (key: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true }));
+        down(list[0]!);
+        down(list[1]!);
+        for (let frame = 0; frame < 4; frame += 1) await new Promise(requestAnimationFrame);
+        down(list[2]!);
+      }, keys);
+    for (const [keys, expected] of [
+      [['End', 'PageDown', 'Home'], 1],
+      [['ArrowDown', 'ArrowDown', 'ArrowUp'], 2],
+      [['Home', 'PageUp', 'ArrowDown'], 2],
+      [['Home', 'PageUp', 'ArrowRight'], 2],
+    ] as [[string, string, string], number][]) {
+      await press(keys);
+      await page.waitForTimeout(1200);
+      expect(await embedPage(page), keys.join(', ')).toBe(expected);
+    }
+  });
+
   test('a page zoomed taller than the window is read to its end before the page turns', async ({ page, stayLocal: _ }) => {
     await withSettings(page, { pageLayout: 'single' });
     await page.goto('/');

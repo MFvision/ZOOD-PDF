@@ -1,3 +1,4 @@
+import { flat } from './flat';
 import { ordersIt } from './orders';
 import { translate } from '../i18n/messages';
 import { sizeWords } from './checks';
@@ -31,24 +32,6 @@ export interface SizeQuestion {
   loose: boolean;
   /** The one file the question names: one of those chosen, or another. */
   only: string | null;
-}
-
-/** The words as they are compared: small letters, one alef, Western figures, no marks. The point in "2.5" is kept. */
-function flat(text: string): string {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\u064B-\u0652\u0640\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, '')
-    .replace(/[٠-٩]/g, (figure) => String(figure.charCodeAt(0) - 0x660))
-    .replace(/٫/g, '.')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ى/g, 'ي')
-    .replace(/ة/g, 'ه')
-    .replace(/['’]/g, ' ')
-    .replace(/[?؟!،,;:"«»“”]+|\.(?!\d)/g, ' ')
-    .replace(/(\d)(?=[a-zء-ي])/g, '$1 ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 const NUMBERS: Readonly<Record<string, number>> = {
@@ -94,6 +77,8 @@ const WRITTEN_IN_IT =
 /** Sets the file beside the size: one that is only named ("does this invoice bill us for 500 MB?", "this 5 MB file") is not asked about. */
 const SET_BESIDE =
   /(?:^| )(?:exceeds?|over|above|under|below|beyond|past|pass|passes|than|fits?|within|through|limits?|max|maximum|cap|allowed|allows?|allowable|uploads?|uploaded|accepts?|accepted|takes?|weighs?|reach|reaches|enough|up to|at most|ok|okay|fine|alright|good)(?= |$)|(?:^| )و?(?:اقل|اكثر|اكبر|اصغر|اثقل|اخف|فوق|تحت|دون|يزيد|زايد|يتعدي|يعدي|اعدي|اتعدي|يتجاوز|يجتاز|اتجاوز|اتجاوزه|يتجاوزه|يوصل|يدخل|يناسب|مناسب|(?:ال|ب|ل)?حدود|(?:ال|ب)?حد|حده|اقصي|الاقصي|ينفع|يمشي|يقبل|يقبله|يسمح|مسموح|يكفي|ارفع|ارفعه|ارفعها)(?= |$)/;
+/** Whether the words are about what is written in a file. */
+export const writtenInIt = (words: string): boolean => WRITTEN_IN_IT.test(flat(words));
 /** A form used beside others: its parts are not told apart. */
 const unnamed = (form: string): string => form.replace(/\(\?<\w+>/g, '(?:');
 /** "Is this 5 MB?", «هل حجم الملف ٥ ميجا؟» */

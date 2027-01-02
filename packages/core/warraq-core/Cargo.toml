@@ -57,5 +57,10 @@ lopdf.workspace = true
 flate2 = "1"
 weezl = "0.2"
 
+# The Mac app's engine behind the browser tests; without PDFium there is nothing to it.
+[[example]]
+name = "computer_core"
+required-features = ["pdfium"]
+
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = ["-Oz", "--all-features"]

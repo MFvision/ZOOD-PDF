@@ -1,0 +1,195 @@
+//! Names of several lines in a table whose rows stand as close as those
+//! lines: at the top of their row, as Word and a web page set them, or at its
+//! foot, as Excel does.
+use super::*;
+
+const COLUMNS: [f32; 5] = [60.0, 64.0, 64.0, 84.0, 64.0];
+const TITLES: &[&str] = &["Unit", "Floor", "Rent", "Paid", "Due"];
+
+/// `rows` under one another, a row `apart` from the next and the lines of one
+/// 12 points. Gives where the next row would stand.
+fn set(page: &mut Page, rows: &[&[&str]], foot: bool, apart: f32, mut y: f32) -> f32 {
+    let xs = edges(&COLUMNS);
+    for row in rows {
+        let lines = |text: &str| text.split('\n').count();
+        let most = row.iter().map(|text| lines(text)).max().unwrap_or(1);
+        for (c, text) in row.iter().enumerate() {
+            let over = if foot { most - lines(text) } else { 0 };
+            for (k, line) in text.split('\n').enumerate() {
+                let y = y + (over + k) as f32 * 12.0;
+                page.cell(line, (xs[c], xs[c + 1]), y, Align::Left);
+            }
+        }
+        y += 12.0 * (most - 1) as f32 + apart;
+    }
+    y
+}
+
+const LATIN: [&[&str]; 5] = [
+    &["Flat 30", "77", "14", "9,882", "40"],
+    &["Corner\nshop on\nthe road", "Empty", "9,113", "20%", "97"],
+    &["Fatimah\nAl-Harbi", "93", "Sold", "22%", "1,324"],
+    &["Saleh\nAl-Otaibi", "5%", "92", "21%", "Open"],
+    &["Studio 4", "5,123", "Khobar", "29", "9"],
+];
+const ARABIC: [&[&str]; 5] = [
+    &["شقة", "77", "14", "9,882", "40"],
+    &["فاطمة\nالدوسري", "Empty", "9,113", "20%", "97"],
+    &["صالح\nالعتيبي", "93", "Sold", "22%", "1,324"],
+    &["محل على\nالشارع", "5%", "92", "21%", "Open"],
+    &["فيلا", "5,123", "Khobar", "29", "9"],
+];
+
+/// The judge, 2027-01-01: each came apart, "Corner shop" in its row and "on
+/// the road" in one of its own, in a Word table as in one from a web page.
+/// LibreOffice sets the rows of Word's up to 0.3 of a point off.
+#[test]
+fn a_name_at_the_top_of_its_row_stays_in_it() {
+    for names in [LATIN, ARABIC] {
+        for apart in [11.7, 12.0, 12.3] {
+            for titles in [&[TITLES][..], &[]] {
+                let rows = [titles, &names].concat();
+                let mut page = Page::default();
+                set(&mut page, &rows, false, apart, 110.0);
+                assert_eq!(read(&page.table()), whole(&rows), "{apart}");
+            }
+        }
+    }
+}
+
+/// Excel's rows are half a point or more higher than a line, which tells in
+/// every language where a name at the foot of its row begins.
+#[test]
+fn a_name_at_the_foot_of_its_row_is_told_by_the_room_over_it() {
+    for names in [LATIN, ARABIC] {
+        for apart in [12.5, 13.0, 14.0] {
+            let rows = [&[TITLES][..], &names].concat();
+            let mut page = Page::default();
+            set(&mut page, &rows, true, apart, 110.0);
+            assert_eq!(read(&page.table()), whole(&rows), "{apart}");
+        }
+    }
+}
+
+/// One name alone, under titles of several lines.
+#[test]
+fn one_name_of_two_lines_under_long_titles_stays_in_its_row() {
+    let titles: &[&str] = &["Area in\nmetres", "Floor", "Rent", "Paid", "Due"];
+    let titles = [
+        titles[0],
+        "Owner of\nthe deed",
+        "Rent",
+        "Late\npayments",
+        "Due",
+    ];
+    let rows = [
+        &[&titles[..]][..],
+        &[LATIN[0], LATIN[4], LATIN[2], LATIN[0]],
+    ]
+    .concat();
+    let mut page = Page::default();
+    set(&mut page, &rows, false, 12.0, 110.0);
+    assert_eq!(read(&page.table()), whole(&rows));
+}
+
+/// The lines over a row whose other cells stand at its foot went into the
+/// titles over them: "Status Waiting for the signed contract from the".
+#[test]
+fn a_note_that_begins_right_under_the_titles_is_none_of_them() {
+    let noted: &[&str] = &[
+        "Flat 30",
+        "77",
+        "14",
+        "9,882",
+        "Waiting\nfor the\nsigned\ncontract",
+    ];
+    let rows = [TITLES, noted, LATIN[0], LATIN[4], noted, LATIN[0], LATIN[4]];
+    for apart in [12.0, 14.0] {
+        let mut page = Page::default();
+        set(&mut page, &rows, true, apart, 110.0);
+        let found = said(&page).concat();
+        let titles: Vec<String> = TITLES.iter().map(|t| t.to_string()).collect();
+        assert_eq!(found[0], titles, "{apart}: {found:#?}");
+    }
+}
+
+/// The name of a table whose words happen to part where a column begins went
+/// into the titles of two columns.
+#[test]
+fn the_name_of_a_table_is_not_parted_into_its_titles() {
+    let xs = edges(&COLUMNS);
+    let mut page = Page {
+        font: 1,
+        ..Page::default()
+    };
+    // Word by word, as LibreOffice draws Arabic.
+    let mut x = xs[0] + PAD + 1.0;
+    for word in ["Rents", "of", "one", "year"] {
+        page.text(word, x, 110.0);
+        x += width(word) + SPACE;
+    }
+    set(&mut page, &[TITLES], false, 12.0, 122.0);
+    page.font = 0;
+    let rows = [LATIN[0], LATIN[4], LATIN[0], LATIN[4]];
+    set(&mut page, &rows, false, 12.5, 134.5);
+    let found = said(&page).concat();
+    assert_eq!(found[0], ["Rents of one year"], "{found:#?}");
+    assert_eq!(found[1], TITLES, "{found:#?}");
+}
+
+/// The title of a part about the middle of the table, under a number or a
+/// word, is no more of it.
+#[test]
+fn the_title_of_a_part_does_not_go_on_what_it_stands_under() {
+    let xs = edges(&COLUMNS);
+    let titles = [
+        "Unit",
+        "Owner of\nthe deed",
+        "Rent",
+        "Late\npayments",
+        "Due",
+    ];
+    for [over, other] in [[LATIN[0], LATIN[4]], [LATIN[4], LATIN[0]]] {
+        let mut page = Page {
+            font: 1,
+            ..Page::default()
+        };
+        let y = set(&mut page, &[&titles], false, 12.0, 110.0);
+        page.font = 0;
+        let y = set(&mut page, &[other, over], false, 12.0, y);
+        page.text("Plumbing works", xs[2] + PAD, y);
+        set(&mut page, &[other, over], false, 12.0, y + 12.0);
+        let found = said(&page).concat();
+        for row in [over, other] {
+            let own = found.iter().filter(|r| r.iter().eq(row.iter()));
+            assert_eq!(own.count(), 2, "{row:?} in {found:#?}");
+        }
+    }
+}
+
+/// Titles of three lines and of two about the middle of their row, set loosely,
+/// over rows that stand well apart: their own room tells that they are one row, and
+/// the lines between the first and the last were taken for the titles.
+#[test]
+fn titles_their_room_tells_are_not_cut() {
+    let xs = edges(&COLUMNS);
+    let mut page = Page::default();
+    let titles: [&str; 5] = [
+        "Date of\nmoving\nin",
+        "Floor",
+        "Rent",
+        "Remaining\nmonths",
+        "Due",
+    ];
+    for (c, title) in titles.iter().enumerate() {
+        let most = title.split('\n').count() as f32;
+        for (k, line) in title.split('\n').enumerate() {
+            let y = 132.0 + (k as f32 - (most - 1.0) / 2.0) * 18.0;
+            page.cell(line, (xs[c], xs[c + 1]), y, Align::Left);
+        }
+    }
+    let rows = [LATIN[0], LATIN[4], LATIN[0], LATIN[4], LATIN[0]];
+    set(&mut page, &rows, false, 22.0, 172.0);
+    let all = [&[&titles[..]][..], &rows].concat();
+    assert_eq!(read(&page.table()), whole(&all));
+}
