@@ -493,6 +493,13 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
 - **After Forget in one window, a detail kept in another that had not heard of it** is the only one there (L206). Written
   whole, that window's copy brought the forgotten ones back. Only if the host's word is lost, a made-up case.
   The same where a new name had been typed after Forget: what the other window keeps goes to the new profile (L218).
+  A second profile changed there comes back with the change alone, without its old name ("Me 2"), and the first has the
+  interface's word again (L242).
+- **An address, bank account or own detail added in each window**: both are kept now, where the later list was taken whole
+  (L242, `mergeNameless`). One changed in both is joined box by box only while it is still the same one; another put in
+  its place is a second one, so that no holder's name ends on another account's number.
+- **Another window's word arriving between two changes made here** took the second off the screen until the next change; it
+  was in the store all along (found while mending L242).
 
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.

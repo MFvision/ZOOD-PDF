@@ -276,4 +276,32 @@ describe('My details are kept as they are typed (L162)', () => {
     expect(kept().memory).toHaveLength(1);
     expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
   });
+
+  it('forgotten in another window, heard of here or not: the first profile\'s own name is forgotten too (L242)', async () => {
+    for (const heard of [true, false]) {
+      const wallet = await loadWallet('Me');
+      await saveWallet({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, name: 'Salem' })) });
+      host.stored = null;
+      if (heard) host.keptElsewhere('ask');
+      await vi.runAllTimersAsync();
+      const known = await loadWallet('Me');
+      await saveWallet({ ...known, memory: addFact(known, 'Likes tea', 'chat').memory });
+      expect(kept().profiles.map((one) => one.name), `heard: ${heard}`).toEqual(['Me']);
+      resetWalletForTests();
+    }
+  });
+
+  it('another window\'s word that comes between two changes made here takes neither off the screen', async () => {
+    const wallet = await loadWallet('Me');
+    const first = saveWallet(addFact(wallet, 'Likes tea', 'typed'));
+    host.keptElsewhere('ask');
+    const second = saveWallet(name(await loadWallet('Me'), 'Salem'));
+    await Promise.all([first, second]);
+    await vi.runAllTimersAsync();
+    const shown = await loadWallet('Me');
+    for (const one of [shown, kept()]) {
+      expect(one.profiles[0]?.details.nameEn).toBe('Salem');
+      expect(one.memory.map((fact) => fact.text)).toEqual(['Likes tea']);
+    }
+  });
 });

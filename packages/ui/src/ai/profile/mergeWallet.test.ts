@@ -44,9 +44,9 @@ describe('two windows that change My details', () => {
   it('everything forgotten in one: only what the other changed since is there', () => {
     const two = typed({ ...BASE, profiles: [...BASE.profiles, newProfile('Company')], labels: { mobile: 'phone' } }, 'nameEn', 'Salem', 1);
     const first = typed(two, 'phone', '7');
-    expect(mergeWallets(two, forgotten(two, first), first)).toMatchObject({ profiles: [{ details: { phone: '7' } }], memory: [], labels: {} });
+    expect(mergeWallets(two, forgotten(two, first, 'Me'), first)).toMatchObject({ profiles: [{ details: { phone: '7' } }], memory: [], labels: {} });
     const second = typed(two, 'phone', '8', 1);
-    const merged = mergeWallets(two, forgotten(two, second), second);
+    const merged = mergeWallets(two, forgotten(two, second, 'Me'), second);
     expect(merged.profiles).toHaveLength(2);
     expect(merged.profiles[1]!.details).toMatchObject({ phone: '8', nameEn: '' });
   });
@@ -67,11 +67,53 @@ describe('two windows that change My details', () => {
     const merged = mergeWallets(BASE, { ...BASE, labels: { mobile: 'phone' } }, { ...BASE, labels: { 'full name': 'nameEn' } });
     expect(merged.labels).toEqual({ mobile: 'phone', 'full name': 'nameEn' });
   });
-  it('an address in each, which have no name of their own: the later list, and the rest of both', () => {
-    const at = (wallet: Wallet, text: string) => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, addresses: [{ ...emptyAddress(), text }] })) });
+  it('everything forgotten in one, where the first profile was empty: the second does not come back, and neither does its name (L242)', () => {
+    const before = typed({ ...readWallet(null, 'Me'), profiles: [newProfile('Me'), newProfile('Sara')] }, 'nameEn', 'Sara Test', 1);
+    const anew = typed(readWallet(null, 'Me'), 'nameEn', 'Other Name');
+    const merged = mergeWallets(before, anew, typed(before, 'phone', '0505550134', 1));
+    expect(merged.profiles.map((one) => [one.name, one.details.nameEn, one.details.phone])).toEqual([
+      ['Me', 'Other Name', ''],
+      ['Me 2', '', '0505550134'],
+    ]);
+    // Renamed here since, it has the name it was given.
+    const renamed = { ...before, profiles: before.profiles.map((one, i) => (i === 1 ? { ...one, name: 'Company' } : one)) };
+    expect(mergeWallets(before, anew, renamed).profiles.map((one) => one.name)).toEqual(['Me', 'Company']);
+  });
+  it('the empty first profile taken out in one and filled in the other: it is not the second one', () => {
+    const two = { ...readWallet(null, 'Me'), profiles: [newProfile('Me'), { ...newProfile('Company'), details: { ...newProfile('').details, nameEn: 'ZOOD' } }] };
+    const merged = mergeWallets(two, { ...two, profiles: two.profiles.slice(1) }, typed(two, 'phone', '7'));
+    expect(merged.profiles.map((one) => [one.name, one.details.nameEn, one.details.phone])).toEqual([
+      ['Me', '', '7'],
+      ['Company', 'ZOOD', ''],
+    ]);
+  });
+  it('an address in each: both, and the rest of both', () => {
+    const at = (wallet: Wallet, text: string) => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, addresses: [...one.addresses, { ...emptyAddress(), text }] })) });
     const merged = mergeWallets(BASE, typed(at(BASE, 'Riyadh'), 'phone', '1'), at(BASE, 'Jeddah'));
-    expect(merged.profiles[0]!.addresses.map((one) => one.text)).toEqual(['Jeddah']);
+    expect(merged.profiles[0]!.addresses.map((one) => one.text)).toEqual(['Riyadh', 'Jeddah']);
     expect(merged.profiles[0]!.details.phone).toBe('1');
+  });
+  it('bank accounts, changed, taken out and added in two windows (L242)', () => {
+    type Bank = Partial<ReturnType<typeof emptyBank>>;
+    const held = (banks: Bank[]): Wallet => ({ ...BASE, profiles: BASE.profiles.map((one) => ({ ...one, banks: banks.map((bank) => ({ ...emptyBank(), ...bank })) })) });
+    const merge = (base: Bank[], theirs: Bank[], mine: Bank[]) =>
+      mergeWallets(held(base), held(theirs), held(mine)).profiles[0]!.banks.map((bank) => [bank.holder, bank.iban].filter(Boolean).join(' '));
+    const [a, b, c] = [{ iban: '1' }, { iban: '2' }, { iban: '3' }];
+    expect(merge([a], [a, b], [a, c])).toEqual(['1', '2', '3']);
+    expect(merge([a], [a, b], [a, b])).toEqual(['1', '2']);
+    expect(merge([a, b], [b], [a, b, c])).toEqual(['2', '3']);
+    expect(merge([a, b], [a, b, c], [b])).toEqual(['2', '3']);
+    // The first account is the one forms are filled from: changed, it stays the first.
+    expect(merge([a, b], [a, b, c], [{ iban: '1b' }, b])).toEqual(['1b', '2', '3']);
+    // One account, its holder changed in one and its number in the other.
+    const salem = { bank: 'Al Rajhi', holder: 'Salem', iban: '1' };
+    expect(merge([salem], [{ ...salem, holder: 'Salem Test' }], [{ ...salem, iban: '1b' }])).toEqual(['Salem Test 1b']);
+    // Another account in its place: the changed holder is not put on that one's number.
+    expect(merge([salem], [{ bank: 'SNB', holder: 'Sara', iban: '9' }], [{ ...salem, holder: 'Salem Test' }])).toEqual(['Sara 9', 'Salem Test 1']);
+  });
+  it('an own detail with the same label in each: the later value', () => {
+    const own = (wallet: Wallet, value: string) => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, custom: [...one.custom, { label: 'Car plate', value }] })) });
+    expect(mergeWallets(BASE, own(BASE, '1'), own(BASE, '2')).profiles[0]!.custom).toEqual([{ label: 'Car plate', value: '2' }]);
   });
   it('the list is never longer than a stored one may be', () => {
     const more = (prefix: string): Wallet => ({ ...BASE, profiles: [...BASE.profiles, ...Array.from({ length: 9 }, (_, i) => newProfile(`${prefix}${i}`))] });
