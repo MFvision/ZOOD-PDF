@@ -93,8 +93,10 @@ export interface DeskFiles {
 export interface Desk {
   files: Record<string, string>;
   savePath: string | null;
-  /** The save panel stays open: it answers nothing. */
+  /** The save panel stays open: it answers nothing until `answerPanels`. */
   holdPanel?: boolean;
+  /** Every panel still open is answered with `savePath`, and the next ones answer at once again. */
+  answerPanels: () => void;
   calls: { cmd: string; args: Record<string, unknown> }[];
   arrive: (paths: string[]) => void;
   /** An event of the host, to everything that listens for it. */
@@ -119,10 +121,16 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
     let next = 1;
     const files: Record<string, string> = { ...start.files };
     const waiting = (start.waiting ?? []).map((path) => ({ path, tool: null }));
+    const panels: (() => void)[] = [];
+    const chosen = (suggested?: string) => (desk.savePath === '=' ? suggested : desk.savePath);
     const desk = {
       files,
       savePath: start.savePath ?? null,
       holdPanel: false,
+      answerPanels: () => {
+        desk.holdPanel = false;
+        for (const answer of panels.splice(0)) answer();
+      },
       calls: [] as { cmd: string; args: unknown }[],
       arrive: (paths: string[]) => {
         for (const path of paths) {
@@ -152,8 +160,8 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
           case 'session_load':
             return Promise.resolve(start.session ?? null);
           case 'plugin:dialog|save':
-            if (desk.holdPanel) return new Promise(() => undefined);
-            return Promise.resolve(desk.savePath === '=' ? given.options?.defaultPath : desk.savePath);
+            if (desk.holdPanel) return new Promise((resolve) => panels.push(() => resolve(chosen(given.options?.defaultPath))));
+            return Promise.resolve(chosen(given.options?.defaultPath));
           case 'save_file': {
             let text = '';
             const bytes = args as Uint8Array;

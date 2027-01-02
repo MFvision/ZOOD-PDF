@@ -80,6 +80,8 @@ import { asksForPassword } from './openCopy';
 import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
 import type { ReadAt } from './docTruth';
+import { createSaveTurns } from './saveTurns';
+import type { SaveTurn } from './saveTurns';
 import { getSettings, subscribeSettings } from './settings';
 import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
 import type { KeptFile } from '../history/versions';
@@ -4135,9 +4137,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [commitTabs],
   );
 
-  /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */
-  const save = useCallback(
-    async (toDevice: boolean): Promise<boolean> => {
+  /** Saves the document in front; true once it was written (a cancelled save panel is not a failure, but not a save either). */
+  const writeOut = useCallback(
+    async (toDevice: boolean, turn: SaveTurn): Promise<boolean> => {
       let name = stateRef.current.document?.name;
       if (!documentRef.current || !name) return false;
       // The value still in its box is checked as if the box had been left.
@@ -4161,6 +4163,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!read) return false;
         const { bytes, generation } = read;
         refused = checks?.takeRefused() ?? null;
+        turn.took(generation);
+        // Pressed again while a Save was under way, and that one dealt with the
+        // file as it still is: it is not asked where to save a second time.
+        if (turn.before?.generation === generation && refused === null) {
+          backToBox?.();
+          return turn.before.saved;
+        }
         unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
         backToBox?.();
         // The tab it was read from: another may be chosen while it is written.
@@ -4217,6 +4226,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt],
+  );
+  const [saveTurns] = useState(createSaveTurns);
+  const save = useCallback(
+    (toDevice: boolean): Promise<boolean> => {
+      const tab = activeTabRef.current;
+      const name = stateRef.current.document?.name;
+      const pressed = truth.generation();
+      return saveTurns(`${tab} ${toDevice ? 'device' : 'file'}`, async (turn) => {
+        if (activeTabRef.current === tab) return writeOut(toDevice, turn);
+        // Another tab came in front while this press waited for the Save before
+        // it: that one's document is not this press's to write.
+        if (turn.before && turn.before.generation >= pressed) return turn.before.saved;
+        dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
+        return false;
+      });
+    },
+    [saveTurns, writeOut, truth],
   );
   useEffect(() => {
     saveForClose.current = () => save(false);

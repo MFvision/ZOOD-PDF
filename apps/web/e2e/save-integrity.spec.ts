@@ -67,17 +67,8 @@ async function saveNow(page: Page): Promise<Saved> {
   return taken(download);
 }
 
-/** Presses Save twice, one press straight after the other, and reads both files. */
-async function saveTwice(page: Page): Promise<Saved[]> {
-  const downloads: Download[] = [];
-  const collect = (download: Download) => downloads.push(download);
-  page.on('download', collect);
-  await saveButton(page).click();
-  await saveButton(page).click();
-  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(2);
-  page.off('download', collect);
-  return Promise.all(downloads.map(taken));
-}
+/** Presses Save twice, one press straight after the other, and reads what was written. */
+const saveTwice = (page: Page): Promise<Saved[]> => pressAndTake(page, [saveButton(page), saveButton(page)], 2);
 
 /** The form's values in a saved file, as the engine reads them. */
 async function fieldsOf(bytes: Buffer): Promise<Record<string, string>> {
@@ -142,13 +133,21 @@ async function pressInTurn(page: Page, presses: readonly Press[]): Promise<void>
   }, targets);
 }
 
-/** Presses, in turn, and reads the file each Save among them wrote. */
+/**
+ * Presses, in turn, and reads every file the Saves among them wrote. A Save
+ * pressed while the one before it is still under way, with nothing changed in
+ * between, joins it (`save-once.spec.ts`): of `saves` presses at least one
+ * writes, and never more than each its own.
+ */
 async function pressAndTake(page: Page, presses: readonly Press[], saves: number): Promise<Saved[]> {
   const downloads: Download[] = [];
   const collect = (download: Download) => downloads.push(download);
   page.on('download', collect);
   await pressInTurn(page, presses);
-  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
+  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBeGreaterThan(0);
+  // The one after it, if it is a Save of its own, writes right away.
+  if (saves > 1) await page.waitForTimeout(3_000);
+  expect(downloads.length, 'files written').toBeLessThanOrEqual(saves);
   page.off('download', collect);
   return Promise.all(downloads.map(taken));
 }
@@ -291,7 +290,7 @@ test.describe('Save straight after a change, on a long file', () => {
     await expect(documentStatus(page)).not.toContainText('Edited');
   });
 
-  test('Organize: Save pressed twice in a row writes the new pages both times', async ({ page, stayLocal: _ }) => {
+  test('Organize: Save pressed twice in a row writes the new pages every time', async ({ page, stayLocal: _ }) => {
     await openLong(page);
     await deleteSecondPageInOrganize(page);
     const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
