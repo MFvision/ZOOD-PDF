@@ -63,6 +63,7 @@ import { appReducer, createInitialState, hasUnsavedEdits, warraqOwnsDocument } f
 import type { AppAction, AppState, NewTextPlace } from './appReducer';
 import { readJson, readPreferences, writePreferences } from './preferences';
 import { changesUnderWay } from './underWay';
+import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -264,6 +265,12 @@ export interface AppServices {
   dropClaimed: boolean;
   /** Opens the first PDF in a drop or picker selection. */
   openFiles: (files: ArrayLike<File>, options?: OpenOptions) => Promise<void>;
+  /**
+   * How many of this window's documents have unsaved changes, once what is
+   * still on its way has landed: for the host's question before it quits or
+   * closes the window (`updates/unsaved.ts`).
+   */
+  unsavedNow: () => Promise<number>;
   /** Closes the live tab: the next one shows, or the home screen when it was the last. Unsaved changes are asked about first. */
   closeDocument: () => void;
   /**
@@ -563,6 +570,13 @@ const INK_SETTLE_MS = 1000;
  * the close button doing nothing.
  */
 const CLOSE_SETTLE_MS = 5000;
+/**
+ * The same before Quit, which the host waits three seconds for in all
+ * (`ANSWER_LIMIT`, `quit.rs`): what has not landed by then counts as unsaved.
+ */
+const QUIT_SETTLE_MS = 2000;
+/** How long after the person's last key or click a change of theirs may still be on its way uncounted. */
+const QUIT_QUIET_MS = 3000;
 /** The longest Save waits for EmbedPDF to finish writing marks it is already writing. */
 const COMMIT_SETTLE_MS = 10_000;
 
@@ -665,6 +679,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // The EmbedPDF view's registry (ADR-0007): the document as it holds it —
   // annotations, redactions, filled fields — is read back through its engine.
   const embedRef = useRef<PluginRegistry | null>(null);
+  // The view's own writes still on their way (`embed/embedWrites.ts`).
+  const viewWrites = useRef<ViewWrites | null>(null);
   const [embed, setEmbed] = useState<PluginRegistry | null>(null);
   const [embedHistory, setEmbedHistory] = useState({ canUndo: false, canRedo: false });
   // EmbedPDF's changes to the file on screen since it opened or was saved:
@@ -1345,6 +1361,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [changes, viewChanges, penSettled, closeTabNow, openFile],
   );
 
+  // When the person last did anything in the window: a moment after a key or
+  // a click, what it changed may not have reached any of the counts yet.
+  const lastActed = useRef(0);
+  useEffect(() => {
+    const note = () => {
+      lastActed.current = Date.now();
+    };
+    const kinds = ['keydown', 'input', 'pointerup', 'click', 'drop'] as const;
+    for (const kind of kinds) window.addEventListener(kind, note, true);
+    return () => {
+      for (const kind of kinds) window.removeEventListener(kind, note, true);
+    };
+  }, []);
+  const unsavedNow = useCallback(async (): Promise<number> => {
+    const editsLive = () =>
+      documentRef.current !== null &&
+      (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved);
+    // Words typed in an edit box that is still open are in no count: Quit's
+    // key does not leave the box, as a click on a tab's close button does.
+    const typed = () => window.document.querySelector('[data-unapplied]') !== null;
+    let live = editsLive() || typed();
+    // Nothing done lately and nothing on its way: answered at once, with no
+    // timer (a window out of sight has its timers held back).
+    if (!live && (Date.now() - lastActed.current < QUIT_QUIET_MS || (viewWrites.current?.pending() ?? 0) > 0 || !changes.idle() || !viewChanges.idle())) {
+      const landed = await Promise.all([
+        viewChanges.settledWithin(QUIT_SETTLE_MS),
+        changes.settledWithin(QUIT_SETTLE_MS),
+        viewWrites.current?.quiet(QUIT_SETTLE_MS) ?? true,
+        penSettled().then(() => true),
+      ]);
+      live = landed.includes(false) || editsLive() || typed();
+    }
+    return unsavedHere(tabsRef.current, activeTabRef.current, live);
+  }, [changes, viewChanges, penSettled]);
+
   const closeDocument = useCallback(() => {
     const live = activeTabRef.current;
     if (live !== null) {
@@ -1685,8 +1736,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return onOpenFileRequest(take);
   }, [openFromOutside, restoreSession, showTab]);
 
-  // The view's own writes still on their way (`embed/embedWrites.ts`).
-  const viewWrites = useRef<ViewWrites | null>(null);
   const attachEmbed = useCallback((registry: PluginRegistry) => {
     viewWrites.current?.uninstall();
     viewWrites.current = watchViewWrites(registry);
@@ -3462,6 +3511,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeTab,
       activateTab,
       closeTab,
+      unsavedNow,
       tabBytes,
       groups,
       groupTabs,
@@ -3556,6 +3606,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       activeTab,
       activateTab,
       closeTab,
+      unsavedNow,
       tabBytes,
       groups,
       groupTabs,

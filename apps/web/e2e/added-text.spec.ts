@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, enterEditText, openPdf, test } from './helpers';
+import { INVOICE, caretToEnd, enterEditText, openPdf, test } from './helpers';
 import { scannedPage } from './scannedPage';
 
 /**
@@ -710,7 +710,7 @@ test.describe('typing on the page', () => {
     await addLine(page, first, 'Sample line', { x: 0.1, y: 0.79 });
     const before = await onPage(first, block(first, 'Sample line'));
     const area = await openText(first, 'Sample line');
-    await area.press('ControlOrMeta+End');
+    await caretToEnd(area);
     await page.keyboard.type(' with rather more in it');
     const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
     const longer = block(first, 'Sample line with rather more in it');
@@ -794,7 +794,7 @@ test.describe('typing on the page', () => {
     await expect.poll(() => linesOf(words)).toBe(3);
 
     const area = await openText(first, words);
-    await area.press('ControlOrMeta+End');
+    await caretToEnd(area);
     await page.keyboard.type(' seven eight nine ten');
     const typed = (await first.locator('.typing-words').boundingBox())!;
     await apply.click();

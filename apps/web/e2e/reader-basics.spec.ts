@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, test } from './helpers';
+import { corpus, documentStatus, embedPage, embedZoom, openPdf, pageBox, runsOn, showWholePage, test } from './helpers';
 import { core, textOf } from './pdfBytes';
 
 /**
@@ -24,6 +24,8 @@ const READER = fileURLToPath(new URL('../../../tests/fixtures/reader/reader.pdf'
 const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const HUNDRED_PAGES = corpus('generated/perf-text-100-pages.pdf');
+/** Less than half as wide as a sheet of paper: fitted to the width it would be shown at three times its size. */
+const SMALL_PAGE = corpus('realworld/E_commons_tafsir_surat_alnur_pd_scan_p1-3.pdf');
 /** Opens only with its password, "warraq". */
 const LOCKED = corpus('generated/variant-encrypted-aes256.pdf');
 /** Marked letters a browser printed joined: many characters have only the small box of the mark on them. */
@@ -69,6 +71,23 @@ async function scrolled(page: Page): Promise<{ top: number; left: number; maxTop
       maxTop: best.scrollHeight - best.clientHeight,
       maxLeft: best.scrollWidth - best.clientWidth,
     };
+  });
+}
+
+/** The drawn pages with any part of them in the view: how far each one's middle is from the view's, in pixels. */
+async function pagesSeen(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const root = document.querySelector('embedpdf-container')!.shadowRoot!;
+    let view = new DOMRect();
+    for (const element of root.querySelectorAll<HTMLElement>('div')) {
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      if (/(auto|scroll)/.test(style.overflowY + style.overflowX) && box.width * box.height > view.width * view.height) view = box;
+    }
+    const drawn = [...root.querySelectorAll('img')].map((image) => image.getBoundingClientRect()).filter((box) => box.width > 0 && box.right > view.left + 1 && box.left < view.right - 1);
+    // A page is one picture, with sharper pieces of it laid over: the pieces are inside the page.
+    const pages = drawn.filter((box, at) => !drawn.some((other, index) => index !== at && other.left <= box.left + 1 && other.right >= box.right - 1 && other.width > box.width + 1));
+    return [...new Set(pages.map((box) => Math.round(box.x + box.width / 2 - (view.x + view.width / 2))))];
   });
 }
 
@@ -242,6 +261,227 @@ test.describe('viewing: the file opens at its start', () => {
 });
 
 test.describe('viewing: one page at a time', () => {
+  /**
+   * The strip of pages is a few pixels taller than the window, a margin and not
+   * more of the page: a page key was spent on those, and only every second one
+   * turned the page (2026-12-31). The wheel has allowed for it all along (`MARGIN_PX`).
+   */
+  test('every press of a page key turns a page that is whole on screen', async ({ page, stayLocal: _ }) => {
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await expect.poll(() => embedPage(page)).toBe(1);
+    await page.waitForTimeout(1500);
+    for (const [key, then] of [['PageDown', 2], ['PageDown', 3], ['Space', 4], ['ArrowDown', 5], ['PageUp', 4], ['Shift+Space', 3], ['ArrowUp', 2]] as const) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(500);
+      expect(await embedPage(page), `after ${key}`).toBe(then);
+    }
+  });
+
+  /**
+   * On a wide screen two whole pages stood side by side, the page box said 2
+   * as the file opened, and Space went on by two (G14, 2026-12-31).
+   */
+  for (const [width, height] of [[1920, 1080], [1280, 720]] as const) {
+    test(`one page is in the window and no other, in its middle, ${width} wide`, async ({ page, stayLocal: _ }) => {
+      await page.setViewportSize({ width, height });
+      await withSettings(page, { pageLayout: 'single' });
+      await page.goto('/');
+      await openSettled(page, HUNDRED_PAGES);
+      const alone = async (what: string) => {
+        await expect.poll(async () => (await pagesSeen(page)).length, `${what}: one page`).toBe(1);
+        await expect.poll(async () => Math.abs((await pagesSeen(page))[0] ?? 999), `${what}: in the middle`).toBeLessThanOrEqual(8);
+      };
+      expect(await embedPage(page), 'opened at its first page').toBe(1);
+      await alone('opened');
+      for (const [key, then] of [['Space', 2], ['PageDown', 3], ['ArrowRight', 4], ['End', 100], ['PageUp', 99], ['Home', 1], ['ArrowRight', 2]] as const) {
+        await page.keyboard.press(key);
+        await expect.poll(() => embedPage(page), `after ${key}`).toBe(then);
+        await alone(`after ${key}`);
+      }
+      // The window made smaller, in the breath of that turn, and larger again: still that page, still alone.
+      await page.setViewportSize({ width: width - 200, height: height - 60 });
+      await page.waitForTimeout(700);
+      expect(await embedPage(page), 'in a smaller window').toBe(2);
+      await alone('in a smaller window');
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(700);
+      expect(await embedPage(page), 'in the first window').toBe(2);
+      await alone('in the first window');
+      // Nearer and back: the page stays in the middle.
+      await page.keyboard.press('ControlOrMeta+Equal');
+      await page.waitForTimeout(500);
+      expect(await embedPage(page), 'nearer').toBe(2);
+      await alone('nearer');
+    });
+  }
+
+  /**
+   * Keys in one breath, and a window made smaller in the breath of a turn: the
+   * last of several movements to arrive won, and left the page beside the
+   * middle with the next one in the window (half the tries, 2026-12-31).
+   */
+  test('the page comes to rest in the middle, whatever moved it in the same breath', async ({ page, stayLocal: _ }) => {
+    test.setTimeout(180_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    const atRest = async (what: string) => {
+      await page.waitForTimeout(2000);
+      const seen = await pagesSeen(page);
+      expect({ what, page: await embedPage(page), pages: seen.length, middle: Math.abs(seen[0] ?? 999) <= 8 }).toEqual({ what, page: 2, pages: 1, middle: true });
+    };
+    for (let round = 1; round <= 6; round += 1) {
+      await page.keyboard.press('End');
+      await page.waitForTimeout(1000);
+      await page.keyboard.press('Home');
+      await page.keyboard.press('ArrowRight');
+      await atRest(`Home and the right arrow at once, round ${round}`);
+    }
+    for (let round = 1; round <= 4; round += 1) {
+      await page.keyboard.press('Home');
+      await page.waitForTimeout(1000);
+      await page.keyboard.press('ArrowRight');
+      await page.setViewportSize({ width: 1080, height: 660 });
+      await atRest(`a smaller window, round ${round}`);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await atRest(`the first window, round ${round}`);
+    }
+  });
+
+  /**
+   * On a slow computer a jump of the turn before can arrive a quarter of a
+   * second late. The view then said "still on page 4" after Page Up to 3, and
+   * the next key counted from 4: the two came out as one (G18, 2027-01-01).
+   * The late jump is made here by hand, so that it comes every time.
+   */
+  for (const [key, to] of [['PageDown', 4], ['ArrowRight', 4], ['PageUp', 2], ['ArrowLeft', 2]] as const) {
+    test(`a jump arriving late does not change the page a key counts from: ${key}`, async ({ page, stayLocal: _ }) => {
+      await withSettings(page, { pageLayout: 'single' });
+      await page.goto('/');
+      await openSettled(page, HUNDRED_PAGES);
+      for (let turn = 1; turn <= 3; turn += 1) {
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(1000);
+      }
+      const place = (left?: number) =>
+        page.evaluate(async (to) => {
+          const scroller = [...document.querySelector('embedpdf-container')!.shadowRoot!.querySelectorAll<HTMLElement>('div')].reduce((widest, one) =>
+            one.scrollWidth - one.clientWidth > widest.scrollWidth - widest.clientWidth ? one : widest,
+          );
+          if (to !== undefined) {
+            scroller.scrollLeft = to;
+            for (let frame = 0; frame < 3; frame += 1) await new Promise(requestAnimationFrame);
+          }
+          return scroller.scrollLeft;
+        }, left);
+      const onPage4 = await place();
+      await page.keyboard.press('PageUp');
+      await page.waitForTimeout(60);
+      await place(onPage4);
+      await page.keyboard.press(key);
+      await page.waitForTimeout(1500);
+      expect(await embedPage(page)).toBe(to);
+      expect((await pagesSeen(page)).map((off) => Math.abs(off) <= 8)).toEqual([true]);
+    });
+  }
+
+  /** Moved sideways by hand, the strip stays where it is left: bringing a page back is for turns alone. */
+  test('the strip moved by hand is not pulled back', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await page.keyboard.press('PageDown');
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(150, 0);
+    await page.waitForTimeout(1500);
+    const off = Math.abs((await pagesSeen(page))[0] ?? 0);
+    expect(off).toBeGreaterThan(100);
+  });
+
+  /** The right edge that Arabic pages keep in view was taken of the whole strip, which ends in the last page (G17). */
+  test('in Arabic a file opens on its first page, and so does the next one', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await withSettings(page, { pageLayout: 'single' }, 'ar');
+    await page.goto('/');
+    for (const file of [HUNDRED_PAGES, READER]) {
+      await page.locator('input[type="file"]').first().setInputFiles(file);
+      await page.waitForTimeout(3500);
+      expect(await embedPage(page), file).toBe(1);
+      const seen = await pagesSeen(page);
+      expect(seen.length, file).toBe(1);
+      expect(Math.abs(seen[0] ?? 999), file).toBeLessThanOrEqual(8);
+    }
+  });
+
+  test('pages of different sizes, and a view turned a quarter, are one to a window too', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    for (let at = 1; at <= 6; at += 1) {
+      expect(await embedPage(page)).toBe(at);
+      await expect.poll(async () => (await pagesSeen(page)).length, `page ${at}: alone`).toBe(1);
+      await expect.poll(async () => Math.abs((await pagesSeen(page))[0] ?? 999), `page ${at}: in the middle`).toBeLessThanOrEqual(8);
+      await page.keyboard.press('PageDown');
+      await page.waitForTimeout(400);
+    }
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(400);
+    expect(await embedPage(page)).toBe(5);
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('rotate').provides().rotateForward();
+    });
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'turned: the same page').toBe(5);
+    await expect.poll(async () => (await pagesSeen(page)).length, 'turned: alone').toBe(1);
+  });
+
+  test('a place searched for on another page shows that page alone too', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    // As EmbedPDF's search and its list of comments ask for a place: at the middle of the window.
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 30, pageCoordinates: { x: 60, y: 300 }, alignX: 50, alignY: 25, behavior: 'smooth' });
+    });
+    // The view glides there for a second and a half, longer on a busy computer, and other pages stand alone in
+    // the middle on the way: it is looked at once it has lain still for a second.
+    let [at, still] = [-1, 0];
+    await expect
+      .poll(async () => {
+        const { left } = await scrolled(page);
+        still = left === at ? still + 1 : 0;
+        at = left;
+        return still;
+      }, { intervals: [250] })
+      .toBeGreaterThanOrEqual(4);
+    expect((await pagesSeen(page)).map((off) => Math.abs(off) <= 8)).toEqual([true]);
+    expect(await embedPage(page)).toBe(30);
+  });
+
+  test('a layout chosen while reading keeps the page', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    await page.evaluate(async () => {
+      const registry: Any = await (document.querySelector('embedpdf-container') as Any).registry;
+      registry.getPlugin('scroll').provides().scrollToPage({ pageNumber: 40, behavior: 'instant' });
+    });
+    await expect.poll(() => embedPage(page)).toBe(40);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'View', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'Page layout: One page at a time' }).click();
+    await page.waitForTimeout(900);
+    expect(await embedPage(page)).toBe(40);
+    await expect.poll(async () => (await pagesSeen(page)).length).toBe(1);
+  });
+
   test('the wheel, Page Down and Up, Space, Home and End turn the page', async ({ page, stayLocal: _ }) => {
     await withSettings(page, { pageLayout: 'single' });
     await page.goto('/');
@@ -294,6 +534,40 @@ test.describe('viewing: one page at a time', () => {
     await expect.poll(() => embedPage(page)).toBe(2);
   });
 
+  test('keys pressed faster than the view moves each turn one page', async ({ page, stayLocal: _ }) => {
+    // The view reports the page it was on a frame after a turn, and a key
+    // pressed in that frame counted from there: Space, then Shift+Space, went
+    // from page 3 to page 1 (the click-through on GitHub, 2026-12-31).
+    await withSettings(page, { pageLayout: 'single' });
+    await page.goto('/');
+    await openSettled(page, READER);
+    /** One press in each frame the screen draws, which is as fast as a page can be seen to turn. */
+    const press = (keys: { key: string; shiftKey?: boolean }[]) =>
+      page.evaluate(async (list) => {
+        for (const init of list) {
+          await new Promise(requestAnimationFrame);
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true, composed: true }));
+        }
+      }, keys);
+    await press([{ key: ' ' }, { key: ' ' }, { key: ' ' }, { key: ' ' }]);
+    await page.waitForTimeout(400);
+    expect(await embedPage(page), 'four pages on').toBe(5);
+    await press([{ key: ' ', shiftKey: true }, { key: ' ', shiftKey: true }, { key: ' ' }, { key: ' ', shiftKey: true }]);
+    await page.waitForTimeout(400);
+    expect(await embedPage(page), 'two back, one on, one back').toBe(3);
+    // The arrows to the side are EmbedPDF's own turns, and counted from the old page too: Up to page 1, then Right,
+    // showed page 3 (once in the whole click-through of version 1.0, 2026-12-31).
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down, up, right').toBe(4);
+    await press([{ key: 'ArrowUp' }, { key: 'ArrowUp' }, { key: 'ArrowRight' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'up twice, right').toBe(3);
+    await press([{ key: 'ArrowDown' }, { key: 'ArrowDown' }, { key: 'ArrowLeft' }]);
+    await page.waitForTimeout(700);
+    expect(await embedPage(page), 'down twice, left').toBe(4);
+  });
+
   test('a page zoomed taller than the window is read to its end before the page turns', async ({ page, stayLocal: _ }) => {
     await withSettings(page, { pageLayout: 'single' });
     await page.goto('/');
@@ -311,6 +585,90 @@ test.describe('viewing: one page at a time', () => {
     expect(await embedPage(page)).toBe(before + 1);
     expect((await settled(page)).top).toBeLessThanOrEqual(1);
   });
+});
+
+test('End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const slow = await page.context().newCDPSession(page);
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });
+  // About one press in three was lost at these moments of the glide: eight tries of each.
+  for (let round = 0; round < 8; round += 1) {
+    const moment = round % 2 === 0 ? 150 : 250;
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, `Home, round ${round}`).toBe(0);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top).toBeGreaterThan(100);
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('End');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `End ${moment} ms after Page Up, round ${round}`, timeout: 5_000 }).toBeLessThanOrEqual(1);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(moment);
+    await page.keyboard.press('Home');
+    await expect.poll(async () => (await settled(page)).top, { message: `Home ${moment} ms after Page Down, round ${round}`, timeout: 5_000 }).toBe(0);
+  }
+  // The key straight after End or Home, at every moment of the tenth of a second in which the browser gave it up.
+  for (const wait of [0, 20, 40, 60, 90, 130]) {
+    await page.keyboard.press('PageUp');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('End');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageUp');
+    await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }, { message: `Page Up ${wait} ms after End`, timeout: 5_000 }).toBeGreaterThan(100);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('PageDown');
+    await expect.poll(async () => (await settled(page)).top, { message: `Page Down ${wait} ms after Home`, timeout: 5_000 }).toBeGreaterThan(100);
+  }
+  await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  // The person's next move is theirs: a key straight after End goes on from there.
+  await page.keyboard.press('End');
+  await page.keyboard.press('PageUp');
+  await expect.poll(async () => { const at = await settled(page); return at.maxTop - at.top; }).toBeGreaterThan(100);
+});
+
+/**
+ * Up to half a second after End or Home a slow and busy computer gave up the
+ * next key as well: Shift+Space after End did nothing about one time in ten
+ * (G12, 2026-12-31). It cannot be made to happen each time, so this asks what
+ * cures it: in that time ZOOD moves the pages itself, and later the browser.
+ */
+test('the key after End or Home is done by ZOOD until the pages have long been still, Shift+Space too', async ({ page, stayLocal: _ }) => {
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  await page.evaluate(() => {
+    // After ZOOD's own listener, which was there first.
+    window.addEventListener('keydown', (event) => { (window as Any).taken = event.defaultPrevented; }, true);
+  });
+  const taken = () => page.evaluate(() => (window as Any).taken as boolean);
+  for (const wait of [0, 150, 450, 800]) {
+    for (const key of ['Shift+Space', 'PageUp'] as const) {
+      await page.keyboard.press('End');
+      await page.waitForTimeout(wait);
+      await page.keyboard.press(key);
+      expect(await taken(), `${key} ${wait} ms after End`).toBe(true);
+      const at = await settled(page);
+      expect(at.maxTop - at.top, `${key} ${wait} ms after End`).toBeGreaterThan(100);
+      expect(at.maxTop - at.top, `${key} ${wait} ms after End: one screen`).toBeLessThan(1000);
+    }
+    await page.keyboard.press('Home');
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('Space');
+    expect(await taken(), `Space ${wait} ms after Home`).toBe(true);
+    const at = await settled(page);
+    expect(at.top, `Space ${wait} ms after Home`).toBeGreaterThan(100);
+    expect(at.top, `Space ${wait} ms after Home: one screen`).toBeLessThan(1000);
+  }
+  // Long after, the key is the browser's again, which glides.
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Space');
+  expect(await taken()).toBe(false);
+  expect((await settled(page)).top).toBeGreaterThan(1000);
 });
 
 for (const layout of ['continuous', 'two', 'book'] as const satisfies readonly Layout[]) {
@@ -403,6 +761,8 @@ test.describe('going to a page', () => {
   });
 
   test('Go to page (Ctrl+G) refuses a page the file does not have, in words, and takes Arabic digits', async ({ page, stayLocal: _ }) => {
+    // On a Mac ⌘G is the next match, and Go to page is ⇧⌘N.
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, READER);
     await page.keyboard.press('Control+g');
@@ -525,6 +885,7 @@ test.describe('text: selecting with the mouse', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.goto('/');
     await openSettled(page, INVOICE);
+    await showWholePage(page);
     const box = await pageBox(page);
     const zoom = await embedZoom(page);
     const runs = await runsOf(page);
@@ -799,10 +1160,11 @@ test.describe('text: selecting with the mouse', () => {
     const boxes = await pageBoxes(page);
     expect(boxes.length).toBeGreaterThanOrEqual(2);
     const zoom = await embedZoom(page);
+    // (Its first letter is 3 points wide: 3 points in was the edge between two letters.)
     // From the right end of page 1's last line to the left end of page 2's first, as Arabic is read.
     const from = linesOf(await runsOf(page, 0)).at(-1)!;
     const to = linesOf(await runsOf(page, 1))[0]!;
-    const start = { x: boxes[0]!.x + (from.right - 3) * zoom, y: boxes[0]!.y + from.y * zoom };
+    const start = { x: boxes[0]!.x + (from.right - 1.5) * zoom, y: boxes[0]!.y + from.y * zoom };
     const end = { x: boxes[1]!.x + (to.left + 3) * zoom, y: boxes[1]!.y + to.y * zoom };
     expect(start.y).toBeGreaterThan(120);
     expect(end.y).toBeLessThan(page.viewportSize()!.height - 20);
@@ -888,6 +1250,43 @@ test.describe('text: select all and copy', () => {
 });
 
 test.describe('viewing: zoom', () => {
+  // "Fit width", the choice the app comes with, opened an A4 file as the whole
+  // page in a middle-sized window, the desktop app's first one among them
+  // (1280 by 820): whether the width would blow the page up was judged on the
+  // width there was before the thumbnails took theirs.
+  // The thumbnails come later still on a slow computer.
+  for (const [width, height, slower] of [
+    [1280, 820, 1],
+    [1366, 768, 1],
+    [1400, 1000, 1],
+    [1280, 820, 6],
+  ] as const) {
+    test(`an A4 file opens as wide as its room in a window of ${width} by ${height}${slower > 1 ? ', on a slow computer too' : ''}`, async ({ page, stayLocal: _ }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      if (slower > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: slower });
+      await openSettled(page, THREE_PAGES);
+      const opened = await embedZoom(page);
+      const { top, maxLeft } = await scrolled(page);
+      expect(top).toBeLessThanOrEqual(16);
+      expect(maxLeft).toBe(0);
+      // The Fit width command, pressed now, has nothing left to widen.
+      await viewMenu(page).click();
+      await page.getByRole('menu').getByText('Fit width', { exact: true }).click();
+      await page.waitForTimeout(600);
+      expect(opened).toBeCloseTo(await embedZoom(page), 2);
+    });
+  }
+
+  test('a small page is still shown whole, not blown up to the width of the window', async ({ page, stayLocal: _ }) => {
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto('/');
+    await openSettled(page, SMALL_PAGE);
+    const box = await pageBox(page);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(820);
+  });
+
   test('Ctrl and the wheel zoom a step a notch and the same back, and a pinch a little at a time', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openSettled(page, READER);
@@ -1113,6 +1512,7 @@ test.describe('search', () => {
 
 test.describe('the keys in the list of shortcuts', () => {
   test('each does in the page view what the list says', async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, THREE_PAGES);
     const at = await overPages(page);
@@ -1186,9 +1586,56 @@ test.describe('the keys in the list of shortcuts', () => {
     expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
 
     // Ctrl+W: the document closes, the program stays.
-    await page.keyboard.press('ControlOrMeta+w');
+    await page.keyboard.press('Control+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('Open PDF', { exact: true })).toBeVisible();
+  });
+
+  test("on a Mac the list has the Mac's own keys, and each does what it says", async ({ page, stayLocal: _ }) => {
+    await runsOn(page, 'MacIntel');
+    await page.goto('/');
+    await openSettled(page, THREE_PAGES);
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click();
+    const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    for (const [keys, action] of [
+      ['⌘O', 'Open a file'],
+      ['⌘S', 'Save a copy'],
+      ['⌘A', 'Select all the text, on every page'],
+      ['⇧⌘N', 'Go to page'],
+      ['⌘G', 'Next match'],
+      ['⇧⌘G', 'Previous match'],
+    ] as const) {
+      await expect(list.getByRole('row', { name: new RegExp(`^${keys} ${action}`) }), keys).toBeVisible();
+    }
+    // ⌘W is the system's Close Window there, and Ctrl+G is nothing.
+    await expect(list.getByRole('row', { name: /Ctrl|⌘W/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press('Meta+o');
+    await chooser;
+
+    const goTo = page.getByRole('dialog', { name: 'Go to page' });
+    await page.keyboard.press('Meta+Shift+N');
+    await expect(goTo).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(goTo).toBeHidden();
+
+    // ⌘G and ⇧⌘G: the next match and the one before.
+    await find(page, 'وراق');
+    await expect.poll(async () => (await searchOf(page)).total).toBe(7);
+    const from = (await searchOf(page)).at;
+    await page.keyboard.press('Meta+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from + 1);
+    await page.keyboard.press('Meta+Shift+g');
+    await expect.poll(async () => (await searchOf(page)).at).toBe(from);
+    await expect(goTo).toBeHidden();
+
+    const download = page.waitForEvent('download');
+    await page.keyboard.press('Meta+s');
+    expect((await download).suggestedFilename()).toBe('chrome-notonaskh-justified-3pages.pdf');
   });
 });
 
@@ -1212,11 +1659,13 @@ test.describe('opening a file', () => {
   test('a file with an Arabic name opens from the picker, and Home lists it afterwards', async ({ page, stayLocal: _ }) => {
     const named = join(mkdtempSync(join(tmpdir(), 'reader-basics-')), 'عقد إيجار ٢٠٢٦.pdf');
     copyFileSync(THREE_PAGES, named);
+    // Ctrl+W closes the file; on a Mac ⌘W is the menu bar's Close Window.
+    await runsOn(page, 'Win32');
     await page.goto('/');
     await openSettled(page, named);
     await expect(page.getByRole('tab', { name: 'عقد إيجار ٢٠٢٦' })).toBeVisible();
     await expect(documentStatus(page)).toContainText('Page 1 of 3');
-    await page.keyboard.press('ControlOrMeta+w');
+    await page.keyboard.press('Control+w');
     await expect(page.locator('embedpdf-container')).toHaveCount(0);
     await expect(page.getByText('عقد إيجار ٢٠٢٦')).toBeVisible();
   });

@@ -9,7 +9,7 @@ import type { Lang } from '../i18n/messages';
 import { holdPages, pageRequests, releasePages } from '../home/pendingPage';
 import { requestOpenLink } from '../links/openLink';
 import { capability, disabledCategories, focusPagesIfIdle, holdReadingEdge, holdStart, setZoom, watchZoom, whenLaidOut } from './embedControl';
-import { applyOpenSettings, applyOpenZoom, applyPageLayout, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
+import { applyOpenSettings, applyOpenZoom, applyPageLayout, comeBackPanel, pagePanelOpen, rememberedZoom, rememberZoom, setNightReading, setPagePanel, setSpreadDirection, spreadsRightToLeft } from './embedSettings';
 import { getSettings, useSettings } from '../state/settings';
 import { setEmbedLanguage, setEmbedStrings } from './embedLanguage';
 import { installRtlStyles } from './embedRtl';
@@ -17,6 +17,8 @@ import { installReadingOrder } from './embedText';
 import { installExtendSelection, installLineEnds, installLineSelection, installWordSelection } from './extendSelection';
 import { linkJumpsIn } from './linkJumps';
 import { rememberSignatures } from './savedSignatures';
+import { installPageStrip } from './pageStrip';
+import { onePageAtATime } from './readingKeys';
 import { installSinglePageTurns } from './singlePage';
 import { installTextTool } from './textTool';
 import { installUpright } from './turnSelected';
@@ -162,6 +164,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
   /** The file on screen by name, and the files already shown once while the app is open. */
   const shownRef = useRef<string | null>(null);
   const seenRef = useRef(new Set<string>());
+  // Whether each file's page thumbnails were showing when it was left.
+  const panelsRef = useRef(new Map<string, boolean>());
+  // Whether they are to show in the file just opened, until its view is set:
+  // the next file, or an edit, a moment later would read them as put away.
+  const panelDueRef = useRef<boolean | null>(null);
   /**
    * The opening view still owed to the file on screen: Settings › Viewing
    * the first time it is shown, the zoom it was left at when it comes back.
@@ -256,7 +263,12 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
     // and whether its page thumbnails were showing.
     const same = shownRef.current === currentName;
     const keptZoom = same ? rememberedZoom(currentName) : null;
-    const keptPanel = same ? pagePanelOpen(registry) : null;
+    const panelNow = panelDueRef.current ?? pagePanelOpen(registry);
+    const keptPanel = same ? panelNow : null;
+    // Another file taking its place: EmbedPDF opens every file with the
+    // thumbnails away, so a tab come back to had lost them (2026-12-31).
+    if (!same && shownRef.current !== null && previous) panelsRef.current.set(shownRef.current, panelNow);
+    panelDueRef.current = same ? panelNow : (panelsRef.current.get(currentName) ?? getSettings().pagePanel);
     const requests = pageRequests();
     // A file coming on screen: a page asked for (a tab reopened where it was
     // left, a search hit) waits until its opening zoom is set, or the zoom
@@ -326,6 +338,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
       // Closed, or new bytes opened since: that open sets the view.
       if (!isLoaded || !laidOut || openedRef.current !== documentId) return;
       const owed = owedRef.current?.name === currentName ? owedRef.current : null;
+      panelDueRef.current = null;
       // From here its zoom is the person's own: what is set below, and what they change after.
       ownZoomRef.current = documentId;
       // A view setting that fails never fails the open.
@@ -335,8 +348,11 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           // Once the zoom below is set (and the start, 60 ms on): a page asked
           // for can be gone to.
           setTimeout(() => shownRef.current === currentName && releasePages(), 120);
-          if (owed.again) applyOpenZoom(registry, 'remember', currentName);
-          else {
+          if (owed.again) {
+            // Its thumbnails first: the zoom fits the room they leave.
+            comeBackPanel(registry, panelsRef.current.get(currentName));
+            applyOpenZoom(registry, 'remember', currentName);
+          } else {
             applyOpenSettings(registry, currentName);
             // A new zoom keeps the middle of the view: a file just opened starts at its top.
             // A file opened to go to a page (a search hit, a citation) is not sent back to the top.
@@ -437,6 +453,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
         const lie = installUpright(registry);
         // Words typed on a page, where it was clicked and with tools of their own (textTool.ts, EmbedTextLayer.tsx).
         const words = installTextTool(registry);
+        // One page at a time shows one page, however wide the window (pageStrip.ts).
+        const strip = installPageStrip(registry);
         // A click on a link follows it, and Alt+Left comes back (linkJumps.ts).
         const jumps = linkJumpsIn(registry);
         // Shift+click reaches the selection to the letter clicked (extendSelection.ts).
@@ -457,6 +475,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           lie();
           words();
           jumps.stop();
+          strip();
           reach();
           word();
           line();
@@ -470,7 +489,9 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
           if (shownRef.current && documentId !== null && documentId === ownZoomRef.current) rememberZoom(shownRef.current, zoom);
         });
         edgeRef.current?.stop();
-        edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl');
+        // Not in the strip of "One page at a time": the right edge there is the last page's, and an Arabic
+        // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
+        edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
         onRegistry?.(registry);
         void open(registry, bytes, name, password);
       }}

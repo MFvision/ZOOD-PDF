@@ -9,6 +9,75 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Faults left over from earlier builds (2026-12-31)
+
+Four entries of the bug list (H10, H12, H13, H14), each tried first on the branch as it was.
+
+- **No longer happen, nothing changed:** typing into a drop-down, a list's Arabic rows after
+  Save, and a session that fails to save without a word. Their tests in `form-fill.spec.ts` and
+  `failures-are-told.spec.ts` pass on the branch before this work.
+- **Two options of a list clicked quickly** are both kept (`vite/embedPatches.ts`): the second
+  click used to start from the list as it was before the first had been written.
+- **Fit width fits the width** in middle-sized windows, the desktop app's first one (1280 px)
+  among them: an A4 page there opens at 123 % and not 82 %. Where fitting would pass 150 % the
+  whole page is still shown, on purpose: at 1500 px, or with the thumbnails hidden.
+- **Quit, close and Update now ask the page about unsaved work at that moment**
+  (`src-tauri/src/quit.rs`, `updates/unsaved.ts`) in place of trusting the last count it sent.
+  Words typed in Edit text or Add text and not yet applied count too. A window that does not
+  answer in 3 seconds is said to be unchecked; it is never taken for "nothing to lose".
+- **Tried, and where:** browser tests in Chromium on Linux; the quit ones against a stand-in
+  host. The real desktop app, built on Linux: a letter typed and the window closed at once asked,
+  Cancel kept the letter, and with nothing changed it closed in under a tenth of a second.
+  **Not tried** on Windows or on a Mac. The Mac's Cmd+Q goes through the same question but was
+  not pressed.
+
+The second round, the same day (G6, G7, H5, H9, H15, H16, H18 and one Windows row):
+
+- **End and Home always arrive** (`embed/readingKeys.ts`), pressed in the middle of Page Up's glide
+  too, and so does the key pressed straight after them: for about a tenth of a second the browser
+  drops it, so ZOOD moves the pages itself while it holds them. In "One page at a time" the side
+  arrows count from the page just turned to.
+- **Turning a page or changing tabs leaves the marking toolbar and the page panel as they were.**
+- **AI summaries** come from the best model on the computer, and from the pages themselves while
+  one request can hold them: `docs/local-ai.md`, "Summaries, measured". A computer with none of
+  Ask ZOOD's models is now offered a larger download than before (2.0 or 3.4 GB, was 1.1).
+- **Windows, the open command** is written with the program's path in quotes
+  (`src-tauri/windows/hooks.nsh`), and **very many files** chosen in Explorer reach ZOOD in several
+  command lines and one window (`shell-ext/src/menu.rs`, `src/quick.rs`).
+- **The nine tests that failed on his Mac** were faults in the tests: they pressed one system's keys
+  whatever system they ran on. They now say which (`runsOn` in `e2e/helpers.ts`), and
+  `ZOOD_POSE=mac` runs a spec with the browser saying it is a Mac.
+- **No longer happen, nothing changed:** the confusing lines in Settings (every page of Settings
+  looked at), and Convert failing once on Windows in October. That one was never pinned to a file:
+  43 files went to every format in the engine, and two files to seven formats in the real app on
+  Linux, without a failure.
+- **Tried, and where:** Linux only. The open command was checked in what the real installer
+  compiler writes, not by installing; the many files with 40 launches of the real app on Linux.
+  **Not tried** on Windows or on a Mac.
+
+What the checker met while testing the second round (G12 to G14, and two tests):
+
+- **"One page at a time" shows one page (G14).** A window wider than the page had the next page in
+  it too, and at 1920 wide two whole ones: the page box said 2 on opening and Space went on by two.
+  `embed/pageStrip.ts` sets the pages of EmbedPDF's strip half a window apart and the page in the
+  middle, and keeps the page when the window, the layout or the turn of the pages changes (choosing
+  this layout on page 40 used to show page 1). Zoomed out by hand, more pages come into view.
+  A page gone to is looked at again when the view lies still and brought to the middle: keys in one
+  breath, or a window resized during a turn, left it beside the middle. Moved sideways by hand the
+  strip stays where it is left.
+- **A key counts from the page gone to (G18)**, until the view rests there. On a slow computer a jump
+  arriving late said the page before, and Page Up with the right arrow a quarter of a second later
+  came out as one key (about 1 run of eight keys in 44 at a quarter of the speed; 0 of 132 after).
+- **In Arabic this layout opened a file on its last page (G17)**, since the strip became longer:
+  `holdReadingEdge` keeps the right edge of a wide page in view and took the strip for one. It now
+  leaves the strip alone.
+- **A page key turns the page every time (G13)**: PR 158's fix, taken over as it is.
+- **The key after End or Home (G12)**: for 1.2 seconds after the pages lie still, ZOOD does it itself.
+  On a slowed and busy computer 3 presses of 160 were lost before, none of 160 after.
+- Tests: the end of a text box is reached without a key (`caretToEnd`), as no key does it on both
+  systems, and Ctrl+W is pressed where the page says it is on Windows.
+- Not tried on a real Mac or on Windows.
+
 ## The owner's notes of 2026-12-31: four more problems, and what was built for each that day
 
 He met four problems while filling in and signing a scanned form on Windows, and said more notes
@@ -226,13 +295,11 @@ Where things stand: desktop **0.4.45** has been on the stable channel since 2026
   checks may still need fixes in what a stand-in cannot show, and they have no
   `continue-on-error`, so a failure stops that build. The host's macOS-only and Windows-only
   code compiles only on CI; it was read line by line for this branch, which proves nothing.
-  Seen while reading, left as it is: Tauri's installer registers the open command with the
-  program's path unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`). Windows finds the
-  program all the same, unless a program named `ZOOD.exe` sits beside the folder; quoting it
-  would need our own copy of Tauri's installer template.
-- **Open, not fixed:** Quit asks about unsaved work from a count an effect reports
-  (`updates/UpdateBanner.tsx`, `src-tauri/src/quit.rs`): a change made and Quit pressed in the
-  same breath may go unasked (seen in the code, not reproduced).
+  Seen while reading: Tauri's installer registers the open command with the program's path
+  unquoted (`C:\...\ZOOD PDF\warraq-desktop.exe "%1"`), so a program named `ZOOD.exe` beside
+  the folder would be started instead. Fixed 2026-12-31: the hook that runs after Tauri's
+  lines writes the command again with quotes, and `open-check.ps1` asks for them.
+- **Fixed since (2026-12-31, below):** Quit pressed in the same breath as a change went unasked.
 - **Waits on the owner:** the repository public for the pull request's checks and a test
   build (GitHub runs neither while it is private); a hand test of the installer on a real
   PC; his word before a release. He agreed to the switch on 2026-12-31. A cloud session
@@ -381,10 +448,8 @@ without an entry there fails the spec's first test. The table of what is proven,
   their real pages, with the files in hand scripted. The table marks each. On a PC: change each,
   close the app, open it again, and see it in force.
 - **Found and left alone:** five things, listed under "Known, not fixed" in
-  `docs/testing/settings-proof.md`. The one that matters: "Fit width" shows the whole page in a
-  window about 1195 to 1440 px wide, the desktop app's first window (1280) among them; the cure is
-  one line but changes how every file first appears, so it waits on a full run of the browser
-  tests and the owner's yes.
+  `docs/testing/settings-proof.md`. The one that mattered, "Fit width" showing the whole page
+  in a window about 1195 to 1440 px wide, is fixed since (2026-12-31, below).
 
 ## History (written 2026-10-18 to 2026-11-15; not checked again)
 
@@ -906,10 +971,8 @@ web build with made-up forms (`tests/fixtures/forms/make_choices.py`); what was 
 - Checked, no change needed: Tab goes to the next field in the form's order; a field's set
   length and boxes (comb) hold; a date field refuses what is not a date; a read-only field
   cannot be changed; a required one is marked `required` (nothing stops a Save without it).
-- **Still open**: a drop-down that also takes typed text (`/Ff` Edit) can only be chosen from,
-  not typed into (EmbedPDF has no control for it); a list (not a drop-down) with Arabic
-  options is right on screen but other readers show its rows empty after Save (PDFium draws
-  the saved rows); two options of a several-choice list clicked within a fraction of a second
-  can lose the first; the words of a redrawn Arabic option are in Amiri. Not tried on Windows
+- **Still open**: the words of a redrawn Arabic option are in Amiri. (Typing into a drop-down,
+  a list's Arabic rows after Save, and two options clicked quickly were listed here; all three
+  are fixed since, the last on 2026-12-31.) Not tried on Windows
   itself: a drop-down opens the system's own list there (WebView2), which a Linux session
   cannot show.

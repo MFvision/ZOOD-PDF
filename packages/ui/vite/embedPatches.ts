@@ -463,6 +463,25 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     replace: 'onChangeField:r}),!1&&Be(Bf,{',
   },
   {
+    // A click on a row of a several-choice list wrote "the rows as last
+    // drawn, and this one": a second row clicked before the first write was
+    // drawn left the first out, on the page and in the file. While a list's
+    // own writes are on their way (`Uf.q`, the next patch), and
+    // until the last of them is drawn, a click goes on from what the click
+    // before it asked for (`P`: `f` the rows as drawn then, `t` as asked
+    // for, `over` the write done). A moment after that write is over it is
+    // forgotten: from then on what is drawn is right, whatever it is (a
+    // choice refused, an Undo).
+    why: 'two rows of a several-choice list clicked quickly: the first was lost',
+    find:
+      'v=Re(e=>{if(d)return;const t=c.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t})},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
+    replace:
+      'P=De(null),v=Re(e=>{if(d)return;const g=P.current,b=g&&(!g.over||g.f===c)?g.t:c,' +
+      't=b.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t});' +
+      'const k=P.current={f:c,t,over:!1};Promise.resolve(Uf.q).then(()=>{k.over=!0;setTimeout(()=>{P.current===k&&(P.current=null)},100)})' +
+      '},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
+  },
+  {
     // EmbedPDF writes a field's value at every key, each write several steps
     // in its engine, begun before the write of the key before had ended. On a
     // slow or busy computer the steps ran into each other and an earlier

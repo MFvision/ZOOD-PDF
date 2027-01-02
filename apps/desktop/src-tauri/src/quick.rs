@@ -72,8 +72,10 @@ pub const PAGE_TOOLS: &[&str] = &[
     "protect",
     "unlock",
 ];
-/// How long requests for the same tool are gathered before the window opens.
+/// The window opens once no request for the same tool has come for this long.
 const GATHER: Duration = Duration::from_millis(450);
+/// The most waits of [`GATHER`] for one window: a minute and a half.
+const MAX_GATHERS: u32 = 200;
 /// A quick window that has not asked for its job by then is shown again and
 /// the log says so (the owner's right-click did nothing while ZOOD ran in
 /// the tray, and nothing said why).
@@ -190,6 +192,21 @@ fn gather(gathered: &mut Vec<PathBuf>, files: Vec<PathBuf>) {
     }
 }
 
+/// Waits for the requests of one tool to stop arriving. `count` is how many
+/// files have come, `pause` waits a [`GATHER`]. A pause in which nothing came
+/// is the end; so is [`MAX_GATHERS`], should files come for ever.
+fn until_all_came(count: impl Fn() -> usize, mut pause: impl FnMut()) {
+    let mut had = count();
+    for _ in 0..MAX_GATHERS {
+        pause();
+        let has = count();
+        if has == had {
+            return;
+        }
+        had = has;
+    }
+}
+
 /// Takes a request: its files go in the file scope, and a window opens once
 /// requests for the same tool stop arriving.
 pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
@@ -231,10 +248,16 @@ pub fn request<R: Runtime>(app: &AppHandle<R>, request: QuickRequest) {
     // A thread of its own: building a window from an event handler of the
     // main thread can deadlock on Windows.
     std::thread::spawn(move || {
-        std::thread::sleep(GATHER);
         let Some(state) = app.try_state::<QuickState>() else {
             return;
         };
+        until_all_came(
+            || {
+                let gathering = state.gathering.lock();
+                gathering.map_or(0, |all| all.get(&key).map_or(0, Vec::len))
+            },
+            || std::thread::sleep(GATHER),
+        );
         let files = state
             .gathering
             .lock()
@@ -650,6 +673,30 @@ mod tests {
         assert_eq!(request.tool.as_deref(), Some("compress"));
         assert_eq!(request.files, vec![dir.join("أ.pdf"), dir.join("b.pdf")]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Explorer starts the app once for each chosen file. A PC that starts
+    /// five a second hands over 40 files in eight seconds: "Combine" would
+    /// open with the files of the first half second, and again for the rest.
+    #[test]
+    fn files_that_keep_arriving_are_one_request() {
+        let passed = std::cell::Cell::new(Duration::ZERO);
+        let came = || ((passed.get().as_millis() / 200) as usize + 1).min(40);
+        until_all_came(came, || passed.set(passed.get() + GATHER));
+        assert_eq!(came(), 40, "the window opened after {:?}", passed.get());
+        // One file alone still opens at once.
+        passed.set(Duration::ZERO);
+        until_all_came(|| 1, || passed.set(passed.get() + GATHER));
+        assert!(passed.get() <= GATHER * 2, "{:?}", passed.get());
+        // Files that never stop coming do not keep the window away for good.
+        passed.set(Duration::ZERO);
+        until_all_came(
+            || passed.get().as_millis() as usize,
+            || {
+                passed.set(passed.get() + GATHER);
+                assert!(passed.get() < Duration::from_secs(120));
+            },
+        );
     }
 
     /// 620 files chosen and "Combine": 120 of them were in no file, and the

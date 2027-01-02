@@ -190,6 +190,7 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     <div
       ref={root}
       className="add-text-editor"
+      data-unapplied={text.trim() !== (mark?.text ?? '').trim() || (object !== null && width !== on.width) || undefined}
       data-splits={!shaped || undefined}
       style={{ '--ink': look.fontColor ?? 'black', '--paper': look.color ?? 'transparent' } as CSSProperties}
       onKeyDown={onKeyDown}

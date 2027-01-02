@@ -246,8 +246,10 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
   };
 
   const [cx, cy] = carried(lift);
+  // Closing the window asks about these before they are lost (`updates/unsaved.ts`): words, a new width, a move.
+  const unapplied = text !== paragraph.text || width !== null || lift.by[0] !== 0 || lift.by[1] !== 0;
   return (
-    <div ref={root} className="paragraph-editor" onKeyDown={onKeyDown}>
+    <div ref={root} className="paragraph-editor" data-unapplied={unapplied || undefined} onKeyDown={onKeyDown}>
       <div ref={cover} className="edit-cover" aria-hidden="true" />
       <TypingBox
         ref={typed}

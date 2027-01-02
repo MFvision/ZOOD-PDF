@@ -1,0 +1,552 @@
+# The last test: one build's own installers, tried on fresh Windows and Mac
+# machines before a person gets them (scripts/ci/last-test/README.md). It builds
+# no app and publishes nothing: it takes the installers of a finished CI run,
+# or of a pre-release, writes down their checksums, and tests exactly those
+# files. Started by hand only.
+#
+# The file keeps the name of the check it grew from: GitHub starts a workflow by
+# hand only under a name it has seen before.
+name: last test (installers)
+run-name: last test of ${{ inputs.version || inputs.run }} (${{ inputs.parts }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'The CI run whose installers to test (its number)'
+        default: ''
+      version:
+        description: 'Or a pre-release to test, like 1.0.0'
+        default: ''
+      parts:
+        description: 'Which parts: all, or names with spaces between'
+        default: 'all'
+      specs:
+        description: 'For the parts "clicks" and "scaled": only these specs. For "mac" alone: only the things with these words'
+        default: ''
+      old:
+        description: 'For the part "update": the version people have now'
+        default: '0.4.45'
+      built:
+        description: 'With "build clicks": a run that has built this app already, to click through again'
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  RUSTUP_TOOLCHAIN: '1.100.1'
+
+jobs:
+  # What is tested: the commit the installers were built from.
+  what:
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+    steps:
+      - id: commit
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+          TRIAL: ${{ contains(inputs.parts, 'build') }}
+        run: |
+          if [ "$TRIAL" = true ]; then
+            sha="$RUN"
+          elif [ -n "$VERSION" ]; then
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/desktop-v$VERSION" --jq .target_commitish)"
+          else
+            sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .head_sha)"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "testing the installers built from $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Only when asked for by name: a Windows app of a repair that waits for its
+  # judge (trial.patch over the commit given as "run"), so that its proof comes
+  # from the real app too. Kept with this run for a few days, published nowhere.
+  build:
+    needs: what
+    if: contains(inputs.parts, 'build') && inputs.built == ''
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - shell: bash
+        run: git apply --stat --apply last-test/scripts/ci/last-test/trial.patch && mv last-test ..
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            packages/core
+            apps/desktop/src-tauri
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:core
+      - run: pnpm --filter @warraq/desktop build
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: warraq-desktop-windows-latest
+          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  # The specs read the saved files with the engine in its browser build, which
+  # is another program than the one they test. Kept for the next run.
+  engine:
+    needs: what
+    # Asked for or not: no test can read a saved file without it. Kept from the run before, it takes seconds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: packages/ui/src/core-wasm
+          key: last-test-engine-${{ needs.what.outputs.commit }}
+          enableCrossOsArchive: true
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          cargo install wasm-pack --locked
+          wasm-pack build packages/core/warraq-core --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
+      # Handed on with the run itself: GitHub drops what is kept between runs when other
+      # work fills its room, and did so while a build was waited for (2027-01-02).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  clicks:
+    name: clicks in the installed app (Windows, ${{ matrix.shard }})
+    needs: [what, engine, build]
+    if: ${{ !cancelled() && needs.what.result == 'success' && needs.build.result != 'failure' && (inputs.parts == 'all' || contains(inputs.parts, 'clicks')) }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.specs == '' && '[1, 2, 3, 4, 5, 6]' || '[1, 2]') }}
+    steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.built || contains(inputs.parts, 'build') && github.run_id || inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
+      - name: click through it
+        shell: bash
+        env:
+          SPECS: ${{ inputs.specs }}
+          PLAYWRIGHT_FORCE_TTY: '0'
+          # The page under a tab must be that tab's, whenever the second file comes (row L171).
+          ZOOD_RACE: must
+          TRIAL: ${{ contains(inputs.parts, 'build') }}
+        run: |
+          # A repair that is tried brings its own tests.
+          if [ "$TRIAL" = true ]; then git apply last-test/scripts/ci/last-test/trial.patch; fi
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web
+          specs="$SPECS"
+          [ -n "$specs" ] || specs="$(grep -v '^#' ../../last-test/scripts/ci/last-test/specs.txt | tr '\n' ' ')"
+          pnpm exec playwright test -c installed.config.ts --trace off --shard ${{ matrix.shard }}/${{ inputs.specs == '' && 6 || 2 }} --output "$RUNNER_TEMP/clicks" $specs | tee "$RUNNER_TEMP/said.txt"
+          # Green with nothing run is no pass (a short list can fall into one half whole, and only then).
+          if ! grep -qE '^ +[0-9]+ passed' "$RUNNER_TEMP/said.txt"; then
+            echo "no test ran in this part"
+            [ -n "$SPECS" ]
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clicks-failures-${{ matrix.shard }}
+          path: ${{ runner.temp }}/clicks
+          retention-days: 7
+
+  # A fresh Windows, and only what a person can do there.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-clicks-${{ matrix.shard }}
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # Only when asked for by name: a file double-clicked in the instant ZOOD ends (rows L208, L265).
+  leaving:
+    name: a file in the instant ZOOD ends (Windows)
+    needs: [what, build]
+    if: ${{ !cancelled() && needs.what.result == 'success' && needs.build.result != 'failure' && contains(inputs.parts, 'leaving') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: |
+            scripts/ci/last-test
+            tests/fixtures/layers
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.built || contains(inputs.parts, 'build') && github.run_id || inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1
+      # The repair's own tests are for Windows alone, and no Linux machine runs them.
+      - name: the handing over by itself
+        if: contains(inputs.parts, 'build')
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/alone/src" && cd "$RUNNER_TEMP/alone" && git init -q .
+          git apply --include='apps/desktop/src-tauri/src/hand_over.rs' "$GITHUB_WORKSPACE/last-test/scripts/ci/last-test/trial.patch"
+          mv apps/desktop/src-tauri/src/hand_over.rs src/
+          echo 'pub mod core_bridge { pub fn debug_log(m: impl std::fmt::Display) { println!("{m}"); } } pub mod hand_over;' > src/lib.rs
+          printf '[package]\nname = "alone"\nversion = "0.0.0"\nedition = "2021"\n[dependencies]\nwindows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }\n' > Cargo.toml
+          cargo test
+      - name: a file in that instant
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/leaving.ps1 -Sample (Resolve-Path last-test/tests/fixtures/layers/layers.pdf)
+
+  plain:
+    name: a fresh Windows, as a person
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'plain') }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1
+      - name: use it
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Want '${{ inputs.version }}'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plain-windows
+          path: ${{ runner.temp }}/plain
+          retention-days: 7
+
+  # The owner's PC draws everything at 200 %. GitHub's screen goes to 175 %:
+  # the same road, and not his exact number.
+  scaled:
+    name: a screen at 175 % (Windows)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'scaled')) }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: the screen
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/scale.ps1 -Scale 175
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
+      - name: the ring, the drop panel, right-click tools and Quick View
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/plain.ps1 -Tested $PWD -Only 'ring|right-click|Quick View' -Scaled 175
+      - name: click through it
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SPECS: ${{ inputs.specs }}
+        run: |
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" ${SPECS:-e2e/edit-looks.spec.ts e2e/signature-saved.spec.ts e2e/typed-on-page.spec.ts e2e/redact-apply.spec.ts e2e/form-fill.spec.ts e2e/tabs.spec.ts}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-scaled
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # An update as a person lives it: 0.4.45 used for a while, then the new one
+  # over it, as the app's own updater puts it there.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-plain
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  update:
+    name: update from ${{ inputs.old || '0.4.45' }} (Windows)
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'update') }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      OLD: ${{ inputs.old || '0.4.45' }}
+    steps:
+      # Some of our PDFs are all plain letters, and git on Windows gave them other line ends: no longer the file that is tested.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: the old version, from where people got it
+        shell: pwsh
+        run: |
+          $old = "$env:RUNNER_TEMP\old.exe"
+          Invoke-WebRequest "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v$env:OLD/ZOOD-PDF-Setup-$env:OLD.exe" -OutFile $old
+          "ZOOD_OLD_SETUP=$old" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: install the old one, get the new one
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1 -Reach -First $env:ZOOD_OLD_SETUP
+      - name: use it, update it, look again, take it off
+        shell: bash
+        env:
+          SPECS: ${{ inputs.parts == 'update' && inputs.specs || 'e2e/installed-update.spec.ts' }}
+        run: |
+          if [ ! -f apps/web/e2e/installedScreen.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
+          cd apps/web && pnpm exec playwright test -c installed.config.ts --trace off --output "$RUNNER_TEMP/clicks" $SPECS
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-update
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  mac:
+    name: the main things in the installed app (Mac)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'mac')) }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
+      - run: node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD" $ONLY
+        env:
+          ONLY: ${{ inputs.parts == 'mac' && inputs.specs || '' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # The same update on a Mac.
+  update-mac:
+    name: update from ${{ inputs.old || '0.4.45' }} (Mac)
+    needs: [what, engine]
+    if: ${{ !cancelled() && needs.what.result == 'success' && (inputs.parts == 'all' || contains(inputs.parts, 'renewed-apple')) }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      OLD: ${{ inputs.old || '0.4.45' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: swiftc -O -o "$RUNNER_TEMP/hands" last-test/scripts/ci/last-test/mac-hands.swift
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/old.dmg" "https://github.com/MFvision/ZOOD-PDF-downloads/releases/download/desktop-v$OLD/ZOOD-PDF-$OLD-mac.dmg"
+          OLD_DMG="$RUNNER_TEMP/old.dmg" node last-test/scripts/ci/last-test/mac-main.mjs "$RUNNER_TEMP/hands" "$ZOOD_APP" "$PWD"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-update-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # A fresh Mac, and only what a person can do there.
+  plain-mac:
+    name: a fresh Mac, as a person
+    needs: what
+    if: ${{ inputs.parts == 'all' || contains(inputs.parts, 'fresh-apple') }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: get and install the app
+        env:
+          RUN: ${{ inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: bash last-test/scripts/ci/last-test/install-mac.sh
+      - run: bash last-test/scripts/ci/last-test/plain-mac.sh "$PWD" "${{ inputs.version }}"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sums-plain-mac
+          path: ${{ runner.temp }}/sums
+          retention-days: 30
+
+  # What the apps read to update themselves: only a pre-release has it.
+  update-file:
+    name: the update file and its signatures
+    needs: what
+    if: ${{ inputs.version != '' && inputs.parts == 'all' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.what.outputs.commit }}
+          sparse-checkout: apps/desktop/src-tauri
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: scripts/ci/last-test
+      - env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          gh release download "desktop-v$VERSION" --repo "$GITHUB_REPOSITORY" --dir files
+          python3 -m venv .venv && .venv/bin/pip install -q cryptography
+          .venv/bin/python last-test/scripts/ci/last-test/update-file.py "$VERSION" apps/desktop/src-tauri/tauri.conf.json files | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One list, one answer.
+  verdict:
+    needs: [what, engine, clicks, plain, scaled, update, mac, update-mac, plain-mac, update-file]
+    if: ${{ !cancelled() && needs.what.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci/last-test
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sums-*
+          path: sums
+      - env:
+          COMMIT: ${{ needs.what.outputs.commit }}
+          PARTS: ${{ inputs.parts }}
+          VERSION: ${{ inputs.version }}
+        run: mkdir -p sums && node scripts/ci/last-test/verdict.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verdict
+          path: verdict.json
+          retention-days: 90
