@@ -17,7 +17,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for him (his own devices, or his agreement to a known limit: L191, L211) | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 496 | 13 (C26, C27, L142, L151, L154, L200, L210, L215, L235, L238, L240, L241, L251) | 18 | 57 | 8 (L264, L268, L271, L272, L273, L274, L276, L281) | 10 (B5, H2, H3, H4, H5, H6, H16, H18, L191, L211) | 10 (D6, H14, J13, L18, L224, P29, P37, P45, P46, P56) |
+| 496 | 14 (C26, C27, L142, L151, L154, L200, L210, L215, L235, L238, L240, L241, L248, L251) | 17 | 57 | 8 (L264, L268, L271, L272, L273, L274, L276, L281) | 10 (B5, H2, H3, H4, H5, H6, H16, H18, L191, L211) | 10 (D6, H14, J13, L18, L224, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -52,7 +52,7 @@ Read from the rows below; right to within two, because some cells hold several v
 12. **L134 to L138: five more places where Redact left the covered word in the saved file** (an XFA form's second copy; tags that describe a removed link, comment or field; the spoken text of a title drawn as shapes; a tagged table's summary; a form the page lists and never draws). Found by a builder by reading the code after L126, each shown by a test; all repaired at `73288200`, with the judge "Break-test opening, saving and converting" since 10:51 UTC. L139 holds nine rarer places of the same kind. L140: after Apply nobody is told that a bookmark still says the redacted heading (open, being built). **11:11 UTC: L134 to L139 pass with our own drawing at `73288200` (their judge); the run with PDFium is owed, then they count. New small row L148: 14 rarer kinds still keep the word.** **11:38 UTC: L134 to L139 PASS with PDFium too.**
 
 <!-- meet:start -->
-## Built and waiting for a judge, in order (18 rows; updated 15:16 UTC, 01-02)
+## Built and waiting for a judge, in order (17 rows; updated 15:16 UTC, 01-02)
 
 Serious rows and rows that other repairs are built on come first. Each has one judge: take no row that carries another judge's name. Kept by the checker from the rows' own newest lines.
 
@@ -61,13 +61,12 @@ Serious rows and rows that other repairs are built on come first. Each has one j
 3. **L253** at `f3f21f28`: judge the second judge ("Double-check fixes before version 1.0"). Reading: a bracket at the end of an Arabic line; on `e4085e32`, after L230 and L234; proposed judge, the coordinator confirms.
 4. **L190** at `78f10da8` (on `fbf3e318`): judge "Fix Ask ZOOD stopping and false ticks". Second version after a send-back: long English titles.
 5. **L258** at `a41db959` (tests `d82827d4`): judge the third judge ("Check phone and Ask ZOOD fixes"). Reading: a short Arabic word, a phone number and a long address read backwards; on L179; proposed judge, the coordinator confirms.
-6. **L248** at `b9c8ec5f` (tests `02fe97ad`): judge the third judge ("Check phone and Ask ZOOD fixes"). Edit: lines set from the right, left of L184; on `caaa31eb`.
-7. **L254, L255, L256, L279** at `c97c3625` (`c4b414e9` on `5c93edb5`): judge "Break-test opening, saving and converting". The place in a file when going between tabs and tools; interface only; accepted 15:05.
-8. **L250, L252** at `9d762ecc` (on `5c93edb5`): judge "Break-test forms and signing". Undo after Fill from my details, and after a rectangle only clicked; begun 15:02.
-9. **L243** at `20b4fd84` (tests `259b79e8`): judge "Keep the page intact when correcting text". Edit: large grey plans; on L85; proposed judge, the coordinator confirms.
-10. **L262** at `08abc866`: judge "Break-test forms and signing". Came inside L242, which passed; the judge is asked to name it.
-11. **P70, P69** at `d2175573` (holds `756e3f58`): judge "Break-test the iPhone and iPad app". IPhone; good on Linux, held only for the Mac run.
-12. **P71** at `167684ac`: judge "Break-test the iPhone and iPad app". IPhone; held for the Mac run.
+6. **L254, L255, L256, L279** at `c97c3625` (`c4b414e9` on `5c93edb5`): judge "Break-test opening, saving and converting". The place in a file when going between tabs and tools; interface only; accepted 15:05.
+7. **L250, L252** at `9d762ecc` (on `5c93edb5`): judge "Break-test forms and signing". Undo after Fill from my details, and after a rectangle only clicked; begun 15:02.
+8. **L243** at `20b4fd84` (tests `259b79e8`): judge "Keep the page intact when correcting text". Edit: large grey plans; on L85; proposed judge, the coordinator confirms.
+9. **L262** at `08abc866`: judge "Break-test forms and signing". Came inside L242, which passed; the judge is asked to name it.
+10. **P70, P69** at `d2175573` (holds `756e3f58`): judge "Break-test the iPhone and iPad app". IPhone; good on Linux, held only for the Mac run.
+11. **P71** at `167684ac`: judge "Break-test the iPhone and iPad app". IPhone; held for the Mac run.
 
 ## Open faults people will meet, in order of harm (82)
 
@@ -136,7 +135,7 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 53. L250: Forms: Fill from my details fills 6 boxes at one press, Undo takes back one box a press (being repaired). *fix built, waiting for a judge*
 54. L252: Comment: after a drawn rectangle is only clicked, the next Undo does nothing (being repaired). *fix built, waiting for a judge*
 55. L247: PDF to Word and Excel: a row of an English sheet without grid lines is split where a number stands a hair from the next column (3 of 1,472 sheets; new with a repair; being repaired). *being fixed*
-56. L248: Edit text: a page with very few lines keeps its full stops in front; some numbered items of mixed Arabic and English stay out of order (as before; being repaired). *fix built, waiting for a judge*
+56. L248: Edit text: a page with very few lines keeps its full stops in front; some numbered items of mixed Arabic and English stay out of order (as before; being repaired). *sent back*
 57. C28: Scans: a printed 7 beside an Arabic unit is saved in Arabic digits, a Roman II as Arabic digits (came with a repair; being repaired). *being fixed*
 58. C29: Scans read by ZOOD: Chrome and Edge give some repaired lines in another order when copied there (came with a repair; being repaired). *being fixed*
 59. C31: Scans: pages are named as too unclear though every value on them is right (a caution too many; being repaired). *being fixed*
