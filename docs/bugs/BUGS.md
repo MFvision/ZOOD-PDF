@@ -13,7 +13,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before. **12:26 UTC: C23 PASSES and C24 passes with a limit at `c7f47141` (the iPhone extra judge; Linux and GitHub's Mac).**
 4. **The PDFium gate, for the Mac app, is passed at the join** (the coordinator's word 01-01 11:00 UTC, changed 12:24 UTC at the checker's proposal). The Mac app draws with PDFium; the browser build our checks use, the Windows app and the iPhone do not. A row judged with our own drawing counts as passed. Each time rows are joined on top of L145's repair the joining thread runs the whole engine suite with PDFium, the checker reruns that run as judge, and a row whose test fails there goes back. For Redact rows the judge's own tries are run once with PDFium on the joined version too, because a leak is the worst kind. **No installer counts as final until the last join has passed this gate.** **Every run with PDFium is made one test at a time (`-- --test-threads=1`, as `/mnt/project-files/v1-checks/corepdfium.sh` does since 01-01 13:00 UTC):** PDFium cannot be used from several threads at once, and run side by side a different set of its Redact and scan tests fails each time (found by "Fix Split leaving out pages").
 
-## Count (updated 15:12 UTC, 01-02; 612 rows; recounted row by row at 15:12)
+## Count (updated 15:13 UTC, 01-02; 612 rows; recounted row by row at 15:13)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for him (his own devices, or his agreement to a known limit: L191, L211) | Closed as not a fault |
 |---|---|---|---|---|---|---|
@@ -52,25 +52,23 @@ Read from the rows below; right to within two, because some cells hold several v
 12. **L134 to L138: five more places where Redact left the covered word in the saved file** (an XFA form's second copy; tags that describe a removed link, comment or field; the spoken text of a title drawn as shapes; a tagged table's summary; a form the page lists and never draws). Found by a builder by reading the code after L126, each shown by a test; all repaired at `73288200`, with the judge "Break-test opening, saving and converting" since 10:51 UTC. L139 holds nine rarer places of the same kind. L140: after Apply nobody is told that a bookmark still says the redacted heading (open, being built). **11:11 UTC: L134 to L139 pass with our own drawing at `73288200` (their judge); the run with PDFium is owed, then they count. New small row L148: 14 rarer kinds still keep the word.** **11:38 UTC: L134 to L139 PASS with PDFium too.**
 
 <!-- meet:start -->
-## Built and waiting for a judge, in order (19 rows; updated 15:12 UTC, 01-02)
+## Built and waiting for a judge, in order (19 rows; updated 15:13 UTC, 01-02)
 
 Serious rows and rows that other repairs are built on come first. Each has one judge: take no row that carries another judge's name. Kept by the checker from the rows' own newest lines.
 
-1. **L253** at `f3f21f28`: judge the second judge ("Double-check fixes before version 1.0"). Reading: a bracket at the end of an Arabic line; on `e4085e32`, after L230 and L234; proposed judge, the coordinator confirms.
-2. **L190** at `78f10da8` (on `fbf3e318`): judge "Fix Ask ZOOD stopping and false ticks". Second version after a send-back: titles.
-3. **L254, L255, L256, L279** at `c97c3625` (`c4b414e9` on `5c93edb5`): judge "Break-test opening, saving and converting". The place in a file when going between tabs and tools; interface only.
-4. **L250, L252** at `9d762ecc` (on `5c93edb5`): judge "Break-test forms and signing". Undo after Fill from my details, and after a rectangle only clicked; begun 15:02.
-5. **L243** at `20b4fd84` (tests `259b79e8`): judge "Keep the page intact when correcting text". Edit: large grey plans; on L85; proposed judge, the coordinator confirms.
+1. **L230, L234** at `e4085e32` (tests `e570400e`): judge the second judge ("Double-check fixes before version 1.0"). SERIOUS, before everything else: Search and Redact miss Arabic words in LibreOffice PDFs; own tries read back by another reader and with PDFium; L253 stands on it.
+2. **L124** at `c23e2fc2`: judge the fourth judge ("Check mark, chart and table fixes"). Sent back once; L205 and L182 (both passed) stand on it, so they cannot be joined before it.
+3. **L253** at `f3f21f28`: judge the second judge ("Double-check fixes before version 1.0"). Reading: a bracket at the end of an Arabic line; on `e4085e32`, after L230 and L234; proposed judge, the coordinator confirms.
+4. **L210** at `55a00382`: judge "Break-test editing and page tools". Second round after a send-back: names at the foot of a sheet; on `1d6acf1c`; begun, Edit lists are being measured.
+5. **L190** at `78f10da8` (on `fbf3e318`): judge "Fix Ask ZOOD stopping and false ticks". Second version after a send-back: long English titles.
 6. **L258** at `a41db959` (tests `d82827d4`): judge the third judge ("Check phone and Ask ZOOD fixes"). Reading: a short Arabic word, a phone number and a long address read backwards; on L179; proposed judge, the coordinator confirms.
-7. **L262** at `08abc866`: judge "Break-test forms and signing". Came inside L242, which passed; the judge is asked to name it.
-8. **L210** at `55a00382`: judge "Break-test editing and page tools". Second round after a send-back: names at the foot of a sheet; on `1d6acf1c`.
-9. **L248** at `b9c8ec5f` (tests `02fe97ad`): judge the third judge ("Check phone and Ask ZOOD fixes"). Edit: lines set from the right, left of L184; on `caaa31eb`; after L198.
-10. **L230, L234** at `e4085e32` (tests `e570400e`): judge the second judge ("Double-check fixes before version 1.0"). SERIOUS, before everything else: Search and Redact miss Arabic words in LibreOffice PDFs; own tries read back by another reader and with PDFium.
-11. **L124** at `c23e2fc2`: judge the fourth judge ("Check mark, chart and table fixes"). Sent back once; L205 (passed) and L182 stand on it.
-12. **L190** at `2ca5c826`: judge "Fix Ask ZOOD stopping and false ticks". Long English titles cut at the end of a line.
-13. **L210** at `e16d133b`: judge "Break-test editing and page tools". Names at the foot of a row; built on L169 and L209.
-14. **P70, P69** at `d2175573` (holds `756e3f58`): judge "Break-test the iPhone and iPad app". IPhone; from the Mac logs on GitHub.
-15. **P71** at `7c5ad037`: judge "Break-test the iPhone and iPad app". IPhone; from the Mac logs on GitHub.
+7. **L248** at `b9c8ec5f` (tests `02fe97ad`): judge the third judge ("Check phone and Ask ZOOD fixes"). Edit: lines set from the right, left of L184; on `caaa31eb`.
+8. **L254, L255, L256, L279** at `c97c3625` (`c4b414e9` on `5c93edb5`): judge "Break-test opening, saving and converting". The place in a file when going between tabs and tools; interface only; accepted 15:05.
+9. **L250, L252** at `9d762ecc` (on `5c93edb5`): judge "Break-test forms and signing". Undo after Fill from my details, and after a rectangle only clicked; begun 15:02.
+10. **L243** at `20b4fd84` (tests `259b79e8`): judge "Keep the page intact when correcting text". Edit: large grey plans; on L85; proposed judge, the coordinator confirms.
+11. **L262** at `08abc866`: judge "Break-test forms and signing". Came inside L242, which passed; the judge is asked to name it.
+12. **P70, P69** at `d2175573` (holds `756e3f58`): judge "Break-test the iPhone and iPad app". IPhone; good on Linux, held only for the Mac run.
+13. **P71** at `167684ac`: judge "Break-test the iPhone and iPad app". IPhone; held for the Mac run.
 
 ## Open faults people will meet, in order of harm (82)
 
