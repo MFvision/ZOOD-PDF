@@ -66,8 +66,10 @@ import {
   answersItNow,
   detailLeftOut,
   fitWindowText,
+  notToThemselves,
   replyFault,
   replyTurn,
+  takesTheirPromise,
   languageToReplyIn,
 } from './draft';
 import type { Draft, DocumentLine } from './draft';
@@ -1295,7 +1297,10 @@ function Island() {
       let fault = result?.kind === 'reply' ? replyFault(result.text, text, context.style) : null;
       // In Arabic the lighter model takes the sender's part, and then it mostly asks: «هل يمكنني إرسال الفاتورة الآن؟» to
       // the one who is to send it. Its reply that asks something is written again by the few lines, which answer.
-      const unsureSide = result?.kind === 'reply' && isLighter(brain) && /[?؟]/.test(result.text) && languageToReplyIn(text) === 'ar';
+      // And one that promises them what they promised («نرسل لك الفاتورة بكرة») is from their side in either language.
+      const unsureSide =
+        result?.kind === 'reply' &&
+        ((isLighter(brain) && /[?؟]/.test(result.text) && languageToReplyIn(text) === 'ar') || takesTheirPromise(result.text, text));
       if (result && (fault || unsureSide)) {
         // Their own words sent back, or the wrong language: asked once more with a few lines of its own, and never pasted unseen.
         uiLog(`ask: the draft is no reply (${fault ?? 'whose side'}): writing it once more`);
@@ -1307,7 +1312,7 @@ function Island() {
           return null;
         });
         const reply = again && !again.cutOff && !again.timedOut ? withoutStrayDash(cleanAnswer(again.text), '') : '';
-        if (reply && !reply.startsWith('{') && replyFault(reply, text, context.style) === null) {
+        if (reply && !reply.startsWith('{') && replyFault(reply, text, context.style) === null && !takesTheirPromise(reply, text)) {
           // What the first try said of itself was mostly its own wrong reply: shown beside the better one, and read aloud.
           result = { ...result, say: '', text: reply };
           fault = null;
@@ -1328,6 +1333,7 @@ function Island() {
         }
       }
       if (!result) return setPhase({ kind: 'problem', message: 'ask.problem.noDraft' });
+      if (result.kind === 'reply') result = { ...result, say: notToThemselves(result.say, text), text: notToThemselves(result.text, text) };
       if (result.kind === 'reply') {
         if (shouldTalk(prefs.talkBack, false)) void utter(result.say || translate(languageOf(result.text), 'ask.check.wrote'));
         const unsure = await still(mine, unsureParts(result.text, [text, ...documents.map((line) => line.text)], moment, sees));

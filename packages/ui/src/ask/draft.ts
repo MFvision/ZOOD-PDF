@@ -570,6 +570,110 @@ export function replyFault(reply: string, window: string, style: WritingStyle): 
   return writtenInAnother(reply, '', language, '') ? (language === 'ar' ? 'notArabic' : 'notEnglish') : null;
 }
 
+const HAILED_EN = /^(\s*)(hi|hello|hey|dear|good (?:morning|afternoon|evening))(?: (?:mr|mrs|ms|dr|eng)\.?)? (\p{L}+)(?: \p{L}+){0,2}(?=\s*[,!\n])/iu;
+const HAILED_AR =
+  /^(\s*)((?:(?:السلام عليكم(?: ورحمة الله(?: وبركاته)?)?|وعليكم السلام|[أا]هل[اًا]{1,2}(?: وسهل[اًا]{1,2})?|هلا(?: والله)?|مرحب[اًا]{1,2}|حياك الله|(?:صباح|مساء) (?:الخير|النور))(?: بك| بكم)?[،,]? )+)(?:يا |[أا]خي |ال[أا]خ |[أا]ستاذ |ال[أا]ستاذ |[أا]\. ?)*((?:(?:[أا]بو|[أا]م|عبد) )?\p{L}[\p{L}\p{M}]*)(?=\s*[،,!.\n])/u;
+/** Whoever one writes to, by no name of their own: both sides may say it. */
+const NO_NAME = /^(?:there|all|everyone|everybody|team|both|sir|madam|folks|guys|again|الجميع|جميعا|الكل|اخوي|اخي|اختي|حبيبي|الغالي|الغاليه|عزيزي|عزيزتي|زميلي|دكتور|استاذ|استاذي|مدير|شباب|مره|بك|بكم)$/;
+/** How a line of a message begins that greets someone, with the letters as `normalize` leaves them. */
+const GREETS = /^(?:(?:hi|hello|hey|dear|good morning|good afternoon|good evening|mr|mrs|ms|dr|eng|السلام عليكم(?: ورحمه الله(?: وبركاته)?)?|هلا(?: والله)?|اهلا(?: وسهلا)?|مرحبا|حياك الله|صباح الخير|مساء الخير|عزيزي|عزيزتي|اخي|اختي|الاخ|الاخت|الاستاذ|الاستاذه|استاذ|يا) )+/;
+
+/**
+ * A reply that greets the person by their own name, without it: «هلا محمد، وصلك العقد؟ …سلطان» was answered
+ * «أهلاً بك يا محمد» by the lighter model (2027-01-01), which is Mohammed writing to Mohammed. Only when the
+ * message greets that name and nobody of the name signs below it; the sender's name is not guessed.
+ */
+export function notToThemselves(reply: string, window: string): string {
+  const hailed = HAILED_EN.exec(reply) ?? HAILED_AR.exec(reply);
+  // «عبد الله» and «عبدالله» are one name.
+  const asOne = (text: string) => bareWords(text).join(' ').replace(/(^| )عبد (?=ال)/g, '$1عبد');
+  const name = hailed ? asOne(hailed[3]!) : '';
+  if (!hailed || !name || NO_NAME.test(name)) return reply;
+  const named = (words: string) => ` ${words} `.includes(` ${name} `);
+  const lines = window.split('\n').slice(0, MAX_HELD);
+  const greeted = lines.findIndex((line) => {
+    const words = asOne(line);
+    const rest = words.replace(GREETS, '');
+    return `${rest} `.startsWith(`${name} `) && (rest !== words || /^[^،,]{2,24}[،,]/u.test(line));
+  });
+  if (greeted < 0) return reply;
+  const signs = (line: string, at: number) => {
+    const words = bareWords(line);
+    return named(asOne(line)) && ((at > greeted && words.length <= 5) || /^(?:from|من)$/.test(words[0]!));
+  };
+  if (lines.some(signs)) return reply;
+  const greeting = /^dear$/i.test(hailed[2]!) ? 'Hello' : hailed[2]!.replace(/[،,]?\s+$/, '');
+  return hailed[1]! + greeting + reply.slice(hailed[0].length);
+}
+
+// What one person says they will do for another: each as it stands after «أ» or «ن», and as the thing done («بإرسال»).
+const DOINGS_AR: readonly [does: string, doing: string][] = [
+  ['رسل', 'ارسال'], ['بعث', 'بعث'], ['جهز', 'تجهيز'], ['وصل', 'توصيل|ايصال'], ['دفع', 'دفع'], ['حول', 'تحويل'], ['شحن', 'شحن'],
+  ['سلم', 'تسليم'], ['جيب', 'جلب'], ['عطي', 'اعطاء'], ['تصل', 'اتصال'], ['كلم', 'مكالمه'], ['زور', 'زياره'], ['شارك', 'مشاركه'],
+];
+const DOINGS_EN = ['send', 'deliver', 'share', 'pay', 'bring', 'prepare', 'ship', 'forward', 'transfer', 'email', 'call', 'visit'];
+/** Done to the person and not to a thing: "I'll call you" needs no more to be the same promise. */
+const DONE_TO_ONE = /^(?:تصل|كلم|زور|call|visit)$/;
+interface Doing {
+  /** Said by the one who answers, and by the one who wrote: there «أرسل» alone is as likely an order, "send". */
+  answers: RegExp;
+  writes: RegExp;
+  /** Asked of the one who reads. */
+  asked: RegExp;
+  toOne: boolean;
+}
+const PROMISES: readonly Doing[] = [
+  ...DOINGS_AR.map(([does, doing]): Doing => {
+    const rest = `(?!(?:ي|وا|ني|نا|لي)(?: |$))\\S*(?= |$)(?! (?:لي|لنا|بي|بنا|علي|علينا)(?= |$))`;
+    const byName = `(?:س?[ان]قوم|بقوم|بنقوم) ب(?:ال)?(?:${doing})\\S*`;
+    return {
+      answers: new RegExp(`(?:^| )[وف]?(?:(?:[سبح]?[ان]|ب)${does}${rest}|${byName})`),
+      writes: new RegExp(`(?:^| )[وف]?(?:(?:[سبح][ان]|ب|ن)${does}${rest}|(?:راح|سوف|رح) [ان]${does}${rest}|${byName})`),
+      asked: new RegExp(
+        `(?:^| )[وف]?(?:ت\\S?${does}\\S*|\\S*${does}\\S* (?:لي|لنا|بي|بنا|علينا)|\\S*${does}(?:ني|نا|ولي|ولنا|لي|لنا))(?= |$)|(?:نامل|امل|نرجو|ارجو|الرجاء|رجاء|نحتاج|احتاج|ننتظر|بانتظار|ممكن|فضلا)(?: \\S+){0,3} (?:ال|ب)?(?:${doing})`,
+      ),
+      toOne: DONE_TO_ONE.test(does),
+    };
+  }),
+  ...DOINGS_EN.map((verb): Doing => {
+    const will = new RegExp(`\\b(?:i|we)(?: will| ?ll| shall| am going to| are going to)(?: be able to| also| then)? ${verb}\\b(?! me\\b| us\\b)`);
+    return {
+      answers: will,
+      writes: will,
+      asked: new RegExp(`\\b(?:(?:can|could|would|will|should) you|please|need you to|ask you to|kindly)\\b(?: \\S+){0,4} ${verb}\\b|\\b${verb}(?: it| them)? (?:to )?(?:me|us)\\b`),
+      toOne: DONE_TO_ONE.test(verb),
+    };
+  }),
+];
+/** Words two promises may share and still be of two things: when, to whom, and the small ones. */
+const NO_THING =
+  /^(?:.{1,2}|you|your|the|will|for|and|with|this|that|our|soon|today|tomorrow|tonight|then|also|before|after|when|once|shall|going|able|(?:sun|mon|tues|wednes|thurs|fri|satur)day|week|morning|afternoon|evening|الي|اليك|اليكم|لكم|بكم|معك|معكم|عليك|عليكم|سوف|راح|يوم|اليوم|غدا|بكره|بكرا|قريبا|الليله|الان|الحين|قبل|بعد|خلال|عند|شاء|الله|باذن|ان|الصباح|المساء|العصر|الاحد|الاثنين|الثلاثاء|الاربعاء|الخميس|الجمعه|السبت|ساقوم|سنقوم|اقوم|نقوم)$/;
+/** «إرسالها لك», "send it to you": whatever it is, it is what they spoke of. */
+const IT_TO_YOU = /\S(?:ه|ها|هم) (?:لك|لكم|اليك|اليكم)(?= |$)|\b(?:it|them) (?:over )?to you\b/;
+const TO_YOU = /(?:^| )(?:بك|بكم|عليك|عليكم|لك|لكم)(?= |$)|\S(?:ك|كم)(?= |$)|\byou\b/;
+
+/**
+ * Whether the reply promises the sender what the sender promised: «نرسل لك الفاتورة بكرة» answered with «سأقوم
+ * بإرسالها لك قريباً» (the lighter model, 2027-01-01). The same doing, of the same thing; not when the message
+ * asks the person for that doing too, and not "I'll share it with my team".
+ */
+export function takesTheirPromise(reply: string, window: string): boolean {
+  const plain = (text: string) => bareWords(text.replace(/['’]/g, ' ')).slice(0, MAX_HELD).join(' ');
+  const parts = (text: string) => text.split(/(?<=[.!?؟])\s+|\n+/).filter((one) => !/[?؟]\s*$/.test(one)).slice(0, MAX_ASKED).map(plain);
+  const things = (text: string, promise: RegExp) => text.replace(promise, ' ').split(' ').map((word) => word.replace(/^[وفبل]?(?:ال|لل)(?=\S{3})/, '')).filter((word) => !NO_THING.test(word) && !NO_THING.test(`ال${word}`));
+  const [answer, theirs, whole] = [parts(reply), parts(window), plain(window)];
+  return PROMISES.some(({ answers, writes, asked, toOne }) => {
+    const said = theirs.filter((one) => writes.test(one));
+    if (said.length === 0 || asked.test(whole)) return false;
+    return answer.some((one) => {
+      if (!answers.test(one)) return false;
+      if (IT_TO_YOU.test(one) || (toOne && TO_YOU.test(one))) return true;
+      const mine = things(one, answers);
+      return said.some((other) => things(other, writes).some((word) => mine.includes(word)));
+    });
+  });
+}
+
 /**
  * The whole instructions of a second try at such a reply. With the long ones
  * the lighter model took the sender's part in four Arabic emails of five;

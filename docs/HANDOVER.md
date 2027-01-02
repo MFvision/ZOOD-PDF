@@ -850,6 +850,13 @@ fixed, each with a test that fails on the commit before its fix.
   (`sendsItBack`, `ask/draft.ts`): one word in four may be misread, two of seven, and two run together
   or one cut in two are the same. "Can we meet about the budget on Sunday?" is an answer. A short
   question from which the picture lost a whole word is still not noticed.
+- **A double tap written from the wrong side** (the real lighter model, 2027-01-01): «أهلاً بك يا محمد» to
+  someone who wrote to Mohammed, and «سأرسلها لك» to the one who promised to send it. The person's own
+  name is taken out of the greeting (`notToThemselves`, `ask/draft.ts`), unless someone of that name signs
+  the message; a promise of the same doing and the same thing is written again in a few lines
+  (`takesTheirPromise`), unless the message asks the person for it. Of 27 pairs written after the rule one
+  promise was missed and one reply that was right was written again. When the second try promises it too,
+  the first is pasted and nothing says so.
 - **A tool asked for politely in Arabic with a question mark** («ممكن تضغط الملف؟») got an answer in words:
   the mark made it a general question before the tools were looked at. Words that name one tool to run
   are never that (`asksAGeneralQuestion`, `ask/content.ts`), nor is «هل ممكن…» or «هل تقدر…» before them.
