@@ -42,6 +42,7 @@ browser: many saves of one file push the oldest of another with its name out.
 The picture of the Redact tool in the Help guide shows the note from before.
 
 **Checked** on Linux only, by clicking (`redact-copies.spec.ts`, the desktop played by a stand-in).
+
 ## The Windows app brings Microsoft's C++ files itself (2027-01-01, L172 of `docs/bugs/BUGS.md`)
 
 - **The fault.** ONNX Runtime and llama.cpp are C++, and the program asks for `MSVCP140.dll` and `MSVCP140_1.dll`
@@ -73,6 +74,7 @@ The picture of the Redact tool in the Help guide shows the note from before.
   which our own reader does. So it showed in the tests, not to a person. Read in the code.
 - Now one lock is held from opening the file to closing it (`ONE_AT_A_TIME` in `pdfium_backend.rs`), for whoever
   draws from a second thread one day. Test `pdfium_at_once.rs`, four of four runs failed without it. Linux only.
+
 ## English names with the Arabic semicolon between them keep their order (2027-01-02, L180 of `docs/bugs/BUGS.md`)
 
 - **The fault.** "Word؛ Excel؛ PowerPoint" in an Arabic line was read, copied and opened in Edit as
@@ -239,6 +241,7 @@ but the window in front could be the empty one.
 - `scripts/ci/open-check.ps1` opens three at once with ZOOD running, closed and in the background, and counts windows.
 
 On Linux the fault does not show (its windows are made another way), so the proof is the built app on GitHub's Windows.
+
 ## Windows: ZOOD ends with its last window when it is not kept ready (2027-01-01, L164 of `docs/bugs/BUGS.md`)
 
 With "Keep the quick tools ready" off, closing the only window left ZOOD running, with nothing to see
@@ -280,6 +283,7 @@ and said to fit. A line that goes on past the words on both sides, whole, dashed
 (`line_under` in `room.rs`); one under the words alone is still their underline. The letters get smaller instead, or
 it is said that there is no room. Left: where two boxes of one column stand so close that Edit reads them as one
 text, they are one text; and words in a coloured box with no line round it may still run on to the paper.
+
 ## Keys pressed on a busy computer are done in the order they were pressed (2027-01-01, L127 of `docs/bugs/BUGS.md`)
 
 In "One page at a time" an arrow key now and then turned two pages or none on a busy computer. A key
@@ -497,6 +501,7 @@ LibreOffice and not from Word itself; no result was opened in Word or Excel.
   (`glided` in `embed/readingKeys.ts`), and the page is noted when the other file takes its place.
 
 Tests: `reader-basics.spec.ts`, the last six. Run on Linux only.
+
 ## Brackets that go over the end of a line are read as they stand (2027-01-01)
 
 "31) the party (Windows", a line with the end of one phrase in brackets and the start of another, was
@@ -504,6 +509,7 @@ read with both signs turned round: "31( the party )Windows". In English and in A
 Find, Edit and every export. A sign that closes before one that opens is now a pair drawn the wrong
 way round only where neither holds a word of its own (`pairs_of` in `warraq-text/src/extract.rs`).
 Linux only.
+
 ## Dates and phone numbers of an Arabic page are seen the right way round in Word (2027-01-02, second half of L129 in `docs/bugs/BUGS.md`)
 
 "14-05-2026" in an Arabic sentence came out as "2026-05-14" in the Word file made from the page, and a telephone
