@@ -185,10 +185,10 @@ index 00000000..09c7a2ad
 +});
 diff --git a/apps/web/e2e/installed-print.spec.ts b/apps/web/e2e/installed-print.spec.ts
 new file mode 100644
-index 00000000..046a51fd
+index 00000000..cb16fda1
 --- /dev/null
 +++ b/apps/web/e2e/installed-print.spec.ts
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,61 @@
 +import { expect } from '@playwright/test';
 +import { readFileSync } from 'node:fs';
 +import { fileURLToPath } from 'node:url';
@@ -237,9 +237,17 @@ index 00000000..046a51fd
 +  expect(out).toHaveLength(original.length);
 +  for (let i = 0; i < out.length; i += 1) {
 +    // Something is on every sheet.
-+    const { result } = await callOn<{ images: { pixels: [number, number] }[] }>('images.list', printed, { page: i });
++    const { result } = await callOn<{ images: { pixels: [number, number]; matrix: number[] }[] }>('images.list', printed, { page: i });
 +    console.log(`sheet ${i + 1}: ${JSON.stringify(result.images)}`);
 +    expect(result.images.length).toBeGreaterThan(0);
++    // And all of it: A4 on the Letter paper of these machines is made smaller to fit, never cut, and keeps its shape.
++    const [a, , , d, x, y] = result.images[0]!.matrix as [number, number, number, number, number, number];
++    const [width, height] = out[i]!;
++    expect(x).toBeGreaterThan(-2);
++    expect(x + a).toBeLessThan(width + 2);
++    expect(Math.min(y, y + d)).toBeGreaterThan(-2);
++    expect(Math.max(y, y + d)).toBeLessThan(height + 2);
++    expect(a / Math.abs(d)).toBeCloseTo(original[i]![0] / original[i]![1], 2);
 +  }
 +});
 diff --git a/apps/web/e2e/installed-racing.spec.ts b/apps/web/e2e/installed-racing.spec.ts
