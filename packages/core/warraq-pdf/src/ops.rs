@@ -553,8 +553,10 @@ pub fn fit(said: &Said<'_>, size: f32, leading: f32, width: f32, down: (f32, f32
     fit_from(said, (size, leading), width, down, true)
 }
 
-/// The same; where its first line may not go up, what stands beside it on that
-/// line keeps it there.
+/// The same; a text with others beside its first line keeps to that line
+/// (`goes_up` is false) as long as it fits so, clear of what is under it. One
+/// that does not goes up after all: a little higher than its row, and not on
+/// the words of the next.
 pub fn fit_from(
     said: &Said<'_>,
     (size, leading): (f32, f32),
@@ -595,6 +597,9 @@ pub fn fit_from(
     while fitted.overflowed && times > 0.6 {
         times *= 0.95;
         fitted = set(times, CLEAR);
+    }
+    if fitted.overflowed && !goes_up {
+        return fit_from(said, (size, leading), width, (first, had, height), true);
     }
     // At the smallest there is, it stands close rather than over what is there.
     if fitted.overflowed {
@@ -640,6 +645,31 @@ mod tests {
         // No room asked for more than there was: nothing changes.
         let easy = fit(&said, 12.0, 15.0, 200.0, (12.0, 14.4, 400.0));
         assert_eq!((easy.size, easy.leading, easy.raised), (12.0, 15.0, 0.0));
+    }
+
+    /// A cell five words longer stood on the next row's words, where letters
+    /// no smaller had room with the first line a little higher (L100).
+    #[test]
+    fn a_text_keeps_to_its_row_as_long_as_it_fits_there() {
+        let text = "a line of words that goes on and on ".repeat(3);
+        let said = Said::plain(&text, Face::given(AMIRI).unwrap(), Outline::None);
+        let (mut kept, mut up) = (0, 0);
+        for height in (14..90).map(|h| h as f32) {
+            let down = (12.0, 14.4, height);
+            let free = fit(&said, 12.0, 15.0, 200.0, down);
+            let row = fit_from(&said, (12.0, 15.0), 200.0, down, false);
+            assert_eq!(row.overflowed, free.overflowed, "{height}: {row:?}");
+            if row.raised == 0.0 {
+                kept += usize::from(free.raised > 0.0);
+                let foot = last(&row, &said, 12.0, 200.0) + TAILS * row.size;
+                let clear = foot <= height - CLEAR * 12.0 + 0.52;
+                assert!(clear || row == free, "{height}: {row:?}");
+            } else {
+                assert_eq!(row, free, "{height}");
+                up += usize::from(!row.overflowed);
+            }
+        }
+        assert!(kept > 0 && up > 0, "{kept} kept to the row, {up} went up");
     }
 
     #[test]
