@@ -9,6 +9,57 @@ Every number here was measured on 2026-12-21 against `fbf68fd0`, in one Linux co
 **Nothing was measured on Windows, macOS, iOS or Android**, and nothing in the installed
 desktop app: these are the web build in Chrome, and the engine by itself.
 
+## Version 1.0 against 0.4.45 (2027-01-01 and 02)
+
+The web build in Chrome in one Linux container, nothing else running; three rounds, the versions
+taken in turn (`scripts/bench/versions.mjs`), the middle one of three. "0.4.45" is `30038cee`;
+"1.0" is the joined tree at `022db412` with the repair of the double reading on it
+(`7f59652b`). **Nothing was timed on Windows, macOS, iOS or Android.**
+
+| What | 0.4.45 | 1.0 |
+|---|---|---|
+| Start, nothing kept / kept from last time | 533 / 499 ms | 521 / 396 ms |
+| First page on screen: 10 / 2,000 pages / 79 MB scan | 735 / 952 / 1,621 ms | 673 / 901 / 1,338 ms |
+| Search through 2,000 pages | 20.7 s | 8.3 s |
+| Find a word to redact, 2,000 pages | 12.7 s | 10.7 s |
+| Save: 79 MB scan / after a redaction on 2,000 pages | 1,626 / 4,475 ms | 718 / 202 ms |
+| Scan: memory after closing it / five tabs closed | 1,039 / 1,497 MB | 494 / 496 MB |
+| Five tabs: usual switch / slowest | 785 / 2,135 ms | 527 / 1,017 ms |
+| Scrolling: pictures that came late (over 50 ms) | none | none |
+| Apply redactions: 500 / 2,000 pages | 2.1 / 12.7 s | 1.5 / 4.6 s |
+
+Clearly slower than 0.4.45, each looked into:
+
+| What | 0.4.45 | 1.0 | Why, and what a person sees of it |
+|---|---|---|---|
+| Edit text opens, 10 to 500 pages | 365 to 534 ms | 469 to 641 ms | The first look at a page's texts also finds what each is set in and whether it lies in a picture. Once a page, 0.1 s: hard to notice. |
+| A text's box opens, 10 to 500 pages | 61 to 86 ms | 114 to 137 ms | The first time on a page the page is drawn once, to know how far the box may grow. 0.05 s. |
+| Apply redactions, 10 and 100 pages | 124, 269 ms | 494, 637 ms | The engine redacts now, and the file is opened again: that is the repair of words left behind. Part of it is the clock: in 1.0 it stops at the newly drawn page, in 0.4.45 it stopped at the old picture (read in the two traces, not measured apart). |
+| Done pressed in the same instant as Delete, 100 to 2,000 pages | 320 to 365 ms | 532 to 601 ms | The page pictures are being drawn again at that moment. Pressed 0.3 s after the delete, as a hand does (two tries each): 200 and 231 ms against 271 and 275; yesterday's build 265 and 287. |
+
+**A very full page.** Finding a page's texts, first time, in the browser's engine run in Node (one
+run each): an ordinary page 4 ms in 0.4.45 and 27 ms in 1.0 (1 and 11 for the pages after it); an
+A4 page with the text of sixteen pages on it 25 and 149 ms; an A4 price list of 1,320 figures 20
+and 115 ms; an A3 sheet of 4,160 figures 57 and 338 ms. The first box opened on such a page adds
+0.14 to 0.38 s, once. So on all but the fullest sheets nobody can notice it, and there it is a
+third of a second when Edit opens and again at the first click.
+
+**The engine alone, native on Linux** (the same two versions, middle of three rounds). With our own
+drawing, as the Windows app has it, and with PDFium, as only the Mac app has it:
+
+| What | 0.4.45, our own | 1.0, our own | 0.4.45, PDFium | 1.0, PDFium |
+|---|---|---|---|---|
+| 2,000 pages: open and know every page's size | 15 ms | 19 ms | 7.6 s | 20 ms |
+| 2,000 pages: delete a page | 30 ms | 25 ms | 7.7 s | 25 ms |
+| 2,000 pages: read all the text | 3.7 s | 3.9 s | 3.7 s | 4.0 s |
+| 2,000 pages: most memory | 119 MB | 99 MB | 131 MB | 102 MB |
+| First page / fifty small pictures, 100 pages | 7 / 116 ms | 7 / 118 ms | 7 / 97 ms | 7 / 97 ms |
+| 79 MB scan: open / most memory | 100 ms / 340 MB | 73 ms / 340 MB | 136 ms / 583 MB | 71 ms / 346 MB |
+
+Reading all the text takes 6 to 14% longer than in 0.4.45 (under a quarter of a millisecond a page); nothing else is slower by more than 4 ms.
+
+Taking it again on another build takes one command: see `scripts/bench/versions.mjs`.
+
 ## After the speed and memory work (2026-12-31)
 
 Every number below the next heading is the first baseline, of 2026-12-21. This section is the

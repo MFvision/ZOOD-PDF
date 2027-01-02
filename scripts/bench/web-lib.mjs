@@ -1,5 +1,5 @@
 // What the browser benchmarks share: serving the built web app, and reading
-// how much memory its page takes. Used by web.mjs and day.mjs.
+// how much memory its page takes. Used by web.mjs, day.mjs and change.mjs.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -12,10 +12,13 @@ export const { chromium } = createRequire(join(WEB, 'package.json'))('@playwrigh
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const mb = (bytes) => Math.round((bytes / 1048576) * 100) / 100;
 
-/** Serves apps/web/dist on `port`; the answer is the server, for the caller to stop. */
+/** The build that is measured: this tree's, or that of another tree (an older version), to compare with the same scripts. */
+const DIST = process.env.WARRAQ_BENCH_DIST ?? join(WEB, 'dist');
+
+/** Serves it on `port`; the answer is the server, for the caller to stop. */
 export async function serve(port) {
-  if (!existsSync(join(WEB, 'dist/index.html'))) throw new Error('apps/web/dist is missing: build the web app first');
-  const server = spawn(process.execPath, [join(WEB, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
+  if (!existsSync(join(DIST, 'index.html'))) throw new Error(`${DIST} is missing: build the web app first`);
+  const server = spawn(process.execPath, [join(WEB, 'node_modules/vite/bin/vite.js'), 'preview', '--outDir', DIST, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], {
     cwd: WEB,
     stdio: 'ignore',
   });
