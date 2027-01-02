@@ -29,6 +29,7 @@ use warraq_pdf::Hidden;
 use warraq_text::{find_in_lines, PositionedGlyph, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
+use super::slanted;
 use super::still_said::still_said;
 use super::{args, Reply};
 use crate::{CoreError, Document, LetterInk};
@@ -85,7 +86,7 @@ struct Found {
 
 /// A char's box on the page as shown (y down, after `/Rotate`): its four
 /// corners.
-type Quad = [(f32, f32); 4];
+pub(super) type Quad = [(f32, f32); 4];
 
 /// Each char of `line`: where it lies along the line, and its box on the
 /// page. A level line's boxes are its spans, its height across; a turned
@@ -93,7 +94,7 @@ type Quad = [(f32, f32); 4];
 /// text layer — are its spans along the baseline in the run's own frame,
 /// from below the baseline to above the letters, turned back onto the
 /// page. Empty where the reader knows no boxes: none is guessed.
-fn char_places(line: &TextLine) -> Vec<(f32, f32, Quad)> {
+pub(super) fn char_places(line: &TextLine) -> Vec<(f32, f32, Quad)> {
     let n = line.text.chars().count();
     match &line.turned {
         None if line.spans.len() == n => {
@@ -125,7 +126,7 @@ fn char_places(line: &TextLine) -> Vec<(f32, f32, Quad)> {
 }
 
 /// The smallest box, in the page's shown space, around `quads`.
-fn bounds(quads: &[Quad]) -> Rect {
+pub(super) fn bounds(quads: &[Quad]) -> Rect {
     let points = quads.iter().flatten();
     let x0 = points.clone().map(|p| p.0).fold(f32::MAX, f32::min);
     let x1 = points.clone().map(|p| p.0).fold(f32::MIN, f32::max);
@@ -293,7 +294,7 @@ pub(crate) fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
 /// Along `line` and across it, and the size of its letters: x and y, or y and
 /// x where the line runs up or down the page. None for a slanting one, whose
 /// boxes are square to the page.
-fn axes(line: &TextLine) -> Option<(usize, usize, f32)> {
+pub(super) fn axes(line: &TextLine) -> Option<(usize, usize, f32)> {
     let Some(turned) = &line.turned else {
         return Some((0, 1, line.height / 1.2));
     };
@@ -311,6 +312,8 @@ struct Inks {
     lines: Vec<Vec<LetterInk>>,
     /// The page's pictures, and where the letters stand that none of them hides.
     pictures: Vec<[f32; 4]>,
+    /// What it fills through a mask: a soft shadow, as Chrome draws one.
+    masked: Vec<[f32; 4]>,
     letters: Vec<(f32, f32)>,
 }
 
@@ -322,6 +325,7 @@ impl Inks {
             return Ok(Inks {
                 lines: vec![],
                 pictures: vec![],
+                masked: vec![],
                 letters: vec![],
             });
         }
@@ -329,6 +333,7 @@ impl Inks {
         Ok(Inks {
             lines: inks,
             pictures: drawing.pictures,
+            masked: drawing.masked,
             letters: drawing.letters,
         })
     }
@@ -341,6 +346,22 @@ impl Inks {
                 && (boxed[1] - 1.0..=boxed[3] + 1.0).contains(y)
         };
         self.pictures.iter().any(|p| meet(p, boxed)) && !self.letters.iter().any(seen)
+    }
+
+    /// Whether a match on `line`, its boxes `whole`, is one for `slanted`: the
+    /// line slants, and no picture is there. A soft shadow is one (Chrome,
+    /// PowerPoint), and so are the words of a crooked scan: what it shows of
+    /// the word goes only as far as the boxes reach, so they stay large.
+    fn can_slant(&self, li: usize, line: &TextLine, whole: &[Rect]) -> bool {
+        let bare = |r: &Rect| {
+            let boxed = [r.x, r.y, r.x + r.width, r.y + r.height];
+            let mut pictures = self.pictures.iter().chain(&self.masked);
+            !pictures.any(|p| meet(p, &boxed))
+        };
+        axes(line).is_none()
+            && self.lines.get(li).is_some_and(|own| !own.is_empty())
+            && !whole.is_empty()
+            && whole.iter().all(bare)
     }
 
     /// `boxed`, a box made to reach round a word's shadow (`with_copies`),
@@ -525,7 +546,7 @@ const CLEAR: f32 = 0.4;
 /// mark, or its middle (`warraq_pdf::redaction`).
 const TOUCHED: f32 = 0.38;
 /// How far inside the box the middle of each letter of the word stays, in points.
-const INSIDE: f32 = 0.2;
+pub(super) const INSIDE: f32 = 0.2;
 
 fn meet(a: &[f32; 4], b: &[f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
@@ -609,6 +630,8 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
         let texts: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
         // Read when the page has a match: it costs drawing every letter.
         let mut inks: Option<Inks> = None;
+        // And every letter as it stands, when the match is on a slanting line.
+        let mut slanting: Option<slanted::Letters> = None;
         // (line, first char, end char, kind)
         let mut hits: Vec<(usize, usize, usize, &'static str)> = vec![];
         if !query.is_empty() {
@@ -637,7 +660,30 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
             if inks.is_none() {
                 inks = Some(Inks::of(doc, page, lines.len())?);
             }
-            let rects = match_boxes(&lines[li], start, end)
+            let as_found = |rects: Vec<Rect>| Found {
+                page,
+                text: slice(start, end),
+                before: slice(start.saturating_sub(CONTEXT), start),
+                after: slice(end, (end + CONTEXT).min(chars.len())),
+                kind,
+                page_mark: li >= first_mark,
+                rects,
+            };
+            let whole = match_boxes(&lines[li], start, end);
+            let slant = inks
+                .as_ref()
+                .filter(|inks| inks.can_slant(li, &lines[li], &whole));
+            let boxes = slant.and_then(|inks| {
+                let page = slanting
+                    .get_or_insert_with(|| slanted::Letters::of(&lines, &inks.lines, &copies));
+                page.boxes(&lines[li], li, start, end)
+            });
+            if let Some(boxes) = boxes {
+                let rects = boxes.into_iter().map(|r| unrotate(r, rotation, shown));
+                found.push(as_found(rects.collect()));
+                continue;
+            }
+            let rects = whole
                 .into_iter()
                 .map(|r| {
                     let fitted = inks.as_ref().map_or(r, |inks| inks.fit(r, li, &lines[li]));
@@ -651,15 +697,7 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
                     unrotate(boxed, rotation, shown)
                 })
                 .collect();
-            found.push(Found {
-                page,
-                text: slice(start, end),
-                before: slice(start.saturating_sub(CONTEXT), start),
-                after: slice(end, (end + CONTEXT).min(chars.len())),
-                kind,
-                page_mark: li >= first_mark,
-                rects,
-            });
+            found.push(as_found(rects));
         }
     }
     Reply::of(&serde_json::json!({ "matches": found, "total": total }))

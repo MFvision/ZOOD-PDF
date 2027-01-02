@@ -229,6 +229,10 @@ struct RuleDevice {
     /// or dashed line is drawn as a row of them.
     dots: Vec<(f64, f64, f64, f64)>,
     pictures: Vec<[f32; 4]>,
+    masked: Vec<[f32; 4]>,
+    /// Whether a mask is set, and for each open group whether it has one.
+    mask: bool,
+    groups: Vec<bool>,
     letters: Vec<(f32, f32)>,
 }
 
@@ -384,7 +388,9 @@ fn is_white(paint: &Paint<'_>) -> bool {
 }
 
 impl<'a> Device<'a> for RuleDevice {
-    fn set_soft_mask(&mut self, _: Option<SoftMask<'a>>) {}
+    fn set_soft_mask(&mut self, mask: Option<SoftMask<'a>>) {
+        self.mask = mask.is_some();
+    }
     fn set_blend_mode(&mut self, _: BlendMode) {}
     fn draw_path(
         &mut self,
@@ -393,7 +399,13 @@ impl<'a> Device<'a> for RuleDevice {
         paint: &Paint<'a>,
         mode: &PathDrawMode,
     ) {
-        use hayro::vello_cpu::kurbo::PathEl;
+        use hayro::vello_cpu::kurbo::{PathEl, Shape};
+        let through = self.mask || self.groups.contains(&true);
+        if through && self.masked.len() < crate::MAX_PICTURES {
+            let r = transform.transform_rect_bbox(path.bounding_box());
+            self.masked
+                .push([r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32]);
+        }
         if self.overflow || is_white(paint) {
             return;
         }
@@ -472,7 +484,9 @@ impl<'a> Device<'a> for RuleDevice {
         finish(self, &mut points, straight, false);
     }
     fn push_clip_path(&mut self, _: &ClipPath) {}
-    fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'a>>, _: BlendMode) {}
+    fn push_transparency_group(&mut self, _: f32, mask: Option<SoftMask<'a>>, _: BlendMode) {
+        self.groups.push(mask.is_some());
+    }
     fn draw_glyph(
         &mut self,
         _: &Glyph<'a>,
@@ -504,7 +518,9 @@ impl<'a> Device<'a> for RuleDevice {
         }
     }
     fn pop_clip_path(&mut self) {}
-    fn pop_transparency_group(&mut self) {}
+    fn pop_transparency_group(&mut self) {
+        self.groups.pop();
+    }
 }
 
 /// Of the marked-content sequences around a glyph, the outermost and the
@@ -1121,6 +1137,7 @@ impl RenderDoc for HayroDoc {
         Ok(crate::Drawing {
             rules: if dev.overflow { Vec::new() } else { dev.rules },
             pictures: dev.pictures,
+            masked: dev.masked,
             letters: dev.letters,
         })
     }

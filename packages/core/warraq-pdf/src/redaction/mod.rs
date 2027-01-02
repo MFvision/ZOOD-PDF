@@ -36,6 +36,7 @@ mod shapes;
 mod standard;
 mod walk;
 
+pub use walk::share;
 use walk::{Counts, Rect, Walker};
 
 /// Elements of the structure tree visited at most.

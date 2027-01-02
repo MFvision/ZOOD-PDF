@@ -521,8 +521,8 @@ fn read_w(doc: &Document, w: &[Object], out: &mut BTreeMap<u32, (u32, f32)>) {
 /// A Nastaliq font says two ems and one, for words that climb: a letter was
 /// then looked for far over where it is drawn, and the first ones of a redacted
 /// word stayed on the page (2027-01-01).
-const MAX_ASCENT: f32 = 1.0;
-const MAX_DESCENT: f32 = -0.4;
+pub(super) const MAX_ASCENT: f32 = 1.0;
+pub(super) const MAX_DESCENT: f32 = -0.4;
 
 /// How far a glyph reaches above and below the baseline, from the font's
 /// descriptor when it says something sensible; never less than a Latin

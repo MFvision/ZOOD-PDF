@@ -116,6 +116,9 @@ pub struct Drawing {
     pub rules: Vec<Rule>,
     /// `[x0, top, x1, bottom]`, page space; the first `MAX_PICTURES` of them.
     pub pictures: Vec<[f32; 4]>,
+    /// The boxes of what it fills through a mask, as `pictures`. Chrome draws
+    /// a word's soft shadow so: a picture in all but name.
+    pub masked: Vec<[f32; 4]>,
     /// Where the letters one can see stand, the first `MAX_LETTERS` of them:
     /// not a scan's invisible text layer, nor text under a picture.
     pub letters: Vec<(f32, f32)>,

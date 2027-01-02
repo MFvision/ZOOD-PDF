@@ -30,6 +30,7 @@ pub mod patterns;
 pub mod protect;
 pub mod redact;
 pub mod signatures;
+mod slanted;
 pub mod standards;
 mod still_said;
 pub mod text;

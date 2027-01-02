@@ -113,6 +113,23 @@ EmbedPDF shows the list of saved signatures, and of stamps, as a sheet over the 
 there once one was chosen: the press that was to put it on the page only closed the sheet. It goes now as soon as one is
 chosen (`warraqChosen` in `packages/ui/vite/embedPatches.ts`); where the list has room beside the page it stays, as
 before. Tests: two in `e2e/signature-saved.spec.ts`. Chrome on Linux only.
+## Redact on a slanted line takes the word and not its neighbours (2027-01-02, L173 of `docs/bugs/BUGS.md`)
+
+In a stamp, a diagonal note or a skewed title, a word redacted by Search took the letters beside it, and sometimes
+words of the next line. A mark is square to the page, and both the mark and the letters' own boxes were the upright
+boxes round slanted letters, which are mostly their neighbours' room.
+
+- **The marks** of a word on a slant are now several small ones along it (`tools/slanted.rs`), each holding the middle
+  of letters of the word and as large as the letters beside let it be. **The redaction** measures a slanted letter
+  as it stands (`redaction/walk.rs`). Level lines and quarter turns go through the code they always did.
+- **A shadow belongs to its letter** and goes with it. A soft, blurred shadow (Chrome draws it as a fill through a
+  mask) and words on a picture keep the one large mark: there something of the word would stay otherwise.
+- **Nothing of a word may stay** comes first: where the two cannot both be had, the neighbour is what goes.
+- Measured on made-up pages printed by Chrome, 8 fonts, any angle, 523 random tries: nothing of the word left in any;
+  neighbours lost in 27, all with a soft blurred shadow (of the 323 measured before too: 158, and something left in 4).
+- A page with hundreds of lines on one spot is given up to the large marks past `MAX_LOOKS`.
+- **As before:** a mark drawn by hand on a slant takes what lies under it. Linux only; the Mac's way of drawing by its
+  library here, not on a Mac.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 
@@ -865,7 +882,7 @@ with the engine built for the web, on Linux.
   the climbing words of Nastaliq too, and keeps off the letters beside it. Of 256 words tried one by
   one, 36 took something else along before and 6 do now, where letters stand inside each other (Urdu,
   and two lines that overlap): there the word goes and its neighbour with it. None of a word stays.
-  A mark drawn by hand, a slanted line and a scan's invisible text are as they were.
+  A mark drawn by hand, a slanted line and a scan's invisible text are as they were. (Slanted lines: mended 2027-01-02, L173.)
 - **A name without its ال, in Amiri** (row L73, a judge's find). Amiri draws the ح of «الحداد» under
   the ل, so the mark for «حداد» was drawn in off it and the letter stayed. A letter is now known by
   its place in the line (`LetterInk` in `warraq-core/src/lib.rs`); where the two cannot be told apart

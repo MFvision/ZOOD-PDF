@@ -47,7 +47,7 @@ use std::rc::Rc;
 use lopdf::content::Content;
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 
-use super::fonts::Font;
+use super::fonts::{Font, MAX_ASCENT, MAX_DESCENT};
 use super::patterns::{both, numbers, Clip, Outline, Places, Tiling, MAX_LOOKS};
 use super::pixels;
 use super::samples::NOWHERE;
@@ -147,6 +147,69 @@ fn holds(quad: &[(f32, f32); 4], p: (f32, f32)) -> bool {
     sides.iter().all(|s| *s > 0.0) || sides.iter().all(|s| *s < 0.0)
 }
 
+/// How much of the four-sided `quad` lies in `r`, as a part of it: of the box
+/// round it where it is square to the page, as it stands where it slants. The
+/// box round a slanted letter is mostly the room of the letters beside it, and
+/// by that one a word redacted on a slant took them along.
+pub fn share(quad: &[(f32, f32); 4], r: &Rect) -> f32 {
+    let b = bounds(quad);
+    let Some(under) = smallest(r, &b) else {
+        return 0.0;
+    };
+    let whole = area(&b);
+    if !slants(quad[1].0 - quad[0].0, quad[1].1 - quad[0].1) {
+        return if whole > 0.0 {
+            area(&under) / whole
+        } else {
+            0.0
+        };
+    }
+    let size = |p: &[(f32, f32)]| {
+        let next = p.iter().skip(1).chain(p.first());
+        (p.iter().zip(next).map(|(a, b)| a.0 * b.1 - b.0 * a.1))
+            .sum::<f32>()
+            .abs()
+            / 2.0
+    };
+    // From the corner, or the last decimals are lost far from the page's own.
+    let near = |v: f32, axis: usize| v - b[axis];
+    let mut part: Vec<(f32, f32)> = quad.iter().map(|p| (near(p.0, 0), near(p.1, 1))).collect();
+    let own = size(&part);
+    for (axis, edge, keep) in [
+        (0, r[0], 1.0),
+        (1, r[1], 1.0),
+        (0, r[2], -1.0),
+        (1, r[3], -1.0),
+    ] {
+        let edge = near(edge, axis);
+        let inside = |p: &(f32, f32)| (if axis == 0 { p.0 } else { p.1 } - edge) * keep;
+        let mut cut = Vec::with_capacity(part.len() + 1);
+        for (i, a) in part.iter().enumerate() {
+            let z = &part[(i + 1) % part.len()];
+            let (from, to) = (inside(a), inside(z));
+            if from >= 0.0 {
+                cut.push(*a);
+            }
+            if (from >= 0.0) != (to >= 0.0) {
+                let t = from / (from - to);
+                cut.push((a.0 + (z.0 - a.0) * t, a.1 + (z.1 - a.1) * t));
+            }
+        }
+        part = cut;
+    }
+    if own > 0.0 {
+        size(&part) / own
+    } else {
+        0.0
+    }
+}
+
+/// A line that runs by (`x`, `y`) is square to the page neither way.
+fn slants(x: f32, y: f32) -> bool {
+    let (x, y) = (x.abs(), y.abs());
+    x.min(y) > 1e-3 * x.max(y)
+}
+
 /// The marks of one page, in its user space.
 pub(super) struct Marks {
     pub boxes: Vec<Rect>,
@@ -172,17 +235,15 @@ impl Marks {
     }
 
     /// A glyph whose corners are `quad`: its middle under a mark, or two
-    /// fifths of its box; or one of `letters` in it.
+    /// fifths of its room (`share`); or one of `letters` in it.
     fn cover_glyph(&self, quad: &[(f32, f32); 4]) -> bool {
         let (cx, cy) = (
             quad.iter().map(|p| p.0).sum::<f32>() / 4.0,
             quad.iter().map(|p| p.1).sum::<f32>() / 4.0,
         );
         let b = bounds(quad);
-        let whole = area(&b);
         self.boxes.iter().any(|m| {
-            (m[0]..=m[2]).contains(&cx) && (m[1]..=m[3]).contains(&cy)
-                || (whole > 0.0 && smallest(m, &b).is_some_and(|o| area(&o) >= 0.4 * whole))
+            (m[0]..=m[2]).contains(&cx) && (m[1]..=m[3]).contains(&cy) || share(quad, m) >= 0.4
         }) || self.letters[self.letters.partition_point(|p| p.0 < b[0])..]
             .iter()
             .take_while(|p| p.0 <= b[2])
@@ -1434,13 +1495,18 @@ impl<'a> Walker<'a> {
                                     .then(*tm)
                                     .then(gs.ctm);
                             let w = code.advance;
-                            let q = [
-                                (0.0, font.descent),
-                                (w, font.descent),
-                                (w, font.ascent),
-                                (0.0, font.ascent),
-                            ]
-                            .map(|(x, y)| trm.apply(x, y));
+                            // On a slant a letter is no taller than in any other
+                            // font: a font of drawn letters says how far its
+                            // tallest reaches, and the middle of that can lie
+                            // off the letter, outside the small boxes of a
+                            // slanted word.
+                            let (foot, top) = if slants(trm.0[0], trm.0[1]) {
+                                (font.descent.max(MAX_DESCENT), font.ascent.min(MAX_ASCENT))
+                            } else {
+                                (font.descent, font.ascent)
+                            };
+                            let q = [(0.0, foot), (w, foot), (w, top), (0.0, top)]
+                                .map(|(x, y)| trm.apply(x, y));
                             (q, code.advance * size + spacing)
                         };
                         if self.marks.touch(&bounds(&quad)) {
