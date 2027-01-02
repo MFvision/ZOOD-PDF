@@ -75,7 +75,7 @@ function Begin {
   $p = Start-Process $app "`"$Sample`"" -PassThru
   for ($n = 0; $n -lt 300; $n++) {
     Start-Sleep -Milliseconds 100; $p.Refresh()
-    if ($p.MainWindowHandle -ne 0 -and [Leaving]::Door() -ne 0 -and (Text $env:WARRAQ_DEBUG_LOG) -match 'open requests = \[".*pdf') { Start-Sleep -Milliseconds 1500; $p.Refresh(); return $p }
+    if ($p.MainWindowHandle -ne 0 -and [Leaving]::Door() -ne 0 -and (Text $env:WARRAQ_DEBUG_LOG) -match 'embedpdf drew') { Start-Sleep -Milliseconds 1500; $p.Refresh(); return $p }
   }
   throw "ZOOD was not ready after 30 seconds: $(Text $env:WARRAQ_DEBUG_LOG)"
 }

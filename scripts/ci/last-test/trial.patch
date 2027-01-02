@@ -1,2655 +1,1061 @@
-diff --git a/apps/desktop/src-tauri/src/kept_page.rs b/apps/desktop/src-tauri/src/kept_page.rs
+diff --git a/apps/desktop/src-tauri/src/hand_over.rs b/apps/desktop/src-tauri/src/hand_over.rs
 new file mode 100644
-index 00000000..1d8540f4
+index 00000000..17b0b9a7
 --- /dev/null
-+++ b/apps/desktop/src-tauri/src/kept_page.rs
-@@ -0,0 +1,187 @@
-+//! What the interface has just stored (a setting, the recent files' names),
-+//! kept here as well until the page's own storage is on the disk.
++++ b/apps/desktop/src-tauri/src/hand_over.rs
+@@ -0,0 +1,245 @@
++//! A second start hands its file to the ZOOD that runs, and only ends once
++//! that ZOOD has taken it.
 +//!
-+//! WebView2 and WKWebView write `localStorage` to the disk some seconds
-+//! after it changed. ZOOD ended from Task Manager, or by a crash, a second
-+//! after a setting was changed started with the old one again, and the file
-+//! just opened was missing from the recent files (L178 of
-+//! `docs/bugs/BUGS.md`, measured on Windows 2027-01-02). The page hands over
-+//! each thing it stores with a number that only grows
-+//! (`packages/ui/src/state/keptBeside.ts`); it is written here at once, and
-+//! given to every page as ZOOD starts, before any script of the page runs.
-+//! The page puts back only what its storage turns out not to have.
++//! tauri-plugin-single-instance does the handing over, and on Windows it ends
++//! whatever came of it (2.4.5 does not look at what `SendMessageW` answers).
++//! A ZOOD on its way out takes what is waiting (`ending.rs`) and then puts its
++//! window away: a PDF double-clicked in between was sent to a window that was
++//! gone before it looked, and never opened (row L265, 2027-01-02).
 +//!
-+//! It holds what the page's storage holds, on this device only, and nothing
-+//! older than a day before the last change: by then the storage has it.
-+use std::path::{Path, PathBuf};
-+use std::sync::Mutex;
++//! So a start asks by itself first, in the plugin's own words: answered, it is
++//! done; not answered, it asks again until somebody takes the file or no ZOOD
++//! is left, and then it is ZOOD itself. Starts take turns (`starting::turn`),
++//! so nobody else becomes ZOOD between that look and the plugin's own.
 +
-+use serde::{Deserialize, Serialize};
-+use tauri::plugin::TauriPlugin;
-+use tauri::{AppHandle, Manager, Runtime, State};
++#[cfg(windows)]
++pub use windows_side::to_the_running_zood;
 +
-+const FILE_NAME: &str = "page-kept.json";
-+/// As `MAX_LENGTH` in `keptBeside.ts`, which counts in UTF-16: an Arabic letter is two bytes here.
-+const MAX_VALUE: usize = 3 * 64 * 1024;
-+const MAX_KEY: usize = 120;
-+/// Far more names than the interface stores things under.
-+const MAX_ENTRIES: usize = 200;
-+const KEPT_FOR_MS: u64 = 24 * 60 * 60 * 1000;
-+
-+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-+pub struct Entry {
-+    key: String,
-+    /// Milliseconds, or one more than the last: only ever larger.
-+    at: u64,
-+    /// `None`: stored, and not kept here (too long). An older one is not to be put back.
-+    value: Option<String>,
++/// Elsewhere the plugin goes on as the app itself when nobody takes its words,
++/// and on a Mac a file double-clicked in the Finder does not come this way.
++#[cfg(not(windows))]
++pub fn to_the_running_zood() -> bool {
++    false
 +}
 +
-+/// One write at a time: two windows may store at once.
-+#[derive(Default)]
-+pub struct KeptPageState(Mutex<()>);
++#[cfg(windows)]
++mod windows_side {
++    use std::time::{Duration, Instant};
 +
-+fn sound(entry: &Entry) -> bool {
-+    (entry.key.starts_with("warraq.") || entry.key.starts_with("zood."))
-+        && entry.key.len() <= MAX_KEY
-+        && entry
-+            .value
-+            .as_ref()
-+            .is_none_or(|value| value.len() <= MAX_VALUE)
-+}
++    use windows_sys::Win32::Foundation::CloseHandle;
++    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
++    use windows_sys::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
++    use windows_sys::Win32::UI::WindowsAndMessaging::{
++        AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, SendMessageW, WM_COPYDATA,
++    };
 +
-+/// `fresh` over `kept`: the newest of each key, oldest first, and none that
-+/// is more than a day behind the newest.
-+fn joined(kept: Vec<Entry>, fresh: Vec<Entry>) -> Vec<Entry> {
-+    let mut all: Vec<Entry> = Vec::new();
-+    for entry in kept.into_iter().chain(fresh).filter(sound) {
-+        match all.iter_mut().find(|one| one.key == entry.key) {
-+            Some(one) if one.at <= entry.at => *one = entry,
-+            Some(_) => {}
-+            None => all.push(entry),
-+        }
-+    }
-+    all.sort_by_key(|entry| entry.at);
-+    let newest = all.last().map_or(0, |entry| entry.at);
-+    all.retain(|entry| newest - entry.at <= KEPT_FOR_MS);
-+    let over = all.len().saturating_sub(MAX_ENTRIES);
-+    all.drain(..over);
-+    all
-+}
++    /// The names the plugin makes from the app's identifier (`tauri.conf.json`;
++    /// a test holds them together).
++    const ID: &str = "app.warraq.desktop";
++    /// What the plugin calls its message (2.4.5, `platform_impl/windows.rs`).
++    const ITS_KIND: usize = 1542;
++    /// Longest asking. A ZOOD that ends is gone in a few thousandths of a
++    /// second; after this the plugin does what it always did.
++    const LONGEST: Duration = Duration::from_secs(3);
++    const AGAIN_AFTER: Duration = Duration::from_millis(5);
 +
-+fn file<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-+    app.path()
-+        .app_data_dir()
-+        .map(|dir| dir.join(FILE_NAME))
-+        .map_err(|e| format!("E_IO: no data directory for this app: {e}"))
-+}
-+
-+fn keep(file: &Path, fresh: Vec<Entry>) -> Result<(), String> {
-+    let kept: Vec<Entry> = crate::kept::load_json(file)?;
-+    crate::kept::write_json(file, &joined(kept, fresh))
-+}
-+
-+/// The page has stored these. Off the main thread, which draws every window.
-+#[tauri::command(async)]
-+pub fn page_keep<R: Runtime>(
-+    app: AppHandle<R>,
-+    state: State<'_, KeptPageState>,
-+    entries: Vec<Entry>,
-+) -> Result<(), String> {
-+    let _one = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
-+    keep(&file(&app)?, entries)
-+}
-+
-+/// The line every page runs first. JSON is JavaScript as it stands.
-+fn script(entries: &[Entry]) -> String {
-+    let json = serde_json::to_string(entries).unwrap_or_else(|_| "[]".into());
-+    format!("window.__zoodKept = {json};")
-+}
-+
-+/// Hands what was kept to every window made from here on. A file that cannot
-+/// be read leaves the pages with their own storage, as before there was one.
-+pub fn hand_over<R: Runtime>(app: &AppHandle<R>) -> TauriPlugin<R> {
-+    let kept: Vec<Entry> = file(app)
-+        .and_then(|file| crate::kept::load_json(&file))
-+        .unwrap_or_else(|e| {
-+            eprintln!("warraq: what the page stored could not be read: {e}");
-+            Vec::new()
-+        });
-+    tauri::plugin::Builder::new("zood-kept-page")
-+        .js_init_script(script(&joined(kept, Vec::new())))
-+        .build()
-+}
-+
-+#[cfg(test)]
-+mod tests {
-+    use super::*;
-+
-+    fn entry(key: &str, at: u64, value: &str) -> Entry {
-+        Entry {
-+            key: key.into(),
-+            at,
-+            value: Some(value.into()),
-+        }
-+    }
-+
-+    #[test]
-+    fn the_newest_of_each_is_kept_in_the_order_they_were_stored() {
-+        let kept = vec![
-+            entry("warraq.settings", 5, "a"),
-+            entry("warraq.recent", 6, "[]"),
-+        ];
-+        let fresh = vec![
-+            entry("warraq.settings", 9, "b"),
-+            entry("warraq.recent", 4, "older"),
-+        ];
-+        assert_eq!(
-+            joined(kept, fresh),
-+            vec![
-+                entry("warraq.recent", 6, "[]"),
-+                entry("warraq.settings", 9, "b")
-+            ]
-+        );
-+    }
-+
-+    #[test]
-+    fn what_is_a_day_old_too_long_or_not_ours_is_not_kept() {
-+        let day = KEPT_FOR_MS;
-+        let long = "x".repeat(MAX_VALUE + 1);
-+        let fresh = vec![
-+            entry("warraq.old", 1, "1"),
-+            entry("warraq.new", day + 2, "2"),
-+            entry("warraq.long", day + 2, &long),
-+            entry("other.app", day + 2, "3"),
-+        ];
-+        assert_eq!(
-+            joined(Vec::new(), fresh),
-+            vec![entry("warraq.new", day + 2, "2")]
-+        );
-+        let many = (0..300u64)
-+            .map(|n| entry(&format!("zood.{n}"), n + 1, "1"))
++    /// True: the ZOOD that runs has this start's files, and this copy ends.
++    pub fn to_the_running_zood() -> bool {
++        let args: Vec<String> = std::env::args_os()
++            .map(|arg| arg.to_string_lossy().into_owned())
 +            .collect();
-+        let kept = joined(Vec::new(), many);
-+        assert_eq!(kept.len(), MAX_ENTRIES);
-+        assert_eq!(kept.last().map(|one| one.at), Some(300));
++        let cwd = std::env::current_dir().unwrap_or_default();
++        let words = format!("{}|{}\0", cwd.to_string_lossy(), args.join("|"));
++        hand_over(ID, &words, LONGEST)
++    }
++
++    fn wide(text: String) -> Vec<u16> {
++        text.encode_utf16().chain(std::iter::once(0)).collect()
++    }
++
++    /// Does a ZOOD run, or is it still on its way out? One that runs as
++    /// administrator cannot be asked by an ordinary start: that counts as no.
++    fn runs(mark: &[u16]) -> bool {
++        // SAFETY: `mark` ends in a zero; the handle is closed once.
++        unsafe {
++            let handle = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, mark.as_ptr());
++            !handle.is_null() && CloseHandle(handle) != 0
++        }
++    }
++
++    pub(super) fn hand_over(id: &str, words: &str, longest: Duration) -> bool {
++        let (class, name) = (wide(format!("{id}-sic")), wide(format!("{id}-siw")));
++        let mark = wide(format!("{id}-sim"));
++        let Ok(length) = u32::try_from(words.len()) else {
++            return false;
++        };
++        let began = Instant::now();
++        let mut asked = false;
++        while runs(&mark) {
++            // SAFETY: both names end in a zero. `words` and `message` outlive
++            // the call, which copies them into the other process.
++            let taken = unsafe {
++                let door = FindWindowW(class.as_ptr(), name.as_ptr());
++                !door.is_null() && {
++                    // Windows lets a fresh start come to the front, and not the
++                    // ZOOD that runs: the right is handed on with the file.
++                    let mut process = 0;
++                    GetWindowThreadProcessId(door, &mut process);
++                    if process != 0 {
++                        AllowSetForegroundWindow(process);
++                    }
++                    let message = COPYDATASTRUCT {
++                        dwData: ITS_KIND,
++                        cbData: length,
++                        lpData: words.as_ptr() as *mut _,
++                    };
++                    // The plugin's window answers 1 to this, always. Nothing
++                    // is the answer of a window that went away unasked.
++                    asked = true;
++                    SendMessageW(door, WM_COPYDATA, 0, &message as *const _ as isize) != 0
++                }
++            };
++            if taken {
++                return true;
++            }
++            if began.elapsed() > longest {
++                break;
++            }
++            std::thread::sleep(AGAIN_AFTER);
++        }
++        if asked {
++            crate::core_bridge::debug_log("second launch: not taken, so this start opens it");
++        }
++        false
++    }
++}
++
++#[cfg(all(test, windows))]
++mod tests {
++    use super::windows_side::hand_over;
++    use std::sync::{mpsc, Mutex};
++    use std::time::Duration;
++    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
++    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
++    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
++    use windows_sys::Win32::System::Threading::CreateMutexW;
++    use windows_sys::Win32::UI::WindowsAndMessaging::{
++        CreateWindowExW, DefWindowProcW, DestroyWindow, PeekMessageW, RegisterClassExW, MSG,
++        PM_REMOVE, WM_COPYDATA, WNDCLASSEXW,
++    };
++
++    static HEARD: Mutex<Vec<String>> = Mutex::new(Vec::new());
++
++    fn wide(text: String) -> Vec<u16> {
++        text.encode_utf16().chain(std::iter::once(0)).collect()
++    }
++
++    /// As the plugin's window: it writes down what it is sent, and says yes.
++    unsafe extern "system" fn hears(
++        window: HWND,
++        kind: u32,
++        wparam: WPARAM,
++        lparam: LPARAM,
++    ) -> LRESULT {
++        if kind != WM_COPYDATA {
++            return DefWindowProcW(window, kind, wparam, lparam);
++        }
++        let sent = &*(lparam as *const COPYDATASTRUCT);
++        let words = std::slice::from_raw_parts(sent.lpData as *const u8, sent.cbData as usize);
++        let words = String::from_utf8_lossy(words).into_owned();
++        HEARD.lock().unwrap().push(words);
++        1
++    }
++
++    /// A ZOOD on a thread of its own, as the plugin makes it. It listens for
++    /// `listens`, then looks no more for `deaf`, and then puts its mark and its
++    /// window away. Comes back when it can be found.
++    fn zood(id: &str, listens: Duration, deaf: Duration) -> std::thread::JoinHandle<()> {
++        let (there, wait) = mpsc::channel();
++        let id = id.to_string();
++        let thread = std::thread::spawn(move || unsafe {
++            let (class, name) = (wide(format!("{id}-sic")), wide(format!("{id}-siw")));
++            let mark = CreateMutexW(std::ptr::null(), 1, wide(format!("{id}-sim")).as_ptr());
++            let module = GetModuleHandleW(std::ptr::null());
++            let mut made: WNDCLASSEXW = std::mem::zeroed();
++            made.cbSize = std::mem::size_of::<WNDCLASSEXW>() as u32;
++            made.lpfnWndProc = Some(hears);
++            made.hInstance = module;
++            made.lpszClassName = class.as_ptr();
++            RegisterClassExW(&made);
++            let none = std::ptr::null_mut();
++            let (class, name) = (class.as_ptr(), name.as_ptr());
++            let door = CreateWindowExW(
++                0,
++                class,
++                name,
++                0,
++                0,
++                0,
++                0,
++                0,
++                none,
++                none,
++                module,
++                std::ptr::null(),
++            );
++            there.send(()).unwrap();
++            let began = std::time::Instant::now();
++            while began.elapsed() < listens {
++                let mut message: MSG = std::mem::zeroed();
++                PeekMessageW(&mut message, none, 0, 0, PM_REMOVE);
++                std::thread::sleep(Duration::from_millis(1));
++            }
++            std::thread::sleep(deaf);
++            CloseHandle(mark);
++            DestroyWindow(door);
++        });
++        wait.recv().unwrap();
++        thread
++    }
++
++    fn heard(words: &str) -> usize {
++        HEARD
++            .lock()
++            .unwrap()
++            .iter()
++            .filter(|one| *one == words)
++            .count()
++    }
++
++    const LONG: Duration = Duration::from_secs(10);
++    const A_MOMENT: Duration = Duration::from_millis(300);
++
++    #[test]
++    fn with_no_zood_there_this_start_is_zood() {
++        assert!(!hand_over("zood.test.none", "here|none.pdf\0", LONG));
 +    }
 +
 +    #[test]
-+    fn it_is_on_the_disk_when_the_write_answers_and_the_page_gets_it_as_it_was() {
-+        let dir = std::env::temp_dir().join(format!("zood-kept-page-{}", std::process::id()));
-+        let _ = std::fs::remove_dir_all(&dir);
-+        let at = dir.join(FILE_NAME);
-+        let words = "{\"name\":\"تقرير \\\"1\\\" </script>\u{2028}.pdf\"}";
-+        keep(&at, vec![entry("warraq.settings", 7, words)]).expect("written");
-+        keep(&at, vec![entry("warraq.recent", 8, "[]")]).expect("written again");
-+        let read: Vec<Entry> = crate::kept::load_json(&at).expect("read");
-+        assert_eq!(read.len(), 2);
-+        let line = script(&read);
-+        let json = line
-+            .strip_prefix("window.__zoodKept = ")
-+            .and_then(|rest| rest.strip_suffix(';'))
-+            .expect("one assignment");
-+        let back: Vec<Entry> = serde_json::from_str(json).expect("sound");
-+        assert_eq!(back[0].value.as_deref(), Some(words));
-+        let _ = std::fs::remove_dir_all(&dir);
++    fn a_running_zood_has_the_words_once_and_this_start_ends() {
++        let running = zood("zood.test.runs", A_MOMENT, Duration::ZERO);
++        assert!(hand_over("zood.test.runs", "here|runs.pdf\0", LONG));
++        running.join().unwrap();
++        assert_eq!(heard("here|runs.pdf\0"), 1);
++    }
++
++    /// The row's own instant: the window is found, and is gone before it
++    /// looks. The plugin took that for done, and the file never opened.
++    #[test]
++    fn a_zood_that_goes_without_listening_leaves_the_file_to_this_start() {
++        let leaving = zood("zood.test.leaves", Duration::ZERO, A_MOMENT);
++        assert!(!hand_over("zood.test.leaves", "here|leaves.pdf\0", LONG));
++        leaving.join().unwrap();
++        assert_eq!(heard("here|leaves.pdf\0"), 0);
++    }
++
++    #[test]
++    fn a_zood_that_hangs_is_not_asked_for_ever() {
++        // Its mark is there and its window is not.
++        let name = wide("zood.test.stuck-sim".to_string());
++        // SAFETY: the name ends in a zero; the handle is closed once.
++        let mark = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
++        assert!(!hand_over("zood.test.stuck", "here|stuck.pdf\0", A_MOMENT));
++        unsafe { CloseHandle(mark) };
 +    }
 +}
 diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index af8a682a..bbd5e34a 100644
+index fac432de..cc54f4b1 100644
 --- a/apps/desktop/src-tauri/src/lib.rs
 +++ b/apps/desktop/src-tauri/src/lib.rs
-@@ -25,6 +25,7 @@ pub mod ending;
+@@ -24,6 +24,7 @@ pub mod drives;
+ pub mod ending;
  pub mod fonts;
  pub mod geometry;
++mod hand_over;
  pub mod kept;
-+pub mod kept_page;
+ pub mod kept_page;
  pub mod library;
- pub mod lnk;
- pub mod menu;
-@@ -492,6 +493,7 @@ pub fn run() {
-         // sends it, Tauri's default menu stands in.
-         .manage(menu::MenuState::default())
-         .manage(quit::OpenState::default())
-+        .manage(quit::TypingState::default())
-         // Files opened from outside wait here (src/open_queue.rs). Made with
-         // the app, before `setup`: macOS hands over a PDF that launched the
-         // app before `setup` runs, and a quick "Sign" this run started for
-@@ -511,6 +513,7 @@ pub fn run() {
-         .manage(saved_signatures::SavedSignaturesState::default())
-         .manage(fonts::FontState::default())
-         .manage(recent::RecentState::default())
-+        .manage(kept_page::KeptPageState::default())
-         .manage(session::SessionState::default())
-         .manage(places::PlacesState::default())
-         .manage(updates::UpdateState::default())
-@@ -537,6 +540,9 @@ pub fn run() {
-             turn.over();
-             // First: what holds the main thread up is written down (src/stall.rs).
-             stall::start(app.handle());
-+            // Before any window is made: what its page stored just before ZOOD
-+            // was ended by force (src/kept_page.rs).
-+            app.handle().plugin(kept_page::hand_over(app.handle()))?;
-             // Before any model works in this run: whether the last one ended in
-             // the middle of a model's work (src/ai_health.rs).
-             if let Ok(dir) = app.path().app_data_dir() {
-@@ -699,6 +705,7 @@ pub fn run() {
-             saved_signatures::saved_signatures_get,
-             saved_signatures::saved_signatures_set,
-             fonts::font_installed,
-+            kept_page::page_keep,
-             recent::recent_remember,
-             recent::recent_path,
-             recent::recent_forget,
-@@ -710,6 +717,7 @@ pub fn run() {
-             updates::update_install,
-             updates::unsaved_report,
-             quit::open_report,
-+            quit::typing_report,
-             quit::unsaved_answer,
-             quit::quit_ask_get,
-             quit::quit_ask_set,
-diff --git a/apps/desktop/src-tauri/src/profile.rs b/apps/desktop/src-tauri/src/profile.rs
-index 0c4a3b4a..a5164d5a 100644
---- a/apps/desktop/src-tauri/src/profile.rs
-+++ b/apps/desktop/src-tauri/src/profile.rs
-@@ -6,7 +6,9 @@
- //! encrypted at rest by the system, under the app's own identifier, never
- //! in a file of the app's own. The webview holds the details only while it
- //! shows them; nothing here is sent anywhere.
--use tauri::State;
-+use std::sync::Mutex;
-+
-+use tauri::{Emitter, Manager, State, WebviewWindow};
- 
- const SERVICE: &str = "app.warraq.desktop.profile";
- const ENTRY: &str = "profile";
-@@ -390,15 +392,42 @@ pub fn profile_get(state: State<'_, ProfileState>) -> Result<Option<String>, Str
- // Off the main thread on Windows, where it draws every window (`stall.rs`).
- #[cfg_attr(windows, tauri::command(async))]
- #[cfg_attr(not(windows), tauri::command)]
--pub fn profile_set(state: State<'_, ProfileState>, json: String) -> Result<(), String> {
--    state.0.set(checked(&json)?)
-+pub fn profile_set(
-+    window: WebviewWindow,
-+    state: State<'_, ProfileState>,
-+    json: String,
-+) -> Result<(), String> {
-+    {
-+        let _one = ONE_WRITE.lock();
-+        state.0.set(checked(&json)?)?;
+@@ -481,6 +482,11 @@ pub fn run() {
+     forget_the_start_folder();
+     // Until this start is the app, or has handed its files to the one that is.
+     let turn = starting::turn();
++    // A ZOOD that runs has them now; one that was just leaving has not.
++    if hand_over::to_the_running_zood() {
++        turn.over();
++        return;
 +    }
-+    tell_windows(&window);
-+    Ok(())
- }
- 
- // Off the main thread on Windows, where it draws every window (`stall.rs`).
- #[cfg_attr(windows, tauri::command(async))]
- #[cfg_attr(not(windows), tauri::command)]
--pub fn profile_delete(state: State<'_, ProfileState>) -> Result<(), String> {
--    state.0.delete()
-+pub fn profile_delete(window: WebviewWindow, state: State<'_, ProfileState>) -> Result<(), String> {
-+    {
-+        let _one = ONE_WRITE.lock();
-+        state.0.delete()?;
-+    }
-+    tell_windows(&window);
-+    Ok(())
-+}
-+
-+/// A Wallet is written in several steps: two windows that save at once take
-+/// turns, or the parts of one would be pointed at by the other.
-+static ONE_WRITE: Mutex<()> = Mutex::new(());
-+
-+/// Says to every window that what is kept has changed, with the label of the
-+/// one that changed it. Each holds the Wallet as it read it, and one that was
-+/// not told (Ask ZOOD's) went on with the old one and wrote it back.
-+const KEPT_EVENT: &str = "warraq://details-kept";
-+
-+fn tell_windows(window: &WebviewWindow) {
-+    let _ = window.app_handle().emit(KEPT_EVENT, window.label());
- }
- 
- #[cfg(test)]
-@@ -406,7 +435,6 @@ mod tests {
-     use super::*;
-     use std::collections::HashMap;
-     use std::sync::atomic::{AtomicUsize, Ordering};
--    use std::sync::Mutex;
- 
-     /// Windows Credential Manager, in memory: it refuses a secret over 2560
-     /// bytes of UTF-16, and, when told to, every write after the first few.
-diff --git a/apps/desktop/src-tauri/src/quit.rs b/apps/desktop/src-tauri/src/quit.rs
-index f1ab02e8..1506b990 100644
---- a/apps/desktop/src-tauri/src/quit.rs
-+++ b/apps/desktop/src-tauri/src/quit.rs
-@@ -14,7 +14,7 @@
- //! and answers once what is on its way has landed (`ask_pages`). A page too
- //! busy to answer in time is not taken for one with nothing to lose.
- 
--use std::collections::HashMap;
-+use std::collections::{HashMap, HashSet};
- use std::sync::atomic::{AtomicBool, Ordering};
- use std::sync::{Condvar, Mutex};
- use std::time::{Duration, Instant};
-@@ -42,6 +42,37 @@ pub fn open_report(window: WebviewWindow, state: State<'_, OpenState>, count: u3
-     }
- }
- 
-+/// The windows in which details are being typed (Settings, My details) that
-+/// are not in the store yet, by label. Such a window is asked before it
-+/// closes, or ZOOD quits, with no document open too: its page answers once they
-+/// are kept. Typed on the first day, with nothing open yet, they were gone
-+/// (L162, 2027-01-01).
-+#[derive(Default)]
-+pub struct TypingState(Mutex<HashSet<String>>);
-+
-+#[tauri::command]
-+pub fn typing_report(window: WebviewWindow, state: State<'_, TypingState>, typing: bool) {
-+    if let Ok(mut labels) = state.0.lock() {
-+        if typing {
-+            labels.insert(window.label().to_string());
-+        } else {
-+            labels.remove(window.label());
-+        }
-+    }
-+}
-+
-+/// The windows still open in which details are being typed.
-+fn windows_typing<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
-+    let Some(state) = app.try_state::<TypingState>() else {
-+        return Vec::new();
-+    };
-+    let Ok(mut labels) = state.0.lock() else {
-+        return Vec::new();
-+    };
-+    labels.retain(|label| app.get_webview_window(label).is_some());
-+    labels.iter().cloned().collect()
-+}
-+
- /// Asks a page how many of its documents have unsaved changes; the payload is
- /// the number of the asking, which the answer carries back.
- const ASK_EVENT: &str = "warraq://unsaved-ask";
-@@ -142,21 +173,28 @@ pub fn unsaved_answer(
-     asking.answer(asked, window.label(), count);
- }
- 
--/// The windows with a document open.
-+/// The windows with a document open, or with details being typed.
- pub(crate) fn windows_to_ask<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
--    let Some(open) = app.try_state::<OpenState>() else {
--        return Vec::new();
--    };
--    let Ok(counts) = open.0.lock() else {
--        return Vec::new();
--    };
--    counts
--        .keys()
-+    let with_document = app
-+        .try_state::<OpenState>()
-+        .and_then(|open| {
-+            let counts = open.0.lock().ok()?;
-+            Some(counts.keys().cloned().collect::<Vec<_>>())
-+        })
-+        .unwrap_or_default();
-+    each_once(with_document, windows_typing(app))
-+        .into_iter()
-         .filter(|label| app.get_webview_window(label).is_some())
--        .cloned()
-         .collect()
- }
- 
-+fn each_once(first: Vec<String>, second: Vec<String>) -> Vec<String> {
-+    let mut labels: Vec<String> = first.into_iter().chain(second).collect();
-+    labels.sort();
-+    labels.dedup();
-+    labels
-+}
-+
- /// Asks the pages of `labels` for their number and waits for the answers.
- /// Never on the main thread: the answers come in on it.
- pub(crate) fn ask_pages<R: Runtime>(app: &AppHandle<R>, labels: Vec<String>) -> Answers {
-@@ -269,9 +307,10 @@ static QUIT_ASKING: AtomicBool = AtomicBool::new(false);
- /// Quit from the menu or Cmd+Q.
- pub fn quit_asking<R: Runtime>(app: &AppHandle<R>) {
-     let labels = windows_to_ask(app);
--    // Unsaved changes are known of, or no window has a document: nothing to wait for.
-+    // Unsaved changes are known of and nothing else is on its way, or no
-+    // window has anything: nothing to wait for.
-     let known = reported_unsaved(app);
--    if known > 0 || labels.is_empty() {
-+    if (known > 0 && windows_typing(app).is_empty()) || labels.is_empty() {
-         ask_to_quit(app, known, false);
-         return;
-     }
-@@ -438,7 +477,7 @@ pub fn close_asking<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseReq
-     let app = window.app_handle();
-     let label = window.label().to_string();
-     let unsaved = unsaved_in(app, &label);
--    // No document in it: a quick tool's window, or Home alone.
-+    // No document in it and nothing typed: a quick tool's window, or Home alone.
-     if unsaved == 0 && !windows_to_ask(app).contains(&label) {
-         return;
-     }
-@@ -452,11 +491,11 @@ pub fn close_asking<R: Runtime>(window: &tauri::Window<R>, api: &tauri::CloseReq
+     tauri::Builder::default()
+         // First, so a second launch hands its file over before anything else
+         // of it starts.
+diff --git a/apps/desktop/src-tauri/tests/desktop_contract.rs b/apps/desktop/src-tauri/tests/desktop_contract.rs
+index 85aab7a3..ce4b3bb9 100644
+--- a/apps/desktop/src-tauri/tests/desktop_contract.rs
++++ b/apps/desktop/src-tauri/tests/desktop_contract.rs
+@@ -899,3 +899,24 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
          }
-         asking.push(label.clone());
      }
--    if unsaved > 0 {
-+    if unsaved > 0 && !windows_typing(app).contains(&label) {
-         ask_to_close(window, unsaved);
-         return;
-     }
--    // Nothing unsaved that it told of: its page is asked, and the window
-+    // Nothing unsaved that it told of, or details to keep first: its page is asked, and the window
-     // closes as soon as it says the same.
-     let window = window.clone();
-     std::thread::spawn(move || {
-@@ -535,6 +574,16 @@ mod tests {
-         assert_eq!(what_to_ask(1, 1, true, false), Ask::Unsaved(1));
-     }
- 
-+    #[test]
-+    fn a_window_with_a_document_and_details_typed_is_asked_once() {
-+        let of = |labels: &[&str]| labels.iter().map(|l| l.to_string()).collect::<Vec<_>>();
-+        assert_eq!(each_once(of(&[]), of(&["main"])), of(&["main"]));
-+        assert_eq!(
-+            each_once(of(&["main", "doc-1"]), of(&["main"])),
-+            of(&["doc-1", "main"])
-+        );
-+    }
+ }
 +
-     #[test]
-     fn quit_waits_for_every_page_and_names_the_silent_ones() {
-         let state = std::sync::Arc::new(AskingState::default());
-diff --git a/apps/web/e2e/desk.ts b/apps/web/e2e/desk.ts
-index 716ec900..1a823428 100644
---- a/apps/web/e2e/desk.ts
-+++ b/apps/web/e2e/desk.ts
-@@ -93,8 +93,10 @@ export interface DeskFiles {
- export interface Desk {
-   files: Record<string, string>;
-   savePath: string | null;
--  /** The save panel stays open: it answers nothing. */
-+  /** The save panel stays open: it answers nothing until `answerPanels`. */
-   holdPanel?: boolean;
-+  /** Every panel still open is answered with `savePath`, and the next ones answer at once again. */
-+  answerPanels: () => void;
-   calls: { cmd: string; args: Record<string, unknown> }[];
-   arrive: (paths: string[]) => void;
-   /** An event of the host, to everything that listens for it. */
-@@ -119,10 +121,16 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
-     let next = 1;
-     const files: Record<string, string> = { ...start.files };
-     const waiting = (start.waiting ?? []).map((path) => ({ path, tool: null }));
-+    const panels: (() => void)[] = [];
-+    const chosen = (suggested?: string) => (desk.savePath === '=' ? suggested : desk.savePath);
-     const desk = {
-       files,
-       savePath: start.savePath ?? null,
-       holdPanel: false,
-+      answerPanels: () => {
-+        desk.holdPanel = false;
-+        for (const answer of panels.splice(0)) answer();
-+      },
-       calls: [] as { cmd: string; args: unknown }[],
-       arrive: (paths: string[]) => {
-         for (const path of paths) {
-@@ -152,8 +160,8 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
-           case 'session_load':
-             return Promise.resolve(start.session ?? null);
-           case 'plugin:dialog|save':
--            if (desk.holdPanel) return new Promise(() => undefined);
--            return Promise.resolve(desk.savePath === '=' ? given.options?.defaultPath : desk.savePath);
-+            if (desk.holdPanel) return new Promise((resolve) => panels.push(() => resolve(chosen(given.options?.defaultPath))));
-+            return Promise.resolve(chosen(given.options?.defaultPath));
-           case 'save_file': {
-             let text = '';
-             const bytes = args as Uint8Array;
-diff --git a/apps/web/e2e/ended-by-force.spec.ts b/apps/web/e2e/ended-by-force.spec.ts
-new file mode 100644
-index 00000000..fc876f3c
---- /dev/null
-+++ b/apps/web/e2e/ended-by-force.spec.ts
-@@ -0,0 +1,79 @@
-+import { expect } from '@playwright/test';
-+import type { Page } from '@playwright/test';
-+import { corpus, openPdf, test } from './helpers';
-+
-+/**
-+ * ZOOD ended from Task Manager, or by a crash, a second after something was
-+ * stored (L178): the page's own storage is not on the disk yet. Here the next
-+ * start is a page whose storage is as it was before the change, with what the
-+ * host had kept (`kept_page.rs`), which hands it over before any script runs.
-+ */
-+
-+const FILE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
-+
-+interface Entry {
-+  key: string;
-+  at: number;
-+  value: string | null;
++/// A second start speaks to the ZOOD that runs in the plugin's own words, and
++/// looks whether they were taken (`src/hand_over.rs`; row L265). A name or a
++/// number that no longer fits is no error anywhere: the plugin then hands over
++/// as before, and a file double-clicked as ZOOD ends is lost again.
++#[test]
++fn a_second_start_speaks_the_words_the_plugin_listens_for() {
++    let source =
++        std::fs::read_to_string(manifest().join("src/hand_over.rs")).expect("hand_over.rs");
++    let config = json("tauri.conf.json");
++    let identifier = config["identifier"].as_str().expect("identifier");
++    assert!(source.contains(&format!("const ID: &str = \"{identifier}\";")));
++    let lock = std::fs::read_to_string(manifest().join("Cargo.lock"))
++        .expect("Cargo.lock")
++        .replace("\r\n", "\n");
++    assert!(
++        lock.contains("name = \"tauri-plugin-single-instance\"\nversion = \"2.4.5\"\n"),
++        "another tauri-plugin-single-instance: read its platform_impl/windows.rs again (the names \
++         it makes, the number 1542, `folder|words` with a zero, the answer 1), then this line"
++    );
 +}
-+
-+/** ZOOD on the computer: the host keeps what the page hands it, newest of each. */
-+async function computer(page: Page, storage: Record<string, string>, kept: Entry[]) {
-+  await page.addInitScript(
-+    ([stored, given]) => {
-+      for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
-+      const host = window as unknown as { __zoodKept: unknown; __disk: Entry[] };
-+      host.__zoodKept = given;
-+      host.__disk = [...given];
-+      let next = 1;
-+      const internals = {
-+        metadata: { currentWindow: { label: 'main' } },
-+        transformCallback: () => next++,
-+        unregisterCallback: () => undefined,
-+        invoke: (cmd: string, args: { entries: Entry[] }) => {
-+          if (cmd === 'page_keep') {
-+            const keys = args.entries.map((one) => one.key);
-+            host.__disk = [...host.__disk.filter((one) => !keys.includes(one.key)), ...args.entries];
-+            return Promise.resolve(null);
-+          }
-+          return cmd.startsWith('plugin:event') ? Promise.resolve(next++) : Promise.reject(new Error(`not in this test: ${cmd}`));
-+        },
-+      };
-+      // Seen as the desktop host only once the engine's worker is made, so the
-+      // engine is the WebAssembly one (as in quit-unsaved.spec.ts).
-+      let shown = false;
-+      window.Worker = new Proxy(window.Worker, {
-+        construct(target, parameters) {
-+          shown = true;
-+          return Reflect.construct(target, parameters) as Worker;
-+        },
-+      });
-+      Object.defineProperty(window, '__TAURI_INTERNALS__', { get: () => (shown ? internals : undefined), configurable: true });
-+    },
-+    [storage, kept] as const,
-+  );
-+  await page.goto('/');
-+}
-+
-+const stored = (page: Page) => page.evaluate(() => ({ ...localStorage }) as Record<string, string>);
-+const disk = (page: Page) => page.evaluate(() => (window as unknown as { __disk: Entry[] }).__disk);
-+
-+test('the dark look chosen and a file opened just before: both are there at the next start', async ({ page, context, stayLocal: _ }) => {
-+  const first = { 'warraq.tour': JSON.stringify({ seen: true, version: 100000 }), 'warraq.preferences': JSON.stringify({ lang: 'en', theme: 'light' }) };
-+  await computer(page, first, []);
-+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-+  const before = await stored(page);
-+  await page.getByRole('menubar').getByRole('menuitem', { name: 'View' }).click();
-+  await page.getByRole('menuitemradio', { name: 'Appearance: Dark' }).click();
-+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-+  await openPdf(page, FILE);
-+  await expect.poll(async () => (await disk(page)).map((one) => one.key)).toContain('warraq.recent');
-+  const kept = await disk(page);
-+  await page.close();
-+
-+  const again = await context.newPage();
-+  await again.addInitScript(() => localStorage.clear());
-+  await computer(again, before, kept);
-+  await expect(again.locator('html')).toHaveAttribute('data-theme', 'dark');
-+  await expect(again.locator('.recent-card', { hasText: 'chrome-notonaskh-justified-3pages' })).toBeVisible();
-+});
-diff --git a/apps/web/e2e/home.spec.ts b/apps/web/e2e/home.spec.ts
-index eea0c8e9..fda7040d 100644
---- a/apps/web/e2e/home.spec.ts
-+++ b/apps/web/e2e/home.spec.ts
-@@ -363,6 +363,30 @@ test.describe('the home screen', () => {
-       await expect(documentStatus(page)).toContainText('Page 1 of 2');
-     });
- 
-+    // Chosen in the same instant, the next file is in front and this one waits in its tab: it was left at its last page there (row L227, 2027-01-02).
-+    test('has fewer pages than the hit, and another file is opened at once: it is at its start in its tab', async ({ page, stayLocal: _ }) => {
-+      test.setTimeout(240_000);
-+      const chooser = await pickFor(page);
-+      // Read slowly, as from a drive: the other file is there before it.
-+      await page.evaluate(() => {
-+        const read = File.prototype.arrayBuffer;
-+        File.prototype.arrayBuffer = async function slowly(this: File) {
-+          if (/worldbank/.test(this.name)) await new Promise((done) => setTimeout(done, 1500));
-+          return read.call(this);
-+        };
-+      });
-+      await chooser.setFiles(TWO);
-+      const [next] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
-+      await next.setFiles(OTHER);
-+      await expect(page.getByRole('tab', { name: /mediawiki/, selected: true })).toBeVisible();
-+      await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
-+      await page.getByRole('tab', { name: /worldbank/ }).click();
-+      await expect(documentStatus(page)).toContainText('of 2');
-+      // The view has gone wherever it was sent.
-+      await page.waitForTimeout(3000);
-+      await expect(documentStatus(page)).toContainText('Page 1 of 2');
-+    });
-+
-     test('is one to make a PDF of: that opens at the page of the hit', async ({ page, stayLocal: _ }) => {
-       test.setTimeout(240_000);
-       const lines = Array.from({ length: 300 }, (_, at) => `Line ${at + 1} of a long text.`).join('\n\n');
-diff --git a/apps/web/e2e/quit-unsaved.spec.ts b/apps/web/e2e/quit-unsaved.spec.ts
-index e563e479..04b37aa3 100644
---- a/apps/web/e2e/quit-unsaved.spec.ts
-+++ b/apps/web/e2e/quit-unsaved.spec.ts
-@@ -20,7 +20,15 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
- 
- interface Stand {
-   reported: number;
--  quit(): Promise<{ unsaved: number; took: number }>;
-+  /** Documents open, and details being typed, as the page has told the host. */
-+  open: number;
-+  typing: boolean;
-+  /** The store refuses what it is given. */
-+  refuses: boolean;
-+  /** My details, as the computer's own store holds them. */
-+  details: string | null;
-+  /** Quit as `quit.rs` does it: the page is asked when it has a document open or details being typed. */
-+  quit(): Promise<{ unsaved: number; took: number; asked: boolean }>;
- }
- 
- async function desktopApp(page: Page) {
-@@ -33,20 +41,26 @@ async function desktopApp(page: Page) {
-     let asked = 0;
-     const stand: Stand = {
-       reported: 0,
-+      open: 0,
-+      typing: false,
-+      refuses: false,
-+      details: null,
-       quit: async () => {
-         const at = performance.now();
-         const ask = callbacks.get(listening.get('warraq://unsaved-ask') ?? 0);
-         let unsaved = stand.reported;
--        if (unsaved === 0 && ask) {
-+        const toAsk = ask && (stand.typing || (unsaved === 0 && stand.open > 0));
-+        if (toAsk) {
-           const number = (asked += 1);
--          unsaved = await new Promise<number>((resolve) => {
-+          const answer = await new Promise<number>((resolve) => {
-             answers.set(number, resolve);
-             // No answer in the host's three seconds: it says it is not sure (-1 here).
-             setTimeout(() => resolve(-1), 3000);
-             ask({ event: 'warraq://unsaved-ask', payload: number });
-           });
-+          unsaved = unsaved > 0 ? Math.max(unsaved, answer) : answer;
-         }
--        return { unsaved, took: performance.now() - at };
-+        return { unsaved, took: performance.now() - at, asked: Boolean(toAsk) };
-       },
-     };
-     const stub = {
-@@ -57,7 +71,7 @@ async function desktopApp(page: Page) {
-         return id;
-       },
-       unregisterCallback: (id: number) => callbacks.delete(id),
--      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number }) => {
-+      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number; json?: string; typing?: boolean }) => {
-         switch (cmd) {
-           case 'unsaved_report':
-             stand.reported = args.count ?? 0;
-@@ -65,11 +79,22 @@ async function desktopApp(page: Page) {
-           case 'unsaved_answer':
-             answers.get(args.asked ?? 0)?.(args.count ?? 0);
-             return Promise.resolve(null);
-+          case 'open_report':
-+            stand.open = args.count ?? 0;
-+            return Promise.resolve(null);
-+          case 'typing_report':
-+            stand.typing = args.typing === true;
-+            return Promise.resolve(null);
-+          case 'profile_get':
-+            return Promise.resolve(stand.details);
-+          case 'profile_set':
-+            if (stand.refuses) return Promise.reject(new Error('E_KEYCHAIN: refused'));
-+            stand.details = args.json ?? null;
-+            return Promise.resolve(null);
-           case 'open_requests':
-             return Promise.resolve([]);
-           case 'session_load':
-           case 'session_save':
--          case 'open_report':
-           case 'close_words':
-           case 'recent_remember':
-           case 'recent_forget':
-@@ -120,6 +145,44 @@ test('nothing changed: Quit is answered at once, with nothing to ask about', asy
-   expect(idle.took).toBeLessThan(100);
- });
- 
-+test.describe('details typed in Settings and not saved, then Quit', () => {
-+  const host = <K extends keyof Stand>(page: Page, key: K) => page.evaluate((k) => (window as unknown as { __stand: Stand }).__stand[k], key) as Promise<Stand[K]>;
-+  const typeName = async (page: Page) => {
-+    await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
-+    await page.getByRole('menuitem', { name: /^Settings…/ }).click();
-+    const sheet = page.getByRole('dialog', { name: 'Settings' });
-+    await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
-+    await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test');
-+  };
-+
-+  // The first day: nothing is open yet, and the host asked no window then.
-+  for (const open of [true, false])
-+    test(`at once, with ${open ? 'a' : 'no'} document open: they are kept, and nothing is asked`, async ({ page, stayLocal: _ }) => {
-+      await desktopApp(page);
-+      if (open) await openPdf(page, THREE_PAGES);
-+      await typeName(page);
-+      expect(await quit(page)).toMatchObject({ unsaved: 0, asked: true });
-+      expect(await host(page, 'details')).toContain('Salem Test');
-+      expect(await host(page, 'typing')).toBe(false);
-+    });
-+
-+  test('a second later: they are kept already, and no window has to be asked', async ({ page, stayLocal: _ }) => {
-+    await desktopApp(page);
-+    await typeName(page);
-+    await expect.poll(() => host(page, 'details')).toContain('Salem Test');
-+    await expect.poll(() => host(page, 'typing')).toBe(false);
-+    expect(await quit(page)).toMatchObject({ unsaved: 0, asked: false });
-+  });
-+
-+  test('the store refuses them: the host is not told that nothing is unsaved, and the page says so', async ({ page, stayLocal: _ }) => {
-+    await desktopApp(page);
-+    await page.evaluate(() => void ((window as unknown as { __stand: Stand }).__stand.refuses = true));
-+    await typeName(page);
-+    expect((await quit(page)).unsaved).toBe(-1);
-+    await expect(page.getByText('Your details were not saved', { exact: false }).first()).toBeVisible();
-+  });
-+});
-+
- for (const rate of [1, 6]) {
-   test(`a letter typed into a form, then Quit at once${rate > 1 ? ', on a slow computer' : ''}`, async ({ page, stayLocal: _ }) => {
-     await desktopApp(page);
-diff --git a/apps/web/e2e/save-integrity.spec.ts b/apps/web/e2e/save-integrity.spec.ts
-index f197b092..f7218d5d 100644
---- a/apps/web/e2e/save-integrity.spec.ts
-+++ b/apps/web/e2e/save-integrity.spec.ts
-@@ -67,17 +67,8 @@ async function saveNow(page: Page): Promise<Saved> {
-   return taken(download);
- }
- 
--/** Presses Save twice, one press straight after the other, and reads both files. */
--async function saveTwice(page: Page): Promise<Saved[]> {
--  const downloads: Download[] = [];
--  const collect = (download: Download) => downloads.push(download);
--  page.on('download', collect);
--  await saveButton(page).click();
--  await saveButton(page).click();
--  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(2);
--  page.off('download', collect);
--  return Promise.all(downloads.map(taken));
--}
-+/** Presses Save twice, one press straight after the other, and reads what was written. */
-+const saveTwice = (page: Page): Promise<Saved[]> => pressAndTake(page, [saveButton(page), saveButton(page)], 2);
- 
- /** The form's values in a saved file, as the engine reads them. */
- async function fieldsOf(bytes: Buffer): Promise<Record<string, string>> {
-@@ -142,13 +133,21 @@ async function pressInTurn(page: Page, presses: readonly Press[]): Promise<void>
-   }, targets);
- }
- 
--/** Presses, in turn, and reads the file each Save among them wrote. */
-+/**
-+ * Presses, in turn, and reads every file the Saves among them wrote. A Save
-+ * pressed while the one before it is still under way, with nothing changed in
-+ * between, joins it (`save-once.spec.ts`): of `saves` presses at least one
-+ * writes, and never more than each its own.
-+ */
- async function pressAndTake(page: Page, presses: readonly Press[], saves: number): Promise<Saved[]> {
-   const downloads: Download[] = [];
-   const collect = (download: Download) => downloads.push(download);
-   page.on('download', collect);
-   await pressInTurn(page, presses);
--  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
-+  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBeGreaterThan(0);
-+  // The one after it, if it is a Save of its own, writes right away.
-+  if (saves > 1) await page.waitForTimeout(3_000);
-+  expect(downloads.length, 'files written').toBeLessThanOrEqual(saves);
-   page.off('download', collect);
-   return Promise.all(downloads.map(taken));
- }
-@@ -291,7 +290,7 @@ test.describe('Save straight after a change, on a long file', () => {
-     await expect(documentStatus(page)).not.toContainText('Edited');
+diff --git a/apps/web/e2e/undo.spec.ts b/apps/web/e2e/undo.spec.ts
+index 202ad5ab..72a8dc1e 100644
+--- a/apps/web/e2e/undo.spec.ts
++++ b/apps/web/e2e/undo.spec.ts
+@@ -451,6 +451,58 @@ test.describe('one undo history for the document', () => {
+     expect((await saved(page)).turns).toEqual([0, 0, 0]);
    });
  
--  test('Organize: Save pressed twice in a row writes the new pages both times', async ({ page, stayLocal: _ }) => {
-+  test('Organize: Save pressed twice in a row writes the new pages every time', async ({ page, stayLocal: _ }) => {
-     await openLong(page);
-     await deleteSecondPageInOrganize(page);
-     const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
-diff --git a/apps/web/e2e/save-once.spec.ts b/apps/web/e2e/save-once.spec.ts
-new file mode 100644
-index 00000000..e245a023
---- /dev/null
-+++ b/apps/web/e2e/save-once.spec.ts
-@@ -0,0 +1,154 @@
-+import { expect } from '@playwright/test';
-+import type { Page } from '@playwright/test';
-+import { chooseTool, documentStatus, enterEditText, pageBox, test, useAction } from './helpers';
-+import { readSaved } from './bigFile';
-+import { readable } from './pdfBytes';
-+import { base64, deletePage, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
-+
-+/**
-+ * Save pressed again while a Save is under way (`state/saveTurns.ts`). The
-+ * installed Windows app asked twice where to save when its button was
-+ * double-clicked, and wrote the file twice (2027-01-02).
-+ */
-+const REPORT = 'C:\\Users\\me\\Documents\\report.pdf';
-+const COPY = 'C:\\Users\\me\\Documents\\report copy.pdf';
-+
-+const asked = (page: Page) => onDesk(page, (desk) => desk.calls.filter((call) => call.cmd === 'plugin:dialog|save').length);
-+const written = (page: Page) => onDesk(page, (desk) => desk.calls.filter((call) => call.cmd === 'save_file').map((call) => call.args.path as string));
-+const pagesOn = async (page: Page, path: string) => (await readSaved(Buffer.from(await onDesk(page, (desk, at) => desk.files[at]!, path), 'base64'))).pages;
-+const hold = (page: Page) =>
-+  onDesk(page, (desk) => {
-+    desk.holdPanel = true;
-+  });
-+const answer = (page: Page, path: string | null) =>
-+  onDesk(
-+    page,
-+    (desk, given) => {
-+      desk.savePath = given;
-+      desk.answerPanels();
-+    },
-+    path,
-+  );
-+/** Long enough for a second window to have come. */
-+const settle = (page: Page) => page.waitForTimeout(700);
-+
-+const openReport = async (page: Page) => {
-+  await desktop(page, { files: { [REPORT]: base64(sheets(5)) }, waiting: [REPORT], savePath: '=' });
-+  await shows(page, 5);
-+};
-+
-+test('a double-click on Save asks once where to save, and writes the file once', async ({ page, stayLocal: _ }) => {
-+  await openReport(page);
-+  await deletePage(page, 2, 4);
-+  await saveButton(page).dblclick();
-+  await expect(documentStatus(page)).not.toContainText('Edited');
-+  await settle(page);
-+  expect(await asked(page)).toBe(1);
-+  expect(await written(page)).toEqual([REPORT]);
-+  expect(await pagesOn(page, REPORT)).toBe(4);
-+  // A press later on is a Save of its own.
-+  await saveButton(page).click();
-+  await expect.poll(() => asked(page)).toBe(2);
-+});
-+
-+test('Save pressed while the window is open, by button and by keys: cancelled once is cancelled, and it can be pressed again', async ({ page, stayLocal: _ }) => {
-+  await openReport(page);
-+  await deletePage(page, 2, 4);
-+  await hold(page);
-+  await saveButton(page).click();
-+  await expect.poll(() => asked(page)).toBe(1);
-+  await page.keyboard.press('ControlOrMeta+s');
-+  await saveButton(page).click();
-+  await settle(page);
-+  expect(await asked(page)).toBe(1);
-+  await answer(page, null);
-+  await settle(page);
-+  expect(await asked(page), 'not asked again after Cancel').toBe(1);
-+  expect(await written(page)).toEqual([]);
-+  await expect(documentStatus(page)).toContainText('Edited');
-+  await answer(page, '=');
-+  await saveButton(page).click();
-+  await expect(documentStatus(page)).not.toContainText('Edited');
-+  expect(await asked(page)).toBe(2);
-+  expect(await pagesOn(page, REPORT)).toBe(4);
-+});
-+
-+test('a change made while the first Save is still writing is in the file the second press writes', async ({ page, stayLocal: _ }) => {
-+  await openReport(page);
-+  await deletePage(page, 2, 4);
-+  await hold(page);
-+  await saveButton(page).click();
-+  await expect.poll(() => asked(page)).toBe(1);
-+  await deletePage(page, 2, 3);
-+  await saveButton(page).click();
-+  await settle(page);
-+  expect(await asked(page), 'one window at a time').toBe(1);
-+  await answer(page, '=');
-+  await expect.poll(() => written(page)).toEqual([REPORT, REPORT]);
-+  await expect(documentStatus(page)).not.toContainText('Edited');
-+  expect(await pagesOn(page, REPORT)).toBe(3);
-+});
-+
-+test('another tab brought in front meanwhile is not written in the first one’s place, and it is said', async ({ page, stayLocal: _ }) => {
-+  await openReport(page);
-+  await give(page, 'other.pdf', sheets(2));
-+  await shows(page, 2);
-+  await tabsOf(page).filter({ hasText: 'report' }).click();
-+  await shows(page, 5);
-+  await deletePage(page, 2, 4);
-+  await hold(page);
-+  await saveButton(page).click();
-+  await expect.poll(() => asked(page)).toBe(1);
-+  await deletePage(page, 2, 3);
-+  await saveButton(page).click();
-+  await tabsOf(page).filter({ hasText: 'other' }).click();
-+  await shows(page, 2);
-+  await answer(page, COPY);
-+  await expect(page.locator('.banner').filter({ hasText: 'was not saved' })).toContainText('report');
-+  await settle(page);
-+  expect(await written(page)).toEqual([COPY]);
-+  expect(await pagesOn(page, COPY)).toBe(4);
-+  await expect(inFront(page)).toContainText('other');
-+  await expect(tabsOf(page).filter({ hasText: 'report' })).toContainText('•');
-+});
-+
-+/**
-+ * Opening Edit hands the file from the page to the engine as it is. That was
-+ * counted as a change: the second press of a double-click, still waiting for
-+ * the pen's stroke, asked again, and a Save answered after Edit had opened
-+ * left "Edited" on a file that was saved (row L226, 2027-01-02).
-+ */
-+for (const presses of [1, 2]) {
-+  test(`Edit opened while Save is under way, pressed ${presses === 1 ? 'once' : 'twice'}: asked once, and the file is saved`, async ({ page, stayLocal: _ }) => {
-+    await openReport(page);
++  // A click on a mark's edge presses one of the handles it is sized by. Each
++  // one was a step that did nothing, and Undo then seemed dead (row L252).
++  test('a rectangle clicked on its edges, its corner and its turning handle: one Undo takes it away, and a real resize is one step', async ({ page, stayLocal: _ }) => {
++    await page.goto('/');
++    await openPdf(page, THREE);
++    const box = await wholePage(page);
++    const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
++    const marks = () =>
++      page.evaluate(async () => {
++        type Mark = { object: { id: string; rect: { origin: { x: number; y: number }; size: { width: number; height: number } } } };
++        const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getPlugin(id: string): { provides(): unknown } }> }).registry;
++        const annotations = registry.getPlugin('annotation').provides() as { getAnnotations(): Mark[] };
++        return annotations.getAnnotations().map(({ object }) => JSON.stringify(object.rect));
++      });
 +    await chooseTool(page, 'Comment');
-+    await useAction(page, 'Draw');
-+    const sheet = await pageBox(page);
-+    await page.mouse.move(sheet.x + sheet.width * 0.2, sheet.y + sheet.height * 0.3);
++    await useAction(page, 'Rectangle');
++    await page.mouse.move(...at(0.2, 0.5));
 +    await page.mouse.down();
-+    await page.mouse.move(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.31, { steps: 5 });
++    await page.mouse.move(...at(0.5, 0.6), { steps: 6 });
 +    await page.mouse.up();
-+    await hold(page);
-+    await saveButton(page).click({ clickCount: presses });
-+    await expect.poll(() => asked(page)).toBe(1);
-+    const first = await enterEditText(page);
-+    await expect(documentStatus(page)).toContainText('Edited');
-+    await answer(page, '=');
-+    await expect(documentStatus(page)).not.toContainText('Edited');
-+    await settle(page);
-+    expect(await asked(page)).toBe(1);
-+    expect(await written(page)).toEqual([REPORT]);
++    await expect.poll(async () => (await marks()).length).toBe(1);
++    await page.keyboard.press('Escape');
++    const drawn = await marks();
++    const handle = page.locator('embedpdf-container').locator('[aria-label*="otat" i], [data-epdf-handle="rotate"]');
++    for (const spot of [at(0.35, 0.5), at(0.2, 0.55), at(0.5, 0.6)]) {
++      await page.mouse.click(...at(0.35, 0.5));
++      await page.waitForTimeout(300);
++      await page.mouse.click(...spot);
++      await page.waitForTimeout(300);
++      if (await handle.count()) await handle.first().click({ force: true });
++      await page.mouse.click(...at(0.8, 0.9));
++      await page.waitForTimeout(300);
++    }
++    expect(await marks(), 'clicked, not changed').toEqual(drawn);
 +
-+    // What is changed after it is not saved, and a Save of its own.
-+    await first.locator('.edit-box').first().click();
-+    await first.locator('.paragraph-editor-area').fill('Sheet one Beta');
-+    await first.locator('.paragraph-editor-area').press('ControlOrMeta+Enter');
-+    await expect(documentStatus(page)).toContainText('Edited');
-+    await saveButton(page).click();
-+    await expect(documentStatus(page)).not.toContainText('Edited');
-+    expect(await asked(page)).toBe(2);
-+    const file = Buffer.from(await onDesk(page, (desk, at) => desk.files[at]!, REPORT), 'base64');
-+    expect(readable(file)).toContain('/InkList');
-+    expect((await readSaved(file)).pages).toBe(5);
++    // Sized by its corner: a step of its own.
++    await page.mouse.click(...at(0.35, 0.5));
++    await page.waitForTimeout(300);
++    await page.mouse.move(...at(0.5, 0.6));
++    await page.mouse.down();
++    await page.mouse.move(...at(0.6, 0.7), { steps: 6 });
++    await page.mouse.up();
++    await expect.poll(marks).not.toEqual(drawn);
++    await page.keyboard.press('Escape');
++    await page.mouse.click(...at(0.8, 0.9));
++    await page.keyboard.press('ControlOrMeta+z');
++    await expect.poll(marks, 'the first Undo gives back its size').toEqual(drawn);
++    await page.keyboard.press('ControlOrMeta+z');
++    await expect.poll(async () => (await marks()).length, 'the second takes it away').toBe(0);
++    expect(await offered(page, 'Undo')).toBe(false);
 +  });
-+}
-diff --git a/apps/web/e2e/settings-behaviour.spec.ts b/apps/web/e2e/settings-behaviour.spec.ts
-index 94af1fb2..d06a4884 100644
---- a/apps/web/e2e/settings-behaviour.spec.ts
-+++ b/apps/web/e2e/settings-behaviour.spec.ts
-@@ -2203,6 +2203,13 @@ const THEIRS = {
-   'e2e.unrelated': { keep: 'me' },
- };
- 
-+/**
-+ * Not something the person has: the number of the last thing stored, which the
-+ * computer app raises with every one (`state/keptBeside.ts`, L178). The settings
-+ * that were reset are stored, so it goes up; nothing else may have moved.
-+ */
-+const WRITES = 'zood.keptAt';
 +
- test('Reset all settings puts every setting back exactly as it comes, and touches nothing else the person has', async ({ page, context, stayLocal: _ }) => {
-   expect(Object.keys(MINE).sort(), 'a choice of the person’s own for every setting').toEqual(Object.keys(DEFAULT_SETTINGS).sort());
-   const errors = watch(page);
-@@ -2243,7 +2250,8 @@ test('Reset all settings puts every setting back exactly as it comes, and touche
-   await expect.poll(() => page.evaluate(() => (JSON.parse(localStorage.getItem('e2e.host') ?? '{}') as { ring?: unknown }).ring)).toEqual({ ring: true, background: false, scale: 1, shortcut: 'CommandOrControl+Alt+Z', dragKey: 'any', dropZone: true });
- 
-   const after = await everythingKept(page);
--  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'warraq.preferences', 'e2e.host'].includes(key)));
-+  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'warraq.preferences', 'e2e.host', WRITES].includes(key)));
-+  expect(Number(after.storage[WRITES]), 'a number, and no less than it was').toBeGreaterThanOrEqual(Number(before.storage[WRITES] ?? 0));
-   expect(untouched(after.storage), 'nothing else kept in the app was changed: recent files, starred, My details, signatures, counts').toEqual(untouched(before.storage));
-   expect(after.databases, 'versions, recovery copies, chats and the Library are as they were').toEqual(before.databases);
-   for (const [key, value] of Object.entries({ ...THEIRS, 'zood.zooms': zooms })) expect(JSON.parse(after.storage[key] ?? 'null'), key).toEqual(value);
-@@ -2276,7 +2284,8 @@ test('the resets of one part (the drop panel, the shortcuts) put back that part
- 
-   const after = await everythingKept(page);
-   // Starting the panel again clears its counts, as it says; nothing else.
--  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'zood.dropUse', 'e2e.host'].includes(key)));
-+  const untouched = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([key]) => !['zood.settings', 'zood.dropUse', 'e2e.host', WRITES].includes(key)));
-+  expect(Number(after.storage[WRITES]), 'a number, and no less than it was').toBeGreaterThanOrEqual(Number(before.storage[WRITES] ?? 0));
-   expect(untouched(after.storage)).toEqual(untouched(before.storage));
-   expect(after.databases).toEqual(before.databases);
-   expect(errors).toEqual([]);
+   test('an earlier version put back is one step: Undo brings back the work it replaced', async ({ page, stayLocal: _ }) => {
+     await openPdf(page, THREE);
+     await reopens(page, () => pageMenu(page, 2, 'Delete Page'));
 diff --git a/apps/web/e2e/wallet.spec.ts b/apps/web/e2e/wallet.spec.ts
-index c041bf41..5a289a51 100644
+index 86f0f490..f9ff9be6 100644
 --- a/apps/web/e2e/wallet.spec.ts
 +++ b/apps/web/e2e/wallet.spec.ts
-@@ -62,6 +62,115 @@ async function myDetails(page: Page): Promise<Locator> {
+@@ -15,21 +15,22 @@ import { installDeviceStub, stubRecord } from './deviceStub';
  
- const tool = (page: Page) => page.locator('.pane-end').getByRole('group', { name: 'My details' });
+ const ARABIC = corpus('generated/acroform-pdflib-arabic-fields.pdf');
  
-+test.describe('details typed and not saved', () => {
-+  const name = (sheet: Locator) => sheet.getByLabel('Name (English)', { exact: true });
+-/** A one-page English form: each line's words and, where `name` is given, an empty text field beside them. */
+-function formOf(file: string, lines: readonly { words: string; name?: string }[]): string {
++/** A one-page English form: each line's words and, where `name` is given, an empty text field beside them, `calculate` its own script. */
++function formOf(file: string, lines: readonly { words: string; name?: string; calculate?: string }[]): string {
+   const top = (at: number) => 700 - at * 40;
+   const content = lines.map(({ words }, at) => `BT /F1 12 Tf 50 ${top(at)} Td (${words}) Tj ET\n`).join('');
+-  const named = lines.flatMap(({ name }, at) => (name ? [{ name, at }] : []));
++  const named = lines.flatMap(({ name, calculate }, at) => (name ? [{ name, at, calculate }] : []));
++  const adds = named.flatMap(({ calculate }, k) => (calculate ? [`${k + 6} 0 R`] : []));
+   const fields = named.map((_, k) => `${k + 6} 0 R`).join(' ');
+   const objects = [
+-    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>`,
++    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}]${adds.length ? ` /CO [${adds.join(' ')}]` : ''} /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>`,
+     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+     `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> /Annots [${fields}] >>`,
+     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+     ...named.map(
+-      ({ name, at }) =>
+-        `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${name}) /Rect [160 ${top(at) - 5} 420 ${top(at) + 15}] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << /BC [0 0 0] >> >>`,
++      ({ name, at, calculate }) =>
++        `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${name}) /Rect [160 ${top(at) - 5} 420 ${top(at) + 15}] /F 4 /P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << /BC [0 0 0] >>${calculate ? ` /AA << /C << /S /JavaScript /JS (${calculate.replace(/[()\\]/g, '\\$&')}) >> >>` : ''} >>`,
+     ),
+   ];
+   let pdf = '%PDF-1.7\n';
+@@ -291,6 +292,65 @@ test.describe('my details fill forms', () => {
+     await expect.poll(() => fieldValues(page)).toEqual(['m@zood.sa', '0112223333']);
+   });
+ 
++  // Each box was a step of its own: six presses of Undo for one of Fill (row L250).
++  for (const adds of [false, true]) {
++    test(`what one press filled in, one Undo takes back and one Redo puts back${adds ? ', on a form that calculates' : ''}`, async ({ page, stayLocal: _ }) => {
++      await page.goto('/');
++      const sheet = await myDetails(page);
++      const mine = { name: 'Salem Test', email: 'salem@example.com', id: '1023456789', pp: 'K1234567' };
++      await sheet.getByLabel('Name (English)', { exact: true }).fill(mine.name);
++      await sheet.getByLabel('E-mail', { exact: true }).fill(mine.email);
++      await sheet.getByLabel('National ID / Iqama number', { exact: true }).fill(mine.id);
++      await sheet.getByLabel('Passport number', { exact: true }).fill(mine.pp);
++      await page.keyboard.press('Escape');
++      await expect(sheet).toHaveCount(0);
 +
-+  test('another page of Settings, and back: they are there', async ({ page, stayLocal: _ }) => {
-+    await page.goto('/');
-+    const sheet = await myDetails(page);
-+    await name(sheet).fill('Salem Test');
-+    await sheet.getByRole('navigation').getByRole('button', { name: 'Appearance', exact: true }).click();
-+    await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
-+    await expect(name(sheet)).toHaveValue('Salem Test');
-+  });
++      await openPdf(
++        page,
++        formOf(`wallet-one-step-${adds ? 'adds' : 'plain'}.pdf`, [
++          { words: 'Remarks:', name: 'remarks' },
++          { words: 'Full name:', name: 'name' },
++          { words: 'Email address:', name: 'email' },
++          { words: 'National ID:', name: 'id' },
++          { words: 'Passport No:', name: 'pp' },
++          ...(adds ? [{ words: 'Length:', name: 'total', calculate: 'event.value = "" + (this.getField("name").value + this.getField("pp").value).length;' }] : []),
++        ]),
++      );
++      await chooseTool(page, 'Fill & sign');
++      const values = async () => {
++        const now = await fieldValues(page);
++        return Object.fromEntries(['remarks', 'name', 'email', 'id', 'pp', ...(adds ? ['total'] : [])].map((key, at) => [key, now[at] ?? '']));
++      };
++      const box = page.locator('embedpdf-container').locator('input[type="text"], textarea').first();
++      await box.click();
++      await page.keyboard.type('mine');
++      await page.keyboard.press('Tab');
++      await expect.poll(async () => (await values()).remarks).toBe('mine');
++      await page.waitForTimeout(500);
++      const before = await values();
 +
-+  test('Settings closed in the same breath: they are there after the app is opened again', async ({ page, stayLocal: _ }) => {
-+    await page.goto('/');
-+    await name(await myDetails(page)).pressSequentially('Salem Test');
-+    await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'Close' }).click();
-+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
-+    await page.reload();
-+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
-+  });
++      await tool(page).getByRole('button', { name: 'Fill from my details' }).click();
++      await tool(page).getByRole('button', { name: 'Fill 4 fields' }).click();
++      const filled = { remarks: 'mine', ...mine, ...(adds ? { total: '18' } : {}) };
++      await expect.poll(values).toEqual(filled);
++      await page.waitForTimeout(500);
 +
-+  test('the page loaded again with Settings still open', async ({ page, stayLocal: _ }) => {
-+    await page.goto('/');
-+    await name(await myDetails(page)).pressSequentially('Salem Test');
-+    await page.waitForTimeout(300);
-+    await page.reload();
-+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
-+  });
-+
-+  test('the page loaded again in the same instant: the browser asks first, and they are kept by then', async ({ page, stayLocal: _ }) => {
-+    await page.goto('/');
-+    const sheet = await myDetails(page);
-+    const asked: string[] = [];
-+    page.on('dialog', (dialog) => {
-+      asked.push(dialog.type());
-+      void dialog.dismiss();
++      await page.locator('.pane-end').getByText('My details').first().click();
++      await page.keyboard.press('ControlOrMeta+z');
++      await expect.poll(values, 'one Undo').toEqual(before);
++      await page.waitForTimeout(700);
++      expect(await values(), 'and no more than that').toEqual(before);
++      await page.keyboard.press('ControlOrMeta+y');
++      await expect.poll(values, 'one Redo').toEqual(filled);
++      await page.waitForTimeout(700);
++      await page.keyboard.press('ControlOrMeta+z');
++      await expect.poll(values, 'Undo again').toEqual(before);
++      await page.waitForTimeout(700);
++      await page.keyboard.press('ControlOrMeta+z');
++      await expect.poll(async () => (await values()).remarks, 'then what was typed first').not.toBe('mine');
 +    });
-+    await name(sheet).pressSequentially('Salem');
-+    // The last letter and the reload in one breath, as the page itself sees them.
-+    await name(sheet).evaluate((field: HTMLInputElement) => {
-+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, 'Salem Test');
-+      field.dispatchEvent(new Event('input', { bubbles: true }));
-+      location.reload();
-+    });
-+    await expect.poll(() => asked).toEqual(['beforeunload']);
-+    await expect(name(sheet)).toHaveValue('Salem Test');
-+    // Kept a moment later: it does not ask again.
-+    await page.waitForTimeout(300);
-+    await page.reload();
-+    expect(asked).toHaveLength(1);
-+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
-+  });
++  }
 +
-+  test('a profile and an address taken out come back where they were with Undo, with what was typed since', async ({ page, stayLocal: _ }) => {
-+    await page.goto('/');
-+    const sheet = await myDetails(page);
-+    await name(sheet).fill('Salem Test');
-+    await sheet.getByRole('button', { name: 'Add profile' }).click();
-+    await name(sheet).fill('Company Person');
-+    const profiles = sheet.getByRole('tablist', { name: 'Profiles' }).getByRole('tab');
-+    await sheet.getByRole('button', { name: /^Remove “Profile 2”/ }).click();
-+    await expect(profiles).toHaveCount(1);
-+    await name(sheet).fill('Salem Changed');
-+    await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
-+    await expect(profiles).toHaveCount(2);
-+    await expect(name(sheet)).toHaveValue('Company Person');
-+
-+    await sheet.getByRole('button', { name: 'Add address' }).click();
-+    await sheet.getByLabel('City', { exact: true }).fill('Riyadh');
-+    await sheet.getByRole('button', { name: 'Remove this address' }).click();
-+    await expect(sheet.getByLabel('City', { exact: true })).toHaveCount(0);
-+    // It is offered where it was taken out, not on another profile's card.
-+    await profiles.first().click();
-+    await expect(sheet.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
-+    await expect(name(sheet)).toHaveValue('Salem Changed');
-+    await profiles.nth(1).click();
-+    await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
-+    await expect(sheet.getByLabel('City', { exact: true })).toHaveValue('Riyadh');
-+    await page.keyboard.press('Escape');
-+    // Still being written, the browser would ask (the test above): a moment, as a person takes.
-+    await page.waitForTimeout(500);
-+    await page.reload();
-+    const again = await myDetails(page);
-+    await expect(profiles).toHaveCount(2);
-+    await profiles.nth(1).click();
-+    await expect(again.getByLabel('City', { exact: true })).toHaveValue('Riyadh');
-+  });
-+
-+  test('two windows: what each types is kept, and each sees the other\'s', async ({ page, context, stayLocal: _ }) => {
-+    await page.goto('/');
-+    const here = await myDetails(page);
-+    await name(here).fill('Salem Test');
-+    const other = await context.newPage();
-+    await other.goto('/');
-+    const there = await myDetails(other);
-+    await expect(name(there)).toHaveValue('Salem Test');
-+    await there.getByLabel('Mobile phone', { exact: true }).fill('0505550134');
-+    await expect(here.getByLabel('Mobile phone', { exact: true })).toHaveValue('0505550134');
-+    await here.getByLabel('Name (Arabic)', { exact: true }).fill('سالم');
-+    await expect(there.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم');
-+    await page.keyboard.press('Escape');
-+    await page.reload();
-+    const again = await myDetails(page);
-+    await expect(name(again)).toHaveValue('Salem Test');
-+    await expect(again.getByLabel('Mobile phone', { exact: true })).toHaveValue('0505550134');
-+    await expect(again.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم');
-+  });
-+});
-+
- test.describe('my details fill forms', () => {
-   test('an Arabic form is filled from the saved details after review, and its other details are saved back', async ({ page, stayLocal: _ }) => {
+   test("another person's number is never the person's own: an uncle's box stays empty, one under a guarantor's heading is asked (A33)", async ({ page, stayLocal: _ }) => {
      await page.goto('/');
-diff --git a/packages/ui/src/ai/profile/WalletEditor.tsx b/packages/ui/src/ai/profile/WalletEditor.tsx
-index bc1859b4..592a9568 100644
---- a/packages/ui/src/ai/profile/WalletEditor.tsx
-+++ b/packages/ui/src/ai/profile/WalletEditor.tsx
-@@ -1,4 +1,4 @@
--import { useId, useState } from 'react';
-+import { useEffect, useId, useState } from 'react';
- import { Check, Eye, EyeOff, Plus, Trash2, X } from 'lucide-react';
- import { ConfirmDialog } from '../../components/ConfirmDialog';
+     const sheet = await myDetails(page);
+diff --git a/packages/ui/src/ai/extras/Reviews.tsx b/packages/ui/src/ai/extras/Reviews.tsx
+index 07f0dc08..ccb849d6 100644
+--- a/packages/ui/src/ai/extras/Reviews.tsx
++++ b/packages/ui/src/ai/extras/Reviews.tsx
+@@ -3,6 +3,7 @@ import { EyeOff, FileSpreadsheet, FileText, PenLine, ScanText } from 'lucide-rea
  import { Icon } from '../../components/Icon';
-@@ -11,7 +11,7 @@ import { profileStore } from './store';
- import type { ProfileHome } from './store';
- import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
- import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
--import { forgetWallet, loadWallet, saveWallet, useWallet, useWalletUnreadable } from './walletState';
-+import { forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, typeWallet, useTypedWallet, useWallet, useWalletUnreadable } from './walletState';
- import './wallet.css';
+ import { IconButton } from '../../components/IconButton';
+ import { formScope } from '../../forms/embedForms';
++import { fillTogether } from '../../forms/oneStep';
+ import { useI18n } from '../../i18n/useT';
+ import type { TKey, TParams } from '../../i18n/messages';
+ import { layerWords, writeTextLayer } from '../../ocr/layer';
+@@ -153,14 +154,13 @@ export function FormFillReview({ answer, fields }: { answer: string; fields: rea
  
- const WHERE: Record<ProfileHome, TKey> = {
-@@ -69,18 +69,29 @@ function Field({
-   );
- }
- 
-+/** What was taken out last, and how it goes back where it was. */
-+interface Gone {
-+  where: 'profiles' | 'addresses' | 'banks' | 'custom';
-+  /** The profile it was, or was part of. */
-+  profile: string;
-+  name: string;
-+  back: (wallet: Wallet) => Wallet;
-+}
-+
- /**
-  * Settings › My details: the Wallet's profiles — each with its identity,
-  * contact and work details, its addresses and bank accounts, and details of
-- * its own — and the Memory the AI may read. Details are typed into a draft
-- * and kept with Save; a fact of the Memory is kept the moment it is added
-+ * its own — and the Memory the AI may read. Details are kept as they are
-+ * typed (`typeWallet`), and Save says so; what is taken out can be put back
-+ * until the page is left. A fact of the Memory is kept the moment it is added
-  * or taken out. All of it encrypted where the device keeps secrets.
-  */
- export function WalletEditor() {
-   const { t, lang } = useI18n();
-   const me = t('wallet.me');
-   const saved = useWallet(me);
--  const [draft, setDraft] = useState<Wallet | null>(null);
-+  const draft = useTypedWallet();
-+  const [gone, setGone] = useState<Gone | null>(null);
-   const [chosenId, setChosenId] = useState<string | null>(null);
-   const [note, setNote] = useState<TKey | null>(null);
-   const [fact, setFact] = useState('');
-@@ -89,6 +100,8 @@ export function WalletEditor() {
-   const where = profileStore().where();
-   const unreadable = useWalletUnreadable();
- 
-+  useEffect(() => () => void leaveTypedWallet(), []);
-+
-   // Stored and not readable just now: said, with a way to try again and the
-   // person's own way out. Never an empty form whose Save would replace them.
-   if (!wallet && unreadable)
-@@ -125,29 +138,57 @@ export function WalletEditor() {
-   const profile = wallet.profiles.find((one) => one.id === chosenId) ?? wallet.profiles[0]!;
- 
-   const edit = (next: Wallet) => {
--    setDraft(next);
-+    typeWallet(next);
-     setNote(null);
-   };
-   const editProfile = (change: (p: WalletProfile) => WalletProfile) =>
-     edit({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === profile.id ? change(one) : one)) });
--  const editList = <K extends 'addresses' | 'banks'>(key: K, index: number, item: WalletProfile[K][number] | null) =>
--    editProfile((p) => ({ ...p, [key]: item === null ? p[key].filter((_, i) => i !== index) : p[key].map((one, i) => (i === index ? item : one)) }));
-+  const editList = <K extends 'addresses' | 'banks'>(key: K, index: number, item: WalletProfile[K][number]) =>
-+    editProfile((p) => ({ ...p, [key]: p[key].map((one, i) => (i === index ? item : one)) }));
-+
-+  /** Takes one thing out, to be put back where it was for as long as the page is open. */
-+  const takeOut = (where: Gone['where'], without: Wallet, back: Gone['back'], name = '') => {
-+    edit(without);
-+    setGone({ where, back, name, profile: profile.id });
-+  };
-+  const takeOutItem = (key: 'addresses' | 'banks' | 'custom', index: number) => {
-+    const item = profile[key][index];
-+    const change = (w: Wallet, to: (list: unknown[]) => unknown[]): Wallet => ({ ...w, profiles: w.profiles.map((one) => (one.id === profile.id ? { ...one, [key]: to(one[key]) } : one)) });
-+    takeOut(
-+      key,
-+      change(wallet, (list) => list.filter((_, i) => i !== index)),
-+      (w) => change(w, (list) => [...list.slice(0, index), item, ...list.slice(index)]),
-+      item && 'label' in item ? item.label : '',
-+    );
-+  };
-+  const putBack = (where: Gone['where']) =>
-+    gone?.where === where && (where === 'profiles' || gone.profile === profile.id) && (
-+      <p className="tool-panel-note wallet-gone" role="status">
-+        <span>{gone.name ? t('wallet.gone.named', { name: gone.name }) : t('wallet.gone')}</span>
-+        <button
-+          type="button"
-+          className="prefs-button"
-+          onClick={() => {
-+            edit(gone.back(wallet));
-+            setChosenId(gone.profile);
-+            setGone(null);
-+          }}
-+        >
-+          {t('edit.undo')}
-+        </button>
-+      </p>
-+    );
- 
-   const save = async () => {
--    try {
--      await saveWallet(wallet);
--      setDraft(null);
--      setNote('profile.saved');
--    } catch {
--      setNote('profile.failed');
--    }
-+    const kept = await keepTypedWallet();
-+    if (kept) typeWallet(null);
-+    setNote(kept ? 'profile.saved' : 'profile.failed');
-   };
--  /** A Memory change is kept at once, on top of what is saved; the draft follows it. */
-+  /** A Memory change is kept at once, on top of what is saved; what is being typed follows it. */
-   const keepMemory = async (change: (w: Wallet) => Wallet) => {
-     if (!saved) return;
-     try {
-       await saveWallet(change(saved));
--      if (draft) setDraft(change(draft));
-     } catch {
-       setNote('profile.failed');
+   const fill = async () => {
+     const registry = services.embedRegistry;
+-    const scope = registry ? formScope(registry) : null;
+-    if (!scope) {
++    if (!registry || !formScope(registry)) {
+       setNote({ key: 'ai.fill.noView' });
+       return;
      }
-@@ -155,7 +196,7 @@ export function WalletEditor() {
-   const forget = async () => {
+     const chosenValues = Object.fromEntries(going.map((name) => [name, values[name] ?? '']));
      try {
-       await forgetWallet(me);
--      setDraft(null);
-+      setGone(null);
-       setChosenId(null);
-       setNote('profile.forgotten');
+-      await scope.setFormValues(chosenValues).toPromise();
++      await fillTogether(registry, chosenValues);
+       setNote({ key: 'ai.fill.done', params: { count: going.length } });
      } catch {
-@@ -174,10 +215,9 @@ export function WalletEditor() {
-         profile={profile}
-         onSave={async (lessons) => {
-           if (!saved) return false;
--          // Kept at once, on top of what is saved; a draft being typed follows it.
-+          // Kept at once, on top of what is saved; what is being typed follows it.
-           try {
-             await saveWallet(withLessons(saved, profile.id, lessons));
--            if (draft) setDraft(withLessons(draft, profile.id, lessons));
-             return true;
-           } catch {
-             setNote('profile.failed');
-@@ -216,12 +256,19 @@ export function WalletEditor() {
-             icon={<Icon of={Trash2} size={14} />}
-             showLabel
-             onClick={() => {
--              edit({ ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) });
-+              const at = wallet.profiles.indexOf(profile);
-+              takeOut(
-+                'profiles',
-+                { ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) },
-+                (w) => ({ ...w, profiles: [...w.profiles.slice(0, at), profile, ...w.profiles.slice(at)] }),
-+                profile.name,
-+              );
-               setChosenId(null);
-             }}
-           />
-         )}
-       </div>
-+      {putBack('profiles')}
- 
-       {DETAIL_SECTIONS.map((section) => (
-         <fieldset key={section.title} className="wallet-section">
-@@ -256,7 +303,7 @@ export function WalletEditor() {
-                 value={address.label}
-                 onChange={(event) => editList('addresses', index, { ...address, label: event.target.value })}
-               />
--              <IconButton label={t('wallet.removeAddress')} icon={<Icon of={X} size={14} />} onClick={() => editList('addresses', index, null)} />
-+              <IconButton label={t('wallet.removeAddress')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('addresses', index)} />
-             </div>
-             <div className="profile-fields">
-               {ADDRESS_FIELDS.map((field) => (
-@@ -265,6 +312,7 @@ export function WalletEditor() {
-             </div>
-           </div>
-         ))}
-+        {putBack('addresses')}
-         <IconButton
-           label={t('wallet.addAddress')}
-           icon={<Icon of={Plus} size={14} />}
-@@ -288,7 +336,7 @@ export function WalletEditor() {
-                 value={bank.label}
-                 onChange={(event) => editList('banks', index, { ...bank, label: event.target.value })}
-               />
--              <IconButton label={t('wallet.removeBank')} icon={<Icon of={X} size={14} />} onClick={() => editList('banks', index, null)} />
-+              <IconButton label={t('wallet.removeBank')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('banks', index)} />
-             </div>
-             <div className="profile-fields">
-               {BANK_FIELDS.map((field) => (
-@@ -297,6 +345,7 @@ export function WalletEditor() {
-             </div>
-           </div>
-         ))}
-+        {putBack('banks')}
-         <IconButton
-           label={t('wallet.addBank')}
-           icon={<Icon of={Plus} size={14} />}
-@@ -327,9 +376,10 @@ export function WalletEditor() {
-               value={custom.value}
-               onChange={(event) => editProfile((p) => ({ ...p, custom: p.custom.map((one, i) => (i === index ? { ...one, value: event.target.value } : one)) }))}
-             />
--            <IconButton label={t('wallet.removeCustom')} icon={<Icon of={X} size={14} />} onClick={() => editProfile((p) => ({ ...p, custom: p.custom.filter((_, i) => i !== index) }))} />
-+            <IconButton label={t('wallet.removeCustom')} icon={<Icon of={X} size={14} />} onClick={() => takeOutItem('custom', index)} />
-           </div>
-         ))}
-+        {putBack('custom')}
-         <IconButton
-           label={t('wallet.addCustom')}
-           icon={<Icon of={Plus} size={14} />}
-diff --git a/packages/ui/src/ai/profile/mergeWallet.test.ts b/packages/ui/src/ai/profile/mergeWallet.test.ts
-new file mode 100644
-index 00000000..e87fc0e2
---- /dev/null
-+++ b/packages/ui/src/ai/profile/mergeWallet.test.ts
-@@ -0,0 +1,67 @@
-+import { describe, expect, it } from 'vitest';
-+import { forgotten, mergeWallets } from './mergeWallet';
-+import { addFact, emptyAddress, newProfile, readWallet } from './wallet';
-+import type { Wallet } from './wallet';
-+
-+const BASE = addFact(readWallet(null, 'Me'), 'Likes tea', 'typed');
-+const typed = (wallet: Wallet, key: 'nameEn' | 'phone', value: string, index = 0): Wallet => ({
-+  ...wallet,
-+  profiles: wallet.profiles.map((one, i) => (i === index ? { ...one, details: { ...one.details, [key]: value } } : one)),
-+});
-+
-+describe('two windows that change My details', () => {
-+  it('another box in each: both are kept', () => {
-+    const merged = mergeWallets(BASE, typed(BASE, 'phone', '0505550134'), typed(BASE, 'nameEn', 'Salem Test'));
-+    expect(merged.profiles[0]!.details).toMatchObject({ phone: '0505550134', nameEn: 'Salem Test' });
-+  });
-+  it('the first thing ever kept, in each of two windows: one profile with both', () => {
-+    // Each window made its own empty first profile (Ask ZOOD and Settings, L196).
-+    const [ask, settings] = [readWallet(null, 'Me'), readWallet(null, 'Me')];
-+    const merged = mergeWallets(ask, typed(settings, 'nameEn', 'Salem Test'), typed(ask, 'phone', '0505550134'));
-+    expect(merged.profiles).toHaveLength(1);
-+    expect(merged.profiles[0]).toMatchObject({ id: settings.profiles[0]!.id, details: { nameEn: 'Salem Test', phone: '0505550134' } });
-+  });
-+  it('the same box in each: the later one', () => {
-+    expect(mergeWallets(BASE, typed(BASE, 'phone', '1'), typed(BASE, 'phone', '2')).profiles[0]!.details.phone).toBe('2');
-+  });
-+  it('a fact told to Ask ZOOD and a name typed in Settings', () => {
-+    const merged = mergeWallets(BASE, addFact(BASE, 'My car is a Camry', 'chat'), typed(BASE, 'nameEn', 'Salem Test'));
-+    expect(merged.memory.map((one) => one.text).sort()).toEqual(['Likes tea', 'My car is a Camry']);
-+    expect(merged.profiles[0]!.details.nameEn).toBe('Salem Test');
-+  });
-+  it('a fact taken out in one stays out, whichever one it was', () => {
-+    const without = { ...BASE, memory: [] };
-+    expect(mergeWallets(BASE, typed(BASE, 'phone', '1'), without).memory).toEqual([]);
-+    expect(mergeWallets(BASE, without, typed(BASE, 'phone', '1')).memory).toEqual([]);
-+  });
-+  it('a profile taken out in one and changed in the other is kept, with the change', () => {
-+    const two = { ...BASE, profiles: [...BASE.profiles, newProfile('Company')] };
-+    const one = { ...two, profiles: two.profiles.slice(0, 1) };
-+    expect(mergeWallets(two, typed(two, 'phone', '7', 1), one).profiles).toHaveLength(2);
-+    expect(mergeWallets(two, one, typed(two, 'phone', '7', 1)).profiles[1]?.details.phone).toBe('7');
-+    expect(mergeWallets(two, one, typed(two, 'phone', '7')).profiles).toHaveLength(1);
-+  });
-+  it('everything forgotten in one: only what the other changed since is there', () => {
-+    const two = typed({ ...BASE, profiles: [...BASE.profiles, newProfile('Company')], labels: { mobile: 'phone' } }, 'nameEn', 'Salem', 1);
-+    const first = typed(two, 'phone', '7');
-+    expect(mergeWallets(two, forgotten(two, first), first)).toMatchObject({ profiles: [{ details: { phone: '7' } }], memory: [], labels: {} });
-+    const second = typed(two, 'phone', '8', 1);
-+    const merged = mergeWallets(two, forgotten(two, second), second);
-+    expect(merged.profiles).toHaveLength(2);
-+    expect(merged.profiles[1]!.details).toMatchObject({ phone: '8', nameEn: '' });
-+  });
-+  it('a label learnt in each', () => {
-+    const merged = mergeWallets(BASE, { ...BASE, labels: { mobile: 'phone' } }, { ...BASE, labels: { 'full name': 'nameEn' } });
-+    expect(merged.labels).toEqual({ mobile: 'phone', 'full name': 'nameEn' });
-+  });
-+  it('an address in each, which have no name of their own: the later list, and the rest of both', () => {
-+    const at = (wallet: Wallet, text: string) => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, addresses: [{ ...emptyAddress(), text }] })) });
-+    const merged = mergeWallets(BASE, typed(at(BASE, 'Riyadh'), 'phone', '1'), at(BASE, 'Jeddah'));
-+    expect(merged.profiles[0]!.addresses.map((one) => one.text)).toEqual(['Jeddah']);
-+    expect(merged.profiles[0]!.details.phone).toBe('1');
-+  });
-+  it('the list is never longer than a stored one may be', () => {
-+    const more = (prefix: string): Wallet => ({ ...BASE, profiles: [...BASE.profiles, ...Array.from({ length: 9 }, (_, i) => newProfile(`${prefix}${i}`))] });
-+    expect(mergeWallets(BASE, more('a'), more('b')).profiles).toHaveLength(10);
-+  });
-+});
-diff --git a/packages/ui/src/ai/profile/mergeWallet.ts b/packages/ui/src/ai/profile/mergeWallet.ts
-new file mode 100644
-index 00000000..31fb1a86
---- /dev/null
-+++ b/packages/ui/src/ai/profile/mergeWallet.ts
-@@ -0,0 +1,82 @@
-+import { emptyWallet, newProfile, readWallet } from './wallet';
-+import type { Wallet, WalletProfile } from './wallet';
-+
-+/**
-+ * Two changes to the same details, kept both. Each window of ZOOD holds the
-+ * details itself, and the Ask ZOOD window is one of them: a change saved in
-+ * one was written over by the next save in another (2027-01-02). So a change
-+ * is measured from what it was made on (`base`) and laid on what is there
-+ * now (`theirs`). The same box changed in both: the later one (`mine`) stays.
-+ */
-+export function mergeWallets(base: Wallet, theirs: Wallet, mine: Wallet): Wallet {
-+  if (same(theirs, base) || same(theirs, mine)) return mine;
-+  if (same(mine, base)) return theirs;
-+  const first = base.profiles[0];
-+  const kept = theirs.profiles[0];
-+  // Before anything is kept, each window makes the first profile itself, with an
-+  // id of its own. Another window has kept its one since: it is the same person,
-+  // and not a second profile with the details of the first missing from it.
-+  if (first && kept && untouched(first) && !theirs.profiles.some((one) => one.id === first.id)) {
-+    const asKept = (wallet: Wallet): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => (one.id === first.id ? { ...one, id: kept.id } : one)) });
-+    return mergeWallets(asKept(base), theirs, asKept(mine));
-+  }
-+  // Read as anything stored is: two windows that each added to a full list have one too long.
-+  return readWallet(merge(base, theirs, mine, 0), mine.profiles[0]?.name ?? '');
-+}
-+
-+/**
-+ * What `base` is once everything in it has been forgotten, for a change
-+ * (`mine`) made on it meanwhile: its first profile and those that were
-+ * changed are there, empty, so that only the change is laid on them.
-+ */
-+export function forgotten(base: Wallet, mine: Wallet): Wallet {
-+  const changed = (profile: WalletProfile) => mine.profiles.some((one) => one.id === profile.id && !same(one, profile));
-+  const profiles = base.profiles.filter((profile, index) => index === 0 || changed(profile)).map((profile) => ({ ...newProfile(profile.name), id: profile.id }));
-+  return { ...emptyWallet(base.profiles[0]?.name ?? ''), profiles };
-+}
-+
-+/** As `newProfile` makes one: a name, and nothing in it. */
-+const untouched = (profile: WalletProfile): boolean => same({ ...newProfile(profile.name), id: '' }, { ...profile, id: '' });
-+
-+/** Details are four levels deep; more than this is none of ours, and is taken whole. */
-+const MAX_DEPTH = 8;
-+
-+export const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
-+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-+/** What tells one item of a list from another: its id, or itself when it is a word. Null for a list whose items have neither. */
-+const keyOf = (item: unknown): string | null => (typeof item === 'string' ? item : isObject(item) && typeof item.id === 'string' ? item.id : null);
-+
-+function merge(base: unknown, theirs: unknown, mine: unknown, depth: number): unknown {
-+  if (same(mine, base)) return theirs;
-+  if (same(theirs, base) || same(theirs, mine) || depth >= MAX_DEPTH) return mine;
-+  if (isObject(theirs) && isObject(mine)) {
-+    const from = isObject(base) ? base : {};
-+    const out: Record<string, unknown> = {};
-+    for (const key of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
-+      const value = merge(from[key], theirs[key], mine[key], depth + 1);
-+      if (value !== undefined) out[key] = value;
-+    }
-+    return out;
-+  }
-+  if (Array.isArray(theirs) && Array.isArray(mine)) return mergeLists(Array.isArray(base) ? base : [], theirs, mine, depth);
-+  return mine;
-+}
-+
-+/** Each item by its key: taken out by one and not touched by the other, it is out; added by either, it is in. */
-+function mergeLists(base: unknown[], theirs: unknown[], mine: unknown[], depth: number): unknown {
-+  // Addresses, bank accounts and own details have no name of their own: the later list, whole.
-+  if ([base, theirs, mine].some((list) => list.some((item) => keyOf(item) === null))) return mine;
-+  const byKey = (list: unknown[]) => new Map(list.map((item) => [keyOf(item), item] as const));
-+  const [from, there, here] = [byKey(base), byKey(theirs), byKey(mine)];
-+  const out: unknown[] = [];
-+  for (const [key, item] of here) {
-+    const value = merge(from.get(key), there.get(key), item, depth + 1);
-+    if (value !== undefined) out.push(value);
-+  }
-+  for (const [key, item] of there) {
-+    if (here.has(key)) continue;
-+    // Not here: added there, or taken out here and changed there since.
-+    if (!same(item, from.get(key))) out.push(item);
-+  }
-+  return out;
-+}
-diff --git a/packages/ui/src/ai/profile/store.ts b/packages/ui/src/ai/profile/store.ts
-index be969a6f..aa72cda3 100644
---- a/packages/ui/src/ai/profile/store.ts
-+++ b/packages/ui/src/ai/profile/store.ts
-@@ -77,7 +77,11 @@ function row<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObjec
-   return new Promise((resolve, reject) => {
-     const transaction = db.transaction(STORE, mode);
-     const request = run(transaction.objectStore(STORE));
--    request.onsuccess = () => resolve(request.result);
-+    // A write is kept once its transaction has ended, not when the request answers:
-+    // a page loaded again between the two takes it back.
-+    if (mode === 'readwrite') transaction.oncomplete = () => resolve(request.result);
-+    else request.onsuccess = () => resolve(request.result);
-+    transaction.onabort = () => reject(transaction.error ?? new Error('E_STORAGE: IndexedDB'));
-     request.onerror = () => reject(request.error ?? new Error('E_STORAGE: IndexedDB'));
-   });
- }
-diff --git a/packages/ui/src/ai/profile/wallet.css b/packages/ui/src/ai/profile/wallet.css
-index ef347900..a817672f 100644
---- a/packages/ui/src/ai/profile/wallet.css
-+++ b/packages/ui/src/ai/profile/wallet.css
-@@ -68,6 +68,7 @@
- }
- 
- .wallet-item-head,
-+.wallet-gone,
- .wallet-custom {
-   display: flex;
-   align-items: center;
-diff --git a/packages/ui/src/ai/profile/walletState.test.ts b/packages/ui/src/ai/profile/walletState.test.ts
-index 1155b508..ae83a4fa 100644
---- a/packages/ui/src/ai/profile/walletState.test.ts
-+++ b/packages/ui/src/ai/profile/walletState.test.ts
-@@ -1,6 +1,7 @@
- import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
- import { clearFailures, currentFailures } from '../../core/failures';
- import { addFact, readWallet } from './wallet';
-+import type { Wallet } from './wallet';
- 
- /**
-  * D2 of the sweep of 2026-12-21: a failed read of My details was taken for
-@@ -16,11 +17,26 @@ const host = vi.hoisted(() => ({
-   failReads: 0,
-   sets: [] as string[],
-   gets: 0,
-+  /** Writes are refused, as by a full disk or a locked keychain. */
-+  refuses: false,
-+  /** What the page told the host of details being typed. */
-+  typing: [] as boolean[],
-+  /** Another window saved: its label. */
-+  keptElsewhere: (_from: string) => undefined as void,
- }));
- 
- vi.mock('../../core/host-tauri', () => ({
-   isTauriHost: () => true,
--  invokeHost: vi.fn(async (command: string, args?: { json?: string }) => {
-+  currentWindowLabel: () => 'main',
-+  onHostEvent: (event: string, handle: (payload: string) => void) => {
-+    if (event === 'warraq://details-kept') host.keptElsewhere = handle;
-+    return () => undefined;
-+  },
-+  invokeHost: vi.fn(async (command: string, args?: { json?: string; typing?: boolean }) => {
-+    if (command === 'typing_report') {
-+      host.typing.push(args?.typing === true);
-+      return null;
-+    }
-     if (command === 'profile_get') {
-       host.gets += 1;
-       if (host.failReads > 0) {
-@@ -30,6 +46,7 @@ vi.mock('../../core/host-tauri', () => ({
-       return host.stored;
-     }
-     if (command === 'profile_set') {
-+      if (host.refuses) throw new Error('E_KEYCHAIN: refused');
-       host.sets.push(args?.json ?? '');
-       host.stored = args?.json ?? null;
-       return null;
-@@ -42,7 +59,7 @@ vi.mock('../../core/host-tauri', () => ({
-   }),
- }));
- 
--const { forgetWallet, loadWallet, saveWallet, resetWalletForTests, UNREADABLE } = await import('./walletState');
-+const { forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, resetWalletForTests, typeWallet, typedUnkept, UNREADABLE } = await import('./walletState');
- 
- const EMPTY = readWallet(null, 'Me');
- const KEPT = JSON.stringify({
-@@ -56,7 +73,9 @@ beforeEach(() => {
-   host.failReads = 0;
-   host.sets = [];
-   host.gets = 0;
-+  host.refuses = false;
-   resetWalletForTests();
-+  host.typing = [];
-   clearFailures();
-   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
- });
-@@ -175,3 +194,74 @@ describe('My details: unreadable is not empty', () => {
-     expect(host.sets).toHaveLength(1);
-   });
- });
-+
-+describe('My details are kept as they are typed (L162)', () => {
-+  const name = (wallet: Wallet, nameEn: string): Wallet => ({ ...wallet, profiles: wallet.profiles.map((one) => ({ ...one, details: { ...one.details, nameEn } })) });
-+  const kept = () => readWallet(JSON.parse(host.stored ?? 'null'), 'Me');
-+
-+  it('a moment after the last letter, once for a word typed in one go', async () => {
-+    const wallet = await loadWallet('Me');
-+    for (const text of ['S', 'Sa', 'Sal']) typeWallet(name(wallet, text));
-+    expect(host.typing).toEqual([true]);
-+    await vi.runAllTimersAsync();
-+    expect(host.sets).toHaveLength(1);
-+    expect(kept().profiles[0]?.details.nameEn).toBe('Sal');
-+    expect(typedUnkept()).toBe(false);
-+    expect(host.typing).toEqual([true, false]);
-+  });
-+
-+  it('at once when ZOOD quits, without waiting for that moment', async () => {
-+    typeWallet(name(await loadWallet('Me'), 'Salem'));
-+    expect(await keepTypedWallet()).toBe(true);
-+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
-+  });
-+
-+  it('refused by the store: said, never told as kept, and still on the card to be kept later', async () => {
-+    typeWallet(name(await loadWallet('Me'), 'Salem'));
-+    host.refuses = true;
-+    expect(await keepTypedWallet()).toBe(false);
-+    expect(typedUnkept()).toBe(true);
-+    expect(currentFailures().map((one) => one.kind)).toContain('detailsSave');
-+    await leaveTypedWallet();
-+    host.refuses = false;
-+    expect(await keepTypedWallet()).toBe(true);
-+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
-+  });
-+
-+  it('typed and then forgotten: nothing comes back', async () => {
-+    typeWallet(name(await loadWallet('Me'), 'Salem'));
-+    await forgetWallet('Me');
-+    await vi.runAllTimersAsync();
-+    expect(host.stored).toBeNull();
-+  });
-+
-+  it('a fact saved by another window while a name is typed here: both are kept, and this window knows the fact', async () => {
-+    const wallet = await loadWallet('Me');
-+    typeWallet(name(wallet, 'Salem'));
-+    host.stored = JSON.stringify(addFact(wallet, 'Likes tea', 'chat'));
-+    host.keptElsewhere('ask');
-+    await vi.runAllTimersAsync();
-+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
-+    expect(kept().memory.map((one) => one.text)).toEqual(['Likes tea']);
-+    expect((await loadWallet('Me')).memory).toHaveLength(1);
-+  });
-+
-+  it('forgotten in another window, unheard of here: the next thing kept brings nothing back (L206)', async () => {
-+    const wallet = await loadWallet('Me');
-+    await saveWallet(name(wallet, 'Salem'));
-+    host.stored = null;
-+    const known = await loadWallet('Me');
-+    await saveWallet({ ...known, memory: addFact(known, 'Likes tea', 'chat').memory });
-+    expect(kept().profiles).toHaveLength(1);
-+    expect(kept().profiles[0]?.details.nameEn).toBe('');
-+    expect(kept().memory.map((one) => one.text)).toEqual(['Likes tea']);
-+  });
-+
-+  it('another window\'s change not heard of is kept all the same', async () => {
-+    const wallet = await loadWallet('Me');
-+    host.stored = JSON.stringify(addFact(wallet, 'Likes tea', 'chat'));
-+    await saveWallet(name(wallet, 'Salem'));
-+    expect(kept().memory).toHaveLength(1);
-+    expect(kept().profiles[0]?.details.nameEn).toBe('Salem');
-+  });
-+});
-diff --git a/packages/ui/src/ai/profile/walletState.ts b/packages/ui/src/ai/profile/walletState.ts
-index 13cba7ff..8870a118 100644
---- a/packages/ui/src/ai/profile/walletState.ts
-+++ b/packages/ui/src/ai/profile/walletState.ts
-@@ -1,5 +1,8 @@
- import { useEffect, useSyncExternalStore } from 'react';
--import { clearFailure, quietly, reportFailure } from '../../core/failures';
-+import { clearFailure, onlyLogged, orReport, quietly, reportFailure } from '../../core/failures';
-+import { currentWindowLabel, isTauriHost, onHostEvent } from '../../core/host-tauri';
-+import { reportTyping } from '../../updates/unsaved';
-+import { forgotten, mergeWallets, same } from './mergeWallet';
- import { profileStore } from './store';
- import { aboutMe } from './learn';
- import { memoryText, readWallet } from './wallet';
-@@ -26,7 +29,11 @@ let unreadable = false;
- let foundKept = false;
- const listeners = new Set<() => void>();
- 
--function publish(next: Wallet | null, failed = false) {
-+/** `back`: a change that could not be kept is taken back here; what is typed is not. */
-+function publish(next: Wallet | null, failed = false, back = false) {
-+  // The card being typed follows what is kept meanwhile: a fact told to the
-+  // chat, another window's change. Saved as it was, it would take them out.
-+  if (typed && !back && current && next && current !== next) typed = mergeWallets(current, next, typed);
-   current = next;
-   unreadable = failed;
-   for (const listener of listeners) listener();
-@@ -41,6 +48,7 @@ export const UNREADABLE = 'E_PROFILE_UNREADABLE';
-  * next call reads again.
-  */
- export function loadWallet(firstName: string): Promise<Wallet> {
-+  followOthers();
-   if (current) return Promise.resolve(current);
-   loading ??= quietly(() => profileStore().load())
-     .then((raw) => {
-@@ -70,11 +78,22 @@ export function loadWallet(firstName: string): Promise<Wallet> {
-   return loading;
- }
- 
-+/** One write at a time, in the order they were asked for: two at once could end with the older one kept. */
-+let writes: Promise<unknown> = Promise.resolve();
-+
-+function inTurn<T>(work: () => Promise<T>): Promise<T> {
-+  const done = writes.then(work);
-+  writes = done.catch(onlyLogged('keeping My details: said where it was asked for'));
-+  return done;
-+}
-+
- /**
-  * Shows `next` everywhere at once (a switch moves when pressed) and saves it
-  * encrypted; back as it was if it cannot be. Refused, with nothing written,
-  * while the stored details have not been read: `next` was then not made
-  * from them, and saving it would replace them.
-+ *
-+ * What another window has saved since is kept too (`mergeWallets`).
-  */
- export async function saveWallet(next: Wallet): Promise<void> {
-   if (current === null) {
-@@ -89,12 +108,137 @@ export async function saveWallet(next: Wallet): Promise<void> {
-   }
-   const before = current;
-   publish(next);
--  try {
--    await profileStore().save(next);
--  } catch (error) {
--    publish(before);
--    throw error;
-+  await inTurn(async () => {
-+    try {
-+      const raw = before && (await profileStore().load());
-+      // Kept when last seen here, and nothing there now: Forget was pressed in
-+      // another window, whose word of it did not arrive. Only what is new is
-+      // kept; written whole, this window's copy brought back what was forgotten (L206).
-+      const there = raw ? readWallet(raw, next.profiles[0]?.name ?? '') : before && foundKept ? forgotten(before, next) : null;
-+      const kept = before && there ? mergeWallets(before, there, next) : next;
-+      await profileStore().save(kept);
-+      foundKept = true;
-+      // Changed here again meanwhile: that change is on its way too, and stays.
-+      publish(current === next || current === null ? kept : mergeWallets(next, kept, current));
-+      if (!isTauriHost()) tellOthers();
-+    } catch (error) {
-+      if (current === next) publish(before, false, true);
-+      throw error;
-+    }
-+  });
-+}
-+
-+/* ---- The other windows --------------------------------------------------- */
-+
-+/** The host's word that a window has changed what is kept; its label comes with it (`profile.rs`). */
-+const KEPT_EVENT = 'warraq://details-kept';
-+let channel: BroadcastChannel | null = null;
-+let listening = false;
-+
-+function tellOthers(): void {
-+  channel?.postMessage('kept');
-+}
-+
-+/**
-+ * Another window has saved: read again. Each held the details as it first read
-+ * them, so details typed in Settings after Ask ZOOD had been used once were
-+ * not known to Ask ZOOD until the app was started again (2027-01-02).
-+ */
-+function followOthers(): void {
-+  if (listening) return;
-+  listening = true;
-+  const again = () => {
-+    void inTurn(async () => {
-+      const before = current;
-+      if (before === null) return;
-+      const raw = await profileStore().load();
-+      const kept = readWallet(raw, before.profiles[0]?.name ?? '');
-+      foundKept = raw !== null && raw !== undefined;
-+      if (current !== null) publish(current === before ? kept : mergeWallets(before, kept, current));
-+    }).catch(onlyLogged('reading My details again after another window saved them'));
-+  };
-+  if (isTauriHost()) onHostEvent<string>(KEPT_EVENT, (from) => from !== currentWindowLabel() && again());
-+  else if (typeof BroadcastChannel === 'function') {
-+    channel = new BroadcastChannel('zood-details');
-+    channel.onmessage = again;
-+  }
-+}
-+
-+/* ---- What is being typed ------------------------------------------------- */
-+
-+/**
-+ * The card as it is being typed (Settings › My details), until Save is
-+ * pressed or its page is left. It is kept as it is typed, a moment after the
-+ * last letter: before, details typed without pressing Save were lost without a
-+ * word, and the person's forms did not know them the next time (2027-01-01).
-+ */
-+let typed: Wallet | null = null;
-+/** What is typed that the store does not have yet. */
-+let unkept = false;
-+let soon: ReturnType<typeof setTimeout> | undefined;
-+/** The computer's own store takes some tens of milliseconds a time: not at every letter. A browser's is at once. */
-+const PAUSE_MS = { keychain: 300, browser: 0, memory: 0 } as const;
-+
-+function setUnkept(now: boolean): void {
-+  if (unkept === now) return;
-+  unkept = now;
-+  // The host asks this window before it closes or ends ZOOD, also with no document open (`quit.rs`).
-+  reportTyping(now);
-+  if (isTauriHost()) return;
-+  if (now) window.addEventListener('beforeunload', hold);
-+  else window.removeEventListener('beforeunload', hold);
-+}
-+
-+/** A browser asks before it goes away over details not kept yet: in the moment that takes they are. */
-+function hold(event: BeforeUnloadEvent): void {
-+  event.preventDefault();
-+}
-+
-+/** The card as it is typed now; null when it is given up. */
-+export function typeWallet(next: Wallet | null): void {
-+  clearTimeout(soon);
-+  typed = next;
-+  setUnkept(next !== null);
-+  for (const listener of listeners) listener();
-+  if (next) soon = setTimeout(() => void keepTyped(), PAUSE_MS[profileStore().where()]);
-+}
-+
-+/** Keeps what is typed; true once the store has it. One that fails is said, and stays on the card. */
-+async function keepTyped(): Promise<boolean> {
-+  clearTimeout(soon);
-+  const now = typed;
-+  if (!now || !unkept) {
-+    // Nothing typed since: what was is perhaps still being written.
-+    await writes;
-+    return !unkept;
-   }
-+  const kept = await orReport('detailsSave', () => saveWallet(now).then(() => true));
-+  if (kept && same(typed, current)) setUnkept(false);
-+  // Typed on while it was being written: that is kept in its own turn.
-+  return kept === true && (!unkept || keepTyped());
-+}
-+
-+/**
-+ * Keeps what is typed at once: as its page is left, and as a window closes or
-+ * the app quits (`unsavedNow` in AppContext). False when it could not be: it
-+ * is then still on the card when the person comes back to it.
-+ */
-+export function keepTypedWallet(): Promise<boolean> {
-+  return keepTyped();
-+}
-+
-+/** The card's page is left: what is typed is kept, and the card then shows what is kept. */
-+export async function leaveTypedWallet(): Promise<void> {
-+  if (await keepTyped()) typeWallet(null);
-+}
-+
-+/** Whether something typed is in no store: the host is then not told "nothing unsaved". */
-+export function typedUnkept(): boolean {
-+  return unkept;
-+}
-+
-+export function useTypedWallet(): Wallet | null {
-+  return useSyncExternalStore(subscribe, readTyped, readTyped);
- }
- 
- /**
-@@ -103,8 +247,11 @@ export async function saveWallet(next: Wallet): Promise<void> {
-  * read again: it works without reading them.
-  */
- export async function forgetWallet(firstName: string): Promise<void> {
--  await profileStore().clear();
-+  typeWallet(null);
-+  await inTurn(() => profileStore().clear());
-+  foundKept = false;
-   publish(readWallet(null, firstName));
-+  if (!isTauriHost()) tellOthers();
-   clearFailure('detailsRead');
- }
- 
-@@ -114,6 +261,7 @@ const subscribe = (listener: () => void) => {
- };
- const read = () => current;
- const readTrouble = () => unreadable;
-+const readTyped = () => typed;
- 
- export function useWallet(firstName: string): Wallet | null {
-   const wallet = useSyncExternalStore(subscribe, read, read);
-@@ -132,6 +280,8 @@ export function useWalletUnreadable(): boolean {
- /** For tests: as at a fresh start. */
- export function resetWalletForTests(): void {
-   loading = null;
-+  typeWallet(null);
-+  writes = Promise.resolve();
-   publish(null);
- }
- 
-diff --git a/packages/ui/src/ask/settings.test.ts b/packages/ui/src/ask/settings.test.ts
-index e9371268..42e3dbf1 100644
---- a/packages/ui/src/ask/settings.test.ts
-+++ b/packages/ui/src/ask/settings.test.ts
-@@ -252,7 +252,8 @@ describe('Ask ZOOD settings', () => {
-       expect(host.calls).toEqual(['ai_struck']);
-       for (const heard of listeners) heard({ key: 'warraq.ask.struckChanged' } as StorageEvent);
-       await vi.waitFor(() => expect(defaultBrainFor(16).id).toBe('qwen3.5-4b'));
--      expect(host.calls).toEqual(['ai_struck', 'ai_struck']);
-+      // What an earlier test stored may reach the host meanwhile (`page_keep`): not this test's matter.
-+      expect(host.calls.filter((one) => one !== 'page_keep')).toEqual(['ai_struck', 'ai_struck']);
-       stop();
-       expect(listeners).toEqual([]);
-     } finally {
-diff --git a/packages/ui/src/i18n/ar.json b/packages/ui/src/i18n/ar.json
-index 77556c0d..df629d01 100644
---- a/packages/ui/src/i18n/ar.json
-+++ b/packages/ui/src/i18n/ar.json
-@@ -3134,6 +3134,8 @@
-   "wallet.addresses": "العناوين",
-   "wallet.addressLabelHint": "المنزل، المكتب…",
-   "wallet.addAddress": "إضافة عنوان",
-+  "wallet.gone": "تم الحذف.",
-+  "wallet.gone.named": "حُذف «{name}».",
-   "wallet.removeAddress": "حذف هذا العنوان",
-   "wallet.building": "رقم المبنى",
-   "wallet.street": "الشارع",
-diff --git a/packages/ui/src/i18n/en.json b/packages/ui/src/i18n/en.json
-index 016a2c44..6b3b8188 100644
---- a/packages/ui/src/i18n/en.json
-+++ b/packages/ui/src/i18n/en.json
-@@ -3134,6 +3134,8 @@
-   "wallet.addresses": "Addresses",
-   "wallet.addressLabelHint": "Home, office…",
-   "wallet.addAddress": "Add address",
-+  "wallet.gone": "Removed.",
-+  "wallet.gone.named": "“{name}” was removed.",
-   "wallet.removeAddress": "Remove this address",
-   "wallet.building": "Building number",
-   "wallet.street": "Street",
-diff --git a/packages/ui/src/state/AppContext.tsx b/packages/ui/src/state/AppContext.tsx
-index 0da18e58..e5c499d7 100644
---- a/packages/ui/src/state/AppContext.tsx
-+++ b/packages/ui/src/state/AppContext.tsx
-@@ -41,6 +41,7 @@ import {
-   uiLog,
- } from '../core/host-tauri';
- import type { OpenFailure, OpenRequest, PickedFile } from '../core/host-tauri';
-+import { keepTypedWallet } from '../ai/profile/walletState';
- import { clearFailure, onlyLogged, orReport, reportFailure } from '../core/failures';
- import type { CoreClient, RemoteDocument } from '../core/client';
- import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
-@@ -80,6 +81,8 @@ import { asksForPassword } from './openCopy';
- import type { OpenCopy } from './openCopy';
- import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
- import type { ReadAt } from './docTruth';
-+import { createSaveTurns } from './saveTurns';
-+import type { SaveTurn } from './saveTurns';
- import { getSettings, subscribeSettings } from './settings';
- import { adoptRecovery, forgetKept, keepVersion, noteSaved } from '../history/versions';
- import type { KeptFile } from '../history/versions';
-@@ -671,10 +674,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
-     },
-     [dispatch],
-   );
--  /** A change to the document, or another in its place: counted the moment it is made. */
-+  /**
-+   * A change to the document, or another in its place: counted the moment it
-+   * is made. `handed`: nothing changed, the engine took over the file as it
-+   * was read at that generation.
-+   */
-   const changeDocument = useCallback(
--    (action: DocumentChange) => {
--      truth.changed();
-+    (action: DocumentChange, handed?: number) => {
-+      if (handed === undefined) truth.changed();
-+      else truth.handedOn(handed);
-       tellDocument(action);
-     },
-     [truth, tellDocument],
-@@ -1153,6 +1161,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
-           return false;
-         }
-         const live = tabsRef.current.find((tab) => tab.key === activeTabRef.current);
-+        // A page the file does not have (a Library hit's, and the file is
-+        // shorter now) is not gone to: it is at its start, as when it opens in
-+        // front (`openFile`). It was at its last page here (row L227).
-+        const wanted = Math.max(1, options?.page ?? 1);
-         commitTabs(
-           insertAfter(tabsRef.current, activeTabRef.current, {
-             ...(live?.group !== undefined ? { group: live.group } : {}),
-@@ -1163,7 +1175,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
-             parked: file,
-             // Asked for when the tab is shown, if it is still to be given.
-             password: needsPassword ? undefined : password,
--            page: Math.min(Math.max(1, options?.page ?? 1), opened?.pageCount ?? Number.MAX_SAFE_INTEGER),
-+            page: opened && wanted > opened.pageCount ? 1 : wanted,
-             edited: options?.unsaved === true,
-             save: null,
-           }),
-@@ -1729,6 +1741,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
-     };
-   }, []);
-   const unsavedNow = useCallback(async (): Promise<number> => {
-+    // Details typed in Settings are no document's: they are kept, not asked about.
-+    await keepTypedWallet();
-     const editsLive = () =>
-       documentRef.current !== null &&
-       (hasUnsavedEdits(stateRef.current) || embedEditsRef.current.made !== embedEditsRef.current.saved);
-@@ -2508,13 +2522,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
-       if (warraqOwns) {
-         // Kept as an update of the file's own bytes, so Warraq's edits are
-         // appended after them too.
--        const bytes = (await readView(true))?.bytes;
-+        const read = await readView(true);
-         if (!current()) return;
-         const name = stateRef.current.document?.name;
--        if (!bytes || !name) {
-+        if (!read || !name) {
-           done();
+       setNote({ key: 'ai.fill.failed' });
+diff --git a/packages/ui/src/ai/profile/LearnCard.tsx b/packages/ui/src/ai/profile/LearnCard.tsx
+index 43976810..890d486d 100644
+--- a/packages/ui/src/ai/profile/LearnCard.tsx
++++ b/packages/ui/src/ai/profile/LearnCard.tsx
+@@ -7,6 +7,7 @@ import { IconButton } from '../../components/IconButton';
+ import { own } from '../../core/own';
+ import { watchHandOnPage } from '../../embed/markKeys';
+ import { formScope, pagesOnScreen, viewportBox, watchCommits, watchFocus, watchView } from '../../forms/embedForms';
++import { fillTogether } from '../../forms/oneStep';
+ import { useFormRuntime } from '../../forms/FormRuntime';
+ import type { FormModel } from '../../forms/formTypes';
+ import type { TKey } from '../../i18n/messages';
+@@ -150,7 +151,7 @@ export function LearnCard() {
+     setOffer(null);
+     if (chosen.length === 0) return;
+     try {
+-      await scope.setFormValues(Object.fromEntries(chosen.map((line) => [line.field, line.value]))).toPromise();
++      await fillTogether(embedRegistry, Object.fromEntries(chosen.map((line) => [line.field, line.value])));
+       setMarked({ document: offer.document, names: chosen.map((line) => line.field) });
+       setDone({ document: offer.document, count: chosen.length });
+     } catch {
+diff --git a/packages/ui/src/ai/profile/WalletFill.tsx b/packages/ui/src/ai/profile/WalletFill.tsx
+index 7761863d..04bb5fef 100644
+--- a/packages/ui/src/ai/profile/WalletFill.tsx
++++ b/packages/ui/src/ai/profile/WalletFill.tsx
+@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon';
+ import { IconButton } from '../../components/IconButton';
+ import { own } from '../../core/own';
+ import { formScope } from '../../forms/embedForms';
++import { fillTogether } from '../../forms/oneStep';
+ import { useFormRuntime } from '../../forms/FormRuntime';
+ import { useI18n } from '../../i18n/useT';
+ import type { TKey, TParams } from '../../i18n/messages';
+@@ -105,12 +106,12 @@ export function WalletFill() {
+     const chosen = review.lines.filter(goes);
+     try {
+       if (review.kind === 'fill') {
+-        const scope = services.embedRegistry ? formScope(services.embedRegistry) : null;
+-        if (!scope) {
++        const registry = services.embedRegistry;
++        if (!registry || !formScope(registry)) {
+           setNote({ key: 'ai.fill.noView' });
            return;
          }
-+        const { bytes, generation: handed } = read;
-         // EmbedPDF's copy keeps the file's protection, so it needs the password
-         // too; without it this open failed and the editor showed a stale copy.
-         const opened = await client.open(bytes, passwordRef.current);
-@@ -2548,7 +2563,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
-             pageSizes: opened.pageSizes,
-             metadata: opened.info,
-           },
--        });
-+        }, handed);
-         // DOCUMENT_OPENED starts the count of edits again.
-         syncedRevision.current = 0;
-         done();
-@@ -4101,7 +4116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
-    */
-   const markSaved = useCallback(
-     (generation: number): boolean => {
--      if (!writtenIsCurrent(truth, generation)) return false;
-+      if (!truth.still(generation)) return false;
-       tellDocument({ type: 'DOCUMENT_SAVED' });
-       dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
-       markLiveSaved();
-@@ -4135,9 +4150,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
-     [commitTabs],
-   );
+-        await scope.setFormValues(Object.fromEntries(chosen.map((line) => [line.field, line.value]))).toPromise();
++        await fillTogether(registry, Object.fromEntries(chosen.map((line) => [line.field, line.value])));
+         const next = taught(wallet, chosen);
+         if (next !== wallet) await saveWallet(next);
+         setNote({ key: 'ai.fill.done', params: { count: chosen.length } });
+diff --git a/packages/ui/src/forms/FormRuntime.tsx b/packages/ui/src/forms/FormRuntime.tsx
+index 293457a2..39d9b9f6 100644
+--- a/packages/ui/src/forms/FormRuntime.tsx
++++ b/packages/ui/src/forms/FormRuntime.tsx
+@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from
+ import type { ReactNode } from 'react';
+ import { useAppDispatch, useServices } from '../state/AppContext';
+ import { boxTypedInto, formHistory, formScope, typingInto, watchActiveDocument, watchCommits } from './embedForms';
++import type { FieldChange } from './embedForms';
++import { onStepEnd, stepUnderWay } from './oneStep';
+ import { changedValues, forView, hasScripts, optionValue, ownChangeUndone, recalcInput, rejectionKey } from './formTypes';
+ import type { FormFieldInfo, FormModel, OwnChange, RecalcOutcome } from './formTypes';
  
--  /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */
--  const save = useCallback(
--    async (toDevice: boolean): Promise<boolean> => {
-+  /** Saves the document in front; true once it was written (a cancelled save panel is not a failure, but not a save either). */
-+  const writeOut = useCallback(
-+    async (toDevice: boolean, turn: SaveTurn): Promise<boolean> => {
-       let name = stateRef.current.document?.name;
-       if (!documentRef.current || !name) return false;
-       // The value still in its box is checked as if the box had been left.
-@@ -4161,6 +4176,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
-         if (!read) return false;
-         const { bytes, generation } = read;
-         refused = checks?.takeRefused() ?? null;
-+        turn.took(generation);
-+        // Pressed again while a Save was under way, and that one dealt with the
-+        // file as it still is: it is not asked where to save a second time.
-+        if (turn.before && (turn.before.generation === generation || truth.still(turn.before.generation)) && refused === null) {
-+          backToBox?.();
-+          return turn.before.saved;
+@@ -217,54 +219,67 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
+       const waited = late.get(name);
+       return waited !== undefined && performance.now() - waited.at < LATE_MS;
+     };
++    /** A field has another value: it is checked and calculated with. */
++    const heard = (event: FieldChange) => {
++      const name = event.widget.field?.name;
++      if (name && applying === 0) {
++        // An undo that takes back a value this runtime set goes on to the
++        // step before it — in the end, the choice that had it calculated.
++        // Calculated again here instead, it came straight back and Undo
++        // never got past it. Only an undo leaves something to redo.
++        const history = formHistory(embedRegistry);
++        const undone = history?.canRedo() ? ownChangeUndone(own, name, event.widget.field?.value ?? '') : -1;
++        if (history && undone >= 0) {
++          own.splice(undone, 1);
++          accepted.current[name] = event.widget.field?.value ?? '';
++          if (history.canUndo()) {
++            window.setTimeout(() => {
++              if (!closed) history.undo();
++            }, 0);
++            return;
++          }
 +        }
-         unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
-         backToBox?.();
-         // The tab it was read from: another may be chosen while it is written.
-@@ -4216,7 +4238,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
-         return false;
-       }
-     },
--    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt],
-+    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt, truth],
-+  );
-+  const [saveTurns] = useState(createSaveTurns);
-+  const save = useCallback(
-+    (toDevice: boolean): Promise<boolean> => {
-+      const tab = activeTabRef.current;
-+      const name = stateRef.current.document?.name;
-+      const pressed = truth.generation();
-+      return saveTurns(`${tab} ${toDevice ? 'device' : 'file'}`, async (turn) => {
-+        if (activeTabRef.current === tab) return writeOut(toDevice, turn);
-+        // Another tab came in front while this press waited for the Save before
-+        // it: that one's document is not this press's to write.
-+        if (turn.before && turn.before.generation >= pressed) return turn.before.saved;
-+        dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
-+        return false;
-+      });
-+    },
-+    [saveTurns, writeOut, truth],
-   );
-   useEffect(() => {
-     saveForClose.current = () => save(false);
-diff --git a/packages/ui/src/state/docTruth.test.ts b/packages/ui/src/state/docTruth.test.ts
-index 0fd76e3d..7110849d 100644
---- a/packages/ui/src/state/docTruth.test.ts
-+++ b/packages/ui/src/state/docTruth.test.ts
-@@ -174,7 +174,7 @@ describe('which copy of the document is the true one', () => {
- async function save(truth: DocTruth, read: () => ReadAt<string>, write: (bytes: string) => Promise<void>, edited: { on: boolean }) {
-   const taken = read();
-   await write(taken.bytes);
--  if (writtenIsCurrent(truth, taken.generation)) edited.on = false;
-+  if (truth.still(taken.generation)) edited.on = false;
-   return taken.bytes;
++      }
++      // Each key typed is written in turn, each write after the last has
++      // ended (`vite/embedPatches.ts`): on leaving the field, the writes of
++      // the last keys may still be on their way. One of them is not the
++      // commit: checked then, the value committed was refused, but the
++      // field "had moved on" from it, so was not taken back, and the last
++      // write then put the refused value in for good. The commit is checked
++      // when the value committed has arrived (or its short wait runs out).
++      const value = event.widget.field?.value ?? '';
++      const pending = name ? commits.get(name) : undefined;
++      if (name && pending && (pending.typed === undefined || pending.typed === value)) commit(name);
++      else if (name && applying === 0 && late.get(name)?.typed === value) {
++        late.delete(name);
++        void recalculate({ changed: name, typed: value });
++      }
++      // A choice is committed the moment it is made: its checks and its
++      // own keystroke script run then, not when the list is left. Words
++      // being typed into a drop-down that takes them are no choice yet.
++      // Checked at every key, "25" was checked as "2" first; and typed
++      // quickly, a key fell while the total of the key before was being
++      // written and was not checked at all: "45" stayed in a field that
++      // allows 1 to 30 (found by its spec, 2026-12-21). They are committed
++      // when the box is left, below, as a text field's are; nor are those
++      // of them that reach the view after it was left.
++      else if (name && applying === 0 && choices.has(name) && !typingInto(name) && !arriving(name))
++        void recalculate({ changed: name });
++      else void recalculate({ changed: null });
++    };
++    // Written while several fields are filled, or taken back, as one step
++    // (`oneStep.ts`): heard once all of them are.
++    const later = new Map<string, FieldChange>();
+     const unsubscribe = [
+       // Every value EmbedPDF writes is calculated with.
+       scope.onFieldValueChange((event) => {
+-        const name = event.widget.field?.name;
+-        if (name && applying === 0) {
+-          // An undo that takes back a value this runtime set goes on to the
+-          // step before it — in the end, the choice that had it calculated.
+-          // Calculated again here instead, it came straight back and Undo
+-          // never got past it. Only an undo leaves something to redo.
+-          const history = formHistory(embedRegistry);
+-          const undone = history?.canRedo() ? ownChangeUndone(own, name, event.widget.field?.value ?? '') : -1;
+-          if (history && undone >= 0) {
+-            own.splice(undone, 1);
+-            accepted.current[name] = event.widget.field?.value ?? '';
+-            if (history.canUndo()) {
+-              window.setTimeout(() => {
+-                if (!closed) history.undo();
+-              }, 0);
+-              return;
+-            }
+-          }
+-        }
+-        // Each key typed is written in turn, each write after the last has
+-        // ended (`vite/embedPatches.ts`): on leaving the field, the writes of
+-        // the last keys may still be on their way. One of them is not the
+-        // commit: checked then, the value committed was refused, but the
+-        // field "had moved on" from it, so was not taken back, and the last
+-        // write then put the refused value in for good. The commit is checked
+-        // when the value committed has arrived (or its short wait runs out).
+-        const value = event.widget.field?.value ?? '';
+-        const pending = name ? commits.get(name) : undefined;
+-        if (name && pending && (pending.typed === undefined || pending.typed === value)) commit(name);
+-        else if (name && applying === 0 && late.get(name)?.typed === value) {
+-          late.delete(name);
+-          void recalculate({ changed: name, typed: value });
+-        }
+-        // A choice is committed the moment it is made: its checks and its
+-        // own keystroke script run then, not when the list is left. Words
+-        // being typed into a drop-down that takes them are no choice yet.
+-        // Checked at every key, "25" was checked as "2" first; and typed
+-        // quickly, a key fell while the total of the key before was being
+-        // written and was not checked at all: "45" stayed in a field that
+-        // allows 1 to 30 (found by its spec, 2026-12-21). They are committed
+-        // when the box is left, below, as a text field's are; nor are those
+-        // of them that reach the view after it was left.
+-        else if (name && applying === 0 && choices.has(name) && !typingInto(name) && !arriving(name))
+-          void recalculate({ changed: name });
+-        else void recalculate({ changed: null });
++        if (stepUnderWay(embedRegistry)) later.set(event.widget.field?.name ?? '', event);
++        else heard(event);
++      }),
++      onStepEnd(() => {
++        const all = [...later.values()];
++        later.clear();
++        all.forEach(heard);
+       }),
+       watchCommits((name, words) => {
+         // A list's choice was committed as it was made; words typed into a
+@@ -294,7 +309,7 @@ export function FormRuntimeProvider({ children }: { children: ReactNode }) {
+       },
+       settled: async (limitMs) => {
+         const until = performance.now() + limitMs;
+-        while (!closed && (commits.size > 0 || running || queue.length > 0 || applying > 0)) {
++        while (!closed && (stepUnderWay(embedRegistry) || commits.size > 0 || running || queue.length > 0 || applying > 0)) {
+           if (performance.now() >= until) return false;
+           await new Promise((resolve) => window.setTimeout(resolve, 20));
+         }
+diff --git a/packages/ui/src/forms/embedForms.ts b/packages/ui/src/forms/embedForms.ts
+index 4572f835..d78291e3 100644
+--- a/packages/ui/src/forms/embedForms.ts
++++ b/packages/ui/src/forms/embedForms.ts
+@@ -32,13 +32,16 @@ interface DocumentManager {
+   onActiveDocumentChanged: Hook<unknown>;
  }
  
-@@ -219,6 +219,33 @@ describe('"Edited" is only taken off for what was written', () => {
-     expect(edited.on).toBe(true);
-   });
- 
-+  it('goes when the other engine took the file over as it was while it was being written', async () => {
-+    const truth = createDocTruth();
-+    const at = truth.changed();
-+    const edited = { on: true };
-+    await save(truth, () => ({ bytes: 'v1', generation: at }), async () => void truth.handedOn(at), edited);
-+    expect(edited.on).toBe(false);
-+    // The engine's own copy is a new one all the same: who held on to the old one is told.
-+    expect(writtenIsCurrent(truth, at)).toBe(false);
-+    truth.changed();
-+    expect(truth.still(at)).toBe(false);
-+  });
+-interface FormScope {
++/** A field's box as the view has it after a change. */
++export interface FieldChange {
++  annotationId: string;
++  widget: { field?: { name?: string; value?: string } };
++}
 +
-+  it('stays when something was changed before or while the other engine took the file over', () => {
-+    const truth = createDocTruth();
-+    const at = truth.changed();
-+    const later = truth.changed();
-+    // Read at the later one, handed over, handed over again: the file of `at` was never that.
-+    truth.handedOn(truth.handedOn(later));
-+    expect(truth.still(at)).toBe(false);
-+    expect(truth.still(later)).toBe(true);
-+    // Read, then changed, and only then handed over: what arrived is neither.
-+    const read = truth.generation();
-+    const changed = truth.changed();
-+    const arrived = truth.handedOn(read);
-+    expect([read, changed, arrived].map((one) => truth.still(one))).toEqual([false, false, true]);
-+  });
-+
-   it('two saves pressed one after the other each answer for what they wrote', async () => {
-     const truth = createDocTruth();
-     truth.changed();
-diff --git a/packages/ui/src/state/docTruth.ts b/packages/ui/src/state/docTruth.ts
-index 9324da1b..c2e7cfb1 100644
---- a/packages/ui/src/state/docTruth.ts
-+++ b/packages/ui/src/state/docTruth.ts
-@@ -15,7 +15,9 @@
-  * - `generation` counts the document's changes, in either holder, and never
-  *   goes back: a new file on screen is a change too, so one number names one
-  *   state of one document. A reader notes it when it takes the bytes, and
-- *   "saved" is only said of the generation that was written.
-+ *   "saved" is only said of the generation that was written. Handed over as
-+ *   it was (`handedOn`), the file is the same one under a new number: a Save
-+ *   that wrote it just before wrote what is on screen (`still`).
-  * - the view is behind from the moment it is given new bytes until it has
-  *   loaded them. Nothing can have been done to bytes it has not loaded, so
-  *   until then those bytes themselves are the view's side of the truth and a
-@@ -68,6 +70,14 @@ export interface DocTruth {
-   generation(): number;
-   /** The document was changed (or another took its place). */
-   changed(): number;
-+  /**
-+   * The other holder has the document now, exactly as it was read at
-+   * generation `of`: a new number, for those who hold on to the holder's own
-+   * copy, and the same file.
-+   */
-+  handedOn(of: number): number;
-+  /** The file of `generation` is the one on screen: nothing changed it since, whichever holder has it now. */
-+  still(generation: number): boolean;
-   /** The view was handed these bytes to open (`null`: there is no document). */
-   viewGiven(bytes: object | null): void;
-   /** The view has loaded these bytes, as the document it calls `id`. */
-@@ -125,6 +135,8 @@ function ending(): Ending {
++export interface FormScope {
+   getFormValues(): Record<string, string>;
+   setFormValues(values: Record<string, string>): { toPromise(): Promise<boolean> };
+-  onFieldValueChange: Hook<{
+-    annotationId: string;
+-    widget: { field?: { name?: string; value?: string } };
+-  }>;
++  onFieldValueChange: Hook<FieldChange>;
+   onStateChange: Hook<{ selectedFieldId: string | null }>;
+ }
  
- export function createDocTruth(): DocTruth {
-   let generation = 0;
-+  /** The first generation of the file that is on screen now. */
-+  let fileFrom = 0;
-   let given: object | null = null;
-   let loaded: object | null = null;
-   /** What the view calls the document it loaded last. */
-@@ -163,8 +175,17 @@ export function createDocTruth(): DocTruth {
-     generation: () => generation,
-     changed() {
-       generation += 1;
-+      fileFrom = generation;
-+      return generation;
-+    },
-+    handedOn(of) {
-+      const same = of >= fileFrom;
-+      generation += 1;
-+      // Changed while it was on its way: what arrived is not what was there.
-+      if (!same) fileFrom = generation;
-       return generation;
-     },
-+    still: (of) => of >= fileFrom,
-     viewGiven(bytes) {
-       given = bytes;
-       strayed = false;
-diff --git a/packages/ui/src/state/keptBeside.test.ts b/packages/ui/src/state/keptBeside.test.ts
+@@ -46,7 +49,8 @@ interface FormCapability {
+   forDocument(documentId: string): FormScope;
+ }
+ 
+-function activeDocument(registry: PluginRegistry): string | null {
++/** The document on screen, by the view's own name for it. */
++export function shownDocument(registry: PluginRegistry): string | null {
+   try {
+     return capability<DocumentManager>(registry, 'document-manager')?.getActiveDocumentId() ?? null;
+   } catch {
+@@ -65,7 +69,7 @@ export function watchActiveDocument(registry: PluginRegistry, onChange: () => vo
+ 
+ /** The form plugin of the document on screen, or null without one. */
+ export function formScope(registry: PluginRegistry): FormScope | null {
+-  const id = activeDocument(registry);
++  const id = shownDocument(registry);
+   if (!id) return null;
+   try {
+     return capability<FormCapability>(registry, 'form')?.forDocument(id) ?? null;
+@@ -83,7 +87,7 @@ interface HistoryScope {
+ 
+ /** The undo history of the document on screen, or null without one. */
+ export function formHistory(registry: PluginRegistry): HistoryScope | null {
+-  const id = activeDocument(registry);
++  const id = shownDocument(registry);
+   if (!id) return null;
+   try {
+     return capability<{ forDocument(id: string): HistoryScope }>(registry, 'history')?.forDocument(id) ?? null;
+@@ -114,7 +118,7 @@ function shadowRoot(): ShadowRoot | null {
+ export function pagesOnScreen(registry: PluginRegistry): Map<number, PageOnScreen> {
+   const out = new Map<number, PageOnScreen>();
+   const root = shadowRoot();
+-  const id = activeDocument(registry);
++  const id = shownDocument(registry);
+   if (!root || !id) return out;
+   let layouts: PageLayout[];
+   try {
+@@ -164,7 +168,7 @@ export function viewportBox(): DOMRect | null {
+ 
+ /** Brings a point of a page (in points) into view. */
+ export function showPagePoint(registry: PluginRegistry, page: number, x: number, y: number): void {
+-  const id = activeDocument(registry);
++  const id = shownDocument(registry);
+   if (!id) return;
+   try {
+     capability<{ forDocument(id: string): ScrollScope }>(registry, 'scroll')
+diff --git a/packages/ui/src/forms/oneStep.test.ts b/packages/ui/src/forms/oneStep.test.ts
 new file mode 100644
-index 00000000..06b2fc9c
+index 00000000..0fe94f19
 --- /dev/null
-+++ b/packages/ui/src/state/keptBeside.test.ts
-@@ -0,0 +1,121 @@
-+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++++ b/packages/ui/src/forms/oneStep.test.ts
+@@ -0,0 +1,134 @@
++import { describe, expect, it } from 'vitest';
++import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
++import { asOne, fillTogether, onStepEnd, stepUnderWay } from './oneStep';
++import type { Steps } from './oneStep';
 +
-+/** The page's storage, and the host as `kept_page.rs` answers: what it was given, by key. */
-+function memory(start: Record<string, string> = {}) {
-+  const map = new Map(Object.entries(start));
-+  return {
-+    map,
-+    storage: {
-+      getItem: (key: string) => map.get(key) ?? null,
-+      setItem: (key: string, value: string) => void map.set(key, value),
-+      removeItem: (key: string) => void map.delete(key),
-+    },
++type Entry = Steps['globalTimeline'][number];
++const act = (run: () => void) => run();
++
++/** A history of steps named by letters, `at` the last one done, that says what is done and undone. */
++function history(names: string, at = names.length - 1) {
++  const said: string[] = [];
++  const entries: Entry[] = [...names].map((name) => ({ topic: name === 'M' ? 'marks' : 'forms', command: { execute: () => said.push(`+${name}`), undo: () => said.push(`-${name}`) } }));
++  const steps: Steps = { globalTimeline: entries, globalIndex: at, topicHistories: new Map() };
++  for (const topic of ['forms', 'marks']) {
++    steps.topicHistories.set(topic, {
++      commands: entries.filter((entry) => entry.topic === topic).map((entry) => entry.command),
++      currentIndex: entries.slice(0, at + 1).filter((entry) => entry.topic === topic).length - 1,
++    });
++  }
++  const pick = (letters: string) => new Set(entries.filter((_, index) => letters.includes(names[index]!)));
++  return { steps, said, entries, pick };
++}
++
++describe('steps made one', () => {
++  it('stand where the first stood, are undone last first, and redone in their order', () => {
++    const { steps, said, entries, pick } = history('aBCd');
++    asOne(steps, pick('BC'), act);
++    expect(steps.globalTimeline).toHaveLength(3);
++    expect(steps.globalIndex).toBe(2);
++    expect([steps.globalTimeline[0], steps.globalTimeline[2]]).toEqual([entries[0], entries[3]]);
++    expect(steps.topicHistories.get('forms')).toMatchObject({ currentIndex: 2 });
++    expect(steps.topicHistories.get('forms')!.commands).toEqual(steps.globalTimeline.map((entry) => entry.command));
++    steps.globalTimeline[1]!.command.undo();
++    steps.globalTimeline[1]!.command.execute();
++    expect(said).toEqual(['-C', '-B', '+B', '+C']);
++  });
++
++  it('leave a mark drawn in between after them, in its own plugin’s list too', () => {
++    const { steps, entries, pick } = history('BMC');
++    asOne(steps, pick('BC'), act);
++    expect(steps.globalTimeline.map((entry) => entry.topic)).toEqual(['forms', 'marks']);
++    expect(steps.globalTimeline[1]).toBe(entries[1]);
++    expect(steps.topicHistories.get('marks')).toMatchObject({ currentIndex: 0, commands: [entries[1]!.command] });
++    expect(steps.topicHistories.get('forms')).toMatchObject({ currentIndex: 0 });
++  });
++
++  it('leave alone one that was undone already, and a single one', () => {
++    const undone = history('BC', 0);
++    asOne(undone.steps, undone.pick('BC'), act);
++    expect(undone.steps.globalTimeline).toEqual(undone.entries);
++    expect(undone.steps.globalIndex).toBe(0);
++    const one = history('aB');
++    asOne(one.steps, one.pick('B'), act);
++    expect(one.steps.globalTimeline).toEqual(one.entries);
++  });
++});
++
++/** EmbedPDF's form and history plugins, as far as filling uses them: each field a step, told of as it is put on. */
++function view(answers: readonly string[] = ['a', 'b', 'c']) {
++  const data: Steps = { globalTimeline: [], globalIndex: -1, topicHistories: new Map([['form', { commands: [], currentIndex: -1 }]]) };
++  const values: Record<string, string> = {};
++  const listeners = new Set<(event: unknown) => void>();
++  const tell = (name: string) => [...listeners].forEach((one) => one({ annotationId: name, widget: { field: { name, value: values[name] } } }));
++  const write = (name: string, value: string) => {
++    if (!answers.includes(name)) return;
++    values[name] = value;
++    tell(name);
 +  };
++  const scope = {
++    onFieldValueChange: (listener: (event: unknown) => void) => {
++      listeners.add(listener);
++      return () => listeners.delete(listener);
++    },
++    setFormValues: (wanted: Record<string, string>) => ({
++      toPromise: async () => {
++        for (const [name, value] of Object.entries(wanted)) {
++          await Promise.resolve();
++          const was = values[name] ?? '';
++          const command = { execute: () => write(name, value), undo: () => write(name, was) };
++          data.globalTimeline.push({ command, topic: 'form' });
++          data.globalIndex += 1;
++          const own = data.topicHistories.get('form')!;
++          own.commands.push(command);
++          own.currentIndex += 1;
++          command.execute();
++        }
++        return true;
++      },
++    }),
++  };
++  const plugins: Record<string, unknown> = {
++    'document-manager': { provides: () => ({ getActiveDocumentId: () => 'doc' }) },
++    form: { provides: () => ({ forDocument: () => scope }) },
++    history: { documentHistories: new Map([['doc', data]]) },
++  };
++  return { registry: { getPlugin: (id: string) => plugins[id] ?? null } as unknown as PluginRegistry, data, values };
++}
++
++describe('several fields filled together', () => {
++  it('are one step; while they are written, undone or redone the step is under way, and its end is told once', async () => {
++    const { registry, data, values } = view();
++    let ends = 0;
++    const stop = onStepEnd(() => (ends += 1));
++    const filling = fillTogether(registry, { a: '1', b: '2', c: '3' });
++    expect(stepUnderWay(registry)).toBe(true);
++    expect(await filling).toBe(true);
++    expect([stepUnderWay(registry), ends, data.globalTimeline.length, data.globalIndex]).toEqual([false, 1, 1, 0]);
++    data.globalTimeline[0]!.command.undo();
++    expect(stepUnderWay(registry)).toBe(true);
++    await Promise.resolve();
++    expect([stepUnderWay(registry), ends]).toEqual([false, 2]);
++    expect(values).toEqual({ a: '', b: '', c: '' });
++    data.globalTimeline[0]!.command.execute();
++    await Promise.resolve();
++    expect(values).toEqual({ a: '1', b: '2', c: '3' });
++    expect(ends).toBe(3);
++    stop();
++  });
++
++  it('a field the view never answers for does not hold the rest up', async () => {
++    const { registry, data, values } = view(['a', 'b']);
++    await fillTogether(registry, { a: '1', b: '2', gone: '3' });
++    expect(stepUnderWay(registry)).toBe(false);
++    expect(data.globalTimeline).toHaveLength(2);
++    data.globalTimeline[0]!.command.undo();
++    await Promise.resolve();
++    expect(stepUnderWay(registry)).toBe(false);
++    expect(values).toEqual({ a: '', b: '' });
++  });
++
++  it('with no form there is nothing to fill', async () => {
++    expect(await fillTogether({ getPlugin: () => null } as unknown as PluginRegistry, { a: '1', b: '2' })).toBe(false);
++  });
++});
+diff --git a/packages/ui/src/forms/oneStep.ts b/packages/ui/src/forms/oneStep.ts
+new file mode 100644
+index 00000000..005782d0
+--- /dev/null
++++ b/packages/ui/src/forms/oneStep.ts
+@@ -0,0 +1,137 @@
++import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
++import { formScope, shownDocument } from './embedForms';
++import type { FieldChange, FormScope } from './embedForms';
++
++/**
++ * Several fields filled by one press are one step of Undo.
++ *
++ * EmbedPDF puts each field on its history by itself: Fill from my details
++ * filled six boxes, and it took six presses of Undo to take them back (row
++ * L250, 2027-01-02). Once they are all written, their steps are made one.
++ *
++ * Until then, and while the one step is undone or redone, the form is half of
++ * one answer and half of another: nothing is calculated from it. A total worked
++ * out in between was a change of its own, and ended what could be redone.
++ */
++
++interface Command {
++  execute(): void;
++  undo(): void;
++  metadata?: unknown;
 +}
 +
 +interface Entry {
-+  key: string;
-+  at: number;
-+  value: string | null;
++  command: Command;
++  topic: string;
 +}
 +
-+/** ZOOD started: a fresh page over this storage, with what the host kept (none: a browser). */
-+async function started(storage: unknown, kept: Entry[] | undefined, host = true) {
-+  vi.resetModules();
-+  const given: Entry[] = [];
-+  let calls = 0;
-+  vi.stubGlobal('localStorage', storage);
-+  vi.stubGlobal('window', { __zoodKept: kept });
-+  vi.stubGlobal('__TAURI_INTERNALS__', {
-+    // Without `invoke` it is no host: a browser.
-+    invoke: host
-+      ? (command: string, args: { entries: Entry[] }) => {
-+          if (command !== 'page_keep') return Promise.reject(new Error(`unknown ${command}`));
-+          calls += 1;
-+          given.push(...args.entries);
-+          return Promise.resolve(null);
-+        }
-+      : undefined,
-+  });
-+  const preferences = await import('./preferences');
-+  return { ...preferences, given, calls: () => calls };
++/** What EmbedPDF's history plugin keeps of a document (2.15.1): every step in turn, and each plugin's own. */
++export interface Steps {
++  globalTimeline: Entry[];
++  globalIndex: number;
++  topicHistories: Map<string, { commands: Command[]; currentIndex: number }>;
 +}
 +
-+beforeEach(() => vi.useFakeTimers({ now: 1_000_000 }));
-+afterEach(() => {
-+  vi.useRealTimers();
-+  vi.unstubAllGlobals();
-+});
++/** How long a step's fields are waited for: one that never answers must not stop the form from calculating. */
++const LONGEST_MS = 5000;
 +
-+describe('what the page stores is with the host at once (L178)', () => {
-+  it('a setting changed just before ZOOD was ended by force is there at the next start', async () => {
-+    const before = memory({ 'warraq.preferences': '{"theme":"light"}' });
-+    // The storage as the disk has it: the change is not in it.
-+    const disk = memory(Object.fromEntries(before.map));
-+    const first = await started(before.storage, []);
-+    first.writePreferences({ theme: 'dark' });
-+    vi.advanceTimersByTime(100);
-+    expect(first.given).toHaveLength(1);
++/** The documents with such a step under way, and how many of them. */
++const underWay = new Map<string, number>();
++const ended = new Set<() => void>();
 +
-+    const next = await started(disk.storage, first.given);
-+    expect(next.readPreferences().theme).toBe('dark');
-+  });
-+
-+  it('nothing older comes over what the storage has', async () => {
-+    const before = memory();
-+    const first = await started(before.storage, []);
-+    first.writeJson('warraq.settings', { icons: 'plain' });
-+    vi.advanceTimersByTime(100);
-+    const old = [...first.given];
-+    // The next one reached the disk with the storage, and the host was ended before it had it.
-+    first.writeJson('warraq.settings', { icons: 'color' });
-+    const next = await started(before.storage, old);
-+    expect(next.readJson('warraq.settings', {})).toEqual({ icons: 'color' });
-+  });
-+
-+  it('the number grows when the clock is set back, so the later choice is the one put back', async () => {
-+    const before = memory();
-+    const disk = memory();
-+    const first = await started(before.storage, []);
-+    first.writeJson('warraq.settings', { icons: 'plain' });
-+    vi.setSystemTime(5_000);
-+    first.writeJson('warraq.settings', { icons: 'color' });
-+    vi.advanceTimersByTime(100);
-+    expect(first.given.map((one) => one.at)).toEqual([1_000_001]);
-+    const next = await started(disk.storage, first.given);
-+    expect(next.readJson('warraq.settings', {})).toEqual({ icons: 'color' });
-+    // And what is stored from then on is newer than what was put back.
-+    next.writeJson('warraq.settings', { icons: 'plain' });
-+    vi.advanceTimersByTime(100);
-+    expect(next.given[0]?.at).toBe(1_000_002);
-+  });
-+
-+  it('a file opened (three things stored) is one call, and pictures are left to the storage', async () => {
-+    const first = await started(memory().storage, []);
-+    first.writeJson('warraq.recent', ['a.pdf']);
-+    first.writeJson('warraq.recentDates', { 'a.pdf': 1 });
-+    first.writeJson('warraq.recentThumbs', { 'a.pdf': 'x'.repeat(70_000) });
-+    vi.advanceTimersByTime(100);
-+    expect(first.calls()).toBe(1);
-+    expect(first.given.map((one) => [one.key, one.value === null])).toEqual([
-+      ['warraq.recent', false],
-+      ['warraq.recentDates', false],
-+      ['warraq.recentThumbs', true],
-+    ]);
-+  });
-+
-+  it('a damaged or foreign copy puts nothing in the storage', async () => {
-+    const here = memory({ 'warraq.recent': '["a.pdf"]' });
-+    await started(here.storage, [null, 7, { key: 'other', at: 9, value: 'x' }, { key: 'warraq.recent', at: 'now', value: '[]' }, { key: 'warraq.recent', at: -1, value: '[]' }] as unknown as Entry[]);
-+    expect(Object.fromEntries(here.map)).toEqual({ 'warraq.recent': '["a.pdf"]' });
-+  });
-+
-+  it('a browser keeps to its own storage, and a sign-in is never handed over', async () => {
-+    const browser = await started(memory().storage, undefined, false);
-+    browser.writeJson('warraq.settings', {});
-+    const first = await started(memory().storage, []);
-+    first.writeJson('warraq.cloud.session.google', { refreshToken: 'secret' });
-+    vi.advanceTimersByTime(100);
-+    expect([browser.calls(), first.calls()]).toEqual([0, 0]);
-+  });
-+});
-diff --git a/packages/ui/src/state/keptBeside.ts b/packages/ui/src/state/keptBeside.ts
-new file mode 100644
-index 00000000..0891a5f0
---- /dev/null
-+++ b/packages/ui/src/state/keptBeside.ts
-@@ -0,0 +1,92 @@
-+import { onlyLogged } from '../core/failures';
-+import { invokeHost, isTauriHost } from '../core/host-tauri';
-+
-+/**
-+ * What the page has just stored, kept by the host as well until the page's
-+ * own storage is on the disk.
-+ *
-+ * WebView2 and WKWebView write `localStorage` to the disk some seconds later,
-+ * longer when much was stored. A setting changed a second before ZOOD was
-+ * ended from Task Manager, or crashed, was the old one again at the next
-+ * start, and a file opened then was missing from the recent files (L178,
-+ * measured on Windows 2027-01-02). The host writes its copy at once
-+ * (`kept_page.rs`) and hands it to every page before the page's own code
-+ * runs; what the storage turns out not to have is put back here.
-+ *
-+ * Every write carries a number that only grows, in the storage and with the
-+ * host. The storage is written to the disk as a whole, so it has every write
-+ * up to the number found in it: only what is newer is put back, and nothing
-+ * older ever comes over a later choice.
-+ */
-+const STAMP_KEY = 'zood.keptAt';
-+/** Longer ones (the recent files' pictures) are left to the storage alone: each is a write to the disk. */
-+const MAX_LENGTH = 64 * 1024;
-+/** Several things stored together (a file opened: its name, its date, its size) go to the host as one. */
-+const TOGETHER_MS = 60;
-+/** A cloud drive's sign-in in a browser is never in the host's plain file. */
-+const NEVER = /\.session\./;
-+const OURS = /^(?:warraq|zood)\.[\w.-]{1,100}$/;
-+
-+/** `value`: as it is in the storage; null for one that is not kept here, so that no older one is put back. */
-+interface KeptEntry {
-+  key: string;
-+  at: number;
-+  value: string | null;
++/** Whether several fields of the document on screen are being written as one step. */
++export function stepUnderWay(registry: PluginRegistry): boolean {
++  const id = shownDocument(registry);
++  return id !== null && underWay.has(id);
 +}
 +
-+const stamp = (storage: Storage): number => {
-+  const at = Number(storage.getItem(STAMP_KEY));
-+  return Number.isSafeInteger(at) && at > 0 ? at : 0;
-+};
-+
-+const waiting = new Map<string, KeptEntry>();
-+let soon: ReturnType<typeof setTimeout> | undefined;
-+
-+/** `text` has just been stored under `key`: the host keeps it too. Nothing in a browser. */
-+export function keepBeside(key: string, text: string): void {
-+  if (!isTauriHost() || NEVER.test(key) || !OURS.test(key)) return;
-+  try {
-+    const at = Math.max(Date.now(), stamp(localStorage) + 1);
-+    localStorage.setItem(STAMP_KEY, String(at));
-+    waiting.set(key, { key, at, value: text.length <= MAX_LENGTH ? text : null });
-+  } catch (error) {
-+    // Without its number it could be put back over something newer.
-+    onlyLogged(`numbering the stored ${key}`)(error);
-+    return;
-+  }
-+  soon ??= setTimeout(send, TOGETHER_MS);
++/** Calls `then` each time such a step has ended. Returns the unsubscribe. */
++export function onStepEnd(then: () => void): () => void {
++  ended.add(then);
++  return () => ended.delete(then);
 +}
 +
-+function send(): void {
-+  soon = undefined;
-+  const entries = [...waiting.values()];
-+  waiting.clear();
-+  // Not said to the person: the storage has it, and has it on the disk in a while.
-+  void invokeHost('page_keep', { entries }).catch(onlyLogged('keeping what the page stored with the host'));
-+}
-+
-+/** What the host kept, as it was when ZOOD started (`kept_page.rs` sets it before any script of the page). */
-+declare global {
-+  interface Window {
-+    __zoodKept?: unknown;
-+  }
-+}
-+
-+/** Puts back what the storage lost when ZOOD was ended. Called once, before anything is read. */
-+export function putBackKept(): void {
-+  const kept = typeof window === 'undefined' ? undefined : window.__zoodKept;
-+  if (!Array.isArray(kept)) return;
-+  try {
-+    const had = stamp(localStorage);
-+    let newest = had;
-+    for (const entry of kept as Partial<KeptEntry>[]) {
-+      const { key, at, value } = entry ?? {};
-+      if (typeof key !== 'string' || !OURS.test(key) || typeof at !== 'number' || !Number.isSafeInteger(at) || at <= had) continue;
-+      if (typeof value === 'string' && value.length <= MAX_LENGTH) localStorage.setItem(key, value);
-+      newest = Math.max(newest, at);
++/** The step has begun; the answer says that it has ended. */
++function begin(id: string): () => void {
++  underWay.set(id, (underWay.get(id) ?? 0) + 1);
++  let over = false;
++  const end = () => {
++    if (over) return;
++    over = true;
++    clearTimeout(timer);
++    const left = (underWay.get(id) ?? 1) - 1;
++    if (left > 0) underWay.set(id, left);
++    else {
++      underWay.delete(id);
++      ended.forEach((then) => then());
 +    }
-+    if (newest > had) localStorage.setItem(STAMP_KEY, String(newest));
-+  } catch (error) {
-+    onlyLogged('putting back what the page had stored')(error);
-+  }
-+}
-diff --git a/packages/ui/src/state/preferences.ts b/packages/ui/src/state/preferences.ts
-index 34b24208..c9b74cba 100644
---- a/packages/ui/src/state/preferences.ts
-+++ b/packages/ui/src/state/preferences.ts
-@@ -1,6 +1,10 @@
- import { clearFailure, onlyLogged, reportFailure } from '../core/failures';
- import type { Lang } from '../i18n/messages';
- import type { PremiumLook } from '../styles/premiumThemes';
-+import { keepBeside, putBackKept } from './keptBeside';
-+
-+// Before the first read, which is as the settings' own module loads.
-+putBackKept();
- 
- /** Everything remembered between sessions (names only, no document bytes). */
- export type ThemeMode = 'system' | 'light' | 'dark';
-@@ -77,7 +81,9 @@ let writeFailed = false;
-  */
- export function writeJson(key: string, value: unknown): void {
-   try {
--    globalThis.localStorage?.setItem(key, JSON.stringify(value));
-+    const text = JSON.stringify(value);
-+    globalThis.localStorage?.setItem(key, text);
-+    keepBeside(key, text);
-     if (writeFailed) {
-       writeFailed = false;
-       clearFailure('settingKept');
-diff --git a/packages/ui/src/state/saveTurns.test.ts b/packages/ui/src/state/saveTurns.test.ts
-new file mode 100644
-index 00000000..e145d82e
---- /dev/null
-+++ b/packages/ui/src/state/saveTurns.test.ts
-@@ -0,0 +1,91 @@
-+import { describe, expect, it } from 'vitest';
-+import { createSaveTurns } from './saveTurns';
-+import type { SaveTurn } from './saveTurns';
-+
-+/** A Save that takes the file as it is now and ends when it is told to. */
-+function held() {
-+  let end: (saved: boolean) => void = () => undefined;
-+  let fail: (error: Error) => void = () => undefined;
-+  const ended = new Promise<boolean>((resolve, reject) => {
-+    end = resolve;
-+    fail = reject;
-+  });
-+  return { ended, end: (saved: boolean) => end(saved), fail: (error: Error) => fail(error) };
-+}
-+
-+/** As the app saves: nothing is written again that the Save before has just dealt with. */
-+function app() {
-+  const turns = createSaveTurns();
-+  const panels: number[] = [];
-+  let file = 1;
-+  const press = (key: string, panel: Promise<boolean>) =>
-+    turns(key, async ({ before, took }: SaveTurn) => {
-+      took(file);
-+      if (before?.generation === file) return before.saved;
-+      panels.push(file);
-+      return panel;
-+    });
-+  return { press, panels, change: () => (file += 1) };
-+}
-+
-+describe('Save pressed while a Save is under way', () => {
-+  it('asks once, and every press has the same answer', async () => {
-+    const { press, panels } = app();
-+    const first = held();
-+    const all = [press('1', first.ended), press('1', Promise.resolve(false)), press('1', Promise.resolve(false))];
-+    first.end(true);
-+    expect(await Promise.all(all)).toEqual([true, true, true]);
-+    expect(panels).toEqual([1]);
-+  });
-+
-+  it('cancelled once is cancelled for both, and the next press asks again', async () => {
-+    const { press, panels } = app();
-+    const first = held();
-+    const both = [press('1', first.ended), press('1', Promise.resolve(true))];
-+    first.end(false);
-+    expect(await Promise.all(both)).toEqual([false, false]);
-+    expect(await press('1', Promise.resolve(true))).toBe(true);
-+    expect(panels).toEqual([1, 1]);
-+  });
-+
-+  it('writes the change made between two presses, and a third press adds nothing', async () => {
-+    const { press, panels, change } = app();
-+    const first = held();
-+    const one = press('1', first.ended);
-+    change();
-+    const two = press('1', Promise.resolve(true));
-+    const three = press('1', Promise.resolve(false));
-+    first.end(true);
-+    expect(await Promise.all([one, two, three])).toEqual([true, true, true]);
-+    expect(panels).toEqual([1, 2]);
-+  });
-+
-+  it('does not hold up another document', async () => {
-+    const { press, panels } = app();
-+    const first = held();
-+    const one = press('1', first.ended);
-+    expect(await press('2', Promise.resolve(true))).toBe(true);
-+    first.end(true);
-+    expect(await one).toBe(true);
-+    expect(panels).toEqual([1, 1]);
-+  });
-+
-+  it('goes on after one that failed', async () => {
-+    const { press } = app();
-+    const first = held();
-+    const one = press('1', first.ended);
-+    const two = press('1', Promise.resolve(true));
-+    first.fail(new Error('E_IO'));
-+    await expect(one).rejects.toThrow('E_IO');
-+    // The same file: the first has said what went wrong.
-+    expect(await two).toBe(false);
-+    expect(await press('1', Promise.resolve(true))).toBe(true);
-+  });
-+
-+  it('a press after it has ended is a Save of its own', async () => {
-+    const { press, panels } = app();
-+    await press('1', Promise.resolve(true));
-+    await press('1', Promise.resolve(true));
-+    expect(panels).toEqual([1, 1]);
-+  });
-+});
-diff --git a/packages/ui/src/state/saveTurns.ts b/packages/ui/src/state/saveTurns.ts
-new file mode 100644
-index 00000000..3f5d0421
---- /dev/null
-+++ b/packages/ui/src/state/saveTurns.ts
-@@ -0,0 +1,60 @@
-+/**
-+ * Saves of one document, one after the other.
-+ *
-+ * Save pressed twice quickly (a double-click on its button, which is how many
-+ * people press everything) started two Saves that knew nothing of each other:
-+ * the "where to save" window came twice, one after the other, and the file was
-+ * written twice (the installed Windows app, 2027-01-02). The second press now
-+ * waits for the first to end and is told what that one wrote: if the file is
-+ * still that one, both presses have the same answer and nothing is asked
-+ * again. A change made between the two presses is another file, which the
-+ * second press writes.
-+ *
-+ * A Save that has ended is over: a press after it is a Save of its own, and in
-+ * a browser another copy of the file.
-+ */
-+export interface SaveTurn {
-+  /**
-+   * What the Save before this one took to write, by its number
-+   * (`DocTruth.generation`). `null` when none was under way at the press, or it
-+   * could take nothing.
-+   */
-+  before: { generation: number; saved: boolean } | null;
-+  /** This Save deals with the file of `generation`. Said before `before` is looked at: a third press asks the second. */
-+  took(generation: number): void;
-+}
-+
-+export type SaveTurns = (key: string, save: (turn: SaveTurn) => Promise<boolean>) => Promise<boolean>;
-+
-+interface Going {
-+  generation: number | null;
-+  answer: Promise<boolean>;
-+}
-+
-+/** `key` names what is saved and where to: only Saves of the same one wait for each other. */
-+export function createSaveTurns(): SaveTurns {
-+  const going = new Map<string, Going>();
-+  return async (key, save) => {
-+    let before: SaveTurn['before'] = null;
-+    for (let last = going.get(key); last; last = going.get(key)) {
-+      // One that failed has said so itself: here it only means "not saved".
-+      const saved = await last.answer.catch(() => false);
-+      before = last.generation === null ? null : { generation: last.generation, saved };
-+    }
-+    const mine: Going = { generation: null, answer: Promise.resolve(false) };
-+    going.set(key, mine);
-+    mine.answer = (async () => {
-+      try {
-+        return await save({
-+          before,
-+          took: (generation) => {
-+            mine.generation = generation;
-+          },
-+        });
-+      } finally {
-+        going.delete(key);
-+      }
-+    })();
-+    return mine.answer;
 +  };
-+}
-diff --git a/packages/ui/src/updates/unsaved.ts b/packages/ui/src/updates/unsaved.ts
-index 6ad52720..3ccfec10 100644
---- a/packages/ui/src/updates/unsaved.ts
-+++ b/packages/ui/src/updates/unsaved.ts
-@@ -44,12 +44,24 @@ export function answerUnsaved(count: () => Promise<number>): () => void {
-     void count()
-       // It could not be counted: one that may be lost is asked about.
-       .catch(() => 1)
--      .then((unsaved) => invokeHost('unsaved_answer', { asked, count: unsaved }))
-+      // Details typed in Settings that the store refused are no document: no
-+      // answer, and the host says that what was just changed may be lost.
-+      .then((unsaved) => (unsaved === 0 && typing ? undefined : invokeHost('unsaved_answer', { asked, count: unsaved })))
-       // Not delivered, the host takes the silence for "not sure" and asks.
-       .catch(onlyLogged('answering the host about unsaved work'));
-   });
- }
- 
-+/** Details are typed in Settings and not in the store yet, as the host was last told. */
-+let typing = false;
-+
-+/** Tells the host so: this window is then asked before it closes, or ZOOD quits, also with no document open. */
-+export function reportTyping(now: boolean): void {
-+  if (typing === now) return;
-+  typing = now;
-+  if (isTauriHost()) void invokeHost('typing_report', { typing: now }).catch(onlyLogged('telling the host that details are being typed'));
++  const timer = setTimeout(end, LONGEST_MS);
++  return end;
 +}
 +
- /** Documents with unsaved changes in every open window; 0 when the host cannot say. */
- export async function unsavedEverywhere(): Promise<number> {
-   if (!isTauriHost()) return 0;
++/** Does `act`, which writes the fields `names`: the step is under way until the view has said of each that it is written. */
++function until(id: string, scope: FormScope, names: Iterable<string>, act: () => void): void {
++  const left = new Set(names);
++  const end = begin(id);
++  const stop = scope.onFieldValueChange(({ widget }) => {
++    left.delete(widget.field?.name ?? '');
++    if (left.size > 0) return;
++    stop();
++    // Once everyone who listens has heard the last of them.
++    queueMicrotask(end);
++  });
++  act();
++}
++
++/**
++ * Makes one step of `parts`, where the first of them stands. What else was
++ * done meanwhile keeps its place after it. One that was undone already is left.
++ */
++export function asOne(steps: Steps, parts: ReadonlySet<Entry>, run: (act: () => void) => void): void {
++  const done = steps.globalTimeline.slice(0, steps.globalIndex + 1).filter((entry) => parts.has(entry));
++  const [first] = done;
++  const own = first && steps.topicHistories.get(first.topic);
++  if (!first || !own || done.length < 2) return;
++  const commands = done.map((entry) => entry.command);
++  const command: Command = {
++    execute: () => run(() => commands.forEach((one) => one.execute())),
++    undo: () => run(() => [...commands].reverse().forEach((one) => one.undo())),
++  };
++  const gone = new Set<unknown>([...done, ...commands]);
++  /** `list` with the one step in the place of `old`, the first of them, and none of the others. */
++  const joined = <T>(list: readonly T[], old: T, whole: T): T[] => list.flatMap((one) => (one === old ? [whole] : gone.has(one) ? [] : [one]));
++  steps.globalTimeline = joined(steps.globalTimeline, first, { command, topic: first.topic });
++  steps.globalIndex -= done.length - 1;
++  own.commands = joined(own.commands, first.command, command);
++  own.currentIndex -= done.length - 1;
++}
++
++/** Sets `values` in the form on screen, all of them one step of Undo. Answers false when there is no form to fill. */
++export async function fillTogether(registry: PluginRegistry, values: Record<string, string>): Promise<boolean> {
++  const id = shownDocument(registry);
++  const scope = formScope(registry);
++  if (!scope || id === null) return false;
++  const names = Object.keys(values);
++  const steps = (registry.getPlugin('history') as unknown as { documentHistories?: Map<string, Steps> } | null)?.documentHistories?.get(id);
++  if (!steps || names.length < 2) return scope.setFormValues(values).toPromise();
++
++  const before = new Set(steps.globalTimeline);
++  const parts = new Map<string, Entry>();
++  // A field is told of as its step is put on the history: the newest step there is its own.
++  const stop = scope.onFieldValueChange(({ widget }: FieldChange) => {
++    const name = widget.field?.name ?? '';
++    const entry = steps.globalTimeline[steps.globalIndex];
++    if (!entry || before.has(entry) || !Object.hasOwn(values, name) || parts.has(name)) return;
++    before.add(entry);
++    parts.set(name, entry);
++  });
++  const end = begin(id);
++  try {
++    return await scope.setFormValues(values).toPromise();
++  } finally {
++    stop();
++    asOne(steps, new Set(parts.values()), (act) => until(id, scope, parts.keys(), act));
++    end();
++  }
++}
+diff --git a/packages/ui/vite/embedPatches.ts b/packages/ui/vite/embedPatches.ts
+index 83e12b04..4b5c10df 100644
+--- a/packages/ui/vite/embedPatches.ts
++++ b/packages/ui/vite/embedPatches.ts
+@@ -186,6 +186,22 @@ export const EMBED_PATCHES: EmbedPatch[] = [
+       'onRefreshPages:this.refreshPages$.onGlobal,refreshPages:(e,t)=>{const n=this.taskCaches.get(e);' +
+       'if(n){for(const e of t)n.delete(e);this.refreshPages$.emit(e,t)}}}}createThumbnailScope(e){',
+   },
++  {
++    // A click on a mark's own edge lands on one of the handles it is sized by. EmbedPDF took the
++    // press for a resize and wrote the mark again just as it was: a step of Undo that did nothing,
++    // one for every click (row L252, 2027-01-02). A move of no distance was already left alone.
++    why: 'a click on a sizing handle was a step of Undo that changed nothing',
++    find: 'o.length>0&&this.updateAnnotationsMethod(o,e);const r=this.computeResizePreviewPatches(n,e)',
++    replace:
++      'const $a=t.originalGroupBox,$b=t.currentGroupBox;' +
++      'o.length>0&&($a.origin.x!==$b.origin.x||$a.origin.y!==$b.origin.y||$a.size.width!==$b.size.width||$a.size.height!==$b.size.height)' +
++      '&&this.updateAnnotationsMethod(o,e);const r=this.computeResizePreviewPatches(n,e)',
++  },
++  {
++    why: 'a click on the turning handle was a step of Undo that changed nothing',
++    find: 'o.length>0&&this.updateAnnotationsMethod(o,e),this.unifiedRotate$.emit(',
++    replace: 'o.length>0&&t.delta&&this.updateAnnotationsMethod(o,e),this.unifiedRotate$.emit(',
++  },
+   {
+     // Nothing of a file is drawn before its first zoom, and that zoom waited until the view had
+     // kept one size for 150 ms: every open and every switch of tab was blank that much longer.

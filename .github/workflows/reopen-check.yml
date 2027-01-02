@@ -233,6 +233,17 @@ jobs:
           RUN: ${{ inputs.built || contains(inputs.parts, 'build') && github.run_id || inputs.run }}
           VERSION: ${{ inputs.version }}
         run: ./last-test/scripts/ci/last-test/install.ps1
+      # The repair's own tests are for Windows alone, and no Linux machine runs them.
+      - name: the handing over by itself
+        if: contains(inputs.parts, 'build')
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/alone/src" && cd "$RUNNER_TEMP/alone" && git init -q .
+          git apply --include='apps/desktop/src-tauri/src/hand_over.rs' "$GITHUB_WORKSPACE/last-test/scripts/ci/last-test/trial.patch"
+          mv apps/desktop/src-tauri/src/hand_over.rs src/
+          echo 'pub mod core_bridge { pub fn debug_log(m: impl std::fmt::Display) { println!("{m}"); } } pub mod hand_over;' > src/lib.rs
+          printf '[package]\nname = "alone"\nversion = "0.0.0"\nedition = "2021"\n[dependencies]\nwindows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }\n' > Cargo.toml
+          cargo test
       - name: a file in that instant
         shell: pwsh
         run: ./last-test/scripts/ci/last-test/leaving.ps1 -Sample (Resolve-Path last-test/tests/fixtures/layers/layers.pdf)
