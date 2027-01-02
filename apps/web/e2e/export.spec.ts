@@ -215,6 +215,19 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 
+  test('the lines of an address stay lines in Word, text only, and a sentence in a narrow column stays one', async ({ page, stayLocal: _ }) => {
+    const paragraphs = async (name: string) => {
+      await page.goto('/');
+      await openPdf(page, fileURLToPath(new URL(`../../../tests/fixtures/edit/${name}.pdf`, import.meta.url)));
+      await chooseTool(page, 'Export');
+      const xml = strFromU8(unzipSync((await exportAs(page, 'Word (.docx), text only')).bytes)['word/document.xml']!);
+      return (xml.match(/<w:p>.*?<\/w:p>/gs) ?? []).map((p) => [...p.matchAll(/<w:t[^>]*>([^<]*)/g)].map((t) => t[1]).join(''));
+    };
+    const letter = await paragraphs('line-ends');
+    for (const line of ['Olive Yard Supplies', '12 Long Market Road', 'Gate 4', 'Omar Saleh', 'مؤسسة ساحة الزيتون', 'بوابة 4']) expect(letter).toContain(line);
+    expect(await paragraphs('web-page')).toContain('Everyone who wants to come along writes to the front desk of the main hall before the end of the week.');
+  });
+
   test('Word keeping the layout: the page picture behind text boxes in their own face, size and colour', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openPdf(page, corpus('generated/chrome-cairo-mixed-invoice.pdf'));

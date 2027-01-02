@@ -505,7 +505,7 @@ async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onP
     // Lines cut at the tables' columns: each cell is asked how its own are set.
     const cut = tables.length > 0 ? (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index })).result.lines : [];
     if (looks) tables = tables.map((table) => dressed(table, cut, blocks, () => undefined, { color: true, bare: true }));
-    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables, cut), blocks), tables });
+    pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables, cut), blocks, true), tables });
     onProgress?.(index + 1, doc.pageCount);
   }
   return pages;
