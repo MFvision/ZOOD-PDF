@@ -23,6 +23,13 @@ pub(crate) struct Frame {
 }
 
 impl PdfDocument {
+    /// The top left corner of the page's crop box, in its user space: where
+    /// points "from the top left of the page as stored" begin.
+    pub fn page_corner(&self, index: usize) -> Result<(f32, f32)> {
+        let [x0, _, _, y1] = self.display_frame(index)?.crop;
+        Ok((x0, y1))
+    }
+
     /// How the page as shown maps onto its user space: its crop box and turn.
     pub(crate) fn display_frame(&self, index: usize) -> Result<Frame> {
         let id = self.page_id(index)?;
