@@ -168,9 +168,8 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
   the redacted page as it is.
 
 675 pages of this repository's PDFs drawn both ways: 15 files looked otherwise, 6 do now: one in a single
-spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
-or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
-its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
+spot, five by what our own drawing left out (the section above this one). Run on Linux with PDFium 159; not on
+Windows or a Mac.
 
 ## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
 
@@ -208,6 +207,23 @@ same, measured in the app installed on Windows (GitHub, run 53292586366).
   password, Arabic) presses the keys; both of its tests fail before the repair. The form specs that filled
   such boxes by script press keys now (`typeAnswer`).
 - **Run on Linux only** so far. Not touched: drop-downs, which had a size of their own already.
+
+## Answers in a form's own font lost letters (2027-01-02, L193, found beside L192)
+
+- **Fault.** A form that carries its own font most often carries only the letters it came with. PDFium writes a
+  new answer in that font all the same: "Team" typed into such a field was empty once it was left, or boxes
+  and letters over one another, on the page and in the saved file. The value itself was kept.
+- **Repair, saved file.** `own_font_lacks` (`appearance.rs`) reads which letters the font in the field's picture
+  has; where the answer needs another, the picture is drawn in ZOOD's own face, as for Arabic.
+- **Repair, page on screen.** A field filled in here in any but a standard font goes on showing its own box
+  (`fieldText.ts`, `FIELD_OWN_GLOBAL` in `vite/embedPatches.ts`), drop-downs too. Its frame is drawn where the
+  form leaves the frame's width to the reader, and its words stand in the middle or at the right where the form
+  has them so: fields with Arabic, which show their own box already, had lost both on the screen.
+- **Not touched:** an answer that came with the file in such a font is shown as the file has it, until changed.
+- **Tests.** `e2e/form-own-font.spec.ts` (an answer, a drop-down, the frame and side; the first two on the page and in the saved file;
+  all three fail before),
+  `letters_a_forms_own_font_was_cut_from_are_drawn` in `appearance.rs`. Linux only.
+
 ## Several PDFs opened together with ZOOD closed: one window (2027-01-02, L176 of `docs/bugs/BUGS.md`)
 
 Explorer starts ZOOD once for each PDF chosen. With ZOOD closed they come a few milliseconds apart, and a second, empty
@@ -239,23 +255,6 @@ and the system's, which ends an app that has no window at all (`RunEvent::ExitRe
 
 **Chosen.** With the setting off, the bubble, the ring, and a phone connected to this computer end with
 ZOOD, as they did where Ask ZOOD and Quick View were off. A Mac is as it was: an app stays there when its windows close.
-
-## Answers in a form's own font lost letters (2027-01-02, L193, found beside L192)
-
-- **Fault.** A form that carries its own font most often carries only the letters it came with. PDFium writes a
-  new answer in that font all the same: "Team" typed into such a field was empty once it was left, or boxes
-  and letters over one another, on the page and in the saved file. The value itself was kept.
-- **Repair, saved file.** `own_font_lacks` (`appearance.rs`) reads which letters the font in the field's picture
-  has; where the answer needs another, the picture is drawn in ZOOD's own face, as for Arabic.
-- **Repair, page on screen.** A field filled in here in any but a standard font goes on showing its own box
-  (`fieldText.ts`, `FIELD_OWN_GLOBAL` in `vite/embedPatches.ts`), drop-downs too. Its frame is drawn where the
-  form leaves the frame's width to the reader, and its words stand in the middle or at the right where the form
-  has them so: fields with Arabic, which show their own box already, had lost both on the screen.
-- **Not touched:** an answer that came with the file in such a font is shown as the file has it, until changed.
-- **Tests.** `e2e/form-own-font.spec.ts` (an answer, a drop-down, the frame and side; the first two on the page and in the saved file;
-  all three fail before),
-  `letters_a_forms_own_font_was_cut_from_are_drawn` in `appearance.rs`. Linux only.
-or a Mac. What our own drawing left out is the section above this one.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
