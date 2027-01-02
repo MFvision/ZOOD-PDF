@@ -24,6 +24,12 @@ struct DocumentReference: Codable, Hashable, Transferable {
         name = url.deletingPathExtension().lastPathComponent
     }
 
+    /// A recent document: by the bookmark it has, and nobody is asked.
+    init(_ recent: RecentDocument) {
+        bookmark = recent.bookmark
+        name = recent.name
+    }
+
     func resolveURL() -> URL? {
         var stale = false
         return try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)

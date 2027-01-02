@@ -16,8 +16,10 @@ Mac run is the proof, and no simulator has a real iCloud or OneDrive folder.
 
 - **A folder chosen in Settings was listed before the screen could answer**, each time the app came
   to the front. It is listed away from the main thread now (`LibraryModel.listFolder`), what was
-  listed before stays up meanwhile, and the index waits for the first list: with no folder known it
-  would take its documents for gone and forget them.
+  listed before stays up meanwhile, and My documents is read into the index without waiting for it.
+- **A chosen folder that cannot be read just now** (OneDrive signed out) was taken for an empty one,
+  and the phone's search forgot its papers. They are kept now until the folder is read again, or the
+  system says it is gone. "Delete everything" takes them too.
 - **Save** writes away from the main thread; the title says "Saving…". What is changed meanwhile
   stays unsaved, a second Save waits for the first, a document left while it is being saved is not
   asked about, and iOS is asked for time when the app leaves the screen.
@@ -29,9 +31,7 @@ Mac run is the proof, and no simulator has a real iCloud or OneDrive folder.
   signed out answers the same.
 - **A file given up for another** no longer shows its error over the one that is open, nor takes its
   place when it is a Word file or a picture.
-- Left: `RecentsStore.remember` still asks for each file of the list as a document is opened.
-- A chosen folder that cannot be reached at all is still taken for empty, and its documents leave
-  the phone's search until it is back and read again (as before).
+- Opening a document asked each file of the list where it is, on the main thread: away from it now.
 
 ## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
 

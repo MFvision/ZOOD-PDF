@@ -22,7 +22,7 @@ import re
 import sys
 
 WAITS = re.compile(r"Data\(contentsOf:|NSFileCoordinator\(|\.resolveURL\(\)|resolvingBookmarkData:"
-                   r"|ChosenFolder\.current\(\)|LibraryListing\.(files|chosenFolder)\(|PDFDocument\(url:|contentsOfFile:")
+                   r"|ChosenFolder\.current\(\)|LibraryListing\.(files|chosenFolder|folderFiles)\(|PDFDocument\(url:|contentsOfFile:")
 
 OWN = "a file of the app's own, always on the device"
 BUNDLE = "a file inside the app"
@@ -43,17 +43,17 @@ MAY = {
     "PDFEditor/Intents/AppIntents.swift": (2, AWAY),
     "PDFEditor/Library/LibraryFiles.swift": (1, OWN),
     "PDFEditor/Library/LibraryIndex.swift": (1, OWN),
-    "PDFEditor/Library/LibraryIndexer.swift": (4, AWAY),
-    "PDFEditor/Library/LibraryModel.swift": (11, "the app's own (`pathElsewhere`, `chosen: nil`), or " + AWAY + " (`look`)"),
+    "PDFEditor/Library/LibraryIndexer.swift": (5, AWAY + ", or the list of keys, of the app's own"),
+    "PDFEditor/Library/LibraryModel.swift": (12, "the app's own (`pathElsewhere`, `chosen: nil`), one just saved, or " + AWAY),
     "PDFEditor/Library/LibraryShell.swift": (1, OWN + ": sent from the computer"),
-    "PDFEditor/Library/LibrarySources.swift": (4, "what the others are to use"),
+    "PDFEditor/Library/LibrarySources.swift": (3, "what the others are to use"),
     "PDFEditor/Library/OtherFiles.swift": (1, AWAY),
     "PDFEditor/Library/SortWithZood.swift": (3, OWN + ": My documents only"),
     "PDFEditor/Remote/RemoteView.swift": (1, OWN + ": a copy made to be sent"),
     "PDFEditor/Scan/ScanSession.swift": (1, BUNDLE),
     "Shared/AppRoute.swift": (1, OWN),
     "Shared/Arrivals.swift": (1, OWN),
-    "Shared/RecentsStore.swift": (4, OWN + "; `remember` asks for each file of the list, opened before"),
+    "Shared/RecentsStore.swift": (4, OWN + ", or " + AWAY + ": `sameFile`"),
     "Shared/SearchesStore.swift": (1, OWN),
     "Shared/ShareIntake.swift": (1, AWAY),
     "Shared/StarredStore.swift": (1, OWN),

@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 import PDFKit
-import UIKit
 import WarraqCore
 
 /// Why a save was not made.
@@ -518,7 +517,7 @@ final class DocumentModel: Identifiable, Hashable {
         let standing = takenOut.indices.filter { takenOut[$0].stands }
         isSaving = true
         let task = Task {
-            let time = BackgroundTime("Save")
+            let time = BackgroundTime(named: "Save")
             defer {
                 writing = nil
                 isSaving = false
@@ -633,24 +632,5 @@ struct FileStamp: Equatable, Sendable {
         size = (found[.size] as? NSNumber)?.intValue ?? 0
         modified = found[.modificationDate] as? Date
         number = (found[.systemFileNumber] as? NSNumber)?.intValue
-    }
-}
-
-/// Time iOS gives the app to finish something after it leaves the screen;
-/// given back when iOS asks for it, or iOS would end the app.
-@MainActor
-final class BackgroundTime {
-    private var id = UIBackgroundTaskIdentifier.invalid
-
-    init(_ name: String) {
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            MainActor.assumeIsolated { self?.end() }
-        }
-    }
-
-    func end() {
-        guard id != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(id)
-        id = .invalid
     }
 }

@@ -74,19 +74,32 @@ public struct RecentsStore: Sendable {
     /// Puts a document at the top, replacing an earlier entry for the same
     /// file (by its bookmark's target, else by name).
     public func remember(_ document: RecentDocument) throws {
+        for id in sameFile(as: document) { try forget(id: id) }
+        try put(document)
+    }
+
+    /// Puts a document at the top, in place of its own earlier entry. No file
+    /// is asked for, so it never waits.
+    public func put(_ document: RecentDocument) throws {
         var list = load()
-        let target = document.resolveURL()?.standardizedFileURL
         list.removeAll { existing in
-            var same = existing.id == document.id
-            if let target, let other = existing.resolveURL()?.standardizedFileURL { same = other == target }
+            guard existing.id == document.id else { return false }
             // The picture of its first page goes with the entry it was made for.
-            if same, existing.thumbnailFile != document.thumbnailFile, let old = existing.thumbnailURL {
+            if existing.thumbnailFile != document.thumbnailFile, let old = existing.thumbnailURL {
                 try? FileManager.default.removeItem(at: old)
             }
-            return same
+            return true
         }
         list.insert(document, at: 0)
         try save(list)
+    }
+
+    /// The other entries of the same file (by their bookmarks' targets). Each
+    /// is asked for, and one in iCloud Drive or OneDrive may take its time:
+    /// not for the main thread.
+    public func sameFile(as document: RecentDocument) -> [UUID] {
+        guard let target = document.resolveURL()?.standardizedFileURL else { return [] }
+        return load().filter { $0.id != document.id && $0.resolveURL()?.standardizedFileURL == target }.map(\.id)
     }
 
     public func forget(id: UUID) throws {

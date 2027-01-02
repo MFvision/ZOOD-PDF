@@ -1023,21 +1023,21 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(library.url(of: recent))
-            if supportsMultipleWindows, let url = library.url(of: recent) {
+            if supportsMultipleWindows {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: DocumentReference(url: url))
+                    openWindow(id: "document", value: DocumentReference(recent))
                 }
             }
             if let url = library.url(of: recent), !library.isInLibrary(url) {
                 Button("Add to My documents", systemImage: "tray.and.arrow.down") {
-                    Task { await library.addToLibrary(url: url) }
+                    Task { await library.addToLibrary(recent) }
                 }
             }
             Button("Remove from Recents", systemImage: "clock.badge.xmark") {
                 library.forget(recent)
             }
         }
-        .draggableToNewWindow(library.url(of: recent), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(recent, enabled: supportsMultipleWindows)
         .accessibilityIdentifier("recent.\(recent.id.uuidString)")
     }
 
@@ -1121,6 +1121,15 @@ extension View {
         if enabled, let url {
             // Not made until the drag begins (`draggable` keeps the closure).
             draggable(DocumentReference(url: url))
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func draggableToNewWindow(_ recent: RecentDocument, enabled: Bool) -> some View {
+        if enabled {
+            draggable(DocumentReference(recent))
         } else {
             self
         }

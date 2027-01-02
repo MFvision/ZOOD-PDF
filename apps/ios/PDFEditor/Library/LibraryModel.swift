@@ -355,8 +355,11 @@ final class LibraryModel {
     /// The listing of the chosen folder under way, and whether another was
     /// asked for meanwhile.
     @ObservationIgnored private var listing: (id: UUID, again: Bool)?
-    /// The index was to be read while the folder was not known yet.
+    /// The index was read while the folder was not known yet: its files are
+    /// read once it is.
     @ObservationIgnored private var indexWaits = false
+    /// The system says the chosen folder is not there any more.
+    @ObservationIgnored private var folderIsGone = false
 
     /// Lists the chosen folder, away from the main thread: one in iCloud Drive
     /// or OneDrive is fetched as it is listed. It was done in `refresh()`, each
@@ -384,6 +387,7 @@ final class LibraryModel {
             listing = nil
             chosenFolder = found.folder
             folderFiles = found.files
+            folderIsGone = found.folder == nil && !found.away
             if done.again { listFolder() }
             if indexWaits { indexNow() }
         }
@@ -677,6 +681,16 @@ final class LibraryModel {
         }
     }
 
+    /// The same for a recent document: where it is now is asked first.
+    func addToLibrary(_ recent: RecentDocument) async {
+        let url = await Task.detached(priority: .userInitiated) { recent.resolveURL() }.value
+        guard let url else {
+            error = Self.notFound
+            return
+        }
+        await addToLibrary(url: url)
+    }
+
     /// The files on their way into My documents.
     @ObservationIgnored private var adding: Set<URL> = []
 
@@ -701,11 +715,12 @@ final class LibraryModel {
     /// Reads new and changed files into the index, now.
     func indexNow() {
         guard let indexer else { return }
-        // Until the folder is known a run would take its files for gone, and
-        // forget what was read in them: it waits for the list (`listFolder`).
-        indexWaits = listing != nil && folderFiles.isEmpty
-        guard !indexWaits else { return }
-        indexer.run(chosen: chosenFolder)
+        // Until the folder is found its files are not there to be read, and
+        // not gone either: My documents is read now, and the folder when it
+        // is listed (`listFolder`).
+        let unknown = chosenFolder == nil && ChosenFolder.isChosen
+        indexWaits = unknown && listing != nil
+        indexer.run(chosen: chosenFolder, folderAway: unknown && !folderIsGone)
     }
 
     func stopIndexing() {
@@ -750,6 +765,7 @@ final class LibraryModel {
             listing = nil
             chosenFolder = ChosenFolder(url: url)
             folderFiles = []
+            folderIsGone = false
             refresh()
             indexNow()
         } catch {
@@ -761,7 +777,7 @@ final class LibraryModel {
     /// the files are the person's and stay where they are.
     func forgetFolder() async {
         let keys = folderFiles.map(\.key) + (indexer?.catalog.keys.filter { $0.hasPrefix(LibrarySource.folder.keyPrefix) } ?? [])
-        let unlisted = listing != nil
+        let unlisted = listing != nil || folderFiles.isEmpty
         ChosenFolder.forget()
         refresh()
         await indexer?.forget(keys: Array(Set(keys)))
@@ -952,12 +968,15 @@ final class LibraryModel {
                 // OneDrive signed out, or no connection, looks the same as a
                 // file that is gone: it stays on the list, where the person
                 // can take it off.
-                self.error = "This file could not be found. It may have been moved or deleted, or its drive may not be connected."
+                self.error = Self.notFound
                 return
             }
             self.open(url: url)
         }
     }
+
+    private static let notFound: LocalizedStringKey =
+        "This file could not be found. It may have been moved or deleted, or its drive may not be connected."
 
     /// Opens the document a scene had open when it went, by the bookmark it
     /// kept; nothing when it is gone.
@@ -1341,10 +1360,20 @@ final class LibraryModel {
         let thumbnailFile = writeThumbnail(of: model.pdf, id: id)
         let entry = RecentDocument(id: id, name: model.name, bookmark: bookmark, lastOpened: .now,
                                    pageCount: model.pageCount, thumbnailFile: thumbnailFile)
-        try? store.remember(entry)
+        try? store.put(entry)
         recents = store.load()
         WidgetCenter.shared.reloadAllTimelines()
         QuickActions.update(lastDocument: entry)
+        // The same file under another name it had. Each file of the list is
+        // asked where it is now, and a drive may take its time to answer.
+        let store = self.store
+        let same = await Task.detached(priority: .utility) { store.sameFile(as: entry) }.value
+        // One opened again since stays: that run takes this one off.
+        let older = store.load().filter { same.contains($0.id) && $0.lastOpened <= entry.lastOpened }
+        guard !older.isEmpty else { return }
+        for one in older { try? store.forget(id: one.id) }
+        recents = store.load()
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private func writeThumbnail(of pdf: PDFDocument?, id: UUID) -> String? {

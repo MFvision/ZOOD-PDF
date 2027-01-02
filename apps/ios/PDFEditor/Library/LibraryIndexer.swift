@@ -69,7 +69,7 @@ final class LibraryIndexer {
     private var task: Task<Void, Never>?
     /// A run asked for while one was going: it follows as soon as that ends,
     /// so a file renamed or moved meanwhile is never left unread.
-    @ObservationIgnored private var runAgain: ChosenFolder??
+    @ObservationIgnored private var runAgain: (chosen: ChosenFolder?, folderAway: Bool)?
     /// Tags to give a document once it is in the index under its new key
     /// (after a rename, a move, or coming back from Recently deleted).
     @ObservationIgnored private var tagsToCarry: [String: [String]] = [:]
@@ -109,10 +109,11 @@ final class LibraryIndexer {
     // MARK: - Running
 
     /// Reads every file of the sources that is new or changed. One run at a
-    /// time; a second call while one runs does nothing.
-    func run(chosen: ChosenFolder?) {
+    /// time; one asked for while it goes follows it. With `folderAway` there is
+    /// a chosen folder that cannot be read now: what was read in it is kept.
+    func run(chosen: ChosenFolder?, folderAway: Bool = false) {
         guard task == nil else {
-            runAgain = .some(chosen)
+            runAgain = (chosen, folderAway)
             return
         }
         error = nil
@@ -120,8 +121,8 @@ final class LibraryIndexer {
         progress = IndexingProgress(done: 0, total: 0, current: "", stage: .listing)
         let recognizer = PageOCR.reader
         let languages = Self.ocrLanguages
-        let worker = Worker(index: index, documentsFolder: documentsFolder, chosen: chosen, thumbnailsFolder: thumbnailsFolder,
-                            knownKeysURL: knownKeysURL, recognizer: recognizer, languages: languages)
+        let worker = Worker(index: index, documentsFolder: documentsFolder, chosen: chosen, folderAway: folderAway,
+                            thumbnailsFolder: thumbnailsFolder, knownKeysURL: knownKeysURL, recognizer: recognizer, languages: languages)
         task = Task.detached(priority: .utility) { [weak self] in
             let outcome = await worker.run { progress in
                 await MainActor.run { self?.progress = progress }
@@ -144,7 +145,7 @@ final class LibraryIndexer {
                 self.giveCarriedTags()
                 if let again = self.runAgain {
                     self.runAgain = nil
-                    self.run(chosen: again)
+                    self.run(chosen: again.chosen, folderAway: again.folderAway)
                 }
             }
         }
@@ -198,13 +199,20 @@ final class LibraryIndexer {
         tagsToCarry = [:]
         stop()
         await task?.value
-        let keys = Array(catalog.keys)
-        try? await index.forget(keys: keys)
+        // Those of a folder that cannot be read now are in the index, and not
+        // in the catalog.
+        let keys = Set(catalog.keys).union(Self.knownKeys(at: knownKeysURL))
+        try? await index.forget(keys: Array(keys))
         await SpotlightIndex.deleteAll()
         catalog = [:]
         stats = .empty
         try? FileManager.default.removeItem(at: knownKeysURL)
         try? await index.save()
+    }
+
+    /// The keys the index held after the last run.
+    nonisolated private static func knownKeys(at url: URL) -> [String] {
+        (try? JSONDecoder().decode([String].self, from: Data(contentsOf: url))) ?? []
     }
 
     // MARK: - Tags and rules
@@ -242,17 +250,19 @@ final class LibraryIndexer {
         let index: LibraryIndex
         let documentsFolder: URL
         let chosen: ChosenFolder?
+        let folderAway: Bool
         let thumbnailsFolder: URL
         let knownKeysURL: URL
         let recognizer: any PageTextReading
         let languages: [String]
         private(set) var listedFiles: [LibraryFile] = []
 
-        init(index: LibraryIndex, documentsFolder: URL, chosen: ChosenFolder?, thumbnailsFolder: URL, knownKeysURL: URL,
-             recognizer: any PageTextReading, languages: [String]) {
+        init(index: LibraryIndex, documentsFolder: URL, chosen: ChosenFolder?, folderAway: Bool, thumbnailsFolder: URL,
+             knownKeysURL: URL, recognizer: any PageTextReading, languages: [String]) {
             self.index = index
             self.documentsFolder = documentsFolder
             self.chosen = chosen
+            self.folderAway = folderAway
             self.thumbnailsFolder = thumbnailsFolder
             self.knownKeysURL = knownKeysURL
             self.recognizer = recognizer
@@ -261,15 +271,18 @@ final class LibraryIndexer {
 
         func run(report: @Sendable (IndexingProgress) async -> Void) async -> Result<IndexingSummary, any Error> {
             var summary = IndexingSummary()
-            let files = LibraryListing.files(documentsFolder: documentsFolder, chosen: chosen)
+            let folder = chosen.map { LibraryListing.folderFiles(of: $0) }
+            let away = folder?.away ?? folderAway
+            let files = LibraryListing.files(documentsFolder: documentsFolder, chosen: nil) + (folder?.files ?? [])
             listedFiles = files
             var progress = IndexingProgress(done: 0, total: files.count, current: "", stage: .reading)
             await report(progress)
 
-            // Documents the index holds that no source holds any more.
+            // Documents the index holds that no source holds any more. Nobody
+            // can say that of a folder that cannot be read.
             let listed = Set(files.map(\.key))
-            let known = (try? JSONDecoder().decode([String].self, from: Data(contentsOf: knownKeysURL))) ?? []
-            let gone = known.filter { !listed.contains($0) }
+            let known = LibraryIndexer.knownKeys(at: knownKeysURL)
+            let gone = known.filter { !listed.contains($0) && !(away && $0.hasPrefix(LibrarySource.folder.keyPrefix)) }
             if !gone.isEmpty {
                 try? await index.forget(keys: gone)
                 await SpotlightIndex.delete(keys: gone)

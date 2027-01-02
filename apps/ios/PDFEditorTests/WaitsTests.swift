@@ -167,9 +167,11 @@ final class WaitsTests: XCTestCase {
             library.refresh()
             await library.prepareIndex()
             library.indexNow()
-            let read = try await until { library.indexer?.summary != nil && library.indexer?.isRunning == false }
+            // The run over My documents can come first, and the folder's after it.
+            let read = try await until {
+                library.indexer?.summary != nil && library.indexer?.isRunning == false && library.indexer?.catalog[key] != nil
+            }
             XCTAssertTrue(read, "start \(start)")
-            XCTAssertNotNil(library.indexer?.catalog[key], "start \(start)")
             XCTAssertEqual(library.indexer?.summary?.forgotten, 0, "start \(start)")
             XCTAssertEqual(library.indexer?.summary?.added, start == 1 ? 1 : 0, "start \(start)")
         }
@@ -180,6 +182,41 @@ final class WaitsTests: XCTestCase {
         XCTAssertTrue(shown)
         XCTAssertNil(library.error)
         library.closeDocument()
+    }
+
+    /// A folder that cannot be read just now (OneDrive signed out) is not an
+    /// empty one: what was read in it is still found, and what is new in My
+    /// documents is read all the same. "Delete everything" takes that too.
+    func testAFolderOutOfReachIsNotForgotten() async throws {
+        _ = try put(Self.invoice, in: outside, as: "Invoice.pdf")
+        try ChosenFolder.choose(outside)
+        let before = self.library()
+        before.refresh()
+        await before.prepareIndex()
+        before.indexNow()
+        let read = try await until { before.indexer?.isRunning == false && before.indexer?.catalog["folder/Invoice.pdf"] != nil }
+        XCTAssertTrue(read)
+
+        let readable = try FileManager.default.attributesOfItem(atPath: outside.path)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: outside.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: readable[.posixPermissions] ?? 0o755], ofItemAtPath: outside.path) }
+        _ = try put(Self.invoice, in: documents, as: "New.pdf")
+        let library = self.library()
+        library.refresh()
+        await library.prepareIndex()
+        library.indexNow()
+        let new = try await until { library.indexer?.isRunning == false && library.indexer?.catalog.keys.contains { $0.hasSuffix("New.pdf") } == true }
+        XCTAssertTrue(new, "a new file was not read while the folder is out of reach")
+        // A run that follows the folder's list ends as well.
+        try await Task.sleep(for: .seconds(1))
+        _ = try await until { library.indexer?.isRunning == false }
+        let indexer = try XCTUnwrap(library.indexer)
+        let kept = try? await indexer.index.document(key: "folder/Invoice.pdf")
+        XCTAssertNotNil(kept, "the folder's papers were forgotten")
+
+        await indexer.deleteEverything()
+        let left = try? await indexer.index.document(key: "folder/Invoice.pdf")
+        XCTAssertNil(left)
     }
 
     // MARK: - Save
