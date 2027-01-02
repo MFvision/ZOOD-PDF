@@ -21,6 +21,8 @@
 # STAND_IN_FAULT    what this "app" gets wrong, to see the check catch it:
 #                   no-front:<name>  that file is not said to be in front
 #                   save-fails       the open-save check cannot write
+#                   two-windows      a start handed over by another one makes
+#                                    a window of its own (L176)
 STAND_IN_STATE="${STAND_IN_STATE:?the folder this stand-in keeps its state in}"
 mode="${STAND_IN_MODE:-windows}"; fault="${STAND_IN_FAULT:-}"
 mkdir -p "$STAND_IN_STATE/spool"
@@ -31,7 +33,7 @@ log() {
 }
 names() { local out="" f; for f in "$@"; do out="$out${out:+, }\"$f\""; done; printf '[%s]' "$out"; }
 # "A window is showing": a file the stand-in for the window list looks for.
-show() { : > "$STAND_IN_STATE/window.$$"; }
+show() { : > "$STAND_IN_STATE/window.$$.main"; }
 # A file's name as the system hands it over. macOS sends it with its marks
 # apart: "إ" (one letter) arrives as "ا" and a hamza of its own (U+0655), so
 # that is how the app's log spells it there. The first real run on a Mac
@@ -71,6 +73,8 @@ done
 # One copy runs (tauri-plugin-single-instance): a second launch hands over and
 # ends. The first copy runs while the program with its number is this one (an
 # ended copy has an empty command line; another program has another's).
+# Several starts at once take turns, so that one of them is the first.
+exec 9> "$STAND_IN_STATE/turn"; flock 9
 if [ "$mode" = windows ] && [ -f "$STAND_IN_STATE/primary" ] \
   && { tr '\0' '\n' < "/proc/$(cat "$STAND_IN_STATE/primary")/cmdline"; } 2>/dev/null | grep -qxF "$0"; then
   tmp="$STAND_IN_STATE/spool/.$$"
@@ -79,6 +83,7 @@ if [ "$mode" = windows ] && [ -f "$STAND_IN_STATE/primary" ] \
   exit 0
 fi
 echo $$ > "$STAND_IN_STATE/primary"
+exec 9>&-
 log "command line files = $(names "${files[@]}")"
 # open_queue::editor_at_start: no window for a background start without files.
 if [ "$background" = 0 ] || [ ${#files[@]} -gt 0 ]; then show; fi
@@ -95,6 +100,7 @@ while :; do
     fi
     # open_queue::editor_for_second_launch.
     if [ ${#got[@]} -gt 0 ] || [ "$from_background" = 0 ]; then show; fi
+    [ "$fault" != two-windows ] || : > "$STAND_IN_STATE/window.$$.another"
     for f in "${got[@]}"; do opened "$f"; done
   done
   sleep 0.1
