@@ -10,9 +10,9 @@ import { normalize } from '../ai/chat/commands';
  * thing of the page that is missing belongs in these two lists, which is
  * one word, and not a sentence in a rule.
  */
-const PART_EN = String.raw`(?:(?:sub)?titles?|(?:sub)?headings?|headlines?|headers?|footers?|footnotes?|paragraphs?|tables?|rows?|columns?|cells?|(?:text |tick |check ?)box(?:es)?|check ?marks?|ticks?|fields?|signatures?|initials|stamps?|seals?|logos?|letterheads?|word(?! (?:files?|documents?|docs?|lists?|counts?)\b)|sentences?|phrases?|lines?|margins?|borders?|page (?:numbers?|backgrounds?|borders?|titles?)|background of the page|pictures?|images?|photos?|charts?|graphs?|drawings?|shapes?|arrows?|captions?|clauses?|bullets?|watermarks?|dates?|amounts?|totals?|subtotals?|prices?|sums?|salary|salaries|percentages?|phone numbers?|digits|numbers?(?! of\b)|spacing|spaces|(?:\S+ s|client|customer|company|employee|supplier|vendor|tenant|owner|manager|sender|receiver|patient|student|person|his|her|their) (?:full |first |last |old )?names?|names? of the (?!app|files?|results?)\S+)`;
+const PART_EN = String.raw`(?:(?:sub)?titles?|(?:sub)?headings?|headlines?|headers?|footers?|footnotes?|paragraphs?|tables?|rows?|columns?|cells?|(?:text |tick |check ?)box(?:es)?|check ?marks?|ticks?|fields?|signatures?|initials|stamps?|seals?|logos?|letterheads?|word(?! (?:files?|documents?|docs?|lists?|counts?)\b)|sentences?|phrases?|lines?|margins?|borders?|page (?:numbers?|backgrounds?|borders?|titles?)|background of the page|pictures?|images?|photos?|charts?|graphs?|drawings?|shapes?|arrows?|captions?|clauses?|bullets?|notes?|comments?|annotations?|watermarks?|dates?|amounts?|totals?|subtotals?|prices?|sums?|salary|salaries|percentages?|phone numbers?|digits|numbers?(?! of\b)|spacing|spaces|(?:\S+ s|client|customer|company|employee|supplier|vendor|tenant|owner|manager|sender|receiver|patient|student|person|his|her|their) (?:full |first |last |old )?names?|names? of the (?!app|files?|results?)\S+)`;
 const PART_AR =
-  '(?:عنوان|عناوين|ترويسه|تذييل|فقره|فقرات|جدول|جداول|صف|صفوف|عمود|اعمده|خليه|خلايا|خانه|خانات|حقل|حقول|مربع|توقيع|تواقيع|ختم|اختام|شعار|لوقو|لوجو|كلمه(?! (?:ال)?(?:سر|مرور))|كلمات(?! (?:ال)?(?:سر|مرور))|جمله|جمل|سطر|سطور|اسطر|هامش|هوامش|حاشيه|صوره|صور|رسم|رسمه|رسمات|مخطط|بند|بنود|ماده|نقطه|نقاط|سهم|اطار|علامه|تاريخ|تواريخ|مبلغ|مبالغ|اجمالي|مجموع|سعر|اسعار|راتب|رواتب|نسبه|بصمه|ارقام|رقم|مسافات|امضاء|امضا)';
+  '(?:عنوان|عناوين|ترويسه|تذييل|فقره|فقرات|جدول|جداول|صف|صفوف|عمود|اعمده|خليه|خلايا|خانه|خانات|حقل|حقول|مربع|توقيع|تواقيع|ختم|اختام|شعار|لوقو|لوجو|كلمه(?! (?:ال)?(?:سر|مرور))|كلمات(?! (?:ال)?(?:سر|مرور))|جمله|جمل|سطر|سطور|اسطر|هامش|هوامش|حاشيه|صوره|صور|رسم|رسمه|رسمات|مخطط|بند|بنود|ماده|ملاحظه|ملاحظات|تعليق|تعليقات|نقطه|نقاط|سهم|اطار|علامه|تاريخ|تواريخ|مبلغ|مبالغ|اجمالي|مجموع|سعر|اسعار|راتب|رواتب|نسبه|بصمه|ارقام|رقم|مسافات|امضاء|امضا)';
 /** A part that is one by what follows: «خلفية الصفحة», «رقم الصفحة», «اسم العميل», «شعار الشركة». */
 const JOINED_AR = `(?:(?:خلفيه|ارضيه|تذييل|ترويسه|عنوان|رقم|ارقام|راس|ذيل|اسفل|اعلي|حدود|اطار|لون|هامش|هوامش) (?:ال|هال)?(?:صفحه|صفحات|ورقه|اوراق)|(?:اسم|اسامي|اسماء|توقيع|شعار|ختم|تاريخ|رقم|عنوان|صوره|راتب|مبلغ|سطر|جدول|بند) (?:ال|هال)(?!تطبيق|برنامج|نتائج|ملفات|ايقونات|حلقه)\\S+|(?:اول|ثاني|ثالث|اخر) ${PART_AR})`;
 
@@ -43,7 +43,9 @@ const ASKED_AR = new RegExp(
 // The text itself, in another colour or language; bigger, it may be ZOOD's own that is meant.
 const THE_TEXT = new RegExp(
   String.raw`^${DO_EN} (?:the |this |that |all the |my )?(?:text|writing|letters|font)(?: to be| to| into| in)? (?:${COLOUR_EN}|bold|italic|arabic|english)(?= |$)|` +
-    `^${DO_AR} (?:لون )?(?:ال|هال|هذا ال)(?:نص|كتابه|حروف)(?: (?:الي|ل))? (?:${COLOUR_AR}|(?:بال|ب|ال|لل)(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي))(?= |$)`,
+    `^${DO_AR} (?:لون )?(?:ال|هال|هذا ال)(?:نص|كتابه|حروف)(?: (?:الي|ل))? (?:${COLOUR_AR}|(?:بال|ب|ال|لل)(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي))(?= |$)|` +
+    // «الكلام» is also what ZOOD says aloud: the page's when it has a colour, or a place («اللي فوق»).
+    `^${DO_AR} (?:لون )?(?:ال|هال)كلام(?: اللي(?: \\S+){1,3}?)? (?:الي |باللون |لون |ب)?(?:ال)?${COLOUR_AR}(?= |$)|^${DO_AR} (?:لون )?(?:ال|هال)كلام اللي (?:فوق|تحت|في|بال|ب|علي|قدامي|يمين|يسار)\\S*(?= |$)`,
 );
 
 const bare = (words: string) => normalize(words).replace(/['’]/g, ' ').replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/ +/g, ' ').trim();
