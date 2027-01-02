@@ -17,7 +17,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 417 | 6 (L100, L104, L124, L142, L154, L162) | 12 | 45 | 3 (L186, L191, L194) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 417 | 7 (L100, L104, L124, L142, L154, L162, L164) | 12 | 44 | 3 (L186, L191, L194) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -88,7 +88,7 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 30. L152: An Arabic line ending in a short English word on a page set from the left is read with that word first (rare). *being fixed*
 31. L153: Coming back to a tab goes to the top of its page, not to the place inside it (with its builder). *being fixed*
 32. L156: Redact: a second ZOOD window with the Library open can write its older index back, with the word in it (rare; being repaired). *fix built, waiting for a judge*
-33. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (being fixed). *being fixed*
+33. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (being fixed). *sent back*
 34. L168: The notice after Redact misses a bookmark or title where the word stands joined to other letters (with its builder). *being fixed*
 35. L169: PDF to Word and Excel: in an Arabic sheet without grid lines whose names take two lines, the line over the table can run into the titles (2 of 1,472; came with a repair). *being fixed*
 36. L165: Edit text and PDF to Word: in PDFs made by the plotting library matplotlib every plain word is read as bold (came with a repair; being fixed). *fix built, waiting for a judge*
