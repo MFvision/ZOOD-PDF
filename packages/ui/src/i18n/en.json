@@ -3119,6 +3119,7 @@
   "wallet.newProfile": "Profile {n}",
   "wallet.profileName": "Profile name",
   "wallet.removeProfile": "Remove “{name}”",
+  "wallet.removeProfileConfirm": "Its details, addresses and bank accounts are removed with it. You can put it back with Undo while ZOOD is open.",
   "wallet.useProfile": "Use the details of",
   "wallet.identity": "Identity",
   "wallet.contact": "Contact",

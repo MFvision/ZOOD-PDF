@@ -7,11 +7,13 @@ import { useI18n } from '../../i18n/useT';
 import type { TKey } from '../../i18n/messages';
 import { FindInDocuments } from './FindInDocuments';
 import { shown, withLessons } from './learn';
+import { untouched } from './mergeWallet';
 import { profileStore } from './store';
 import type { ProfileHome } from './store';
 import { ADDRESS_FIELDS, BANK_FIELDS, DETAIL_SECTIONS, LIMITS, addFact, emptyAddress, emptyBank, isTarget, newProfile, targetWords } from './wallet';
 import type { Address, BankAccount, Target, Wallet, WalletProfile } from './wallet';
-import { forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, typeWallet, useTypedWallet, useWallet, useWalletUnreadable } from './walletState';
+import { changeTakenOut, forgetWallet, keepTypedWallet, leaveTypedWallet, loadWallet, saveWallet, typeWallet, useTakenOut, useTypedWallet, useWallet, useWalletUnreadable } from './walletState';
+import type { TakenOut } from './walletState';
 import './wallet.css';
 
 const WHERE: Record<ProfileHome, TKey> = {
@@ -69,21 +71,12 @@ function Field({
   );
 }
 
-/** What was taken out last, and how it goes back where it was. */
-interface Gone {
-  where: 'profiles' | 'addresses' | 'banks' | 'custom';
-  /** The profile it was, or was part of. */
-  profile: string;
-  name: string;
-  back: (wallet: Wallet) => Wallet;
-}
-
 /**
  * Settings › My details: the Wallet's profiles — each with its identity,
  * contact and work details, its addresses and bank accounts, and details of
  * its own — and the Memory the AI may read. Details are kept as they are
  * typed (`typeWallet`), and Save says so; what is taken out can be put back
- * until the page is left. A fact of the Memory is kept the moment it is added
+ * while ZOOD is open, and a whole profile is asked about first. A fact of the Memory is kept the moment it is added
  * or taken out. All of it encrypted where the device keeps secrets.
  */
 export function WalletEditor() {
@@ -91,11 +84,12 @@ export function WalletEditor() {
   const me = t('wallet.me');
   const saved = useWallet(me);
   const draft = useTypedWallet();
-  const [gone, setGone] = useState<Gone | null>(null);
+  const takenOut = useTakenOut();
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [note, setNote] = useState<TKey | null>(null);
   const [fact, setFact] = useState('');
   const [askForget, setAskForget] = useState(false);
+  const [askRemove, setAskRemove] = useState(false);
   const wallet = draft ?? saved;
   const where = profileStore().where();
   const unreadable = useWalletUnreadable();
@@ -146,10 +140,10 @@ export function WalletEditor() {
   const editList = <K extends 'addresses' | 'banks'>(key: K, index: number, item: WalletProfile[K][number]) =>
     editProfile((p) => ({ ...p, [key]: p[key].map((one, i) => (i === index ? item : one)) }));
 
-  /** Takes one thing out, to be put back where it was for as long as the page is open. */
-  const takeOut = (where: Gone['where'], without: Wallet, back: Gone['back'], name = '') => {
+  /** Takes one thing out, to be put back where it was for as long as ZOOD is open. */
+  const takeOut = (where: TakenOut['where'], without: Wallet, back: TakenOut['back'], name = '') => {
     edit(without);
-    setGone({ where, back, name, profile: profile.id });
+    changeTakenOut((list) => [...list, { where, back, name, profile: profile.id }]);
   };
   const takeOutItem = (key: 'addresses' | 'banks' | 'custom', index: number) => {
     const item = profile[key][index];
@@ -161,23 +155,41 @@ export function WalletEditor() {
       item && 'label' in item ? item.label : '',
     );
   };
-  const putBack = (where: Gone['where']) =>
-    gone?.where === where && (where === 'profiles' || gone.profile === profile.id) && (
+  const removeProfile = () => {
+    const at = wallet.profiles.indexOf(profile);
+    takeOut(
+      'profiles',
+      { ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) },
+      // There already when another window, which had changed it, kept it.
+      (w) => (w.profiles.some((one) => one.id === profile.id) ? w : { ...w, profiles: [...w.profiles.slice(0, at), profile, ...w.profiles.slice(at)] }),
+      profile.name,
+    );
+    setChosenId(null);
+  };
+  /** Each part has its own line, for the last thing taken out of it; once that is back, the one before. */
+  const putBack = (where: TakenOut['where']) => {
+    const gone = takenOut.filter((one) => one.where === where && (where === 'profiles' || one.profile === profile.id)).at(-1);
+    if (!gone) return null;
+    // Full again since: one more would be cut off as it is stored.
+    const full = (where === 'profiles' ? wallet.profiles : profile[where]).length >= LIMITS[where];
+    return (
       <p className="tool-panel-note wallet-gone" role="status">
         <span>{gone.name ? t('wallet.gone.named', { name: gone.name }) : t('wallet.gone')}</span>
         <button
           type="button"
           className="prefs-button"
+          disabled={full}
           onClick={() => {
             edit(gone.back(wallet));
             setChosenId(gone.profile);
-            setGone(null);
+            changeTakenOut((list) => list.filter((one) => one !== gone));
           }}
         >
           {t('edit.undo')}
         </button>
       </p>
     );
+  };
 
   const save = async () => {
     const kept = await keepTypedWallet();
@@ -196,7 +208,6 @@ export function WalletEditor() {
   const forget = async () => {
     try {
       await forgetWallet(me);
-      setGone(null);
       setChosenId(null);
       setNote('profile.forgotten');
     } catch {
@@ -255,18 +266,21 @@ export function WalletEditor() {
             label={t('wallet.removeProfile', { name: profile.name })}
             icon={<Icon of={Trash2} size={14} />}
             showLabel
-            onClick={() => {
-              const at = wallet.profiles.indexOf(profile);
-              takeOut(
-                'profiles',
-                { ...wallet, profiles: wallet.profiles.filter((one) => one.id !== profile.id) },
-                (w) => ({ ...w, profiles: [...w.profiles.slice(0, at), profile, ...w.profiles.slice(at)] }),
-                profile.name,
-              );
-              setChosenId(null);
-            }}
+            onClick={() => (untouched(profile) ? removeProfile() : setAskRemove(true))}
           />
         )}
+        <ConfirmDialog
+          open={askRemove}
+          title={t('wallet.removeProfile', { name: profile.name })}
+          body={t('wallet.removeProfileConfirm')}
+          action={t('prefs.delete')}
+          undoable
+          onCancel={() => setAskRemove(false)}
+          onConfirm={() => {
+            setAskRemove(false);
+            removeProfile();
+          }}
+        />
       </div>
       {putBack('profiles')}
 

@@ -154,6 +154,7 @@ function followOthers(): void {
       const raw = await profileStore().load();
       const kept = readWallet(raw, before.profiles[0]?.name ?? '');
       foundKept = raw !== null && raw !== undefined;
+      if (!foundKept) changeTakenOut(() => []);
       if (current !== null) publish(current === before ? kept : mergeWallets(before, kept, current));
     }).catch(onlyLogged('reading My details again after another window saved them'));
   };
@@ -241,6 +242,37 @@ export function useTypedWallet(): Wallet | null {
   return useSyncExternalStore(subscribe, readTyped, readTyped);
 }
 
+/* ---- What was taken out --------------------------------------------------- */
+
+/** Something the person took out of My details, and how it goes back where it was. */
+export interface TakenOut {
+  where: 'profiles' | 'addresses' | 'banks' | 'custom';
+  /** The profile it was, or was part of. */
+  profile: string;
+  name: string;
+  back: (wallet: Wallet) => Wallet;
+}
+
+/** More than a person takes out at one sitting; each holds what was taken out. */
+const MAX_TAKEN_OUT = 50;
+
+/**
+ * Everything taken out since ZOOD was opened, the newest last. Only the last
+ * one could be put back, and only until the page was left: an address and then
+ * a bank account taken out, and the address was gone for good (2027-01-02).
+ * Kept here and never stored: what was taken out is in no file.
+ */
+let takenOut: readonly TakenOut[] = [];
+
+export function changeTakenOut(change: (list: readonly TakenOut[]) => readonly TakenOut[]): void {
+  takenOut = change(takenOut).slice(-MAX_TAKEN_OUT);
+  for (const listener of listeners) listener();
+}
+
+export function useTakenOut(): readonly TakenOut[] {
+  return useSyncExternalStore(subscribe, readTakenOut, readTakenOut);
+}
+
 /**
  * Takes everything out: every profile, the Memory and what it learnt of
  * labels. The person's own way out when the stored details can never be
@@ -250,6 +282,8 @@ export async function forgetWallet(firstName: string): Promise<void> {
   typeWallet(null);
   await inTurn(() => profileStore().clear());
   foundKept = false;
+  // Forgotten is forgotten: nothing of it waits behind an Undo.
+  changeTakenOut(() => []);
   publish(readWallet(null, firstName));
   if (!isTauriHost()) tellOthers();
   clearFailure('detailsRead');
@@ -262,6 +296,7 @@ const subscribe = (listener: () => void) => {
 const read = () => current;
 const readTrouble = () => unreadable;
 const readTyped = () => typed;
+const readTakenOut = () => takenOut;
 
 export function useWallet(firstName: string): Wallet | null {
   const wallet = useSyncExternalStore(subscribe, read, read);
@@ -282,6 +317,7 @@ export function resetWalletForTests(): void {
   loading = null;
   typeWallet(null);
   writes = Promise.resolve();
+  takenOut = [];
   publish(null);
 }
 

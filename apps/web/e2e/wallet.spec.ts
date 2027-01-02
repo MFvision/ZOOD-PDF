@@ -123,6 +123,11 @@ test.describe('details typed and not saved', () => {
     await name(sheet).fill('Company Person');
     const profiles = sheet.getByRole('tablist', { name: 'Profiles' }).getByRole('tab');
     await sheet.getByRole('button', { name: /^Remove “Profile 2”/ }).click();
+    const question = page.getByRole('dialog', { name: 'Remove “Profile 2”' });
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(profiles).toHaveCount(2);
+    await sheet.getByRole('button', { name: /^Remove “Profile 2”/ }).click();
+    await question.getByRole('button', { name: 'Delete', exact: true }).click();
     await expect(profiles).toHaveCount(1);
     await name(sheet).fill('Salem Changed');
     await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -148,6 +153,46 @@ test.describe('details typed and not saved', () => {
     await expect(profiles).toHaveCount(2);
     await profiles.nth(1).click();
     await expect(again.getByLabel('City', { exact: true })).toHaveValue('Riyadh');
+  });
+
+  test('everything taken out can be put back, also after another page of Settings; Forget leaves nothing to put back', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    const undo = sheet.getByRole('button', { name: 'Undo', exact: true });
+    const cities = sheet.getByLabel('City', { exact: true });
+    await name(sheet).fill('Salem Test');
+    for (const city of ['Riyadh', 'Jeddah']) {
+      await sheet.getByRole('button', { name: 'Add address' }).click();
+      await cities.last().fill(city);
+    }
+    await sheet.getByRole('button', { name: 'Add bank account' }).click();
+    await sheet.getByLabel('Bank', { exact: true }).fill('First Bank');
+    await sheet.getByRole('button', { name: 'Remove this address' }).first().click();
+    await sheet.getByRole('button', { name: 'Remove this address' }).click();
+    await sheet.getByRole('button', { name: 'Remove this bank account' }).click();
+    await expect(cities).toHaveCount(0);
+    await expect(undo).toHaveCount(2);
+
+    const pages = sheet.getByRole('navigation').getByRole('button');
+    await pages.first().click();
+    await pages.filter({ hasText: 'My details' }).click();
+    await undo.first().click();
+    await expect(cities).toHaveValue('Jeddah');
+    await undo.first().click();
+    await expect(cities).toHaveCount(2);
+    await expect(cities.first()).toHaveValue('Riyadh');
+    await undo.click();
+    await expect(sheet.getByLabel('Bank', { exact: true })).toHaveValue('First Bank');
+    await expect(undo).toHaveCount(0);
+
+    // A profile with nothing in it goes without a question.
+    await sheet.getByRole('button', { name: 'Add profile' }).click();
+    await sheet.getByRole('button', { name: /^Remove “Profile 2”/ }).click();
+    await expect(undo).toHaveCount(1);
+    await sheet.getByRole('button', { name: 'Forget all my details and Memory' }).click();
+    await page.getByRole('dialog', { name: 'Forget all my details and Memory' }).getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(name(sheet)).toHaveValue('');
+    await expect(undo).toHaveCount(0);
   });
 
   test('two windows: what each types is kept, and each sees the other\'s', async ({ page, context, stayLocal: _ }) => {

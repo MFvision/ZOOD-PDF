@@ -461,7 +461,9 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
   (`typeWallet` in `ai/profile/walletState.ts`), so ending ZOOD by force loses no more than the last word. A browser asks
   before a page is loaded again in the same instant.
 - **A profile, address, bank account or detail taken out by one click is gone at once**, now that everything is kept. A
-  line with Undo puts it back where it was, until the page is left.
+  line with Undo puts it back where it was. At first only the last one, and only until the page was left; now everything
+  taken out, one after the other, while ZOOD is open (`changeTakenOut`, never stored, emptied by Forget), and a profile
+  with anything in it is asked about first (L221).
 - **Each window held the details as it first read them**: what was saved in Settings was not known to Ask ZOOD's window,
   which then wrote its old copy back. A write now reads the store first and joins the two (`mergeWallet.ts`: what each
   changed since they were the same), and the host tells the other windows (`warraq://details-kept`). Where both changed
@@ -469,6 +471,7 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
   windows; the Memory is part of My details and had the same fault. 0.4.45 has it too, by its code.
 - **After Forget in one window, a detail kept in another that had not heard of it** is the only one there (L206). Written
   whole, that window's copy brought the forgotten ones back. Only if the host's word is lost, a made-up case.
+  The same where a new name had been typed after Forget: what the other window keeps goes to the new profile (L218).
 
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.

@@ -3119,6 +3119,7 @@
   "wallet.newProfile": "ملف {n}",
   "wallet.profileName": "اسم الملف الشخصي",
   "wallet.removeProfile": "حذف «{name}»",
+  "wallet.removeProfileConfirm": "تُحذف معه بياناته وعناوينه وحساباته البنكية. يمكنك إعادته بزر «تراجع» ما دام زود مفتوحًا.",
   "wallet.useProfile": "استخدم بيانات",
   "wallet.identity": "الهوية",
   "wallet.contact": "التواصل",
