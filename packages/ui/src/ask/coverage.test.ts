@@ -4,7 +4,7 @@ import { BOOK_WORDS, TOOL_WORDS, intentOf, partsOf, stepOf } from './book';
 import type { BookEntry } from './book';
 import { FRESH, OWN_WAY, PHRASES, SOMETHING_ELSE } from './coverage.cases';
 import { asksAboutWords, asksForText, asksTheWorld } from './content';
-import { asksOfAnother, asksSomethingElse, saidInPassing } from './elsewhere';
+import { aCommandMayDoIt, asksOfAnother, asksOfThePage, asksSomethingElse, saidInPassing } from './elsewhere';
 import { fuzzyOffers, fuzzyPick } from './fuzzy';
 import { withoutReason } from './reason';
 import { refusal, settingRefused } from './negation';
@@ -62,8 +62,9 @@ function route(words: string, list: BookEntry[]): string {
   const said = intentOf(words);
   const question = !said && QUESTION.test(words.trim());
   // Something no setting does (`elsewhere.ts`): only a command named outright is tried before the models.
+  const ofThePage = asksOfThePage(words);
   const about = asksAboutWords(words) || asksForText(words) || asksSomethingElse(words) || saidInPassing(words) || asksOfAnother(words);
-  if (!question && (about || !settingFirst(withoutReason(words)))) {
+  if (!question && (about || ofThePage || !settingFirst(withoutReason(words)))) {
     const parts = partsOf(words);
     const steps = parts.map((part) => stepOf(part, list));
     if (parts.length && steps.every(Boolean))
@@ -71,16 +72,16 @@ function route(words: string, list: BookEntry[]): string {
   }
   if (about) return 'MODEL';
   words = withoutReason(words);
-  if (said || !/[?؟]/.test(words)) {
+  if (!ofThePage && (said || !/[?؟]/.test(words))) {
     const asked = settingAsked(words, true);
     if (asked) return `setting:${asked.entry.id}=${asked.value ?? ''}`;
     const page = settingsPageAsked(words);
     if (page !== undefined) return `page:${page ?? 'general'}`;
   }
-  if (!question && !asksTheWorld(words)) {
-    const picked = fuzzyPick(words, list);
+  if (!question && !asksTheWorld(words) && (!ofThePage || aCommandMayDoIt(words))) {
+    const picked = fuzzyPick(words, list, true, !ofThePage);
     if (picked) return picked.kind === 'book' ? `book:${picked.step.id}` : `setting:${picked.ask.entry.id}=${picked.ask.value ?? ''}`;
-    const offers = fuzzyOffers(words, list).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
+    const offers = fuzzyOffers(words, list, true, !ofThePage).map((one) => (one.kind === 'book' ? `book:${one.step.id}` : `setting:${one.ask.entry.id}=${one.ask.value ?? ''}`));
     if (offers.length) return `offer: ${offers.join(' , ')}`;
   }
   return 'MODEL';
@@ -119,7 +120,7 @@ describe('Ask ZOOD reach', () => {
 
   it('reaches a setting asked for in a person\'s own way, with a slip or a please', () => {
     const missed = OWN_WAY.map(([words, id]) => [words, id, route(words, entries('en'))] as const).filter(([, id, got]) => !new RegExp(id).test(got));
-    expect(missed).toEqual([]);
+    expect(missed.map(String)).toEqual([]);
   }, 30_000);
 
   it('takes none of its own settings for another program\'s', () => {
@@ -138,6 +139,40 @@ describe('Ask ZOOD reach', () => {
         expect(got, `${lang}, ${list.length} commands`).not.toMatch(/setting:|page:/);
       }
     }
+  });
+
+  /**
+   * Something asked of one thing on the page turned ZOOD itself: «خل العنوان أسود» made the whole app dark and
+   * «خل العنوان بالإنجليزي» made it English, each at once and with a tick (the computer extra judge, 2027-01-01: 41
+   * of 210 in this grid). Every thing with every change, so that the next thing is not missed for the last.
+   */
+  it('turns nothing of its own for what is asked of a thing on the page', () => {
+    const taken: string[] = [];
+    const things = ['العنوان', 'الفقرة', 'الجدول', 'التوقيع', 'الشعار', 'الكلمة', 'السطر الأول', 'الهامش', 'خلفية الصفحة', 'الخانة', 'الختم', 'رقم الصفحة', 'اسم العميل', 'التاريخ', 'المبلغ', 'الصورة', 'تذييل الصفحة', 'شعار الشركة'];
+    const parts = ['title', 'paragraph', 'table', 'signature', 'logo', 'word', 'first line', 'margin', 'page background', 'cell', 'stamp', 'page number', "client's name", 'date', 'amount', 'picture', 'footer', 'company logo'];
+    const asked = [
+      ...things.flatMap((one) => [`غير لون ${one} إلى أحمر`, `كبر ${one}`, `خل ${one} بالإنجليزي`, `صغر ${one} شوي`, `اخف ${one}`, `حط ${one} على اليمين`, `خل ${one} أسود`, `أبي ${one} يكون أكبر`]),
+      ...parts.flatMap((one) => [`change the colour of the ${one} to red`, `make the ${one} bigger`, `put the ${one} in arabic`, `make the ${one} smaller`, `hide the ${one}`, `move the ${one} to the right`, `make the ${one} black`, `I want the ${one} in blue`]),
+    ];
+    for (const words of asked) for (const list of [entries('ar'), []]) {
+      const got = route(words, list);
+      if (/setting:|page:/.test(got)) taken.push(`${words} → ${got}`);
+      // Nor is the view turned, as if the page had been asked for.
+      if (/book:(?:zoom|tool-compress)/.test(got)) taken.push(`${words} → ${got}`);
+    }
+    expect([...new Set(taken)]).toEqual([]);
+  }, 60_000);
+
+  // One word in common was enough: «الصفحات» opened the page list, «أرقام» the page numbers, "documents" the library.
+  it.each([
+    ['ابي الصفحات صور', 'tool-export'], ['ابي أطمس أرقام الجوالات', 'tool-redact'], ['join these documents', 'tool-combine'], ['ضيف خانات تعبئة على الملف', 'tool-prepareForm'],
+    ['fill this form with my details', 'tool-fillSign'], ['حط قفل على هالملف', 'tool-protect'],
+  ])('"%s" is %s in ZOOD PDF', (words, id) => expect(route(words, entries('ar'))).toBe(`book:${id}`));
+
+  it('guesses no command for one thing on the page that is to look otherwise, and still finds the one that puts it there', () => {
+    for (const words of ['make this heading bigger', 'align the table to the left', 'move the date up', 'المبلغ خله أحمر', 'لو سمحت كبر الشعار', "change the manager's name to Sara"]) expect(route(words, entries('en')), words).toBe('MODEL');
+    for (const [words, id] of [['put page numbers at the bottom', 'tool-pageMarks'], ['خل الخانات قابلة للتعبئة', 'tool-prepareForm'], ['اخف العنوان', 'tool-redact']] as const) expect(route(words, entries('ar')), words).toBe(`book:${id}`);
+    expect(route('put my signature at the bottom', entries('en'))).toContain('tool-fillSign');
   });
 
   it('takes nothing that goes on to ask for something as said in passing', () => {

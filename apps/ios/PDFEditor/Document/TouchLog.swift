@@ -1,4 +1,5 @@
 #if DEBUG
+import notify
 import PDFKit
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -107,15 +108,33 @@ final class TouchLog: UIGestureRecognizer {
     private func note(_ what: String) {
         guard let file else { return }
         guard let pages = view as? PDFView else {
-            if let scroller { return write("\(what), a bare scroll view, now \(scroller.zoomScale)\n", to: file) }
+            if let scroller { return Self.write("\(what), a bare scroll view, now \(scroller.zoomScale)\n", to: file) }
             return
         }
         let inner = scroller.map { "scroll view \($0.zoomScale) of \($0.minimumZoomScale) to \($0.maximumZoomScale)\($0.isZooming ? " zooming" : "")" } ?? "no scroll view"
         let line = "\(what), \(inner), \(pages.autoScales ? "fitted" : "free"), from \(pages.minScaleFactor) to \(pages.maxScaleFactor), now \(pages.scaleFactor)\n"
-        write(line, to: file)
+        Self.write(line, to: file)
     }
 
-    private func write(_ line: String, to file: URL) {
+    /// The file a test named.
+    private static let named: URL? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-warraqTouchLog"), arguments.indices.contains(flag + 1) else { return nil }
+        return URL(filePath: arguments[flag + 1])
+    }()
+
+    /// A line from elsewhere in the app, for a test that named the file.
+    static func say(_ what: String) {
+        if let named { write("\(what)\n", to: named) }
+    }
+
+    /// Tells the test that a list begins to glide, the moment it does: a test
+    /// that waited a set time came before the flick or after the glide.
+    static func glideBegins() {
+        if named != nil { notify_post("app.warraq.glide") }
+    }
+
+    private static func write(_ line: String, to file: URL) {
         guard let handle = try? FileHandle(forWritingTo: file) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()

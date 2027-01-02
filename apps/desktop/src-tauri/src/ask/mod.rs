@@ -1567,6 +1567,47 @@ pub fn ask_moment(state: State<'_, AskState>) -> MomentView {
     }
 }
 
+/// The most files measured for one question.
+const MOST_SIZED: usize = 500;
+
+/// A selected file and its size; no size for a folder, or for a file that
+/// has gone or cannot be read.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct SizedFile {
+    pub name: String,
+    pub bytes: Option<u64>,
+}
+
+fn sizes_of(files: &[PathBuf]) -> Vec<SizedFile> {
+    files
+        .iter()
+        .take(MOST_SIZED)
+        .filter_map(|path| {
+            Some(SizedFile {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                bytes: std::fs::metadata(path)
+                    .ok()
+                    .filter(|found| found.is_file())
+                    .map(|found| found.len()),
+            })
+        })
+        .collect()
+}
+
+/// How big the selected files are, read from the disk when it is asked.
+/// Off the main thread: they may be on a slow drive of the network.
+#[tauri::command(async)]
+pub fn ask_file_sizes(state: State<'_, AskState>) -> Vec<SizedFile> {
+    let files = state
+        .moment
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .files
+        .clone()
+        .unwrap_or_default();
+    sizes_of(&files)
+}
+
 /// The window in front at the tap, as a PNG, for the island to read its
 /// words with the app's own recogniser when the model reads text only.
 /// Encoded off the main thread, and without holding the moment meanwhile.
@@ -1899,6 +1940,23 @@ mod focus {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_size_is_read_from_the_file_or_not_given() {
+        let dir = std::env::temp_dir().join(format!(
+            "zood-ask-sizes-{}",
+            crate::remote::seal::random_id()
+        ));
+        std::fs::create_dir_all(dir.join("Folder")).unwrap();
+        std::fs::write(dir.join("عقد.pdf"), vec![0u8; 3000]).unwrap();
+        let asked = ["عقد.pdf", "Folder", "gone.pdf"].map(|name| dir.join(name));
+        let sizes = sizes_of(&asked);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let bytes: Vec<_> = sizes.iter().map(|one| one.bytes).collect();
+        assert_eq!(bytes, [Some(3000), None, None]);
+        assert_eq!(sizes[0].name, "عقد.pdf");
+        assert_eq!(sizes_of(&vec![dir; MOST_SIZED + 5]).len(), MOST_SIZED);
+    }
 
     #[test]
     fn settings_that_cannot_be_written_say_so() {

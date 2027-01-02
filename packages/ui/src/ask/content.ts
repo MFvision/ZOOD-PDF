@@ -7,6 +7,8 @@
  * A request that says "setting" is about Settings, and is left to them.
  */
 
+import { toolCommand } from './agent';
+
 /** Lower case, without Arabic's marks and with one alef; «ى» kept, so «رد على» is not «رد علي». */
 function simple(text: string): string {
   return text
@@ -131,5 +133,7 @@ export function asksAGeneralQuestion(words: string): boolean {
   if (!said || SETTING.test(said) || HERE.test(said)) return false;
   // "Type my usual greeting": wanted where the person writes, not as an answer.
   if (asksAboutWords(words) || asksToReadOut(words) || /^(?:please )?(?:type|insert|paste) /.test(said)) return false;
+  // «ممكن تضغط الملف؟»: a tool asked for politely; the question mark made it one to answer in words (2027-01-01).
+  if (toolCommand(words) !== null) return false;
   return QUESTION.test(said) || asksTheWorld(words) || (TEXT.test(said) && !ITS_GREETING.test(said));
 }

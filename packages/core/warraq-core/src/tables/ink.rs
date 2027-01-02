@@ -52,10 +52,17 @@ pub(super) struct Mark {
     pub x1: f32,
     pub space: bool,
     digit: bool,
+    /// Whether it is a small letter, which a cell's text seldom begins with.
+    pub small: bool,
     kind: Kind,
 }
 
 impl Mark {
+    /// Whether it is no letter: a digit, or a sign as figures have.
+    pub fn is_of_figure(&self) -> bool {
+        matches!(self.kind, Kind::Digit | Kind::Other)
+    }
+
     /// Whether two letters side by side may be of one word.
     fn goes_with(&self, other: &Mark) -> bool {
         (self.kind == Kind::Rtl) == (other.kind == Kind::Rtl)
@@ -93,6 +100,11 @@ pub(super) struct Stretch {
 }
 
 impl Stretch {
+    /// Whether it has a letter of a script written right to left.
+    pub fn is_arabic(&self) -> bool {
+        self.marks.iter().any(|m| m.kind == Kind::Rtl)
+    }
+
     pub fn middle(&self) -> f32 {
         (self.x0 + self.x1) / 2.0
     }
@@ -457,6 +469,7 @@ pub(super) fn stretches(glyphs: &[PositionedGlyph]) -> Vec<Stretch> {
             x1: g.x + advance,
             space: !text.is_empty() && text.trim().is_empty(),
             digit: text.chars().any(char::is_numeric),
+            small: text.chars().next().is_some_and(char::is_lowercase),
             kind: kind_of(text),
         };
         let joins = match out.last().and_then(|s| Some((s, s.marks.last()?))) {

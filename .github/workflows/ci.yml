@@ -51,6 +51,36 @@ jobs:
       - name: cargo check for wasm32 (one core, two builds)
         run: cargo check --target wasm32-unknown-unknown -p warraq-core
 
+  # The same engine tests with PDFium painting, as the Mac app has it. The job
+  # above draws with our own reader, as Windows, the browser and the iPhone do:
+  # 61 of 648 failed this way and nobody knew (2027-01-01, L145 in
+  # docs/bugs/BUGS.md). The library is the one pypdfium2 carries for Linux.
+  rust-pdfium:
+    name: rust (PDFium, as on a Mac)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: The PDFium library
+        run: |
+          # One fixed version: a newer PDFium may paint otherwise on a day nothing changed here.
+          pip install pypdfium2==5.15.2
+          dir=$(python3 -c 'import importlib.util as u; print(u.find_spec("pypdfium2_raw").submodule_search_locations[0])')
+          test -f "$dir/libpdfium.so"
+          echo "PDFIUM_LIB_DIR=$dir" >> "$GITHUB_ENV"
+      - name: cargo test, PDFium painting
+        working-directory: packages/core
+        # One at a time: side by side, PDFium has failed another test each time.
+        run: cargo test --no-fail-fast -p warraq-render -p warraq-core --features warraq-core/pdfium,warraq-render/pdfium -- --test-threads=1
+
   # (b) The JS side: WASM core, lint and tests of every package, the web host
   #     and the browser extension (zip + Chrome --pack-extension validation).
   web:
@@ -92,17 +122,8 @@ jobs:
         run: pnpm -r --filter './packages/**' build
       - name: Build the web host
         run: pnpm --filter @warraq/web build
-      # Built before the click-through, which loads it into Chrome.
       - name: Build the extension (dist + zip)
         run: pnpm --filter @warraq/extension build
-      # The interface, clicked through in the Google Chrome the runner already
-      # has — the web build, and the extension loaded through DevTools.
-      # Everything the first desktop build shipped broken passed the unit
-      # tests; a tool is not done until a spec in apps/web/e2e proves it.
-      - name: End-to-end click-through
-        run: pnpm --filter @warraq/web e2e
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
       # Ask ZOOD's island, bubble, pointer and glow, and its request history:
       # the desktop interface with the host stood in for and the model's
       # replies scripted (apps/web/e2e/ask-*.mjs), in the same Chrome. Built
@@ -111,19 +132,6 @@ jobs:
         run: pnpm --filter @warraq/web e2e:ask
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-      # What a failed click-through leaves: for each failed test, the page as it
-      # stood (Playwright's error-context.md). Without it a failure seen only on
-      # these machines could not be read: one signature test failed four of the
-      # seven builds of 2026-12-21 and left the one line of its error.
-      - name: Keep what the failed click-through saw
-        if: failure()
-        uses: actions/upload-artifact@v4
-        continue-on-error: true
-        with:
-          retention-days: 7
-          name: warraq-e2e-failures
-          path: apps/web/test-results/**/error-context.md
-          if-no-files-found: ignore
       - name: Validate the extension (manifest keys + Chrome --pack-extension)
         run: pnpm --filter @warraq/extension check
       # The uploads below may not fail the job, so what they used to check
@@ -148,6 +156,63 @@ jobs:
           name: warraq-web
           path: apps/web/dist
           if-no-files-found: error
+
+  # (b2) The interface, clicked through in the Google Chrome the runner already
+  #      has: the web build, and the extension loaded through DevTools.
+  #      Everything the first desktop build shipped broken passed the unit
+  #      tests; a tool is not done until a spec in apps/web/e2e proves it.
+  #      Four machines take a quarter of the specs each: on one it had grown
+  #      to two hours (2027-01-01).
+  clicks:
+    name: clicks (${{ matrix.part }} of 4)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/core
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - name: pnpm install
+        run: pnpm install --frozen-lockfile
+      - name: Build the WASM core
+        run: pnpm build:core
+      - name: Build the web host
+        run: pnpm --filter @warraq/web build
+      - name: Build the extension (dist + zip)
+        run: pnpm --filter @warraq/extension build
+      - name: End-to-end click-through
+        run: pnpm --filter @warraq/web exec playwright test --shard=${{ matrix.part }}/4
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # What a failed click-through leaves: for each failed test, the page as it
+      # stood (Playwright's error-context.md). Without it a failure seen only on
+      # these machines could not be read: one signature test failed four of the
+      # seven builds of 2026-12-21 and left the one line of its error.
+      - name: Keep what the failed click-through saw
+        if: failure()
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          retention-days: 7
+          name: warraq-e2e-failures-${{ matrix.part }}
+          path: apps/web/test-results/**/error-context.md
+          if-no-files-found: ignore
 
   # (c) The Arabic corpus gate: every corpus PDF must open and render in
   #     PDFium (Chrome's engine, our reference). A failure blocks the merge.

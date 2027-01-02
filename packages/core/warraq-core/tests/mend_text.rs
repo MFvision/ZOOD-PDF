@@ -232,14 +232,15 @@ fn a_text_made_to_be_slow_is_not() {
 
 /// Word stretches a line with strokes that lie on each other: each is a
 /// letter of the file, and none is the one before it drawn again. (Of two
-/// letters as close as this the second is the first drawn bold: L65.)
+/// letters as close as this the second is the first drawn bold: L65. And the
+/// letters beside them stand clear: strokes under letters are a form's line: L93.)
 #[test]
 fn strokes_in_a_row_that_overlap_are_all_read() {
     let mut doc = PdfDocument::open(file("coretext-geezapro-paragraphs"), None).unwrap();
     let page = *doc.doc_ref().get_pages().values().next().unwrap();
     let content = Stream::new(
         Dictionary::new(),
-        b"BT /Plain 12 Tf -3.7 Tc 100 500 Td (Bi---l) Tj ET".to_vec(),
+        b"BT /Plain 12 Tf 100 500 Td (Bi) Tj -3.7 Tc (---) Tj 0 Tc (  l) Tj ET".to_vec(),
     );
     let font =
         lopdf::dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" };

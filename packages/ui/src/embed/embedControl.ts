@@ -1,6 +1,8 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { PdfErrorCode, PdfTaskHelper, Task } from '@embedpdf/models';
 import type { PdfErrorReason } from '@embedpdf/models';
+import { headedPage } from '../home/pendingPage';
+import { turnAgain } from './earlyMoves';
 import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
 /**
@@ -30,7 +32,7 @@ interface Scroll {
   getPageChangeState(): { isChanging: boolean; targetPage?: number };
   scrollToPage(options: { pageNumber: number; behavior?: ScrollBehavior }): void;
   getMetrics(): { currentPage: number; visiblePages: number[] };
-  onPageChange: Hook<{ pageNumber: number; totalPages: number }>;
+  onPageChange: Hook<{ documentId?: string; pageNumber: number; totalPages: number }>;
 }
 
 interface History {
@@ -271,6 +273,9 @@ export function pageInView(registry: PluginRegistry): PageInView | null {
   }
 }
 
+/** How far down EmbedPDF's own way to page 1 leaves the pages: the margin above the first one, in pixels. */
+const START_PX = 10;
+
 /**
  * A file just opened back to the top of page 1, after its opening zoom moved
  * the view — unless something has already taken it to another page (a
@@ -281,7 +286,78 @@ export function scrollToStart(registry: PluginRegistry): void {
   if (!scroll || scroll.getCurrentPage() > 1) return;
   const change = scroll.getPageChangeState();
   if (change.isChanging && (change.targetPage ?? 1) > 1) return;
+  const scroller = embedScroller();
+  // Pages one under the other are moved here, and only when they are not at
+  // their start already. EmbedPDF moves the view a frame after it is asked,
+  // and the wheel turned in that frame was taken back (2027-01-01).
+  if (scroller && !commandActive(registry, 'scroll:horizontal')) {
+    if (Math.abs(scroller.scrollTop - START_PX) > 1) scroller.scrollTop = START_PX;
+    return;
+  }
   scroll.scrollToPage({ pageNumber: 1, behavior: 'instant' });
+}
+
+/** How long after its opening zoom is asked for a file may still be laid out anew for it, in milliseconds. */
+export const SETTLING_MS = 600;
+/** The pages have their size and place when neither has changed for this long: the zoom comes up to 140 ms after the first. */
+const LAID_OUT_MS = 200;
+/** More turns of the wheel than a hand makes in that time. */
+const MOST_TURNS = 200;
+/** Ends the one before, and hands over the turns it kept. */
+let settling: (() => WheelEvent[]) | null = null;
+
+/**
+ * The wheel turned while a file's opening zoom is being set is made once it
+ * is. The browser glides for it, and EmbedPDF, moving the view for the zoom to
+ * a place it had worked out before, took the turn back (about one in four at
+ * that moment, 2027-01-01). Asked for twice, for `ms` at most: when the file
+ * comes on screen (`arriving`), and when its zoom is set, which takes over
+ * the turns kept so far. Pages that lie still after that are the browser's.
+ */
+export function keepWheelWhileSettling(registry: PluginRegistry, arriving: boolean, ms: number): void {
+  const before = settling?.() ?? [];
+  // Another file's turns are not made in this one.
+  const kept = arriving ? [] : before;
+  let seen = '';
+  let since = performance.now();
+  const still = () => {
+    const scroller = embedScroller();
+    const now = scroller ? `${scroller.scrollHeight} ${Math.round(scroller.scrollTop)}` : '';
+    if (now !== seen) {
+      seen = now;
+      since = performance.now();
+    }
+    return !arriving && performance.now() - since >= LAID_OUT_MS;
+  };
+  const make = () => kept.splice(0).forEach(turnAgain);
+  const keep = (event: WheelEvent) => {
+    // Ctrl or Cmd with the wheel zooms; one page at a time has its own turns
+    // (`singlePage.ts`); and a turn made here (`turnAgain`) is not kept again.
+    if (!event.isTrusted || event.ctrlKey || event.metaKey || !event.deltaY || !event.cancelable || event.defaultPrevented) return;
+    // On the way to a page, the turn is kept for that page already (`earlyMoves.ts`, `journeys.ts`).
+    if (headedPage() !== null) return;
+    const scroller = embedScroller();
+    if (!scroller || !event.composedPath().includes(scroller) || commandActive(registry, 'scroll:horizontal')) return;
+    if (kept.length === 0 && still()) return;
+    event.preventDefault();
+    if (kept.length < MOST_TURNS) kept.push(event);
+  };
+  window.addEventListener('wheel', keep, { capture: true, passive: false });
+  const look = setInterval(() => {
+    if (still() && kept.length > 0) make();
+  }, 25);
+  const end = () => {
+    clearTimeout(timer);
+    clearInterval(look);
+    window.removeEventListener('wheel', keep, true);
+    if (settling === end) settling = null;
+    return kept;
+  };
+  const timer = setTimeout(() => {
+    end();
+    make();
+  }, ms);
+  settling = end;
 }
 
 /** When, after its opening zoom, a file just opened is put back at its start: until its layout has settled. */
@@ -443,8 +519,14 @@ export function watch(registry: PluginRegistry, { onPage, onHistory, onChange, o
     }
     onHistory(state);
   };
+  const documents = capability<DocumentManager>(registry, 'document-manager');
   const subscriptions = [
-    capability<Scroll>(registry, 'scroll')?.onPageChange(({ pageNumber }) => onPage(pageNumber)),
+    // Of the file on screen only: the one just left says its page once more
+    // after the other has taken its place, and a file of one page was on page
+    // 11 for as long as anyone looked (row G23, 2027-01-01).
+    capability<Scroll>(registry, 'scroll')?.onPageChange(({ documentId, pageNumber }) => {
+      if (documentId === undefined || documentId === documents?.getActiveDocumentId()) onPage(pageNumber);
+    }),
     history?.onHistoryChange(() => {
       readHistory();
       onChange?.();

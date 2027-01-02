@@ -51,6 +51,12 @@ Ubuntu, the fixed Rust version ("Rust version", below) with the `wasm32-unknown-
 4. `cargo check --target wasm32-unknown-unknown -p warraq-core`: the "one core, two builds" gate. A
    feature that compiles only natively fails here (`docs/architecture.md`, Principles).
 
+### `rust-pdfium`: the same engine tests, PDFium painting
+
+The Mac app paints its pages with PDFium (its library is in the bundle); Windows, the browser and the iPhone
+draw with our own reader. The engine's tests run once more that way, with the Linux library of one fixed
+version of `pypdfium2`.
+
 ### `web`: WASM core, interface, web host, extension
 
 Ubuntu, Node 22, pnpm through `pnpm/action-setup` (the version is the `packageManager` field in the
@@ -62,14 +68,15 @@ root `package.json`), Rust and `wasm-pack`.
 4. `pnpm -r --filter './packages/**' build`: typechecks the shared interface (`tsc --noEmit`), which
    neither vitest nor eslint does
 5. `pnpm --filter @warraq/web build` and `pnpm --filter @warraq/extension build`
-6. `pnpm --filter @warraq/web e2e`: Playwright in the Google Chrome the runner already has (no
+6. In a job of its own, `clicks`, on four machines with a quarter of the specs each (one had grown to two
+   hours): `playwright test --shard=n/4`, in the Google Chrome the runner already has (no
    browser download), against `vite preview` on `127.0.0.1:4391`. The specs in `apps/web/e2e` click
    through the interface as a person does, and `extension.spec.ts` loads the built extension into
    Chrome through DevTools (`Extensions.loadUnpacked`)
 7. `pnpm --filter @warraq/extension check`: `scripts/check-manifest.mjs` on the built manifest, then
    `scripts/pack-chrome.mjs`
 8. Artifacts: `warraq-extension` (`apps/extension/dist/warraq-extension.zip`) and `warraq-web`
-   (`apps/web/dist`). When the click-through fails, `warraq-e2e-failures` holds each failed test's
+   (`apps/web/dist`). When the click-through fails, `warraq-e2e-failures-1` to `-4` hold each failed test's
    `error-context.md` (the page as it stood): read it before running the test again
 
 ### `corpus`: the Arabic test files

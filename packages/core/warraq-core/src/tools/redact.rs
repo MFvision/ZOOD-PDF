@@ -13,6 +13,9 @@
 //! of its own that redacts (the iPhone and iPad app); the file is written
 //! whole, as a scrubbed one is.
 //!
+//! Both also count what goes on saying those words where no mark can lie, the
+//! bookmarks and the document's properties (`still_said.rs`), to be told.
+//!
 //! `redact.applyWaiting` does the same with the marks that wait in the file
 //! itself, for a host whose viewer puts them there (the computer and the web).
 //!
@@ -26,6 +29,7 @@ use warraq_pdf::Hidden;
 use warraq_text::{find_in_lines, PositionedGlyph, SearchNormalization, TextLine};
 
 use super::patterns::{Finder, Kind};
+use super::still_said::still_said;
 use super::{args, Reply};
 use crate::{CoreError, Document, LetterInk};
 
@@ -215,8 +219,8 @@ pub(crate) fn match_boxes(line: &TextLine, start: usize, end: usize) -> Vec<Rect
 /// A box round letters, made to reach round the second copies of them too:
 /// what a mark leaves of a title's shadow can still be read. The letters are
 /// those in `r`, the box as the line has it: the one fitted to what they paint
-/// (`Inks::fit`) may no longer hold the middle of each. The shadow goes even
-/// where a letter beside the word goes with it.
+/// (`Inks::fit`) may no longer hold the middle of each. What then lies under
+/// the box of the letters beside is looked at after (`Inks::off_beside`).
 fn with_copies(fitted: Rect, r: Rect, copies: &[((f32, f32), PositionedGlyph)]) -> Rect {
     let first = copies.partition_point(|((_, y), _)| *y < r.y);
     let (mut left, mut top) = (fitted.x, fitted.y);
@@ -279,11 +283,26 @@ pub fn unrotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
 }
 
 /// [`unrotate`] the other way: from the page as stored to the page as shown.
-fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
+pub(crate) fn rotate(r: Rect, rotation: i64, shown: (f32, f32)) -> Rect {
     let (w, h) = shown;
     // The stored page, turned back the rest of the way round.
     let stored = if rotation % 180 == 0 { (w, h) } else { (h, w) };
     unrotate(r, (360 - rotation).rem_euclid(360), stored)
+}
+
+/// Along `line` and across it, and the size of its letters: x and y, or y and
+/// x where the line runs up or down the page. None for a slanting one, whose
+/// boxes are square to the page.
+fn axes(line: &TextLine) -> Option<(usize, usize, f32)> {
+    let Some(turned) = &line.turned else {
+        return Some((0, 1, line.height / 1.2));
+    };
+    let (s, c) = turned.angle.sin_cos();
+    match (s.abs() < 1e-3, c.abs() < 1e-3) {
+        (true, _) => Some((0, 1, turned.size)),
+        (_, true) => Some((1, 0, turned.size)),
+        _ => None,
+    }
 }
 
 /// What the letters of a page paint, to fit a match's boxes to them.
@@ -314,6 +333,121 @@ impl Inks {
         })
     }
 
+    /// Text under a picture is not what one sees there: the picture is, and
+    /// its words are as tall as they are. Text over one is as any other.
+    fn hidden(&self, boxed: &[f32; 4]) -> bool {
+        let seen = |(x, y): &(f32, f32)| {
+            (boxed[0] - 1.0..=boxed[2] + 1.0).contains(x)
+                && (boxed[1] - 1.0..=boxed[3] + 1.0).contains(y)
+        };
+        self.pictures.iter().any(|p| meet(p, boxed)) && !self.letters.iter().any(seen)
+    }
+
+    /// `boxed`, a box made to reach round a word's shadow (`with_copies`),
+    /// brought in along the line to where it no longer takes the letters
+    /// beside the word, nor their shadows. `r` is the word's box as the line
+    /// has it.
+    ///
+    /// In «(الرياض)» with a shadow, the box round the shadow took the letter
+    /// of one bracket and left its shadow, and took the shadow of the other
+    /// (2027-01-01). Every letter of the word and of its shadow still goes:
+    /// the box holds the middle of each. Where it cannot without one beside (a
+    /// shadow that stands further off than the bracket is wide), that one goes
+    /// too, as nothing of the word may stay.
+    fn off_beside(
+        &self,
+        boxed: Rect,
+        r: Rect,
+        li: usize,
+        line: &TextLine,
+        copies: &[((f32, f32), PositionedGlyph)],
+    ) -> Rect {
+        let (Some(own), Some((along, across, size))) = (self.lines.get(li), axes(line)) else {
+            return boxed;
+        };
+        let word = [r.x, r.y, r.x + r.width, r.y + r.height];
+        if self.hidden(&word) {
+            return boxed;
+        }
+        // Each letter of the line, and of its shadows, that has room of its
+        // own (a dot goes with the letter beside it): whether it is of the
+        // word, and where its room begins and ends. One with more of it in the
+        // word than a fifth, as where several letters are drawn as one, is
+        // neither; a quotation mark pulled close to an A has less.
+        let of_word = |middle: f32, wide: f32| {
+            let (from, to) = (middle - wide / 2.0, middle + wide / 2.0);
+            let under = to.min(word[along + 2]) - from.max(word[along]);
+            match (word[along]..=word[along + 2]).contains(&middle) {
+                true => Some(true),
+                false => (under <= 0.2 * wide).then_some(false),
+            }
+        };
+        let mut letters: Vec<(bool, f32, f32)> = vec![];
+        for i in own {
+            if let Some((x, y)) = i.place.filter(|_| i.wide > 0.01 * size) {
+                let (middle, half) = ([x, y][along], i.wide / 2.0);
+                if let Some(own) = of_word(middle, i.wide) {
+                    letters.push((own, middle - half, middle + half));
+                }
+            }
+        }
+        // The copies of this line: all the way along it where it runs across
+        // the page, a few letters past the word where it runs up it.
+        let past = if along == 1 { 3.0 * size } else { 0.0 };
+        let first = copies.partition_point(|((_, y), _)| *y < word[1] - past);
+        for ((x, y), copy) in copies[first..]
+            .iter()
+            .take_while(|((_, y), _)| *y <= word[3] + past)
+        {
+            let p = [*x, *y];
+            if !(word[across]..=word[across + 2]).contains(&p[across])
+                || copy.advance <= 0.01 * copy.size
+            {
+                continue;
+            }
+            let ends = crate::glyph_corners(copy).map(|(x, y)| [x, y][along]);
+            let from = ends.into_iter().fold(f32::MAX, f32::min);
+            let to = ends.into_iter().fold(f32::MIN, f32::max);
+            if let Some(own) = of_word(p[along], to - from) {
+                letters.push((own, from, to));
+            }
+        }
+        let (mut first, mut last) = (f32::MAX, f32::MIN);
+        for (_, from, to) in letters.iter().filter(|l| l.0) {
+            let middle = (from + to) / 2.0;
+            (first, last) = (first.min(middle - INSIDE), last.max(middle + INSIDE));
+        }
+        if first > last {
+            return boxed;
+        }
+        let mut out = [
+            boxed.x,
+            boxed.y,
+            boxed.x + boxed.width,
+            boxed.y + boxed.height,
+        ];
+        for (_, from, to) in letters.iter().filter(|l| !l.0) {
+            let (a, b) = (out[along], out[along + 2]);
+            let may = TOUCHED * (to - from);
+            if b.min(*to) - a.max(*from) <= may {
+                continue;
+            }
+            // Off it on the side where it stands.
+            let (after, before) = (to - may, from + may);
+            if after <= first && (from + to) / 2.0 < first {
+                out[along] = a.max(after);
+            } else if before >= last {
+                out[along + 2] = b.min(before);
+            }
+        }
+        Rect {
+            x: out[0],
+            y: out[1],
+            width: out[2] - out[0],
+            height: out[3] - out[1],
+        }
+    }
+
     /// `r`, a box of a match on line `li`, made to reach every letter of the
     /// match and no letter beside it.
     ///
@@ -328,28 +462,11 @@ impl Inks {
             return r;
         };
         let boxed = [r.x, r.y, r.x + r.width, r.y + r.height];
-        // Text under a picture is not what one sees there: the picture is, and
-        // its words are as tall as they are. Text over one is as any other.
-        let seen = |(x, y): &(f32, f32)| {
-            (boxed[0] - 1.0..=boxed[2] + 1.0).contains(x)
-                && (boxed[1] - 1.0..=boxed[3] + 1.0).contains(y)
-        };
-        if self.pictures.iter().any(|p| meet(p, &boxed)) && !self.letters.iter().any(seen) {
+        if self.hidden(&boxed) {
             return r;
         }
-        // Along the line and across it: x and y, or y and x where the line
-        // runs up or down the page. Of a slanting one, whose boxes are square
-        // to the page, nothing is said.
-        let (along, across, size) = match &line.turned {
-            None => (0, 1, line.height / 1.2),
-            Some(turned) => {
-                let (s, c) = turned.angle.sin_cos();
-                match (s.abs() < 1e-3, c.abs() < 1e-3) {
-                    (true, _) => (0, 1, turned.size),
-                    (_, true) => (1, 0, turned.size),
-                    _ => return r,
-                }
-            }
+        let Some((along, across, size)) = axes(line) else {
+            return r;
         };
         // How far outside the box a letter of the line stands: one that is
         // hardly out may be a letter of the match that leans. Told by its
@@ -403,6 +520,12 @@ impl Inks {
 /// measures a letter some tenths of a point wider than it is: at a tenth, the ا
 /// that follows «الملف» in «الملفات» still went with it, at four it stays.
 const CLEAR: f32 = 0.4;
+/// How much of the room of a letter beside a shadowed word its box may lie
+/// over, as a part: the redaction takes a letter with two fifths of it under a
+/// mark, or its middle (`warraq_pdf::redaction`).
+const TOUCHED: f32 = 0.38;
+/// How far inside the box the middle of each letter of the word stays, in points.
+const INSIDE: f32 = 0.2;
 
 fn meet(a: &[f32; 4], b: &[f32; 4]) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
@@ -518,7 +641,14 @@ fn find(doc: &Document, a: Find) -> Result<Reply, CoreError> {
                 .into_iter()
                 .map(|r| {
                     let fitted = inks.as_ref().map_or(r, |inks| inks.fit(r, li, &lines[li]));
-                    unrotate(with_copies(fitted, r, &copies), rotation, shown)
+                    let boxed = match &inks {
+                        Some(inks) if !copies.is_empty() => {
+                            let boxed = with_copies(fitted, r, &copies);
+                            inks.off_beside(boxed, r, li, &lines[li], &copies)
+                        }
+                        _ => with_copies(fitted, r, &copies),
+                    };
+                    unrotate(boxed, rotation, shown)
                 })
                 .collect();
             found.push(Found {
@@ -773,6 +903,46 @@ fn letters_under(
     Ok(letters)
 }
 
+/// Whose each dot and vowel sign on `pages` is, as their ink tells it. Asked
+/// for only when a redaction met one between a letter that goes and one that
+/// stays: drawing every letter of a page costs more than redacting it.
+///
+/// A page that cannot be read tells nothing, and its signs go with either
+/// letter, as they did in the redaction that asked.
+fn signs_on(
+    doc: &warraq_pdf::PdfDocument,
+    pdf: &[u8],
+    password: Option<&str>,
+    pages: std::collections::BTreeSet<usize>,
+) -> Vec<warraq_pdf::SignOf> {
+    let Ok(read) = Document::open(pdf.to_vec(), password) else {
+        return vec![];
+    };
+    let mut out = vec![];
+    for page in pages {
+        let (Ok(signs), Ok(shown)) = (read.signs_of(page), read.page_size(page)) else {
+            continue;
+        };
+        let rotation = doc.page_rotation(page).unwrap_or(0);
+        let stored = |(x, y): (f32, f32)| {
+            let at = Rect {
+                x,
+                y,
+                width: 0.0,
+                height: 0.0,
+            };
+            let at = unrotate(at, rotation, shown);
+            (at.x, at.y)
+        };
+        out.extend(signs.iter().map(|[sign, letter]| warraq_pdf::SignOf {
+            page,
+            sign: stored(*sign),
+            letter: stored(*letter),
+        }));
+    }
+    out
+}
+
 fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
     let pdf = std::sync::Arc::new(pdf);
     let doc = warraq_pdf::PdfDocument::open(pdf.clone(), a.password.as_deref())?;
@@ -808,7 +978,17 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
         })
         .collect();
     let letters = letters_under(&pdf, a.password.as_deref(), &doc, &areas)?;
-    let (bytes, r) = doc.waiting_applied(&chosen, &letters)?;
+    let boxes: Vec<(usize, [f32; 4])> = chosen
+        .iter()
+        .flat_map(|w| w.boxes.iter().map(|b| (w.page, *b)))
+        .collect();
+    let still = still_said(&doc, a.password.as_deref(), &boxes);
+    let (mut bytes, mut r) = doc.waiting_applied(&chosen, &letters, &[])?;
+    if r.between > 0 {
+        let pages = chosen.iter().map(|w| w.page).collect();
+        let signs = signs_on(&doc, &pdf, a.password.as_deref(), pages);
+        (bytes, r) = doc.waiting_applied(&chosen, &letters, &signs)?;
+    }
     Ok(Reply::of(&serde_json::json!({
         "applied": chosen.len(),
         "pages": r.pages,
@@ -820,6 +1000,8 @@ fn apply_waiting(pdf: Vec<u8>, a: ApplyWaiting) -> Result<Reply, CoreError> {
         "annotations": r.annotations,
         "comments": r.comments,
         "fields": r.fields,
+        "bookmarksSaying": still.bookmarks,
+        "propertiesSaying": still.properties,
         "signed": signed,
         "size": bytes.len(),
     }))?
@@ -869,7 +1051,14 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 .flat_map(|m| m.rects.iter().map(|r| (m.page, *r)))
                 .collect();
             let letters = letters_under(&pdf, a.password.as_deref(), &doc, &areas)?;
-            let (bytes, r) = doc.redacted_with(&marks, fill, &letters)?;
+            let boxes: Vec<(usize, [f32; 4])> = marks.iter().map(|m| (m.page, m.rect)).collect();
+            let still = still_said(&doc, a.password.as_deref(), &boxes);
+            let (mut bytes, mut r) = doc.redacted_knowing(&marks, fill, &letters, &[])?;
+            if r.between > 0 {
+                let pages = marks.iter().map(|m| m.page).collect();
+                let signs = signs_on(&doc, &pdf, a.password.as_deref(), pages);
+                (bytes, r) = doc.redacted_knowing(&marks, fill, &letters, &signs)?;
+            }
             Ok(Reply::of(&serde_json::json!({
                 "pages": r.pages,
                 "glyphs": r.glyphs,
@@ -880,6 +1069,8 @@ pub fn call_static(name: &str, json: &str, blobs: Vec<Vec<u8>>) -> Result<Reply,
                 "annotations": r.annotations,
                 "comments": r.comments,
                 "fields": r.fields,
+                "bookmarksSaying": still.bookmarks,
+                "propertiesSaying": still.properties,
                 "signed": signed,
                 "size": bytes.len(),
             }))?

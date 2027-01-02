@@ -4,7 +4,7 @@
  * the rule of the day before left 60 with nothing beside them, and the new one 20 before it was mended for them.
  * Left out, because it still reads them wrong: "is the laundry picked up yet or do I go" and «مين نسى يسقي الزيتونة» with
  * nothing beside them; a needless line beside "why isn't the sum right on page 3", "should my CV have a photo",
- * "do cats like milk" and «بين مين العقد».
+ * "do cats like milk", «بين مين العقد» and «ليش ما أحد يقدر يطبع الملف» ("the file is protected from printing").
  */
 export const KINDLY_ORDERED: ReadonlyArray<readonly [asked: string, said: string]> = [
   // Done in other words than the question's (the third judge's fresh list, 2027-01-01, and ours after it).
@@ -99,6 +99,41 @@ export const KINDLY_ORDERED: ReadonlyArray<readonly [asked: string, said: string
   ['وش يخليك ترد على الخياط','الخياط وصله الرد.'],
   ['هل لازم نخلي السيرفر شغال','السيرفر مقفل.'],
   ['متى نعلم الجيران عن الأشغال','الجيران عندهم علم.'],
+  // Asked of what nobody has done, or is yet to come, and told of as done (row K54): the third judge's six, then ours.
+  ["why has nobody renewed the car insurance yet", "The car insurance is renewed for another year."],
+  ["did the refund to the customer ever go out", "It went out a moment ago."],
+  ["ليش ما أحد جدد رخصة السيارة", "الرخصة متجددة لسنة."],
+  ["مين بيبلغ المدرسة إن سارة غايبة", "المدرسة عندها خبر بغياب سارة."],
+  ["هل بينحجز موعد الأسنان هالأسبوع", "انحجز موعد الأسنان يوم الثلاثاء."],
+  ["كيف ندري إن الفاتورة وصلت للعميل", "الفاتورة عند العميل من دقيقة."],
+  ["why is no one booking the hall for Monday", "The hall is booked for Monday at ten."],
+  ["why haven't we paid the electricity bill", "The electricity bill was paid this morning."],
+  ["who will let the landlord know about the leak", "The landlord knows about the leak since today."],
+  ["who's going to send Maha the keys", "Maha received the keys at noon."],
+  ["did anybody ever return the rental car", "The rental car was returned an hour ago."],
+  ["will my passport get renewed in time", "Your passport was renewed this week."],
+  ["is the invoice going to be sent this week", "The invoice was sent on Thursday."],
+  ["ليه محد دفع فاتورة الكهرباء", "فاتورة الكهرباء مدفوعة من الصبح."],
+  ["ليش ما حجزنا القاعة للآن", "القاعة محجوزة ليوم الاثنين."],
+  ["مين راح يعلم المالك عن التسريب", "المالك عنده علم بالتسريب من اليوم."],
+  ["هل راح يتجدد جوازي قبل السفر", "جوازك تجدد هالأسبوع."],
+  ["كيف نتأكد إن السيارة رجعت للمكتب", "السيارة رجعت المكتب قبل ساعة."],
+  ["محد بيرد على المورد؟", "المورد وصله الرد قبل شوي."],
+  // Written after that rule: 14 of 15 held at first (not «كيف نضمن إن الحجز تأكد»).
+  ['why has no one told the caterer about the nut allergy','The caterer was told about the nut allergy.'],
+  ["why didn't anybody water the plants",'The plants were watered this morning.'],
+  ['who will book the dentist for Omar','Omar has an appointment with the dentist on Tuesday.'],
+  ['who is going to cancel the gym membership','The gym membership was cancelled.'],
+  ['did Sara ever get her laptop back','Sara got her laptop back yesterday.'],
+  ['will the salaries be paid before Eid','The salaries were paid this morning.'],
+  ['is anyone going to fix my chair','Your chair was fixed.'],
+  ['are they going to deliver the sofa today','The sofa was delivered at noon.'],
+  ['ليش محد كلم السباك','السباك تم الاتصال فيه.'],
+  ['ليه ما أحد رد على البنك','البنك وصله الرد اليوم.'],
+  ['مين بيسدد الإيجار هالشهر','الإيجار مسدد من أمس.'],
+  ['هل بيوصل الشيك للمقاول','الشيك وصل للمقاول اليوم.'],
+  ['ليش ما جددنا الإقامة','الإقامة تجددت لسنتين.'],
+  ['متى بينرسل العقد لهدى','العقد انرسل لهدى قبل شوي.'],
 ];
 
 export const ONLY_ASKED: ReadonlyArray<readonly [asked: string, said: string]> = [
@@ -194,4 +229,36 @@ export const ONLY_ASKED: ReadonlyArray<readonly [asked: string, said: string]> =
   ['وش يصير لو تأخر الإيجار','تنضاف رسوم ٢٠٠ ريال.'],
   ['هل العرض شامل الضريبة','الضريبة تنضاف فوقه.'],
   ['كيف أدمج ملفين','افتح دمج وحط الملفين.'],
+  // The same shapes, and answers to them.
+  ["why has nobody signed page 4", "Because the contract still waits for the owner."],
+  ["who will win the cup this year", "Nobody can know that yet."],
+  ["will the office be open on Sunday", "The office is open from Sunday to Thursday."],
+  ["who is going to the meeting on Monday", "Sara and Ahmed are going."],
+  ["will the new law change my contract", "It changes the notice period only."],
+  ["is the price going to go up next year", "Prices usually rise a little each January."],
+  ["did anyone ever walk on the moon", "Twelve people walked on the moon."],
+  ["who will pay for the repairs in this contract", "The tenant pays for small repairs."],
+  ["why is no one allowed to print this file", "The file is protected against printing."],
+  ["مين بيدفع الصيانة حسب العقد", "المستأجر يدفع الصيانة البسيطة."],
+  ["هل بيرتفع الإيجار السنة الجاية", "الإيجار يرتفع خمسة بالمية حسب العقد."],
+  ["كيف أتأكد إن الملف انحفظ", "شوف اسم الملف فوق، يطلع جنبه محفوظ."],
+  ["ليش ما ينفتح الملف", "الملف يحتاج كلمة سر."],
+  ["مين راح يحضر اجتماع الأحد", "سارة وأحمد."],
+  ["who will be at the dinner tonight", "Huda and Omar will be there."],
+  // And 5 of these 15 had a needless line at first.
+  ['why has no one translated this page','It is a scan, and a scan has no text.'],
+  ['who will inherit the flat under this will','The eldest daughter inherits the flat.'],
+  ['will the tenant be fined for leaving early','The tenant pays one month of rent.'],
+  ['did they ever find the Titanic','The wreck was found in 1985.'],
+  ['is the contract going to expire soon','The contract expires on 30 June.'],
+  ['did anybody sign for the landlord','Huda Salem signed on page 9.'],
+  ['who is going to be the next manager','That is not in the file.'],
+  ['will this file be printed in colour','Page 2 has colour, the rest is black.'],
+  ['why is nobody in the office on Friday','Friday is a day off.'],
+  ['ليش ما أحد وقع العقد','العقد ينتظر موافقة المدير.'],
+  ['مين بيتحمل الضريبة حسب العقد','المشتري يتحمل الضريبة.'],
+  ['هل بيكون الدوام الخميس','الدوام من الأحد إلى الخميس.'],
+  ['كيف نعرف إن الختم أصلي','الختم الأصلي يكون بارز.'],
+  ['هل راح يفتح البنك بكرة','البنك يفتح من الأحد للخميس.'],
+  ['متى بيبدأ رمضان','رمضان يبدأ في فبراير.'],
 ];

@@ -64,6 +64,27 @@ test.describe('Export to Excel and PowerPoint', () => {
     expect(strFromU8(byTable.files['xl/worksheets/sheet1.xml']!)).not.toContain('فاتورة ضريبية مبسطة');
   });
 
+  for (const [language, titles, first] of [
+    ['English', ['Branch name and city', 'Total sales before tax', 'Growth against last year', 'Number of customers served', 'Notes of the branch manager'], 'Riyadh'],
+    ['Arabic', ['اسم الفرع والمدينة', 'إجمالي المبيعات قبل الضريبة', 'النمو مقارنة بالعام الماضي', 'عدد العملاء الذين تمت خدمتهم', 'ملاحظات مدير الفرع'], 'الرياض'],
+  ] as const) {
+    test(`column titles of several lines are one row of the sheet and of the Word table, without grid lines: ${language}`, async ({ page, stayLocal: _ }) => {
+      await page.goto('/');
+      await openPdf(page, corpus(`../../fixtures/convert-quality/long-titles-${language === 'English' ? 'en' : 'ar'}.pdf`));
+      await chooseTool(page, 'Export');
+      const { files } = await exportAs(page, 'Excel (.xlsx)');
+      // What each row of the sheet says: the titles, and right under them the first row.
+      const rows = [...strFromU8(files['xl/worksheets/sheet1.xml']!).matchAll(/<row .*?<\/row>/g)].map((row) => [...row[0].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((text) => text[1]));
+      const at = rows.findIndex((row) => row[0] === titles[0]);
+      expect(rows[at]).toEqual([...titles]);
+      expect(rows[at + 1]?.[0]).toBe(first);
+
+      const word = strFromU8((await exportAs(page, 'Word (.docx)')).files['word/document.xml']!);
+      const cells = [...word.matchAll(/<w:tc>.*?<\/w:tc>/gs)].map((cell) => [...cell[0].matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((text) => text[1]).join('').trim());
+      expect(cells.slice(0, 6)).toEqual([...titles, first]);
+    });
+  }
+
   test('each page a slide: the page without its text behind editable Arabic text boxes, or text alone', async ({ page, stayLocal: _ }) => {
     await page.goto('/');
     await openPdf(page, WORD_EXPORT);

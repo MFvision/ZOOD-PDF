@@ -412,11 +412,40 @@ final class DocumentModel: Identifiable, Hashable {
         }
     }
 
+    /// A redaction, or hidden information removed: the file as it became.
+    private struct TakenOut {
+        let after: Data
+        weak var undoManager: UndoManager?
+        /// False while it is undone.
+        var stands = true
+    }
+
+    @ObservationIgnored private var takenOut: [TakenOut] = []
+
+    /// What was just replaced took something out for good: until Save it can
+    /// be undone, as the app says before it does it, and after Save no more.
+    /// The steps back held the file with the words in it, and Undo brought
+    /// them back in a file already saved without them (2027-01-01).
+    func tookOutForGood(undoManager: UndoManager?) {
+        // The picture a document was made from has the words too.
+        sourceImage = nil
+        takenOut.append(TakenOut(after: bytes, undoManager: undoManager))
+    }
+
+    private func forgetWhatWasTakenOut() {
+        for one in takenOut where one.stands { one.undoManager?.removeAllActions(withTarget: self) }
+        takenOut.removeAll { $0.stands }
+    }
+
     /// Goes back to the bytes before an edit (the core reopened on them),
     /// with the password they open with, and gives the undo manager the way
     /// forward again.
     func restore(_ bytes: Data, password passwordBefore: String?, redoTo after: Data, password passwordAfter: String?, undoManager: UndoManager) {
         password = passwordBefore
+        for at in takenOut.indices {
+            if takenOut[at].after == after { takenOut[at].stands = false }
+            if takenOut[at].after == bytes { takenOut[at].stands = true }
+        }
         take(bytes: bytes)
         undoManager.registerUndo(withTarget: self) { model in
             model.restore(after, password: passwordAfter, redoTo: bytes, password: passwordBefore, undoManager: undoManager)
@@ -484,6 +513,7 @@ final class DocumentModel: Identifiable, Hashable {
         original = edited
         self.edited = nil
         stamp = written
+        forgetWhatWasTakenOut()
         noteChange()
         // A file opened from OneDrive or Google Drive goes back there (CloudCenter).
         NotificationCenter.default.post(name: .zoodDocumentSaved, object: url)
@@ -516,6 +546,7 @@ final class DocumentModel: Identifiable, Hashable {
         original = bytes
         edited = nil
         stamp = FileStamp(of: target)
+        forgetWhatWasTakenOut()
         noteChange()
         return target
     }

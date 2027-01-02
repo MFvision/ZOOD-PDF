@@ -180,6 +180,46 @@ final class RedactUITests: XCTestCase {
         try await assertGone("Contract", from: saved)
     }
 
+    /// The bar answers a finger right after a word was marked, each time. Once
+    /// in six runs the list's button stood in the bar and was said to be no
+    /// place for a finger (iPhone, run 53129269830), and once the list never
+    /// opened (2026-12-31). Whatever the test tool says of the button, a
+    /// finger is put on it here, and the list has to open.
+    func testTheListOfMarksOpensEachTimeAWordWasTapped() throws {
+        var missed: [String] = []
+        for round in 1...6 {
+            let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+            try Data().write(to: log)
+            let ui = try PartBApp.launch(fixture: Self.contract, arguments: ["-warraqTouchLog", log.path])
+            try XCTSkipIf(ui.isPad, "on an iPad the marks are listed beside the pages")
+            ui.waitForPage(containing: "Contract")
+            openRedact(ui)
+            let page = ui.app.descendants(matching: .any).matching(identifier: "redact.layer.0").firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 20), "the page's redact layer: \(ui.tree)")
+            let frame = page.frame
+            page.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.width * 76 / 595, dy: frame.height * 57 / 842)).tap()
+            let bar = ui.app.descendants(matching: .any).matching(identifier: "redact.bar").firstMatch
+            let button = ui.app.buttons["redact.marks"]
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            let free = ui.poll(timeout: 4) { button.exists && button.isHittable }
+            if !free {
+                for line in ui.app.debugDescription.split(separator: "\n").dropFirst(70).prefix(150) {
+                    print("TOUCH \(round) | \(line.trimmingCharacters(in: .whitespaces).prefix(200))")
+                }
+            }
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let opened = ui.app.buttons["redact.mark.0"].waitForExistence(timeout: 10)
+            let heard = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").filter { $0.hasPrefix("down on") }
+            print("TYPED round \(round): said to be free \(free), the list opened \(opened), windows \(ui.app.windows.count), keyboards \(ui.app.keyboards.count), \(button.exists ? "\(button.frame)" : "gone"), fingers: \(heard.joined(separator: "; "))")
+            if !opened { missed.append("round \(round)") }
+            ui.app.terminate()
+        }
+        XCTAssertEqual(missed, [], "the list of marks opened each time")
+    }
+
     // MARK: - Hidden information
 
     func testHiddenInformationIsCheckedAndRemoved() async throws {

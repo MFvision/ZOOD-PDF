@@ -156,6 +156,12 @@ const HABITS: readonly Habit[] = [
     said: /^(?:save|keep|store|remember|log|record|list) (?:my |the |any |a list of |the list of )*recent (?:files|documents|pdfs)\b|^ت?(?:تحفظ|حفظ|تخزن|خزن|تسجل|سجل|تحتفظ|حتفظ) ?ب?(?:قائمه )?(?:ال)?(?:ملفات|ملفاتي|مستندات|مستنداتي) (?:ال)?اخيره(?= |$)/,
   },
   {
+    // Asked about first, as "stop keeping versions" is (`losing.ts`): they bring back a file saved wrongly.
+    setting: 'versions',
+    value: '0',
+    said: /^(?:save|keep|store|make) (?:(?:any|my|the|so many|all|all the|these|old|older|previous|earlier|past) )*(?:versions|old copies|older copies|previous copies)\b|^ت?(?:تحفظ|حفظ|تخزن|خزن|تحتفظ|حتفظ) ?ب? ?(?:ال)?(?:نسخ قديمه|نسخ القديمه|نسخ سابقه|نسخ السابقه)(?= |$)/,
+  },
+  {
     setting: 'greeting',
     value: 'off',
     said: /^(?:greet|welcome) (?:me|us)\b|^say (?:hello|hi|good morning|welcome)\b(?! to (?!me|us))|^ت?قول (?:لي |لنا )?(?:صباح الخير|مساء الخير|هلا|اهلا|مرحبا)|^ت?(?:تسلم|سلم|ترحب|رحب|تحيي|تحييني)(?:$| (?:علي|علينا|بي|فيني|فيي|فينا)(?= |$))/,

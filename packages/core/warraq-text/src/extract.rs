@@ -2,8 +2,11 @@
 //!
 //! Input: glyphs in any order with page positions (y grows downwards), font size
 //! and the Unicode text each glyph maps to. Output: lines of LOGICAL text.
-use crate::bidi::Direction;
+use crate::bidi::{visual_runs_in, Direction, Signs};
+use crate::guests;
 use crate::normalize::{fold_presentation_forms, mirror_bracket};
+use crate::ways::{ways, Apart, Seen, Way};
+use std::cmp::Ordering;
 use unicode_bidi::{bidi_class, BidiClass};
 use unicode_normalization::UnicodeNormalization;
 
@@ -25,6 +28,23 @@ pub struct PositionedGlyph {
     /// of the signs that face each other, right-to-left text shows the one for
     /// the other.
     pub typed: bool,
+    /// The text it is part of, where the file says which way that runs.
+    pub told: Option<Told>,
+}
+
+/// A text of which the file says which way it runs: one that was typed, changed
+/// or moved here. What a line of it says is not to be guessed then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Told {
+    /// Its number on its page.
+    pub text: u32,
+    pub direction: Direction,
+}
+
+impl Told {
+    /// From here on they are numbers that are drawn in one go
+    /// ([`crate::tell_those_drawn_in_one_go`]), not texts of their own.
+    pub(crate) const A_NUMBER: u32 = 1 << 31;
 }
 
 /// Glyphs drawn inside a marked-content sequence with `/ActualText` stand
@@ -157,6 +177,56 @@ pub struct TextLine {
 }
 
 impl TextLine {
+    /// On which side of its numbers a text has their signs: on the left when
+    /// that is where one of them stands, though it is read after its number.
+    pub fn signs(lines: &[TextLine]) -> Signs {
+        let left = lines.iter().any(|line| {
+            let seen: Vec<(BidiClass, f32)> = (line.text.chars().map(bidi_class))
+                .zip(line.spans.iter().map(|span| span.0))
+                .collect();
+            seen.windows(2).any(|two| {
+                (two[0].0, two[1].0) == (BidiClass::EN, BidiClass::ET) && two[1].1 < two[0].1
+            })
+        });
+        if left {
+            Signs::Left
+        } else {
+            Signs::Right
+        }
+    }
+
+    /// Which way a line runs by where its letters stand, when they would be
+    /// seen in another order in one that runs the other way.
+    pub fn way_seen(&self) -> Option<Direction> {
+        let at: Vec<(usize, char)> = self.text.char_indices().collect();
+        if at.len() != self.spans.len() {
+            return None;
+        }
+        // How often the next letter to the right is further left on the page.
+        let back = |direction: Direction| {
+            let (mut count, mut last) = (0, f32::MIN);
+            for run in visual_runs_in(&self.text, Some(direction)) {
+                let from = at.partition_point(|(byte, _)| *byte < run.range.start);
+                let to = at.partition_point(|(byte, _)| *byte < run.range.end);
+                let drawn = (from..to).filter(|k| !at[*k].1.is_whitespace());
+                let mut drawn: Vec<f32> = drawn.map(|k| self.spans[k].0).collect();
+                if run.direction == Direction::Rtl {
+                    drawn.reverse();
+                }
+                for x in drawn {
+                    count += usize::from(x < last - 0.01);
+                    last = x;
+                }
+            }
+            count
+        };
+        match back(Direction::Rtl).cmp(&back(Direction::Ltr)) {
+            Ordering::Less => Some(Direction::Rtl),
+            Ordering::Equal => None,
+            Ordering::Greater => Some(Direction::Ltr),
+        }
+    }
+
     /// The line with its letters taken to be of this size and to stand on
     /// this baseline: its box from their top to a little below it, as
     /// `reconstruct_lines` gives one. For a level line.
@@ -235,15 +305,18 @@ fn finish_line(mapped: &[(char, usize)], drawn: &[(f32, f32)]) -> (String, Vec<(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Class {
+pub(crate) enum Class {
     Rtl,
     Ltr,
     Num,
     Neutral,
 }
 
-fn classify(c: char) -> Class {
+pub(crate) fn classify(c: char) -> Class {
     use unicode_script::{Script, UnicodeScript};
+    if c.is_ascii_alphabetic() {
+        return Class::Ltr;
+    }
     // The Arabic decimal and thousands separators are part of the number they
     // sit in (UAX #9 class AN, as the digits are): read as letters, they cut
     // "٧٥٫٠٠" in two and turned it round as "٠٠٫٧٥".
@@ -280,12 +353,12 @@ type Line<'a> = (f32, f32, LineGlyphs<'a>);
 
 /// A base character with the combining marks that follow it in the visual sequence.
 #[derive(Clone, Debug)]
-struct Unit {
-    chars: Vec<char>,
+pub(crate) struct Unit {
+    pub chars: Vec<char>,
     /// The visual cluster each char came from, parallel to `chars`: where it
     /// was drawn, for boxes around logical ranges (search and redact).
     srcs: Vec<usize>,
-    class: Class,
+    pub class: Class,
 }
 
 /// A character of a line in the order it is read.
@@ -307,7 +380,7 @@ fn units(visual: &[char]) -> Vec<Unit> {
 /// Build reordering units from visual clusters. A cluster (one glyph's text,
 /// logical inside itself, e.g. a folded ligature "لا") is never split; marks
 /// join the preceding unit.
-fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
+pub(crate) fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
     let mut out: Vec<Unit> = vec![];
     for (k, text) in clusters.iter().enumerate() {
         let chars: Vec<char> = text.chars().collect();
@@ -336,7 +409,7 @@ fn units_from_clusters(clusters: &[String]) -> Vec<Unit> {
 
 /// Reverse a visual char sequence into logical order.
 pub fn visual_to_logical(visual: &[char]) -> (String, Direction) {
-    let (mut line, direction) = reorder_units(units(visual));
+    let (mut line, direction) = reorder_units(units(visual), None);
     unswap_brackets(&mut line, |_| false);
     (line.into_iter().map(|said| said.c).collect(), direction)
 }
@@ -350,7 +423,7 @@ pub fn clusters_to_logical(clusters: &[String]) -> (String, Direction) {
 /// `clusters_to_logical`, each logical char paired with the index of the
 /// visual cluster it came from.
 pub fn clusters_to_logical_mapped(clusters: &[String]) -> (Vec<(char, usize)>, Direction) {
-    let (mut line, direction) = reorder_units(units_from_clusters(clusters));
+    let (mut line, direction) = reorder_units(units_from_clusters(clusters), None);
     unswap_brackets(&mut line, |_| false);
     (mapped(&line), direction)
 }
@@ -359,7 +432,7 @@ fn mapped(line: &[Said]) -> Vec<(char, usize)> {
     line.iter().map(|said| (said.c, said.src)).collect()
 }
 
-fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
+fn reorder_units(units: Vec<Unit>, given: Option<Direction>) -> (Vec<Said>, Direction) {
     // Base direction of a visual line: the logical start of an RTL paragraph is its RIGHT end,
     // so the rightmost strong letter decides; a line without RTL letters is LTR. ("The word كتاب"
     // is the known ambiguity: geometry and content order refine this in reconstruct_lines.)
@@ -369,12 +442,12 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
         .find(|u| matches!(u.class, Class::Rtl | Class::Ltr))
         .map(|u| u.class);
     let has_rtl = units.iter().any(|u| u.class == Class::Rtl);
-    let base = match rightmost {
+    let base = given.unwrap_or(match rightmost {
         Some(Class::Rtl) => Direction::Rtl,
         Some(Class::Ltr) => Direction::Ltr,
         _ if has_rtl => Direction::Rtl,
         _ => Direction::Ltr,
-    };
+    });
     // Embedded-run membership (the inverse of UAX #9 W5/W7/N1 applied to a visual sequence):
     //  * RTL base: Latin letters and numbers are members; a European terminator (%, °, currency)
     //    next to a number joins it (W5); neutrals (incl. spaces) between two members join only
@@ -383,9 +456,16 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
     //    W7 reading (Latin first) is preferred; Phase 2 adds content-stream order as a tie breaker.
     //  * LTR base: Arabic letters are members; neutrals between two of them join.
     let n = units.len();
-    let mut member: Vec<bool> = units
-        .iter()
-        .map(|u| match base {
+    // The brackets, and in a left-to-right line the numbers, that go with a word
+    // of the other direction.
+    let with_guest = match base {
+        Direction::Rtl => guests::brackets_of(&units, Class::Ltr),
+        Direction::Ltr => guests::with_arabic(&units),
+    };
+    let after_arabic = guests::after_arabic(&units);
+    let mut member: Vec<bool> = (units.iter().zip(&with_guest))
+        .map(|(u, with_guest)| match base {
+            _ if *with_guest => true,
             Direction::Rtl => matches!(u.class, Class::Ltr | Class::Num),
             Direction::Ltr => u.class == Class::Rtl,
         })
@@ -409,6 +489,9 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
                 }
                 let mut j = i as isize - 1;
                 while j >= 0 && is_et(&units[j as usize]) {
+                    if guests::ends_its_number(&units, j as usize, after_arabic[i]) {
+                        break;
+                    }
                     member[j as usize] = true;
                     j -= 1;
                 }
@@ -417,11 +500,14 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
     }
     // Latin-attached kind of each member (RTL base): a number joins Latin text when a Latin member
     // is on either side of it within a chain that contains no RTL letter and no bracket (bracket
-    // pairs take the embedding direction, UAX #9 N0, so they split chains).
+    // pairs take the embedding direction, UAX #9 N0, so they split chains, but for those that
+    // stand after Latin words and hold some).
     // only true bracket pairs (UAX #9 BD14/BD15) split chains; < > and quotation marks do not
     let is_bracket =
         |u: &Unit| u.chars.len() == 1 && matches!(u.chars[0], '(' | ')' | '[' | ']' | '{' | '}');
-    let mut latin_kind: Vec<bool> = units.iter().map(|u| u.class == Class::Ltr).collect();
+    let mut latin_kind: Vec<bool> = (units.iter().zip(&with_guest))
+        .map(|(u, with_guest)| *with_guest || u.class == Class::Ltr)
+        .collect();
     for forward in [true, false] {
         let mut attached = false;
         let idx: Vec<usize> = if forward {
@@ -433,8 +519,11 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
             match units[i].class {
                 Class::Ltr => attached = true,
                 Class::Rtl => attached = false,
+                Class::Num if guests::has_arabic_digit(&units[i]) => attached = false,
                 Class::Num if member[i] => latin_kind[i] |= attached,
-                _ if is_bracket(&units[i]) => attached = false,
+                // A number that is read after Latin words goes with them, over
+                // a bracket too (W7); one before them is only taken to.
+                _ if forward && is_bracket(&units[i]) && !with_guest[i] => attached = false,
                 _ => {}
             }
         }
@@ -461,10 +550,12 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
                 && member[j]
                 && match base {
                     Direction::Rtl => {
-                        (latin_kind[i - 1] && latin_kind[j])
-                            || (single_separator
-                                && units[i - 1].class == Class::Num
-                                && units[j].class == Class::Num)
+                        let words = latin_kind[i - 1] && latin_kind[j];
+                        let numbers = single_separator
+                            && units[i - 1].class == Class::Num
+                            && units[j].class == Class::Num;
+                        words && !guests::number_goes_first(&units, &(i..j))
+                            || numbers && !guests::parts_its_numbers(&units, i, after_arabic[j])
                     }
                     Direction::Ltr => true,
                 };
@@ -534,14 +625,13 @@ fn reorder_units(units: Vec<Unit>) -> (Vec<Said>, Direction) {
             let mut k = 0;
             while k < n {
                 if member[k] {
-                    let mut e = k;
-                    while e < n && member[e] {
-                        e += 1;
+                    let from = k;
+                    while k < n && member[k] {
+                        k += 1;
                     }
-                    for u in units[k..e].iter().rev() {
-                        out.extend(mirror(u));
-                    }
-                    k = e;
+                    // Its numbers stand in it as in any other.
+                    let within = units[from..k].to_vec();
+                    out.extend(reorder_units(within, Some(Direction::Rtl)).0);
                 } else {
                     out.extend(own(&units[k]));
                     k += 1;
@@ -594,37 +684,69 @@ fn unswap_brackets(line: &mut [Said], settled: impl Fn(&Said) -> bool) {
 /// `)1,100(`, whichever way the other signs of its font are: words that were
 /// recognised in a scan one by one are not all turned alike. The end of one
 /// pair and the start of another, «نعم» قال «لا», have their words on the other
-/// side. A sign that is `sure` stays.
+/// side, or are halves of those pairs: "(....)سنة(....)". Of brackets in
+/// brackets, `]]x[[`, the inner ones are turned first and then those round
+/// them. A sign that is `sure` stays.
 fn turn_about_words(line: &mut [Said], sure: impl Fn(&Said) -> bool) {
     use BidiClass::{AL, AN, EN, ET, L, NSM, R};
     let word = |said: &Said| matches!(bidi_class(said.c), L | R | AL | EN | AN | ET | NSM);
+    // How many letters and digits there are before each place.
+    let mut words = vec![0usize; line.len() + 1];
+    for (k, said) in line.iter().enumerate() {
+        words[k + 1] = words[k] + usize::from(word(said));
+    }
     for (open, close) in PAIRS {
         let brackets = matches!(open, '(' | '[' | '{');
         let sign = |said: &Said| said.c == open || said.c == close;
         let at: Vec<usize> = (0..line.len()).filter(|&k| sign(&line[k])).collect();
-        let mut from = 0;
-        while let Some(&[first, last]) = at.get(from..from + 2) {
-            from += 1;
-            let (before, held, after) = (&line[..first], &line[first + 1..last], &line[last + 1..]);
-            let about = held.first().is_some_and(|said| said.c != ' ')
-                && held.last().is_some_and(|said| said.c != ' ')
-                && held.iter().any(word)
-                && !before.last().is_some_and(word)
-                && !after.first().is_some_and(word);
-            let may = |k: usize| (brackets || line[k].turned) && !sure(&line[k]);
-            if line[first].c == close && line[last].c == open && about && may(first) && may(last) {
-                (line[first].c, line[last].c) = (open, close);
-                from += 1;
+        // Those that are no half of a pair so far.
+        let mut single: Vec<usize> = vec![];
+        for (n, &last) in at.iter().enumerate() {
+            let Some(&first) = single.last() else {
+                single.push(last);
+                continue;
+            };
+            let inked = |k: usize| line.get(k).is_some_and(|said| said.c != ' ');
+            let says = |from: usize, to: usize| words[to] > words[from];
+            let (begins, ends) = (inked(first + 1), inked(last - 1));
+            let holds = says(first + 1, last);
+            let paired = match (line[first].c == open, line[last].c == open) {
+                // One that is as it was typed, and not the start of one and
+                // that of a turned one: "(يناير )1,100(".
+                (true, false) => ends || !begins || !holds,
+                (false, true) => {
+                    let outside = (first.checked_sub(1).into_iter()).chain([last + 1]);
+                    let mut outside = outside.filter_map(|k| line.get(k));
+                    let about = begins && ends && holds && !outside.any(word);
+                    // The start of "(....)", after a word.
+                    let starts = at.get(n + 1).is_some_and(|&to| {
+                        line[to].c == close
+                            && inked(last + 1)
+                            && to > last + 1
+                            && !says(last + 1, to)
+                    });
+                    let may = |k: usize| (brackets || line[k].turned) && !sure(&line[k]);
+                    about && !starts && may(first) && may(last)
+                }
+                _ => false,
+            };
+            if !paired {
+                single.push(last);
+                continue;
             }
+            (line[first].c, line[last].c) = (open, close);
+            single.pop();
         }
     }
 }
 
-/// What draws a visual cluster: its font, and whether it says what was typed.
-#[derive(Clone, Copy)]
+/// What draws a visual cluster: its font, whether it says what was typed, and
+/// the text it is part of.
+#[derive(Clone, Copy, Default)]
 struct By {
     font: Option<u32>,
     typed: bool,
+    told: Option<Told>,
 }
 
 impl By {
@@ -636,10 +758,93 @@ impl By {
     }
 }
 
+/// A line of a page as it is seen.
+struct Row {
+    /// What it shows, from its left end to its right.
+    visual: Vec<String>,
+    /// What draws each of these, and where, along the baseline.
+    by: Vec<By>,
+    drawn: Vec<(f32, f32)>,
+    y: f32,
+    size: f32,
+    angle: f32,
+    /// Its box on the page: left, top, width and height.
+    bounds: (f32, f32, f32, f32),
+    /// The glyphs it is made of.
+    members: Vec<usize>,
+}
+
+impl Row {
+    fn seen(&self) -> Seen<'_> {
+        Seen {
+            visual: &self.visual,
+            drawn: &self.drawn,
+            typed: self.by.iter().map(|by| by.typed).collect(),
+            told: self.by.iter().map(|by| by.told).collect(),
+            y: self.y,
+            size: self.size,
+            angle: self.angle,
+        }
+    }
+}
+
+/// What is seen, from the left, of a line that was typed as `text` in one that
+/// runs this way, by the rules every program that shows text follows.
+#[cfg(test)]
+pub(crate) fn seen_of(text: &str, direction: Direction) -> Vec<String> {
+    let runs = crate::bidi::visual_runs_in(text, Some(direction));
+    let seen = runs.iter().flat_map(|run| -> Vec<String> {
+        let chars = text[run.range.clone()].chars();
+        match run.direction {
+            Direction::Ltr => chars.map(String::from).collect(),
+            Direction::Rtl => (chars.rev())
+                .map(|c| mirror_bracket(c).to_string())
+                .collect(),
+        }
+    });
+    seen.collect()
+}
+
+/// What is read of what is seen, in the ways found for it.
+#[cfg(test)]
+pub(crate) fn read_in(seen: &[String], way: &Way) -> String {
+    let mut line = in_order(seen, way);
+    for part in &mut line {
+        unswap_brackets(part, |_| false);
+    }
+    line.concat().iter().map(|said| said.c).collect()
+}
+
+/// A line in the order it is read, a stretch of it at a time.
+fn in_order(visual: &[String], way: &Way) -> Vec<Vec<Said>> {
+    let units_of = |range: std::ops::Range<usize>| {
+        let mut units = units_from_clusters(&visual[range.clone()]);
+        for src in units.iter_mut().flat_map(|unit| &mut unit.srcs) {
+            *src += range.start;
+        }
+        units
+    };
+    let mut out = vec![];
+    let mut from = 0;
+    for stretch in &way.stretches {
+        let (range, direction) = (stretch.range.clone(), stretch.direction);
+        // The blanks before it, the way the row is read.
+        out.push(reorder_units(units_of(from..range.start), Some(way.direction)).0);
+        out.push(reorder_units(units_of(range.clone()), Some(direction)).0);
+        from = range.end;
+    }
+    out.push(reorder_units(units_of(from..visual.len()), Some(way.direction)).0);
+    if way.direction == Direction::Rtl {
+        out.reverse();
+    }
+    out
+}
+
 /// A line with signs that were turned round, where it is among the page's.
 struct Signed {
     number: usize,
-    line: Vec<Said>,
+    /// What is read of it, a stretch at a time.
+    line: Vec<Vec<Said>>,
     /// Where each visual cluster was drawn, and by what.
     drawn: Vec<(f32, f32)>,
     by: Vec<By>,
@@ -653,12 +858,22 @@ struct Signed {
 /// half is on the next: a long quotation, or the end of one and the start of
 /// another, which look like a pair that is inside out. What is drawn in it may
 /// have been turned before it was written ([`turn_about_words`]).
-fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>) {
+///
+/// So do the signs beside which the file says what was typed, each in the font
+/// of `marked`: a writer does that for those its font names otherwise, and the
+/// rest are named as they were typed. Chrome takes the » after a Latin word
+/// from other glyphs than the one after an Arabic word, and marks one of them.
+fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>, marked: Vec<u32>) {
     // How many lines of a font come out right, and how many backwards.
     let mut ways: std::collections::HashMap<u32, (usize, usize)> = Default::default();
+    for font in marked {
+        ways.entry(font).or_default().1 += 1;
+    }
     for Signed { line, by, .. } in &signed {
-        for (at, backwards) in PAIRS.into_iter().filter_map(|pair| pairs_of(line, pair)) {
-            let font = |k: &usize| by.get(line[*k].src).filter(|_| line[*k].turned)?.font;
+        let pairs = |part: &Vec<Said>| PAIRS.map(|pair| pairs_of(part, pair));
+        let found = (line.iter()).flat_map(|part| pairs(part).map(|pair| (part, pair)));
+        for (part, (at, backwards)) in found.filter_map(|(part, pair)| Some((part, pair?))) {
+            let font = |k: &usize| by.get(part[*k].src).filter(|_| part[*k].turned)?.font;
             let Some(first) = at.first().and_then(font) else {
                 continue;
             };
@@ -674,18 +889,20 @@ fn name_signs(lines: &mut [(TextLine, Vec<usize>)], signed: Vec<Signed>) {
         let by = |said: &Said| by.get(said.src);
         let way = |said: &Said| ways.get(&by(said)?.font?);
         let mut line = signed.line.clone();
-        for said in line.iter_mut().filter(|said| said.turned) {
-            if way(said).is_some_and(|(right, backwards)| backwards > right) {
-                said.c = mirror_bracket(said.c);
+        for part in &mut line {
+            for said in part.iter_mut().filter(|said| said.turned) {
+                if way(said).is_some_and(|(right, backwards)| backwards > right) {
+                    said.c = mirror_bracket(said.c);
+                }
             }
+            let sure = |said: &Said| by(said).is_some_and(|by| by.is_sure(said));
+            unswap_brackets(part, |said| {
+                sure(said) || said.turned && way(said).is_some()
+            });
+            turn_about_words(part, sure);
         }
-        let sure = |said: &Said| by(said).is_some_and(|by| by.is_sure(said));
-        unswap_brackets(&mut line, |said| {
-            sure(said) || said.turned && way(said).is_some()
-        });
-        turn_about_words(&mut line, sure);
         if let Some((known, _)) = lines.get_mut(signed.number) {
-            let (text, spans) = finish_line(&mapped(&line), drawn);
+            let (text, spans) = finish_line(&mapped(&line.concat()), drawn);
             match &mut known.turned {
                 Some(turned) => turned.spans = spans,
                 None => known.spans = spans,
@@ -866,6 +1083,7 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
     let is_one_of = |gap: f32, widths: &[f32]| {
         gap > NARROWEST && widths.iter().any(|w| (gap - w).abs() <= AS_WIDE)
     };
+    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
     let mut found = vec![false; line.len()];
 
     if !line.iter().any(|c| is_space(c)) {
@@ -887,7 +1105,11 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let words = (1..line.len()).filter(|k| found[*k]).filter_map(gaps);
         let words = each_once(words.collect());
         for (k, found) in found.iter_mut().enumerate().skip(1) {
-            *found |= gaps(k).is_some_and(|gap| is_one_of(gap, &words));
+            // Of single figures in a row ("7 7 7") no gap is wider than the
+            // others: they stand as far apart as the page's spaces are wide.
+            let single = digit(line[k - 1]) && digit(line[k]);
+            *found |= gaps(k)
+                .is_some_and(|gap| is_one_of(gap, &words) || (single && is_one_of(gap, widths)));
         }
         return found;
     }
@@ -907,7 +1129,6 @@ fn spaces_left_out(line: &[&Cluster], widths: &[f32]) -> Vec<bool> {
         let mut sizes = [line[k - 1].size, line[k].size].into_iter();
         sizes.any(|size| is_one_of(gap / size, &widths))
     };
-    let digit = |c: &Cluster| !c.text.is_empty() && c.text.chars().all(char::is_numeric);
     for k in 1..line.len() {
         // Single digits ("5 6 7") have a space on both sides.
         let single = digit(line[k - 1]) && digit(line[k]);
@@ -924,9 +1145,10 @@ const ROOM: usize = 3;
 /// Letters no further apart than this are of one text that is written there.
 const ONE_TEXT: f32 = 0.4;
 
-/// A sign forms are ruled with, a line or dots to write on.
-fn is_rule(c: &Cluster) -> bool {
-    let mut signs = c.text.chars();
+/// Whether these are signs forms are ruled with, a line or dots to write on,
+/// all the same one.
+pub fn is_rule(text: &str) -> bool {
+    let mut signs = text.chars();
     let ruled = |sign| {
         matches!(
             sign,
@@ -949,7 +1171,7 @@ const WORDS_APART: f32 = 0.15;
 /// there is no blank to be seen; the rest of the row is read as it is.
 fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32) {
     let clusters = line.as_slice();
-    if !clusters.iter().any(|c| is_space(c) || is_rule(c)) {
+    if !clusters.iter().any(|c| is_space(c) || is_rule(&c.text)) {
         return;
     }
     let mut hidden = vec![false; clusters.len()];
@@ -976,7 +1198,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
                 .sum()
         };
         if let (true, Some(first), Some(last)) = (
-            count(is_space) >= ROOM || count(is_rule) >= ROOM,
+            count(is_space) >= ROOM || count(|c| is_rule(&c.text)) >= ROOM,
             row.first(),
             row.last(),
         ) {
@@ -988,7 +1210,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
     let mut before = None;
     for (at, k) in order {
         let c = &clusters[k];
-        let own = is_rule(c).then(|| c.text.chars().next()).flatten();
+        let own = is_rule(&c.text).then(|| c.text.chars().next()).flatten();
         let other = own.is_some() && sign.is_some() && own != sign;
         if other || before.is_some_and(|b| at - b > 1) {
             close(&mut row);
@@ -1026,7 +1248,7 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
                 !is_space(o) && o.to.min(c.to) - o.from.max(c.from) > 0.5 * (c.to - c.from)
             })
         };
-        if is_rule(c) && (under(before.map(|(a, _)| a)) || under(after[k])) {
+        if is_rule(&c.text) && (under(before.map(|(a, _)| a)) || under(after[k])) {
             hidden[k] = true;
             continue;
         }
@@ -1550,6 +1772,15 @@ pub fn reconstruct_lines(glyphs: &[PositionedGlyph]) -> Vec<TextLine> {
 /// [`reconstruct_lines`], with the glyphs each line is read from: their
 /// indices in `glyphs`, spaces and marks among them.
 pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>)> {
+    lines_beside(glyphs, &[])
+}
+
+/// The same where the page has more words, those of `apart`, which are read by
+/// themselves: a number with no words on its line runs as those beside it do.
+pub fn lines_beside(
+    glyphs: &[PositionedGlyph],
+    apart: &[PositionedGlyph],
+) -> Vec<(TextLine, Vec<usize>)> {
     // The slice is in CONTENT order, which carries information geometry does not:
     // a shaper emits a mark immediately next to the base it belongs to (before it
     // for right-to-left runs, after it for left-to-right ones) and positions it at
@@ -1789,8 +2020,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
     }
 
     let widths = space_widths(glyphs);
-    let mut out = vec![];
-    let mut signed = vec![];
+    let mut rows: Vec<Row> = vec![];
     for (li, ((y, size, bases), angle)) in lines.into_iter().zip(line_angles).enumerate() {
         let mut clusters: Vec<Cluster> = bases
             .iter()
@@ -1934,10 +2164,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
                     && !c.text.starts_with(' ')
                 {
                     visual.push(" ".to_string());
-                    by.push(By {
-                        font: None,
-                        typed: false,
-                    });
+                    by.push(By::default());
                     drawn.push((pe, c.x));
                 }
             }
@@ -1946,6 +2173,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             by.push(By {
                 font: glyph.map(|g| g.font),
                 typed: glyph.is_some_and(|g| g.typed),
+                told: glyph.and_then(|g| g.told),
             });
             let end = c.x + if c.adv > 0.0 { c.adv } else { median_adv };
             drawn.push((c.x, end));
@@ -1955,37 +2183,6 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
             };
             prev_end = Some((reached, c.size));
         }
-        let (mut line, direction) = reorder_units(units_from_clusters(&visual));
-        // One that is as it was typed is not to be turned round.
-        let sure = |said: &Said| by.get(said.src).is_some_and(|by| by.is_sure(said));
-        for said in line.iter_mut().filter(|said| said.turned && sure(said)) {
-            (said.c, said.turned) = (mirror_bracket(said.c), false);
-        }
-        let sign = line.iter().any(|said| said.turned).then(|| line.clone());
-        unswap_brackets(&mut line, sure);
-        let (text, spans) = finish_line(&mapped(&line), &drawn);
-        if text.is_empty() || text.chars().all(|c| c == '\u{FFFD}') {
-            continue;
-        }
-        signed.extend(sign.map(|line| Signed {
-            number: out.len(),
-            line,
-            drawn,
-            by,
-        }));
-        // Boxes along a turned baseline are in the run's own frame, not the
-        // page's: a turned line reports them with that frame.
-        let (spans, turned) = if angle == 0.0 {
-            (spans, None)
-        } else {
-            let turned = Turned {
-                angle,
-                baseline: y,
-                size,
-                spans,
-            };
-            (vec![], Some(turned))
-        };
         let x0 = clusters.first().map(|c| c.x).unwrap_or(0.0);
         let x1 = clusters
             .last()
@@ -1994,7 +2191,7 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         // Horizontal lines keep exactly the box they always had. A rotated line
         // reports where it sits on the page, which is what hit-testing and the
         // text layer need, rather than coordinates in its own frame.
-        let (bx, by, bw, bh) = if angle == 0.0 {
+        let bounds = if angle == 0.0 {
             (x0, y - size, x1 - x0, size * 1.2)
         } else {
             let xs = bases.iter().map(|(_, g)| g.x);
@@ -2012,21 +2209,78 @@ pub fn lines_and_glyphs(glyphs: &[PositionedGlyph]) -> Vec<(TextLine, Vec<usize>
         };
         let mut members: Vec<usize> = bases.iter().map(|(ci, _)| *ci).collect();
         members.append(&mut marks_of[li]);
+        rows.push(Row {
+            visual,
+            by,
+            drawn,
+            y,
+            size,
+            angle,
+            bounds,
+            members,
+        });
+    }
+
+    // 4. each line in the order it is read, which its neighbours have a say in
+    let seen: Vec<Seen> = rows.iter().map(Row::seen).collect();
+    let found = ways(&seen, &Apart::of(apart));
+    let mut out = vec![];
+    let (mut signed, mut marked) = (vec![], vec![]);
+    for (row, way) in rows.into_iter().zip(found) {
+        let mut line = in_order(&row.visual, &way);
+        let Row {
+            by, drawn, bounds, ..
+        } = row;
+        // One that is as it was typed is not to be turned round.
+        let sure = |said: &Said| by.get(said.src).is_some_and(|by| by.is_sure(said));
+        for said in line.iter_mut().flatten() {
+            if said.turned && sure(said) {
+                (said.c, said.turned) = (mirror_bracket(said.c), false);
+                marked.extend(by.get(said.src).and_then(|by| by.font));
+            }
+        }
+        let sign = (line.iter().flatten().any(|said| said.turned)).then(|| line.clone());
+        for part in &mut line {
+            unswap_brackets(part, sure);
+        }
+        let (text, spans) = finish_line(&mapped(&line.concat()), &drawn);
+        if text.is_empty() || text.chars().all(|c| c == '\u{FFFD}') {
+            continue;
+        }
+        signed.extend(sign.map(|line| Signed {
+            number: out.len(),
+            line,
+            drawn,
+            by,
+        }));
+        // Boxes along a turned baseline are in the run's own frame, not the
+        // page's: a turned line reports them with that frame.
+        let (spans, turned) = if row.angle == 0.0 {
+            (spans, None)
+        } else {
+            let turned = Turned {
+                angle: row.angle,
+                baseline: row.y,
+                size: row.size,
+                spans,
+            };
+            (vec![], Some(turned))
+        };
         out.push((
             TextLine {
                 text,
-                x: bx,
-                y: by,
-                width: bw,
-                height: bh,
-                direction,
+                x: bounds.0,
+                y: bounds.1,
+                width: bounds.2,
+                height: bounds.3,
+                direction: way.direction,
                 spans,
                 turned,
             },
-            members,
+            row.members,
         ));
     }
-    name_signs(&mut out, signed);
+    name_signs(&mut out, signed, marked);
     out
 }
 
@@ -2043,6 +2297,20 @@ mod tests {
         let (text, _) =
             super::clusters_to_logical(&["1".into(), ")".into(), " ".into(), "a".into()]);
         assert_eq!(text, "1) a");
+    }
+
+    #[test]
+    fn a_text_says_on_which_side_of_its_numbers_their_signs_stand() {
+        for (seen, side) in [
+            ("مويلا %18 ةبسن", super::Signs::Left),
+            ("مويلا 18% ةبسن", super::Signs::Right),
+            ("مويلا 18 ةبسن", super::Signs::Right),
+        ] {
+            let lines = reconstruct_lines(&glyphs_from_visual(seen, 100.0));
+            let sign = if seen.contains('%') { "%" } else { "" };
+            assert_eq!(lines[0].text, format!("نسبة 18{sign} اليوم"));
+            assert_eq!(super::TextLine::signs(&lines), side, "{seen}");
+        }
     }
 
     /// Lines down a page as they are seen, each sign drawn in `font` and named
@@ -2101,6 +2369,35 @@ mod tests {
         assert_eq!(read(&with_actual_text(glyphs, &inside, &texts)), QUOTED);
     }
 
+    /// Chrome takes the » after a Latin word from another glyph of Amiri than
+    /// the one after an Arabic word. It names each as it was typed when it is
+    /// used first, and marks it where it stands for another sign.
+    #[test]
+    fn a_sign_that_is_not_marked_where_others_are_is_named_as_it_was_typed() {
+        let lines = ["استخدم «ZOOD PDF» الآن", "مدرسة «زود» هنا"];
+        let mut glyphs = page_of(&lines, 0, |c| c);
+        let (mut inside, mut texts) = (vec![vec![]; glyphs.len()], vec![]);
+        let (mut signs, mut unmarked) = (0, 0);
+        for (glyph, inside) in glyphs.iter_mut().zip(&mut inside) {
+            let seen = glyph.text.clone().unwrap();
+            let typed = seen.replace('«', "x").replace('»', "«").replace('x', "»");
+            if typed == seen {
+                continue;
+            }
+            signs += 1;
+            // From the left: the first on the first line closes its pair.
+            if signs == 1 {
+                glyph.text = Some(typed);
+                unmarked += 1;
+            } else {
+                inside.push(texts.len() as u32);
+                texts.push(Some(typed));
+            }
+        }
+        assert_eq!((signs, unmarked), (4, 1));
+        assert_eq!(read(&with_actual_text(glyphs, &inside, &texts)), lines);
+    }
+
     /// A line that is taken for one that runs the other way, for the Latin word
     /// it begins with, has its brackets round that word all the same.
     #[test]
@@ -2135,7 +2432,6 @@ mod tests {
         assert_eq!(read(&both), [QUOTED, QUOTED].concat());
     }
 
-    /// In German the marks face each other, and are as they should be.
     /// What a scan was read as, a word at a time: some amounts came with both of
     /// their brackets turned.
     #[test]
@@ -2154,6 +2450,21 @@ mod tests {
             ("البند (1)و(2)", "البند (1)و(2)"),
             ("من (5%)،(7%) فقط", "من (5%)،(7%) فقط"),
             ("نعم»، «لا", "نعم»، «لا"),
+            // A word close between two that hold none, in the blanks of a form.
+            ("(....)سنة(....)شهر", "(....)سنة(....)شهر"),
+            ("(____)سنة(____)", "(____)سنة(____)"),
+            (")سنة(....)", ")سنة(....)"),
+            ("(*)مطلوب(*)", "(*)مطلوب(*)"),
+            ("( )ذكر( )أنثى", "( )ذكر( )أنثى"),
+            ("( 5 )سنة( 7 )", "( 5 )سنة( 7 )"),
+            ("(«أ»)و(«ب»)", "(«أ»)و(«ب»)"),
+            // One after another, one in another, and half of one before them.
+            (")45( - )50(", "(45) - (50)"),
+            (")1,100( )45(", "(1,100) (45)"),
+            ("رسوم (يناير )1,100(", "رسوم (يناير (1,100)"),
+            ("]]مثال[[", "[[مثال]]"),
+            ("قالب }}}1{{{ هنا", "قالب {{{1}}} هنا"),
+            ("))متداخل( هنا(", "((متداخل) هنا)"),
         ] {
             // Most of the page says that its font names each sign as it looks.
             let mut lines = vec!["إيجار (1,250)", "ماء (450) ريال", "مدرسة «زود» هنا"];
@@ -2164,10 +2475,83 @@ mod tests {
         }
     }
 
+    /// In German the marks face each other, and are as they should be.
     #[test]
     fn marks_that_face_each_other_in_a_left_to_right_line_stay_so() {
         let line = "Er sagte »Nein« und ging.";
         assert_eq!(read(&page_of(&[line], 0, |c| c)), [line]);
+    }
+
+    /// What is read of a page that was typed in lines that run from the right, as
+    /// Chrome writes it: each sign that is drawn the other way round is marked
+    /// with what was typed.
+    fn read_as_chrome_writes(lines: &[&str]) -> Vec<String> {
+        let (mut glyphs, mut inside, mut texts) = (vec![], vec![], vec![]);
+        for (k, line) in lines.iter().enumerate() {
+            let (mut seen, mut turned) = (String::new(), vec![]);
+            for run in crate::bidi::visual_runs_in(line, Some(Direction::Rtl)) {
+                let typed = line[run.range].chars();
+                if run.direction == Direction::Rtl {
+                    for typed in typed.rev() {
+                        let drawn = mirror_bracket(typed);
+                        seen.push(drawn);
+                        turned.push((drawn != typed).then_some(typed));
+                    }
+                } else {
+                    seen.extend(typed);
+                    turned.resize(seen.chars().count(), None);
+                }
+            }
+            // They all begin at the right edge.
+            let left = 500.0 - 10.0 * seen.chars().count() as f32;
+            let drawn = glyphs_from_visual(&seen, 100.0 + 30.0 * k as f32).into_iter();
+            glyphs.extend(drawn.map(|glyph| PositionedGlyph {
+                x: left + glyph.x,
+                ..glyph
+            }));
+            for typed in turned {
+                inside.push(match typed {
+                    Some(typed) => {
+                        texts.push(Some(typed.to_string()));
+                        vec![texts.len() as u32 - 1]
+                    }
+                    None => vec![],
+                });
+            }
+        }
+        read(&with_actual_text(glyphs, &inside, &texts))
+    }
+
+    /// German has its quotation marks the other way round, and some type them so
+    /// in Arabic; an arrow is half of a pair; and the bracket of ":)" closes
+    /// nothing. None of them turns an Arabic line.
+    #[test]
+    fn a_sign_that_faces_the_other_way_does_not_turn_an_arabic_line() {
+        for line in [
+            "»مقلوب عمدا«",
+            "التالي » السابق «",
+            "كتب بالألمانية »gut« ثم «جيد»",
+            "ابتسامة :) وأخرى :(",
+            "«Microsoft» و«Google»",
+        ] {
+            assert_eq!(read_as_chrome_writes(&[line]), [line]);
+        }
+    }
+
+    /// An English page of an Arabic document runs from the right as the others
+    /// do: its full stops are seen on the left, and there is no Arabic letter that
+    /// would tell. The signs that are turned round do.
+    #[test]
+    fn an_english_page_of_an_arabic_document_is_read_as_it_was_typed() {
+        let lines = [
+            "It runs on Windows (10 and 11) and on a Mac.",
+            "(VAT) 15%",
+            "«ZOOD PDF» is a PDF editor.",
+        ];
+        assert_eq!(read_as_chrome_writes(&lines), lines);
+        // Nothing tells of these: they are read as they are seen.
+        let seen = [".The end", "10 (ten)"];
+        assert_eq!(read(&page_of(&seen, 0, |c| c)), seen);
     }
 
     /// The words that stand for several glyphs are in the order they are read
@@ -2200,6 +2584,7 @@ mod tests {
                 gid: 0,
                 font: 0,
                 typed: false,
+                told: None,
             })
             .collect()
     }
@@ -2221,6 +2606,7 @@ mod tests {
                     gid: 0,
                     font: 0,
                     typed: false,
+                    told: None,
                 });
                 x += size * 0.5;
             }
@@ -2426,6 +2812,7 @@ mod tests {
             gid: 0,
             font: 0,
             typed: false,
+            told: None,
         };
         let heights: Vec<_> = (0..many)
             .map(|i| one(50.0, 60.0 + i as f32 * 5e-4, 1e-3, 1e-3))
@@ -2483,6 +2870,7 @@ mod tests {
                 gid: 0,
                 font: 0,
                 typed: false,
+                told: None,
             })
             .collect()
     }
@@ -2604,6 +2992,7 @@ mod tests {
             gid: 0,
             font: 0,
             typed: false,
+            told: None,
         });
         let lines = reconstruct_lines(&g);
         assert_eq!(lines[0].spans.len(), lines[0].text.chars().count());
@@ -2651,6 +3040,7 @@ mod tests {
             gid: 0,
             font: 0,
             typed: false,
+            told: None,
         });
         let lines = reconstruct_lines(&g);
         assert_eq!(lines[0].text, "كَتب");
@@ -2664,6 +3054,7 @@ mod tests {
             gid: 0,
             font: 0,
             typed: false,
+            told: None,
         }];
         assert_eq!(reconstruct_lines(&pres)[0].text, "لا");
     }
@@ -2699,6 +3090,7 @@ mod tests {
                         gid: 1,
                         font: 0,
                         typed: false,
+                        told: None,
                     }
                 })
                 .collect()
@@ -2728,6 +3120,7 @@ mod tests {
             gid: 1,
             font: 0,
             typed: false,
+            told: None,
         };
         let glyphs = vec![
             glyph(0.0, Some("ر")),
@@ -2785,6 +3178,7 @@ mod tests {
                             gid: 1,
                             font: 0,
                             typed: false,
+                            told: None,
                         }
                     })
                     .collect();
@@ -2833,6 +3227,7 @@ mod tests {
             gid: 1,
             font: 0,
             typed: false,
+            told: None,
         };
         let mut out = vec![];
         let mut x = 100.0;
@@ -2943,6 +3338,7 @@ mod tests {
             gid: 1,
             font: 0,
             typed: false,
+            told: None,
         };
         let g = vec![
             glyph(100.0, 100.0, 5.0, "د"),
@@ -2969,6 +3365,7 @@ mod tests {
                     gid: 1,
                     font: 0,
                     typed: false,
+                    told: None,
                 })
                 .collect()
         };
@@ -2999,6 +3396,7 @@ mod tests {
             gid: 1,
             font: 0,
             typed: false,
+            told: None,
         };
         let drawn = vec![
             glyph(376.57, 7.38, "،"),
@@ -3052,6 +3450,7 @@ mod tests {
             gid: 1,
             font: 0,
             typed: false,
+            told: None,
         };
         let before = vec![
             glyph(500.19, 7.13, "ع"),
@@ -3116,6 +3515,7 @@ mod tests {
                     gid: 0,
                     font: 0,
                     typed: false,
+                    told: None,
                 });
                 let white = letters.peek().map_or(after, |_| between);
                 x += advance + 10.0 * white;
@@ -3141,6 +3541,7 @@ mod tests {
                     gid: 0,
                     font: 0,
                     typed: false,
+                    told: None,
                 });
                 x += advance;
             }
@@ -3311,6 +3712,24 @@ mod tests {
         assert_eq!(texts(&spaced(9.0, 0.28, &astray)), ["digitally"]);
     }
 
+    /// Figures one by one, each as far from the next: no gap is wider than the
+    /// ones beside it, and "7 7 7" was read as 777 in an Arabic paragraph that
+    /// Chrome prints in Cairo (row L107). They stand a space of the page apart.
+    /// A number that is only set wide does not.
+    #[test]
+    fn lone_figures_a_space_apart_are_no_number() {
+        let page = |figures: &str, apart: f32| {
+            let words = spaced(9.0, 0.22, &[("one two", 0.0, 0.0)]);
+            let row = spaced(39.0, 0.22, &[(figures, apart, 0.0)]);
+            texts(&[words, row].concat()).swap_remove(1)
+        };
+        assert_eq!(page("111111", 0.22), "1 1 1 1 1 1");
+        assert_eq!(page("777", 0.22), "7 7 7");
+        assert_eq!(page("111111", 0.19), "111111");
+        // Letters set wide are a word all the same.
+        assert_eq!(page("TOTAL", 0.22), "TOTAL");
+    }
+
     #[test]
     fn gaps_between_clusters_become_spaces() {
         let g = vec![
@@ -3324,6 +3743,7 @@ mod tests {
                 gid: 0,
                 font: 0,
                 typed: false,
+                told: None,
             },
             PositionedGlyph {
                 x: 30.0,
@@ -3335,6 +3755,7 @@ mod tests {
                 gid: 0,
                 font: 0,
                 typed: false,
+                told: None,
             },
         ];
         assert_eq!(reconstruct_lines(&g)[0].text, "a b");

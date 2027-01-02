@@ -344,8 +344,13 @@ export function TabBar({ vertical = false }: { vertical?: boolean }) {
                 onLostPointerCapture={() => {
                   if (dragRef.current && !dragRef.current.moved) dragRef.current = null;
                 }}
-                onClick={() => {
+                onClick={(event) => {
                   if (justDragged.current) return;
+                  // Pressed with the mouse or a finger, the tab lets go of the
+                  // keyboard, as a browser's does: Page Down and Space did
+                  // nothing until the page was clicked (2027-01-01). Chosen by
+                  // key it keeps it, for the next arrow.
+                  if (event.detail > 0) event.currentTarget.blur();
                   dispatch({ type: 'SHOW_HOME', shown: false });
                   activateTab(tab.key);
                 }}

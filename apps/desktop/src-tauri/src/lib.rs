@@ -443,11 +443,27 @@ fn read_file_bytes<R: Runtime>(
     read.map(tauri::ipc::Response::new)
 }
 
+/// Takes the folder the app was started in off the places Windows looks for a
+/// library in. Windows starts an app in the folder of the file that was double
+/// clicked, and a library that is asked for by its name and is nowhere else
+/// would be taken from there: from beside a PDF somebody sent (2027-01-01).
+/// The app's own folder and Windows' own stay. A Mac does not look there for
+/// an app that names its libraries in full, as this one does.
+fn forget_the_start_folder() {
+    #[cfg(windows)]
+    // SAFETY: an empty text, its closing zero alone, is what the call takes
+    // for this. It fails only for a text that is no path.
+    unsafe {
+        windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(&0);
+    }
+}
+
 /// Builds and runs the Tauri application. On iOS and Android (Tauri 2's
 /// mobile targets, not built yet: docs/STATUS.md) this is the app's entry
 /// point, as `main` is on the desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    forget_the_start_folder();
     tauri::Builder::default()
         // First, so a second launch hands its file over before anything else
         // of it starts.
@@ -762,6 +778,7 @@ pub fn run() {
             ask::guide::ask_watch_clicks,
             ask::guide::ask_click,
             ask::book::ask_book,
+            ask::book::ask_document,
             ask::book::ask_command,
             ask::book::ask_command_stop,
             ask::book::ask_relay_reply,
@@ -778,6 +795,7 @@ pub fn run() {
             ask::talk::talk_transcribe,
             ask::ask_think,
             ask::ask_moment,
+            ask::ask_file_sizes,
             ask::ask_step_tool,
             ask::made::ask_made_check,
             ask::made::ask_made_open,

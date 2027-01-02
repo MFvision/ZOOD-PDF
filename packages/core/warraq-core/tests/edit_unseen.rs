@@ -62,7 +62,7 @@ struct Drawn(Bitmap);
 
 impl Drawn {
     fn of(doc: &Document, page: usize) -> Drawn {
-        Drawn(doc.render_page(page, PX).unwrap())
+        Drawn(doc.look_at_page(page, PX).unwrap())
     }
 
     /// The colours of an area, and where each is.

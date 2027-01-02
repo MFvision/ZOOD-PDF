@@ -186,6 +186,7 @@ final class AnnotateUITests: XCTestCase {
         XCTAssertTrue(waitFor { !ui.app.buttons["markup.done"].exists }, "the tool is put away")
 
         // A press on a word selects it: the menu over it says so.
+        fingers.enlarge()
         var selected = false
         for y in [0.2, 0.26, 0.32, 0.38, 0.44, 0.5] where !selected {
             ui.page.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: y)).press(forDuration: 1.2)
@@ -232,6 +233,17 @@ final class AnnotateUITests: XCTestCase {
         }
 
         private func zoomed(_ line: String?) -> Double { line?.split(separator: " ").last.flatMap { Double($0) } ?? 0 }
+
+        /// Two fingers apart until the page is at least as large as it is on
+        /// paper. Each turn of `zoom` leaves it a little smaller, and after
+        /// four it was a fifth of an iPad's screen: every finger meant for a
+        /// word came down beside the page (run 53129271749).
+        func enlarge() {
+            for _ in 0..<4 {
+                middle.pinch(withScale: 4, velocity: 3)
+                if zoomed(heard().last) >= 1 { return }
+            }
+        }
 
         /// Whether two fingers zoom in and then back out. Slowly first: a busy
         /// simulator hands a quick pinch over in one piece. Then farther: the

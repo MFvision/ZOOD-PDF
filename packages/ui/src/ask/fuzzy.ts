@@ -1,6 +1,6 @@
 import { namesOf, stepFor } from './book';
 import type { BookEntry, BookStep } from './book';
-import { asksItsOwn, choiceNames, choiceSaid, plain, SETTINGS_BOOK, switchOf } from './settingsBook';
+import { asksItsOwn, choiceNames, choiceSaid, onePdf, plain, says, SETTINGS_BOOK, switchOf } from './settingsBook';
 import type { SettingAsk, SettingEntry } from './settingsBook';
 import { translate } from '../i18n/messages';
 import { normalize } from '../ai/chat/commands';
@@ -57,13 +57,30 @@ export function wordsOf(text: string): string[] {
 const WEAK = new Set(
   wordsOf(
     'on off open show get give find see look bring go put take make set turn switch change use keep save copy move add remove delete clear start stop close lock undo return restore attach ' +
-      'file files document documents pdf folder computer mac pc device app window screen page last latest first new next back again thing things everything all one same way day yesterday today work other ' +
-      'افتح افتحلي اعرض ورني وريني عطني هات جيب حط خل خلي شيل غير بدل حول شغل طف طفي وقف سكر اقفل قفل احفظ انسخ انقل اضف امسح احذف رجع ارجع استرجع اعد سوي اللي سويته ' +
-      'ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
+      'name names number numbers sign where file files document documents pdf word folder computer mac pc device app window screen page last latest first new next back again thing things everything all one same way day yesterday today work other ' +
+      'افتح افتحلي يفتح تفتح ينفتح عند اعرض ورني وريني عطني هات جيب حط خل خلي شيل غير بدل حول شغل طف طفي وقف سكر اقفل قفل احفظ انسخ انقل اضف امسح احذف رجع ارجع استرجع اعد سوي اللي سويته ' +
+      'وين واحد ملف الملف ملفات الملفات مستند المستند مجلد المجلد جهاز الجهاز كمبيوتر برنامج نافذه شاشه الشاشه صفحه اخر الاخير الاخيره اول جديد كل شي مره مثل زي كان كانت امس اليوم ' +
       // And those a choice is made of, which everyone says all day: "say it again" set the page order ("As the
       // document says"), and "none of them" stopped the keeping of versions (the third judge, 2027-01-01).
       'say says more most choose pick under below above beside without with only hold drop forget never always often nothing none several question ask real actual whole full long short ten hundred type typing current original between when if then yes sure system systems ' +
       'نظام انسي انسى كما لهذا او اكثر اقل ملفين تحت فوق جنب كلها كله اختار بنفسي لحاله لحالها وحده شي شيء ولا بدون عندما لما دايما دائما ابدا كلام الكلام الحالي الاصلي الحقيقي الفعلي كامله كامل طويله طويل قصير العمل خمس عشره ميه مئه ميتين مئتين دقيقه دقايق دقائق اسالني سوال طلب يسمعني اكلمك',
+  ),
+);
+
+/**
+ * A thing of the document in hand: its pages, its words, what it is to become. Asked of one of these, the words
+ * below say what is to be done to it: "make the page bigger" was offered the ring's size, "number the pages" the
+ * number of undo steps, and «دور الصفحات لليمين» set the reading direction (2027-01-01: about 30 of 279 ordinary
+ * requests for a tool were offered a setting, or opened one).
+ */
+const IN_DOCUMENT =
+  /\b(?:pages?|files?|pdfs?|documents?|contracts?|reports?|letters?|headings?|paragraphs?|tables?|lines?|invoices?|scans?|scanned|powerpoint|signature|sign|password)\b|(?:^| )(?:و|ب|ل)?(?:ال|هال|لل)?(?:ملف|ملفات|ملفين|مستند|مستندات|صفحه|صفحات|صفحتين|ورقه|عقد|تقرير|فاتوره|خطاب|عنوان|فقره|جدول|سطر|كلمه|نسخه|باسورد|pdf|وورد|بوربوينت|word|اكسل|excel)(?= |$)|(?:^| )حجمه(?= |$)/;
+/** ZOOD itself named, so that what it has may be meant. */
+export const IN_THE_APP = /\b(?:in|of|for) (?:the )?(?:app|zood|program)\b|\bzood'?s\b|\bthe app'?s\b|(?:^| )(?:(?:ب|ل)?(?:ال)?(?:برنامج|تطبيق)|زود)(?= |$)/;
+const OF_THE_DOCUMENT = new Set(
+  wordsOf(
+    'page pages number numbers name names id read reading show layout order direction left right bigger smaller larger large small size reduce each every each as same view arrange pick cut copies two black colour color own open opening window windows ' +
+      'صفحات الصفحات الصفحه صفحتين رقم ارقام اسم اسماء اكبر اصغر كبر صغر حجم حجمه مقاس كبير صغير عرض العرض ترتيب رتب اتجاه يمين لليمين اليمين يسار لليسار اليسار نسخه نسخ له لها بعض مع كم خط الخط اسود',
   ),
 );
 
@@ -155,15 +172,15 @@ interface Ranked {
   sure: boolean;
 }
 
-/** The commands and settings the words point to, best first, each with how sure. */
-export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop = true): Ranked[] {
+/** The commands and settings (`settings` false: the commands alone) the words point to, best first, each with how sure. */
+export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop = true, settings = true): Ranked[] {
   // More than ten words, or a page of the same few, is a message, not a command.
   if (words.length > 500) return [];
   const said = [...new Set(wordsOf(words))];
   if (said.length === 0 || said.length > 10) return [];
   const candidates: Candidate[] = [
     ...entries.filter((entry) => entry.enabled).map((entry) => ({ kind: 'book' as const, entry, words: new Set(namesOf(entry).flatMap(wordsOf)) })),
-    ...SETTINGS_BOOK.filter((entry) => !entry.desktop || desktop).map((entry) => ({ kind: 'setting' as const, entry, words: new Set(settingNames(entry).flatMap(wordsOf)) })),
+    ...SETTINGS_BOOK.filter((entry) => settings && (!entry.desktop || desktop)).map((entry) => ({ kind: 'setting' as const, entry, words: new Set(settingNames(entry).flatMap(wordsOf)) })),
   ];
   // Rarer words count more: a word every command has says little of which.
   const weight = (word: string) => {
@@ -171,6 +188,11 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
     return count === 0 ? 0 : Math.log(1 + candidates.length / count);
   };
   const weights = said.map(weight);
+  const inDocument = IN_DOCUMENT.test(onePdf(normalize(words))) && !IN_THE_APP.test(normalize(words));
+  const asked = plain(words);
+  // Words that point to none by themselves, here; where a setting's own name is said whole ("page order"), it is meant.
+  const weak = (word: string, entry: BookEntry | SettingEntry) =>
+    WEAK.has(word) || (inDocument && OF_THE_DOCUMENT.has(word) && !('names' in entry && ownNames(entry).some((name) => name.includes(' ') && says(asked, name))));
   // Words no command knows count against all.
   const whole = weights.reduce((sum, value) => sum + (value || UNKNOWN), 0);
   // How much of what was said each covers, and, between those that cover as much, how little else it is:
@@ -182,22 +204,22 @@ export function fuzzyRank(words: string, entries: readonly BookEntry[], desktop 
       const cover = matched / whole;
       return { one, cover, score: cover * 0.75 + (own ? matched / own : 0) * 0.25 };
     })
-    .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !WEAK.has(word) && row.one.words.has(word))))
+    .filter((row) => row.cover >= OFFER_COVER && (row.one.kind === 'book' || said.some((word) => !weak(word, row.one.entry) && row.one.words.has(word))))
     .sort((a, b) => b.score - a.score)
     .map((row) => ({ picked: pickedOf(row.one, words, said), id: row.one.entry.id, cover: row.cover, score: row.score, meant: choiceAskedFor(row.one, words, said, false), sure: choiceAskedFor(row.one, words, said, true) }));
 }
 
 /** The one command or setting the words clearly point to, to be done at once; null when none is clearly ahead. */
-export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true): Picked | null {
-  const [best, next] = fuzzyRank(words, entries, desktop);
+export function fuzzyPick(words: string, entries: readonly BookEntry[], desktop = true, settings = true): Picked | null {
+  const [best, next] = fuzzyRank(words, entries, desktop, settings);
   if (!best || best.cover < SURE_COVER || !best.sure) return null;
   if (next && best.score - next.score < SURE_AHEAD) return null;
   return best.picked;
 }
 
 /** The few the words could mean, to be offered as a choice ("Did you mean…"), or none. */
-export function fuzzyOffers(words: string, entries: readonly BookEntry[], desktop = true): Picked[] {
-  return fuzzyRank(words, entries, desktop).filter((row) => row.meant).slice(0, MOST).map((row) => row.picked);
+export function fuzzyOffers(words: string, entries: readonly BookEntry[], desktop = true, settings = true): Picked[] {
+  return fuzzyRank(words, entries, desktop, settings).filter((row) => row.meant).slice(0, MOST).map((row) => row.picked);
 }
 
 function pickedOf(one: Candidate, words: string, said: readonly string[]): Picked {

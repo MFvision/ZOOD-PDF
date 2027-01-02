@@ -1,5 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { asksToRemember } from './agent';
+import { asksOfAPart, wantsItOtherwise } from './parts';
 import { acts, withoutReason, withoutWhy } from './reason';
 import { settingFirst } from './settingsBook';
 import { strangeWords } from './vocabulary';
@@ -108,14 +109,18 @@ const PASSING_EN = new RegExp(
     String.raw`have a (?:good|nice|great|lovely|safe|pleasant) \S+`,
     String.raw`(?:(?:i m|i am|we re|we are|just|now|i ll be|i will be) )*(?:about to (?:go|leave|head)|gonna (?:go|leave|head)|going|heading|leaving|off|on (?:my|our|the) way|driving|walking|coming|getting|signing off)(?: (?:back|off|out|over|to|for|the|a|my|on))*(?: (?:home|bed|sleep|lunch|dinner|breakfast|work|office|airport|gym|mosque|meeting|prayers?|pray|class|school|break|coffee|holiday|vacation))?`,
     String.raw`(?:i|we) (?:have|need|got|ve got|must|should|better) (?:to )?(?:go|leave|run|head)(?: (?:back|off|out|to|the))*(?: (?:home|bed|sleep|work|office))?`,
-    String.raw`(?:(?:i ll|i will|i m|i am) )?(?:be )?(?:right )?back`,
+    String.raw`(?:(?:i ll|i will|i m|i am|we ll|we will) )?(?:be )?(?:right )?back(?: in (?:a |an |about |\S+ )?(?:few )?(?:sec|second|minute|min|hour|bit|moment|five|ten|twenty|thirty|\d+)s?)?`,
+    String.raw`(?:(?:i m|i am|we re|we are|let s|time to) )?call(?:ing)? it (?:a|the) (?:day|night|week)`,
+    String.raw`(?:(?:i m|i am|we re|we are) )?(?:(?:a bit|a little|just|already) )?running (?:out of time|late|behind|short of time)`,
+    String.raw`(?:i m|i am|we re|we are) (?:(?:back|finally|already|safely) )?home`,
+    String.raw`(?:happy|merry|blessed) (?:new year|birthday|anniversary|eid|ramadan|christmas|friday|weekend)|(?:eid|ramadan) (?:mubarak|kareem)`,
     String.raw`time (?:to (?:go|leave|head|sleep)|for (?:bed|lunch|dinner|home|me to go))(?: home)?`,
     String.raw`take (?:your|all the|as much)(?: own)? time(?: (?:you (?:need|want|like)|as you (?:need|want|like)))?|(?:there s |there is |i m in |i am in )?no (?:rush|hurry|pressure|stress)(?: at all)?|(?:not|i m not|i am not) in a (?:hurry|rush)|at your (?:own )?pace|when(?:ever)? you (?:can|like|want|are ready|re ready|have (?:the )?time|get (?:a|the) chance)`,
   ].join('|')})${AFTER_EN}$`,
 );
 const PASSING_AR = new RegExp(
   String.raw`^(?:(?:طيب|يلا|خلاص|شكرا|هلا|اوكي|حسنا|انا|احنا|نحن|الحين|الان|و) )*(?:${[
-    String.raw`(?:صباح|مساء) (?:الخير|النور|الورد)|تصبح(?:ي|ين|ون|وا)? علي خير|ليله سعيده|مع السلامه|في امان الله|الي اللقاء|(?:ا|ن)شوفك(?:م)?(?: علي خير)?|(?:الله )?يعطيك العافيه|الله يعافيك|السلام عليكم|(?:اهلا|هلا)(?: والله| وسهلا)?`,
+    String.raw`كل (?:عام|سنه) و(?:انت|انتي|انتم|انتو|الجميع) (?:بخير|طيب|طيبه|طيبين)|(?:عيد|عيدكم|رمضان|جمعه) (?:مبارك|مباركه|كريم)|(?:برجع|راجع|راجعه|ارجع) بعد \S+(?: (?:دقايق|دقائق|دقيقه|ساعات|ساعه|ثواني))?|(?:صباح|مساء) (?:الخير|النور|الورد)|تصبح(?:ي|ين|ون|وا)? علي خير|ليله سعيده|مع السلامه|في امان الله|الي اللقاء|(?:ا|ن)شوفك(?:م)?(?: علي خير)?|(?:الله )?يعطيك العافيه|الله يعافيك|السلام عليكم|(?:اهلا|هلا)(?: والله| وسهلا)?`,
     String.raw`(?:رايح|رايحه|رايحين|طالع|طالعه|طالعين|ماشي|ماشيه|راجع|راجعه|راجعين|مروح|مروحه|بروح|بطلع|بمشي|برجع|بارجع|باروح|بنام|بانام|نازل|نازله|بنروح|بنطلع|بنمشي|بنرجع|في الطريق)(?: (?:الي|علي|ال|من))*(?: (?:ال|لل|ل)?(?:بيت|بيتي|دوام|شغل|عمل|مكتب|اجتماع|صلاه|غدا|عشا|فطور|نوم|سرير|مسجد|جيم|مطار|مدرسه|جامعه|سوق|قهوه|برا|انام|اصلي|اتغدا|اتعشا|ارتاح))?`,
     String.raw`(?:خذ|خذي|خذو|خذوا) (?:راحتك|راحتكم|وقتك|وقتكم)|(?:علي|براحتك|ب)?(?: ?)(?:راحتك|راحتكم|مهلك|مهلكم)|(?:مو|مب|ما ني|ماني|لست|مانيب) مستعجل(?:ه)?|(?:ما (?:في|فيه|عندي)|بدون|من غير) (?:عجله|استعجال)|(?:متي|وقت) ما (?:قدرت|فضيت|تقدر|تفضي|تبي|تحب)`,
   ].join('|')})(?: (?:الحين|الان|اليوم|بكره|بعدين|جميعا|للجميع|يا \S+|لو سمحت|بعد شوي|شوي|قريب|علي خير|مره))*$`,
@@ -134,11 +139,54 @@ export function saidInPassing(words: string): boolean {
   return said.includes(' ') && (PASSING_EN.test(said) || PASSING_AR.test(said));
 }
 
+/** A file wanted in another language: «خل الملف بالعربي» turned the whole of ZOOD into Arabic (2027-01-01). */
+const FILE_IN_A_LANGUAGE = new RegExp(
+  String.raw`^(?:(?:please|can you|could you|i want|i need|i would like) )*(?:(?:make|turn|change|switch|put|get|have|convert|translate|to) )*(?:this|that|the|my|these|a) ?(?:word |pdf )?(?:${FILES_EN}|pdfs?|letter|contract|page|text)(?: to be)? (?:in |to |into )?(?:arabic|english)$|` +
+    String.raw`^(?:(?:لو سمحت|ممكن|ابي|ابغي|ابغا|اريد|ودي|احتاج) )*(?:[اتن]?(?:خل|خلي|حول|غير|قلب|سو|سوي|ترجم|طلع) )?(?:لي )?(?:هذا |هذه |هذي )?(?:ال|هال)?(?:ملف|مستند|بي دي اف|pdf|وورد|عقد|عرض|خطاب|رساله|صفحه|نص)(?: (?:يصير|تصير|يكون|تكون|الي|كله))* (?:لل|ل|بال|ب|ال)?(?:لغه )?(?:ال)?(?:عربي|عربيه|انجليزي|انجليزيه|انقليزي)$`,
+);
+
+/**
+ * Something done to what is on the page: the words, a name or a number put, changed or taken off in the document, or
+ * a form filled in. «حط اسم الشركة فوق كل صفحة» opened the name ZOOD calls the person by, «ابي أعدل الكلام في
+ * الملف» its voice, and "fill this form with my details" the details themselves (2027-01-01).
+ */
+const PAPER_EN = String.raw`(?:pages?|files?|pdfs?|documents?|contracts?|forms?|letters?|invoices?|reports?|papers?|tables?|paragraphs?|lines?)`;
+const PAPER_AR = String.raw`(?:(?:ال|هال|لل)?(?:صفحه|صفحات|ملف|ملفات|مستند|مستندات|عقد|نموذج|فورم|استماره|طلب|ورقه|اوراق|خطاب|فاتوره|تقرير|جدول|بند|فقره|سطر))`;
+const ON_THE_PAPER = new RegExp(
+  String.raw`^(?:put|write|type|add|insert|place|change|edit|fix|correct|replace|update|delete|erase|remove|hide|cover|take out|move|swap) (?:\S+ ){1,6}?(?:in|on|at|across|from|of|to|before|after) (?:\S+ ){0,4}?(?<!home )${PAPER_EN}\b|` +
+    String.raw`^[اتن]?(?:حط|ضع|ضيف|ضف|اضف|اكتب|كتب|غير|عدل|صلح|صحح|بدل|امسح|مسح|احذف|حذف|شيل|غط|اخف|خف|انقل|نقل|سود|طمس|حجب)(?:ي|وا)? (?:لي )?(?:\S+ ){1,6}?(?:في|علي|فوق|تحت|من|ب|قبل|بعد|باخر|اسفل|اعلي|اخر) (?:\S+ )?${PAPER_AR}(?= |$)`,
+);
+/** A form filled in, words blacked out, a whole folder gone through: these are never a setting, whatever else is named. */
+const PAPER_WORK = new RegExp(
+  String.raw`^(?:fill|complete)(?: (?:in|out|up))? (?:\S+ ){0,2}?(?:forms?|application|fields?|it|this)\b|^(?:redact|black out|blank out)\b|\b(?:every|each|all|all the) (?:files?|pdfs?) in (?:the|this|that|my) (?:\S+ )?folder\b|` +
+    String.raw`^[اتن]?(?:طمس|حجب|سود|غط)(?:ي|وا)? (?:لي |علي )?(?:ال)?(?:رقم|ارقام|اسم|اسماء|راتب|رواتب|بيانات|معلومات|سطر|كلمه|كلام)(?= |$)|` +
+    String.raw`^[اتن]?(?:عبي|عبيلي|عبئ|املا|ملي|كمل|اكمل|تعبئه)(?:ي|ه|ها|وا)? (?:لي )?(?:\S+ )?${PAPER_AR}(?= |$)`,
+);
+
+/** ZOOD itself, or what it keeps and makes: «غير أسماء ملفات النتائج», "the pages in the app". */
+const ITSELF = /\b(?:app|zood|program|results?|recent|my details)\b|(?:^| )(?:ب|ل)?(?:ال)?(?:برنامج|تطبيق|نتائج|زود|بياناتي)(?= |$)/;
+
+/** Whether `words` ask for something done to what is on the page: a command of ZOOD's may do it, and no setting. */
+export function asksOfThePage(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  if (!said || SETTING.test(said) || AT_START.test(said)) return false;
+  return PAPER_WORK.test(said) || (!ITSELF.test(said) && (ON_THE_PAPER.test(said) || asksOfAPart(said)));
+}
+
+/**
+ * Whether what is asked of the page may be one of ZOOD's commands, found by its words. Not where one thing on it is
+ * to look or stand otherwise: «كبر العنوان» turned the zoom, and "align the table to the left" opened the contents.
+ */
+export function aCommandMayDoIt(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  return !asksOfAPart(said) || !(wantsItOtherwise(said) || (!ON_THE_PAPER.test(said) && asksOfAnother(words)));
+}
+
 /** Whether `words` ask for something that no setting of ZOOD's does. */
 export function asksSomethingElse(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
-  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said) || FILES_OF_A_TIME.test(said)) return true;
+  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said) || FILES_OF_A_TIME.test(said) || FILE_IN_A_LANGUAGE.test(said)) return true;
   return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|wake me|alert me|don ?t forget|don ?t let me forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
 }
 

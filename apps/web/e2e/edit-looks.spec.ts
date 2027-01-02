@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { enterEditText, openPdf, test } from './helpers';
-import { wordsSeen } from './pdfBytes';
+import { callOn, lettersOf, wordsSeen } from './pdfBytes';
 
 /**
  * A paragraph with bold, leaning, red, larger and typewriter words, and a
@@ -10,6 +10,12 @@ import { wordsSeen } from './pdfBytes';
  * (`tests/fixtures/convert-quality/README.md`).
  */
 const MIXED = fileURLToPath(new URL('../../../tests/fixtures/convert-quality/mixed-looks.pdf', import.meta.url));
+
+/**
+ * A page saved from a website: a red figure, a typewriter word, links, and a word
+ * in a family the app carries (`tests/fixtures/edit/make_web_page.cjs`).
+ */
+const WEB_PAGE = fileURLToPath(new URL('../../../tests/fixtures/edit/web-page.pdf', import.meta.url));
 
 const APPLY = process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter';
 
@@ -87,5 +93,39 @@ test.describe('correcting one word leaves the look of the others alone', () => {
     await correct(first, 'يبدأ السطر', 'عريض', 'عريضة');
     const now = was.map((word) => word.replace('عادي', 'واضح').replace('عريض', 'عريضة'));
     expect(await looksOf(await save(page))).toEqual(now);
+  });
+
+  test('on a page saved from a website a new word has its own colour, and a link goes along with its words', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, WEB_PAGE);
+    const first = await enterEditText(page);
+    await correct(first, 'Amount due', 'riyals', 'dollars');
+    await correct(first, 'Warning:', 'Warning:', 'Note:');
+    await correct(first, 'The reference', 'reference', 'number');
+    await correct(first, 'Send a signed', 'signed', 'stamped and dated');
+    await correct(first, '24', '24', '77');
+
+    const path = await save(page);
+    const seen = await wordsSeen(path);
+    const look = (word: string) => {
+      const { bold, color, size } = seen.find(({ text }) => text === word)!;
+      return [bold, color, Math.round(size)];
+    };
+    expect(look('12,750.00')).toEqual([true, 'C00000', 12]);
+    expect(look('dollars')).toEqual([false, '000000', 12]);
+    expect(look('Note:')).toEqual([true, 'C00000', 12]);
+    expect(look('77')).toEqual([false, '000000', 12]);
+
+    const { result } = await callOn<{ links: { rect: [number, number, number, number]; to: { uri?: string } }[] }>('links.list', path, { page: 0 });
+    const links = result.links.filter(({ to }) => to.uri === 'https://example.org/region');
+    expect(links).toHaveLength(1);
+    const [x, , width] = links[0]!.rect;
+    // What the other reader finds over the link, from end to end.
+    const letters = await lettersOf(path);
+    const line = letters.map(({ char }) => char).join('');
+    const from = line.indexOf('regionaloffice');
+    const [start, end] = [letters[from]!, letters[from + 'regionaloffice'.length - 1]!];
+    expect(Math.abs(x - start.left)).toBeLessThan(2);
+    expect(Math.abs(x + width - end.right)).toBeLessThan(2);
   });
 });

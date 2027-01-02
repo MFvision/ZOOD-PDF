@@ -34,7 +34,9 @@ import {
 import type { Box, GreyLine, LineWord, Placement, Turn } from './lines';
 import type { DetectAnswer, DetectJob, DigitJob } from './detect.worker';
 import { CODE_LETTERS, NUMBER_SIGNS, closer, codeCells, numberCells, settleAnswers, settleCodes, settleLengths, settleNumbers, settleStrays, strayCells } from './codes';
+import { edgedNumbers, loneDashes } from './edges';
 import { piecesIn, rangesInOrder, withSigns } from './signs';
+import { looseCells, measuredCells, measuredWords, numbersAlone, printedUnits, settleMeasured, withUnits } from './units';
 import { digitLine, settleAlone, settleLetters, settleRivals, surest, withNumbers, withoutEchoes } from './digits';
 
 /**
@@ -441,11 +443,23 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
     const coded = codes.length > 0 ? settleCodes(grey, answered.byLine, codes, await readHeld(grey, boxes, codes, CODE_LETTERS)) : { byLine: answered.byLine, unclear: 0 };
     const strays = strayCells(coded.byLine);
     const spelled = strays.length > 0 ? settleStrays(coded.byLine, strays, await readHeld(grey, boxes, strays, '')) : { byLine: coded.byLine, unclear: 0 };
-    const measured = settleLengths(spelled.byLine);
-    const unclear = answered.unclear + coded.unclear + spelled.unclear + measured.unclear;
-    const numbers = numberCells(measured.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear, (word) => piecesIn(grey, word));
-    if (numbers.length === 0) return { byLine: measured.byLine, unclear };
-    let settled = settleNumbers(measured.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
+    const named = printedUnits(grey, boxes, spelled.byLine);
+    const lengths = settleLengths(named.byLine);
+    const columns = measuredCells(grey, boxes, lengths.byLine);
+    const loose = languages.includes('ara') ? looseCells(grey, boxes, lengths.byLine, columns) : [];
+    const whole = loose.length > 0 ? withUnits(loose, await readHeld(grey, loose.map(({ rest }) => rest), loose.map((_, k) => k), '', Promise.resolve(primary))) : [];
+    const beside = [...columns, ...whole, ...measuredWords(grey, boxes, lengths.byLine), ...edgedNumbers(grey, boxes, lengths.byLine)];
+    const powers = beside.flatMap(({ power }) => (power ? [power] : []));
+    const small = powers.length > 0 ? (await readHeld(grey, powers, powers.map((_, k) => k), '23')).flatMap((reading) => reading.flatMap((words) => words.map(({ text }) => text))) : [];
+    const cleared = beside.length > 0 ? numbersAlone(grey, beside) : null;
+    const alone = cleared ? settleMeasured(grey, lengths.byLine, beside, await readHeld(cleared.page, cleared.boxes, beside.map((_, k) => k), NUMBER_SIGNS), small) : null;
+    const measured = alone ? settleLengths(alone.byLine) : lengths;
+    // Once more: a unit is looked at where the digits beside it are all there.
+    const printed = printedUnits(grey, boxes, measured.byLine);
+    const unclear = answered.unclear + coded.unclear + spelled.unclear + named.changed + printed.changed + printed.unclear + (loose.length - whole.length) + measured.unclear + (alone?.unclear ?? 0);
+    const numbers = numberCells(printed.byLine, (word, k) => withSigns(grey, word, boxes[k]).unclear, (word) => piecesIn(grey, word));
+    if (numbers.length === 0) return { byLine: printed.byLine, unclear };
+    let settled = settleNumbers(printed.byLine, numbers, await readHeld(grey, boxes, numbers, NUMBER_SIGNS));
     // The English model makes «aM» of a 911 in some faces, and then has nothing to say: the other one is asked.
     if (settled.open.length > 0 && others.length > 0)
       settled = settleNumbers(settled.byLine, settled.open, await readHeld(grey, boxes, settled.open, NUMBER_SIGNS, Promise.resolve(primary)));
@@ -511,6 +525,8 @@ export async function startRecognizer(languages: readonly OcrLanguage[]): Promis
       const codes = await readCells(grey, boxes, numbers.byLine);
       const checked = codes.byLine.map(withoutEchoes).flatMap((line, k) => rangesInOrder(line).map((word) => withSigns(grey, word, line.length === 1 ? boxes[k] : undefined)));
       words = checked.map(({ word }) => word);
+      // Each before the words of its row: a reader joins a dash to what follows, and after them it was copied as -7 with the 7 of the next row.
+      for (const { dash, line } of loneDashes(grey, boxes, codes.byLine)) words.splice(Math.max(0, words.findIndex((word) => word.line === line)), 0, dash);
       // A page the lines did not suit (its lines turned, say, where the
       // straightening could not measure it) reads with little confidence:
       // it is read the old way too, and the better reading kept.

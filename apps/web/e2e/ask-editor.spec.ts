@@ -81,3 +81,22 @@ test('Flatten form is in the Edit menu, and off for a file with no form', async 
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
   await expect(page.getByRole('menuitem', { name: 'Flatten form' })).toBeDisabled();
 });
+
+test('how big the open document is: as Save would write it now', async ({ page, stayLocal: _ }) => {
+  const size = async () => {
+    const request = (requests += 1);
+    await onDesk(page, (desk, given) => desk.emit('ask://document', given), { request });
+    return answer<{ name: string; bytes: number }>(page, request);
+  };
+  await open(page, { savePath: 'C:\\Users\\me\\Documents\\Flat.pdf' });
+  // Open, and its form read: on a busy computer it was asked too soon.
+  await expect.poll(async () => (await flattened(page))?.enabled).toBe(true);
+  expect(await size()).toEqual({ name: 'Form.pdf', bytes: FORM.byteLength });
+  await command(page, 'flatten', 'Flatten form');
+  await expect(page.locator('.toast')).toContainText('The form was flattened');
+  const now = await size();
+  await command(page, 'save', 'Save');
+  const kept = await onDesk(page, (desk) => atob(desk.files['C:\\Users\\me\\Documents\\Flat.pdf'] ?? '').length);
+  expect(kept).not.toBe(FORM.byteLength);
+  expect(now.bytes).toBe(kept);
+});

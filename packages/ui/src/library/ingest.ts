@@ -139,6 +139,11 @@ export interface IngestRun {
   recognized: number;
   /** Keys the run never reached, because it was stopped: give these again to resume. */
   remaining: string[];
+  /**
+   * Files whose words were taken out of the index: it had read them, and they
+   * changed since and are not read any more, a password given to them for one.
+   */
+  forgotten: string[];
   took: number;
 }
 
@@ -253,7 +258,7 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
   const cleanup = options.cleanup ?? LIBRARY_CLEANUP;
   const recognizing = options.recognize ?? true;
   const say = options.onProgress ?? (() => undefined);
-  const run: IngestRun = { files: [], added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], took: 0 };
+  const run: IngestRun = { files: [], added: 0, skipped: 0, failed: 0, recognized: 0, remaining: [], forgotten: [], took: 0 };
 
   // One recognizer for the whole run: starting Tesseract costs seconds, and
   // a folder of scans would pay it for every file.
@@ -447,6 +452,21 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
         finish(nothing('unchanged'));
         continue;
       }
+      // The file changed since its words went into the index, and is not read
+      // now: the old words go. They stayed, and a file given a password went
+      // on being found by what is written in it, without it (2027-01-01). A
+      // file that cannot be fetched at the moment keeps them.
+      // The index is asked whether it has the file, not the ledger: that one
+      // lets go of it here, while the index is written when the run ends, and
+      // the app closed in between left the words there for good. And only the
+      // words go: forgotten whole, a file met once half written lost the tags
+      // the person gave it (the checker, 2027-01-01).
+      const notRead = async (why: IngestedFile) => {
+        const { result } = await options.client.callStatic<{ forgotten?: string[] }>('library.forget', { handle: options.handle, keys: [file.key], words: true });
+        if (known) ledger.forget([file.key]);
+        if (result.forgotten?.length) run.forgotten.push(file.key);
+        finish(why);
+      };
       let bytes: ArrayBuffer;
       try {
         bytes = await file.read();
@@ -455,7 +475,7 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
         continue;
       }
       if (bytes.byteLength > limits.bytes) {
-        finish(nothing('tooLarge'));
+        await notRead(nothing('tooLarge'));
         continue;
       }
       const size = file.size || bytes.byteLength;
@@ -466,16 +486,16 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
       }
       const kind = sourceKind(file.name, new Uint8Array(bytes));
       if (!kind) {
-        finish(nothing('unsupported'));
+        await notRead(nothing('unsupported'));
         continue;
       }
       let read: ReadFile;
       try {
         read = await readOne(file, bytes, kind, at);
       } catch (error) {
-        if (error instanceof ReaderBusy) finish(nothing('tooSlow', libraryKindOf(kind)));
-        else if (codeOf(error) === 'E_PASSWORD') finish(nothing('needsPassword', libraryKindOf(kind)));
-        else finish(nothing('unreadable', libraryKindOf(kind), codeOf(error) || undefined));
+        if (error instanceof ReaderBusy) await notRead(nothing('tooSlow', libraryKindOf(kind)));
+        else if (codeOf(error) === 'E_PASSWORD') await notRead(nothing('needsPassword', libraryKindOf(kind)));
+        else await notRead(nothing('unreadable', libraryKindOf(kind), codeOf(error) || undefined));
         continue;
       }
       // Stopped part-way through this file: it is not indexed and not written
@@ -489,7 +509,7 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
       // scan with no text layer must find it.
       const printed = read.kind === 'pdf' || read.kind === 'scan' || read.kind === 'image';
       if (read.pages.length === 0 && !printed) {
-        finish({ ...nothing('empty', read.kind), pages: read.pageCount, recognized: read.recognized, truncated: read.truncated });
+        await notRead({ ...nothing('empty', read.kind), pages: read.pageCount, recognized: read.recognized, truncated: read.truncated });
         continue;
       }
       say({ ...at, stage: 'indexing' });
@@ -511,7 +531,7 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
         });
         answer = reply.result;
       } catch (error) {
-        finish(nothing('notIndexed', read.kind, codeOf(error) || undefined));
+        await notRead(nothing('notIndexed', read.kind, codeOf(error) || undefined));
         continue;
       }
       const chars = answer.chars || read.pages.reduce((sum, page) => sum + page.text.length, 0);

@@ -1907,3 +1907,186 @@ test.describe('settings', () => {
     await expect(sections).toHaveText(['العرض']);
   });
 });
+
+/** The pages lie still: a key pressed while they glide counts from wherever they are. */
+async function atRest(page: Page): Promise<void> {
+  let before = -1;
+  await expect
+    .poll(
+      async () => {
+        const now = (await scrolled(page)).top;
+        const still = now === before;
+        before = now;
+        return still;
+      },
+      { intervals: [600] },
+    )
+    .toBe(true);
+}
+
+// Page Down and, within a third of a second, a click on another tab (row G23).
+// The turn was gone on coming back: the page was noted while the browser still
+// glided to it. And the other file's page box said the first one's page.
+test.describe('another tab, clicked right after Page Down', () => {
+  const both = async (page: Page, settings: Record<string, unknown>, other = INVOICE, pages = 1) => {
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await withSettings(page, settings);
+    await page.goto('/');
+    await openSettled(page, HUNDRED_PAGES);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+    await chooser.setFiles(other);
+    await expect(documentStatus(page)).toContainText(new RegExp(`of ${pages}$`));
+    return page.getByRole('tablist').first().getByRole('tab');
+  };
+  const goTo = async (page: Page, to: number) => {
+    const box = page.locator('.toolbar input').first();
+    await box.fill(String(to));
+    await box.press('Enter');
+    await expect.poll(() => embedPage(page)).toBe(to);
+    await page.waitForTimeout(1200);
+  };
+  /** What the page box says while the other file, of one page, is on screen. */
+  const saidThere = async (page: Page) => {
+    const said = new Set<string>();
+    for (let look = 0; look < 8; look += 1) {
+      said.add(await page.locator('.toolbar input').first().inputValue());
+      await page.waitForTimeout(200);
+    }
+    return [...said];
+  };
+
+  for (const pageLayout of ['single', 'continuous'] as const)
+    test(`${pageLayout}: the turn is kept`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, pageLayout === 'single' ? { pageLayout } : {});
+      const seen: Record<string, unknown>[] = [];
+      const waits = [0, 50, 100, 250];
+      for (const wait of waits) {
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(1500);
+        await goTo(page, 10);
+        await atRest(page);
+        await page.mouse.click(700, 500);
+        // The mouse waits on the other tab: the way there took longer than the pages glide.
+        const other = (await tabs.nth(1).boundingBox())!;
+        await page.mouse.move(other.x + 30, other.y + other.height / 2);
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(wait);
+        await page.mouse.down();
+        await page.mouse.up();
+        await expect(documentStatus(page)).toContainText(/of 1$/);
+        const there = await saidThere(page);
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(2500);
+        seen.push({ wait, there, back: await embedPage(page) });
+      }
+      expect(seen).toEqual(waits.map((wait) => ({ wait, there: ['1'], back: 11 })));
+    });
+
+  // In a file of three pages the other one's number also became its own page.
+  for (const [other, pages] of [[INVOICE, 1], [THREE_PAGES, 3]] as const)
+    test(`pressed while the pages still glide: a file of ${pages} keeps its own page`, async ({ page, stayLocal: _ }) => {
+      test.setTimeout(120_000);
+      const tabs = await both(page, { pageLayout: 'single' }, other, pages);
+      const said: string[][] = [];
+      for (let time = 0; time < 5; time += 1) {
+        await tabs.nth(0).click();
+        await expect(documentStatus(page)).toContainText('of 100');
+        await page.waitForTimeout(1200);
+        if (time > 0) await goTo(page, 1);
+        await goTo(page, 10);
+        await page.mouse.click(700, 500);
+        await page.keyboard.press('PageDown');
+        await page.waitForTimeout(time * 5);
+        await tabs.nth(1).click();
+        await expect(documentStatus(page)).toContainText(new RegExp(`of ${pages}$`));
+        said.push(await saidThere(page));
+      }
+      expect(said).toEqual(Array.from({ length: 5 }, () => ['1']));
+    });
+});
+
+// Left at its top, a file stood a quarter of a page down each time its tab was
+// come back to: its zoom was set again around the middle of the view, and only
+// a file opened for the first time was then put at its start (2027-01-01).
+test('a file left at its top is at its top when its tab is come back to', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const first = (await scrolled(page)).top;
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  const tops: number[] = [];
+  for (let time = 0; time < 2; time += 1) {
+    await expect(documentStatus(page)).toContainText(/of 1$/);
+    await page.waitForTimeout(1500);
+    await tabs.nth(0).click();
+    await expect(documentStatus(page)).toContainText('of 100');
+    await page.waitForTimeout(2500);
+    tops.push((await scrolled(page)).top);
+    await tabs.nth(1).click();
+  }
+  expect(tops).toEqual([first, first]);
+});
+
+test('the wheel, turned just after a tab is come back to, is not taken back', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  const moved: Record<string, unknown>[] = [];
+  // From the file's first drawing to after its zoom is set, which took the turn back at some of these.
+  const waits = [0, 100, 150, 200, 250, 300, 400];
+  for (const wait of waits) {
+    await expect(documentStatus(page)).toContainText(/of 1$/);
+    await page.waitForTimeout(1500);
+    await tabs.nth(0).click();
+    await expect(documentStatus(page)).toContainText('of 100');
+    await page.waitForTimeout(wait);
+    await page.mouse.move(700, 500);
+    await page.mouse.wheel(0, 500);
+    await page.waitForTimeout(2000);
+    // At least most of the turn: the zoom set meanwhile may take a little of it.
+    const { top } = await scrolled(page);
+    moved.push({ wait, down: top > 300 ? true : top });
+    await page.keyboard.press('Home');
+    await atRest(page);
+    await tabs.nth(1).click();
+  }
+  expect(moved).toEqual(waits.map((wait) => ({ wait, down: true })));
+});
+
+// The tab kept the keyboard: Page Down, Space and the arrows did nothing for
+// the pages until they were clicked (2027-01-01).
+test('a tab chosen with the mouse hands the keyboard to the pages, one chosen by key keeps it', async ({ page, stayLocal: _ }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await withSettings(page, {});
+  await page.goto('/');
+  await openSettled(page, HUNDRED_PAGES);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('ControlOrMeta+o')]);
+  await chooser.setFiles(INVOICE);
+  await expect(documentStatus(page)).toContainText(/of 1$/);
+  await page.waitForTimeout(1500);
+  const tabs = page.getByRole('tablist').first().getByRole('tab');
+  await tabs.nth(0).click();
+  await expect(documentStatus(page)).toContainText('of 100');
+  await page.waitForTimeout(1500);
+  const before = (await scrolled(page)).top;
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => (await scrolled(page)).top).toBeGreaterThan(before + 400);
+  await tabs.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(documentStatus(page)).toContainText(/of 1$/);
+  await page.waitForTimeout(1500);
+  await expect(tabs.nth(1)).toBeFocused();
+});

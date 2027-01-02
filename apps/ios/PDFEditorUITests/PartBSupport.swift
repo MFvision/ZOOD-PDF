@@ -139,13 +139,25 @@ struct PartBApp {
                 .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5 - part, dy: 0.5)),
                        withVelocity: .slow, thenHoldForDuration: 0.2)
         }
-        let ready = poll(timeout: 10) { button.exists && button.isHittable }
-        if !ready {
-            // What lies over it, line by line: a log keeps one line of a failure.
-            for line in app.debugDescription.split(separator: "\n").prefix(220) { print("TOUCH | \(line.trimmingCharacters(in: .whitespaces).prefix(220))") }
+        if poll(timeout: 10, { button.exists && button.isHittable }) {
+            button.tap()
+            return
         }
-        XCTAssertTrue(ready, "\(identifier) can be pressed; it was at \(moves.joined(separator: ", ")), now \(button.exists ? "\(button.frame)" : "gone"), bar \(bar.exists ? "\(bar.frame)" : "gone"), page \(page.exists ? "\(page.frame)" : "gone"), sheets \(app.sheets.count), alerts \(app.alerts.count), menu \(app.menuItems.allElementsBoundByIndex.map(\.label)): \(tree)")
-        button.tap()
+        // On an iPhone the test tool says now and then that a button which
+        // stands in the bar, with nothing over it, cannot be pressed. A finger
+        // put there reached it each time it was tried (6 of 6, twice against
+        // the tool's word, run 53134963590). So the finger is put there, and
+        // what the button does is for the test to see.
+        let at: CGRect = button.exists ? button.frame : .zero
+        let room: CGRect = bar.exists ? bar.frame : .zero
+        let covered = app.sheets.firstMatch.exists || app.alerts.firstMatch.exists
+        // Apply and Done stand beside the part that scrolls.
+        let scrolls = bar.buttons[identifier].exists
+        let inBar = scrolls ? (at.minX >= room.minX && at.maxX <= room.maxX) : (at.minX >= room.maxX - 1 || at.maxX <= room.minX + 1)
+        let there = button.exists && button.isEnabled && inBar && !covered
+        XCTAssertTrue(there, "\(identifier) is in its place; it was at \(moves.joined(separator: ", ")), now \(at), bar \(room), page \(page.exists ? "\(page.frame)" : "gone"), covered \(covered): \(tree)")
+        print("TYPED \(identifier) is said not to take a finger; one is put on it")
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// "Edited" in the status or on the page element, in either language.

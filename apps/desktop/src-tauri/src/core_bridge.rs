@@ -382,16 +382,28 @@ pub fn locate_pdfium<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     candidates.into_iter().find(|dir| has_library(dir))
 }
 
+/// The folder PDFium may be loaded from: the app's own copy. Only a build
+/// made to be worked on takes another one that is named from outside
+/// (`PDFIUM_LIB_DIR`), so a developer can test it. A library runs with all the
+/// app may do, and the app a person has loads none but its own.
+fn pdfium_folder(own: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
+    named
+        .filter(|dir| cfg!(debug_assertions) && dir.is_absolute())
+        .or(own)
+}
+
 /// Points `warraq_render` at the bundled PDFium and starts the core thread.
-/// An existing `PDFIUM_LIB_DIR` wins, so a developer can test another build.
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
-    if std::env::var_os("PDFIUM_LIB_DIR").is_none() {
-        match locate_pdfium(app) {
-            Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
-            None => eprintln!(
+    let named = std::env::var_os("PDFIUM_LIB_DIR").map(PathBuf::from);
+    match pdfium_folder(locate_pdfium(app), named) {
+        Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
+        None => {
+            // Whatever was named there is not ours.
+            std::env::remove_var("PDFIUM_LIB_DIR");
+            eprintln!(
                 "warraq: no {PDFIUM_LIB_FILE} found next to the app; \
                  falling back to the pure-Rust renderer"
-            ),
+            );
         }
     }
     CoreBridge::start()
@@ -653,6 +665,27 @@ pub fn core_engine(bridge: State<'_, CoreBridge>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Tests are built to be worked on, so the folder named from outside
+    /// counts here; `own_libraries.rs` reads what the released app does.
+    #[test]
+    fn pdfium_is_taken_from_the_apps_own_folder() {
+        let (own, named) = (std::env::temp_dir(), std::env::temp_dir().join("other"));
+        let folder = super::pdfium_folder;
+        assert_eq!(folder(None, None), None);
+        assert_eq!(folder(Some(own.clone()), None), Some(own.clone()));
+        for here in ["", ".", "pdfium"] {
+            assert_eq!(folder(None, Some(here.into())), None, "{here}");
+            assert_eq!(
+                folder(Some(own.clone()), Some(here.into())),
+                Some(own.clone()),
+                "{here}"
+            );
+        }
+        let taken = folder(Some(own.clone()), Some(named.clone()));
+        let expected = if cfg!(debug_assertions) { named } else { own };
+        assert_eq!(taken, Some(expected));
+    }
+
     #[test]
     fn the_debug_file_is_only_ever_one_named_by_an_absolute_path() {
         assert_eq!(super::debug_log_path(None), None);

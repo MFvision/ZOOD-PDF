@@ -19,7 +19,7 @@
 //! over the whole page, and its words are then written level.
 use lopdf::content::{Content, Operation};
 use lopdf::{dictionary, Dictionary, Object, ObjectId, Stream};
-use warraq_text::{Direction, ShapedGlyph, Shaper};
+use warraq_text::{begins_on_the_left, Direction, ShapedGlyph, Shaper};
 
 use crate::fonts::{embed_subset_font, FontSubset};
 use crate::ops::{mark_page_objects, reset_state_ops};
@@ -159,17 +159,16 @@ fn in_arabic_line(words: &[OcrWord], k: usize) -> bool {
 ///
 /// An Arabic-Indic number `in_line` with Arabic words stands in a
 /// right-to-left line, whatever is just beside it: a sign written before it is on its right («+٩٦٦», «٢٥٪»). Numbers
-/// joined by hyphens («٠٥٠-١٢٣٤٥٦٧») were read off the page from left to
-/// right; laid out as one they would come out last group first (UAX #9 puts
-/// them so) and be read back that way: each group is laid out alone and set
-/// after the one before.
+/// joined by hyphens («٥-٧») come out last group first, as UAX #9 puts them
+/// and they are read back. But not one that is read back from the left
+/// (`begins_on_the_left`: «٠٥٠-١٢٣٤٥٦٧»): each group of it is laid out alone
+/// and set after the one before.
 fn shape_word(shaper: &Shaper, word: &str, in_line: bool) -> Vec<ShapedGlyph> {
     let digit = |c: char| ('\u{0660}'..='\u{0669}').contains(&c);
     if !word.contains(digit) || word.contains(char::is_alphabetic) {
         return shaper.shape_line(word);
     }
-    let grouped = word.contains('-') && word.starts_with(digit) && word.ends_with(digit);
-    if !grouped {
+    if !begins_on_the_left(word) {
         return shaper.shape_line_in(word, in_line.then_some(Direction::Rtl));
     }
     let mut out = Vec::new();

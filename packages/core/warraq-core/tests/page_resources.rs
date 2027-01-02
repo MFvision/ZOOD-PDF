@@ -103,7 +103,7 @@ fn check(
     for word in not.iter().filter(|w| text.contains(**w)) {
         say(format!("{word:?} is left in {text:?}"));
     }
-    let drawn = doc.render_page(page, 1.0).unwrap();
+    let drawn = doc.look_at_page(page, 1.0).unwrap();
     let at = (242 * drawn.width as usize + 250) * 4;
     if drawn.rgba[at..at + 3].iter().all(|v| *v >= 200) {
         say("the picture is not drawn".into());

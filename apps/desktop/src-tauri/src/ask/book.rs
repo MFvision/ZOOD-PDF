@@ -21,6 +21,8 @@ use crate::doc_window::focused_editor;
 
 /// Ask the editor for its commands. Payload: `{ request }`.
 pub const BOOK_EVENT: &str = "ask://book";
+/// Ask the editor how big the open document is. Payload: `{ request }`.
+pub const DOCUMENT_EVENT: &str = "ask://document";
 /// Run one step. Payload: `{ request, step, mode }`.
 pub const COMMAND_EVENT: &str = "ask://command";
 /// Stop the step waiting for the person's click (Show me).
@@ -28,6 +30,8 @@ pub const COMMAND_STOP_EVENT: &str = "ask://command-stop";
 
 /// How long the editor has to list its commands.
 const BOOK_WAITS: Duration = Duration::from_millis(2500);
+/// How long the editor has to read the open document: a large one takes seconds.
+const DOCUMENT_WAITS: Duration = Duration::from_secs(12);
 /// How long a step Do it for me runs may take.
 const DO_WAITS: Duration = Duration::from_secs(10);
 /// How long Show me waits for the person's click (the editor stops it first).
@@ -76,6 +80,13 @@ async fn ask_editor<R: Runtime>(
 #[tauri::command]
 pub async fn ask_book<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     ask_editor(&app, BOOK_EVENT, json!({}), BOOK_WAITS).await
+}
+
+/// The document open in the editor in front: `{ name, bytes }`, or null when
+/// none is open. `bytes` is null when it could not be read.
+#[tauri::command]
+pub async fn ask_document<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    ask_editor(&app, DOCUMENT_EVENT, json!({}), DOCUMENT_WAITS).await
 }
 
 /// Runs one step in the editor (`mode` "do"), or lights its button and
