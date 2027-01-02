@@ -1,7 +1,9 @@
 //! Text operations on existing pages: append a shaped line, replace a word.
-use crate::blocks::{Area, Face, Held, NewText};
+use crate::blocks::{Area, Held, NewText};
 use crate::fonts::{embed_subset_font, FontSubset};
+use crate::said::{Face, Outline, Said};
 use crate::text_walk::Matrix;
+use crate::word_lines::WordLines;
 use crate::{Error, PdfDocument, Result};
 use lopdf::content::{Content, Operation};
 use lopdf::{Object, ObjectId, StringFormat};
@@ -205,9 +207,9 @@ pub struct Words<'a> {
 pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) -> Result<u32> {
     let Words { text, size, .. } = *words;
     let (x, first_baseline) = words.at;
-    let face = Face::given(words.font, false)?;
+    let said = Said::plain(text, Face::given(words.font)?, Outline::None);
     // A little more than its width, so that a rounding never wraps it.
-    let own = || face.width(text) * size * 1.001 + 0.1;
+    let own = || said.width() * size * 1.001 + 0.1;
     let width = words.width.unwrap_or_else(own);
     let direction = warraq_text::base_direction(text);
     let edges = match direction {
@@ -218,8 +220,7 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
         page_index,
         None,
         &NewText {
-            text,
-            face: &face,
+            said: &said,
             size,
             leading: size * 1.2,
             edges,
@@ -231,6 +232,7 @@ pub fn add_words(pdf: &mut PdfDocument, page_index: usize, words: &Words<'_>) ->
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(id)
@@ -451,7 +453,7 @@ pub fn erase_area(
     rect: (f32, f32, f32, f32),
 ) -> Result<usize> {
     let area = shown_area(pdf, page_index, rect)?;
-    pdf.delete_text(page_index, &Held::Box(area), None)
+    pdf.delete_text(page_index, &Held::Box(area), &[], None)
 }
 
 /// A box of the page's user space (x, y of the bottom edge, width, height)
@@ -484,21 +486,18 @@ pub fn replace_paragraph(
     let (_, first_baseline) = pdf
         .display_frame(page_index)?
         .shown(edit.rect.0, edit.first_baseline);
-    let face = Face::given(edit.font, edit.synthetic_bold)?;
-    let fitted = fit(
-        &face,
-        edit.text,
-        edit.font_size,
-        edit.leading,
-        area.2,
-        area.3,
-    );
+    let outline = if edit.synthetic_bold {
+        Outline::Heavier
+    } else {
+        Outline::None
+    };
+    let said = Said::plain(edit.text, Face::given(edit.font)?, outline);
+    let fitted = fit(&said, edit.font_size, edit.leading, area.2, area.3);
     let (_, lines_drawn) = pdf.set_text(
         page_index,
         Some(&Held::Box(area)),
         &NewText {
-            text: edit.text,
-            face: &face,
+            said: &said,
             size: fitted.size,
             leading: fitted.leading,
             edges: (area.0, area.0 + area.2),
@@ -510,6 +509,7 @@ pub fn replace_paragraph(
             upright: Matrix::IDENTITY,
             by: (0.0, 0.0),
         },
+        WordLines::default(),
         None,
     )?;
     Ok(Replacement {
@@ -529,18 +529,11 @@ pub struct Fitted {
     pub overflowed: bool,
 }
 
-/// `text` at `size`, or as much smaller as it takes to fit in a box this
+/// A text at `size`, or as much smaller as it takes to fit in a box this
 /// wide and high: never below six tenths, where it is left to run past.
-pub fn fit(
-    face: &Face<'_>,
-    text: &str,
-    size: f32,
-    leading: f32,
-    width: f32,
-    height: f32,
-) -> Fitted {
+pub fn fit(said: &Said<'_>, size: f32, leading: f32, width: f32, height: f32) -> Fitted {
     let fits = |at: f32, lead: f32| -> bool {
-        let lines = face.lines(text, width / at).max(1);
+        let lines = said.lines(width / at).max(1);
         (lines as f32 - 1.0) * lead + at <= height + 0.5
     };
     let (mut at, mut lead) = (size, leading);

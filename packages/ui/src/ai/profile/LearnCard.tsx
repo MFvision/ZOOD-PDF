@@ -4,6 +4,8 @@ import { Ban, Check, PenLine, Sparkles, X } from 'lucide-react';
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
 import { Icon } from '../../components/Icon';
 import { IconButton } from '../../components/IconButton';
+import { own } from '../../core/own';
+import { watchHandOnPage } from '../../embed/markKeys';
 import { formScope, pagesOnScreen, viewportBox, watchCommits, watchFocus, watchView } from '../../forms/embedForms';
 import { useFormRuntime } from '../../forms/FormRuntime';
 import type { FormModel } from '../../forms/formTypes';
@@ -15,6 +17,8 @@ import type { FillField } from '../extras/formFill';
 import { lessonsFromForm, shown, suggestionsFor, withLessons, withNever } from './learn';
 import type { Lesson, TypedField } from './learn';
 import { watchFound } from './learnQueue';
+import { fitted, tooLong } from './fit';
+import type { Box } from './fit';
 import { proposeFill, targetWords } from './wallet';
 import type { Proposal, Wallet } from './wallet';
 import { saveWallet, useWallet } from './walletState';
@@ -28,7 +32,7 @@ const MARK_MS = 9000;
 interface Offer {
   /** The document it is for: another tab never shows it. */
   document: number;
-  lines: (Proposal & { label: string; chosen: boolean })[];
+  lines: (Proposal & { label: string; chosen: boolean; box?: Box })[];
 }
 
 interface Asking {
@@ -123,12 +127,16 @@ export function LearnCard() {
     if (offered.current.has(documentId)) return;
     const live = formScope(embedRegistry)?.getFormValues() ?? {};
     const lines = proposeFill(
-      fields.map((field) => ({ ...field, current: live[field.name] ?? field.current })),
+      fields.map((field) => ({ ...field, current: own(live, field.name) ?? field.current })),
       profile,
       wallet.labels,
     );
     const labelOf = (name: string) => fields.find((field) => field.name === name)?.label || name;
-    setOffer(lines.length > 0 ? { document: documentId, lines: lines.map((line) => ({ ...line, label: labelOf(line.field), chosen: true })) } : null);
+    const boxOf = (name: string) => fields.find((field) => field.name === name);
+    // A value too long for its field is shown with the rest, never ticked: cut, it would be another number.
+    const listed = lines.map((line) => ({ ...line, label: labelOf(line.field), box: boxOf(line.field), chosen: !line.asked && !tooLong(line.value, boxOf(line.field)) }));
+    // Only fields that may be somebody else's: nothing to offer unasked (Fill & sign › My details still shows them).
+    setOffer(listed.some((line) => !line.asked) ? { document: documentId, lines: listed } : null);
   }, [fields, profile, wallet, documentId, embedRegistry, embedShowing]);
 
   const fill = async () => {
@@ -137,7 +145,7 @@ export function LearnCard() {
     if (!scope) return;
     const live = scope.getFormValues();
     // A field typed into since the offer was made keeps what was typed.
-    const chosen = offer.lines.filter((line) => line.chosen && !(live[line.field] ?? '').trim());
+    const chosen = offer.lines.filter((line) => line.chosen && !(own(live, line.field) ?? '').trim());
     offered.current.add(offer.document);
     setOffer(null);
     if (chosen.length === 0) return;
@@ -193,7 +201,7 @@ export function LearnCard() {
     const live = embedRegistry ? (formScope(embedRegistry)?.getFormValues() ?? null) : null;
     const kept = [...typed.current.values()].filter((field) => {
       // A value the form refused, or one taken back, is not what the field holds.
-      const now = live?.[field.name];
+      const now = own(live, field.name);
       return now === undefined || now.trim() === field.value.trim();
     });
     const lessons = lessonsFromForm(kept, p, w).filter((lesson) => !later.current.has(`${lesson.key}|${lesson.value}`));
@@ -221,7 +229,7 @@ export function LearnCard() {
       const field = fieldsRef.current?.find((one) => one.name === name);
       if (!field) return;
       const text = value.trim();
-      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, value: text });
+      if (text && text !== field.current.trim()) typed.current.set(name, { name, label: field.label, tooltip: field.tooltip, datePattern: field.datePattern, maxLength: field.maxLength, asked: field.asked, value: text });
       else typed.current.delete(name);
       setMarked(null);
       soon();
@@ -231,7 +239,9 @@ export function LearnCard() {
       const p = profileRef.current;
       const field = input ? fieldsRef.current?.find((one) => one.name === input.name) : undefined;
       if (!input || !field || !w || !p || input.value.trim() !== '' || input.readOnly) return setSuggest(null);
-      const values = suggestionsFor({ name: field.name, label: field.label, tooltip: field.tooltip }, p, w);
+      const values = suggestionsFor({ name: field.name, label: field.label, tooltip: field.tooltip }, p, w)
+        .map((value) => fitted(value, field))
+        .filter((value) => !tooLong(value, field));
       setSuggest(values.length > 0 ? { input, values, box: input.getBoundingClientRect() } : null);
     });
     return () => {
@@ -290,11 +300,24 @@ export function LearnCard() {
     }
   };
 
+  // The card lay over the foot of the page, where a form is signed, and took
+  // the click that was to put the signature there. It steps aside while the
+  // person's hand is on the page, keeps its lines, and comes back after.
+  const [handOnPage, setHandOnPage] = useState(false);
+  useEffect(() => {
+    if (!embedRegistry || !embedShowing) return;
+    const stop = watchHandOnPage(embedRegistry, setHandOnPage);
+    return () => {
+      stop();
+      setHandOnPage(false);
+    };
+  }, [embedRegistry, embedShowing]);
+
   const host = typeof document === 'undefined' ? null : document.querySelector<HTMLElement>('.shell-main');
   if (!host || !wallet || !profile) return null;
   const here = (id: number | null) => id === null || (id === documentId && embedShowing);
-  const showOffer = offer && here(offer.document) ? offer : null;
-  const showAsking = !showOffer && asking && here(asking.document) ? asking : null;
+  const showOffer = !handOnPage && offer && here(offer.document) ? offer : null;
+  const showAsking = !handOnPage && !showOffer && asking && here(asking.document) ? asking : null;
   const showDone = !showOffer && !showAsking && done && here(done.document) ? done : null;
   const offerCount = showOffer?.lines.filter((line) => line.chosen).length ?? 0;
   const askCount = showAsking?.lines.filter((line) => line.chosen).length ?? 0;
@@ -336,7 +359,7 @@ export function LearnCard() {
         </ul>
       )}
       {showOffer && (
-        <section className="learn-card" role="region" aria-label={t('learn.fill.title')}>
+        <section className="learn-card learn-card-fill" role="region" aria-label={t('learn.fill.title')}>
           <header>
             <Icon of={Sparkles} size={16} />
             <h4>{t('learn.fill.offer', { count: offerCount })}</h4>
@@ -349,6 +372,7 @@ export function LearnCard() {
                   <input
                     type="checkbox"
                     checked={line.chosen}
+                    disabled={tooLong(line.value, line.box)}
                     onChange={() => setOffer((now) => now && { ...now, lines: now.lines.map((one) => (one.field === line.field ? { ...one, chosen: !one.chosen } : one)) })}
                   />
                   <span className="learn-card-label" dir="auto">
@@ -358,6 +382,8 @@ export function LearnCard() {
                     {shown(line.target, line.value)}
                   </bdi>
                 </label>
+                {line.asked && !line.chosen && <p className="learn-card-was">{t('blanks.check')}</p>}
+                {tooLong(line.value, line.box) && <p className="learn-card-was">{t('wallet.fill.tooLong', { count: line.box?.maxLength ?? 0 })}</p>}
               </li>
             ))}
           </ul>
@@ -438,8 +464,8 @@ function suggestPlace(box: DOMRect, host: HTMLElement): { top: number; left: num
   return { top: box.bottom - origin.top + 2, left: Math.max(0, box.left - origin.left), minWidth: Math.max(120, box.width) };
 }
 
-/** The fields just filled, outlined on the page until the person carries on. */
-function FilledMarks({ registry, model, names }: { registry: PluginRegistry; model: FormModel; names: readonly string[] }) {
+/** The fields just filled, or being asked about, outlined on the page until the person carries on. */
+export function FilledMarks({ registry, model, names }: { registry: PluginRegistry; model: FormModel; names: readonly string[] }) {
   const [, setTick] = useState(0);
   useEffect(() => watchView(registry, () => setTick((n) => n + 1)), [registry]);
   const boxes = useMemo(() => model.fields.filter((field) => names.includes(field.name)).flatMap((field) => field.widgets.map((widget) => ({ name: field.name, ...widget }))), [model, names]);

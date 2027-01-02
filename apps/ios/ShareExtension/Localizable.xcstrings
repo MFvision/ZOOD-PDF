@@ -1,24 +1,27 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "%lld files saved. Find them under My documents." : {
+    "Tap to open what you shared." : {
+      "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "اضغط لفتح ما شاركته." } } }
+    },
+    "%lld files saved. Open ZOOD PDF to read them." : {
       "localizations" : {
         "ar" : {
           "variations" : {
             "plural" : {
-              "one" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملف واحد. تجده تحت «مستنداتي»." } },
-              "two" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملفان. تجدهما تحت «مستنداتي»." } },
-              "few" : { "stringUnit" : { "state" : "translated", "value" : "حُفظت %lld ملفات. تجدها تحت «مستنداتي»." } },
-              "many" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملفًا. تجدها تحت «مستنداتي»." } },
-              "other" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملف. تجدها تحت «مستنداتي»." } }
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "افتح محرر زود PDF لقراءته." } },
+              "two" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ ملفان. افتح محرر زود PDF لقراءتهما." } },
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "حُفظت %lld ملفات. افتح محرر زود PDF لقراءتها." } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملفًا. افتح محرر زود PDF لقراءتها." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "حُفظ %lld ملف. افتح محرر زود PDF لقراءتها." } }
             }
           }
         },
         "en" : {
           "variations" : {
             "plural" : {
-              "one" : { "stringUnit" : { "state" : "translated", "value" : "%lld file saved. Find it under My documents." } },
-              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files saved. Find them under My documents." } }
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "Open ZOOD PDF to read it." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld files saved. Open ZOOD PDF to read them." } }
             }
           }
         }
@@ -42,8 +45,54 @@
     "Saving…" : {
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "جارٍ الحفظ…" } } }
     },
-    "Nothing shared was a PDF or a picture." : {
-      "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "لم يكن شيء مما شُورك ملف PDF أو صورة." } } }
+    "Nothing shared was a PDF or a picture that can be read." : {
+      "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "ليس فيما شاركته ملف PDF أو صورة يمكن قراءتها." } } }
+    },
+    "%lld could not be read as a PDF or a picture and were not saved." : {
+      "localizations" : {
+        "ar" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "لم يُحفظ عنصر واحد، فهو ليس ملف PDF ولا صورة يمكن قراءتها." } },
+              "two" : { "stringUnit" : { "state" : "translated", "value" : "لم يُحفظ عنصران، فليسا ملفي PDF ولا صورتين يمكن قراءتهما." } },
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "لم تُحفظ %lld عناصر، فليست ملفات PDF ولا صورًا يمكن قراءتها." } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "لم يُحفظ %lld عنصرًا، فليست ملفات PDF ولا صورًا يمكن قراءتها." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "لم يُحفظ %lld عنصر، فليست ملفات PDF ولا صورًا يمكن قراءتها." } }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "One item could not be read as a PDF or a picture and was not saved." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld items could not be read as a PDF or a picture and were not saved." } }
+            }
+          }
+        }
+      }
+    },
+    "%lld pages were too many for one go. Share them again in smaller groups." : {
+      "localizations" : {
+        "ar" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "بقيت صفحة لم تتسع لها هذه المرة. شاركها مرة أخرى وحدها." } },
+              "two" : { "stringUnit" : { "state" : "translated", "value" : "بقيت صفحتان لم تتسع لهما هذه المرة. شاركهما مرة أخرى." } },
+              "few" : { "stringUnit" : { "state" : "translated", "value" : "بقيت %lld صفحات لم تتسع لها هذه المرة. شاركها مرة أخرى على دفعات أصغر." } },
+              "many" : { "stringUnit" : { "state" : "translated", "value" : "بقيت %lld صفحة لم تتسع لها هذه المرة. شاركها مرة أخرى على دفعات أصغر." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "بقيت %lld صفحة لم تتسع لها هذه المرة. شاركها مرة أخرى على دفعات أصغر." } }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : { "stringUnit" : { "state" : "translated", "value" : "One page was too many for one go. Share it again by itself." } },
+              "other" : { "stringUnit" : { "state" : "translated", "value" : "%lld pages were too many for one go. Share them again in smaller groups." } }
+            }
+          }
+        }
+      }
     },
     "Pictures %@" : {
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "صور %@" } } }
@@ -59,6 +108,26 @@
     },
     "Opens the document you opened last." : {
       "localizations" : { "ar" : { "stringUnit" : { "state" : "translated", "value" : "يفتح المستند الذي فتحته آخر مرة." } } }
+    },
+    "Ask ZOOD": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل زود"
+          }
+        }
+      }
+    },
+    "Opens your last document with ZOOD's on-device assistant, ready for a question.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يفتح آخر مستند لك مع مساعد زود على الجهاز، جاهزًا لسؤالك."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

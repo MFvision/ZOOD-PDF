@@ -22,6 +22,7 @@ struct DocumentView: View {
     @Environment(LibraryModel.self) private var library: LibraryModel?
     @AppStorage(ViewSettingsKey.layout) private var layout: PageLayout = .continuous
     @AppStorage(ViewSettingsKey.night) private var night = false
+    @AppStorage(SettingsKey.arrivalNoticeOffered) private var noticeOffered = false
     /// What the screen has open, kept across a fold (`DocumentScreen`).
     @State private var screen: DocumentScreen
     /// How wide the screen is: the half of an unfolded iPhone Duo beside the
@@ -112,12 +113,66 @@ struct DocumentView: View {
         screen.libraryOfferClosed = true
     }
 
-    private var stack: some View {
-        VStack(spacing: 0) {
-            if canAddToLibrary, !screen.libraryOfferClosed, !editing, !markup {
-                AddToLibraryStrip(add: addToLibrary) { screen.libraryOfferClosed = true }
+    /// Over a file that just came in, until it is put away or a tool is open.
+    private var showsQuickOptions: Bool {
+        model.arrived && model.isReady && !screen.quickOptionsClosed && !editing && !markup && !readerMode
+            && placingSignature == nil && tools?.redacting != true && tools?.preparing != true
+    }
+
+    /// One of the quick options, from the strip or from "Just added".
+    private func runQuick(_ option: QuickOption) {
+        // Signing and autofill write PDFKit's document: no reading highlight in it.
+        reader.stop()
+        switch option {
+        case .sign:
+            showingSignature = true
+        case .autofill:
+            autofill = makeAutofill()
+        case .summarize, .ask:
+            let made = AIAssistant(model: model)
+            made.task = option == .ask ? .ask : .summarize
+            assistant = made
+            // A summary needs nothing more from the person: it starts now.
+            if option == .summarize { Task { await made.run() } }
+        }
+    }
+
+    /// Autofill with the model when there is one; the word list otherwise.
+    /// (With no model the button in the AI sheet used to do nothing.)
+    private func makeAutofill() -> FormAutofillModel {
+        FormAutofillModel(model: model, engine: AIEngines.current().engine ?? WordListEngine(), profile: ProfileStore().load())
+    }
+
+    /// The Library's offer, inside the quick options while they show.
+    private var offerToAdd: (() -> Void)? {
+        guard canAddToLibrary, !screen.libraryOfferClosed else { return nil }
+        return { addToLibrary() }
+    }
+
+    /// What stands over a file that came in from outside. On its own: inside
+    /// the stack it was one branch too many for the compiler.
+    @ViewBuilder
+    private var arrivalStrips: some View {
+        if showsQuickOptions {
+            QuickStrip(model: model, run: runQuick,
+                       add: offerToAdd) {
+                screen.quickOptionsClosed = true
+                screen.libraryOfferClosed = true
+            }
+            .transition(.move(edge: .top).combined(with: .opacity))
+            if !noticeOffered, library != nil, !ArrivalNotice.isOn {
+                ArrivalNoticeOffer { noticeOffered = true }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+        } else if canAddToLibrary, !screen.libraryOfferClosed, !editing, !markup {
+            AddToLibraryStrip(add: addToLibrary) { screen.libraryOfferClosed = true }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    private var stack: some View {
+        VStack(spacing: 0) {
+            arrivalStrips
             if showingSearch, model.isReady, !readerMode {
                 SearchBar(search: search, model: model) {
                     closeSearch()
@@ -226,6 +281,7 @@ struct DocumentView: View {
             .animation(Motion.travel(reduceMotion: reduceMotion), value: markup)
             .animation(Motion.travel(reduceMotion: reduceMotion), value: showingThumbnails)
             .animation(Motion.travel(reduceMotion: reduceMotion), value: screen.libraryOfferClosed)
+            .animation(Motion.travel(reduceMotion: reduceMotion), value: showsQuickOptions)
             .navigationTitle(model.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -251,6 +307,12 @@ struct DocumentView: View {
                 model.asksZood = false
                 reader.stop()
                 assistant = AIAssistant(model: model)
+            }
+            // A quick option chosen before the file was open ("Just added").
+            .task(id: model.isReady ? model.quickOption : nil) {
+                guard model.isReady, let option = model.quickOption else { return }
+                model.quickOption = nil
+                runQuick(option)
             }
             // What the page holds, read as the editor opens, as the page
             // changes and again after each edit — reflowing a paragraph moves
@@ -378,8 +440,7 @@ struct DocumentView: View {
             }
         }) { assistant in
             AIPanel(assistant: assistant) {
-                guard let engine = assistant.engine else { return }
-                pendingAutofill = FormAutofillModel(model: model, engine: engine, profile: ProfileStore().load())
+                pendingAutofill = makeAutofill()
                 self.assistant = nil
             }
         }
@@ -478,8 +539,8 @@ struct DocumentView: View {
             PasswordPrompt(wrong: wrong) { password in
                 await model.load(password: password)
             }
-        case let .failed(code, message):
-            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: "\(code): \(message)")
+        case let .failed(_, message):
+            EmptyState(symbol: "doc.questionmark", title: "Cannot open this file", message: LocalizedStringKey(message))
                 .background(Surface.underPage)
         case .ready:
             if readerMode {

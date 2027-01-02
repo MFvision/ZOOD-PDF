@@ -137,10 +137,11 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const docx = await exportAs(page, 'Word (.docx), text only');
     expect(docx.name).toBe(`${WORD_NAME}.docx`);
     const parts = unzipSync(docx.bytes);
-    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml']);
+    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/fontTable.xml', 'word/styles.xml']);
     for (const [name, data] of Object.entries(parts)) expect(await wellFormed(page, strFromU8(data)), name).toBe(true);
     const xml = strFromU8(parts['word/document.xml']!);
-    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
+    // Its dark grey is the PDF's own (0.2 of white); it came out black before.
+    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:color w:val="333333"\/>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
     expect(xml.match(/<w:pageBreakBefore\/>/g)).toHaveLength(1);
     expect(xml).not.toContain(GREETING_VISUAL);
     // The date reads left to right: no w:bidi and no w:rtl on it; it is set in italic, as in the PDF.

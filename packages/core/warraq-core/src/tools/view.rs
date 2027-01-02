@@ -11,7 +11,9 @@
 //! ignored, alef, taa marbuta, yaa and digit forms unified — optionally
 //! matching case and whole words, and answers each hit with the boxes of its
 //! glyphs. `view.text` answers the text of the glyphs inside boxes the view
-//! selected, in logical order, a line of the page per line.
+//! selected, in logical order, a line of the page per line. `view.lines`
+//! answers a page's lines with where each char of them was drawn, for what
+//! has to cut a line where a form's boxes stand in it.
 use serde::{Deserialize, Serialize};
 use warraq_text::{find_in_lines, SearchNormalization, TextLine};
 
@@ -62,6 +64,11 @@ struct Selected {
     /// Boxes in points from the top-left of the page as stored, as the view
     /// measures glyphs.
     boxes: Vec<Rect>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    page: usize,
 }
 
 /// A letter, a digit or a mark: something a word is made of.
@@ -151,22 +158,24 @@ fn search(doc: &Document, a: Search) -> Result<Reply, CoreError> {
     Reply::of(&serde_json::json!({ "matches": hits, "total": total }))
 }
 
+/// Whether the middle of `r` lies in one of `boxes`.
+fn is_in(boxes: &[Rect], r: Rect) -> bool {
+    let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
+    boxes.iter().any(|b| {
+        cx >= b.x - SLACK
+            && cx <= b.x + b.width + SLACK
+            && cy >= b.y - SLACK
+            && cy <= b.y + b.height + SLACK
+    })
+}
+
 /// The chars of `line` whose centre lies in one of `boxes` (page as stored),
 /// in logical order.
 fn chars_in(line: &TextLine, boxes: &[Rect], rotation: i64, shown: (f32, f32)) -> String {
-    let inside = |r: Rect| {
-        let (cx, cy) = (r.x + r.width / 2.0, r.y + r.height / 2.0);
-        boxes.iter().any(|b| {
-            cx >= b.x - SLACK
-                && cx <= b.x + b.width + SLACK
-                && cy >= b.y - SLACK
-                && cy <= b.y + b.height + SLACK
-        })
-    };
     line.text
         .chars()
         .zip(char_rects(line))
-        .filter(|(_, r)| inside(unrotate(*r, rotation, shown)))
+        .filter(|(_, r)| is_in(boxes, unrotate(*r, rotation, shown)))
         .map(|(c, _)| c)
         .collect()
 }
@@ -194,7 +203,48 @@ fn text(doc: &Document, a: Selected) -> Result<Reply, CoreError> {
         .map(|line| chars_in(line, &boxes, rotation, shown).trim().to_string())
         .filter(|t| !t.is_empty())
         .collect();
-    Reply::of(&serde_json::json!({ "text": read.join("\n"), "lines": read.len() }))
+    // A title with a shadow is drawn twice, and is above once. PDFium's own
+    // text has it twice: Copy is told not to take that.
+    let twice = doc.twice.borrow().get(&a.page).is_some_and(|places| {
+        places.iter().any(|&(x, y)| {
+            let middle = Rect {
+                x,
+                y,
+                width: 0.0,
+                height: 0.0,
+            };
+            is_in(&boxes, unrotate(middle, rotation, shown))
+        })
+    });
+    Reply::of(&serde_json::json!({
+        "text": read.join("\n"),
+        "lines": read.len(),
+        "twice": twice,
+    }))
+}
+
+/// The page's lines as `text_lines` has them, each with where its chars were
+/// drawn from left to right: `spans`, empty for a turned line.
+fn lines(doc: &Document, a: Page) -> Result<Reply, CoreError> {
+    if a.page >= doc.page_count() {
+        return Err(CoreError::Args(format!("no page {}", a.page)));
+    }
+    let lines: Vec<serde_json::Value> = doc
+        .text_lines(a.page)?
+        .iter()
+        .map(|l| {
+            serde_json::json!({
+                "text": l.text,
+                "x": l.x,
+                "y": l.y,
+                "width": l.width,
+                "height": l.height,
+                "direction": if l.direction == warraq_text::Direction::Rtl { "rtl" } else { "ltr" },
+                "spans": l.spans,
+            })
+        })
+        .collect();
+    Reply::of(&serde_json::json!({ "lines": lines }))
 }
 
 pub fn call(
@@ -206,6 +256,7 @@ pub fn call(
     match name {
         "search" => search(doc, args(json)?),
         "text" => text(doc, args(json)?),
+        "lines" => lines(doc, args(json)?),
         _ => Err(CoreError::UnknownOp(format!("view.{name}"))),
     }
 }
@@ -236,6 +287,19 @@ mod tests {
             .iter()
             .map(|m| m["text"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[test]
+    fn a_line_says_where_each_of_its_chars_was_drawn() {
+        let mut doc = open("fixtures/forms/en-form.pdf");
+        let v = reply(&mut doc, "view.lines", serde_json::json!({ "page": 0 }));
+        let lines = v["lines"].as_array().unwrap();
+        assert!(!lines.is_empty());
+        for line in lines {
+            let spans = line["spans"].as_array().unwrap();
+            assert_eq!(spans.len(), line["text"].as_str().unwrap().chars().count());
+        }
+        assert!(doc.call("view.lines", r#"{"page":99}"#, vec![]).is_err());
     }
 
     #[test]

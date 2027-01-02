@@ -18,8 +18,9 @@ import type { Runner } from './runner';
  *
  * - a document that fits the model's window goes whole;
  * - a request about the whole of a longer one — a summary, its key points —
- *   is answered from its analysis (`analyze.ts`), which is made first if it
- *   has not been, from every page;
+ *   is answered from its pages too while one request can hold them all, and
+ *   past that from its analysis (`analyze.ts`), which is made first if it has
+ *   not been, from every page;
  * - a question about a longer one is answered from the passages its words
  *   point to (the Library's ranking, `device/retrieval.ts`), together with
  *   the outline when the document has been analyzed;
@@ -130,32 +131,57 @@ export async function answerTurn(doc: DocumentText, ask: Ask, history: readonly 
 
   // Tried with all its room first; a request the model counts as too large is tried again with less.
   let scale = 1;
+  let wholeRefused = false;
   for (let attempt = 0; ; attempt += 1) {
     const budget = Math.floor(runner.turnBudget * scale);
     const said = carry(history, Math.floor(budget * 0.25));
     const room = budget - total(said) - (options.memory?.length ?? 0);
-    const built = await material(doc, ask, history, runner, room, options);
+    const stretched = wholeRefused ? 0 : runner.budget - (runner.turnBudget - room);
+    const built = await material(doc, ask, history, runner, room, stretched, options);
     if (!built.ok) return built;
     if (signal.aborted) return { ok: false, failure: { kind: 'cancelled' } };
-    const outcome = await runner.run(turnPrompt(built.material, said, ask.text, options.memory), { signal, onText });
+    const outcome = await runner.run(turnPrompt(built.material, said, ask.text, options.memory), {
+      signal,
+      onText: (text, thinking) => {
+        if (built.waits) options.onProgress?.(null);
+        built.waits = false;
+        onText?.(text, thinking);
+      },
+    });
+    if (built.waits) options.onProgress?.(null);
     if (outcome.ok) return { ok: true, answer: outcome.answer, basis: built.basis };
     if (outcome.failure.kind !== 'tooLarge' || attempt >= 3) return outcome;
+    if (built.stretched && !wholeRefused) {
+      // Too long by the model's own count after all: from its notes then, with all the turn's room.
+      wholeRefused = true;
+      continue;
+    }
     scale *= 0.6;
   }
 }
 
-type Built = { ok: true; material: Material; basis: Basis } | { ok: false; failure: Failure };
+/** `stretched`: the whole document, over a turn's usual room; `waits`: the panel is saying which pages are being read. */
+type Built = { ok: true; material: Material; basis: Basis; stretched?: boolean; waits?: boolean } | { ok: false; failure: Failure };
 
-async function material(doc: DocumentText, ask: Exclude<Ask, { kind: 'translate' }>, history: readonly Said[], runner: Runner, room: number, options: TurnOptions): Promise<Built> {
+async function material(doc: DocumentText, ask: Exclude<Ask, { kind: 'translate' }>, history: readonly Said[], runner: Runner, room: number, stretched: number, options: TurnOptions): Promise<Built> {
   const { pageCount } = doc;
   // Pages with no words, or with a text layer that is not words, are not given to the model (`readable.ts`).
   const pages = readablePages(doc.pages);
   // Short enough to go whole: no analysis, no picking.
-  if (pages.reduce((sum, page) => sum + page.text.length, 0) + pages.length * 30 <= room) {
+  const size = pages.reduce((sum, page) => sum + page.text.length, 0) + pages.length * 30;
+  if (size <= room) {
     return { ok: true, material: { kind: 'whole', pages, pageCount }, basis: { kind: 'whole', pageCount } };
   }
+  const overview = ask.kind === 'overview' || asksForOverview(ask.text);
+  // A turn is kept short where the machine reads slowly, so a question's first word comes soon. A summary has to
+  // read every page whatever is done, and one made from eight notes on fifteen pages left the later pages out and
+  // cited pages one off (measured, docs/local-ai.md): while one request can hold the document, it goes whole.
+  if (overview && size <= stretched) {
+    options.onProgress?.({ stage: 'reading', from: pages[0]!.page, to: pages.at(-1)!.page, pageCount, done: 0, total: 1, straight: true });
+    return { ok: true, material: { kind: 'whole', pages, pageCount }, basis: { kind: 'whole', pageCount }, stretched: true, waits: true };
+  }
   const chunks = chunkPages(pages, runner.budget);
-  if (ask.kind === 'overview' || asksForOverview(ask.text)) {
+  if (overview) {
     const analyzed = await analyze(chunks, pageCount, runner, options.kept, { signal: options.signal, onProgress: (progress) => options.onProgress?.(progress) });
     options.onProgress?.(null);
     if (!analyzed.ok) return analyzed;

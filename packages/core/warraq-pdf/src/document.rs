@@ -1,17 +1,26 @@
 //! Document handle over `lopdf`. The original bytes are kept untouched.
 use crate::crypt::{self, CryptError};
-use crate::{Error, Result};
+use crate::{mend, Error, Result};
 use lopdf::{Document, LoadOptions, Object, ObjectId};
+use std::sync::Arc;
 
 pub struct PdfDocument {
     pub(crate) doc: Document,
-    original: Vec<u8>,
+    /// Shared with the rasterizer (`shared_bytes`), which reads the same file.
+    original: Arc<Vec<u8>>,
     pub(crate) pages: Vec<ObjectId>,
     /// Highest object id present when the document was opened: everything above
     /// it was added by us and must go into an incremental update.
     base_max_id: u32,
     /// Objects that existed already and that we changed.
     pub(crate) touched: std::collections::BTreeSet<u32>,
+    /// The file was damaged and its pages or objects were put right as it was
+    /// read (`crate::mend`): the rasterizer is given them as they are here, so
+    /// that it draws the pages the tools work on.
+    pub(crate) mended: bool,
+    /// Objects that are not where the file's index has them: an update says
+    /// where they are, or a reader that trusts its index would lose them.
+    pub(crate) lost: Vec<mend::Place>,
     pub(crate) was_encrypted: bool,
     /// How the file was protected, read from `/Encrypt` before it was removed;
     /// `None` for a plaintext file or a handler we do not implement.
@@ -82,14 +91,18 @@ pub fn decode_text_string(bytes: &[u8]) -> String {
 }
 
 impl PdfDocument {
-    pub fn open(bytes: Vec<u8>, password: Option<&str>) -> Result<Self> {
+    pub fn open(bytes: impl Into<Arc<Vec<u8>>>, password: Option<&str>) -> Result<Self> {
+        let bytes = bytes.into();
         let password = password.unwrap_or("");
         // lopdf 0.45 authenticates while it parses and keeps a single object of
         // any file it cannot open there and then, so encrypted files are loaded
         // with their ciphertext intact and decrypted by our own standard
         // security handler; lopdf's stays as the fallback. See `crate::crypt`.
-        let mut doc =
-            crypt::load_preserving_ciphertext(&bytes).map_err(|e| Error::Parse(e.to_string()))?;
+        let crypt::Loaded {
+            mut doc,
+            mut mended,
+            lost,
+        } = crypt::load_mended(&bytes).map_err(|e| Error::Parse(e.to_string()))?;
         let encrypted = crypt::is_encrypted(&doc);
         // Read while /Encrypt is still there; it is dropped as we decrypt.
         let protection = if encrypted {
@@ -100,31 +113,46 @@ impl PdfDocument {
         let mut sealer = None;
         if encrypted {
             match crypt::decrypt_document(&mut doc, password) {
-                Ok(found) => sealer = Some(found),
+                Ok(found) => {
+                    sealer = Some(found);
+                    mended |= mend::mend_members(&mut doc, false);
+                }
                 Err(CryptError::WrongPassword) => return Err(Error::Password),
                 Err(e) => {
                     log::warn!("warraq-pdf: {e}; falling back to lopdf's security handler");
                     doc = Self::load_with_lopdf(&bytes, password)?;
                 }
             }
-            if doc.get_pages().is_empty() {
+            if mend::page_list(&mut doc).pages.is_empty() {
                 doc = Self::load_with_lopdf(&bytes, password)?;
                 sealer = None;
             }
         }
+        mended |= mend::mend_references(&mut doc);
         // Numbered again only after decryption, whose keys are per number.
         let renumbered = doc.max_id > MAX_OBJECT_NUMBER;
         if renumbered {
             doc.renumber_objects();
         }
-        let pages: Vec<ObjectId> = doc.get_pages().into_values().collect();
+        let as_lopdf: Vec<ObjectId> = doc.page_iter().collect();
+        // Before the pages, so that one written inside its parent counts as an
+        // addition, and is saved together with the parent that now names it.
         let base_max_id = doc.max_id;
+        let mend::PageList { pages, changed } = mend::page_list(&mut doc);
+        mended |= mend::mend_pages(&mut doc, &pages);
+        mended = !pages.is_empty() && (mended || pages != as_lopdf);
         Ok(Self {
             doc,
             original: bytes,
             pages,
             base_max_id,
-            touched: Default::default(),
+            touched: changed
+                .into_iter()
+                .map(|id| id.0)
+                .filter(|n| *n <= base_max_id)
+                .collect(),
+            mended,
+            lost,
             was_encrypted: encrypted,
             protection,
             sealer,
@@ -139,10 +167,12 @@ impl PdfDocument {
         let base_max_id = doc.max_id;
         Self {
             doc,
-            original: Vec::new(),
+            original: Arc::default(),
             pages,
             base_max_id,
             touched: Default::default(),
+            mended: false,
+            lost: Vec::new(),
             was_encrypted: false,
             protection: None,
             sealer: None,
@@ -258,6 +288,12 @@ impl PdfDocument {
         &self.original
     }
 
+    /// The file as it was opened, to be read by someone else as well: the same
+    /// bytes, not a copy of them.
+    pub fn shared_bytes(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.original)
+    }
+
     pub fn page_count(&self) -> usize {
         self.pages.len()
     }
@@ -278,7 +314,8 @@ impl PdfDocument {
     ) -> Option<&'a Object> {
         // Bounded: a hostile file can make its `/Parent` chain a loop.
         for _ in 0..64 {
-            if let Ok(v) = dict.get(key) {
+            // A key given as `null` is a key not given (ISO 32000 §7.3.9).
+            if let Some(v) = dict.get(key).ok().filter(|v| !v.is_null()) {
                 return Some(v);
             }
             let parent = dict.get(b"Parent").ok()?.as_reference().ok()?;

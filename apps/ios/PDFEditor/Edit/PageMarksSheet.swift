@@ -129,7 +129,7 @@ struct PageMarksSheet: View {
     }
 
     private func drawPreview() async {
-        guard form.hasContent, let font = form.font.bytes else {
+        guard form.hasContent, let font = drawnFace.bytes else {
             preview = nil
             return
         }
@@ -332,7 +332,18 @@ struct PageMarksSheet: View {
                 }
             }
             .accessibilityIdentifier("marks.font")
+            if let note = EditFace.insteadNote(chosen: form.font, drawn: drawnFace) {
+                Text(note)
+                    .font(TextStyle.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("marks.font.instead")
+            }
         }
+    }
+
+    /// The face the mark is really drawn in: the one chosen may lack its letters.
+    private var drawnFace: EditFace {
+        MarkSpec.face(for: form, fileName: model.name, now: Date())
     }
 
     /// A header or a footer sits where its kind says; the others are placed.
@@ -421,7 +432,7 @@ struct PageMarksSheet: View {
     // MARK: - Writing
 
     private func add() {
-        guard let font = form.font.bytes else {
+        guard let font = drawnFace.bytes else {
             error = "The bundled font is missing."
             return
         }

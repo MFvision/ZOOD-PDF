@@ -245,7 +245,10 @@ struct Marker<'a> {
     mcids: Vec<Owner>,
     /// The sequence Warraq opened, and how deep in the file's own ones.
     open: Option<(Owner, usize)>,
-    /// The file's own sequences: kept, and whether an artifact.
+    /// The file's own sequences that are open: whether each is kept, and
+    /// whether it or one around it is an artifact that is. Said once as it
+    /// opens: every mark around each thing drawn was gone through, which took
+    /// seconds on a page of deeply nested ones (2026-12-31).
     existing: Vec<(bool, bool)>,
     artifacts: usize,
     nearest: usize,
@@ -261,9 +264,7 @@ impl<'a> Marker<'a> {
     }
 
     fn inside_artifact(&self) -> bool {
-        self.existing
-            .iter()
-            .any(|(kept, artifact)| *kept && *artifact)
+        self.existing.last().is_some_and(|(_, artifact)| *artifact)
     }
 
     fn own(&mut self, owner: Owner) {
@@ -526,7 +527,8 @@ impl<'a> Marker<'a> {
                     };
                     // The old tagging goes; everything else the file marked stays.
                     let old = props.is_some_and(|p| p.has(b"MCID")) && tag != b"Artifact";
-                    self.existing.push((!old, tag == b"Artifact"));
+                    let artifact = tag == b"Artifact" || self.inside_artifact();
+                    self.existing.push((!old, artifact));
                     if !old {
                         self.out.push(Piece::Orig(index));
                     }
@@ -1240,11 +1242,7 @@ impl PdfDocument {
                 else {
                     continue;
                 };
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, &annot).unwrap_or(0);
                 if flags & 2 != 0 {
                     continue;
                 }

@@ -204,7 +204,7 @@ struct MakePDFIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> & ProvidesDialog {
         let inputs = files.map { (name: $0.filename, bytes: $0.data) }
-        let bytes = try await PDFMaker.pdf(fromFiles: inputs)
+        let joined = try await PDFMaker.make(fromFiles: inputs)
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let cleaned = name.trimmingCharacters(in: .whitespaces).isEmpty ? "Combined" : name.trimmingCharacters(in: .whitespaces)
         var destination = folder.appending(path: "\(cleaned).pdf")
@@ -213,9 +213,13 @@ struct MakePDFIntent: AppIntent {
             destination = folder.appending(path: "\(cleaned) \(n).pdf")
             n += 1
         }
-        try bytes.write(to: destination, options: .atomic)
-        let made = IntentFile(data: bytes, filename: destination.lastPathComponent, type: .pdf)
-        return .result(value: made, dialog: IntentDialog("\(destination.deletingPathExtension().lastPathComponent) is in My documents."))
+        try joined.bytes.write(to: destination, options: .atomic)
+        let made = IntentFile(data: joined.bytes, filename: destination.lastPathComponent, type: .pdf)
+        let title = destination.deletingPathExtension().lastPathComponent
+        if let note = joined.note {
+            return .result(value: made, dialog: IntentDialog("\(title) is in My documents. \(note)"))
+        }
+        return .result(value: made, dialog: IntentDialog("\(title) is in My documents."))
     }
 }
 

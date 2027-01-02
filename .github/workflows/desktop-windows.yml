@@ -140,6 +140,16 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/quick-check.ps1 -App apps/desktop/src-tauri/target/release/warraq-desktop.exe -Sample tests/fixtures/layers/layers.pdf -Out quick-check
 
+      # Quick View: Space on a file in File Explorer and on the desktop shows
+      # it, the arrow keys go to the next, and Space while naming a file or
+      # searching is left alone. Its log and screenshots go to ci-logs.
+      - name: try Quick View
+        id: peek
+        if: ${{ !inputs.weight_only }}
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/ci/peek-check.ps1 -App apps/desktop/src-tauri/target/release/warraq-desktop.exe -Fixtures tests/fixtures -Out peek-check
+
       # Ask ZOOD's island: one tap of right Ctrl shows it, drawn, the first
       # time and again after it closes. Its log and screenshots go to ci-logs.
       - name: try Ask ZOOD
@@ -228,6 +238,7 @@ jobs:
             echo "ring check: ${{ steps.ring.outcome }}"
             echo "remote check: ${{ steps.remote.outcome }}"
             echo "quick check: ${{ steps.quick.outcome }}"
+            echo "quick view check: ${{ steps.peek.outcome }}"
             echo "ask check: ${{ steps.ask.outcome }}"
             echo "perf check: ${{ steps.perf.outcome }}"
             echo "screenshot check: ${{ steps.shots.outcome }}"
@@ -237,6 +248,7 @@ jobs:
           [ -d ../ring-check ] && cp -r ../ring-check ring-check
           [ -d ../ask-check ] && cp -r ../ask-check ask-check
           [ -d ../quick-check ] && cp -r ../quick-check quick-check
+          [ -d ../peek-check ] && cp -r ../peek-check peek-check
           [ -d ../perf-check ] && cp -r ../perf-check perf-check
           [ -d ../shot-check ] && cp -r ../shot-check shot-check
           [ -d ../open-check ] && cp -r ../open-check open-check

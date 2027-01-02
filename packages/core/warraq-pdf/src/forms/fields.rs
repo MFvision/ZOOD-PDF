@@ -80,6 +80,8 @@ pub struct FormField {
     pub value: String,
     pub tooltip: Option<String>,
     pub read_only: bool,
+    /// The most characters a text field takes (`/MaxLen`), where it says.
+    pub max_length: Option<usize>,
     pub widgets: Vec<Widget>,
     pub keystroke: Option<String>,
     pub format: Option<String>,
@@ -673,6 +675,7 @@ impl PdfDocument {
                 .map(|t| self.form_value(t))
                 .and_then(|t| t.as_str().ok().map(decode_text_string)),
             read_only: here.flags & FLAG_READ_ONLY != 0,
+            max_length: here.max_length.filter(|_| kind == FieldKind::Text),
             widgets,
             keystroke: script(b"K"),
             format: script(b"F"),
@@ -1406,6 +1409,7 @@ impl PdfDocument {
 struct Inherited {
     kind: Option<Vec<u8>>,
     flags: i64,
+    max_length: Option<usize>,
     value: Option<Object>,
     options: Option<Object>,
     actions: BTreeMap<Vec<u8>, String>,
@@ -1423,6 +1427,15 @@ impl Inherited {
             if let Ok(flags) = doc.form_value(ff).as_i64() {
                 next.flags = flags;
             }
+        }
+        if let Ok(max) = dict.get(b"MaxLen") {
+            // 0 or less is no limit a reader keeps to.
+            next.max_length = doc
+                .form_value(max)
+                .as_i64()
+                .ok()
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n > 0);
         }
         if let Ok(v) = dict.get(b"V") {
             next.value = Some(doc.form_value(v));

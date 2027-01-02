@@ -429,6 +429,36 @@ fn windows_gives_pdf_files_the_document_icon() {
     );
 }
 
+/// Tauri 2.11's installer registers the open command with the program's path
+/// bare, `C:\...\Local\ZOOD PDF\warraq-desktop.exe "%1"`. Windows tries such
+/// a path word by word, so a program called `ZOOD.exe` in the folder above
+/// would be started for every PDF instead of the app. The hook that runs
+/// after Tauri's own lines writes the command again, with quotes.
+#[test]
+fn windows_opens_pdf_files_with_the_programs_path_in_quotes() {
+    let bundle = &json("tauri.windows.conf.json")["bundle"];
+    let class = bundle["fileAssociations"][0]["name"]
+        .as_str()
+        .expect("file class name");
+    let program = json("tauri.conf.json")["mainBinaryName"]
+        .as_str()
+        .expect("mainBinaryName")
+        .to_owned();
+    let hooks = repo_file("apps/desktop/src-tauri/windows/hooks.nsh");
+    let after = hooks
+        .split_once("!macro NSIS_HOOK_POSTINSTALL")
+        .and_then(|(_, rest)| rest.split_once("!macroend"))
+        .expect("the hook after the installation")
+        .0;
+    let wanted = format!(
+        r#"WriteRegStr SHCTX "Software\Classes\{class}\shell\open\command" "" '"$INSTDIR\{program}.exe" "%1"'"#
+    );
+    assert!(
+        after.lines().any(|line| line.trim() == wanted),
+        "the installer hook must write the open command with quotes: {wanted}"
+    );
+}
+
 /// Updates (docs/updates.md): the apps read the stable channel only, never the
 /// test builds' releases, and install only what the project's key signed. The
 /// update files are made by the release workflow alone, so a test build never
@@ -648,9 +678,20 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
     // Before setup the files only wait; setup lets them be read and shows
     // the editor for them.
     assert!(
-        lib.contains("if !SET_UP.load(") && lib.contains("queue.waiting_paths()"),
+        lib.contains("if !EARLY.is_ready() {") && lib.contains("queue.waiting_paths()"),
         "files macOS names before setup has run would be lost"
     );
+    // On Windows the other starts of several PDFs chosen together wait too,
+    // and the main window has one maker: two were made (L176, 2027-01-01).
+    assert!(
+        lib.contains("= EARLY.keep((args, cwd)) else {")
+            && lib.contains("in EARLY.ready() {")
+            && lib.contains("let turn = starting::turn();")
+            && lib.contains("turn.over();"),
+        "a start that comes while this one is starting would make a window of its own"
+    );
+    let quick = repo_file("apps/desktop/src-tauri/src/quick.rs");
+    assert!(quick.contains("MAKING.once("));
     // A background launch with a file shows the editor.
     assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
 

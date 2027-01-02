@@ -28,6 +28,8 @@ export function changesUnderWay() {
       last = mine.then(ended, ended);
       return track(mine);
     },
+    /** Whether none is under way. */
+    idle: (): boolean => all.size === 0,
     /** Resolves once every change started so far has finished, failed ones too. */
     async settled(): Promise<void> {
       await Promise.allSettled([...all]);

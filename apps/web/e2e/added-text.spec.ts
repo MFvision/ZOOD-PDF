@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { INVOICE, enterEditText, openPdf, test } from './helpers';
+import { INVOICE, caretToEnd, corpus, enterEditText, openPdf, test } from './helpers';
+import { lettersOf, startsOf, turnedCopy } from './pdfBytes';
 import { scannedPage } from './scannedPage';
 
 /**
@@ -513,6 +514,71 @@ test.describe('the tools of a chosen text', () => {
     expect(await pdfiumFinds(page, 'example.sa')).toHaveLength(1);
   });
 
+  // Row D5: the stop at the edge of the page was exact, and the file keeps a place in shorter numbers than the
+  // screen does. A line put there, or pushed on once more, came out a ten-thousandth of a point past the edge:
+  // whole to look at, but a reader that leaves out what is off the page read "age" for "Page" (the second judge,
+  // with poppler, 2026-12-31). Stored turned, a line stands on end: its first and last letters meet the edges.
+  test('a line dragged to the edge of the page, and dragged there again, keeps every letter for every reader', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, await turnedCopy(INVOICE, 3, 'test-results/added-text-turned-source.pdf'));
+    const first = await enterEditText(page);
+    /** What a reader leaves out that takes only the letters on the page, which is 595.28 points long the way the lines run. */
+    const leftOut = async () => (await lettersOf(await save(page))).filter(({ left, right }) => left < 0 || right > Math.fround(595.28));
+    for (const [words, way] of [['الإجمالي قبل الضريبة', -1], ['شركة زود للتقنية', 1]] as const) {
+      const line = first.locator(`.edit-box[aria-label*="${words}"]`);
+      for (const time of ['once', 'twice']) {
+        const box = await boxOf(line);
+        await dragBy(page, centre(box), { x: 0, y: way * box.height * 3 });
+        expect(await leftOut(), `${words}, dragged past the edge ${time}`).toEqual([]);
+      }
+      const [there, sheet] = [await onPage(first, line), await boxOf(first.locator('canvas.page-canvas'))];
+      expect(way < 0 ? there.y : sheet.height - there.y - there.height).toBeLessThan(1);
+    }
+  });
+
+  // Row D9: in a file made by Chrome the dots of a letter are drawn from a point under its line, with their ink over
+  // it. At the foot of the page that point was off the page, and a reader that leaves out what starts there (poppler)
+  // read the words without most of their dotted letters. The same for a shadda in a file made on a Mac.
+  for (const [file, words] of [
+    ['chrome-notonaskh-justified-3pages.pdf', 'المزامنة السحابية'],
+    ['coretext-geezapro-paragraphs.pdf', 'الفصل الثاني'],
+  ] as const) {
+    test(`an Arabic text taken to the foot of the page keeps the dots and marks of its letters for every reader: ${file}`, async ({ page, stayLocal: _stayLocal }) => {
+      await page.goto('/');
+      await openPdf(page, corpus(`generated/${file}`));
+      const first = await enterEditText(page);
+      const line = first.locator(`.edit-box[aria-label*="${words}"]`);
+      await line.focus();
+      await tools(first).getByRole('button', { name: 'Move' }).focus();
+      for (let press = 0; press < 80; press += 1) await page.keyboard.press('Shift+ArrowDown');
+      await page.keyboard.press('Enter');
+      const [there, sheet] = [await onPage(first, line), await boxOf(first.locator('canvas.page-canvas'))];
+      // It went as far as it can: what is left is less than its letters are large.
+      expect(sheet.height - there.y - there.height).toBeLessThan(16);
+      const starts = await startsOf(await save(page));
+      expect(starts.length).toBeGreaterThan(100);
+      expect(starts.filter(({ y }) => y < 0)).toEqual([]);
+    });
+  }
+
+  // The same rounding: at the edge there was often a hundred-thousandth of a point left to go, so that each push
+  // against it was a change to the file that nobody can see, and one more Undo that seemed to do nothing.
+  test('a line pushed on against the edge of the page is not changed again: one Undo brings it back', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, await turnedCopy(INVOICE, 3, 'test-results/added-text-turned-source.pdf'));
+    const first = await enterEditText(page);
+    const line = first.locator('.edit-box[aria-label*="شركة زود للتقنية"]');
+    const before = await onPage(first, line);
+    for (let push = 0; push < 2; push += 1) await dragBy(page, centre(await boxOf(line)), { x: 0, y: -before.height });
+    await tools(first).getByRole('button', { name: 'Move' }).focus();
+    for (let press = 0; press < 3; press += 1) await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    expect((await onPage(first, line)).y).toBeLessThan(1);
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, line, before)).toEqual([0, 0]);
+    await expect(page.locator('.pane-end').getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  });
+
   // A press moves the keyboard to the button pressed, and what was said about the keys of Move goes: the tools,
   // smaller by that line, moved from under the pointer before the button came up. The press was lost, and the
   // click that came of it, on the page, let go of the text (2026-12-31).
@@ -542,6 +608,32 @@ test.describe('the tools of a chosen text', () => {
       await expect(said).toBeVisible();
       await handPress(page, tools(first).getByRole('button', { name: 'Delete text' }), { x: 0.9, y: 0.1 });
       await expect(block(first, words)).toHaveCount(0);
+    }
+  });
+
+  // Seen once in a full run, on a busy computer (2027-01-01): a text was added right after another was deleted, and
+  // when the file was without the deleted one the new one lost the keyboard, so the arrows did not move it.
+  test('have the keyboard once a text is added, also while the one deleted before it is still being taken out', async ({ page, stayLocal: _stayLocal }) => {
+    // All that is asked of the engine reaches it late, in its order.
+    await page.addInitScript(() => {
+      const post = Worker.prototype.postMessage as (this: Worker, ...sent: unknown[]) => void;
+      Worker.prototype.postMessage = function (this: Worker, ...sent: unknown[]) {
+        const lag = (window as unknown as { lag?: number }).lag ?? 0;
+        if (lag > 0) setTimeout(() => post.apply(this, sent), lag);
+        else post.apply(this, sent);
+      } as typeof Worker.prototype.postMessage;
+    });
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    const said = first.locator('.block-tools-note');
+    await addLine(page, first, 'Sample line', EMPTY);
+    await expect(said).toBeVisible();
+    for (const lag of [150, 400, 800]) {
+      await page.evaluate((ms) => ((window as unknown as { lag: number }).lag = ms), lag);
+      await page.keyboard.press('Delete');
+      await addLine(page, first, `Line ${lag}`, { x: 0.35, y: 0.9 });
+      await expect(said, `${lag} ms late`).toBeVisible();
     }
   });
 
@@ -710,7 +802,7 @@ test.describe('typing on the page', () => {
     await addLine(page, first, 'Sample line', { x: 0.1, y: 0.79 });
     const before = await onPage(first, block(first, 'Sample line'));
     const area = await openText(first, 'Sample line');
-    await area.press('ControlOrMeta+End');
+    await caretToEnd(area);
     await page.keyboard.type(' with rather more in it');
     const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('ControlOrMeta+s')]);
     const longer = block(first, 'Sample line with rather more in it');
@@ -794,7 +886,7 @@ test.describe('typing on the page', () => {
     await expect.poll(() => linesOf(words)).toBe(3);
 
     const area = await openText(first, words);
-    await area.press('ControlOrMeta+End');
+    await caretToEnd(area);
     await page.keyboard.type(' seven eight nine ten');
     const typed = (await first.locator('.typing-words').boundingBox())!;
     await apply.click();
@@ -814,6 +906,159 @@ test.describe('typing on the page', () => {
     await addLine(page, first, 'Another', { x: 0.1, y: 0.84 });
     await expect(block(first, 'Sample line two')).toHaveCount(1);
     await expect(block(first, 'Another')).toHaveCount(1);
+  });
+});
+
+test.describe('a text that is taken up again', () => {
+  /**
+   * The next time `text` is shown in a new place it is pressed at once, and dragged on by (40, -24): in the same breath,
+   * or `after` a few turns of the browser's own queue, in each of which the app may be half way.
+   */
+  const pressedAtOnce = (text: Locator, after: number): Promise<void> =>
+    text.evaluate((box: HTMLElement, after) => {
+      const place = () => `${box.style.insetInlineStart} ${box.style.insetBlockStart}`;
+      const was = place();
+      const press = () => {
+        const at = box.getBoundingClientRect();
+        const [x, y] = [at.left + at.width / 2, at.top + at.height / 2];
+        const mouse = (type: string, dx: number, dy: number, buttons: number) =>
+          box.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x + dx, clientY: y + dy }),
+          );
+        mouse('pointerdown', 0, 0, 1);
+        mouse('pointermove', 20, -12, 1);
+        setTimeout(() => {
+          mouse('pointermove', 40, -24, 1);
+          mouse('pointerup', 40, -24, 0);
+        }, 200);
+      };
+      const turns = (left: number) => {
+        if (left === 0) return press();
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => turns(left - 1);
+        port2.postMessage(null);
+      };
+      new MutationObserver((_, watching) => {
+        if (place() === was) return;
+        watching.disconnect();
+        turns(after);
+      }).observe(box, { attributes: true, attributeFilter: ['style'] });
+    }, after);
+
+  test('at the very moment the page has caught up with it, it goes with the hand', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.79 });
+    const text = block(first, 'Sample line');
+    const before = await onPage(first, text);
+    // A hand is that quick by chance only (a judge saw a drag do nothing now and then, 2026-12-31). Here it always is.
+    let moves = 0;
+    for (const after of [0, 1, 2, 3, 4, 6]) {
+      await pressedAtOnce(text, after);
+      await dragBy(page, centre(await boxOf(text)), { x: 30, y: -20 });
+      moves += 1;
+      await expect.poll(() => movedBy(first, text, before), `pressed ${after} turns later`).toEqual([70 * moves, -44 * moves]);
+      await expect(first.locator('.edit-words')).toHaveCount(0);
+    }
+    // Each time two moves for the hand, and two for Undo.
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, text, before)).toEqual([70 * moves - 40, -44 * moves + 24]);
+    await step(page, 'Undo');
+    await expect.poll(() => movedBy(first, text, before)).toEqual([70 * (moves - 1), -44 * (moves - 1)]);
+  });
+
+  test('held while the page catches up with where it was put before, its outline stays round it', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.79 });
+    const text = block(first, 'Sample line');
+    const listed = () => text.evaluate((box: HTMLElement) => box.style.insetInlineStart);
+    const was = await listed();
+    await dragBy(page, centre(await boxOf(text)), { x: 60, y: -40 });
+    // Taken up again at once, and held where it is until the page has it where the first move put it.
+    const from = centre((await text.boundingBox())!);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 50, from.y - 60, { steps: 5 });
+    await expect.poll(listed).not.toBe(was);
+    const held = centre((await text.boundingBox())!);
+    expect(Math.abs(held.x - from.x - 50)).toBeLessThan(2);
+    expect(Math.abs(held.y - from.y + 60)).toBeLessThan(2);
+    await page.mouse.up();
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+    const landed = centre((await text.boundingBox())!);
+    expect(Math.abs(landed.x - from.x - 50)).toBeLessThan(2);
+    expect(Math.abs(landed.y - from.y + 60)).toBeLessThan(2);
+  });
+
+  /**
+   * Dragged by `by`, and pressed again at once where it was let go; the hand stays still until the page has caught up,
+   * and only then goes on by `on`. Answers how far its outline is from the hand before it is let go.
+   *
+   * It is brought to the middle of the view first. Near the edge of the view the page comes along under the hand, as it
+   * should, and the text lands that much further on it: on a busy machine the click that placed it is tried again,
+   * which leaves the page half way down and the text close to the top (4 of 42 runs of a judge's, 2027-01-01).
+   */
+  const pressedTooSoon = (text: Locator, by: [number, number], on: [number, number]): Promise<[number, number]> =>
+    text.evaluate(
+      async (box: HTMLElement, { by, on }) => {
+        const drawn = () => new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        box.scrollIntoView({ block: 'center' });
+        await drawn();
+        const middle = () => {
+          const at = box.getBoundingClientRect();
+          return [at.left + at.width / 2, at.top + at.height / 2] as const;
+        };
+        const [x, y] = middle();
+        const mouse = (type: string, dx: number, dy: number, buttons: number) =>
+          box.dispatchEvent(
+            new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: type === 'pointermove' ? -1 : 0, buttons, clientX: x + dx, clientY: y + dy }),
+          );
+        const drag = async (from: [number, number], by: [number, number]) => {
+          for (const part of [0.3, 0.6, 1]) {
+            mouse('pointermove', from[0] + by[0] * part, from[1] + by[1] * part, 1);
+            await drawn();
+          }
+        };
+        mouse('pointerdown', 0, 0, 1);
+        await drag([0, 0], by);
+        mouse('pointerup', ...by, 0);
+        await new Promise((done) => setTimeout(done));
+        if (!document.querySelector('.edit-words')) throw new Error('the page has caught up already');
+        mouse('pointerdown', ...by, 1);
+        while (document.querySelector('.edit-words')) await drawn();
+        await drag(by, on);
+        const held = middle();
+        mouse('pointerup', by[0] + on[0], by[1] + on[1], 0);
+        return [held[0] - x - by[0] - on[0], held[1] - y - by[1] - on[1]] as [number, number];
+      },
+      { by, on },
+    );
+
+  test('pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, INVOICE);
+    const first = await enterEditText(page);
+    await addLine(page, first, 'Sample line', { x: 0.2, y: 0.3 });
+    const text = block(first, 'Sample line');
+    const before = await onPage(first, text);
+
+    const off = await pressedTooSoon(text, [60, -40], [50, 30]);
+    expect(Math.hypot(...off), 'its outline is in the hand').toBeLessThan(2);
+    await expect.poll(() => movedBy(first, text, before)).toEqual([110, -10]);
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+
+    // Further up than the page goes: it could go past the edge by as much as the first drag had moved it (row D8).
+    await pressedTooSoon(text, [0, -50], [0, -2000]);
+    const top = Math.round(before.y);
+    await expect.poll(() => movedBy(first, text, before)).toEqual([110, -top]);
+    await expect(first.locator('.edit-words')).toHaveCount(0);
+    for (const place of [[110, -60], [110, -10], [60, -40], [0, 0]]) {
+      await step(page, 'Undo');
+      await expect.poll(() => movedBy(first, text, before)).toEqual(place);
+    }
   });
 });
 
@@ -1006,10 +1251,11 @@ test.describe('under a finger', () => {
     const start = await scrolled();
     await swipe(farEnd(await boxOf(own)), { x: 0, y: 140 });
     await expect.poll(scrolled).toBeLessThan(start - 60);
-    expect(await movedBy(first, own, place)).toEqual([0, 0]);
-    // The page goes on by itself for a moment after a swipe.
+    // The page goes on by itself for a moment after a swipe. The text's place on it is two readings, page and
+    // text, so it is taken once the page stands still: in between, the page's own glide looked like a move.
     let was = -1;
     while (was !== (was = await scrolled())) await page.waitForTimeout(150);
+    expect(await movedBy(first, own, place)).toEqual([0, 0]);
     // Held first, it is taken up.
     await swipe(farEnd(await boxOf(own)), { x: -50, y: -90 }, 700);
     await expect.poll(() => movedBy(first, own, place)).toEqual([-50, -90]);

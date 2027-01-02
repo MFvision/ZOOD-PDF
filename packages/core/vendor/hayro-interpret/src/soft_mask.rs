@@ -66,6 +66,10 @@ impl Hash for Repr<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.obj_id.hash(state);
         self.root_transform.cache_key().hash(state);
+        // ZOOD: one group can make two masks: by its alpha or its luminosity,
+        // and as it is or through a transfer function (Chrome inverts one).
+        (self.mask_type == MaskType::Alpha).hash(state);
+        self.transfer_function.is_some().hash(state);
     }
 }
 
@@ -82,6 +86,8 @@ impl Debug for SoftMask<'_> {
 impl PartialEq for SoftMask<'_> {
     fn eq(&self, other: &Self) -> bool {
         self.0.obj_id == other.0.obj_id
+            && self.0.mask_type == other.0.mask_type
+            && self.0.transfer_function.is_some() == other.0.transfer_function.is_some()
     }
 }
 
@@ -99,15 +105,16 @@ impl<'a> SoftMask<'a> {
         context: &Context<'a>,
         parent_resources: Resources<'a>,
     ) -> Option<Self> {
-        // TODO: With this setup, if there is a luminosity mask and alpha mask pointing to the
-        // same xobject, the ID will be the same.
         let obj_id = dict.get_ref(G)?.into();
         let group_stream = dict.get::<Stream<'_>>(G)?;
         let group = FormXObject::new(&group_stream)?;
-        let cs = ColorSpace::new(
-            group.dict.get::<Dict<'_>>(GROUP)?.get::<Object<'_>>(CS)?,
-            &context.interpreter_cache.object_cache,
-        )?;
+        // ZOOD: `/CS` is optional, and only a luminosity mask's backdrop is
+        // written in it. Without it the whole mask was dropped.
+        let cs = group
+            .dict
+            .get::<Dict<'_>>(GROUP)
+            .and_then(|g| g.get::<Object<'_>>(CS))
+            .and_then(|o| ColorSpace::new(o, &context.interpreter_cache.object_cache));
         let transfer_function = dict
             .get::<Object<'_>>(TR)
             .and_then(|o| Function::new(&o))
@@ -116,7 +123,8 @@ impl<'a> SoftMask<'a> {
             LUMINOSITY => {
                 let color = dict
                     .get::<ColorComponents>(BC)
-                    .map(|c| Color::new(cs, c, 1.0))
+                    .zip(cs)
+                    .map(|(c, cs)| Color::new(cs, c, 1.0))
                     .unwrap_or(Color::new(ColorSpace::device_gray(), smallvec![0.0], 1.0));
 
                 (MaskType::Luminosity, color)

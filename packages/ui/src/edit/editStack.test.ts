@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyEdit, canRedo, canUndo, EMPTY_EDIT_STACK, MAX_SNAPSHOT_BYTES, redo, snapshotsIn, undo } from './editStack';
+import { applyEdit, canRedo, canUndo, EMPTY_EDIT_STACK, endRedo, MAX_SNAPSHOT_BYTES, redo, snapshotsIn, undo, withoutLast } from './editStack';
 import type { EditStack, FileEntry } from './editStack';
 
 const first: FileEntry = { page: 0, snapshot: 1, bytes: 1000 };
@@ -29,13 +29,13 @@ describe('edit undo stack', () => {
 
   it('undo asks for the last change’s copy of the file, redo for the same one', () => {
     const back = undo(stackOf(first, second))!;
-    expect(back.change).toEqual({ page: 2, snapshot: 2 });
+    expect(back.change).toMatchObject({ page: 2, snapshot: 2 });
     expect(back.stack.cursor).toBe(1);
     expect(back.stack.entries).toHaveLength(2);
     // The app swaps the file as it is into the same snapshot on undo, so redo
     // names it again: no paragraph is ever replayed (sweep 2026-12-21, D6).
     const forward = redo(back.stack)!;
-    expect(forward.change).toEqual({ page: 2, snapshot: 2 });
+    expect(forward.change).toMatchObject({ page: 2, snapshot: 2 });
     expect(forward.stack.cursor).toBe(2);
     expect(canRedo(forward.stack)).toBe(false);
   });
@@ -99,5 +99,31 @@ describe('edit undo stack', () => {
     let stack = EMPTY_EDIT_STACK;
     for (let n = 0; n < 200; n += 1) stack = applyEdit(stack, { page: 0, snapshot: n, bytes: 500 * 1024 }, 200);
     expect(stack.entries).toHaveLength(200);
+  });
+});
+
+describe('one history over tools and the page view', () => {
+  const entry = (snapshot: number) => ({ page: 0, snapshot, bytes: 1 });
+  const three = [1, 2, 3].reduce((stack, n) => applyEdit(stack, entry(n), 50), EMPTY_EDIT_STACK);
+
+  it('a mark made in the view after an undo leaves nothing to redo, and what can be undone alone', () => {
+    const back = undo(three)!.stack;
+    expect(canRedo(back)).toBe(true);
+    const ended = endRedo(back);
+    expect(canRedo(ended)).toBe(false);
+    expect(ended.entries.map((one) => one.snapshot)).toEqual([1, 2]);
+    // Nothing to end: the same history, so nothing is told or drawn again.
+    expect(endRedo(ended)).toBe(ended);
+  });
+
+  it('takes the view’s own entry off again, and no other', () => {
+    expect(withoutLast(three, 3)).toEqual({ entries: [entry(1), entry(2)], cursor: 2 });
+    expect(withoutLast(three, 2)).toBe(three);
+    expect(withoutLast(EMPTY_EDIT_STACK, 1)).toBe(EMPTY_EDIT_STACK);
+  });
+
+  it('says of a step that it takes back everything made in the view', () => {
+    const marks = applyEdit(EMPTY_EDIT_STACK, { ...entry(1), fromView: true }, 50);
+    expect(undo(marks)!.change.fromView).toBe(true);
   });
 });

@@ -676,6 +676,89 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         ]),
     );
 
+    // --- what `warraq-pdf/src/mend.rs` reads a second time
+    {
+        // 20 000 streams with no length and one end between them all: each
+        // would run to the end of the file, 20 000 times its size in memory.
+        let mut objects = vec![s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R >>")];
+        objects.extend((0..20_000).map(|_| s("<< >>\nstream\nx")));
+        add("streams with no length and no end", file_of(&objects));
+        // Dropped objects each running on over all the ones after it.
+        let long = "9".repeat(30);
+        for (name, open) in [
+            ("a string", "("),
+            ("a hexadecimal string", "<"),
+            ("a comment", "%"),
+        ] {
+            let mut objects = vec![s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R >>")];
+            objects.extend((0..20_000).map(|_| s(&format!("<< /A {long} /B {open}"))));
+            add(
+                &format!("dropped objects that never close {name}"),
+                file_of(&objects),
+            );
+        }
+        // 60 000 objects said to start at the same place in one container.
+        let count = 60_000u32;
+        let body = format!("<< /A {long} /B [{}] >>", "0 ".repeat(50_000));
+        let index: String = (0..count).map(|i| format!("{} 0 ", i + 10)).collect();
+        let data = format!("{index}{body}");
+        let mut b = b"%PDF-1.7\n".to_vec();
+        let mut rows = vec![0u8, 0, 0, 0, 0, 0];
+        for (i, object) in [
+            s(CATALOG),
+            s(PAGES1),
+            s("<< /Type /Page /Parent 2 0 R >>"),
+            stream(
+                &format!("/Type /ObjStm /N {count} /First {}", index.len()),
+                data.as_bytes(),
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
+            rows.push(1);
+            rows.extend_from_slice(&(b.len() as u32).to_be_bytes());
+            rows.push(0);
+            b.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            b.extend_from_slice(object);
+            b.extend_from_slice(b"\nendobj\n");
+        }
+        for _ in 0..count {
+            rows.extend_from_slice(&[2, 0, 0, 0, 4, 0]);
+        }
+        let xref = b.len();
+        b.extend_from_slice(b"5 0 obj\n");
+        b.extend_from_slice(&stream(
+            &format!(
+                "/Type /XRef /Size {} /Index [0 5 10 {count}] /W [1 4 1] /Root 1 0 R",
+                count + 10
+            ),
+            &rows,
+        ));
+        b.extend_from_slice(format!("\nendobj\nstartxref\n{xref}\n%%EOF\n").as_bytes());
+        add("60 000 dropped objects at one place in a container", b);
+    }
+    add(
+        "page tree: 5000 branches with no kind, each holding the next twice",
+        file_of(
+            &[s(CATALOG)]
+                .into_iter()
+                .chain((3..5003).map(|n| s(&format!("<< /Kids [{n} 0 R {n} 0 R] >>"))))
+                .collect::<Vec<_>>(),
+        ),
+    );
+    add(
+        "page tree: a page inside a page inside a page",
+        file_of(&[
+            s(CATALOG),
+            s(&format!(
+                "<< /Type /Pages /Kids [{}{}] >>",
+                "<< /Kids [".repeat(60),
+                "] >>".repeat(60)
+            )),
+        ]),
+    );
+
     // --- nesting
     for depth in [1_000, 100_000] {
         let deep = format!(
@@ -1152,6 +1235,120 @@ fn nasties() -> Vec<(String, Vec<u8>)> {
         }
         b
     });
+    // The engine looks for objects that an index has at the wrong place.
+    let with_table = |mut b: Vec<u8>, places: &mut dyn Iterator<Item = usize>| {
+        let start = b.len();
+        let rows: Vec<usize> = places.collect();
+        b.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", rows.len() + 1).as_bytes(),
+        );
+        for at in &rows {
+            b.extend_from_slice(format!("{at:010} 00000 n \n").as_bytes());
+        }
+        b.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n",
+                rows.len() + 1
+            )
+            .as_bytes(),
+        );
+        b
+    };
+    let three = format!("%PDF-1.7\n1 0 obj\n{CATALOG}\nendobj\n2 0 obj\n{PAGES1}\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n");
+    // Places that are not objects' own, or many places of one: each was read
+    // through from there, and a file of two megabytes took a minute (L41).
+    let from = three.len();
+    let many = |filler: Vec<u8>, places: &mut dyn Iterator<Item = usize>| {
+        let mut b = three.clone().into_bytes();
+        b.extend_from_slice(&filler);
+        b.push(b'\n');
+        let at = |n: &str| three.find(n).unwrap();
+        let own = [at("1 0 obj"), at("2 0 obj"), at("3 0 obj")];
+        with_table(b, &mut own.into_iter().chain(places))
+    };
+    const MEGABYTE: usize = 1 << 20;
+    add("50 000 places in a megabyte of blanks", {
+        many(vec![b' '; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places in a number of a million digits", {
+        many(vec![b'1'; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places of one remark of a megabyte", {
+        many(vec![b'%'; MEGABYTE], &mut (0..50_000).map(|k| from + k))
+    });
+    add("50 000 places of one long object", {
+        let list = format!("4 0 obj [{}]\nendobj", "1 ".repeat(MEGABYTE / 8));
+        many(list.into_bytes(), &mut (0..50_000).map(|_| from))
+    });
+    add("50 000 objects, each in the remark of the one before", {
+        let each = "4 0 obj %".repeat(50_000) + &" ".repeat(MEGABYTE);
+        many(each.into_bytes(), &mut (0..50_000).map(|k| from + 9 * k))
+    });
+    add("20 000 streams that all end at one place", {
+        let mut each = String::new();
+        let mut places = vec![];
+        for n in 4..20_004usize {
+            places.push(from + each.len());
+            let length = 1 + (20_003 - n) * 45 + MEGABYTE;
+            // Forty-five bytes each.
+            each.push_str(&format!(
+                "{n:05} 0 obj\n<< /Length {length:<11}>>\nstream\n\n"
+            ));
+        }
+        each.push_str(&"x".repeat(MEGABYTE));
+        each.push_str("endstream endobj");
+        many(each.into_bytes(), &mut places.into_iter())
+    });
+    add("20 000 streams whose length is one long list", {
+        let mut each = format!("4 0 obj [{}]\nendobj\n", "1 ".repeat(MEGABYTE / 8));
+        let mut places = vec![from];
+        for n in 5..20_005 {
+            places.push(from + each.len());
+            each.push_str(&format!(
+                "{n} 0 obj<</Length 4 0 R>>stream\nx\nendstream endobj\n"
+            ));
+        }
+        many(each.into_bytes(), &mut places.into_iter())
+    });
+    add("a wrong index and 200 000 streams that never end", {
+        let b = three.clone() + &"stream\n".repeat(200_000);
+        with_table(b.into_bytes(), &mut (0..3).map(|_| 5))
+    });
+    add("a wrong index of 60 000 objects", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\nnull\nendobj\n"));
+        }
+        with_table(b.into_bytes(), &mut (1..60_000).map(|_| 5))
+    });
+    add("no index and 60 000 objects that say they are one", {
+        let mut b = three.clone();
+        for n in 4..60_000 {
+            b.push_str(&format!("{n} 0 obj\n<</Type/XRef>>\nendobj\n"));
+        }
+        b.into_bytes()
+    });
+    // With no index at all, where each of many things is looked for to the
+    // file's end: one to two minutes each (L48).
+    let unindexed = |filler: &str| [three.as_bytes(), filler.as_bytes()].concat();
+    let numbered = |body: &str| {
+        (4..50_004)
+            .map(|n| format!("{n} 0 obj{body}"))
+            .collect::<String>()
+    };
+    add("no index and 50 000 strings that never end", {
+        unindexed(&(numbered(" (\n") + &"a".repeat(MEGABYTE)))
+    });
+    add(
+        "no index, many stream ends, then 50 000 streams with none",
+        {
+            let ends = "endstream ".repeat(MEGABYTE / 10);
+            unindexed(&(ends + &numbered("\n<< /A 1 >>\nstream\nx\n")))
+        },
+    );
+    add("no index and 200 000 trailers", {
+        unindexed(&"trailer\n<< /Root 1 0 R /Size 4 >>\n".repeat(200_000))
+    });
     add("names with every escape", file_of(&[s(CATALOG), s(PAGES1), s("<< /Type /Page /Parent 2 0 R /#00#zz#f #/ #ff#FF /MediaBox [/#41 (\\\\\\0777\\) 1e99999 -.e-.] >>")]));
     add(
         "strings unterminated and octal overflow",
@@ -1495,6 +1692,56 @@ fn text_nasties() -> Vec<(String, Vec<u8>)> {
             page(&content, "", vec![]),
         );
     }
+
+    // --- where its lines end
+    {
+        // Each word is a column by itself, and all of them are level.
+        let mut content = String::from("BT /F1 .01 Tf\n");
+        for k in 0..30_000 {
+            let (x, y) = ((k / 2) as f32 * 0.039, 700.0 - (k % 2) as f32 * 0.012);
+            content += &format!("1 0 0 1 {x:.3} {y:.3} Tm (ab) Tj\n");
+        }
+        add(
+            "fifteen thousand texts of two lines side by side",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        let mut content = String::from("BT /F1 1 Tf\n");
+        for k in 0..20_000 {
+            let (x, y) = (k / 800 * 20, 840 - k % 800);
+            let marker = if k % 800 < 400 { "word" } else { "1. a" };
+            content += &format!("1 0 0 1 {x} {y} Tm ({marker}) Tj\n");
+        }
+        add(
+            "lists of four hundred items under as many lines",
+            page(&content, "", vec![]),
+        );
+    }
+    {
+        // Every cell has a word, and its next line goes on in the same one.
+        let (columns, rows) = (80, 100);
+        let (wide, high) = (7.1, 7.4);
+        let mut content = String::from(".1 w\n");
+        for k in 0..=columns {
+            let x = 10.0 + wide * k as f32;
+            content += &format!("{x:.1} 40 m {x:.1} 780 l S\n");
+        }
+        for k in 0..=rows {
+            let y = 40.0 + high * k as f32;
+            content += &format!("10 {y:.1} m 578 {y:.1} l S\n");
+        }
+        content += "BT /F1 2 Tf\n";
+        for k in 0..2 * columns * rows {
+            let (row, x) = (k / columns, 10.6 + wide * (k % columns) as f32);
+            let y = 777.4 - high * (row / 2) as f32 - 2.4 * (row % 2) as f32;
+            content += &format!("1 0 0 1 {x:.1} {y:.1} Tm (ab 1) Tj\n");
+        }
+        add(
+            "a table of eight thousand cells",
+            page(&content, "", vec![]),
+        );
+    }
     v
 }
 
@@ -1665,7 +1912,114 @@ fn weird_arabic_text_never_panics_or_hangs() {
     );
 }
 
+/// A TIFF is a chain of pages, each saying where the next one is, so a small
+/// file can claim far more of them than it could hold.
+#[test]
+fn a_tiff_cannot_claim_pages_without_end() {
+    if !optimised_or_asked("a_tiff_cannot_claim_pages_without_end") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Directories laid over one another: each starts 18 bytes after the last
+    // and says it has 4 000 tags, most of them the later directories' bytes.
+    let overlapping = {
+        let mut out = b"II*\0\x08\0\0\0".to_vec();
+        out.resize(8 << 20, 0);
+        let after = 2 + 12 * 4_000;
+        for at in (8..out.len() - after - 4).step_by(18) {
+            out[at..at + 2].copy_from_slice(&4_000u16.to_le_bytes());
+        }
+        for at in (8..out.len() - after - 22).step_by(18) {
+            out[at + after..at + after + 4].copy_from_slice(&(at as u32 + 18).to_le_bytes());
+        }
+        out
+    };
+    // `count` pages of `side` × `side`, one bit a pixel, that all share one
+    // byte of picture data.
+    let sharing = |count: usize, side: u32| {
+        let mut out = b"II*\0\x0a\0\0\0\x55\0".to_vec();
+        for k in 0..count {
+            out.extend(3u16.to_le_bytes());
+            for (tag, v) in [(256u16, side), (257, side), (273, 8)] {
+                out.extend(tag.to_le_bytes());
+                out.extend(4u16.to_le_bytes());
+                out.extend(1u32.to_le_bytes());
+                out.extend(v.to_le_bytes());
+            }
+            let next = if k + 1 < count {
+                out.len() as u32 + 4
+            } else {
+                0
+            };
+            out.extend(next.to_le_bytes());
+        }
+        out
+    };
+    let mut failures = vec![];
+    for (label, file) in [
+        ("tiff: overlapping directories", overlapping),
+        ("tiff: 400 000 pages of one pixel", sharing(400_000, 1)),
+    ] {
+        let len = file.len();
+        let outcome = measured(label, move || {
+            // Refused, or made with the picture named: never made in silence.
+            if let Ok(made) = call_static("create.images", r#"{"paper":"own"}"#, vec![file]) {
+                let v: serde_json::Value = serde_json::from_str(&made.json).unwrap();
+                assert_eq!(v["cutShort"], json!([0]), "{v}");
+            }
+        });
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(label, len, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// Create PDF's arguments for one text block, as the UI sends them.
+/// The check that a photo's blocks are all there (`warraq-pdf/src/jpeg.rs`)
+/// goes through every block of every scan, and one code of the progressive
+/// kind passes over 32 767 of them: a small file could ask for a day's work.
+/// Here is as much as a picture may ask for: the decoder takes 100 scans.
+#[test]
+fn a_photo_cannot_ask_for_its_blocks_to_be_counted_without_end() {
+    if !optimised_or_asked("a_photo_cannot_ask_for_its_blocks_to_be_counted_without_end") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    // Grey, 6144 by 6144: 36 times 16 384 blocks. One code, a single 0 bit,
+    // which with 14 more says that 16 384 blocks have nothing.
+    let mut photo = vec![0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 8];
+    photo.extend(6144u16.to_be_bytes());
+    photo.extend(6144u16.to_be_bytes());
+    photo.extend([1, 1, 0x11, 0]);
+    photo.extend([0xFF, 0xDB, 0, 67, 0]);
+    photo.extend([1; 64]);
+    for (table, means) in [(0x00, 0), (0x10, 0xE0)] {
+        photo.extend([0xFF, 0xC4, 0, 20, table, 1]);
+        photo.extend([0; 15]);
+        photo.push(means);
+    }
+    // The blocks' averages first, a bit each, or no decoder takes it.
+    photo.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0, 0]);
+    photo.extend([0; 6144 * 6144 / 64 / 8]);
+    let mut scan = vec![0xFF, 0xDA, 0, 8, 1, 1, 0, 1, 63, 0];
+    scan.extend([0; 68]);
+    for _ in 0..98 {
+        photo.extend(&scan);
+    }
+    photo.extend([0xFF, 0xD9]);
+    let size = photo.len();
+    let outcome = measured("a photo of 98 empty scans", move || {
+        // Taken as a picture, so that its blocks were counted.
+        let made = call_static("create.images", r#"{"paper":"own"}"#, vec![photo]).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&made.json).unwrap();
+        assert_eq!(v["cutShort"], json!([]), "{v}");
+    });
+    eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+    let mut failures = vec![];
+    check("empty scans", size, &outcome, &mut failures);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 fn create_args(text: &str) -> String {
     json!({
         "page": { "width": 595, "height": 842, "margins": [56, 56, 56, 56], "header": 36, "footer": 36 },
@@ -1994,6 +2348,121 @@ fn mutation_fuzzer_never_panics_hangs_or_balloons() {
         "mutated files broke the engine:\n{}",
         failures.join("\n")
     );
+}
+
+/// A picture under a mark is unpacked whatever it is packed in, so what an
+/// unpacker makes of a damaged or made-up picture is met by every redaction.
+/// Small pictures of each kind, damaged in every way `mutate` knows, and some
+/// that claim more than they hold.
+#[test]
+fn a_damaged_picture_under_a_mark_never_stops_a_redaction() {
+    if !optimised_or_asked("a_damaged_picture_under_a_mark_never_stops_a_redaction") {
+        return;
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let redact = |bytes: Vec<u8>| {
+        let marks = r#"{"marks":[{"page":0,"rects":[{"x":100,"y":100,"width":100,"height":40}]}]}"#;
+        let _ = call_static("redact.apply", marks, vec![bytes]);
+    };
+    let page = |dict: &str, data: &[u8]| {
+        page_with(
+            b"q 595 0 0 842 0 0 cm /P Do Q",
+            "<< /XObject << /P 5 0 R >> >>",
+            &[stream(
+                &format!("/Type /XObject /Subtype /Image {dict}"),
+                data,
+            )],
+        )
+    };
+    let g4 = include_bytes!("redacted_pictures/lines.g4");
+    let g3 = include_bytes!("redacted_pictures/lines.g3");
+    // JBIG2 holding the same fax: the page's size, then its one region.
+    let jbig2 = |width: u32, height: u32| {
+        let size = [width.to_be_bytes(), height.to_be_bytes()].concat();
+        let mut out = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        out.extend(&size);
+        out.extend([0; 11]);
+        out.extend([0, 0, 0, 1, 38, 0, 1]);
+        out.extend((18 + g4.len() as u32).to_be_bytes());
+        out.extend(&size);
+        out.extend([0; 9]);
+        out.push(1);
+        out.extend(g4);
+        out
+    };
+    let size = "/Width 64 /Height 64";
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 1";
+    let fax = "/Filter /CCITTFaxDecode /DecodeParms";
+    let rgb = "/ColorSpace /DeviceRGB /BitsPerComponent 8";
+    let kinds: [(&str, String, Vec<u8>); 7] = [
+        (
+            "fax",
+            format!("{size} {grey} {fax} << /K -1 /Columns 64 >>"),
+            g4.to_vec(),
+        ),
+        (
+            "older fax",
+            format!("{size} {grey} {fax} << /K 0 /Columns 64 >>"),
+            g3.to_vec(),
+        ),
+        (
+            "newer fax",
+            format!("{size} {grey} {fax} << /K 4 /Columns 64 >>"),
+            g3.to_vec(),
+        ),
+        (
+            "JBIG2",
+            format!("{size} {grey} /Filter /JBIG2Decode"),
+            jbig2(64, 64),
+        ),
+        (
+            "JPEG 2000",
+            format!("{size} {rgb} /Filter /JPXDecode"),
+            include_bytes!("redacted_pictures/colours.jp2").to_vec(),
+        ),
+        (
+            "JPEG 2000, see-through",
+            format!("{size} {rgb} /SMaskInData 1 /Filter /JPXDecode"),
+            include_bytes!("redacted_pictures/see-through.jp2").to_vec(),
+        ),
+        (
+            "JPEG in inks",
+            format!("{size} /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /DCTDecode"),
+            include_bytes!("redacted_pictures/inks.jpg").to_vec(),
+        ),
+    ];
+    let each: usize = std::env::var("WARRAQ_FUZZ_ITERS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    let mut failures = vec![];
+    for (name, dict, data) in &kinds {
+        for k in 0..each as u64 {
+            let damaged = mutate(&mut Rng((k << 8) | 1), data);
+            let label = format!("{name}, damage {k}");
+            let bytes = page(dict, &damaged);
+            let outcome = measured(&label, move || redact(bytes));
+            check(&label, 0, &outcome, &mut failures);
+        }
+    }
+    let most = "/Width 9000 /Height 8000";
+    for (name, bytes) in [
+        ("a fax of nothing", page(&format!("{most} {grey} {fax} << /K -1 /Columns 9000 >>"), g4)),
+        ("a fax of one wide row", page(&format!("/Width 1 /Height 30000 {grey} {fax} << /K -1 /Columns 30000 >>"), g4)),
+        ("a scan of nothing", page(&format!("{most} {grey} /Filter /JBIG2Decode"), &jbig2(9000, 8000))),
+        ("a scan past any size", page(&format!("{size} {grey} /Filter /JBIG2Decode"), &jbig2(u32::MAX - 1, u32::MAX - 1))),
+        ("a picture of nothing in 32 inks", page(&format!("{most} /BitsPerComponent 16 /ColorSpace [/DeviceN [{}] /DeviceRGB 9 0 R]", "/A ".repeat(32)), b"")),
+        ("a plan of nothing", page(&format!("/Width 30000 /Height 20000 {grey} {fax} << /K -1 /Columns 30000 >>"), g4)),
+        ("a photo of nothing", page(&format!("/Width 10000 /Height 11000 {rgb}"), b"")),
+        ("a picture packed in itself", page(&format!("{size} {grey} /Filter [{}]", "/FlateDecode ".repeat(5000)), g4)),
+        ("a picture in the content", page_with(
+            format!("q 595 0 0 842 0 0 cm BI /W 9000 /H 8000 /BPC 1 /CS /G /F /CCF /DP << /K -1 /Columns 9000 >> ID {} EI Q", "x".repeat(99)).as_bytes(), "<< >>", &[])),
+    ] {
+        let outcome = measured(name, move || redact(bytes));
+        eprintln!("  -> {:?} {} MB", outcome.took, outcome.peak >> 20);
+        check(name, 0, &outcome, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// A form's own scripts are the file's author's code. What Warraq runs of

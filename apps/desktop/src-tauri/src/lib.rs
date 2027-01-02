@@ -20,6 +20,7 @@ pub mod cloud;
 pub mod core_bridge;
 pub mod decide;
 pub mod doc_window;
+pub mod drives;
 pub mod fonts;
 pub mod geometry;
 pub mod kept;
@@ -36,6 +37,7 @@ pub mod print;
 pub mod profile;
 pub mod putaway;
 pub mod quick;
+pub mod quick_view;
 pub mod quit;
 pub mod recent;
 pub mod remote;
@@ -50,6 +52,7 @@ pub mod signing;
 pub mod sort;
 pub mod speech;
 pub mod stall;
+mod starting;
 pub mod system;
 pub mod updates;
 
@@ -120,6 +123,13 @@ fn files_in_args<R: Runtime>(
 /// files go to the window already open, which comes to the front, and the
 /// second process exits (tauri-plugin-single-instance).
 fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String) {
+    // Several PDFs chosen together with ZOOD closed: the other starts come
+    // while this one is still making its window (src/starting.rs). `setup`
+    // takes them when it is done.
+    let Some((args, cwd)) = EARLY.keep((args, cwd)) else {
+        core_bridge::debug_log("second launch: kept until this copy is ready");
+        return;
+    };
     let cwd = PathBuf::from(cwd);
     // A quick tool picked in the file manager: a small window of its own,
     // not the editor (src/quick.rs).
@@ -151,17 +161,17 @@ fn second_launch<R: Runtime>(app: &AppHandle<R>, args: Vec<String>, cwd: String)
     // then opened nothing.
     let app = app.clone();
     std::thread::spawn(move || {
-        if quick::show_editor(&app).is_none() {
+        if !quick::show_editor(&app) {
             ring::log("second launch: the editor window could not open");
         }
         announce_open(&app);
     });
 }
 
-/// Set once `setup` has run: the editor window and the file scope are ready.
-/// A PDF opened from Finder that launches the app arrives before then
-/// (macOS sends it while the app is still starting), and must only wait.
-static SET_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Starts that came before `setup` had run: until then the editor window and
+/// the file scope are not ready, and a PDF opened from Finder that launches the
+/// app (macOS sends it while the app is still starting) must only wait.
+static EARLY: starting::Early<(Vec<String>, String)> = starting::Early::new();
 
 /// PDFs opened from Finder — double-clicked, "Open With", dropped on the Dock
 /// icon. macOS hands them over as `RunEvent::Opened` (an Apple Event), never
@@ -179,11 +189,11 @@ fn opened_from_finder<R: Runtime>(app: &AppHandle<R>, urls: &[tauri::Url]) {
     wait_for_editor(app, &files, None);
     // Still starting: `setup` lets the file be read, shows the editor, and
     // the page takes what waits when it boots.
-    if !SET_UP.load(std::sync::atomic::Ordering::SeqCst) {
+    if !EARLY.is_ready() {
         return;
     }
     allow_waiting(app, &files);
-    if quick::show_editor(app).is_none() {
+    if !quick::show_editor(app) {
         ring::log("finder opened: the editor window could not open");
     }
     announce_open(app);
@@ -411,7 +421,7 @@ fn read_file_bytes<R: Runtime>(
             path.display()
         ));
     }
-    if !app.fs_scope().is_allowed(&path) {
+    if !session::is_chosen(&app, &path) {
         let refused = format!(
             "E_SCOPE: {} was not chosen through the file dialog or dropped on the window",
             path.display()
@@ -430,6 +440,14 @@ fn read_file_bytes<R: Runtime>(
             Err(e) => e.clone(),
         }
     ));
+    // "No such file", for a file whose whole drive is not connected.
+    let read = read.map_err(|e| {
+        if drives::Drives::default().away(&path) {
+            format!("E_AWAY: the drive of {} is not connected", path.display())
+        } else {
+            e
+        }
+    });
     read.map(tauri::ipc::Response::new)
 }
 
@@ -438,6 +456,8 @@ fn read_file_bytes<R: Runtime>(
 /// point, as `main` is on the desktop.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Until this start is the app, or has handed its files to the one that is.
+    let turn = starting::turn();
     tauri::Builder::default()
         // First, so a second launch hands its file over before anything else
         // of it starts.
@@ -476,9 +496,11 @@ pub fn run() {
         .manage(places::PlacesState::default())
         .manage(updates::UpdateState::default())
         .manage(updates::UnsavedState::default())
+        .manage(quit::AskingState::default())
         .manage(remote::RemoteState::default())
         .manage(remote::twin::TwinState::default())
         .manage(ask::AskState::default())
+        .manage(ask::talk::TalkState::default())
         .on_menu_event(|app, event| match event.id().as_ref() {
             ring::TRAY_OPEN => {
                 quick::show_editor(app);
@@ -492,7 +514,8 @@ pub fn run() {
         })
         // Points warraq-render at the bundled PDFium and starts the core thread
         // before the window can invoke anything (see `core_bridge`).
-        .setup(|app| {
+        .setup(move |app| {
+            turn.over();
             // First: what holds the main thread up is written down (src/stall.rs).
             stall::start(app.handle());
             // Before any model works in this run: whether the last one ended in
@@ -580,7 +603,11 @@ pub fn run() {
             if editor {
                 quick::show_editor(app.handle());
             }
-            SET_UP.store(true, std::sync::atomic::Ordering::SeqCst);
+            // The starts that came meanwhile, in their order: in the queue
+            // before the new window's page first asks for it.
+            for (args, cwd) in EARLY.ready() {
+                second_launch(app.handle(), args, cwd);
+            }
             Ok(())
         })
         .invoke_handler(stall::timed(tauri::generate_handler![
@@ -597,6 +624,7 @@ pub fn run() {
             core_bridge::doc_close,
             core_bridge::doc_page_count,
             core_bridge::doc_page_size,
+            core_bridge::doc_page_sizes,
             core_bridge::doc_render_page,
             core_bridge::doc_extract_text,
             core_bridge::doc_text_lines,
@@ -663,6 +691,7 @@ pub fn run() {
             updates::update_install,
             updates::unsaved_report,
             quit::open_report,
+            quit::unsaved_answer,
             quit::quit_ask_get,
             quit::quit_ask_set,
             quit::close_words,
@@ -681,6 +710,10 @@ pub fn run() {
             ring::ring_done,
             ring::ring_configure,
             ring::ring_settings,
+            quick_view::peek_current,
+            quick_view::peek_close,
+            quick_view::peek_picture,
+            quick_view::peek_open,
             sort::sort_job,
             sort::sort_look,
             sort::sort_made,
@@ -754,6 +787,10 @@ pub fn run() {
             presence::presence_configure,
             ask::ask_transcribe,
             ask::ask_microphones,
+            ask::talk::talk_listen,
+            ask::talk::talk_stop,
+            ask::talk::talk_drop,
+            ask::talk::talk_transcribe,
             ask::ask_think,
             ask::ask_moment,
             ask::ask_step_tool,
@@ -774,6 +811,8 @@ pub fn run() {
             ask::web::ask_web_read,
             ask::ask_copy,
             ask::ask_undo,
+            ask::still::ask_stop_acting,
+            ask::still::ask_hear_esc,
             ask::ask_window_png,
             remote::remote_give,
             arrival::arrival_last,
@@ -811,13 +850,21 @@ pub fn run() {
                 quit::close_asking(window, api);
                 return;
             }
+            // The phone remote looks at the document window used last.
+            if let WindowEvent::Focused(true) = event {
+                remote::desk::focused(window.app_handle(), window.label());
+                return;
+            }
             if let WindowEvent::Destroyed = event {
                 let app = window.app_handle();
+                remote::desk::gone(app, window.label());
                 if let Some(bridge) = app.try_state::<core_bridge::CoreBridge>() {
                     bridge.window_closed(window.label());
                 }
                 // A quick tool's window closed by its own button: Ask ZOOD, if it waits on it, is told.
                 quick::window_gone(app, window.label());
+                // Its chat's microphone closes with it.
+                ask::talk::closed(app, window.label());
                 let others = app.webview_windows().keys().any(|label| {
                     label != window.label() && label != ring::LABEL && label != sort::ZONE_LABEL
                 });

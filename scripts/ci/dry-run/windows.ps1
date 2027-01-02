@@ -3,7 +3,7 @@
 # Windows is stood in for here:
 #   the installer        stand-in-installer.sh puts the program in place
 #   the registry         three keys, as Tauri's installer and windows/hooks.nsh
-#                        leave them: the open command WITHOUT quotes round the
+#                        leave them: the open command with quotes round the
 #                        program, in a folder with a space ("ZOOD PDF")
 #   the shell            [Shell]::OpenWithClass starts the registered program
 #                        with the file, as "Open with" does; Start-Process on
@@ -42,7 +42,7 @@ using System; using System.Diagnostics; using System.IO;
 public static class Shell {
   public static string Program; public static string State; public static bool Keeps; static bool chosen = true;
   public static bool SetProcessDPIAware() { return true; }
-  public static bool HasEditorWindow(int pid) { return File.Exists(Path.Combine(State, "window." + pid)); }
+  public static int EditorWindows(int pid) { return Directory.GetFiles(State, "window." + pid + ".*").Length; }
   public static int OpenWithClass(string file, string fileClass) {
     var info = new ProcessStartInfo(Program); info.ArgumentList.Add(file); info.UseShellExecute = false;
     Process.Start(info); return 0;
@@ -62,7 +62,7 @@ function Start-Process { param($FilePath, $ArgumentList, [switch]$PassThru, [swi
 }
 
 $registry = @{
-  'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command' = @{ '' = "$program `"%1`"" }
+  'HKCU:\Software\Classes\ZoodPDF.Document\shell\open\command' = @{ '' = "`"$program`" `"%1`"" }
   'HKCU:\Software\Classes\.pdf' = @{ '' = 'ZoodPDF.Document' }
   'HKCU:\Software\Classes\.pdf\OpenWithProgids' = @{ 'ZoodPDF.Document' = '' }
 }

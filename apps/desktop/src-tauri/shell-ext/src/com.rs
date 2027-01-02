@@ -106,11 +106,13 @@ fn launch(tool: Option<&str>, files: &[OsString]) -> Result<()> {
         .filter(|alias| std::fs::symlink_metadata(alias).is_ok())
         .or_else(|| install_dir().map(|dir| dir.join(menu::EXE)))
         .ok_or_else(|| windows::core::Error::from(E_POINTER))?;
-    std::process::Command::new(program)
-        .args(menu::arguments(tool, files))
-        .spawn()
-        .map(drop)
-        .map_err(|e| windows::core::Error::new(E_NOTIMPL, e.to_string()))
+    for args in menu::launches(program.as_os_str(), tool, files) {
+        std::process::Command::new(&program)
+            .args(args)
+            .spawn()
+            .map_err(|e| windows::core::Error::new(E_NOTIMPL, e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// The chosen files' paths. Items that are not files (a phone's, a zip's

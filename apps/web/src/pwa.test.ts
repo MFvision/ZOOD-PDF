@@ -15,6 +15,7 @@ const BUILD = [
   'assets/ort-wasm-simd-threaded-abc.wasm',
   'assets/detect.worker-abc.js',
   'ocr/ara.traineddata.gz',
+  'ocr/digits.onnx',
   'ocr/lines.onnx',
   'licenses/THIRD-PARTY-LICENSES.md',
 ];
@@ -45,6 +46,7 @@ describe('the service worker the build writes', () => {
       '/assets/worker.min-abc.js',
       '/licenses/THIRD-PARTY-LICENSES.md',
       '/ocr/ara.traineddata.gz',
+      '/ocr/digits.onnx',
       '/ocr/lines.onnx',
     ]);
   });

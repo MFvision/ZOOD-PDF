@@ -18,6 +18,12 @@ export type Shift = readonly [dx: number, dy: number];
 
 export const NO_SHIFT: Shift = [0, 0];
 
+/**
+ * What two ways of adding up the same letters can differ by, in points. The
+ * most the engine was off by was a tenth of it, on the largest page there is.
+ */
+export const HAIR = 0.01;
+
 export interface Extent {
   width: number;
   height: number;
@@ -30,17 +36,41 @@ const plain = (value: number) => (value === 0 ? 0 : value);
  * How far one edge pair may travel. A block that is on the page stays on it.
  * One that already sticks out may stay as it is and come back in, and one
  * larger than the page may slide until either edge meets the page's.
+ *
+ * It stops a hair inside the edge, not on it. A file keeps a place in shorter
+ * numbers than the screen does, and on the very edge of a page that is stored
+ * turned a line came out 0.0001 pt past it: whole to look at, but a reader
+ * that leaves out what is off the page (poppler) read "age" for "Page". With
+ * no more than that hair left, on either side of where it stopped, there is
+ * nowhere to go: else each push against the edge is a change to the file that
+ * nobody can see, and an Undo that seems to do nothing (row D5, 2026-12-31).
  */
 function travel(start: number, size: number, room: number): [low: number, high: number] {
-  const toStart = -start;
-  const toEnd = room - start - size;
-  return [Math.min(0, toStart, toEnd), Math.max(0, toStart, toEnd)];
+  const toStart = HAIR - start;
+  const toEnd = room - HAIR - start - size;
+  const worthGoing = (far: number) => (Math.abs(far) < 2 * HAIR ? 0 : far);
+  return [worthGoing(Math.min(0, toStart, toEnd)), worthGoing(Math.max(0, toStart, toEnd))];
 }
 
-/** `by`, cut short where it would take `box` off a page of `page`'s size. */
-export function keepOnPage([dx, dy]: Shift, box: ParagraphBox, page: Extent): Shift {
-  const [left, right] = travel(box.x, box.width, page.width);
-  const [up, down] = travel(box.y, box.height, page.height);
+/** How far past each edge of its box a text reaches: left, top, right, bottom. */
+export type Reach = readonly number[];
+
+/**
+ * `box`, and the points its letters and marks are drawn from. A vowel mark or
+ * the dots of a letter can start beside or under the letters, with their ink
+ * over them, and a reader that leaves out what starts off the page (poppler)
+ * dropped them from a text set down at the very edge: the dots of most Arabic
+ * letters at the foot of a page made in Chrome (row D9, 2027-01-01).
+ */
+function withReach(box: ParagraphBox, [left = 0, top = 0, right = 0, bottom = 0]: Reach): ParagraphBox {
+  return { x: box.x - left, y: box.y - top, width: left + box.width + right, height: top + box.height + bottom };
+}
+
+/** `by`, cut short where it would take `box`, or what it reaches past it, off a page of `page`'s size. */
+export function keepOnPage([dx, dy]: Shift, box: ParagraphBox, page: Extent, reach: Reach = []): Shift {
+  const all = withReach(box, reach);
+  const [left, right] = travel(all.x, all.width, page.width);
+  const [up, down] = travel(all.y, all.height, page.height);
   return [plain(Math.min(right, Math.max(left, dx))), plain(Math.min(down, Math.max(up, dy)))];
 }
 
@@ -126,11 +156,20 @@ export function nextSize(size: number, way: 1 | -1): number | null {
  * on the page. Words are not laid out again when they grow, so a long line
  * would run off the edge.
  */
-export function growsOnPage(box: ParagraphBox, direction: TextDirection, factor: number, page: Extent): boolean {
-  const slack = 0.5;
+export function growsOnPage(box: ParagraphBox, direction: TextDirection, factor: number, page: Extent, reach: Reach = []): boolean {
   const wide = box.width * factor;
-  const across = direction === 'rtl' ? box.x + box.width - wide >= -slack : box.x + wide <= page.width + slack;
-  return across && box.y + box.height * factor <= page.height + slack;
+  const x = direction === 'rtl' ? box.x + box.width - wide : box.x;
+  const grown = withReach(
+    { x, y: box.y, width: wide, height: box.height * factor },
+    reach.map((by) => by * factor),
+  );
+  const now = withReach(box, reach);
+  const [startsAt, endsAt] = [grown.x, grown.x + grown.width];
+  const [onLeft, onRight] = [startsAt >= HAIR, endsAt <= page.width - HAIR];
+  // Its start edge and its top stay where they are. What reaches past them
+  // grows, and is asked about only if it is on the page now.
+  const across = direction === 'rtl' ? onLeft && (onRight || now.x + now.width > page.width - HAIR) : onRight && (onLeft || now.x < HAIR);
+  return across && (grown.y >= HAIR || now.y < HAIR) && grown.y + grown.height <= page.height - HAIR;
 }
 
 /* ----------------------------------------------------------------- width */
@@ -156,9 +195,6 @@ const EDGE = 4;
 
 /** A line is not made shorter than this for the edge being near, in sizes of its letters: a name or a date stands on one. */
 const SHORT_LINE = 12;
-
-/** What two ways of adding up the same letters can differ by, in points. */
-export const HAIR = 0.01;
 
 /** What the words of a new line take by now: the longest line of them, the longest word, and the size of the letters. */
 export interface WordsTake {

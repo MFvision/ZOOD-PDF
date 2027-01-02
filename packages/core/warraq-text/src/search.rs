@@ -84,4 +84,39 @@ mod tests {
         let m = &find_in_lines(&lines, "مرحبا", &SearchNormalization::default())[0];
         assert_eq!(&lines[0][m.start..m.end], "مرحباً");
     }
+
+    /// A file can store a letter with a hamza or a madda as the bare letter and
+    /// the mark after it. It looks the same, so it is found the same.
+    #[test]
+    fn letters_stored_as_two_characters_are_found_as_one() {
+        let opts = SearchNormalization::default();
+        for (one, two) in [
+            ("شؤون", "شو\u{0654}ون"),
+            ("مسؤول", "مسو\u{0654}ول"),
+            ("رئيس", "ري\u{0654}يس"),
+            // on the yaa without dots, as Mac fonts and old programs keep it
+            ("رئيس", "رى\u{0654}يس"),
+            ("رئيس", "ر\u{06CC}\u{0654}يس"),
+            ("شاطئ", "شاطى\u{0654}"),
+            ("أحمد", "ا\u{0654}حمد"),
+            ("إدارة", "ا\u{0655}دارة"),
+            ("آخر", "ا\u{0653}خر"),
+            // the vowel typed before the hamza, and a letter in its drawn form
+            ("مُؤَسَّسَة", "مُو\u{064E}\u{0654}سَّسَة"),
+            ("شؤون", "ش\u{FEEE}\u{0654}ون"),
+        ] {
+            let line = format!("قال {two} اليوم");
+            let found = find_in_lines(std::slice::from_ref(&line), one, &opts);
+            assert_eq!(found.len(), 1, "{one} in {two:?}");
+            assert_eq!(&line[found[0].start..found[0].end], two, "{one}");
+            // and the other way round: typed as two, stored as one
+            let line = format!("قال {one} اليوم");
+            let found = find_in_lines(std::slice::from_ref(&line), two, &opts);
+            assert_eq!(found.len(), 1, "{two:?} in {one}");
+            assert_eq!(&line[found[0].start..found[0].end], one);
+        }
+        // Still two different words: the hamza is not dropped.
+        assert!(find_in_lines(&["سو\u{0654}ال".into()], "سوال", &opts).is_empty());
+        assert!(find_in_lines(&["سؤال".into()], "سوال", &opts).is_empty());
+    }
 }

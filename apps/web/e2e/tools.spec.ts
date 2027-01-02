@@ -23,7 +23,8 @@ async function save(page: Page): Promise<{ path: string; text: string }> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/saved-${download.suggestedFilename()}`;
+  // A folder of the test's own: three specs saved under one name, and side by side one read another's file (2026-12-31).
+  const path = test.info().outputPath(download.suggestedFilename());
   await download.saveAs(path);
   return { path, text: readFileSync(path).toString('latin1') };
 }

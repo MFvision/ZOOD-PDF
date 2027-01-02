@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { ChangeEvent } from 'react';
 import { Clock, FilePlus2, Loader, RefreshCw, ShieldPlus, Trash2 } from 'lucide-react';
+import { FileButton } from '../components/FileButton';
 import { Icon } from '../components/Icon';
 import { uiLog } from '../core/host-tauri';
 import { IconButton } from '../components/IconButton';
@@ -231,10 +231,7 @@ function TrustedList() {
   const services = useServices();
   const { trusted, trust, forget } = useSignatures();
   const [error, setError] = useState(false);
-  const add = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const add = async (file: File) => {
     setError(false);
     try {
       const { result, blobs } = await services.client.callStatic<{ certificates: CertSummary[] }>('signatures.certificates', {}, [await file.arrayBuffer()]);
@@ -260,10 +257,7 @@ function TrustedList() {
           ))}
         </ul>
       )}
-      <label className="field">
-        <span>{t('signatures.trust.add')}</span>
-        <input type="file" accept=".cer,.crt,.der,.pem,.p7b,.p7c" onChange={(event) => void add(event)} />
-      </label>
+      <FileButton label={t('signatures.trust.add')} accept=".cer,.crt,.der,.pem,.p7b,.p7c" onFile={(file) => void add(file)} />
       {error && (
         <p className="field-error" role="alert">
           {t('signatures.trust.notCertificate')}

@@ -165,7 +165,7 @@
 }
 
 .tool-actions.organize-actions > .icon-btn:not(.icon-btn-primary):disabled {
-  opacity: 0.55;
+  opacity: 1;
 }
 
 .tool-actions.organize-actions > .icon-btn-primary {

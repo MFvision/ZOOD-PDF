@@ -1,3 +1,4 @@
+import { onlyLogged } from './failures';
 import { handleTauriRequest, isTauriHost } from './host-tauri';
 import type { CoreRequest, CoreResponse, RequestKind, RequestMap, ResultMap } from './protocol';
 import type { CoreStatus, DocumentMetadata, OpenedDocumentInfo, PageSize } from './types';
@@ -29,6 +30,25 @@ function createDefaultWorker(): Worker {
   });
 }
 
+/**
+ * With no document open, an engine holding more than this gives way to a new
+ * one. WebAssembly's memory grows with the largest file and is never handed
+ * back while its worker lives: after a 79 MB scan was closed the browser (and
+ * the Android app) still held 600 MB for it, for as long as the app was open
+ * (2026-12-31). A new engine holds about 2 MB.
+ */
+const RENEW_ABOVE_BYTES = 96 * 1024 * 1024;
+
+/**
+ * A buffer to hand to the core that the caller keeps: a copy where the core
+ * takes what it is given (`takesBuffers`), the buffer itself where it only
+ * reads it. A save on the desktop made two more copies of the whole file here
+ * for nothing.
+ */
+export function lent(client: Pick<CoreClient, 'takesBuffers'>, bytes: ArrayBuffer): ArrayBuffer {
+  return client.takesBuffers ? bytes.slice(0) : bytes;
+}
+
 /** Normalizes anything the native host throws into a `CoreClientError`. */
 function toClientError(err: unknown): CoreClientError {
   if (err instanceof CoreClientError) return err;
@@ -45,21 +65,31 @@ function toClientError(err: unknown): CoreClientError {
  * the desktop renders with PDFium and everything else behaves identically.
  */
 export class CoreClient {
-  private readonly worker: Worker | null;
+  private worker: Worker | null;
   private readonly pending = new Map<number, Pending>();
   private nextId = 1;
   private statusPromise: Promise<CoreStatus> | null = null;
 
   private readonly forceMock: boolean;
+  /** Makes the worker that takes another's place; without one (a worker handed in) it is kept. */
+  private readonly makeWorker: (() => Worker) | null;
+  private readonly openDocuments = new Set<number>();
+  private lastDocument = 0;
+  /** The engine keeps something of its own between calls (the Library's index, open by handle): it stays. */
+  private keepsState = false;
 
-  constructor(options: { worker?: Worker; forceMock?: boolean } = {}) {
+  constructor(options: { worker?: Worker; forceMock?: boolean; makeWorker?: () => Worker } = {}) {
     this.forceMock = options.forceMock ?? false;
+    this.makeWorker = options.makeWorker ?? (options.worker ? null : createDefaultWorker);
     // Desktop: no worker at all — an injected worker or `?core=mock` still wins.
     const native = !options.worker && !this.forceMock && isTauriHost();
-    this.worker = native ? null : (options.worker ?? createDefaultWorker());
-    if (!this.worker) return;
-    this.worker.onmessage = (event: MessageEvent<CoreResponse>) => this.settle(event.data);
-    this.worker.onerror = (event) => {
+    this.worker = native ? null : (options.worker ?? this.makeWorker!());
+    if (this.worker) this.listen(this.worker);
+  }
+
+  private listen(worker: Worker): void {
+    worker.onmessage = (event: MessageEvent<CoreResponse>) => this.settle(event.data);
+    worker.onerror = (event) => {
       const message = event.message || 'core worker failed';
       for (const { reject } of this.pending.values())
         reject(new CoreClientError('E_WORKER', message));
@@ -121,11 +151,36 @@ export class CoreClient {
     }
     const id = this.nextId;
     this.nextId += 1;
+    if (kind === 'call' && (payload as RequestMap['call']).op.startsWith('library.')) this.keepsState = true;
     const message = { id, kind, ...payload } as CoreRequest;
     return new Promise<ResultMap[K]>((resolve, reject) => {
-      this.pending.set(id, { resolve: (value) => resolve(value as ResultMap[K]), reject });
+      this.pending.set(id, {
+        resolve: (value) => {
+          resolve(value as ResultMap[K]);
+          if (kind === 'open') {
+            this.lastDocument = (value as ResultMap['open']).doc;
+            this.openDocuments.add(this.lastDocument);
+          } else if (kind === 'free') {
+            this.openDocuments.delete((payload as RequestMap['free']).doc);
+            this.renew(value as ResultMap['free']);
+          }
+        },
+        reject,
+      });
       worker.postMessage(message, transfer);
     });
+  }
+
+  /** Puts a new engine in the place of one that holds `held` bytes for nothing: see `RENEW_ABOVE_BYTES`. */
+  private renew(held: number | null): void {
+    if (!this.worker || !this.makeWorker || this.keepsState) return;
+    if (held === null || held < RENEW_ABOVE_BYTES || this.openDocuments.size > 0 || this.pending.size > 0) return;
+    this.worker.terminate();
+    this.worker = this.makeWorker();
+    this.listen(this.worker);
+    // Its documents are numbered on from the last one's: a number a caller
+    // still has of a document let go never names another.
+    void this.request('init', { mock: this.forceMock, firstDocument: this.lastDocument + 1 }).catch(onlyLogged('starting a new engine'));
   }
 
   terminate(): void {
@@ -269,8 +324,21 @@ function mockRequestedByUrl(): boolean {
   }
 }
 
+/**
+ * `?core=wasm` keeps the browser's own core even where a desktop host is
+ * found: the browser tests of the desktop's small windows (Quick View) put a
+ * stand-in for the host in the page, and it has no core to answer with.
+ */
+function wasmRequestedByUrl(): boolean {
+  try {
+    return new URLSearchParams(globalThis.location?.search ?? '').get('core') === 'wasm';
+  } catch {
+    return false;
+  }
+}
+
 /** One worker per page; created lazily so StrictMode double-mounts do not leak workers. */
 export function getSharedCoreClient(): CoreClient {
-  shared ??= new CoreClient({ forceMock: mockRequestedByUrl() });
+  shared ??= new CoreClient({ forceMock: mockRequestedByUrl(), ...(wasmRequestedByUrl() ? { worker: createDefaultWorker() } : {}) });
   return shared;
 }

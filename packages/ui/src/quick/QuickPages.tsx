@@ -162,7 +162,7 @@ function Locked({ name, wrong, onPassword }: { name: string; wrong: number; onPa
   // Each wrong password is said once it has been tried, and no longer than until the next is begun.
   const [seen, setSeen] = useState(wrong);
   return (
-    <form
+    <form noValidate
       className="quick-instead"
       onSubmit={(event) => {
         event.preventDefault();

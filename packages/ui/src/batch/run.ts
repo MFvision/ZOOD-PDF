@@ -1,5 +1,5 @@
 import type { TKey, TParams } from '../i18n/messages';
-import { friendlyError, rawMessage } from './friendlyError';
+import { friendlyError } from './friendlyError';
 import { StepError, findStep } from './steps';
 import type { BatchDoc, SequenceStep, StepContext } from './steps';
 
@@ -31,14 +31,17 @@ export interface LeftOut {
   key: TKey;
   params?: TParams;
   pages?: true;
+  /** The file it is said of, where several were made and nothing beside it says which. */
+  of?: string;
 }
 
 /** Where a file is in the batch. */
 export type FileState =
   | { state: 'waiting' }
   | { state: 'working'; step: number; detail?: { key: TKey; params?: TParams } }
+  /** `leftOut`: what was asked for and is not in the result. */
   | { state: 'done'; output: string; leftOut?: LeftOut[] }
-  | { state: 'failed'; step: number | null; key: TKey; params?: TParams; message?: string }
+  | { state: 'failed'; step: number | null; key: TKey; params?: TParams }
   | { state: 'cancelled' };
 
 /** Said of new files taken from `name`, which asks for a password: they are as easy to open as any other. */
@@ -145,7 +148,7 @@ export async function runBatch(options: RunOptions): Promise<BatchSummary> {
         onState(input.key, { state: 'failed', step: at, key: error.key, params: error.params });
       } else {
         const key = friendlyError(error, phase, 'batch');
-        onState(input.key, { state: 'failed', step: at, key, message: rawMessage(error) });
+        onState(input.key, { state: 'failed', step: at, key });
       }
       summary.failed += 1;
     }

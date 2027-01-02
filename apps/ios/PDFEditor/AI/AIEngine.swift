@@ -77,6 +77,8 @@ struct FieldDescription: Equatable, Sendable {
     let label: String
     let current: String
     let page: Int
+    /// The field's own hint in the file, when it is not the label already.
+    var hint = ""
 }
 
 /// The on-device model, as the app uses it.
@@ -146,7 +148,8 @@ struct RoutedEngine: AIEngine {
         if let apple, appleReadsArabic || !readsArabic(documentText + fields.map(\.label).joined()) {
             return try await apple.assign(fields: fields, profileKeys: profileKeys, documentText: documentText)
         }
-        guard let zood else { throw AIEngineError.unavailable(.needsModel) }
+        // A form in a language Apple's model does not read: the word list.
+        guard let zood else { return try await WordListEngine().assign(fields: fields, profileKeys: profileKeys, documentText: documentText) }
         return try await zood.assign(fields: fields, profileKeys: profileKeys, documentText: documentText)
     }
 }
@@ -161,6 +164,14 @@ enum AIEngineError: Error, LocalizedError, Equatable {
     /// the framework reports the model available but every request fails).
     case safetyCheckUnavailable
     case failed(String)
+
+    /// No model could take the request at all, as against one that took it and did not answer.
+    var noModelAnswers: Bool {
+        switch self {
+        case .unavailable, .safetyCheckUnavailable: true
+        default: false
+        }
+    }
 
     var errorDescription: String? {
         switch self {

@@ -21,7 +21,7 @@ test('Menu: All shows every command of the chosen menu as a button, and they wor
   await expect(tabs.getByRole('tab')).toHaveText(['ZOOD PDF', 'File', 'Edit', 'View', 'Tools', 'Help']);
   await tabs.getByRole('tab', { name: 'Edit' }).click();
   const ribbon = page.getByRole('toolbar', { name: 'Edit' });
-  await expect(ribbon.getByRole('button')).toHaveText(['Undo', 'Redo', 'Edit text', 'Find…', 'Go to page…']);
+  await expect(ribbon.getByRole('button')).toHaveText(['Undo', 'Redo', 'Edit text', 'Find…', 'Go to page…', 'Flatten form']);
   await ribbon.getByRole('button', { name: 'Edit text' }).click();
   await expect(ribbon.getByRole('button', { name: 'Edit text' })).toHaveAttribute('aria-pressed', 'true');
 });

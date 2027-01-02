@@ -58,10 +58,15 @@ export function bigPdf(pages = 96, boxes: readonly string[] = []): Buffer {
   return Buffer.from(out, 'latin1');
 }
 
-/** The long file on disk, for `setInputFiles`; made once per name. */
+/**
+ * The long file on disk, for `setInputFiles`. In a folder of the worker's own:
+ * side by side, one wrote it again while another was opening it, and the app
+ * was given half a file ("it is damaged", 2026-12-31).
+ */
 export function bigPdfFile(name = 'long-96.pdf', pages = 96): string {
-  mkdirSync('test-results/fixtures', { recursive: true });
-  const path = `test-results/fixtures/${name}`;
+  const folder = `test-results/fixtures/${process.pid}`;
+  mkdirSync(folder, { recursive: true });
+  const path = `${folder}/${name}`;
   writeFileSync(path, bigPdf(pages));
   return path;
 }

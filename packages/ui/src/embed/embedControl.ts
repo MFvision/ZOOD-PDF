@@ -1,4 +1,5 @@
 import type { PluginRegistry } from '@embedpdf/react-pdf-viewer';
+import { keepTyping, letTypingGo, typeInto } from './typeAhead';
 
 /**
  * Warraq's menus, shortcuts and toolbar acting on the EmbedPDF view
@@ -14,6 +15,10 @@ interface Commands {
   resolve(id: string): { active?: boolean; disabled?: boolean };
   getAllCommands(): { id: string; categories?: string[]; shortcuts?: string[] | null }[];
   setDisabledCategories(categories: string[]): void;
+  getDisabledCategories(): string[];
+  getCommandByShortcut(keys: string): { id: string } | null;
+  /** Takes the place of a command with the same id. */
+  registerCommand(command: { id: string; action: () => void; disabled: () => boolean }): void;
   /** A command's active, disabled or visible state changed, in any document. */
   onCommandStateChanged: Hook<{ commandId: string }>;
 }
@@ -34,6 +39,7 @@ interface History {
 
 interface DocumentManager {
   onActiveDocumentChanged: Hook<unknown>;
+  onDocumentOpened: Hook<{ id: string } | undefined>;
   getActiveDocumentId(): string | null;
 }
 
@@ -116,6 +122,32 @@ export function disabledCategories(desktop: boolean): string[] {
   return desktop ? [...WARRAQ_OWNS, ...DESKTOP_CANNOT] : [...WARRAQ_OWNS];
 }
 
+export type HistoryStep = 'undo' | 'redo';
+
+/**
+ * EmbedPDF's Undo and Redo commands, made the document's: its keys while the
+ * view has the keyboard, and the buttons on its own toolbars. Its history is
+ * of what was done in the view since it was given the file, so a page turned
+ * or a form flattened left its Undo grey (2026-12-31).
+ */
+export function ownHistoryCommands(registry: PluginRegistry, history: { can(step: HistoryStep): boolean; step(step: HistoryStep): void }): void {
+  const commands = capability<Commands>(registry, 'commands');
+  for (const [step, keys] of [
+    ['undo', 'Ctrl+Z'],
+    ['redo', 'Ctrl+Y'],
+  ] as const) {
+    const own = commands?.getCommandByShortcut(keys);
+    if (own?.id !== EMBED_COMMANDS[step]) continue;
+    commands?.registerCommand({ ...own, action: () => history.step(step), disabled: () => !history.can(step) });
+  }
+}
+
+/** Has EmbedPDF ask its commands again whether they are on: it does so when something of its own changes, and this did not. */
+export function recheckCommands(registry: PluginRegistry): void {
+  const commands = capability<Commands>(registry, 'commands');
+  commands?.setDisabledCategories([...commands.getDisabledCategories()]);
+}
+
 export function runCommand(registry: PluginRegistry, id: string): void {
   capability<Commands>(registry, 'commands')?.execute(id, undefined, 'ui');
 }
@@ -125,9 +157,6 @@ export function runCommand(registry: PluginRegistry, id: string): void {
  * EmbedPDF's "edit fields" toggle, so it is active while fields are designed.
  */
 export const FILL_FORM_COMMAND = 'form:toggle-fill-mode';
-
-/** Typing on the page: on until it is run again, or until Escape. */
-export const TYPE_COMMAND = 'annotation:add-text';
 
 /** Follows whether one of EmbedPDF's toggle commands is on; returns the unsubscribe. */
 export function watchCommand(registry: PluginRegistry, id: string, onActive: (active: boolean) => void): Unsubscribe {
@@ -142,9 +171,22 @@ export function watchCommand(registry: PluginRegistry, id: string, onActive: (ac
   return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
-/** Calls back each time another file becomes the one on screen; returns the unsubscribe. */
+/**
+ * Calls back each time another file becomes the one on screen, and again once
+ * it has loaded; returns the unsubscribe. EmbedPDF names a file it opens as
+ * the active one before its toolbars are set up for it, so a toolbar shown at
+ * the first call was wiped: a page turned from the page panel, or another tab,
+ * closed the marking toolbar while Comment stayed open (2026-12-31).
+ */
 export function watchActiveDocument(registry: PluginRegistry, onChange: () => void): Unsubscribe {
-  return capability<DocumentManager>(registry, 'document-manager')?.onActiveDocumentChanged(() => onChange()) ?? (() => {});
+  const manager = capability<DocumentManager>(registry, 'document-manager');
+  const subscriptions = [
+    manager?.onActiveDocumentChanged(() => onChange()),
+    manager?.onDocumentOpened((opened) => {
+      if (opened && opened.id === manager.getActiveDocumentId()) onChange();
+    }),
+  ];
+  return () => subscriptions.forEach((unsubscribe) => unsubscribe?.());
 }
 
 /** Whether a toggle — fit width, fit page, the sidebar — is on. */
@@ -449,8 +491,10 @@ const ZOOM_GATE = 'zoom';
  */
 export function whenLaidOut(registry: PluginRegistry, documentId: string): Promise<boolean> {
   const viewport = capability<Partial<Viewport>>(registry, 'viewport');
-  // A viewer that holds nothing back this way is not waited for: as it was before.
-  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') return Promise.resolve(true);
+  // A viewer that holds nothing back this way gives no sign: a quarter of a second, as it was before.
+  if (typeof viewport?.hasGate !== 'function' || typeof viewport.onGateChange !== 'function') {
+    return new Promise((resolve) => setTimeout(() => resolve(true), 250));
+  }
   const { hasGate, onGateChange } = viewport;
   return new Promise((resolve) => {
     const listening: { stop?: Unsubscribe } = {};
@@ -551,15 +595,58 @@ export function embedRoot(): ShadowRoot | null {
 
 const shown = (element: HTMLElement) => element.offsetParent !== null && !element.hidden;
 
-/** EmbedPDF's search field, when its panel is showing. */
+/**
+ * EmbedPDF's search field, when its panel is showing.
+ *
+ * Looked for in the search panel only. The first text field of the whole view
+ * was taken before, and in a form that is the form's own: Ctrl+F put the
+ * cursor there with its words chosen, and the words searched for were typed
+ * over the person's name (row G21, 2027-01-01).
+ */
 export function embedSearchField(): HTMLInputElement | null {
-  const root = embedRoot();
-  if (!root) return null;
-  return (
-    [...root.querySelectorAll<HTMLInputElement>('input[type="text"], input[type="search"]')].find(
-      (field) => shown(field) && !field.readOnly && !field.disabled,
-    ) ?? null
-  );
+  const fields = embedRoot()?.querySelectorAll<HTMLInputElement>('[data-sidebar-id="search-panel"] input') ?? [];
+  return [...fields].find((field) => /^(text|search)$/.test(field.type) && shown(field) && !field.readOnly && !field.disabled) ?? null;
+}
+
+/** How long a file that is opening may take to have a viewer with a search in it. */
+const VIEWER_MS = 10_000;
+/** How long the panel may take to be drawn once it is open. */
+const PANEL_MS = 1_000;
+
+/** Only the newest wait goes on. */
+let searchAsked = 0;
+
+/**
+ * The cursor into the search field as soon as the viewer has drawn it, and
+ * what was typed meanwhile after it (`typeAhead.ts`). `opened` asks for the
+ * panel where it is not open yet, and says whether it is; null when there is
+ * nothing to search any more.
+ */
+export function reachEmbedSearch(opened: () => boolean | null = () => true): void {
+  const asked = (searchAsked += 1);
+  let until = performance.now() + VIEWER_MS;
+  let open = false;
+  keepTyping();
+  const look = () => {
+    if (asked !== searchAsked) return;
+    const now = opened();
+    if (now && !open) {
+      open = true;
+      until = performance.now() + PANEL_MS;
+    }
+    if (now && focusEmbedSearch()) return typeInto(embedSearchField()!);
+    if (now === null || performance.now() > until) return letTypingGo();
+    window.setTimeout(look, 50);
+  };
+  look();
+}
+
+/** Opens the search when it is closed, with the cursor in its field either way: Find in a menu, as Ctrl+F. */
+export function openEmbedSearch(services: { viewCommandOn(command: 'find'): boolean; viewCommand(command: 'find'): void }): void {
+  if (!services.viewCommandOn('find')) services.viewCommand('find');
+  keepTyping();
+  // A menu gives the keyboard back to its name in the bar as it closes: after that.
+  window.setTimeout(() => reachEmbedSearch(), 50);
 }
 
 /**
@@ -567,12 +654,6 @@ export function embedSearchField(): HTMLInputElement | null {
  * used to open the panel and leave the keyboard nowhere: a keyboard-only
  * reader took 28 Tabs to reach the field.
  */
-/** Focus the search field once the viewer has drawn it (a few tries). */
-export function reachEmbedSearch(tries = 20): void {
-  if (focusEmbedSearch() || tries <= 0) return;
-  window.setTimeout(() => reachEmbedSearch(tries - 1), 50);
-}
-
 export function focusEmbedSearch(): boolean {
   const field = embedSearchField();
   if (!field) return false;

@@ -5,6 +5,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import Vision
+import WarraqCore
 
 // The scanner's picture pipeline, on any photo: where the page is (Vision's
 // document segmentation), the page cut out and straightened (Core Image's
@@ -765,6 +766,18 @@ enum ScanPipeline {
     static func loadImage(from data: Data) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         return loadImage(from: source)
+    }
+
+    /// Every page of a picture file: one, or all of a TIFF's. `missing` is
+    /// how many it has that could not be read.
+    static func loadImages(from data: Data) -> (images: [CGImage], missing: Int) {
+        guard PicturePages.count(of: data) > 1 else {
+            guard let image = loadImage(from: data) else { return ([], 1) }
+            return ([image], 0)
+        }
+        guard let read = PicturePages.read(data, maxPixels: 4000, room: .app) else { return ([], 1) }
+        let images = read.pages.compactMap { loadImage(from: $0) }
+        return (images, read.missing + read.pages.count - images.count)
     }
 
     private static func loadImage(from source: CGImageSource) -> CGImage? {

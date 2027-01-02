@@ -201,6 +201,30 @@ enum MarkSpec {
         return spec
     }
 
+    /// The face a mark is drawn in: the one chosen, unless it lacks letters of
+    /// the mark that another has (the desktop's `markFont`). The mark keeps
+    /// the one chosen.
+    static func face(for form: Form, fileName: String, now: Date) -> EditFace {
+        let digits = form.numerals == .arabic ? "٠١٢٣٤٥٦٧٨٩" : "0123456789"
+        let letters: String
+        switch form.kind {
+        case .watermark:
+            letters = form.watermarkText
+        case .header, .footer:
+            let arabic = form.numerals == .arabic || form.slots.contains(where: hasArabicLetter)
+            letters = form.slots.joined(separator: " ")
+                .replacingOccurrences(of: "{date}", with: date(now, calendar: form.calendar, numerals: form.numerals, arabic: arabic))
+                .replacingOccurrences(of: "{file}", with: fileName)
+                .replacingOccurrences(of: "{pages}", with: digits)
+                .replacingOccurrences(of: "{page}", with: digits)
+        case .pageNumber:
+            letters = form.numberFormat == .pageOfArabic ? "صفحة من " + digits : digits
+        case .bates:
+            letters = form.batesPrefix + "0123456789" + form.batesSuffix
+        }
+        return form.font.orBetter(for: letters)
+    }
+
     /// `#rrggbb`, or black for anything else.
     static func hex(_ color: String) -> String {
         let lower = color.lowercased()

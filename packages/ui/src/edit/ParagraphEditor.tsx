@@ -225,7 +225,7 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
     carry(by) {
       const was = getLift();
       const start = boxAt(was.from);
-      const kept = start ? keepOnPage(by, start, sheet) : NO_SHIFT;
+      const kept = start ? keepOnPage(by, start, sheet, paragraph.reach) : NO_SHIFT;
       setLift(carry(was, kept));
       return kept;
     },
@@ -246,8 +246,10 @@ export function ParagraphEditor(props: ParagraphEditorProps) {
   };
 
   const [cx, cy] = carried(lift);
+  // Words, a new width or a move not in the file yet: closing the program asks first (`unsavedNow`).
+  const unapplied = !settled && (text !== paragraph.text || width !== null || lift.by[0] !== 0 || lift.by[1] !== 0);
   return (
-    <div ref={root} className="paragraph-editor" onKeyDown={onKeyDown}>
+    <div ref={root} className="paragraph-editor" data-unapplied={unapplied || undefined} onKeyDown={onKeyDown}>
       <div ref={cover} className="edit-cover" aria-hidden="true" />
       <TypingBox
         ref={typed}

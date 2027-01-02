@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { defaultBrainFor, modelReady, readyBrain } from '../../ask/settings';
+import { onlyLogged } from '../../core/failures';
 import { invokeHost, isTauriHost } from '../../core/host-tauri';
+import { downloadModel, lookForModel, modelComes, modelNow, onModels, onModelsHere, removeModel, stopDownload } from './downloads';
 import { deviceEngine } from './engine';
-import type { DeviceEngine, ModelState, Runtime } from './engine';
-import { defaultModelFor, deviceModel, modelBytes } from './models';
+import type { ModelState, Runtime } from './engine';
+import type { FailureNote } from './failure';
+import { defaultModelFor, deviceModel } from './models';
 import type { DeviceModel, DeviceModelId } from './models';
 
 /**
@@ -14,8 +18,8 @@ export interface DeviceModelView {
   model: DeviceModel;
   status: ModelState | null;
   runtime: Runtime | null;
-  /** Why the last download failed, in the engine's words. */
-  error: string | null;
+  /** Why the last download or removal failed, in words for the person. */
+  failure: FailureNote | null;
   download(): void;
   cancelDownload(): void;
   remove(): Promise<void>;
@@ -36,97 +40,83 @@ export async function machineMemoryGiB(): Promise<number | null> {
   return typeof memory === 'number' ? memory : null;
 }
 
-/** The model for this machine: the chosen one, else the one its memory and its host call for. */
-export function useDefaultModel(chosen: DeviceModelId | null): DeviceModel {
-  const [fallback, setFallback] = useState<DeviceModel>(() => defaultModelFor(null, !isTauriHost()));
+/**
+ * The model the AI tool answers with while none has been chosen. On the
+ * desktop it is Ask ZOOD's (`ask/settings.ts`): the one this computer has the
+ * memory for, or the best one already downloaded until that one is here. The
+ * AI tool used to keep to Qwen2.5 1.5B, and asked for it to be downloaded
+ * beside a better model; its summaries turned facts round (docs/local-ai.md,
+ * "Summaries, measured").
+ */
+export async function modelForThisComputer(memoryGiB: number | null): Promise<DeviceModel> {
+  if (!isTauriHost()) return defaultModelFor(memoryGiB, true);
+  const best = defaultBrainFor(memoryGiB);
+  const here = await readyBrain(best, memoryGiB);
+  if (here !== best || (await modelReady(best))) return here;
+  // `readyBrain` looks no further where the memory is not known.
+  const older = defaultModelFor(memoryGiB, false);
+  return (await modelReady(older)) ? older : best;
+}
+
+/**
+ * The model for this machine: the chosen one, else the one its memory and
+ * its host call for. Null until that is known, so the panel never asks for a
+ * download of a model it is about to change its mind about.
+ */
+function useDefaultModel(chosen: DeviceModelId | null): DeviceModel | null {
+  const [fallback, setFallback] = useState<DeviceModel | null>(null);
   useEffect(() => {
     let cancelled = false;
-    void machineMemoryGiB().then((memory) => {
-      if (!cancelled) setFallback(defaultModelFor(memory, !isTauriHost()));
-    });
+    const look = () =>
+      void machineMemoryGiB()
+        .then(modelForThisComputer)
+        .then((model) => {
+          if (!cancelled) setFallback(model);
+        });
+    look();
+    // Downloaded or deleted in another place: the best one here may be another now.
+    const stop = onModelsHere(look);
     return () => {
       cancelled = true;
+      stop();
     };
   }, []);
   return chosen ? deviceModel(chosen) : fallback;
 }
 
-const DEVICE_MODEL_CHANGED = 'warraq:device-model-changed';
-
-function announceChange(): void {
-  globalThis.dispatchEvent?.(new Event(DEVICE_MODEL_CHANGED));
-}
-
 export function useDeviceModel(chosen: DeviceModelId | null): DeviceModelView {
-  const model = useDefaultModel(chosen);
-  const [status, setStatus] = useState<ModelState | null>(null);
+  const settled = useDefaultModel(chosen);
+  const model = settled ?? defaultModelFor(null, !isTauriHost());
+  // One state for every place that shows the model, which outlives each of them (`downloads.ts`).
+  const now = useSyncExternalStore(onModels, () => modelNow(model.id));
   const [runtime, setRuntime] = useState<Runtime | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  const engineRef = useRef<Promise<DeviceEngine> | null>(null);
-
-  const engine = useCallback(() => {
-    engineRef.current = deviceEngine(model);
-    return engineRef.current;
-  }, [model]);
 
   const refresh = useCallback(async () => {
-    try {
-      const current = await engine();
-      const [next, where] = await Promise.all([current.status(), current.runtime()]);
-      setStatus(next);
-      setRuntime(where);
-    } catch (failure) {
-      setStatus({ kind: 'unavailable', reason: failure instanceof Error ? failure.message : String(failure) });
-    }
-  }, [engine]);
+    if (settled) await lookForModel(settled);
+  }, [settled]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  // The model is one thing on the device, but this hook is used in more than
-  // one place at once (the AI panel and Settings): a download or a removal in
-  // one is told to the others, or the panel goes on believing in a model
-  // Settings has just deleted.
-  useEffect(() => {
-    const again = () => void refresh();
-    globalThis.addEventListener?.(DEVICE_MODEL_CHANGED, again);
-    return () => globalThis.removeEventListener?.(DEVICE_MODEL_CHANGED, again);
-  }, [refresh]);
-
-  const download = useCallback(() => {
-    if (abort.current) return;
-    const controller = new AbortController();
-    abort.current = controller;
-    setError(null);
-    setStatus({ kind: 'downloading', received: 0, total: modelBytes(model) });
+    if (!settled) return;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    void lookForModel(settled);
     void (async () => {
-      try {
-        const current = await engine();
-        await current.download((received, total) => setStatus({ kind: 'downloading', received, total }), controller.signal);
-      } catch (failure) {
-        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : String(failure));
-      } finally {
-        abort.current = null;
-        await refresh();
-        announceChange();
-      }
-    })();
-  }, [engine, model, refresh]);
+      const engine = await deviceEngine(settled);
+      if (gone) return;
+      stop = engine.onDownload?.((received, total) => modelComes(settled, received, total));
+      const where = await engine.runtime();
+      if (!gone) setRuntime(where);
+    })().catch(onlyLogged('asking where the model runs'));
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [settled]);
 
-  const cancelDownload = useCallback(() => abort.current?.abort(), []);
+  const download = useCallback(() => void downloadModel(model), [model]);
+  const cancelDownload = useCallback(() => stopDownload(model), [model]);
+  const remove = useCallback(() => removeModel(model), [model]);
 
-  const remove = useCallback(async () => {
-    setError(null);
-    try {
-      await (await engine()).remove();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
-    }
-    await refresh();
-    announceChange();
-  }, [engine, refresh]);
-
-  return { model, status, runtime, error, download, cancelDownload, remove, refresh };
+  // Before the model is settled its state is not known, whatever another one's is.
+  return { model, status: settled ? now.status : null, runtime, failure: now.failure, download, cancelDownload, remove, refresh };
 }

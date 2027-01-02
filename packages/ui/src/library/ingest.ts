@@ -5,7 +5,7 @@ import type { TKey } from '../i18n/messages';
 import type { CleanupOptions } from '../ocr/cleanup';
 import { startRecognizer } from '../ocr/engine';
 import type { OcrLanguage, Recognizer } from '../ocr/engine';
-import { readPagesWith } from '../ocr/run';
+import { readPagesWith, scanOf } from '../ocr/run';
 import type { PreparePixels } from '../ocr/run';
 import { libraryKindOf, sourceKind } from './kinds';
 import type { LibraryKind, SourceKind } from './kinds';
@@ -22,7 +22,7 @@ import { hashBytes } from './work';
  * `library.add` wants, and handed to the core.
  *
  * - **PDFs** are read by Warraq's own reader, page by page. A page that
- *   carries no text is a scan, and goes through Scan & OCR — the same
+ *   carries no text, or a scanning app's stamp alone, is a scan, and goes through Scan & OCR — the same
  *   `ocr/run.ts` and `ocr/cleanup.ts` the tool uses, not a copy of them. A
  *   PDF whose every page is a scan is indexed as a `scan`.
  * - **Pictures** (PNG, JPEG, GIF, BMP, WebP, every page of a TIFF, and HEIC
@@ -215,7 +215,7 @@ interface Added {
   guessedKind?: string;
 }
 
-const codeOf = (error: unknown): string => {
+export const codeOf = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === 'string') return code;
   return /^(E_[A-Z_]+)/.exec(String((error as Error)?.message ?? error))?.[1] ?? '';
@@ -312,7 +312,7 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
   /** A PDF — the file's own, or the one a picture was just made into. */
   async function readPdf(doc: RemoteDocument, protectedFile: boolean, at: Omit<IngestProgress, 'stage'>, picture: boolean): Promise<ReadFile> {
     const pages: PageText[] = [];
-    const blank: number[] = [];
+    const scans: { index: number; own: [number, number, number, number][] }[] = [];
     const count = doc.pageCount;
     let ownText = 0;
     const reading = Math.min(count, limits.text.pages);
@@ -321,17 +321,19 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
       say({ ...at, stage: 'reading', page: index + 1, pages: reading });
       // A picture is all picture: there is nothing to extract, only to recognize.
       const text = picture ? '' : await doc.extract_text(index);
-      if (text.trim().length > 0) {
-        pages.push({ page: index + 1, text });
-        ownText += 1;
-      } else blank.push(index);
+      const printed = text.trim().length > 0;
+      if (printed) pages.push({ page: index + 1, text });
+      // A scanning app's stamp is kept, and the scan under it is still read.
+      const scan = printed ? await scanOf(doc, index) : { own: [] };
+      if (scan) scans.push({ index, ...scan });
+      else ownText += 1;
     }
     let recognized = 0;
     let truncated = count > reading;
-    const tesseract = recognizing && blank.length > 0 && !signal?.aborted ? await recognizerFor() : null;
+    const tesseract = recognizing && scans.length > 0 && !signal?.aborted ? await recognizerFor() : null;
     if (tesseract) {
-      const targets = blank.slice(0, limits.ocrPages);
-      truncated ||= targets.length < blank.length;
+      const targets = scans.slice(0, limits.ocrPages);
+      truncated ||= targets.length < scans.length;
       say({ ...at, stage: 'recognizing', page: 1, pages: targets.length });
       const read = await readPagesWith(doc, {
         languages,
@@ -345,7 +347,10 @@ export async function ingestFiles(options: IngestOptions): Promise<IngestRun> {
       });
       for (const page of read) {
         const text = wordsAsText(page.words);
-        if (text.length > 0) pages.push({ page: page.index + 1, text });
+        if (text.length === 0) continue;
+        const stamped = pages.find((own) => own.page === page.index + 1);
+        if (stamped) stamped.text = `${text}\n${stamped.text}`;
+        else pages.push({ page: page.index + 1, text });
       }
       recognized = read.length;
     }

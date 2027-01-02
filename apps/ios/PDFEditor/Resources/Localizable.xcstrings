@@ -1,6 +1,234 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Autofill": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعبئة تلقائية"
+          }
+        }
+      }
+    },
+    "Ask AI": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل الذكاء"
+          }
+        }
+      }
+    },
+    "New": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جديد"
+          }
+        }
+      }
+    },
+    "Just added": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُضيف للتو"
+          }
+        }
+      }
+    },
+    "Quick options": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خيارات سريعة"
+          }
+        }
+      }
+    },
+    "Turn on": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تشغيل"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس الآن"
+          }
+        }
+      }
+    },
+    "The files stay in My documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تبقى الملفات في مستنداتي"
+          }
+        }
+      }
+    },
+    "Get a notification to tap when you share a file here?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إشعارًا تضغطه عندما تشارك ملفًا هنا؟"
+          }
+        }
+      }
+    },
+    "Notify me when I share a file here": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أشعرني عندما أشارك ملفًا هنا"
+          }
+        }
+      }
+    },
+    "Shared files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملفات المشاركة"
+          }
+        }
+      }
+    },
+    "After you share a file to ZOOD PDF, a notification opens it with one tap. It is made on this device and does not name the file.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعد أن تشارك ملفًا إلى محرر زود PDF، يظهر إشعار يفتحه بضغطة واحدة. يُنشأ الإشعار على جهازك ولا يذكر اسم الملف."
+          }
+        }
+      }
+    },
+    "Notifications are off": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإشعارات متوقفة"
+          }
+        }
+      }
+    },
+    "Allow notifications for ZOOD PDF in the Settings app, then turn this on again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسمح بإشعارات محرر زود PDF من تطبيق الإعدادات، ثم شغّل هذا الخيار من جديد."
+          }
+        }
+      }
+    },
+    "Your profile is empty. Add your details, and forms fill themselves from them.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملفك الشخصي فارغ. أضف بياناتك لتُملأ النماذج منها."
+          }
+        }
+      }
+    },
+    "Add my details": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إضافة بياناتي"
+          }
+        }
+      }
+    },
+    "Share a PDF here from any app and it is open when you come in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شارك ملف PDF من أي تطبيق وستجده مفتوحًا عند دخولك"
+          }
+        }
+      }
+    },
+    "%lld new files are waiting under Just added": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملف جديد ينتظرك في «أُضيف للتو»"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملفان جديدان ينتظرانك في «أُضيف للتو»"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفات جديدة تنتظرك في «أُضيف للتو»"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفًا جديدًا ينتظرك في «أُضيف للتو»"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملف جديد ينتظرك في «أُضيف للتو»"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "A new file is waiting under Just added"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld new files are waiting under Just added"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Folders for your files, and deleted ones kept for 30 days": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "مجلدات لملفاتك، والمحذوف يبقى 30 يومًا" } }
@@ -719,6 +947,16 @@
     "Ask %@ about my document": {
       "localizations": {
         "ar": { "stringUnit": { "state": "translated", "value": "اسأل %@ عن مستندي" } }
+      }
+    },
+    "%@ does not have all the letters of this text, so it is written in %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خط %1$@ لا يحتوي على كل حروف هذا النص، لذلك يُكتب بخط %2$@."
+          }
+        }
       }
     },
     "%@ is in My documents.": {
@@ -7647,16 +7885,6 @@
         }
       }
     },
-    "Your profile is empty. Add your details in Settings first.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ملفك الشخصي فارغ. أضف بياناتك في الإعدادات أولًا."
-          }
-        }
-      }
-    },
     "Your question": {
       "localizations": {
         "ar": {
@@ -13053,6 +13281,2308 @@
           "stringUnit": {
             "state": "translated",
             "value": "حُفظت التغييرات غير المحفوظة نسخةً في مستنداتي"
+          }
+        }
+      }
+    },
+    "This needs ZOOD's AI on this iPhone. Fetch it once in the AI sheet or Settings › AI.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحتاج هذا إلى ذكاء زود على جهازك. نزّله مرة واحدة من نافذة الذكاء الاصطناعي أو من الإعدادات › الذكاء الاصطناعي."
+          }
+        }
+      }
+    },
+    "ZOOD's AI runs on this iPhone, in Arabic and English, with nothing sent anywhere. Fetch it once (about 1.1 GB) and it works offline from then on.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل ذكاء زود على جهازك بالعربية والإنجليزية، ولا يُرسَل شيء إلى أي مكان. نزّله مرة واحدة (نحو 1.1 غيغابايت) ثم يعمل دون إنترنت."
+          }
+        }
+      }
+    },
+    "This iPhone has too little memory for ZOOD's AI. Quick summaries still work.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذاكرة هذا الجهاز لا تكفي لذكاء زود. تبقى الملخصات السريعة متاحة."
+          }
+        }
+      }
+    },
+    "Writing…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الكتابة…"
+          }
+        }
+      }
+    },
+    "A quick summary: the document's key sentences, picked on this iPhone without an AI model.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملخص سريع: أهم جمل المستند، اختيرت على جهازك دون نموذج ذكاء اصطناعي."
+          }
+        }
+      }
+    },
+    "This iPhone has too little memory for ZOOD's AI.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذاكرة هذا الجهاز لا تكفي لذكاء زود."
+          }
+        }
+      }
+    },
+    "Get ZOOD's AI (1.1 GB, once)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنزيل ذكاء زود (1.1 غيغابايت، مرة واحدة)"
+          }
+        }
+      }
+    },
+    "Fetching ZOOD's AI… %lld%%": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ تنزيل ذكاء زود… %lld%%"
+          }
+        }
+      }
+    },
+    "Keep ZOOD open until it finishes. Wi-Fi is best.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أبقِ زود مفتوحًا حتى ينتهي التنزيل. الأفضل أن تكون على Wi-Fi."
+          }
+        }
+      }
+    },
+    "Checking the file…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ التحقق من الملف…"
+          }
+        }
+      }
+    },
+    "ZOOD's AI is ready on this iPhone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذكاء زود جاهز على جهازك."
+          }
+        }
+      }
+    },
+    "ZOOD's AI": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذكاء زود"
+          }
+        }
+      }
+    },
+    "Make a presentation from this PDF": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء عرض تقديمي من هذا الملف"
+          }
+        }
+      }
+    },
+    "ZOOD writes the slides on this iPhone and builds a PowerPoint file you can open in PowerPoint or Keynote.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يكتب زود الشرائح على جهازك، ثم يجهّز ملف PowerPoint تفتحه في PowerPoint أو Keynote."
+          }
+        }
+      }
+    },
+    "Built in": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مدمج في التطبيق"
+          }
+        }
+      }
+    },
+    "Not yet": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس بعد"
+          }
+        }
+      }
+    },
+    "On this iPhone": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "على هذا الجهاز"
+          }
+        }
+      }
+    },
+    "Remove ZOOD's AI from this iPhone": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إزالة ذكاء زود من هذا الجهاز"
+          }
+        }
+      }
+    },
+    "The model runs on this iPhone, in Arabic and English. Nothing leaves it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل النموذج على جهازك بالعربية والإنجليزية، ولا يغادره شيء."
+          }
+        }
+      }
+    },
+    "Making a presentation needs ZOOD's AI on this iPhone. Get it above, once.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء العروض التقديمية يحتاج إلى ذكاء زود على جهازك. نزّله من الأعلى مرة واحدة."
+          }
+        }
+      }
+    },
+    "Summarize my last document": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لخّص آخر مستند لي"
+          }
+        }
+      }
+    },
+    "Make a presentation about saving energy at home": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب عرضًا تقديميًا عن توفير الطاقة في المنزل"
+          }
+        }
+      }
+    },
+    "Compress a PDF": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط ملف PDF"
+          }
+        }
+      }
+    },
+    "How do I sign a PDF?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كيف أوقّع ملف PDF؟"
+          }
+        }
+      }
+    },
+    "Ask ZOOD anything, or tell it what to do.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل زود عن أي شيء، أو اطلب منه ما تريد."
+          }
+        }
+      }
+    },
+    "It runs on this iPhone, in Arabic and English. Nothing you type leaves it. Tap the microphone on the keyboard to speak.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل على جهازك بالعربية والإنجليزية، ولا يغادره شيء مما تكتبه. اضغط الميكروفون في لوحة المفاتيح لتتكلم."
+          }
+        }
+      }
+    },
+    "Ask or tell ZOOD…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل زود أو اطلب منه…"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إرسال"
+          }
+        }
+      }
+    },
+    "This iPhone has too little memory for ZOOD's AI, but every command still works: try “scan”, “open …”, “compress” or “convert to Word”.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذاكرة هذا الجهاز لا تكفي لذكاء زود، لكن الأوامر كلها تعمل: جرّب «امسح»، أو «افتح …»، أو «اضغط»، أو «حوّل إلى Word»."
+          }
+        }
+      }
+    },
+    "To answer questions, ZOOD's AI needs to be on this iPhone first. Get it above (once, 1.1 GB). Commands like “scan” or “convert to Word” work already.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "للإجابة عن الأسئلة، يلزم أولًا تنزيل ذكاء زود على جهازك. نزّله من الأعلى (مرة واحدة، 1.1 غيغابايت). أما الأوامر مثل «امسح» أو «حوّل إلى Word» فتعمل الآن."
+          }
+        }
+      }
+    },
+    "Presentation": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عرض تقديمي"
+          }
+        }
+      }
+    },
+    "The model did not write any slides. Try again with a little more about the topic.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يكتب النموذج أي شريحة. حاول مرة أخرى واذكر تفاصيل أكثر عن الموضوع."
+          }
+        }
+      }
+    },
+    "There is not enough free memory for ZOOD's AI right now. Close other apps and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد ذاكرة كافية لذكاء زود الآن. أغلق التطبيقات الأخرى وحاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "The model could not be fetched. Check the connection and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تنزيل النموذج. تحقّق من الاتصال وحاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "The fetched model was not the expected file, so it was not kept. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف الذي نُزّل ليس النموذج المطلوب، فلم يُحفظ. حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "ZOOD's AI model could not be opened. Fetch it again in Settings › AI.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر فتح نموذج ذكاء زود. نزّله مرة أخرى من الإعدادات › الذكاء الاصطناعي."
+          }
+        }
+      }
+    },
+    "The model could not answer. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر على النموذج الإجابة. حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "No account, and nothing leaves this device unless you send it": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بلا حساب، ولا يغادر جهازك شيء إلا إذا أرسلته"
+          }
+        }
+      }
+    },
+    "Ask ZOOD, on this iPhone": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اسأل زود، على جهازك"
+          }
+        }
+      }
+    },
+    "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the iPhone itself: no internet, no account, nothing sent.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«اسأل زود» يلخّص المستند ويجيب عن أسئلتك فيه ويكتب عرضًا تقديميًا، بالعربية أو الإنجليزية. يعمل نموذجه على جهازك نفسه: بلا إنترنت ولا حساب، ولا يُرسَل شيء."
+          }
+        }
+      }
+    },
+    "Summaries and answers about the open PDF": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملخصات وإجابات عن الملف المفتوح"
+          }
+        }
+      }
+    },
+    "“Make me a presentation” writes a PowerPoint": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«اكتب لي عرضًا تقديميًا» يجهّز لك ملف PowerPoint"
+          }
+        }
+      }
+    },
+    "Type what you want: “merge”, “open the contract”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب ما تريد: «ادمج»، «افتح العقد»"
+          }
+        }
+      }
+    },
+    "Quick tools and Sort": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأدوات السريعة والترتيب"
+          }
+        }
+      }
+    },
+    "Quick tools in the Library turn a file into Word, Excel, PowerPoint or pictures, and split, sign, watermark or unlock it in one tap. Sort with ZOOD suggests merges, names and folders, and Undo puts it all back.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«أدوات سريعة» في المكتبة تحوّل الملف إلى Word أو Excel أو PowerPoint أو صور، وتقسّمه أو توقّعه أو تضيف إليه علامة مائية أو تفتح قفله بضغطة واحدة. و«رتّب مع زود» يقترح الدمج والأسماء والمجلدات، و«تراجع» يعيد كل شيء كما كان."
+          }
+        }
+      }
+    },
+    "Tables become Excel sheets": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الجداول تصبح أوراق Excel"
+          }
+        }
+      }
+    },
+    "“IMG_2034” gets a name that says what it is": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملف مثل «IMG_2034» يأخذ اسمًا يوضّح محتواه"
+          }
+        }
+      }
+    },
+    "Sign in from Cloud drives in the Library to open a PDF from your drive. When you save it, ZOOD puts it back on the drive; if it changed there meanwhile, yours is kept as a copy.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سجّل الدخول من «التخزين السحابي» في المكتبة لتفتح ملف PDF من هناك. وعند الحفظ يعيده زود إلى مكانه؛ وإن تغيّر هناك في الأثناء، حُفظ ملفك نسخةً بجانبه."
+          }
+        }
+      }
+    },
+    "Your own account, signed in once": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حسابك أنت، وتسجّل الدخول مرة واحدة"
+          }
+        }
+      }
+    },
+    "Export straight to a drive": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصدير مباشر إلى التخزين السحابي"
+          }
+        }
+      }
+    },
+    "page %lld": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صفحة %lld"
+          }
+        }
+      }
+    },
+    " (compressed)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (مضغوط)"
+          }
+        }
+      }
+    },
+    " (some pages)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (بعض الصفحات)"
+          }
+        }
+      }
+    },
+    " (pages deleted)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (بعد حذف صفحات)"
+          }
+        }
+      }
+    },
+    " (rotated)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (مدوّر)"
+          }
+        }
+      }
+    },
+    " (numbered)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (مرقّم)"
+          }
+        }
+      }
+    },
+    " (watermark)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (بعلامة مائية)"
+          }
+        }
+      }
+    },
+    " (protected)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (محمي)"
+          }
+        }
+      }
+    },
+    " (unlocked)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (دون كلمة مرور)"
+          }
+        }
+      }
+    },
+    " (cleaned)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (دون معلومات مخفية)"
+          }
+        }
+      }
+    },
+    " (searchable)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " (قابل للبحث)"
+          }
+        }
+      }
+    },
+    "To Word": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى Word"
+          }
+        }
+      }
+    },
+    "To Excel": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى Excel"
+          }
+        }
+      }
+    },
+    "To PowerPoint": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى PowerPoint"
+          }
+        }
+      }
+    },
+    "To text": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى نص"
+          }
+        }
+      }
+    },
+    "To JPG": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى JPG"
+          }
+        }
+      }
+    },
+    "To WebP": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلى WebP"
+          }
+        }
+      }
+    },
+    "Split into pages": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تقسيم إلى صفحات"
+          }
+        }
+      }
+    },
+    "Keep some pages": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإبقاء على صفحات"
+          }
+        }
+      }
+    },
+    "Resize to A4": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيير المقاس إلى A4"
+          }
+        }
+      }
+    },
+    "Page numbers": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أرقام الصفحات"
+          }
+        }
+      }
+    },
+    "Remove hidden info": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إزالة المعلومات المخفية"
+          }
+        }
+      }
+    },
+    "Make searchable (OCR)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جعله قابلًا للبحث (OCR)"
+          }
+        }
+      }
+    },
+    "Type its password to use it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب كلمة مروره لتستخدمه."
+          }
+        }
+      }
+    },
+    "1. Choose a PDF": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. اختر ملف PDF"
+          }
+        }
+      }
+    },
+    "From Files…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "من تطبيق «الملفات»…"
+          }
+        }
+      }
+    },
+    "Choose a PDF…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختيار ملف PDF…"
+          }
+        }
+      }
+    },
+    "2. Tap a tool: it runs at once and makes a new file. Your PDF stays as it is.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. اضغط أداة: تعمل فورًا وتنشئ ملفًا جديدًا، ويبقى ملفك كما هو."
+          }
+        }
+      }
+    },
+    "Make a PDF from another file": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء PDF من ملف آخر"
+          }
+        }
+      }
+    },
+    "Word, Excel, PowerPoint, a web page or text": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Word أو Excel أو PowerPoint أو صفحة ويب أو نص"
+          }
+        }
+      }
+    },
+    "This file could not be turned into a PDF on this iPhone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تحويل هذا الملف إلى PDF على هذا الجهاز."
+          }
+        }
+      }
+    },
+    "Done: ": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم: "
+          }
+        }
+      }
+    },
+    "Keep in My files and open": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاحتفاظ به في ملفاتي وفتحه"
+          }
+        }
+      }
+    },
+    "Keep %lld files in My files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاحتفاظ بالملفات (%lld) في ملفاتي"
+          }
+        }
+      }
+    },
+    "Pages, like 1-3, 5": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحات، مثل 1-3، 5"
+          }
+        }
+      }
+    },
+    "The watermark's words": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نص العلامة المائية"
+          }
+        }
+      }
+    },
+    "A new file is made; your PDF stays as it is.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُنشأ ملف جديد، ويبقى ملفك كما هو."
+          }
+        }
+      }
+    },
+    "Convert": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحويل"
+          }
+        }
+      }
+    },
+    "Make smaller and mark": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصغير وإضافة علامات"
+          }
+        }
+      }
+    },
+    "Sign-in was cancelled.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُلغي تسجيل الدخول."
+          }
+        }
+      }
+    },
+    "The account did not allow ZOOD to reach its files.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يسمح الحساب لزود بالوصول إلى ملفاته."
+          }
+        }
+      }
+    },
+    "Sign-in took too long. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استغرق تسجيل الدخول وقتًا طويلًا. حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "Sign in again to reach these files.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سجّل الدخول مرة أخرى للوصول إلى هذه الملفات."
+          }
+        }
+      }
+    },
+    "That file is no longer there.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يعد هذا الملف موجودًا هناك."
+          }
+        }
+      }
+    },
+    "Someone changed this file in the cloud since you opened it. Your version was saved as a copy beside it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّر هذا الملف في التخزين السحابي منذ فتحته. حُفظ ملفك نسخةً بجانبه."
+          }
+        }
+      }
+    },
+    "No connection. Check the internet and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يوجد اتصال. تحقّق من الإنترنت وحاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "The cloud drive answered with a problem: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ردّ التخزين السحابي بمشكلة: %@"
+          }
+        }
+      }
+    },
+    "This drive is not offered in this version.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا التخزين السحابي غير متاح في هذه النسخة."
+          }
+        }
+      }
+    },
+    "it gave no answer": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يصل منه رد"
+          }
+        }
+      }
+    },
+    "it did not accept the file": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يقبل الملف"
+          }
+        }
+      }
+    },
+    "the file is empty": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الملف فارغ"
+          }
+        }
+      }
+    },
+    "the upload did not finish": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يكتمل الرفع"
+          }
+        }
+      }
+    },
+    "Saved to %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حُفظ في %@"
+          }
+        }
+      }
+    },
+    "%@ (from iPhone).pdf": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ (من iPhone).pdf"
+          }
+        }
+      }
+    },
+    "Sign out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الخروج"
+          }
+        }
+      }
+    },
+    "Sign in to %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الدخول إلى %@"
+          }
+        }
+      }
+    },
+    "Save %@ here": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ %@ هنا"
+          }
+        }
+      }
+    },
+    "Show more": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عرض المزيد"
+          }
+        }
+      }
+    },
+    "No PDFs or folders here.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد هنا ملفات PDF ولا مجلدات."
+          }
+        }
+      }
+    },
+    "You sign in on Microsoft's or Google's own page. ZOOD keeps a sign-in key on this iPhone only, and talks to the drive directly. For Google Drive, ZOOD sees only the files you pick or save from ZOOD.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجّل الدخول في صفحة Microsoft أو Google نفسها. يحتفظ زود بمفتاح الدخول على هذا الجهاز فقط، ويتصل بالتخزين السحابي مباشرة. وفي Google Drive لا يرى زود إلا الملفات التي تختارها أو تحفظها منه."
+          }
+        }
+      }
+    },
+    "Save to a cloud drive": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ في التخزين السحابي"
+          }
+        }
+      }
+    },
+    "Saving to %@…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الحفظ في %@…"
+          }
+        }
+      }
+    },
+    "Cloud drive": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التخزين السحابي"
+          }
+        }
+      }
+    },
+    "Not in this build yet.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير متاح في هذه النسخة بعد."
+          }
+        }
+      }
+    },
+    "All files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل الملفات"
+          }
+        }
+      }
+    },
+    "Files ZOOD can open": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملفات يستطيع زود فتحها"
+          }
+        }
+      }
+    },
+    "Pick files in Google Drive…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختيار ملفات من Google Drive…"
+          }
+        }
+      }
+    },
+    "Page": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الصفحة"
+          }
+        }
+      }
+    },
+    "Location": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المكان"
+          }
+        }
+      }
+    },
+    "Reason": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السبب"
+          }
+        }
+      }
+    },
+    "The tables on each page as sheets you can calculate with; numbers stay numbers.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جداول كل صفحة في أوراق يمكنك الحساب فيها، وتبقى الأرقام أرقامًا."
+          }
+        }
+      }
+    },
+    "Each page a slide, its text in boxes you can edit.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل صفحة شريحة، ونصها في مربعات يمكنك تعديلها."
+          }
+        }
+      }
+    },
+    "A JPG of each page at 150 dpi: small, for messages and the web.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صورة JPG لكل صفحة بدقة 150 نقطة في البوصة: صغيرة، للرسائل والويب."
+          }
+        }
+      }
+    },
+    "JPG pictures": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور JPG"
+          }
+        }
+      }
+    },
+    "A WebP of each page at 150 dpi, without loss.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صورة WebP لكل صفحة بدقة 150 نقطة في البوصة، بلا فقد في الجودة."
+          }
+        }
+      }
+    },
+    "WebP pictures": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صور WebP"
+          }
+        }
+      }
+    },
+    "Save to OneDrive or Google Drive…": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ في OneDrive أو Google Drive…"
+          }
+        }
+      }
+    },
+    "Invoices": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الفواتير"
+          }
+        }
+      }
+    },
+    "Bank": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البنك"
+          }
+        }
+      }
+    },
+    "Contracts": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "العقود"
+          }
+        }
+      }
+    },
+    "IDs": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الهويات"
+          }
+        }
+      }
+    },
+    "Travel": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سفر"
+          }
+        }
+      }
+    },
+    "Medical": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "طبي"
+          }
+        }
+      }
+    },
+    "CVs": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السير الذاتية"
+          }
+        }
+      }
+    },
+    "Certificates": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الشهادات"
+          }
+        }
+      }
+    },
+    "Invoice": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فاتورة"
+          }
+        }
+      }
+    },
+    "Bank statement": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كشف حساب"
+          }
+        }
+      }
+    },
+    "Contract": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عقد"
+          }
+        }
+      }
+    },
+    "ID": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هوية"
+          }
+        }
+      }
+    },
+    "CV": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيرة ذاتية"
+          }
+        }
+      }
+    },
+    "Choose files in My files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر ملفات من ملفاتي"
+          }
+        }
+      }
+    },
+    "ZOOD reads their names and first pages on this iPhone and suggests how to sort them. Nothing changes until you apply.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يقرأ زود أسماءها وصفحاتها الأولى على جهازك ويقترح طريقة ترتيبها. لا يتغيّر شيء حتى تضغط «تنفيذ»."
+          }
+        }
+      }
+    },
+    "ZOOD suggests": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقتراحات زود"
+          }
+        }
+      }
+    },
+    "Apply %lld": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنفيذ (%lld)"
+          }
+        }
+      }
+    },
+    "Choose other files": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختيار ملفات أخرى"
+          }
+        }
+      }
+    },
+    "Suggest": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقترح"
+          }
+        }
+      }
+    },
+    "Merge %lld files into “%@”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دمج الملفات (%1$lld) في «%2$@»"
+          }
+        }
+      }
+    },
+    "Split “%@” into %lld documents": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فصل «%1$@» إلى مستندات عددها %2$lld"
+          }
+        }
+      }
+    },
+    "Rename “%@” to “%@”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيير اسم «%1$@» إلى «%2$@»"
+          }
+        }
+      }
+    },
+    "Put “%@” in the %@ folder": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نقل «%1$@» إلى مجلد «%2$@»"
+          }
+        }
+      }
+    },
+    "These files are sorted already: ZOOD has nothing to suggest.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه الملفات مرتّبة أصلًا، وليس لدى زود ما يقترحه."
+          }
+        }
+      }
+    },
+    "Sorted. Undo puts everything back as it was.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الترتيب. «تراجع» يعيد كل شيء كما كان."
+          }
+        }
+      }
+    },
+    "Put back as it was.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عاد كل شيء كما كان."
+          }
+        }
+      }
+    },
+    "More help on the website": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مزيد من المساعدة على الموقع"
+          }
+        }
+      }
+    },
+    "Help is free and needs no account.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المساعدة مجانية ولا تحتاج إلى حساب."
+          }
+        }
+      }
+    },
+    "What happened, or what would help?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ماذا حدث، أو ما الذي يفيدك؟"
+          }
+        }
+      }
+    },
+    "Also sent, so we can find the problem": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُرسَل أيضًا لنعرف سبب المشكلة"
+          }
+        }
+      }
+    },
+    "No documents, names or files are included. You can read and change the e-mail before you send it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا تتضمن الرسالة أي مستندات أو أسماء أو ملفات. يمكنك قراءة الرسالة وتعديلها قبل إرسالها."
+          }
+        }
+      }
+    },
+    "Send by e-mail": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أرسل بالبريد"
+          }
+        }
+      }
+    },
+    "Share another way": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مشاركة بطريقة أخرى"
+          }
+        }
+      }
+    },
+    "Report a problem": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإبلاغ عن مشكلة"
+          }
+        }
+      }
+    },
+    "Tap Scan in the Library. The camera opens straight away.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «مسح ضوئي» في المكتبة. تفتح الكاميرا فورًا."
+          }
+        }
+      }
+    },
+    "Hold the iPhone over the page. ZOOD finds its edges and takes it when it is steady.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ضع جهازك فوق الورقة. يجد زود حوافها ويلتقطها حين يثبت الجهاز."
+          }
+        }
+      }
+    },
+    "Tap Save. The words are read on the iPhone so the PDF can be searched.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «حفظ». تُقرأ الكلمات على جهازك ليصبح الملف قابلًا للبحث."
+          }
+        }
+      }
+    },
+    "Summarize a PDF with Ask ZOOD": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلخيص ملف PDF مع «اسأل زود»"
+          }
+        }
+      }
+    },
+    "Open the PDF and tap the sparkles button.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح الملف واضغط زر النجوم."
+          }
+        }
+      }
+    },
+    "The first time, ZOOD's model is set up once. After that it works with no internet.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "في المرة الأولى يُجهَّز نموذج زود مرة واحدة، وبعدها يعمل دون إنترنت."
+          }
+        }
+      }
+    },
+    "Tap Summarize, or ask your own question about the document.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «تلخيص»، أو اسأل سؤالك عن المستند."
+          }
+        }
+      }
+    },
+    "Make a presentation": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء عرض تقديمي"
+          }
+        }
+      }
+    },
+    "Open Ask ZOOD from the Library, or the AI panel in a document.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح «اسأل زود» من المكتبة، أو لوحة الذكاء الاصطناعي داخل المستند."
+          }
+        }
+      }
+    },
+    "Write “make me a presentation about …”.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتب: «اكتب لي عرضًا تقديميًا عن …»."
+          }
+        }
+      }
+    },
+    "ZOOD writes the slides on the iPhone and gives you a PowerPoint file to share.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يكتب زود الشرائح على جهازك ويعطيك ملف PowerPoint تشاركه."
+          }
+        }
+      }
+    },
+    "Open from OneDrive or Google Drive": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الفتح من OneDrive أو Google Drive"
+          }
+        }
+      }
+    },
+    "Tap Cloud drives in the Library and sign in to your account.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «التخزين السحابي» في المكتبة وسجّل الدخول إلى حسابك."
+          }
+        }
+      }
+    },
+    "OneDrive shows your folders. For Google Drive, tap Pick files and choose the PDFs ZOOD may open.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعرض OneDrive مجلداتك. أما في Google Drive فاضغط «اختيار ملفات» وحدّد ملفات PDF التي تسمح لزود بفتحها."
+          }
+        }
+      }
+    },
+    "Edit and save as usual: ZOOD puts the file back on the drive. If it changed there meanwhile, yours is saved as a copy.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدّل واحفظ كالمعتاد: يعيد زود الملف إلى التخزين السحابي. وإن تغيّر هناك في الأثناء، حُفظ ملفك نسخةً."
+          }
+        }
+      }
+    },
+    "Convert, split, sign in one tap": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحويل وتقسيم وتوقيع بضغطة واحدة"
+          }
+        }
+      }
+    },
+    "Tap Quick tools in the Library and choose a file.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «أدوات سريعة» في المكتبة واختر ملفًا."
+          }
+        }
+      }
+    },
+    "Tap a tool: Word, Excel, PowerPoint, pictures, split, sign, watermark, unlock and more.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط أداة: Word أو Excel أو PowerPoint أو الصور أو التقسيم أو التوقيع أو العلامة المائية أو فتح القفل وغيرها."
+          }
+        }
+      }
+    },
+    "Share the result, or keep it in My files.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شارك النتيجة، أو احتفظ بها في ملفاتي."
+          }
+        }
+      }
+    },
+    "Sort files with ZOOD": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ترتيب الملفات مع زود"
+          }
+        }
+      }
+    },
+    "Tap Sort with ZOOD in the Library and choose files.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «رتّب مع زود» في المكتبة واختر الملفات."
+          }
+        }
+      }
+    },
+    "Tap Suggest. ZOOD proposes merges, splits, better names and folders.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط «اقترح». يقترح زود الدمج والفصل وأسماء أوضح ومجلدات."
+          }
+        }
+      }
+    },
+    "Untick what you don't want and tap Apply. Undo puts everything back.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أزل العلامة عمّا لا تريده واضغط «تنفيذ». «تراجع» يعيد كل شيء."
+          }
+        }
+      }
+    },
+    "Use the phone as a remote": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استخدام الجوال جهاز تحكم"
+          }
+        }
+      }
+    },
+    "On the PC or Mac, open Phone remote in ZOOD PDF.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "على حاسوب ويندوز أو ماك، افتح «التحكم من الجوال» في محرر زود PDF."
+          }
+        }
+      }
+    },
+    "On the iPhone, open Phone remote in the Library and scan the code.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "على جوالك، افتح «التحكم من الجوال» في المكتبة وامسح الرمز."
+          }
+        }
+      }
+    },
+    "Move slides, use the trackpad, or send files both ways.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حرّك الشرائح، أو استخدم لوحة اللمس، أو أرسل الملفات في الاتجاهين."
+          }
+        }
+      }
+    },
+    "“Summarize this contract in five points”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«لخّص هذا العقد في خمس نقاط»"
+          }
+        }
+      }
+    },
+    "“What is the total on this invoice?”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«كم إجمالي هذه الفاتورة؟»"
+          }
+        }
+      }
+    },
+    "“Make me a presentation about our new service”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«اكتب لي عرضًا تقديميًا عن خدمتنا الجديدة»"
+          }
+        }
+      }
+    },
+    "“Merge my scans”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«ادمج ملفاتي الممسوحة»"
+          }
+        }
+      }
+    },
+    "“Open the lease”": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«افتح عقد الإيجار»"
+          }
+        }
+      }
+    },
+    "Guides": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأدلة"
+          }
+        }
+      }
+    },
+    "Ideas to try with Ask ZOOD": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أفكار تجرّبها مع «اسأل زود»"
+          }
+        }
+      }
+    },
+    "Report a problem or suggest an idea": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أبلغ عن مشكلة أو اقترح فكرة"
+          }
+        }
+      }
+    },
+    "Take the tour again": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة الجولة"
+          }
+        }
+      }
+    },
+    "Nothing leaves this device unless you send it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يغادر جهازك شيء إلا إذا أرسلته."
+          }
+        }
+      }
+    },
+    "This could not be done. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تنفيذ هذا. حاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "That page is not in this document.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه الصفحة غير موجودة في المستند."
+          }
+        }
+      }
+    },
+    "This page could not be drawn.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر عرض هذه الصفحة."
+          }
+        }
+      }
+    },
+    "The text could not be written with this font. Try another one.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت كتابة النص بهذا الخط. جرّب خطًا آخر."
+          }
+        }
+      }
+    },
+    "This change could not be made to this document.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر إجراء هذا التغيير على هذا المستند."
+          }
+        }
+      }
+    },
+    "The file could not be saved. Check the free space and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ الملف. تحقّق من المساحة المتاحة وحاول مرة أخرى."
+          }
+        }
+      }
+    },
+    "The signature could not be made or checked.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر إنشاء التوقيع أو التحقق منه."
+          }
+        }
+      }
+    },
+    "The page could not be saved as a picture.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ الصفحة كصورة."
+          }
+        }
+      }
+    },
+    "%lld files, one for each page.": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لا ملفات."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملف واحد للصفحة الواحدة."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملفان، ملف لكل صفحة."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفات، ملف لكل صفحة."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملفًا، ملف لكل صفحة."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملف، ملف لكل صفحة."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One file, for the one page."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld files, one for each page."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Open ${document}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح ${document}"
+          }
+        }
+      }
+    },
+    "Search my documents for ${text}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البحث في مستنداتي عن ${text}"
+          }
+        }
+      }
+    },
+    "Make a PDF from ${files} named ${name}": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنشاء PDF من ${files} باسم ${name}"
+          }
+        }
+      }
+    },
+    "Could not be read, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءته فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Protected with a password, so not added: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محمي بكلمة مرور فلم يُضف: %@."
+          }
+        }
+      }
+    },
+    "Only some pages were added from: %@.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أُضيفت بعض الصفحات فقط من: %@."
+          }
+        }
+      }
+    },
+    "%lld more": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld غيرها"
+          }
+        }
+      }
+    },
+    "None of these is a PDF or a picture that can be read.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس بين هذه الملفات ملف PDF أو صورة يمكن قراءتها."
+          }
+        }
+      }
+    },
+    "%@ is in My documents. %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ الآن في «مستنداتي». %2$@"
+          }
+        }
+      }
+    },
+    "Not everything was added": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُضف كل شيء"
+          }
+        }
+      }
+    },
+    "These pictures could not be read, so no page was added.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّرت قراءة هذه الصور، فلم تُضف أي صفحة."
+          }
+        }
+      }
+    },
+    "%lld pictures could not be added.": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورة واحدة."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة صورتين."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صور."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّرت إضافة %lld صورة."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "One picture could not be added."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pictures could not be added."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "A scan holds up to %lld pages, so the rest were not added.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتسع المسح الواحد لـ %lld صفحة، فلم تُضف البقية."
           }
         }
       }

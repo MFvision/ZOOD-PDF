@@ -33,7 +33,7 @@ second window sharing the same storage shows it without being told.
 | menuBar | all, custom, menus | app: ribbon tabs / chosen buttons / drop-down menus, each opens | yes | |
 | menuBarItems | none, a few, every command, default | app: each ticked command is a button, inside the window, and runs | yes | 41st would not tick; row ran off the window (fixed) |
 | pageLayout | single, two, book, continuous | app: pages really stand that way in the view | yes | ignored for a file that took over a quarter of a second to load (fixed) |
-| openZoom | fit-page, actual, remember, fit-width | app: next file opens at it; "remember" across a restart, another file, a tab switch and an edit | yes | "remember" forgot at every restart, and any choice was ignored for a slow file (fixed). Fit width past 150 % shows the whole page, on purpose (proven at 860 and 1500 px); see Known, not fixed |
+| openZoom | fit-page, actual, remember, fit-width | app: next file opens at it; "remember" across a restart, another file, a tab switch and an edit | yes | "remember" forgot at every restart, and any choice was ignored for a slow file (fixed). Fit width past 150 % shows the whole page, on purpose (proven at 860 and 1500 px). It did so in middle-sized windows under 150 % too (fixed 2026-12-31; reader-basics.spec, at 1280, 1366 and 1400 px) |
 | openIn | windows, tabs | stand-in: second file handed to a new window, or a second tab | yes | desktop only |
 | tabBar | several, always | app: bar hidden with one file, shown with two / always | yes | |
 | tabPosition | toolbar, side, auto, top | app: bar is above, under or beside by its place on screen; auto moves at 7 tabs | yes | |
@@ -57,12 +57,12 @@ second window sharing the same storage shows it without being told.
 | outputFolder | two folders | stand-in: the folder picked is kept | yes | desktop only |
 | outputPattern | own pattern, typed letter by letter | stand-in: kept as typed; without `{name}` it is refused, not wiped | yes | field once threw the typing away (fixed) |
 | aiScope | open, library, document | app: the assistant's scope control follows | yes | |
-| keepChats | on, off | kept only | yes | |
-| answerLanguage | ar, en, question | kept only | yes | |
+| keepChats | on, off | app (`kept-settings.spec.ts`; the model is a scripted one) | yes | |
+| answerLanguage | ar, en, question | app (`kept-settings.spec.ts`; the model is a scripted one) | yes | |
 | aiPrompts | two orders | app: Home's assistant chips in that order | yes | |
 | hiddenAiPrompts | three sets | app: those chips gone | yes | |
 | keepRecent | off, on | app: an opened file is or is not added to Recents | yes | |
-| undoSteps | 50, 200, 100 | kept only | yes | |
+| undoSteps | 50, 200, 100 | app for 50 (`kept-settings.spec.ts`); 100 and 200 kept only | yes | |
 | versions | 0, 20, 5 | app: copies really kept in the store: none / up to 20 / cut to 5 | yes | |
 | autosave | off, on | app: a recovery copy is or is not written after the wait | yes | clock driven by the test |
 | autosaveMinutes | 5, 1 | app: the copy is written after that long, not before | yes | |
@@ -133,19 +133,6 @@ Library untouched. "Start the panel again" and "Reset all shortcuts" change thei
 
 ## Known, not fixed
 
-- **Fit width shows the whole page in a middle-sized window.** With the page thumbnails
-  shown, in a window about 1195 to 1440 px wide, an A4 file opens as "whole page" although
-  fitting the width would be under 150 %. The desktop app's first window is 1280 px wide, so
-  there "Fit width" (the choice it comes with) and "Whole page" open a file the same way. The
-  150 % rule is judged 120 ms after the zoom is asked for, on the zoom worked out before the
-  thumbnails took their 250 px; the viewer's own re-fit comes 30 ms too late
-  (`embed/embedSettings.ts`, the timer at the end of `applyOpenSettings`). Measured at 1366 px:
-  asked 1.79, room then 836 px (fit 1.37), shown whole page 0.91. The cure is one line (ask for
-  fit width again inside that timer, before judging), but it changes how every file first
-  appears, at the browser tests' own window too (1400 x 1000: 1.43 instead of 1.03). It is the
-  owner's choice between two things: "Fit width" really fits the width there (recommended, with
-  the whole suite run on it), or files go on opening as the whole page and the setting it comes
-  with says so.
 - **Layout pictures, keyboard only:** Delete hides a tile, but nothing shows it again without
   hiding another. Enter on a shown tile changes places with it, the arrows move only within a
   row, and a row takes no focus, so a tile cannot be added to a row that has room (tried on
@@ -166,7 +153,7 @@ Library untouched. "Start the panel again" and "Reset all shortcuts" change thei
 - Settings that live outside `zood.settings`: Quit asks first (Mac), the ring's on/off, drag
   key, background and drop-zone switches, Put away, AI provider and model, voices, Ask ZOOD's
   own settings, the My details editor, fonts, cloud drives, the phone remote.
-- `undoSteps`, `keepChats`, `answerLanguage`: the control and value only.
+- `undoSteps`: 50 is proven in Edit (`kept-settings.spec.ts`); 100 and 200 are the control and value only.
 
 To check on a PC: change Start with, Open documents in, the ring's keys and size, the
 Explorer menu's tools, Save results and its folder and pattern, and Check for updates; close

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { badRange, filterCount, noFilters, toFilters, toggle } from './filters';
 import { markSpans, snippet } from './snippet';
 import { addRule, parseTags, removeRule, ruleKey, ruleWords } from './rules';
@@ -195,14 +195,59 @@ describe('the files a person adds', () => {
       folders: [{ id: 'files', label: 'Chosen files', source: 'files' }],
       files: { 'files/a.pdf': { key: 'files/a.pdf', name: 'a.pdf', folder: 'files', kind: 'pdf' } },
     };
-    expect(mustChooseAgain(meta, 'files/a.pdf')).toBe(true);
+    expect(await mustChooseAgain(meta, 'files/a.pdf')).toBe(true);
     const file = new File([new Uint8Array([1])], 'a.pdf');
     heldFiles.set('files/a.pdf', file);
     try {
-      expect(mustChooseAgain(meta, 'files/a.pdf')).toBe(false);
+      expect(await mustChooseAgain(meta, 'files/a.pdf')).toBe(false);
       expect(await fileForKey(meta, 'files/a.pdf')).toBe(file);
     } finally {
       heldFiles.delete('files/a.pdf');
+    }
+  });
+
+  it('reads a file with a path of its own from there, never from the copy it was added with', async () => {
+    const path = '/Users/me/a.pdf';
+    const meta: LibraryMeta = {
+      folders: [{ id: 'files', label: 'Chosen files', source: 'files' }],
+      files: { [path]: { key: path, name: 'a.pdf', folder: 'files', kind: 'pdf' } },
+    };
+    const disk = new Map([[path, new Uint8Array([2, 2])]]);
+    const invoke = (_: string, args: { path: string }) => {
+      const bytes = disk.get(args.path);
+      return bytes ? Promise.resolve(bytes.slice().buffer) : Promise.reject(new Error('E_IO: no such file'));
+    };
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    heldFiles.set(path, new File([new Uint8Array([1])], 'a.pdf'));
+    try {
+      const file = await fileForKey(meta, path);
+      expect([...new Uint8Array(await file!.arrayBuffer())]).toEqual([2, 2]);
+      disk.clear();
+      expect(await fileForKey(meta, path)).toBeNull();
+      expect(await mustChooseAgain(meta, path)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      heldFiles.clear();
+    }
+  });
+
+  it('asks again for a file the browser no longer reads, and for no other', async () => {
+    const files = Object.fromEntries(['a', 'b'].map((n) => [`files/${n}.pdf`, { key: `files/${n}.pdf`, name: `${n}.pdf`, folder: 'files', kind: 'pdf' as LibraryKind }]));
+    const meta: LibraryMeta = { folders: [{ id: 'files', label: 'Chosen files', source: 'files' }], files };
+    const changed = new File([new Uint8Array([1])], 'a.pdf');
+    // What a browser does with a chosen file that was saved again since.
+    changed.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('changed', 'NotReadableError')) }) as unknown as Blob;
+    const sound = new File([new Uint8Array([1])], 'b.pdf');
+    heldFiles.set('files/a.pdf', changed);
+    heldFiles.set('files/b.pdf', sound);
+    try {
+      expect(await fileForKey(meta, 'files/a.pdf')).toBeNull();
+      heldFiles.set('files/a.pdf', changed);
+      expect(await mustChooseAgain(meta, 'files/a.pdf')).toBe(true);
+      expect(heldFiles.has('files/a.pdf')).toBe(false);
+      expect(await mustChooseAgain(meta, 'files/b.pdf')).toBe(false);
+    } finally {
+      heldFiles.clear();
     }
   });
 });

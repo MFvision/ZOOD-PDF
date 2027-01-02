@@ -873,18 +873,24 @@ impl PdfDocument {
     /// A copy of this document with its form made part of the pages: every
     /// field is drawn where it stands — Arabic values first redrawn joined,
     /// in `font`, embedded — and the fields, their scripts and the form go.
+    /// So does what was put on the page to fill it in: signatures, stamps and
+    /// typed words. Comments stay comments.
     /// What was filled in can no longer be changed, and looks the same in
     /// every reader, with or without the fonts. A protected file is refused,
     /// as the copy would be written without its password.
     pub fn with_form_flattened(&self, font: &[u8]) -> Result<Vec<u8>> {
         if self.was_encrypted {
+            // By its code, for the interface to say why: it said only that
+            // the form could not be flattened.
             return Err(Error::Edit(
-                "a protected file cannot be written whole without losing its password".into(),
+                "E_PROTECTED: a protected file cannot be written whole without losing its password"
+                    .into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         copy.fix_arabic_appearances(font)?;
-        let gone = copy.flatten_forms();
+        let gone = copy.flatten_forms(true);
         copy.unreach(&gone);
         copy.remove_scripts();
         for key in [b"Prev".as_slice(), b"XRefStm"] {
@@ -892,6 +898,15 @@ impl PdfDocument {
         }
         copy.prune_unreachable();
         copy.save_to_vec()
+    }
+
+    /// A file written whole holds what the pages lead to: with none found, it
+    /// would be an empty file, given to the person as done (row L34).
+    fn has_pages(&self) -> Result<()> {
+        if self.pages.is_empty() {
+            return Err(Error::Edit("no pages of this file can be read".into()));
+        }
+        Ok(())
     }
 
     /// A copy of this document without what `remove` names, written whole:
@@ -903,6 +918,7 @@ impl PdfDocument {
                 "a protected file cannot be written whole without losing its password".into(),
             ));
         }
+        self.has_pages()?;
         let mut copy = self.detached_copy();
         // What is taken off the pages: annotations, and the fields behind
         // widgets. Nothing may still reach them afterwards (see `unreach`).
@@ -915,7 +931,7 @@ impl PdfDocument {
             gone.extend(copy.remove_hidden_layers());
         }
         if remove.contains(&Hidden::Forms) {
-            gone.extend(copy.flatten_forms());
+            gone.extend(copy.flatten_forms(false));
         }
         gone.extend(copy.remove_annotations(|subtype| {
             (remove.contains(&Hidden::Comments)
@@ -1236,9 +1252,11 @@ impl PdfDocument {
     }
 
     /// Draws each form field's appearance into its page, then removes the
-    /// fields: what the form showed stays, its data does not. Answers the
-    /// widgets and fields removed.
-    fn flatten_forms(&mut self) -> HashSet<ObjectId> {
+    /// fields: what the form showed stays, its data does not. With `marks`,
+    /// what was put on the page to fill it in goes the same way: a signature
+    /// left loose on a flattened form could be moved or taken off
+    /// (break-test, 2026-12-31). Answers the widgets, fields and marks removed.
+    fn flatten_forms(&mut self, marks: bool) -> HashSet<ObjectId> {
         let mut gone = self.form_fields();
         for page in self.pages.clone() {
             let annots: Vec<(Option<ObjectId>, Dictionary)> = self
@@ -1256,12 +1274,16 @@ impl PdfDocument {
             let mut next = 1usize;
             let mut drawing = String::new();
             let mut forms: Vec<(String, ObjectId)> = vec![];
+            let mut drawn_marks: HashSet<ObjectId> = HashSet::new();
             for (id, annot) in annots.iter() {
-                if name_of(annot.get(b"Subtype").ok()) != Some(b"Widget") {
+                let mark = marks && id.is_some() && fills_in(annot);
+                if name_of(annot.get(b"Subtype").ok()) != Some(b"Widget") && !mark {
                     continue;
                 }
-                gone.extend(id);
-                let flags = annot.get(b"F").and_then(|f| f.as_i64()).unwrap_or(0);
+                if !mark {
+                    gone.extend(id);
+                }
+                let flags = crate::marked::annotation_flags(&self.doc, annot).unwrap_or(0);
                 // Hidden (2) or not shown on screen (32): nothing to draw.
                 if flags & (2 | 32) != 0 {
                     continue;
@@ -1281,10 +1303,25 @@ impl PdfDocument {
                     a.0[0], a.0[1], a.0[2], a.0[3], a.0[4], a.0[5]
                 ));
                 forms.push((name, stream_id));
+                // Only a mark that was drawn goes: one with nothing to draw,
+                // or hidden, stays as it is.
+                if mark {
+                    drawn_marks.extend(id);
+                }
             }
             if !forms.is_empty() {
                 self.append_to_page(page, &drawing, &forms);
             }
+            // The note window of a mark goes with it.
+            for (id, annot) in annots.iter() {
+                let parent = annot.get(b"Parent").and_then(|p| p.as_reference());
+                if name_of(annot.get(b"Subtype").ok()) == Some(b"Popup")
+                    && parent.is_ok_and(|p| drawn_marks.contains(&p))
+                {
+                    drawn_marks.extend(id);
+                }
+            }
+            gone.extend(drawn_marks.iter().copied());
             let kept: Vec<Object> = {
                 let Ok(dict) = self.doc.get_dictionary(page) else {
                     continue;
@@ -1299,6 +1336,7 @@ impl PdfDocument {
                 };
                 annots
                     .iter()
+                    .filter(|a| !a.as_reference().is_ok_and(|id| drawn_marks.contains(&id)))
                     .filter(|a| {
                         self.deref(a)
                             .and_then(|o| o.as_dict().ok())
@@ -2316,9 +2354,29 @@ pub fn parse_object_key(key: &str) -> Option<ObjectId> {
     Some((n, g))
 }
 
+/// Whether an annotation is part of filling a form in: a signature (drawn or
+/// typed, by the subject the app gives both), a stamp, or words typed on the
+/// page. A callout, and an answer to another comment, are comments.
+fn fills_in(annot: &Dictionary) -> bool {
+    if annot.has(b"IRT") {
+        return false;
+    }
+    match name_of(annot.get(b"Subtype").ok()) {
+        Some(b"Stamp") => true,
+        Some(b"FreeText") => name_of(annot.get(b"IT").ok()) != Some(b"FreeTextCallout"),
+        Some(b"Ink") => annot
+            .get(b"Subj")
+            .and_then(|s| s.as_str())
+            .is_ok_and(|s| crate::document::decode_text_string(s) == "Signature"),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    const AMIRI: &[u8] = include_bytes!("../../../../tests/fonts/Amiri-Regular.ttf");
     use std::io::Read;
 
     fn fixture() -> Vec<u8> {
@@ -2922,6 +2980,74 @@ pub(crate) mod tests {
             1,
             "the layer is still there, and off"
         );
+    }
+
+    /// A signature, a stamp and words typed on the page become part of it
+    /// with the form; comments, and a mark with nothing to draw, stay.
+    #[test]
+    fn flattening_takes_what_filled_the_form_in_and_leaves_comments() {
+        let mark = |rest: &str| format!("<< /Type /Annot /Rect [72 500 272 524] /F 4 {rest} >>");
+        let drawn = "/AP << /N 30 0 R >>";
+        let bytes = one_page(
+            "",
+            "/Resources << /Font << /F1 5 0 R >> >> \
+             /Annots [11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R]",
+            "",
+            &[
+                (
+                    11,
+                    &mark(&format!(
+                        "/Subtype /Ink /Subj (Signature) /Contents (SIGNED) {drawn}"
+                    )),
+                ),
+                (
+                    12,
+                    &mark(&format!(
+                        "/Subtype /Stamp /Contents (STAMPED) /Popup 13 0 R {drawn}"
+                    )),
+                ),
+                (
+                    13,
+                    &mark("/Subtype /Popup /Parent 12 0 R /Contents (ITS-WINDOW)"),
+                ),
+                (
+                    14,
+                    &mark(&format!("/Subtype /FreeText /Contents (TYPED) {drawn}")),
+                ),
+                (
+                    15,
+                    &mark(&format!("/Subtype /Ink /Contents (DRAWING) {drawn}")),
+                ),
+                (
+                    16,
+                    &mark(&format!(
+                        "/Subtype /FreeText /IT /FreeTextCallout /Contents (CALLOUT) {drawn}"
+                    )),
+                ),
+                (17, &mark("/Subtype /FreeText /Contents (NOT-DRAWN)")),
+                (
+                    18,
+                    &mark(&format!(
+                        "/Subtype /FreeText /IRT 15 0 R /Contents (ANSWER) {drawn}"
+                    )),
+                ),
+                (30, &form("SHOWN")),
+            ],
+        );
+        let doc = PdfDocument::open(bytes, None).unwrap();
+        let out = readable(&doc.with_form_flattened(AMIRI).unwrap());
+        for gone in ["SIGNED", "STAMPED", "ITS-WINDOW", "(TYPED)"] {
+            assert!(!out.contains(gone), "{gone} is still loose");
+        }
+        for kept in ["DRAWING", "CALLOUT", "NOT-DRAWN", "ANSWER", "SHOWN"] {
+            assert!(out.contains(kept), "{kept} was lost");
+        }
+        assert_eq!(out.matches("Do Q").count(), 3);
+        // Taking the form out of a file to share leaves its comments to their own choice.
+        let form_only = doc
+            .without_hidden(&[Hidden::Forms].into_iter().collect())
+            .unwrap();
+        assert!(readable(&form_only).contains("SIGNED"));
     }
 
     /// A page flattened once draws its fields as `/WqFlat1`, `/WqFlat2`…: a

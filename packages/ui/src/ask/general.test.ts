@@ -35,6 +35,9 @@ describe('a general question', () => {
     'وش يقول هذا الإيميل',
     'كيف أوقع الملف',
     'make me a presentation about our sales',
+    // Asked to be typed where the person writes: shown as an answer instead (the third judge, 2026-12-31).
+    'type my usual greeting',
+    'insert a quote here',
     'do you see my screen?',
     'what do you think about this product?',
     'what do you know about this?',

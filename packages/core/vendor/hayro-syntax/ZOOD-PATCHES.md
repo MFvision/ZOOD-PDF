@@ -17,5 +17,23 @@ allocation is a trap, not an error):
 3. **Picture size cap.** hayro-interpret pads a short picture to the size its
    dictionary claims, so `/Width 4294967295` asked for 12 GB. `Stream::decoded_image`
    now refuses a picture past `MAX_IMAGE_PIXELS` (2^27, `src/object/stream.rs`).
+4. **Whole or real.** `Number::is_integer` (`src/object/number.rs`): an
+   annotation's flags past 31 bits are read by PDFium one way when they are
+   written as a whole number and another when they are a real (2026-12-31).
+5. **A reference to a reference says nothing.** `is_reference`
+   (`src/object/indirect.rs`, and `src/xref.rs` for packed objects): an object
+   that is only `18 0 R` was read as the number 18. A box whose flags stood
+   behind two references was hidden by the number of an object (2027-01-01).
+6. **A dictionary is not the next object's stream.** `parse_fallback`
+   (`src/object/stream.rs`) looked for the word `stream` in all the rest of the
+   file, so a plain dictionary was a stream wherever one came after it, and a
+   ticked box whose pictures are listed in an object of their own was drawn
+   without its tick. It looks no further than `endobj` now (2027-01-01).
+7. **A stream with a wrong length ends at the first word that ends one.**
+   `first_end` (`src/object/stream.rs`): `endstream` or `endobj`, where PDFium
+   ends it. It went on past an `endobj`, and the page's text said more than the
+   page showed (2027-01-01).
 
-Tests: `packages/core/warraq-core/tests/hostile.rs`.
+Tests: `packages/core/warraq-core/tests/hostile.rs`, and `drawn_states.rs`
+beside it for 4, 5 and 6. 7: `damaged_pages.rs`, and in
+`stream.rs` itself.

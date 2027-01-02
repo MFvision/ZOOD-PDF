@@ -1,0 +1,181 @@
+import { normalize } from '../ai/chat/commands';
+import { asksToRemember } from './agent';
+import { acts, withoutReason, withoutWhy } from './reason';
+import { settingFirst } from './settingsBook';
+import { strangeWords } from './vocabulary';
+
+/**
+ * Requests for something no setting does: a file sent, opened or put away,
+ * a person called, a fact remembered. They share words with settings
+ * ("recent files", "email", "remember where I was"), and the lanes that
+ * find a setting by its words took them for one: "send this file to Ahmed
+ * by email" was offered "Clear recent files", and "put the files back as
+ * they were" opened Reset all settings (2026-12-31). The verb the request
+ * starts with, and what it is done to, say it is not about ZOOD's settings;
+ * the tools and the models read it instead. A request that says "setting"
+ * is about Settings all the same.
+ */
+
+const SETTING = /\bsettings?\b|\bpreferences?\b|اعداد|الضبط/;
+
+/** What may stand before the verb: "please", "can you", "I want you to", «لو سمحت», «ابيك». */
+const BEFORE =
+  /^(?:(?:hey|hi|ok|okay|zood|please|pls|just|now|also|and|then|can you|could you|would you|will you|i want you to|i want to|i need to|i need you to|i'd like to|help me|let's|lets|زود|يا زود|لو سمحت|من فضلك|فضلا|ممكن|ابي|ابغي|ابيك|ابغاك|اريد|اريدك|تقدر|الحين) )+/;
+
+// The person's own files and papers. "Files" alone is also what settings are about ("open files in tabs").
+const FILES_EN = String.raw`(?:files?|documents?|docs?|pdfs?|folders?|downloads?|desktop|papers?|invoices?|contracts?|letters?|reports?|receipts?|photos?|pictures|screenshots?)`;
+const FILES_AR = String.raw`(?:ال|لل)?(?:ملف|ملفات|ملفاتي|مستند|مستندات|مستنداتي|مجلد|مجلدات|تنزيلات|تنزيلاتي|سطح المكتب|فاتوره|فواتير|عقد|عقود|تقرير|تقارير|خطاب|ايصال|صور|اوراق)`;
+/** One of them, pointed at: "this file", "the last document", "my invoice". */
+const ONE_EN = String.raw`(?:this|that|these|those|the|my|all|all my|all the)(?: \S+)? ${FILES_EN}`;
+
+const ENGLISH = new RegExp(
+  `^(?:${[
+    // Sent to someone, or someone reached.
+    String.raw`(?:send|email|e-mail|mail|forward|share|text|message|whatsapp) (?!me\b|your\b|settings\b|reports?$|usage\b|crash)\S`,
+    String.raw`(?:reply|respond) (?:to|and|that)\b`,
+    String.raw`(?:tell|inform|notify) (?!me\b|us\b|zood\b|it\b|windows?\b)\S`,
+    // Mail is not ZOOD's, nor are the passwords of other accounts.
+    String.raw`(?:show|open|find|get|check|clear|delete|read)(?: me)? (?:my |the |all )*(?:(?:last|latest|recent|new|unread|old) )?(?:e-?mails?|inbox|messages|mail)\b`,
+    String.raw`(?:reset|change|recover|forgot) (?:my |the )?(?:\S+ )?password (?:for|of|to|on|in) (?!this\b|it\b|(?:the|my) (?:file|pdf|document)\b)\S`,
+    String.raw`make (?:the )?(?:font|text|words|letters) (?:of|in) (?:this|the|my) (?:e-?mail|message|letter|reply)\b`,
+    String.raw`(?:call|phone|ring up|dial) (?!it\b|me\b|remote\b|control\b)\S`,
+    // Put on a calendar, paid, bought.
+    String.raw`(?:book|schedule|cancel) (?:me |us )?(?:a|an|the|my) \S`,
+    String.raw`(?:pay|buy|purchase)\b`,
+    String.raw`order (?:a|an|some|me)\b|order (?:the|my) (?!tools|sections|buttons|sidebar|tabs|pages|cards)\S`,
+    // Opened: one of the person's own files, by which it is.
+    String.raw`(?:open|show|bring up|get)(?: up| me)? (?:the|my|that) (?:last|latest|newest|recent|most recent|previous|same) ${FILES_EN}\b(?! list)`,
+    String.raw`(?:open|bring up)(?: up| me)? (?:the|my|that|this) (?:invoice|contract|letter|report|receipt|document)\b`,
+    String.raw`(?:reopen|find) (?:the|my|that) (?:\S+ )?${FILES_EN}\b`,
+    // The computer's own, and other accounts.
+    String.raw`set (?:a|an|the|my) (?:alarm|timer|reminder)\b`,
+    String.raw`sign (?:me )?(?:in|out)\b`,
+    // Put away, or back.
+    String.raw`(?:tidy|clean|sort|organi[sz]e|arrange)(?: up| out)? (?:my|the|this|these|all)?(?: \S+){0,2} ?${FILES_EN}\b`,
+    String.raw`undo (?:(?:the |that |my |last )*(?:tidy|tidying|sorting|move)|what you did)\b`,
+    String.raw`(?:put|return|move|bring|get)(?: back)? ${ONE_EN}\b.*\b(?:back|were|was|before|to (?:the|my|a)\b|into|in (?:the|my|a) )`,
+    String.raw`(?:copy|move|rename|delete|remove|trash|upload|download) ${ONE_EN}\b(?! list)`,
+    String.raw`note (?:that|down)\b`,
+    // Said by how many: the command to print is "print this".
+    String.raw`print (?:\S+ ){1,3}(?:cop(?:y|ies)|times)\b`,
+  ].join('|')})`,
+);
+
+const ARABIC = new RegExp(
+  `^و?(?:${[
+    String.raw`(?:ارسل|ارسلي|ارسله|ارسلها|ابعث|ابعثه|ابعثي|طرش|رسل|شارك|شاركه)(?:ل[يهـ]?|لي|له|لها|لهم)? \S`,
+    String.raw`(?:دز|دزه|دزها) \S`,
+    String.raw`(?:حول|وجه|مرر)(?: لي)? (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه)`,
+    String.raw`رد (?:علي|ع) (?!ب)\S`,
+    String.raw`(?:اتصل|دق|كلم|راسل) (?:ب|علي |ل)?\S`,
+    String.raw`(?:بلغ|خبر) (?!عن)\S`,
+    String.raw`(?:وريني|ورني|اعرض|افتح|طلع|امسح|احذف|اقرا)(?: لي)? (?:(?:اخر|احدث|كل) )?(?:ال)?(?:ايميل|ايميلات|ايميلاتي|بريد|بريدي|رسائل|رسايل|رسائلي)(?= |$)`,
+    String.raw`(?:غير|بدل|استرجع|نسيت) (?:كلمه|رمز|باسورد)(?: ال)?(?: ?(?:مرور|سر|سري))? (?:حق|حقت|لل|ل|مال|علي|في)\S*`,
+    String.raw`(?:احجز|ادفع|سدد|اشتر|اشتري|اطلب)(?: لي)? \S`,
+    String.raw`(?:افتح|افتحلي|طلع|جيب|هات)(?: لي)? (?:اخر|احدث|اول) (?:ملف|مستند|عقد|فاتوره|تقرير|شي)`,
+    String.raw`(?:افتح|افتحلي|طلع|جيب|هات)(?: لي)? (?:ال)?(?:ملف|مستند|عقد|فاتوره|تقرير)(?: \S+)? ?(?:الاخير|الاخيره|السابق|السابقه|امس|حق|اللي|الي)`,
+    String.raw`(?:افتح|افتحلي|طلع|جيب|هات)(?: لي)? (?:ال)?(?:فاتوره|عقد|تقرير|خطاب)(?= |$)`,
+    String.raw`(?:رتب|رتبلي|نظم|نظف|فضي|فرغ|فرز|افرز|صنف)(?: لي)?(?: \S+){0,2}? ${FILES_AR}(?= |$)`,
+    String.raw`(?:رجع|رجعلي|ارجع|اعد|رد)(?: لي)? (?:(?:هذا|هذه|هذي|كل) )?${FILES_AR}(?= |$)`,
+    String.raw`(?:انقل|انسخ|احذف|امسح|ارفع|حمل|نزل|شيل|حط)(?: لي)? (?:(?:هذا|هذه|هذي|كل|اخر) )?${FILES_AR}(?= |$)(?! الاخيره$| الاخيره من)`,
+    String.raw`(?:غير|عدل|بدل) اسم ${FILES_AR}(?= |$)`,
+  ].join('|')})`,
+);
+
+/** "Remember my …", «تذكر رقمي»: a fact about the person, not where a file was left ("remember my zoom"). */
+const MY_FACT = /^(?:remember|save|keep) (?:my|that my) (?:\S+ )*(?:is|=)\b/;
+
+/**
+ * How ZOOD itself starts: "open my last files at start", «رجع الملفات عند
+ * الفتح». It is a setting, though it speaks of files opened; for a day the
+ * rules above took it away (2026-12-31).
+ */
+const AT_START =
+  /\b(?:at|on|upon|after|every) (?:the )?(?:start|startup|start up|launch|opening|time)\b|\bwhen(?:ever)? (?:it|zood|zood pdf|the app|the program|i open (?:it|zood|the app)) ?(?:opens|starts|launches|is opened)?\b|(?:عند|مع|وقت) (?:ال)?(?:تشغيل|فتح|بدء|بدايه|اقلاع|افتتاح)(?= |$)|(?:لما|اذا|كل ما) (?:افتح|يفتح|يشتغل|اشغل)(?= |$)|^(?:re-?open|restore|bring back) (?:my |the |all )*(?:last|previous|recent) (?:files|documents|tabs)$/;
+
+/** Whether `words` ask for something that no setting of ZOOD's does. */
+export function asksSomethingElse(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  if (!said || SETTING.test(said) || AT_START.test(said)) return false;
+  if (ENGLISH.test(said) || ARABIC.test(said) || MY_FACT.test(said)) return true;
+  return /^(?:remember (?:that|i|i'm|he|she|we|they|his|her)|remind me|wake me|alert me|don ?t forget|don ?t let me forget|make a note|keep in mind)\b|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني|تذكر|لا تنس|سجل عندك|احفظ)/.test(said) && asksToRemember(said);
+}
+
+/**
+ * Another program, or a thing of the computer's or the room's that ZOOD has
+ * no setting for. "Open a new window in Excel" set how ZOOD opens files,
+ * "switch to the English keyboard" changed its language, and «رجّع إعدادات
+ * الراوتر» opened Reset all settings (the third judge, 2026-12-31): the rest
+ * of the sentence was a setting's own words, and the program named was not
+ * looked at. "Convert this to Excel" is a tool's, so "to" is not among the
+ * words before a program; nor is "in windows", which is how files open.
+ */
+const PROGRAM_EN = String.raw`(?:(?:microsoft|ms|google|apple) )?(?:outlook|gmail|e-?mail app|excel|word|power ?point|onenote|teams|slack|skype|webex|chrome|safari|firefox|edge|whatsapp|telegram|signal|snapchat|instagram|facebook|twitter|linkedin|tiktok|youtube|netflix|spotify|maps|photoshop|figma|canva|notion|notepad|calculator|task manager|control panel|the (?:browser|terminal|start menu|taskbar|app store))`;
+const OF_ANOTHER_EN = new RegExp(
+  [
+    // "Set Chrome to open…", "ask Siri to…": another program is the one told.
+    String.raw`\b(?:set|tell|ask|let|force) (?:my |the )?(?:${PROGRAM_EN}|siri|alexa|cortana|copilot|chatgpt|gemini|bixby) to\b`,
+    // "Start from the last page" is about the file in front, not about how ZOOD opens.
+    String.raw`^(?:start|begin) (?:\S+ ){0,2}(?:first|last|second|next) page\b`,
+    // "Open my last tabs when Edge starts": its own start, not ZOOD's.
+    String.raw`\b(?:when|once|after|if|whenever|every time) ${PROGRAM_EN} (?:is |gets )?(?:starts?|opens?|opened|started|launch(?:es|ed)?|runs?|running|closes?|closed)\b`,
+    String.raw`\b(?:in|inside|on|of|from|for|my|the|open|launch|start|close|quit) (?:my |the |this )?${PROGRAM_EN}\b(?! (?:count|list|by word|files?|documents?|sheets?)\b)`,
+    String.raw`\b(?:outlook|gmail|excel|powerpoint|teams|chrome|safari|firefox|whatsapp|telegram|youtube|router|modem|wi-?fi|bluetooth) (?:settings?|preferences|options|app|window|tab)s?\b`,
+    String.raw`\b(?:english|arabic|french|urdu|other|on-?screen) keyboard\b|\bkeyboard (?:language|layout|input|to (?:english|arabic))\b|\bkeyboard(?:'s)? (?:light|backlight)\b`,
+    String.raw`\b(?:the|my|our|on|off) (?:router|modem|wi-?fi|bluetooth|hotspot|music|song|radio|tv|television|lights|air ?con(?:ditioner)?|ac|car|alarm|wallpaper|taskbar|screensaver|ringtone|volume of the (?:music|song|video)|airplane mode)\b|\b(?:desktop|screen|phone|computer|mac|pc) (?:wallpaper|background)\b|^(?:play|pause|stop|skip) (?:the |some |this )?(?:music|song|radio|video)\b|\bwi-?fi\b|\bbluetooth\b`,
+    String.raw`\b(?:switch|change|set|turn|update|restart|shut down) windows\b(?! (?:mode|or tabs)\b)|\b(?:two|2|both) windows\b|\bdesktop icons?\b|\b(?:my|the|this) (?:iphone|ipad|phone|android|laptop|watch)\b(?! (?:as|is|has|gets|keeps)\b)`,
+    // Windows itself, and the computer or the phone as a whole: "turn off windows updates", "make my computer dark".
+    String.raw`\bwindows (?:updates?|animations?|security|defender|firewall|password|account|notifications?|language|theme|sounds?|search|explorer|licen[cs]e|key|store|10|11)\b|(?<!\b(?:files?|documents?|pdfs?|tabs?|pages?|open|separate)\b.*)\b(?:in|on|for) windows$`,
+    String.raw`\b(?:put|make|set|turn|switch|keep|restart|lock|unlock|clean|speed up|slow down|shut|mute|reset|restore|update|connect) (?:off |on |down )?(?:my|the|this) (?:computer|pc|mac|macbook|desktop|phone|mobile|tablet)\b`,
+    String.raw`\blanguage (?:of|for|on|in) (?:my|the|this) keyboard\b|\b(?:brightness|resolution) of (?:my|the|this) (?:screen|monitor|display)\b|\bscreen brightness\b|\bhidden files\b|\b(?:record|share|capture) (?:my|the|this) screen\b|\b(?:other|second|next) (?:monitor|screen|display)\b|\b(?:projector|headset volume)\b|\b(?:table|picture|image|photo|title|heading|paragraph|logo|column|row|cell|chart) (?:in|on|of|from) (?:this|the|my|that)\b|\b(?:mouse|headphones?|speakers?|webcam|usb|voice ?mail)\b|\bmy keyboard\b(?! shortcuts?)`,
+    String.raw`\bmy status\b|\bin (?:this|my|the|that) (?:word|excel|powerpoint|google) (?:file|document|doc|sheet|slide)\b|\b(?:in|of|inside) (?:this|the|my) (?:\S+ )?(?:e-?mail|message|letter|chat|browser|website|video)\b`,
+  ].join('|'),
+);
+const PROGRAM_AR = String.raw`(?:اوتلوك|جيميل|اكسل|وورد|بوربوينت|باوربوينت|تيمز|كروم|سفاري|فايرفوكس|ايدج|واتساب|واتس اب|واتس|تليجرام|تلقرام|سناب|سناب شات|انستقرام|انستا|تويتر|فيسبوك|لينكدان|يوتيوب|نتفلكس|قوقل|خرايط|خرائط|متصفح)`;
+const THING_AR = String.raw`(?:كيبورد|راوتر|مودم|واي فاي|وايفاي|بلوتوث|موسيقي|اغنيه|راديو|تلفزيون|مكيف|انوار|سياره|منبه|نغمه)`;
+const OF_ANOTHER_AR = new RegExp(
+  [
+    String.raw`(?:^| )(?:خل|خلي|قل ل|قول ل|قولي ل|اسال|اسالي) ?(?:ال)?(?:${PROGRAM_AR}|سيري|اليكسا|كوبايلت|شات جي بي تي) [يت][ء-ي]{2,}(?= |$)`,
+    String.raw`^(?:ابدا|ابدي) (?:\S+ )?(?:ب|من )?(?:اول|اخر|ثاني) صفحه(?= |$)`,
+    String.raw`(?:^| )(?:لما|اذا|وقت ما|كل ما|بعد ما|عند) \S+ (?:ال)?${PROGRAM_AR}(?= |$)`,
+    String.raw`(?:^| )(?:في|ب|من|علي|حق|حقت|مال|داخل|تطبيق|برنامج|افتح|شغل|سكر|اقفل|قفل) ?(?:ال)?${PROGRAM_AR}(?= |$)`,
+    // «البوربوينت» with its article is the program; «حوله وورد» is ZOOD's own tool.
+    String.raw`(?:^| )(?:بال|ال)${PROGRAM_AR}(?= |$)`,
+    String.raw`(?:^| )(?:و|ب|ل|لل|بال|ال)?${THING_AR}(?= |$)`,
+    String.raw`(?:^| )لغه (?:ال)?(?:لوحه (?:ال)?مفاتيح|كتابه بالكيبورد)|(?:^| )(?:حول|غير|بدل)(?: ال| )لوحه (?:ال)?مفاتيح (?:ل|لل|الي)\S`,
+    String.raw`(?:^| )خلفيه (?:ال)?(?:جهاز|كمبيوتر|لابتوب|جوال|سطح المكتب|شاشه)(?= |$)|(?:^| )(?:لغه|اعدادات|صوت|شاشه|خط|ثيم) (?:ال)?(?:جوال|جوالي|ايفون|ايباد|لابتوب)(?= |$)`,
+    // «خل الجوال ليلي», «خل الكمبيوتر داكن»: the phone or the computer itself. As a remote it is ZOOD's.
+    String.raw`(?:^| )(?:خل|خلي|حول|حط|شغل|طف|طفي|اطفي|قفل|اقفل|سرع|نظف|حدث|اشحن|صفر)(?: ال| )(?:جوال|جوالي|موبايل|تلفون|هاتف|ايفون|ايباد|تابلت|كمبيوتر|كمبيوتري|لابتوب|لابتوبي|ماك)(?= |$)(?!.*(?:ريموت|تحكم))`,
+    String.raw`(?:^| )(?:خفف|ارفع|زيد|زود|نقص|قلل|قوي|نزل|غير|عدل) (?:ال)?(?:اضاءه|سطوع|نور|دقه) (?:ال)?(?:شاشه|جهاز|كمبيوتر)(?= |$)|(?:^| )(?:ال)?ماوس(?= |$)|(?:^| )(?:سجل|صور|شارك) (?:ال)?شاشه(?= |$)|(?:^| )(?:ال)?شاشه (?:ال)?(?:ثانيه|تانيه|اخرى|اخري)(?= |$)|(?:^| )(?:ال|لل)?ويندوز(?= |$)`,
+    // In a PDF editor «النموذج» is the form in front, and only in its settings a model: «امسح النموذج» empties the form.
+    String.raw`^(?:امسح|فضي|فرغ|نظف|احذف|عب|عبي|املا|اطبع|احفظ|ارسل) (?:ال|هال|هذا ال)?نموذج$`,
+    String.raw`(?:^| )(?:ال)?بريد (?:ال)?صوتي(?= |$)`,
+    String.raw`(?:^| )(?:في|من|داخل) (?:هذا |هذه |هذي )?(?:ال)?(?:ايميل|رساله|بريد|محادثه|فيديو)(?= |$)`,
+  ].join('|'),
+);
+/** "Reset it", «رجعه»: what "it" is was not said, and it is never all of the settings. */
+const WHICH = /^(?:reset|restore|clear|delete|erase|wipe|remove|undo) (?:it|this|that|them|these|those)$|^(?:رجعه|رجعها|امسحه|امسحها|احذفه|احذفها|صفره|صفرها|شيله|شيلها)$/;
+/** A question no word at its start gives away: «من كتب…», and one asked at the end, «صوتي تعبان وش أشرب». */
+const ASKED_AR = /^(?:من|مين) (?!(?:اليوم|الحين|الان|بكره|بعد|قبل|هنا|غير|دون|فضلك|وين|اين|فين|خلال|ال))[ء-ي]{3,}(?= )| (?:وش|ايش|شو) (?:ا|ن)[ء-ي]{2,5}$/;
+
+/**
+ * Whether `words` are about another program or the computer itself, and not
+ * about ZOOD's settings: one is named, or a word is among them that none of
+ * ZOOD's settings and commands has (`vocabulary.ts`).
+ */
+export function asksOfAnother(words: string): boolean {
+  // Longer than this is a text to work on, not a request for a setting.
+  if (words.length > 500) return true;
+  const said = normalize(withoutReason(words)).replace(BEFORE, '');
+  if (!said || /\bzood\b|زود/.test(said)) return false;
+  // "Light theme please, the projector washes it out": the setting is asked for whole before the comma, and what follows is why.
+  const [head = '', why = ''] = words.split(/\s*[,،;؛.]\s+/, 2);
+  if (why && acts(why) === 0 && !/^(?:in|on|for|from|at|inside|of|when|but|and|في|ب|علي|على|من|حق|لما|بس)(?:\s|$)/i.test(why.trim()) && settingFirst(head)) return namesAnother(normalize(head).replace(BEFORE, ''));
+  if (WHICH.test(said) || ASKED_AR.test(said) || strangeWords(said).length > 0) return true;
+  return [said, normalize(withoutWhy(words)).replace(BEFORE, '')].some(namesAnother);
+}
+
+/** Whether another program or a thing of the computer's is named in `said`, as compared; an unknown word alone says nothing here. */
+export function namesAnother(said: string): boolean {
+  return OF_ANOTHER_EN.test(said) || OF_ANOTHER_AR.test(said);
+}

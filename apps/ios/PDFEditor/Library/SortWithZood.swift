@@ -336,8 +336,11 @@ struct SortView: View {
         for suggestion in suggestions where chosen.contains(suggestion.id) {
             switch suggestion {
             case let .merge(files, name):
+                // All of them or none: the originals are put away afterwards,
+                // so a file left out of the PDF would be missed by nobody.
                 let parts = files.compactMap { try? Data(contentsOf: current($0)) }
-                if let reply = try? await Core.callStatic(op: "pages.combine", args: "{}", blobs: parts),
+                if parts.count == files.count,
+                   let reply = try? await Core.callStatic(op: "pages.combine", args: "{}", blobs: parts),
                    let bytes = reply.blobs.first {
                     let target = library.freeName(for: "\(name).pdf", in: folder)
                     if (try? bytes.write(to: target)) != nil {
@@ -349,13 +352,20 @@ struct SortView: View {
             case let .split(file, parts):
                 guard let bytes = try? Data(contentsOf: current(file)), let core = try? await Core.open(bytes: bytes) else { continue }
                 let base = file.deletingPathExtension().lastPathComponent
+                var written: [URL] = []
                 for (k, pages) in parts.enumerated() {
                     if let reply = try? await core.call(op: "pages.extract", args: PagesArgs(pages: pages)), let part = reply.blobs.first {
                         let target = library.freeName(for: "\(base) - \(k + 1).pdf", in: folder)
-                        if (try? part.write(to: target)) != nil { made.append(target) }
+                        if (try? part.write(to: target)) != nil { written.append(target) }
                     }
                 }
                 await core.close()
+                // The original is put away only when every part of it is a file.
+                guard written.count == parts.count else {
+                    for file in written { try? fm.removeItem(at: file) }
+                    continue
+                }
+                made += written
                 move(current(file), to: trash.appending(path: UUID().uuidString + ".pdf"))
             case let .rename(file, to):
                 let target = library.freeName(for: "\(to).pdf", in: current(file).deletingLastPathComponent())

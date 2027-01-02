@@ -120,7 +120,7 @@ function FindAndRedact() {
         <Icon of={FileSearch} />
         {t('redact.search.title')}
       </h4>
-      <form className="redact-form" onSubmit={(event) => void search(event)}>
+      <form noValidate className="redact-form" onSubmit={(event) => void search(event)}>
         <label className="field">
           <span>{t('redact.search.query')}</span>
           <input className="text-input" type="search" dir="auto" value={query} disabled={!ready || busy} onChange={(event) => setQuery(event.target.value)} />
@@ -261,9 +261,9 @@ function HiddenInformation() {
       if (result.refused || !blobs[0]) throw new Error('E_EDIT: refused');
       // A file written whole replaces the open one in both views, as an
       // applied redaction does: what is saved next is built on it, so no
-      // earlier revision comes back.
+      // earlier revision comes back — nor does Undo bring it back.
       const written = blobs[0];
-      await services.replaceFile(written.slice(0), bytes);
+      await services.replaceFile(written.slice(0), bytes, { forgetHistory: true });
       setReport(await inspect(written));
       setChosen(new Set());
       setDone(true);

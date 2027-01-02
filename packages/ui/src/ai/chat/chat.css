@@ -433,7 +433,8 @@
 }
 
 .ai-chip:disabled {
-  color: var(--tertiary-label);
+  color: var(--secondary-label);
+  opacity: 1;
 }
 
 /* The input: one rounded field with its button inside, growing to a few lines. */
@@ -474,6 +475,15 @@
 
 .ai-input::placeholder {
   color: var(--tertiary-label);
+}
+
+.ai-talk.icon-btn {
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  color: var(--secondary-label);
+  border-radius: 50%;
 }
 
 .ai-send.icon-btn {

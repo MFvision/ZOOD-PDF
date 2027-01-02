@@ -434,7 +434,7 @@ function TypeBox({ onSent }: { onSent: () => void }) {
   useEffect(() => field.current?.focus(), []);
   const examples: TKey[] = ['tour.ask.example1', 'tour.ask.example2', 'tour.ask.example3'];
   return (
-    <form
+    <form noValidate
       className="ask-type-mock"
       onSubmit={(event) => {
         event.preventDefault();

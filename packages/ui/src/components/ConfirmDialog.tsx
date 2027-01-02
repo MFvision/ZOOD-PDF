@@ -17,25 +17,27 @@ interface ConfirmDialogProps {
   action: string;
   /** The action button's picture; a bin unless said otherwise. */
   icon?: LucideIcon;
+  /** Undo takes it back: the line that says it cannot be is left out. */
+  undoable?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /**
- * The app's own question before something that cannot be taken back: in the
- * interface's language and direction, unlike the browser's confirm() box.
+ * The app's own question before something that cannot be taken back, or that
+ * changes more than was asked for (`undoable`): in the interface's language and direction, unlike the browser's confirm() box.
  * Escape, the close box or Cancel all leave things as they are.
  *
  * It is drawn beside the window's other dialogs, never inside the one that
  * asked: a question from a Settings page was laid out as a part of Settings
  * (squeezed into its top, its last line cut off).
  */
-export function ConfirmDialog({ open, title, body, action, icon = Trash2, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, body, action, icon = Trash2, undoable = false, onConfirm, onCancel }: ConfirmDialogProps) {
   const t = useT();
   const dialog = (
     <Dialog open={open} title={title} onClose={onCancel}>
       <p>{body}</p>
-      <p className="tool-panel-note">{t('confirm.cannotUndo')}</p>
+      {!undoable && <p className="tool-panel-note">{t('confirm.cannotUndo')}</p>}
       <div className="dialog-actions">
         <IconButton label={t('confirm.cancel')} icon={<Icon of={X} />} showLabel onClick={onCancel} />
         <IconButton
@@ -57,6 +59,7 @@ interface ConfirmRequest {
   body: ReactNode;
   action: string;
   icon?: LucideIcon;
+  undoable?: boolean;
 }
 
 /**
@@ -86,6 +89,7 @@ export function useConfirm(): { ask: (request: ConfirmRequest) => Promise<boolea
       body={request?.body ?? ''}
       action={request?.action ?? ''}
       icon={request?.icon}
+      undoable={request?.undoable}
       onConfirm={() => finish(true)}
       onCancel={() => finish(false)}
     />

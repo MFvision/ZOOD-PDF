@@ -41,17 +41,23 @@ pub fn unsaved_report(window: WebviewWindow, state: State<'_, UnsavedState>, cou
     }
 }
 
-/// Documents with unsaved changes across every open window.
-#[tauri::command]
+/// Documents with unsaved changes across every open window, for "Update
+/// now". Each window is asked first (`quit::ask_pages`): one that was too
+/// busy to answer counts as one document that may have them. Off the main
+/// thread, which the answers come in on.
+#[tauri::command(async)]
 pub fn unsaved_total(app: AppHandle, state: State<'_, UnsavedState>) -> u32 {
-    let Ok(mut counts) = state.0.lock() else {
-        return 0;
-    };
-    total_open(&mut counts, |label| app.get_webview_window(label).is_some())
+    let answers = crate::quit::ask_pages(&app, crate::quit::windows_to_ask(&app));
+    let reported = state
+        .0
+        .lock()
+        .map(|mut counts| total_open(&mut counts, |label| app.get_webview_window(label).is_some()))
+        .unwrap_or(0);
+    reported.max(answers.unsaved().saturating_add(answers.silent()))
 }
 
 /// A window never reports more documents than it can hold tabs.
-const MAX_TABS_PER_WINDOW: u32 = 64;
+pub(crate) const MAX_TABS_PER_WINDOW: u32 = 64;
 
 /// The sum over windows still open; a closed window's entry is dropped.
 pub(crate) fn total_open(counts: &mut HashMap<String, u32>, open: impl Fn(&str) -> bool) -> u32 {

@@ -447,6 +447,7 @@ const SECTION_NAME: Record<HomeSection, TKey> = {
 export function HomePage() {
   const { t } = useI18n();
   const services = useServices();
+  const confirm = useConfirm();
   const settings = useSettings();
   const [systemName, setSystemName] = useState('');
   useEffect(() => {
@@ -461,6 +462,7 @@ export function HomePage() {
   const sections = useMemo(() => settings.homeSections.filter((one) => one !== 'clouds'), [settings.homeSections]);
   return (
     <>
+      {confirm.dialog}
       <Group title={t('prefs.greeting')}>
         <Toggle label={t('prefs.greeting')} hint={t('prefs.greetingHint')} checked={settings.greeting} onChange={(greeting) => set({ greeting })} />
         <TextSetting
@@ -517,8 +519,12 @@ export function HomePage() {
           hint={t('prefs.clearRecentHint')}
           action={t('prefs.clear')}
           onClick={() => {
-            services.clearRecent();
-            forgetRecentPath();
+            // Asked, as the other two that empty something: Ask ZOOD lights this button for "clear my recent files".
+            void confirm.ask({ title: t('prefs.clearRecent'), body: t('prefs.clearRecentHint'), action: t('prefs.clear') }).then((yes) => {
+              if (!yes) return;
+              services.clearRecent();
+              forgetRecentPath();
+            });
           }}
         />
       </Group>
@@ -708,6 +714,12 @@ export function QuickPage() {
           />
           <Toggle label={t('quick.settings.background')} hint={t('quick.settings.backgroundNote')} checked={ring.background} onChange={(on) => changeRing({ background: on })} />
           <Toggle label={t('quick.settings.dropZone')} hint={t('quick.settings.dropZoneNote')} checked={ring.dropZone !== false} onChange={(on) => changeRing({ dropZone: on })} />
+        </Group>
+      )}
+      {/* Quick View is File Explorer's: a Mac has its own, built in. */}
+      {ring && menu && menu.kind === 'registry' && (
+        <Group title={t('peek.title')}>
+          <Toggle label={t('quick.settings.quickView')} hint={t('quick.settings.quickViewNote')} checked={ring.quickView !== false} onChange={(on) => changeRing({ quickView: on })} />
         </Group>
       )}
       {ring && ring.dropZone !== false && <DropPanelSettings />}

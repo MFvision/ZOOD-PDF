@@ -53,6 +53,8 @@ export interface ParagraphInfo {
   readonly added?: boolean;
   /** How far its lines run from where they start before they go on to the next; none when they run on into the free room beside them. */
   readonly run?: number | null;
+  /** How far its letters and marks start outside its box: past the left, top, right and bottom edge. */
+  readonly reach?: ArrayLike<number>;
   free(): void;
 }
 
@@ -150,6 +152,26 @@ export interface TextLineData {
    */
   font?: { family: string; weight: number; italic: boolean };
   size?: number;
+  /** Export only (`export.lines`): the stretches of the line that are set alike. */
+  runs?: TextRunData[];
+  /** With `runs`: where most of its letters stand, down the page. */
+  baseline?: number;
+}
+
+/** Letters `from` up to `to` (UTF-16 offsets into the line) and what they are set in. */
+export interface TextRunData {
+  from: number;
+  to: number;
+  font?: { family: string; weight: number; italic: boolean };
+  /** Points. */
+  size: number;
+  /** `RRGGBB`; absent for a pattern, and for text that is not seen. */
+  color?: string;
+  /** Smaller and off the line: 1 above it, -1 under it. */
+  raised?: number;
+  /** A line is drawn under it, or through it. */
+  underline?: boolean;
+  strike?: boolean;
 }
 
 /** Letters `from` up to `to` (UTF-16 offsets into the text) link to `uri`. */
@@ -203,6 +225,12 @@ export interface ParagraphData {
    * (`text.room`). Absent from a core that does not say.
    */
   run?: number | null;
+  /**
+   * How far outside its box the points its letters and marks are drawn from
+   * lie, in points: past its left, top, right and bottom edge. Absent from a
+   * core that does not say.
+   */
+  reach?: readonly number[];
 }
 
 /** Parsed result of `replace_paragraph`. */

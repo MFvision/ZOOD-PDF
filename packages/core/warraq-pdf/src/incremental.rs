@@ -6,9 +6,10 @@
 //! that: the original bytes stay byte-for-byte intact and become the prefix of
 //! the new file, so anything we failed to parse survives untouched, and a reader
 //! that cannot use our update can still fall back to the previous revision.
-use crate::{Error, PdfDocument, Result};
+use crate::{mend, Error, PdfDocument, Result};
+use lopdf::xref::XrefEntry;
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How the previous revision recorded its cross-reference information.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +149,7 @@ fn find_last(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// Write a PDF object. We serialize ourselves rather than reaching into
 /// `lopdf`'s private writer, which also lets us guarantee plain decimal reals
 /// (PDF forbids exponent notation) and byte-exact stream bodies.
-fn write_object(out: &mut Vec<u8>, object: &Object) {
+pub(crate) fn write_object(out: &mut Vec<u8>, object: &Object) {
     match object {
         Object::Null => out.extend_from_slice(b"null"),
         Object::Boolean(b) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
@@ -244,6 +245,16 @@ fn serialize(id: ObjectId, object: &Object) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// What an index says of one object.
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    Free,
+    /// Its generation, and its place in the file.
+    At(u16, usize),
+    /// The object stream it is kept in, and which one of it.
+    In(u32, u16),
+}
+
 /// Group ids into consecutive runs, as an xref subsection needs them.
 fn runs(ids: &BTreeSet<u32>) -> Vec<(u32, Vec<u32>)> {
     let mut out: Vec<(u32, Vec<u32>)> = vec![];
@@ -296,14 +307,14 @@ impl PdfDocument {
         if !out.ends_with(b"\n") {
             out.push(b'\n');
         }
-        let mut offsets: Vec<(u32, u16, usize)> = vec![];
+        let mut entries: BTreeMap<u32, Entry> = BTreeMap::new();
         for id in &dirty {
             let gen = self
                 .doc
                 .objects
-                .keys()
-                .find(|(n, _)| n == id)
-                .map(|(_, g)| *g)
+                .range((*id, 0)..=(*id, u16::MAX))
+                .next()
+                .map(|((_, g), _)| *g)
                 .unwrap_or(0);
             let Ok(object) = self.doc.get_object((*id, gen)) else {
                 continue;
@@ -318,13 +329,22 @@ impl PdfDocument {
                 }
                 None => object,
             };
-            offsets.push((*id, gen, out.len()));
+            entries.insert(*id, Entry::At(gen, out.len()));
             out.extend_from_slice(&serialize((*id, gen), object)?);
         }
-        if offsets.is_empty() {
+        if entries.is_empty() {
             return Ok(self.original_bytes().to_vec());
         }
-        let written: BTreeSet<u32> = offsets.iter().map(|(id, _, _)| *id).collect();
+        let whole = !self.lost.is_empty();
+        let (header, style) = match whole {
+            true => self.add_what_stands(&mut entries, style),
+            false => (0, style),
+        };
+        let prev = match whole {
+            true => String::new(),
+            false => format!(" /Prev {prev}"),
+        };
+        let written: BTreeSet<u32> = entries.keys().copied().collect();
         let max_id = written.iter().copied().max().unwrap_or(0);
         let size = self.doc.max_id.max(max_id) + 1;
         let mut trailer_refs = self.trailer_refs();
@@ -334,19 +354,22 @@ impl PdfDocument {
             trailer_refs.push_str(" /Encrypt ");
             trailer_refs.push_str(&String::from_utf8_lossy(&entry));
         }
-        let xref_offset = out.len();
+        let xref_offset = out.len() - header;
         match style {
             XrefStyle::Table => {
                 out.extend_from_slice(b"xref\n");
                 for (start, ids) in runs(&written) {
                     out.extend_from_slice(format!("{} {}\n", start, ids.len()).as_bytes());
                     for id in ids {
-                        let (_, gen, off) =
-                            offsets.iter().find(|(i, _, _)| *i == id).copied().unwrap();
-                        out.extend_from_slice(format!("{off:010} {gen:05} n \n").as_bytes());
+                        let line = match entries[&id] {
+                            Entry::At(gen, off) => format!("{:010} {gen:05} n \n", off - header),
+                            // None is kept in a stream here: then this is one.
+                            _ => "0000000000 65535 f \n".to_string(),
+                        };
+                        out.extend_from_slice(line.as_bytes());
                     }
                 }
-                out.extend_from_slice(format!("trailer\n<< /Size {size}{trailer_refs} /Prev {prev} >>\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes());
+                out.extend_from_slice(format!("trailer\n<< /Size {size}{trailer_refs}{prev} >>\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes());
             }
             XrefStyle::Stream => {
                 // one more object: the cross-reference stream itself
@@ -358,22 +381,22 @@ impl PdfDocument {
                 for (start, ids) in runs(&with_self) {
                     index.push(format!("{} {}", start, ids.len()));
                     for id in ids {
-                        let (off, gen) = if id == xref_id {
-                            (xref_offset, 0u16)
-                        } else {
-                            offsets
-                                .iter()
-                                .find(|(i, _, _)| *i == id)
-                                .map(|(_, g, o)| (*o, *g))
-                                .unwrap()
+                        let entry = match entries.get(&id) {
+                            Some(entry) => *entry,
+                            None => Entry::At(0, xref_offset + header),
                         };
-                        rows.push(1);
-                        rows.extend_from_slice(&(off as u32).to_be_bytes());
-                        rows.extend_from_slice(&gen.to_be_bytes());
+                        let (kind, place, more) = match entry {
+                            Entry::Free => (0, 0, u16::MAX),
+                            Entry::At(gen, off) => (1, (off - header) as u32, gen),
+                            Entry::In(container, index) => (2, container, index),
+                        };
+                        rows.push(kind);
+                        rows.extend_from_slice(&place.to_be_bytes());
+                        rows.extend_from_slice(&more.to_be_bytes());
                     }
                 }
                 let dict = format!(
-                    "<< /Type /XRef /Size {} /W [1 4 2] /Index [{}]{} /Prev {} /Length {} >>",
+                    "<< /Type /XRef /Size {} /W [1 4 2] /Index [{}]{}{} /Length {} >>",
                     xref_id + 1,
                     index.join(" "),
                     trailer_refs,
@@ -388,6 +411,47 @@ impl PdfDocument {
             }
         }
         Ok(out)
+    }
+
+    /// For a file whose own index has objects at the wrong place: adds all
+    /// that stands where it is said to, and what was found elsewhere, so that
+    /// the index written needs none before it. The screen's engine looks at
+    /// the oldest one first, and one that is wrong makes it go through the
+    /// whole file instead: a string left open in there then took everything
+    /// that was appended (L66). Gives where the file's header stands, which
+    /// places are counted from, and the kind of index that can hold it all.
+    fn add_what_stands(
+        &self,
+        entries: &mut BTreeMap<u32, Entry>,
+        style: XrefStyle,
+    ) -> (usize, XrefStyle) {
+        let file = self.original_bytes();
+        let header = mend::header_at(file);
+        for place in &self.lost {
+            let entry = Entry::At(place.generation, place.at);
+            entries.entry(place.number).or_insert(entry);
+        }
+        let mut style = style;
+        for (&number, entry) in &self.doc.reference_table.entries {
+            let entry = match *entry {
+                XrefEntry::Normal { offset, .. } => {
+                    let stands = mend::object_header(&file[header..], offset as usize);
+                    let stands = stands.filter(|((own, _), _)| *own == number);
+                    stands
+                        .map(|((_, generation), _)| Entry::At(generation, offset as usize + header))
+                }
+                XrefEntry::Compressed { container, index } => Some(Entry::In(container, index)),
+                _ => None,
+            };
+            if let Some(entry) = entry.filter(|_| number > 0) {
+                let entry = entries.entry(number).or_insert(entry);
+                if matches!(entry, Entry::In(..)) {
+                    style = XrefStyle::Stream;
+                }
+            }
+        }
+        entries.insert(0, Entry::Free);
+        (header, style)
     }
 }
 

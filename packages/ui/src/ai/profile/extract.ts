@@ -1,6 +1,6 @@
 import { fitsTarget, isEmail, isPrivate, isSaudiIban, isSaudiMobile, latinDigits, looksLikeCard } from './learn';
 import type { Lesson } from './learn';
-import { LIMITS, targetFor, valueOf } from './wallet';
+import { LIMITS, readLabel, targetFor, valueOf } from './wallet';
 import type { Target, WalletProfile } from './wallet';
 
 /**
@@ -50,7 +50,7 @@ function labelled(label: string, value: string): { target: Target; value: string
   if (!clean || looksLikeCard(clean) || !fitsTarget(target, clean)) return null;
   if (FREE.includes(target) && (clean.length > 60 || clean.split(' ').length > 8 || /\d{5,}/.test(clean))) return null;
   // A value that is itself a label ("Name:  Mobile:") is the next column's heading, not this one's value.
-  if (targetFor(clean, {})) return null;
+  if (readLabel(clean, {}) !== null) return null;
   return { target, value: clean };
 }
 

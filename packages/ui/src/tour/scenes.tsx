@@ -7,6 +7,7 @@ import {
   Folder,
   Languages,
   MessageCircle,
+  Mic,
   MousePointer2,
   PenLine,
   RotateCcw,
@@ -19,6 +20,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { canTalk } from '../ai/talk/host';
 import { Icon } from '../components/Icon';
 import { ZoodMark } from '../components/ZoodMark';
 import { useReducedMotion } from '../components/useReducedMotion';
@@ -34,6 +36,7 @@ import { useRemoteView } from '../remote/store';
 import { LookPreview } from '../settings/LookPreview';
 import type { SectionId } from '../settings/SettingsWindow';
 import type { ChapterId } from './chapters';
+import { SpacePractice } from './peekScene';
 import { isApplePlatform } from '../shell/menuModel';
 import { useAppDispatch, useAppState } from '../state/AppContext';
 import { BASE_LOOK_IDS } from '../state/preferences';
@@ -400,18 +403,20 @@ const PRACTICE_RUN_MS = 1400;
 
 export function QuickScene({ onPractised, onSettings }: { onPractised: () => void; onSettings: (section: SectionId) => void }) {
   const { t } = useI18n();
-  const [part, setPart] = useState<'menu' | 'ring'>('menu');
+  const [part, setPart] = useState<'menu' | 'ring' | 'space'>('menu');
+  // Quick View is File Explorer's: a Mac has its own, built in.
+  const parts = isApplePlatform() ? (['menu', 'ring'] as const) : (['menu', 'ring', 'space'] as const);
   return (
     <div className="tour-scene">
       <div className="tour-choice" role="tablist" aria-label={t('tour.ch.quick')}>
-        {(['menu', 'ring'] as const).map((one) => (
+        {parts.map((one) => (
           <button key={one} type="button" role="tab" aria-selected={part === one} className="tour-choice-item" onClick={() => setPart(one)}>
-            {t(one === 'menu' ? 'tour.quick.tabMenu' : 'tour.quick.tabRing')}
+            {t(one === 'menu' ? 'tour.quick.tabMenu' : one === 'ring' ? 'tour.quick.tabRing' : 'tour.quick.tabSpace')}
           </button>
         ))}
       </div>
       <div key={part} className="tour-part">
-        {part === 'menu' ? <RightClickDemo /> : <RingPractice onPractised={onPractised} />}
+        {part === 'menu' ? <RightClickDemo /> : part === 'ring' ? <RingPractice onPractised={onPractised} /> : <SpacePractice />}
       </div>
       <button type="button" className="link-btn tour-link" onClick={() => onSettings('quick')}>
         {t('tour.quickSettings')}
@@ -843,7 +848,7 @@ function AiChatPart() {
       <div>
         <Steps steps={steps} phase={phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : 3)} />
         {!playing && <Replay onClick={replay} />}
-        <form
+        <form noValidate
           className="tour-try"
           onSubmit={(event) => {
             event.preventDefault();
@@ -912,21 +917,23 @@ function AiChatPart() {
 
 function AiDocumentPart() {
   const { t } = useI18n();
-  const { phase, pick, playing, replay } = usePhases(4, 2000);
+  const [talks] = useState(canTalk);
+  const { phase, pick, playing, replay } = usePhases(talks ? 5 : 4, 2000);
   const steps: { icon: LucideIcon; text: TKey }[] = [
     { icon: Sparkles, text: 'tour.ai.p1' },
     { icon: Volume2, text: 'tour.ai.p2' },
+    ...(talks ? [{ icon: Mic, text: 'tour.ai.p5' } as const] : []),
   ];
   const words = t('tour.ai.answer').split(' ');
   return (
     <div className="tour-split">
       <div>
-        <Steps steps={steps} phase={phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : 3)} />
+        <Steps steps={steps} phase={phase >= 4 ? 2 : phase >= 3 ? 1 : 0} onPick={(n) => pick(n === 0 ? 2 : n === 1 ? 3 : 4)} />
         {!playing && <Replay onClick={replay} />}
       </div>
       <div className="tour-stage">
         <Glow />
-        <div className="chat-mock" data-phase={phase} aria-hidden="true">
+        <div className="chat-mock" data-phase={Math.min(phase, 3)} aria-hidden="true">
           <span className="chat-q">{t('tour.ai.question')}</span>
           <span className="chat-typing">
             <i />

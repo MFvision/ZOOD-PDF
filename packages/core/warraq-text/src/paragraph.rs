@@ -47,6 +47,85 @@ fn ends_sentence(text: &str) -> bool {
         .ends_with(['.', '؟', '?', '!', '۔', ':', '…'])
 }
 
+/// The marker an item of a list begins with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Marker {
+    /// A sign no sentence begins with.
+    Bullet,
+    Dash,
+    /// A number or a letter, which may begin a line by chance.
+    Count,
+}
+
+/// The marker a line of text begins with, words after it: a bullet, a dash,
+/// "1.", "2)", "(3)", "5.1", "4-", "a)" or "أ-".
+pub fn list_marker(text: &str) -> Option<Marker> {
+    let text = text.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}')
+    });
+    let is_digit = |c: char| matches!(c, '0'..='9' | '\u{660}'..='\u{669}' | '\u{6F0}'..='\u{6F9}');
+    // Some set no space after the number: "10.Who pays?"
+    let digits = text.chars().take_while(|c| is_digit(*c)).count();
+    let mut after = text.chars().skip(digits);
+    if (1..=3).contains(&digits)
+        && matches!(after.next(), Some('.' | ')' | '-'))
+        && after.next().is_some_and(char::is_alphabetic)
+    {
+        return Some(Marker::Count);
+    }
+    let (word, rest) = text.split_once(char::is_whitespace)?;
+    if rest.trim().is_empty() {
+        return None;
+    }
+    let mut letters = word.chars();
+    let (first, second) = (letters.next()?, letters.next());
+    if second.is_none() {
+        return match first {
+            '•'
+            | '◦'
+            | '▪'
+            | '▫'
+            | '■'
+            | '□'
+            | '●'
+            | '○'
+            | '‣'
+            | '⁃'
+            | '➢'
+            | '➤'
+            | '❖'
+            | '✓'
+            | '✔'
+            | '·'
+            | '\u{E000}'..='\u{F8FF}' => Some(Marker::Bullet),
+            '-' | '–' | '—' | '*' => Some(Marker::Dash),
+            _ => None,
+        };
+    }
+    // Either bracket on either side: one in an Arabic line is drawn the other
+    // way round, and not every file says which was meant. Laws number their
+    // clauses between quotation marks.
+    let closes = |c: char| matches!(c, ')' | '(' | '’' | '‘' | '\'' | '"' | '”' | '“');
+    let body = word.strip_prefix(closes).unwrap_or(word);
+    let marked = body.trim_end_matches(|c| closes(c) || matches!(c, '.' | '-' | '–' | '/' | ':'));
+    let ended = marked.len() < body.len();
+    let number = |part: &str| (1..=3).contains(&part.chars().count()) && part.chars().all(is_digit);
+    // 2027. ends a sentence, and 3.5 is a figure in one.
+    let parts = marked.split('.').count();
+    if marked.split('.').all(number) && (ended || parts > 2) {
+        return Some(Marker::Count);
+    }
+    // One letter, or the parts of an item that has a number or a letter of
+    // its own: "a)", "16b.", "ج2-".
+    let letter = |c: &char| c.is_alphabetic() && !matches!(c, 'ـ');
+    let letters = marked.chars().filter(letter).count();
+    let digits = marked.chars().filter(|c| is_digit(*c)).count();
+    let known = marked
+        .chars()
+        .all(|c| letter(&c) || is_digit(c) || c == 'ـ');
+    (ended && known && letters == 1 && digits <= 2).then_some(Marker::Count)
+}
+
 /// Group lines (as returned by `reconstruct_lines`, ordered top to bottom) into paragraphs.
 ///
 /// First the column: lines of one direction and size, a line's height or so
@@ -61,7 +140,7 @@ pub fn detect_paragraphs(lines: &[TextLine]) -> Vec<Paragraph> {
         while end < lines.len() && same_column(&lines[end - 1], &lines[end]) {
             end += 1;
         }
-        for range in paragraphs_in(&lines[start..end]) {
+        for range in paragraphs_in(&lines[start..end], false) {
             out.push(paragraph_of(lines, start + range.start..start + range.end));
         }
         start = end;
@@ -93,18 +172,30 @@ pub struct Piece {
 /// beside it have two: `set_in` says what the letters of a line are set in
 /// between two places across it, their size and their baseline, when it can.
 ///
+/// The page knows more of a line than where its letters are. `parts` is given
+/// a line and what the gutters make of it, and says what the line is cut into
+/// in the end: into fewer, where two share what draws them and can only be
+/// changed together, or into more, where a word stands close to the next cell
+/// of a table all the same. It also says which cell of a table each part is
+/// in, when it is in one.
+///
 /// Returns the pieces, a column after a column, and the paragraphs, whose
-/// `lines` index the pieces. A page of one column comes back as
-/// `detect_paragraphs` has it.
+/// `lines` index the pieces. A page of one column comes back much as
+/// `detect_paragraphs` has it, but for what matters to whoever changes the
+/// words: the lines of a centred text are one text, so are those of an item
+/// of a list that hang under its first, and lines set loosely.
 pub fn edit_paragraphs(
     lines: &[TextLine],
     set_in: impl Fn(usize, (f32, f32)) -> Option<(f32, f32)>,
+    parts: impl Fn(usize, Vec<TextLine>) -> Vec<(TextLine, Option<usize>)>,
 ) -> (Vec<Piece>, Vec<Paragraph>) {
     let mut pieces: Vec<Piece> = vec![];
+    let mut cell: Vec<Option<usize>> = vec![];
     for (of, line) in lines.iter().enumerate() {
-        let parts = split_at_gutters(line);
-        let cut = parts.len() > 1;
-        pieces.extend(parts.into_iter().map(|line| {
+        let cuts = parts(of, split_at_gutters(line));
+        let cut = cuts.len() > 1;
+        pieces.extend(cuts.into_iter().map(|(line, within)| {
+            cell.push(within);
             let own = cut.then(|| set_in(of, (line.x, line.x + line.width)));
             let line = match own.flatten() {
                 Some((size, baseline)) => line.set_in(size, baseline),
@@ -113,14 +204,30 @@ pub fn edit_paragraphs(
             Piece { line, of, cut }
         }));
     }
+    // What else stands on the line a piece was cut from: nearest before it and
+    // after it, across the page.
+    let room: Vec<(f32, f32)> = (pieces.iter().enumerate())
+        .map(|(i, own)| room_beside(&pieces, i, own))
+        .collect();
     // Columns, in the order their first piece is met. A piece joins the
     // column whose last piece it follows.
     struct Column {
         members: Vec<usize>,
+        /// The extent of its last text: of the pieces as far apart as the last
+        /// two are, and how far that is.
+        extent: (f32, f32),
+        pitch: Option<f32>,
         /// The extent of its pieces cut from longer lines, when it has any.
         cut_extent: Option<(f32, f32)>,
+        /// The room between what stood beside its pieces.
+        room: (f32, f32),
     }
     let mut columns: Vec<Column> = vec![];
+    let loose = evenly_loose(&pieces);
+    // The column each piece went into.
+    let mut home_of: Vec<usize> = vec![];
+    // Whether a text begins with it, whatever is over it there.
+    let mut begins: Vec<bool> = vec![];
     for (
         i,
         Piece {
@@ -129,40 +236,88 @@ pub fn edit_paragraphs(
     ) in pieces.iter().enumerate()
     {
         let size = (piece.height / 1.2).max(1.0);
-        let home = columns.iter().position(|column| {
-            let above = &pieces[*column.members.last().expect("a column has a member")];
+        let own = (piece.x, piece.x + piece.width);
+        let within = |(x0, x1): (f32, f32), (from, to): (f32, f32)| x0 >= from && x1 <= to;
+        let follows = |column: &Column, most: f32| {
+            let at = *column.members.last().expect("a column has a member");
+            let above = &pieces[at];
             let last = &above.line;
-            same_column(last, piece)
+            // The words of one cell are one column, whatever stands beside
+            // them on one line and not on the next.
+            let together = cell[i].is_some() && cell[at] == cell[i];
+            // Lines far apart, as the answers of a form are, have room too.
+            let close = most <= CLOSE;
+            in_column(last, piece, most)
                 && match (above.cut, *cut) {
+                    _ if together => true,
                     (true, true) | (false, false) => true,
                     // A whole line under a column cut from longer lines
-                    // belongs to it only when it fits inside it; a line the
-                    // width of the page does not.
-                    (true, false) => column.cut_extent.is_some_and(|(x0, x1)| {
-                        piece.x >= x0 - size && piece.x + piece.width <= x1 + size
-                    }),
+                    // belongs to it only when it fits inside it, or between
+                    // what stands beside it: the other column has nothing on
+                    // this line. A line the width of the page does neither.
+                    (true, false) => {
+                        let fits = |(x0, x1): (f32, f32)| within(own, (x0 - size, x1 + size));
+                        column.cut_extent.is_some_and(fits) || close && within(own, column.room)
+                    }
                     // A piece of a cut line under a whole one: only when the
-                    // whole one was no wider than the piece's own column.
+                    // whole one was no wider than the piece's own column, or
+                    // nothing over it reaches what stands beside the piece.
                     (false, true) => {
-                        last.x >= piece.x - size
-                            && last.x + last.width <= piece.x + piece.width + size
+                        within((last.x, last.x + last.width), (own.0 - size, own.1 + size))
+                            || close && within(column.extent, room[i])
                     }
                 }
-        });
-        let column = match home {
-            Some(at) => &mut columns[at],
-            None => {
-                columns.push(Column {
-                    members: vec![],
-                    cut_extent: None,
-                });
-                columns.last_mut().expect("just pushed")
-            }
         };
+        let home = (columns.iter())
+            .position(|column| follows(column, CLOSE))
+            .or_else(|| {
+                let above = loose.range((i, 0)..(i + 1, 0)).map(|(_, above)| *above);
+                let mut at = above.map(|above| (above, home_of[above]));
+                at.find(|(above, at)| {
+                    let column = &columns[*at];
+                    column.members.last() == Some(above) && follows(column, LOOSE)
+                })
+                .map(|(_, at)| at)
+            });
+        let at = home.unwrap_or(columns.len());
+        if home.is_none() {
+            columns.push(Column {
+                members: vec![],
+                extent: own,
+                pitch: None,
+                cut_extent: None,
+                room: (f32::MIN, f32::MAX),
+            });
+        }
+        home_of.push(at);
+        // Running text that has the room to itself on some lines stands closer
+        // than this, or as far apart all through; the cells of a table may not.
+        let above = columns[at].members.last();
+        begins.push(above.is_some_and(|&at_above| {
+            let above = &pieces[at_above];
+            let together = above.cut == *cut || cell[i].is_some() && cell[i] == cell[at_above];
+            let gap = piece.y - above.line.y;
+            let even = columns[at].pitch.is_some_and(|pitch| gap <= 1.05 * pitch);
+            !together && !even && gap >= BESIDE * size
+        }));
+        let column = &mut columns[at];
+        let wider = |(x0, x1): (f32, f32)| (x0.min(own.0), x1.max(own.1));
+        if let Some(last) = column.members.last().map(|&at| &pieces[at].line) {
+            let gap = piece.y - last.y;
+            (column.extent, column.pitch) = match column.pitch {
+                // More space over it: a text of its own begins.
+                Some(pitch) if gap > FURTHER * pitch => (own, None),
+                // Less than the last one had over it: that one began it.
+                Some(pitch) if pitch > FURTHER * gap => {
+                    (wider((last.x, last.x + last.width)), Some(gap))
+                }
+                _ => (wider(column.extent), Some(gap)),
+            };
+        }
         column.members.push(i);
         if *cut {
-            let (x0, x1) = column.cut_extent.unwrap_or((f32::MAX, f32::MIN));
-            column.cut_extent = Some((x0.min(piece.x), x1.max(piece.x + piece.width)));
+            column.cut_extent = Some(column.cut_extent.map_or(own, wider));
+            column.room = (column.room.0.max(room[i].0), column.room.1.min(room[i].1));
         }
     }
     let ordered: Vec<Piece> = columns
@@ -174,12 +329,83 @@ pub fn edit_paragraphs(
     let mut start = 0;
     for column in &columns {
         let end = start + column.members.len();
-        for range in paragraphs_in(&lines[start..end]) {
-            paragraphs.push(paragraph_of(&lines, start + range.start..start + range.end));
+        for range in paragraphs_in(&lines[start..end], true) {
+            let mut from = start + range.start;
+            for at in from + 1..start + range.end {
+                if begins[column.members[at - start]] {
+                    paragraphs.push(paragraph_of(&lines, from..at));
+                    from = at;
+                }
+            }
+            paragraphs.push(paragraph_of(&lines, from..start + range.end));
         }
         start = end;
     }
     (ordered, paragraphs)
+}
+
+/// Where a piece of a line has room: up to what stands before it and after it
+/// on the line it was cut from, a letter's width off.
+fn room_beside(pieces: &[Piece], i: usize, own: &Piece) -> (f32, f32) {
+    let mut room = (f32::MIN, f32::MAX);
+    let line = &own.line;
+    let off = (line.height / 1.2).max(1.0);
+    // Pieces of one line stand one after another.
+    let of_it = |piece: &&Piece| piece.of == own.of;
+    let before = pieces[..i].iter().rev().take_while(of_it);
+    for piece in before
+        .chain(pieces[i + 1..].iter().take_while(of_it))
+        .take(MAX_BESIDE)
+    {
+        let (x0, x1) = (piece.line.x, piece.line.x + piece.line.width);
+        if x0 >= line.x + line.width {
+            room.1 = room.1.min(x0 - off);
+        } else if x1 <= line.x {
+            room.0 = room.0.max(x1 + off);
+        }
+    }
+    room
+}
+
+/// The lines that stand further under another than lines do in most texts, but
+/// no further than three of the page's do one under another: a page set
+/// loosely, or in a face with tall lines, as many Arabic ones are. Each with
+/// the one over it.
+fn evenly_loose(pieces: &[Piece]) -> std::collections::BTreeSet<(usize, usize)> {
+    let next: Vec<Option<(usize, f32)>> = (pieces.iter().enumerate())
+        .map(|(i, piece)| {
+            let line = &piece.line;
+            let below = pieces.iter().enumerate().skip(i + 1).take(MAX_BELOW);
+            below
+                .take_while(|(_, c)| c.line.y - line.y < LOOSE * line.height)
+                .find(|(_, c)| in_column(line, &c.line, LOOSE))
+                .map(|(k, c)| (k, c.line.y - line.y))
+        })
+        .collect();
+    let mut even: Vec<(f32, f32)> = vec![];
+    for (piece, first) in pieces.iter().zip(&next) {
+        let Some((k, gap)) = *first else { continue };
+        let size = piece.line.height;
+        let again = next[k].is_some_and(|(_, more)| close(gap, more, 0.04 * gap));
+        let known = |at: &(f32, f32)| like(*at, (size, gap));
+        if again && even.len() < MAX_EVEN && !even.iter().any(known) {
+            even.push((size, gap));
+        }
+    }
+    let stands = |i: usize, gap: f32| {
+        let own = (pieces[i].line.height, gap);
+        even.iter().any(|at| like(*at, own))
+    };
+    (next.iter().enumerate())
+        .filter_map(|(i, below)| below.map(|(k, gap)| (i, k, gap)))
+        .filter(|(i, _, gap)| stands(*i, *gap))
+        .map(|(i, k, _)| (k, i))
+        .collect()
+}
+
+/// Whether two lines of about one size have the next one as far under them.
+fn like(a: (f32, f32), b: (f32, f32)) -> bool {
+    close(a.0, b.0, 0.04 * a.0) && close(a.1, b.1, 0.04 * a.1)
 }
 
 /// A line cut where a gutter runs through it: a gap between its letters much
@@ -248,21 +474,44 @@ fn split_at_gutters(line: &TextLine) -> Vec<TextLine> {
         .collect()
 }
 
+/// How far apart the lines of one text are at most, in their size; and those
+/// of one that is set loosely all through.
+const CLOSE: f32 = 2.2;
+const LOOSE: f32 = 3.2;
+/// And the lines of running text that is set beside something else.
+const BESIDE: f32 = 1.9;
+/// How many times as far as the lines over them two lines are apart when one
+/// text ends between them.
+const FURTHER: f32 = 1.25;
+/// Lines looked at for the one under another, at most, and the distances kept
+/// that the lines of a page stand apart.
+const MAX_BELOW: usize = 200;
+/// Pieces of one line looked at for what stands beside one of them, at most.
+const MAX_BESIDE: usize = 64;
+const MAX_EVEN: usize = 50;
+
 /// Whether `c` follows `p` down the same column: the same direction and
 /// size, a line's height or so below, and side by side with it.
 fn same_column(p: &TextLine, c: &TextLine) -> bool {
+    in_column(p, c, CLOSE)
+}
+
+/// The same for lines up to `most` times their size apart.
+fn in_column(p: &TextLine, c: &TextLine, most: f32) -> bool {
     let size = p.height.max(c.height) / 1.2;
     let gap = c.y - p.y;
     let overlap = (p.x + p.width).min(c.x + c.width) - p.x.max(c.x);
     p.direction == c.direction
         && close(p.height, c.height, 0.3 * p.height.max(1.0))
         && gap > 0.2 * size
-        && gap < 2.2 * size
+        && gap < most * size
         && overlap >= 0.5 * p.width.min(c.width)
 }
 
-/// The paragraphs of one column, as ranges of its lines.
-fn paragraphs_in(column: &[TextLine]) -> Vec<std::ops::Range<usize>> {
+/// The paragraphs of one column, as ranges of its lines. `editing`, for whoever
+/// changes the words: centred lines are one text, and what hangs under the
+/// first line of a list's item is the item's.
+fn paragraphs_in(column: &[TextLine], editing: bool) -> Vec<std::ops::Range<usize>> {
     let direction = column[0].direction;
     // Reading order's start edge: the right one for RTL.
     let (start_edge, end_edge): (EdgeFn, EdgeFn) = match direction {
@@ -288,13 +537,22 @@ fn paragraphs_in(column: &[TextLine]) -> Vec<std::ops::Range<usize>> {
         let size = p.height.max(c.height) / 1.2;
         let tol = 0.6 * size.max(1.0);
         // One edge must line up: with the line above, or the column's.
+        let centred = || {
+            let middle = |l: &TextLine| l.x + l.width / 2.0;
+            editing && close(middle(p), middle(c), 0.5 * size)
+        };
         let aligned = close(start_edge(p), start_edge(c), tol)
             || close(end_edge(p), end_edge(c), tol)
             || close(start_edge(c), column_start, tol)
-            || close(end_edge(c), column_end, tol);
-        let finished = p.width < 0.8 * widest && ends_sentence(&p.text);
+            || close(end_edge(c), column_end, tol)
+            || centred();
+        // Whoever changes the words asks each text by itself where it ends:
+        // a narrow one under a wide one has many a sentence end on a line's.
+        let finished = !editing && p.width < 0.8 * widest && ends_sentence(&p.text);
+        // The rest of an item hangs under its words, not under its marker.
+        let hangs = editing && indent(c) <= 6.0 * size && list_marker(&p.text).is_some();
         let indented = (size..=6.0 * size).contains(&indent(c)) && indent(p) < 0.3 * size;
-        if !aligned || finished || indented {
+        if !(aligned || hangs) || finished || (indented && !hangs && !centred()) {
             parts.push(from..i);
             from = i;
         }
@@ -417,104 +675,161 @@ pub struct LayoutStyle {
     pub alignment: Alignment,
 }
 
-/// Break `text` into lines no wider than the box and place them according to the
-/// style. For an RTL paragraph the lines are pinned to the box's right edge.
+/// A line of a text that is set between two edges: which part of it, and where.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetLine {
+    /// From its first letter to its last, in bytes.
+    pub range: std::ops::Range<usize>,
+    /// Which row it stands in, the first being 0: a blank line of the text
+    /// is no line here, and keeps its row.
+    pub row: usize,
+    /// Whether the text ends it there, or it only ran out of room.
+    pub ends: bool,
+    /// Where the pen starts: its left end, whatever its direction.
+    pub x: f32,
+    pub y: f32,
+    /// What each of its blanks is widened by, where the text is justified.
+    pub stretch: f32,
+    pub width: f32,
+}
+
+/// A text with one blank between two words and its own line ends, each
+/// character with where the one it comes from starts in `text`.
+pub fn single_spaced(text: &str) -> Vec<(usize, char)> {
+    let mut out: Vec<(usize, char)> = vec![];
+    for line in typed_lines(text) {
+        let from = line.as_ptr() as usize - text.as_ptr() as usize;
+        if !out.is_empty() {
+            // The line end before it.
+            out.push((from - 1, '\n'));
+        }
+        let mut blank: Option<usize> = None;
+        let mut first = true;
+        for (at, c) in line.char_indices() {
+            if BLANKS.contains(&c) {
+                blank.get_or_insert(from + at);
+                continue;
+            }
+            if let Some(at) = blank.take().filter(|_| !first) {
+                out.push((at, ' '));
+            }
+            first = false;
+            out.push((from + at, c));
+        }
+    }
+    out
+}
+
+/// Breaks a text that is single-spaced into lines no wider than the box, by
+/// how wide `width_of` says a part of it is, and places them according to
+/// the style. For an RTL paragraph the lines are pinned to the box's right
+/// edge.
 ///
 /// A line ends where the text starts a new one of its own (`\n`), and where it
 /// runs out of room. Breaking for room happens at spaces only: Arabic and Latin
 /// both break there, and the full UAX #14 line-breaking (ICU) is a later
 /// refinement, tracked in STATUS.
+pub fn set_lines(
+    text: &str,
+    area: &LayoutBox,
+    style: &LayoutStyle,
+    width_of: impl Fn(std::ops::Range<usize>) -> f32,
+) -> Vec<SetLine> {
+    let (x_left, x_right, alignment) = (area.left, area.right, style.alignment);
+    let max_width = (x_right - x_left).max(1.0);
+    let rtl = style.direction == Direction::Rtl;
+    let mut out = vec![];
+    let (mut row, mut from) = (0, 0);
+    for typed in text.split('\n') {
+        let mut words: Vec<std::ops::Range<usize>> = vec![];
+        let mut start = from;
+        for word in typed.split(' ') {
+            if !word.is_empty() {
+                words.push(start..start + word.len());
+            }
+            start += word.len() + 1;
+        }
+        from += typed.len() + 1;
+        let mut rest = words.as_slice();
+        while let [first, ..] = rest {
+            let to = |n: usize| first.start..rest[n - 1].end;
+            let fit = most_that_fit(rest.len(), |n| width_of(to(n)) <= max_width);
+            let (range, ends) = (to(fit), fit == rest.len());
+            let width = width_of(range.clone());
+            let justify = alignment == Alignment::Justify && !ends && fit > 1;
+            let (stretch, width) = if justify {
+                ((max_width - width) / (fit - 1) as f32, max_width)
+            } else {
+                (0.0, width)
+            };
+            let x = match alignment {
+                Alignment::Center => x_left + (x_right - x_left - width) / 2.0,
+                Alignment::Start | Alignment::Justify if rtl => x_right - width,
+                Alignment::End if !rtl => x_right - width,
+                _ => x_left,
+            };
+            out.push(SetLine {
+                range,
+                row,
+                ends,
+                x,
+                y: area.first_baseline + row as f32 * style.leading,
+                stretch,
+                width,
+            });
+            // The text's own end of the line is counted below.
+            row += usize::from(!ends);
+            rest = &rest[fit..];
+        }
+        row += 1;
+    }
+    out
+}
+
+/// Breaks `text` into lines no wider than the box and places them according to
+/// the style, in letters of one font: see [`set_lines`].
 pub fn layout_paragraph(
     shaper: &Shaper,
     text: &str,
     area: &LayoutBox,
     style: &LayoutStyle,
 ) -> Vec<LaidOutLine> {
-    let (font_size, leading, direction, alignment) = (
-        style.font_size,
-        style.leading,
-        style.direction,
-        style.alignment,
-    );
-    let (x_left, x_right, y_first) = (area.left, area.right, area.first_baseline);
-    let max_width = (x_right - x_left).max(1.0);
-    let width_of = |s: &str| -> (Vec<ShapedGlyph>, f32) {
-        let g = shaper.shape_line(s);
-        let w = g.iter().map(|g| g.x_advance).sum::<f32>() * font_size / 1000.0;
-        (g, w)
+    let text: String = single_spaced(text).into_iter().map(|(_, c)| c).collect();
+    let advance = |glyphs: &[ShapedGlyph]| glyphs.iter().map(|g| g.x_advance).sum::<f32>();
+    let width_of = |range: std::ops::Range<usize>| {
+        advance(&shaper.shape_line(&text[range])) * style.font_size / 1000.0
     };
-    // Each line, its row, and whether the text ends it there.
-    let mut raw_lines: Vec<(String, usize, bool)> = vec![];
-    let mut row = 0;
-    for typed in typed_lines(text) {
-        let words: Vec<&str> = typed.split(BLANKS).filter(|w| !w.is_empty()).collect();
-        let mut rest = words.as_slice();
-        while !rest.is_empty() {
-            let fit = most_that_fit(rest, |line| width_of(line).1 <= max_width);
-            let (line, after) = rest.split_at(fit);
-            raw_lines.push((line.join(" "), row, after.is_empty()));
-            // The text's own end of the line is counted below.
-            row += usize::from(!after.is_empty());
-            rest = after;
-        }
-        row += 1;
-    }
-    raw_lines
+    set_lines(&text, area, style, width_of)
         .into_iter()
-        .map(|(line, row, ends)| {
-            let (glyphs, w) = width_of(&line);
-            let spaces = glyphs.iter().filter(|g| g.text == " ").count();
-            let justify = alignment == Alignment::Justify && !ends && spaces > 0;
-            let space_stretch = if justify {
-                (max_width - w) / spaces as f32 * 1000.0 / font_size
-            } else {
-                0.0
-            };
-            let effective = if justify { max_width } else { w };
-            let x = match (alignment, direction) {
-                (Alignment::Justify, _) => {
-                    if direction == Direction::Rtl {
-                        x_right - effective
-                    } else {
-                        x_left
-                    }
-                }
-                (Alignment::Center, _) => x_left + (x_right - x_left - effective) / 2.0,
-                (Alignment::Start, Direction::Rtl) | (Alignment::End, Direction::Ltr) => {
-                    x_right - effective
-                }
-                _ => x_left,
-            };
-            LaidOutLine {
-                text: line,
-                glyphs,
-                row,
-                ends,
-                x,
-                y: y_first + row as f32 * leading,
-                space_stretch,
-                width: effective,
-            }
+        .map(|line| LaidOutLine {
+            glyphs: shaper.shape_line(&text[line.range.clone()]),
+            text: text[line.range].to_string(),
+            row: line.row,
+            ends: line.ends,
+            x: line.x,
+            y: line.y,
+            space_stretch: line.stretch * 1000.0 / style.font_size,
+            width: line.width,
         })
         .collect()
 }
 
-/// How many of `words` stand on one line that `fits`: the first always does,
-/// however wide it is.
+/// How many of so many words stand on one line that `fits`: the first always
+/// does, however wide it is.
 ///
 /// Measured in steps that double and then halve. A line that was measured
 /// again with each word it took, all of it every time, took fifteen seconds
 /// when it was ten thousand letters long.
-fn most_that_fit(words: &[&str], fits: impl Fn(&str) -> bool) -> usize {
+fn most_that_fit(words: usize, fits: impl Fn(usize) -> bool) -> usize {
     // So many fit, and so many do not.
-    let (mut fit, mut over) = (1, words.len() + 1);
+    let (mut fit, mut over) = (1, words + 1);
     while fit + 1 < over {
-        let tried = if over > words.len() {
-            (2 * fit).min(words.len())
+        let tried = if over > words {
+            (2 * fit).min(words)
         } else {
             (fit + over) / 2
         };
-        if fits(&words[..tried].join(" ")) {
+        if fits(tried) {
             fit = tried;
         } else {
             over = tried;
@@ -690,6 +1005,128 @@ mod tests {
     }
 
     #[test]
+    fn the_marker_an_item_begins_with() {
+        use Marker::{Bullet, Count, Dash};
+        for (text, marker) in [
+            ("• Two hinges", Some(Bullet)),
+            ("\u{F0B7} from a symbol face", Some(Bullet)),
+            ("- Two hinges", Some(Dash)),
+            ("1. Two hinges", Some(Count)),
+            ("12) Two hinges", Some(Count)),
+            ("(3) Two hinges", Some(Count)),
+            ("5.1 The gate", None),
+            ("5.1.2 The gate", Some(Count)),
+            ("4- Two hinges", Some(Count)),
+            ("a) Two hinges", Some(Count)),
+            ("16b. Two hinges", Some(Count)),
+            ("10.Who pays?", Some(Count)),
+            ("أ- مفصلتان", Some(Count)),
+            ("٢. مفصلتان", Some(Count)),
+            ("\u{200F}١- مفصلتان", Some(Count)),
+            ("’١‘ مفصلتان", Some(Count)),
+            ("ج2- مفصلتان", Some(Count)),
+            // What a sentence may begin with.
+            ("2027. A year", None),
+            ("3.5 metres", None),
+            ("450 riyals", None),
+            ("A gate", None),
+            ("Mr. Saleh", None),
+            ("و هكذا", None),
+            // And a marker by itself is no item yet.
+            ("1.", None),
+            ("•", None),
+            ("", None),
+        ] {
+            assert_eq!(list_marker(text), marker, "{text:?}");
+        }
+    }
+
+    /// The texts of a page as whoever changes its words has them.
+    fn texts(lines: &[TextLine]) -> Vec<Vec<usize>> {
+        let whole = |of: usize, _: Vec<TextLine>| vec![(lines[of].clone(), None)];
+        let (_, paragraphs) = edit_paragraphs(lines, |_, _| None, whole);
+        paragraphs.into_iter().map(|p| p.lines).collect()
+    }
+
+    #[test]
+    fn an_items_lines_hang_under_its_words() {
+        let lines = vec![
+            line(
+                "1. The gate of the yard was",
+                72.0,
+                100.0,
+                200.0,
+                Direction::Ltr,
+            ),
+            line("looked at on Monday", 90.0, 114.0, 120.0, Direction::Ltr),
+            line("and on Tuesday", 90.0, 128.0, 90.0, Direction::Ltr),
+        ];
+        assert_eq!(texts(&lines), [[0, 1, 2]]);
+        assert_eq!(detect_paragraphs(&lines).len(), 2, "as it was for a reader");
+    }
+
+    #[test]
+    fn centred_lines_are_one_text() {
+        let lines = vec![
+            line("Olive Yard Supplies", 200.0, 100.0, 200.0, Direction::Ltr),
+            line("Riyadh", 270.0, 114.0, 60.0, Direction::Ltr),
+            line(
+                "Telephone 011 000 0000",
+                180.0,
+                128.0,
+                240.0,
+                Direction::Ltr,
+            ),
+        ];
+        assert_eq!(texts(&lines), [[0, 1, 2]]);
+    }
+
+    /// Lines 2.8 times their size apart are one text where the page has them
+    /// so all through, and two where it is once.
+    #[test]
+    fn lines_set_loosely_are_one_text() {
+        let set = |ys: &[f32]| -> Vec<TextLine> {
+            let ys = ys.iter();
+            ys.map(|y| line("The gate of the yard", 72.0, *y, 200.0, Direction::Ltr))
+                .collect()
+        };
+        assert_eq!(texts(&set(&[100.0, 128.0, 156.0, 184.0])), [[0, 1, 2, 3]]);
+        assert_eq!(texts(&set(&[100.0, 114.0, 142.0])), [vec![0, 1], vec![2]]);
+        assert_eq!(
+            texts(&set(&[100.0, 135.0, 170.0, 205.0])).len(),
+            4,
+            "too far"
+        );
+    }
+
+    /// A cell of two lines beside one of one: the second has nothing beside
+    /// it, and is wider than the first.
+    #[test]
+    fn the_words_of_a_cell_are_one_text_whatever_stands_beside_them() {
+        let lines = vec![
+            line("Hinge 450", 72.0, 100.0, 330.0, Direction::Ltr),
+            line("and its pin of steel", 72.0, 114.0, 120.0, Direction::Ltr),
+        ];
+        let first = [
+            line("Hinge", 72.0, 100.0, 30.0, Direction::Ltr),
+            line("450", 380.0, 100.0, 22.0, Direction::Ltr),
+        ];
+        let texts = |known: bool| -> Vec<String> {
+            let within = |cell: usize| known.then_some(cell);
+            let cells = |of: usize, _: Vec<TextLine>| match of {
+                0 => vec![(first[0].clone(), within(0)), (first[1].clone(), within(1))],
+                _ => vec![(lines[of].clone(), within(0))],
+            };
+            let (_, paragraphs) = edit_paragraphs(&lines, |_, _| None, cells);
+            paragraphs.into_iter().map(|p| p.text).collect()
+        };
+        assert_eq!(texts(true), ["Hinge and its pin of steel", "450"]);
+        // Nor does it matter that no one knows they are a cell's: under the
+        // first there is room for the second, up to what stands beside it.
+        assert_eq!(texts(false), ["Hinge and its pin of steel", "450"]);
+    }
+
+    #[test]
     fn layout_breaks_at_spaces_and_right_aligns_rtl_lines() {
         let s = Shaper::new(AMIRI).unwrap();
         let text = "وراق محرر ملفات مفتوح المصدر يعمل دون حساب ويحفظ المستندات على جهاز المستخدم";
@@ -746,10 +1183,9 @@ mod tests {
                 .map(|n| s.shape_line(&rest[..n].join(" ")))
                 .map(|line| line.iter().map(|g| g.x_advance).sum())
                 .collect();
-            let width = |line: &str| widths[line.split(' ').count() - 1];
             for most in (0..80).map(|k| k as f32 * 400.0) {
                 let one_at_a_time = widths.iter().skip(1).take_while(|w| **w <= most).count() + 1;
-                let fit = most_that_fit(rest, |line| width(line) <= most);
+                let fit = most_that_fit(rest.len(), |n| widths[n - 1] <= most);
                 assert_eq!(fit, one_at_a_time, "{most} from {from}");
             }
         }
@@ -757,15 +1193,95 @@ mod tests {
 
     #[test]
     fn a_long_line_is_not_measured_again_for_each_of_its_words() {
-        let words = vec!["a"; 10_000];
         let measured = std::cell::Cell::new(0);
-        let fit = most_that_fit(&words, |line| {
-            measured.set(measured.get() + line.len());
+        let fit = most_that_fit(10_000, |words| {
+            measured.set(measured.get() + words);
             true
         });
         assert_eq!(fit, 10_000);
-        // Its 20 000 letters and spaces, two or three times over.
-        assert!(measured.get() < 60_000, "{}", measured.get());
+        // All of it two or three times over.
+        assert!(measured.get() < 30_000, "{}", measured.get());
+    }
+
+    #[test]
+    fn a_text_is_spaced_once_and_says_where_each_letter_of_it_was() {
+        let text = "\n  \n\tA\u{A0}b  \t c \r\n\n د é\n ";
+        let spaced = single_spaced(text);
+        let said: String = spaced.iter().map(|(_, c)| *c).collect();
+        assert_eq!(said, "A\u{A0}b c\n\nد é");
+        for (at, c) in spaced {
+            let was = text[at..].chars().next().unwrap();
+            assert_eq!(was, if c == ' ' && was == '\t' { was } else { c }, "{at}");
+        }
+        assert!(single_spaced(" \n\t\r\n").is_empty());
+    }
+
+    #[test]
+    fn lines_are_set_by_the_width_their_words_are_said_to_have() {
+        let area = LayoutBox {
+            left: 10.0,
+            right: 20.0,
+            first_baseline: 50.0,
+        };
+        let style = |direction, alignment| LayoutStyle {
+            font_size: 1.0,
+            leading: 2.0,
+            direction,
+            alignment,
+        };
+        let text = "aa bb WW c\n\nd";
+        // A capital is as wide as three others.
+        let width = |range: std::ops::Range<usize>| -> f32 {
+            let wide = |c: char| if c.is_uppercase() { 3.0 } else { 1.0 };
+            text[range].chars().map(wide).sum()
+        };
+        let set = |direction, alignment| -> Vec<(String, usize, bool, f32, f32)> {
+            set_lines(text, &area, &style(direction, alignment), width)
+                .into_iter()
+                .map(|l| (text[l.range].to_string(), l.row, l.ends, l.x, l.stretch))
+                .collect()
+        };
+        let line = |said: &str, row, ends, x, stretch| (said.to_string(), row, ends, x, stretch);
+        assert_eq!(
+            set(Direction::Ltr, Alignment::Justify),
+            [
+                line("aa bb", 0, false, 10.0, 5.0),
+                line("WW c", 1, true, 10.0, 0.0),
+                line("d", 3, true, 10.0, 0.0),
+            ]
+        );
+        assert_eq!(
+            set(Direction::Rtl, Alignment::Start),
+            [
+                line("aa bb", 0, false, 15.0, 0.0),
+                line("WW c", 1, true, 12.0, 0.0),
+                line("d", 3, true, 19.0, 0.0),
+            ]
+        );
+        let middle = set(Direction::Ltr, Alignment::Center);
+        assert_eq!(middle[1].3, 11.0);
+        let end = set(Direction::Ltr, Alignment::End);
+        assert_eq!(end[1].3, 12.0);
+    }
+
+    #[test]
+    fn a_word_wider_than_the_box_stands_alone() {
+        let area = LayoutBox {
+            left: 0.0,
+            right: 5.0,
+            first_baseline: 0.0,
+        };
+        let style = LayoutStyle {
+            font_size: 1.0,
+            leading: 1.0,
+            direction: Direction::Ltr,
+            alignment: Alignment::Justify,
+        };
+        let text = "a longer a b c";
+        let lines = set_lines(text, &area, &style, |range| range.len() as f32);
+        let said: Vec<&str> = lines.iter().map(|l| &text[l.range.clone()]).collect();
+        assert_eq!(said, ["a", "longer", "a b c"]);
+        assert!(lines.iter().all(|l| l.stretch == 0.0 && l.x == 0.0));
     }
 
     #[test]
@@ -831,5 +1347,133 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod columns_side_by_side {
+    use super::*;
+
+    /// The pieces of a line, each with where it begins and ends, and how far
+    /// down the page it is.
+    type Row<'a> = (f32, &'a [(&'a str, (f32, f32))]);
+
+    /// A line of letters as wide as each other, from `x0` to `x1`.
+    fn line(text: &str, (x0, x1): (f32, f32), y: f32) -> TextLine {
+        let count = text.chars().count();
+        let each = (x1 - x0) / count as f32;
+        let at = |k: usize| x0 + each * k as f32;
+        TextLine {
+            text: text.into(),
+            x: x0,
+            y,
+            width: x1 - x0,
+            height: 12.0,
+            direction: Direction::Ltr,
+            spans: (0..count).map(|k| (at(k), at(k + 1))).collect(),
+            turned: None,
+        }
+    }
+
+    /// The texts of a page whose lines are these pieces side by side.
+    fn texts(rows: &[Row<'_>]) -> Vec<String> {
+        let lines: Vec<TextLine> = (rows.iter())
+            .map(|(y, pieces)| {
+                let said: Vec<&str> = pieces.iter().map(|(text, _)| *text).collect();
+                let across = (pieces[0].1 .0, pieces[pieces.len() - 1].1 .1);
+                line(&said.join(" "), across, *y)
+            })
+            .collect();
+        let cuts = |of: usize, _: Vec<TextLine>| {
+            let (y, pieces) = rows[of];
+            let pieces = pieces.iter();
+            pieces.map(|(text, x)| (line(text, *x, y), None)).collect()
+        };
+        let (_, paragraphs) = edit_paragraphs(&lines, |_, _| None, cuts);
+        paragraphs.into_iter().map(|p| p.text).collect()
+    }
+
+    const SIDE: (f32, f32) = (60.0, 130.0);
+
+    /// The side column has nothing beside the second line, which is the widest,
+    /// nor beside the fourth.
+    #[test]
+    fn a_line_with_nothing_beside_it_is_still_its_columns() {
+        let page: [Row<'_>; 4] = [
+            (
+                100.0,
+                &[("Skills", SIDE), ("Led a team of", (200.0, 480.0))],
+            ),
+            (114.0, &[("six and closed the", (200.0, 520.0))]),
+            (
+                128.0,
+                &[("Excel", SIDE), ("books in four days", (200.0, 500.0))],
+            ),
+            (142.0, &[("each month.", (200.0, 300.0))]),
+        ];
+        let work = "Led a team of six and closed the books in four days each month.";
+        assert!(
+            texts(&page).contains(&work.to_string()),
+            "{:?}",
+            texts(&page)
+        );
+    }
+
+    /// The side column begins only beside the second line.
+    #[test]
+    fn a_line_over_one_with_something_beside_it_is_still_its_columns() {
+        let page: [Row<'_>; 3] = [
+            (100.0, &[("Led a team of six", (200.0, 520.0))]),
+            (
+                114.0,
+                &[("Skills", SIDE), ("and closed the", (200.0, 490.0))],
+            ),
+            (128.0, &[("books.", (200.0, 240.0))]),
+        ];
+        let work = "Led a team of six and closed the books.";
+        assert!(
+            texts(&page).contains(&work.to_string()),
+            "{:?}",
+            texts(&page)
+        );
+    }
+
+    /// A line as wide as the page, close over two columns and close under them,
+    /// is neither column's.
+    #[test]
+    fn a_line_across_both_columns_is_neither_ones() {
+        let page: [Row<'_>; 4] = [
+            (100.0, &[("All of the page", (60.0, 520.0))]),
+            (114.0, &[("Skills", SIDE), ("Led a team", (200.0, 490.0))]),
+            (128.0, &[("Excel", SIDE), ("of six.", (200.0, 300.0))]),
+            (142.0, &[("All of it again", (60.0, 520.0))]),
+        ];
+        let found = texts(&page);
+        assert!(
+            found.contains(&"Led a team of six.".to_string()),
+            "{found:?}"
+        );
+        assert!(found.contains(&"All of the page".to_string()), "{found:?}");
+        assert!(found.contains(&"All of it again".to_string()), "{found:?}");
+    }
+
+    /// A text as wide as the page that stands further over a column than the
+    /// column's lines do over each other has no say in how wide that is.
+    #[test]
+    fn a_text_further_up_says_nothing_of_a_columns_width() {
+        let right = (310.0, 530.0);
+        let page: [Row<'_>; 5] = [
+            (100.0, &[("All of the page", (60.0, 520.0))]),
+            (112.0, &[("and all of it", (60.0, 430.0))]),
+            (132.0, &[("The guard keeps", right)]),
+            (144.0, &[("a list of names", right)]),
+            (
+                156.0,
+                &[("Books", (60.0, 200.0)), ("at the gate.", (310.0, 470.0))],
+            ),
+        ];
+        let text = "The guard keeps a list of names at the gate.";
+        let found = texts(&page);
+        assert!(found.iter().any(|own| own.ends_with(text)), "{found:?}");
     }
 }

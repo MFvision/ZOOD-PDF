@@ -365,7 +365,7 @@ function FolderFiles({ index, folder, keys, onBack }: { index: LibraryIndex; fol
     setProblem(null);
     const name = nameOf(index, key);
     void (async () => {
-      if (mustChooseAgain(index.meta, key)) {
+      if (await mustChooseAgain(index.meta, key)) {
         setProblem({ key, note: t('starred.chooseAgain', { name }) });
         const chosen = await chooseAgain(key, name);
         if (!chosen) return;
