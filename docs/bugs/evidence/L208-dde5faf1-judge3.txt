@@ -1,0 +1,279 @@
+L208 (a right-click tool, or a PDF, asked for in the very instant ZOOD is leaving), dde5faf1
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02. LINUX ONLY, on the REAL desktop program built here from each commit
+(cargo build --features custom-protocol; Xvfb + openbox inside dbus-run-session; scripts in /mnt/project-files/judge3/l164/ and l208/).
+NOT run: Windows (the system the row is about), a Mac. One run on GitHub's Windows stays owed, together with L164's.
+One commit on L164's mend e06c7d12 (ending.rs, 8 lines of lib.rs). Builder "Fix iPhone autofill using wrong details".
+Bundle /mnt/project-files/fix-branches-1231/zood-ends-dde5faf1.bundle. Before side: the program built from e06c7d12.
+
+VERDICT: PASSES WITH A LIMIT. Join e06c7d12's line with dde5faf1 on top.
+
+1. Tests at dde5faf1: cargo test --lib ending:: 9 passed (5 before the repair); desktop_contract 21 passed.
+   The commit holds its tests and its repair together, so "red before, green after" is shown on the real program instead (part 2).
+
+2. The row's own instant: a second request handed over the moment ZOOD's log says "ZOOD ends" (late.sh, the builder's way, my screen)
+   "taken" = the leaving ZOOD took the request; "nobody there" = it had already let go of its name, and a real second start
+   then runs by itself (that path is part 4). A request that is taken must be done.
+                          tries   reached the leaving ZOOD   of them done   a copy of ZOOD left running
+   before (e06c7d12)        27              4                     0                 0
+   after  (dde5faf1)        47             16                    16                 0
+   Before, every request that reached the leaving ZOOD was lost (3 taken and dropped, 1 left without an answer); after, none.
+   late-before:
+      TRY 1 delay 0 ms: made 1 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 2 delay 0.3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 3 delay 0.6 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 4 delay 0.9 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 5 delay 1.2 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 6 delay 1.5 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 7 delay 1.8 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 8 delay 2.1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 9 delay 2.4 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 10 delay 2.7 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 11 delay 3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 12 delay 3.3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+   late-before-fine:
+      TRY 1 delay 0 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 2 delay 0.02 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 3 delay 0.04 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 4 delay 0.06 ms: made 1 | call: ends said True | NoReply |  | copies of ZOOD alive 2 s later: 0
+      TRY 5 delay 0.08 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 6 delay 0.1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 7 delay 0.12 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 8 delay 0.14 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 9 delay 0.16 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 10 delay 0.18 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 11 delay 0.2 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 12 delay 0.22 ms: made 1 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 13 delay 0.24 ms: made 1 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 14 delay 0.26 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 15 delay 0.28 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+   late-after:
+      TRY 1 delay 0 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 2 delay 0.3 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 3 delay 0.6 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 4 delay 0.9 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 5 delay 1.2 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 6 delay 1.5 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 7 delay 1.8 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 8 delay 2.1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 9 delay 2.4 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 10 delay 2.7 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 11 delay 3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 12 delay 3.3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+   late-after2:
+      TRY 1 delay 0 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 2 delay 0.1 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 3 delay 0.2 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 4 delay 0.3 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 5 delay 0.4 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 6 delay 0.5 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 7 delay 0.6 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 8 delay 0.7 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 9 delay 0.8 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 10 delay 0.9 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 11 delay 1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 12 delay 1.1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 13 delay 1.2 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 14 delay 1.3 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 15 delay 1.4 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 16 delay 1.5 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 17 delay 1.6 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 18 delay 1.7 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 19 delay 1.8 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 20 delay 1.9 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+   late-after-fine:
+      TRY 1 delay 0 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 2 delay 0.02 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 3 delay 0.04 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 4 delay 0.06 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 5 delay 0.08 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 6 delay 0.1 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 7 delay 0.12 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 8 delay 0.14 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 9 delay 0.16 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 10 delay 0.18 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 11 delay 0.2 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+      TRY 12 delay 0.22 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 13 delay 0.24 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 14 delay 0.26 ms: made 1 | call: ends said True | nobody there |  | copies of ZOOD alive 2 s later: 0
+      TRY 15 delay 0.28 ms: made 2 | call: ends said True | taken |  | copies of ZOOD alive 2 s later: 0
+
+3. L164's whole battery once more on this program (the same scripts that judged L164's mend): nothing changed for the worse
+   "alive at the end 4" / "alive: 4" means ZOOD has ended (4 is the script's own processes).
+   gap: second tool 2.9 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.2 s after the first: files made 2 | alive at the end 4
+   gap: second tool 2.6 s after the first: files made 2 | alive at the end 4
+   gap: second tool 2.8 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.1 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.3 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.5 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.8 s after the first: files made 2 | alive at the end 4
+   gap: second tool 4.2 s after the first: files made 2 | alive at the end 4
+   gap: second tool 5 s after the first: files made 2 | alive at the end 4
+   gap: second tool 9 s after the first: files made 2 | alive at the end 4
+   gaps done 14:08:52
+   edge: second tool 0 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.05 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.1 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.2 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.4 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.8 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 1.5 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.5 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.8 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.9 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.0 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.1 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.3 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge done 14:12:20
+   burst: five tools 0.5 s apart:   6.9 s: alive: 4 | windows: 0 | made: 5
+   burst: five tools 0.1 s apart:   5.4 s: alive: 4 | windows: 0 | made: 5
+   burst: five tools 1.5 s apart:  12.4 s: alive: 4 | windows: 0 | made: 5
+   burst done 14:13:54
+   fail: a tool on a file that is no PDF, a second 8 s later:  13.0 s: alive: 4 | windows:  | made: 1
+   try plain: l208 plain: ended after 1 s 
+   try race0: l208 race0: first gone, second alive; windows:  vm ZOOD PDF; 
+   try race300: l208 race300: first gone, second alive; windows:  vm ZOOD PDF; 
+   try race1000: l208 race1000: first gone, second alive; windows:  vm ZOOD PDF; 
+   try kept1: l208 kept1: ended after 1 s; files that name f.pdf:  
+   try kept3: l208 kept3: ended after 1 s; files that name f.pdf:  
+   tries done 14:15:30
+   open: a PDF opened 2.7 s after the tool: at the end   5.9 s: alive: 5 | windows:   23030  ZOOD PDF; | made: 1
+   open: a PDF opened 2.9 s after the tool: at the end   4.2 s: alive: 5 | windows:   24466  ZOOD PDF; | made: 1
+   open: a PDF opened 3.0 s after the tool: at the end   4.7 s: alive: 5 | windows:   25461  ZOOD PDF; | made: 1
+   open: a PDF opened 3.2 s after the tool: at the end   4.5 s: alive: 5 | windows:   26220  ZOOD PDF; | made: 1
+   open: a PDF opened 3.4 s after the tool: at the end   4.6 s: alive: 5 | windows:   26931  ZOOD PDF; | made: 1
+   mend table done 14:16:42
+
+4. Thirty real second starts aimed at the instant (edge2-line.sh; in L164's mend 1 of 62 such tries lost its tool)
+   30 of 30 made both files; in 19 of them the second tool was handed to the copy that was leaving, and all 19 were done.
+   1 l208 2.44:  10.84 FIRST ZOOD GONE | window showed   0.99 | second started   3.46 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   2 l208 2.46:   7.44 FIRST ZOOD GONE | window showed   0.84 | second started   3.31 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   3 l208 2.48:   8.13 FIRST ZOOD GONE | window showed   0.90 | second started   3.39 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   4 l208 2.50:   3.56 FIRST ZOOD GONE | window showed   0.78 | second started   3.33 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   5 l208 2.52:   8.29 FIRST ZOOD GONE | window showed   0.77 | second started   3.31 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   6 l208 2.54:   4.13 FIRST ZOOD GONE | window showed   0.93 | second started   3.51 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   7 l208 2.44:   6.72 FIRST ZOOD GONE | window showed   0.86 | second started   3.31 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   8 l208 2.46:   6.50 FIRST ZOOD GONE | window showed   0.73 | second started   3.21 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   9 l208 2.48:   3.40 FIRST ZOOD GONE | window showed   0.73 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   10 l208 2.50:   3.45 FIRST ZOOD GONE | window showed   0.74 | second started   3.26 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   11 l208 2.52:   3.59 FIRST ZOOD GONE | window showed   0.78 | second started   3.31 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   12 l208 2.54:   3.51 FIRST ZOOD GONE | window showed   0.76 | second started   3.31 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   13 l208 2.44:   6.37 FIRST ZOOD GONE | window showed   0.77 | second started   3.21 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   14 l208 2.46:   6.74 FIRST ZOOD GONE | window showed   0.74 | second started   3.21 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   15 l208 2.48:   3.36 FIRST ZOOD GONE | window showed   0.74 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   16 l208 2.50:   6.34 FIRST ZOOD GONE | window showed   0.74 | second started   3.25 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   17 l208 2.52:   3.47 FIRST ZOOD GONE | window showed   0.74 | second started   3.27 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   18 l208 2.54:   3.64 FIRST ZOOD GONE | window showed   0.76 | second started   3.33 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   19 l208 2.44:   6.81 FIRST ZOOD GONE | window showed   0.78 | second started   3.24 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   20 l208 2.46:   6.54 FIRST ZOOD GONE | window showed   0.75 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   21 l208 2.48:   6.82 FIRST ZOOD GONE | window showed   0.78 | second started   3.28 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   22 l208 2.50:   3.62 FIRST ZOOD GONE | window showed   0.76 | second started   3.27 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   23 l208 2.52:   6.50 FIRST ZOOD GONE | window showed   0.80 | second started   3.34 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   24 l208 2.54:   3.58 FIRST ZOOD GONE | window showed   0.76 | second started   3.32 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   25 l208 2.44:   7.40 FIRST ZOOD GONE | window showed   0.78 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   26 l208 2.46:   6.73 FIRST ZOOD GONE | window showed   0.77 | second started   3.25 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   27 l208 2.48:   6.48 FIRST ZOOD GONE | window showed   0.77 | second started   3.26 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   28 l208 2.50:   6.36 FIRST ZOOD GONE | window showed   0.73 | second started   3.24 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   29 l208 2.52:   7.17 FIRST ZOOD GONE | window showed   0.74 | second started   3.28 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   30 l208 2.54:  10.20 FIRST ZOOD GONE | window showed   0.90 | second started   3.46 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+
+5. My own try, not in the builder's list for the natural moment: a PDF DOUBLE-CLICKED in that instant (a second launch that
+   carries only the file; late-open.sh). Right is: ZOOD is there afterwards with the file open (read from the session ZOOD keeps).
+                          tries   reached the leaving ZOOD   of them opened the file   
+   before (e06c7d12)        26             12                      0          (11 taken and dropped, 1 left without an answer)
+   after  (dde5faf1)        52             23                     23
+   After, ZOOD's own log says each time: "the last window closed, and not kept ready: ZOOD ends", then
+   "asked for as ZOOD ended: started again for it". Before: "second launch: 1 files for the editor", and nothing more.
+   open-before:
+      TRY 1 delay 0 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 2 delay 0.15 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 3 delay 0.3 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 4 delay 0.45 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 5 delay 0.6 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 6 delay 0.75 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 7 delay 0.9 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 8 delay 1.05 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 9 delay 1.2 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 10 delay 1.35 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 11 delay 1.5 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 12 delay 1.65 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 13 delay 1.8 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 14 delay 1.95 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+   open-before-fine:
+      TRY 1 delay 0 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 2 delay 0.02 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 3 delay 0.04 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 4 delay 0.06 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 5 delay 0.08 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 6 delay 0.1 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 7 delay 0.12 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 8 delay 0.14 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 9 delay 0.16 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 10 delay 0.18 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 11 delay 0.2 ms: call: ends said True | NoReply |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 12 delay 0.22 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+   open-after:
+      TRY 1 delay 0 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 2 delay 0.15 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   11977  ZOOD PDF;
+      TRY 3 delay 0.3 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   12911  ZOOD PDF;
+      TRY 4 delay 0.45 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 5 delay 0.6 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 6 delay 0.75 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 7 delay 0.9 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 8 delay 1.05 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 9 delay 1.2 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 10 delay 1.35 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 11 delay 1.5 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 12 delay 1.65 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 13 delay 1.8 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 14 delay 1.95 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 15 delay 2.1 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 16 delay 2.25 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 17 delay 2.4 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 18 delay 2.55 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 19 delay 2.7 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 20 delay 2.85 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 21 delay 3 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 22 delay 3.15 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 23 delay 3.3 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 24 delay 3.45 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 25 delay 3.6 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 26 delay 3.75 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 27 delay 3.9 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 28 delay 4.05 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+   open-after-fine:
+      TRY 1 delay 0 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   32260  ZOOD PDF;
+      TRY 2 delay 0.02 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   772  ZOOD PDF;
+      TRY 3 delay 0.04 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   1669  ZOOD PDF;
+      TRY 4 delay 0.06 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   2554  ZOOD PDF;
+      TRY 5 delay 0.08 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   3445  ZOOD PDF;
+      TRY 6 delay 0.1 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   4333  ZOOD PDF;
+      TRY 7 delay 0.12 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   5192  ZOOD PDF;
+      TRY 8 delay 0.14 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   6077  ZOOD PDF;
+      TRY 9 delay 0.16 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   6960  ZOOD PDF;
+      TRY 10 delay 0.18 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 11 delay 0.2 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   8549  ZOOD PDF;
+      TRY 12 delay 0.22 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   9444  ZOOD PDF;
+      TRY 13 delay 0.24 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   10319  ZOOD PDF;
+      TRY 14 delay 0.26 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   11202  ZOOD PDF;
+      TRY 15 delay 0.28 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   12099  ZOOD PDF;
+      TRY 16 delay 0.3 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   12981  ZOOD PDF;
+      TRY 17 delay 0.32 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   13871  ZOOD PDF;
+      TRY 18 delay 0.34 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   14760  ZOOD PDF;
+      TRY 19 delay 0.36 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   15680  ZOOD PDF;
+      TRY 20 delay 0.38 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   16574  ZOOD PDF;
+      TRY 21 delay 0.4 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   17468  ZOOD PDF;
+      TRY 22 delay 0.42 ms: call: ends said True | taken |  | copies of ZOOD alive 6 s later: 1 | windows:   18364  ZOOD PDF;
+      TRY 23 delay 0.44 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+      TRY 24 delay 0.46 ms: call: ends said True | nobody there |  | copies of ZOOD alive 6 s later: 0 | windows: 
+
+LIMITS, written into the row
+ - Windows and a Mac: nothing was run there by anybody. One run on GitHub's Windows is owed, with L164's.
+ - The builder's own limit on Windows: the other copy first finds ZOOD's window and then speaks to it; closed exactly between
+   those two calls the request is still lost. Not measurable here.
+ - The person's own Quit with a second launch in the same instant: read by the builder, not driven by him or by me.
+ - The moments held open on purpose (the builder's gap.sh, which needs two lines added to the program) I did not rebuild;
+   parts 2, 4 and 5 are the unchanged program at its natural speed.
