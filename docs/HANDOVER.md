@@ -1599,6 +1599,13 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   says more than before (`BEGINS_THERE`). An Arabic page whose lines ALL stand at the left edge, none of
   them with a sign that tells, is taken for an English one: of two readings that look the same this is the
   likelier.
+- **Invisible direction marks (L244).** Arabic web pages put U+200F after a price or a Latin name so that it
+  stands where it should, and a browser keeps it in the PDF. It was read as a mark of the letter it stands at, as
+  a vowel is, and came inside the number: "4,500.00" was written back as "500.00,4" when another word was
+  corrected. Such marks are no part of what is read now (`is_direction_mark`, `glyph_text` in `extract.rs`); the
+  order is known from what is seen. Still so: a telephone number with blanks in an Arabic sentence is copied in
+  the order it is seen from the right ("4567 123 50 966+"), with a mark or without one; and in an English line a
+  number that stands after an Arabic word set apart (`<bdi>`) changes sides with it when the line is corrected.
 - **Numbers of a sentence that is corrected (L129).** In an Arabic text no hyphen joins digits that
   follow an Arabic letter (UAX #9): "2026-05-14" is seen there as "14-05-2026", in a browser, in
   LibreOffice and in ZOOD. Many a writer has therefore typed it from its end, to have it seen the right

@@ -17,6 +17,7 @@ const fixture = (name: string): string => fileURLToPath(new URL(`../../../tests/
 const PAPERS = fixture('office-papers.pdf');
 const TWO_LANGUAGES = fixture('two-languages.pdf');
 const KEPT_NUMBERS = fixture('kept-numbers.pdf');
+const DIRECTION_MARKS = fixture('direction-marks.pdf');
 
 /** What was typed on the first page of a paper: its lines, or the halves of its rows. */
 const typedOn = (paper: string, kind: string): string[] =>
@@ -34,7 +35,7 @@ const linesOf = (text: string): string[] =>
   text.split('\n').map((line) => line.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim());
 
 /** The numbers of a page with the signs in them as they are seen, from the left, where Chrome's own reader has them. */
-async function numbersSeen(path: string): Promise<string[]> {
+async function numbersSeen(path: string, number = /[0-9][0-9:/.,-]*/g): Promise<string[]> {
   const rows: Letter[][] = [];
   for (const letter of (await lettersOf(path)).sort((a, b) => a.bottom - b.bottom)) {
     const row = rows.at(-1);
@@ -42,7 +43,7 @@ async function numbersSeen(path: string): Promise<string[]> {
     else rows.push([letter]);
   }
   const lines = rows.map((row) => row.sort((a, b) => a.left - b.left).map(({ char }) => char).join(''));
-  return lines.flatMap((line) => line.match(/[0-9][0-9:/.,-]*/g) ?? []).sort();
+  return lines.flatMap((line) => line.match(number) ?? []).sort();
 }
 
 /** The same of the text that is open, as the box shows them. */
@@ -166,6 +167,33 @@ test.describe('lines that mix Arabic and English', () => {
     const [before, saved] = [await numbersSeen(KEPT_NUMBERS), await numbersSeen(await save(page))];
     expect(before).toHaveLength(35);
     expect(before).toEqual(expect.arrayContaining(corrections.map(({ seen }) => seen)));
+    expect(saved).toEqual(before);
+  });
+
+  // Arabic web pages put an invisible mark after a price or a name so that it stands where it should, and a browser keeps
+  // it in the PDF it prints. It was read inside the number, and the page said "500.00,4" when another word was corrected
+  // (L244, 2027-01-02).
+  test('keep a price, a code and a name that have an invisible direction mark beside them', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, DIRECTION_MARKS);
+    const first = await enterEditText(page);
+    const corrections = [
+      { line: 'السعر 4,500.00 ريال شامل الضريبة', old: 'الضريبة', now: 'التوصيل' },
+      { line: 'رقم الفاتورة INV-2041 بتاريخ اليوم', old: 'اليوم', now: 'الأمس' },
+      { line: 'شركة ZOOD في الرياض', old: 'الرياض', now: 'جدة' },
+      { line: 'المبلغ 1,250.50 ريال فقط', old: 'فقط', now: 'تقريبا' },
+    ];
+    for (const { line, old, now } of corrections) {
+      await first.locator(`.edit-box[aria-label$=": ${line}"]`).click();
+      const area = first.locator('.paragraph-editor-area');
+      await expect(area).toHaveValue(line);
+      await area.fill(line.replace(old, now));
+      await area.press(APPLY);
+      await expect(first.locator(`.edit-box[aria-label$=": ${line.replace(old, now)}"]`)).toBeVisible();
+    }
+    const words = /[0-9A-Za-z][0-9A-Za-z:/.,-]*/g;
+    const [before, saved] = [await numbersSeen(DIRECTION_MARKS, words), await numbersSeen(await save(page), words)];
+    expect(before).toEqual(expect.arrayContaining(['4,500.00', 'INV-2041', 'ZOOD', '1,250.50']));
     expect(saved).toEqual(before);
   });
 
