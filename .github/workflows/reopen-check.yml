@@ -27,6 +27,9 @@ on:
       old:
         description: 'For the part "update": the version people have now'
         default: '0.4.45'
+      built:
+        description: 'With "build clicks": a run that has built this app already, to click through again'
+        default: ''
 
 permissions:
   contents: read
@@ -64,7 +67,7 @@ jobs:
   # from the real app too. Kept with this run for a few days, published nowhere.
   build:
     needs: what
-    if: contains(inputs.parts, 'build')
+    if: contains(inputs.parts, 'build') && inputs.built == ''
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -128,6 +131,16 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
           cargo install wasm-pack --locked
           wasm-pack build packages/core/warraq-core --target web --release --no-opt --out-dir ../../ui/src/core-wasm --out-name warraq_core
+      # Handed on with the run itself: GitHub drops what is kept between runs when other
+      # work fills its room, and did so while a build was waited for (2027-01-02).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: last-test-engine
+          path: packages/ui/src/core-wasm
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
 
   clicks:
     name: clicks in the installed app (Windows, ${{ matrix.shard }})
@@ -149,12 +162,10 @@ jobs:
         with:
           path: last-test
           sparse-checkout: scripts/ci/last-test
-      - uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
+          name: last-test-engine
           path: packages/ui/src/core-wasm
-          key: last-test-engine-${{ needs.what.outputs.commit }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -163,7 +174,7 @@ jobs:
       - name: get and install the app
         shell: pwsh
         env:
-          RUN: ${{ contains(inputs.parts, 'build') && github.run_id || inputs.run }}
+          RUN: ${{ inputs.built || contains(inputs.parts, 'build') && github.run_id || inputs.run }}
           VERSION: ${{ inputs.version }}
         run: ./last-test/scripts/ci/last-test/install.ps1 -Reach
       - name: click through it
@@ -255,12 +266,10 @@ jobs:
         with:
           path: last-test
           sparse-checkout: scripts/ci/last-test
-      - uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
+          name: last-test-engine
           path: packages/ui/src/core-wasm
-          key: last-test-engine-${{ needs.what.outputs.commit }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -365,12 +374,10 @@ jobs:
         with:
           path: last-test
           sparse-checkout: scripts/ci/last-test
-      - uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
+          name: last-test-engine
           path: packages/ui/src/core-wasm
-          key: last-test-engine-${{ needs.what.outputs.commit }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -407,12 +414,10 @@ jobs:
         with:
           path: last-test
           sparse-checkout: scripts/ci/last-test
-      - uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
+          name: last-test-engine
           path: packages/ui/src/core-wasm
-          key: last-test-engine-${{ needs.what.outputs.commit }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
