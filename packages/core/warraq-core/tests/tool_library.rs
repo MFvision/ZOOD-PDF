@@ -368,6 +368,93 @@ fn forgetting_a_file_takes_it_out_of_every_answer() {
     close(handle);
 }
 
+/// A file given a password, or read while it was half written: its words go,
+/// and the tags the person put on it (and took off it) are there when it is
+/// read again, also after the app was closed. Forgotten whole, they were lost
+/// (the checker, 2027-01-01).
+#[test]
+fn forgetting_the_words_of_a_file_keeps_its_tags() {
+    let add = |handle: u32, key: &str, modified: i64, text: &str| {
+        let added = call(
+            "library.add",
+            serde_json::json!({
+                "handle": handle, "key": key, "name": key, "kind": "pdf", "pages": 3,
+                "modified": modified, "bytes": 10, "text": [{ "page": 1, "text": text }],
+            }),
+            vec![],
+        );
+        assert_eq!(added["added"], true, "{added}");
+    };
+    let ask = |op: &str, handle: u32, key: &str| {
+        call(
+            op,
+            serde_json::json!({ "handle": handle, "key": key }),
+            vec![],
+        )
+    };
+    let handle = open_index(None);
+    call(
+        "library.rules",
+        serde_json::json!({ "handle": handle, "set": [
+            { "tag": "Lease", "words": ["عقد"] }, { "tag": "Rent", "words": ["إيجار"] },
+        ] }),
+        vec![],
+    );
+    for key in ["/a.pdf", "/twin.pdf"] {
+        add(handle, key, 1, "عقد إيجار");
+    }
+    call(
+        "library.tag",
+        serde_json::json!({ "handle": handle, "key": "/a.pdf", "add": ["Urgent"], "remove": ["Rent"] }),
+        vec![],
+    );
+    let before = ask("library.stats", handle, "");
+    let answer = call(
+        "library.forget",
+        serde_json::json!({ "handle": handle, "words": true, "keys": ["/a.pdf", "/nowhere.pdf"] }),
+        vec![],
+    );
+    // What was there is answered: the host need not remember it.
+    assert_eq!(answer["forgotten"], serde_json::json!(["/a.pdf"]));
+    assert_eq!(answer["documents"], 2);
+    // The twin has the same text, kept once, and is still found.
+    assert_eq!(files_found(&search(handle, "إيجار")), vec!["/twin.pdf"]);
+    let left = ask("library.document", handle, "/a.pdf");
+    assert_eq!(left["tags"], serde_json::json!(["Lease", "Urgent"]));
+    assert_eq!((&left["chars"], &left["pages"]), (&0.into(), &3.into()));
+    assert_eq!(left["kind"], "pdf");
+    // The last file with the text takes it out of the kept index too.
+    call(
+        "library.forget",
+        serde_json::json!({ "handle": handle, "words": true, "keys": ["/twin.pdf", "/twin.pdf"] }),
+        vec![],
+    );
+    assert_eq!(ask("library.stats", handle, "")["words"], 0);
+    let kept = call_static(
+        "library.save",
+        &serde_json::json!({ "handle": handle }).to_string(),
+        vec![],
+    )
+    .expect("saved")
+    .blobs
+    .remove(0);
+    // As the index keeps a word. (The rule has it as it was typed.)
+    let word = "ايجار".as_bytes();
+    assert!(!kept.windows(word.len()).any(|at| at == word));
+    close(handle);
+
+    // Read again, unchanged or not: found, with its tags and no other.
+    let handle = open_index(Some(kept));
+    for key in ["/a.pdf", "/twin.pdf"] {
+        add(handle, key, 1, "عقد إيجار");
+    }
+    assert_eq!(search(handle, "إيجار")["total"], 2);
+    let again = ask("library.document", handle, "/a.pdf");
+    assert_eq!(again["tags"], serde_json::json!(["Lease", "Urgent"]));
+    assert_eq!(ask("library.stats", handle, ""), before);
+    close(handle);
+}
+
 /* --------------------------------------------------- the index is a file too */
 
 /// The same reproducible PRNG the PDF robustness harness uses.

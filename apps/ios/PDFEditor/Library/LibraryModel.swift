@@ -257,6 +257,48 @@ final class LibraryModel {
         self.indexURL = indexURL
         self.arrivalsStore = arrivalsStore
         self.inboxURL = inboxURL
+        saves = SaveWatch { [weak self] url in self?.documentSaved(at: url) }
+    }
+
+    /// Hears of every document saved in the app, for as long as it is held.
+    @MainActor
+    private final class SaveWatch {
+        nonisolated(unsafe) private var token: (any NSObjectProtocol)?
+
+        init(_ saved: @escaping @MainActor (URL) -> Void) {
+            token = NotificationCenter.default.addObserver(forName: .zoodDocumentSaved, object: nil, queue: .main) { note in
+                guard let url = note.object as? URL else { return }
+                MainActor.assumeIsolated { saved(url) }
+            }
+        }
+
+        deinit {
+            if let token { NotificationCenter.default.removeObserver(token) }
+        }
+    }
+
+    @ObservationIgnored private var saves: SaveWatch?
+
+    /// What the phone keeps of a file besides the file follows it at once:
+    /// the picture of its first page (Home, the widgets), and the words the
+    /// Library and the phone's own search find it by. They kept what had been
+    /// redacted until the app was next opened, and the picture until the
+    /// file was (2027-01-01).
+    private func documentSaved(at url: URL) {
+        let place = Self.place(of: url)
+        if let recent = recent(at: url) {
+            // A document in a window of its own is not one of this Library's.
+            let pdf = everyDocument.first { $0.url.map(Self.place) == place }?.pdf ?? PDFDocument(url: url)
+            if let pdf, !pdf.isEncrypted {
+                _ = writeThumbnail(of: pdf, id: recent.id)
+            } else if let picture = recent.thumbnailURL {
+                // Protected now: nothing of it is shown outside it.
+                try? FileManager.default.removeItem(at: picture)
+            }
+            recents = store.load()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        if isInLibrary(url) { indexNow() }
     }
 
     // MARK: - Listing
@@ -1125,7 +1167,7 @@ final class LibraryModel {
         guard model.isReady, model.metadata?.encrypted != true, let url = model.url else { return }
         guard let bookmark = try? url.bookmarkData(options: .minimalBookmark) else { return }
         let id = recent(at: url)?.id ?? UUID()
-        let thumbnailFile = writeThumbnail(of: model, id: id)
+        let thumbnailFile = writeThumbnail(of: model.pdf, id: id)
         let entry = RecentDocument(id: id, name: model.name, bookmark: bookmark, lastOpened: .now,
                                    pageCount: model.pageCount, thumbnailFile: thumbnailFile)
         try? store.remember(entry)
@@ -1134,8 +1176,8 @@ final class LibraryModel {
         QuickActions.update(lastDocument: entry)
     }
 
-    private func writeThumbnail(of model: DocumentModel, id: UUID) -> String? {
-        guard let page = model.pdf?.page(at: 0) else { return nil }
+    private func writeThumbnail(of pdf: PDFDocument?, id: UUID) -> String? {
+        guard let page = pdf?.page(at: 0) else { return nil }
         let image = page.thumbnail(of: CGSize(width: 320, height: 452), for: .cropBox)
         guard let png = image.pngData() else { return nil }
         let folder = AppGroup.ensure(AppGroup.thumbnailsURL)

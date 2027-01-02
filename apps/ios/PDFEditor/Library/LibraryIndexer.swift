@@ -281,7 +281,7 @@ final class LibraryIndexer {
 
             var sinceSave = 0
             // The keys the index holds after this run: what it held, what was
-            // read now, less what is gone — skipped files are not in it.
+            // read now, less what is gone.
             var held = Set(known).subtracting(gone)
             for file in files {
                 if Task.isCancelled {
@@ -304,7 +304,8 @@ final class LibraryIndexer {
                         held.insert(file.key)
                     case .skipped:
                         summary.skipped += 1
-                        held.remove(file.key)
+                        // Still in the index if it was: gone from the folder one day, it goes from there too.
+                        if await !forgetWhatWasRead(of: file) { held.remove(file.key) }
                     }
                 } catch is CancellationError {
                     summary.stopped = true
@@ -331,6 +332,19 @@ final class LibraryIndexer {
             return .success(summary)
         }
 
+        /// A file the index had read and no longer takes: it was given a
+        /// password since, or is damaged. Its old words and its picture go.
+        /// They stayed, and the phone's own search went on finding a
+        /// protected file by what is written in it, for good (2027-01-01).
+        /// Its tags stay for when it is read again: a file met once half
+        /// written lost them. True when the index has the file.
+        private func forgetWhatWasRead(of file: LibraryFile) async -> Bool {
+            guard let known = try? await index.forgetWords(keys: [file.key]), !known.isEmpty else { return false }
+            await SpotlightIndex.delete(keys: [file.key])
+            try? FileManager.default.removeItem(at: thumbnailsFolder.appending(path: LibraryListing.thumbnailFile(for: file.key)))
+            return true
+        }
+
         enum Outcome {
             case unchanged
             case added(recognized: Int)
@@ -355,7 +369,7 @@ final class LibraryIndexer {
             try Task.checkCancellation()
             let outcome = try await index.add(key: file.key, name: file.name, kind: read.kind, modified: file.modified, bytes: file.size,
                                               pages: read.pageCount, text: read.pages)
-            guard outcome.added else { return .skipped }
+            guard outcome.added else { return outcome.skipped == "unchanged" ? .unchanged : .skipped }
             if let thumbnail = read.thumbnail {
                 try? FileManager.default.createDirectory(at: thumbnailsFolder, withIntermediateDirectories: true)
                 try? thumbnail.write(to: thumbnailsFolder.appending(path: LibraryListing.thumbnailFile(for: file.key)), options: .atomic)

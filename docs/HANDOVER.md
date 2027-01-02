@@ -9,6 +9,36 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Redact on the iPhone: nothing the app keeps says a redacted word (2027-01-01)
+
+The places inside the file where a redacted word stayed were found and repaired in the engine
+(`warraq-pdf/src/redaction/leak_tests.rs`). The iPhone asks for the same thing its own way, and
+keeps things of its own round the file. Both were gone through.
+
+**Inside the file, on Linux.** `warraq-core/tests/phone_redact.rs` does what `RedactModel.swift`
+does with a page for each place (`tests/fixtures/redact/hidden-words`): the word was left in 22 of
+27 pages before the engine's repair, in one after it, a made-up page the test names with its reason.
+
+**Round the file, repaired.** A mark kept for later knew its page by number alone: after a page
+before it was deleted, moved or put in, or its page cropped, Apply took out other words
+(`pages.places`, `RedactModel.follow`). If the words themselves moved, Apply stops once and shows
+the mark. The Library's index, the phone's own search and the picture of page 1 (Home, widgets)
+kept the word until the app or the file was next opened (`LibraryModel.documentSaved`). A file given
+a password went on being found by its words, on the computer too (`LibraryIndexer`, `ingest.ts`).
+After Save, Undo brought the words back, though the app says it cannot. Pen strokes and words typed
+in a form's box a moment before Apply were not waited for. Read aloud stops when Redact opens, and a
+document made from a photo lets go of the photo.
+
+A file the Library cannot read now (a password, half written by a sync) loses its words there and
+keeps its tags for when it is read again (`library.forget` with `words`), and the index is asked
+whether it has the file: the list of what was read let go of it first, and an app closed in between
+left the words for good.
+
+**Run.** On GitHub's iPhone simulator, run 53130828639: 68 of 69 tests passed, the one failure was
+the test's own, and the nine named ones fail on the code before. What came after it (a letter at a
+mark's edge, the tags) has its own run, named in the pull request. No real iPhone. Redacting several files at once does not exist,
+on the phone or the computer: Batch only removes hidden information.
+
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 
 More words in an item of a list, or a new item typed under it, were set in smaller letters and could still land on the

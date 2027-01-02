@@ -459,6 +459,11 @@ targets:
         buildPhase: resources
       - path: ../../tests/fixtures/scan/whiteboard.jpg
         buildPhase: resources
+      # A page for each place a redacted word was once left in
+      # (packages/core/warraq-core/tests/phone_redact.rs).
+      - path: ../../tests/fixtures/redact/hidden-words
+        type: folder
+        buildPhase: resources
       # Redact and Prepare form: the redaction contract (Latin, Arabic with
       # tashkeel, emails, phones) and a flat Arabic invoice with its truth.
       - path: ../../tests/fixtures/redact/contract.pdf
