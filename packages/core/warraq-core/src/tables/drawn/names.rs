@@ -137,6 +137,35 @@ fn the_name_of_a_table_is_not_parted_into_its_titles() {
     assert_eq!(found[1], TITLES, "{found:#?}");
 }
 
+/// A judge's two Excel sheets, 2027-01-01: the first row's name has two lines
+/// and the other cells stand at its foot. Its first line is as far under the
+/// titles as those are under the name of the table, and was compared as if it
+/// were a line of theirs: the name ran into the titles, or no table was left.
+#[test]
+fn the_name_of_a_table_is_not_parted_over_a_first_row_of_two_lines() {
+    let xs = edges(&COLUMNS);
+    let first: &[&str] = &["Fatimah\nAl-Harbi", "93", "40", "22%", "1,324"];
+    for (down, under) in [(13.86, 13.75), (13.91, 13.58), (14.0, 14.0)] {
+        let mut page = Page {
+            font: 1,
+            ..Page::default()
+        };
+        let mut x = xs[0] + PAD + 1.0;
+        for word in ["Rents", "of", "one", "year"] {
+            page.text(word, x, 110.0);
+            x += width(word) + SPACE;
+        }
+        set(&mut page, &[TITLES], false, 12.0, 110.0 + down);
+        page.font = 0;
+        let rows = [first, LATIN[4], first, LATIN[0]];
+        set(&mut page, &rows, true, 14.2, 110.0 + down + under);
+        let found = said(&page).concat();
+        assert_eq!(found[0], ["Rents of one year"], "{down}: {found:#?}");
+        assert_eq!(found[1], TITLES, "{down}: {found:#?}");
+        assert_eq!(found[2][0], "Fatimah Al-Harbi", "{down}: {found:#?}");
+    }
+}
+
 /// The title of a part about the middle of the table, under a number or a
 /// word, is no more of it.
 #[test]
