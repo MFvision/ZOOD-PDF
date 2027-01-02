@@ -104,6 +104,13 @@ the file twice; both files were whole and right. Seen in the installed Windows a
   `state/saveTurns.test.ts`. `save-integrity.spec.ts` asked for two files after two presses; a
   press that joined writes none, so it now looks at every file there is, one or two.
 - **Run on Linux only.** The installed Windows app is to be tried with the last test's build.
+## Small window: a chosen signature or stamp goes on the page with the first press (2027-01-02, L189 of `docs/bugs/BUGS.md`)
+
+Where the page's own part of the window is narrower than 768 points (a window of 1024 with the tools' panel open),
+EmbedPDF shows the list of saved signatures, and of stamps, as a sheet over the lower half of the page. It stayed
+there once one was chosen: the press that was to put it on the page only closed the sheet. It goes now as soon as one is
+chosen (`warraqChosen` in `packages/ui/vite/embedPatches.ts`); where the list has room beside the page it stays, as
+before. Tests: two in `e2e/signature-saved.spec.ts`. Chrome on Linux only.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 
