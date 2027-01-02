@@ -387,7 +387,7 @@ final class LibraryModel {
             listing = nil
             chosenFolder = found.folder
             folderFiles = found.files
-            folderIsGone = found.folder == nil && !found.away
+            folderIsGone = found.gone
             if done.again { listFolder() }
             if indexWaits { indexNow() }
         }
