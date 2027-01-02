@@ -131,6 +131,7 @@ boxes round slanted letters, which are mostly their neighbours' room.
 - A page with hundreds of lines on one spot is given up to the large marks past `MAX_LOOKS`.
 - **As before:** a mark drawn by hand on a slant takes what lies under it. Linux only; the Mac's way of drawing by its
   library here, not on a Mac.
+
 ## Edit no longer waits on pages made to be slow (2027-01-01, L85 of `docs/bugs/BUGS.md`)
 
 Four made-up pages took from fifteen seconds to some minutes each time a word was put right. Each
