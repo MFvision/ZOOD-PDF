@@ -213,20 +213,23 @@ final class ArrivalsUITests: XCTestCase {
         }
     }
 
-    /// Whether this iOS still needs the repair in `Main`: starts with it and
-    /// without it, turn about, and how often the window was laid out in each.
-    /// Only the starts with it can fail.
+    /// Whether this iOS needs the repair in `Main`: starts with it and without
+    /// it, each first as often as the other, and how often the window was laid
+    /// out in each. Only the starts as they ship can fail: with it up to
+    /// iOS 26, and without it from iOS 27 on.
     func testStartsWithAndWithoutTheLayoutRepair() throws {
         try XCTSkipUnless(measuring, "a measure, for when it is asked for by name")
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = pad ? .portrait : .landscapeLeft
         addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
         continueAfterFailure = true
+        var ships = true
+        if #available(iOS 27, *) { ships = false }
         for start in 1...6 {
-            for repaired in [true, false] {
+            for repaired in start.isMultiple(of: 2) ? [false, true] : [true, false] {
                 let began = Date()
                 let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en",
-                                     without: repaired ? [] : ["-warraqNoLayoutRepair"])
+                                     without: [repaired ? "-warraqLayoutRepair" : "-warraqNoLayoutRepair"])
                 let came = element(app, "document.page").waitForExistence(timeout: 150)
                 let seconds = Date().timeIntervalSince(began)
                 RunLoop.current.run(until: Date(timeIntervalSinceNow: 6))
@@ -235,7 +238,7 @@ final class ArrivalsUITests: XCTestCase {
                 print("HOLDUPS repair \(repaired ? "on" : "off"), start \(start), iOS \(UIDevice.current.systemVersion): "
                     + "laid out \(asked) times at most, file \(came ? "up" : "never up") after \(String(format: "%.1f", seconds)) s, "
                     + (written().contains("columns are up") ? "columns" : "no columns"))
-                if repaired { try assertSettled() }
+                if repaired == ships { try assertSettled() }
             }
         }
     }

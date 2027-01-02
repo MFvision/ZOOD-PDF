@@ -11,6 +11,11 @@ import SwiftUI
 /// too, and other apps have met it. With this set the comparing is worked out
 /// at once, where it is needed.
 ///
+/// Up to iOS 26 only. On iOS 27.2 the window settles by itself: 18 starts
+/// without this, on an iPad, a Pro Max on its side and an iPhone Duo, laid it
+/// out 49 times at most, where iOS 26 did it up to 10,582 times. And there it
+/// made every start two to three seconds longer (GitHub's Mac, 2027-01-02).
+///
 /// On every device. It was for iPads alone until 2027-01-02, on the ground that
 /// an iPhone has no columns: iPhone Duo unfolded has them, and so has a Plus or
 /// a Pro Max on its side, and neither can be known here. A phone may be
@@ -22,11 +27,12 @@ import SwiftUI
 @main
 enum Main {
     static func main() {
+        var asSystemHasIt = false
+        if #available(iOS 27, *) { asSystemHasIt = true }
         #if DEBUG
-        // Without it, to see whether a newer iOS still needs it (ArrivalsUITests).
-        let asSystemHasIt = CommandLine.arguments.contains("-warraqNoLayoutRepair")
-        #else
-        let asSystemHasIt = false
+        // With and without it, to see which of the two an iOS needs (ArrivalsUITests).
+        if CommandLine.arguments.contains("-warraqLayoutRepair") { asSystemHasIt = false }
+        if CommandLine.arguments.contains("-warraqNoLayoutRepair") { asSystemHasIt = true }
         #endif
         if !asSystemHasIt { setenv("AG_ASYNC_LAYOUTS", "0", 1) }
         PDFEditorApp.main()
