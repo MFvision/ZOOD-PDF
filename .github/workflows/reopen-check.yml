@@ -172,7 +172,10 @@ jobs:
           PLAYWRIGHT_FORCE_TTY: '0'
           # The page under a tab must be that tab's, whenever the second file comes (row L171).
           ZOOD_RACE: must
+          TRIAL: ${{ contains(inputs.parts, 'build') }}
         run: |
+          # A repair that is tried brings its own tests.
+          if [ "$TRIAL" = true ]; then git apply last-test/scripts/ci/last-test/trial.patch; fi
           if [ ! -f apps/web/e2e/installed.ts ]; then git apply last-test/scripts/ci/last-test/on-build.patch; fi
           cd apps/web
           specs="$SPECS"

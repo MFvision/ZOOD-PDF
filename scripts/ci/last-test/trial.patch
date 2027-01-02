@@ -1,5 +1,5 @@
 diff --git a/apps/desktop/src-tauri/src/lib.rs b/apps/desktop/src-tauri/src/lib.rs
-index 90a54815..4c130525 100644
+index 8f829ec2..ef2cfcfa 100644
 --- a/apps/desktop/src-tauri/src/lib.rs
 +++ b/apps/desktop/src-tauri/src/lib.rs
 @@ -52,6 +52,7 @@ pub mod signing;
@@ -61,16 +61,16 @@ index 90a54815..4c130525 100644
          ring::log("finder opened: the editor window could not open");
      }
      announce_open(app);
-@@ -448,6 +456,8 @@ fn read_file_bytes<R: Runtime>(
- /// point, as `main` is on the desktop.
+@@ -464,6 +472,8 @@ fn forget_the_start_folder() {
  #[cfg_attr(mobile, tauri::mobile_entry_point)]
  pub fn run() {
+     forget_the_start_folder();
 +    // Until this start is the app, or has handed its files to the one that is.
 +    let turn = starting::turn();
      tauri::Builder::default()
          // First, so a second launch hands its file over before anything else
          // of it starts.
-@@ -504,7 +514,8 @@ pub fn run() {
+@@ -520,7 +530,8 @@ pub fn run() {
          })
          // Points warraq-render at the bundled PDFium and starts the core thread
          // before the window can invoke anything (see `core_bridge`).
@@ -80,7 +80,7 @@ index 90a54815..4c130525 100644
              // First: what holds the main thread up is written down (src/stall.rs).
              stall::start(app.handle());
              // Before any model works in this run: whether the last one ended in
-@@ -592,7 +603,11 @@ pub fn run() {
+@@ -608,7 +619,11 @@ pub fn run() {
              if editor {
                  quick::show_editor(app.handle());
              }
@@ -421,448 +421,1015 @@ index e8327f21..7c5d05bb 100644
      // A background launch with a file shows the editor.
      assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
  
-diff --git a/apps/web/e2e/right-document.spec.ts b/apps/web/e2e/right-document.spec.ts
+diff --git a/apps/web/e2e/desk.ts b/apps/web/e2e/desk.ts
+index 716ec900..1a823428 100644
+--- a/apps/web/e2e/desk.ts
++++ b/apps/web/e2e/desk.ts
+@@ -93,8 +93,10 @@ export interface DeskFiles {
+ export interface Desk {
+   files: Record<string, string>;
+   savePath: string | null;
+-  /** The save panel stays open: it answers nothing. */
++  /** The save panel stays open: it answers nothing until `answerPanels`. */
+   holdPanel?: boolean;
++  /** Every panel still open is answered with `savePath`, and the next ones answer at once again. */
++  answerPanels: () => void;
+   calls: { cmd: string; args: Record<string, unknown> }[];
+   arrive: (paths: string[]) => void;
+   /** An event of the host, to everything that listens for it. */
+@@ -119,10 +121,16 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
+     let next = 1;
+     const files: Record<string, string> = { ...start.files };
+     const waiting = (start.waiting ?? []).map((path) => ({ path, tool: null }));
++    const panels: (() => void)[] = [];
++    const chosen = (suggested?: string) => (desk.savePath === '=' ? suggested : desk.savePath);
+     const desk = {
+       files,
+       savePath: start.savePath ?? null,
+       holdPanel: false,
++      answerPanels: () => {
++        desk.holdPanel = false;
++        for (const answer of panels.splice(0)) answer();
++      },
+       calls: [] as { cmd: string; args: unknown }[],
+       arrive: (paths: string[]) => {
+         for (const path of paths) {
+@@ -152,8 +160,8 @@ export async function desktop(page: Page, given: DeskFiles): Promise<void> {
+           case 'session_load':
+             return Promise.resolve(start.session ?? null);
+           case 'plugin:dialog|save':
+-            if (desk.holdPanel) return new Promise(() => undefined);
+-            return Promise.resolve(desk.savePath === '=' ? given.options?.defaultPath : desk.savePath);
++            if (desk.holdPanel) return new Promise((resolve) => panels.push(() => resolve(chosen(given.options?.defaultPath))));
++            return Promise.resolve(chosen(given.options?.defaultPath));
+           case 'save_file': {
+             let text = '';
+             const bytes = args as Uint8Array;
+diff --git a/apps/web/e2e/form-auto-size.spec.ts b/apps/web/e2e/form-auto-size.spec.ts
 new file mode 100644
-index 00000000..949cd0f2
+index 00000000..43aad2ba
 --- /dev/null
-+++ b/apps/web/e2e/right-document.spec.ts
-@@ -0,0 +1,188 @@
++++ b/apps/web/e2e/form-auto-size.spec.ts
+@@ -0,0 +1,137 @@
++import { readFileSync, writeFileSync } from 'node:fs';
 +import { expect } from '@playwright/test';
-+import type { Page } from '@playwright/test';
-+import { writeFileSync } from 'node:fs';
-+import { embedDocument, showWholePage, test } from './helpers';
-+import { readSaved } from './bigFile';
-+import { base64, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
-+import { drag, dragAcross, lineOf, marksOn, press, tool } from './markProof';
++import type { Page, TestInfo } from '@playwright/test';
++import { chooseTool, openPdf, showWholePage, test } from './helpers';
++import { core } from './pdfBytes';
 +
 +/**
-+ * The document on the page is the one whose tab is in front, and what is done
-+ * to it is in the file Save writes.
-+ *
-+ * ZOOD comes up with last time's tabs while the page view is still starting.
-+ * A file that arrived in that time had its tab and its name in front, and the
-+ * view, once started, opened the document it had been made with: the one from
-+ * before. A mark made then was made on that one; Save said "done", and wrote
-+ * the new file without it (found in the installed Windows app, 2027-01-01).
-+ * Up to 0.4.45 Save read the view itself, so the other document's pages were
-+ * written over the file just opened.
++ * A form whose fields set the size of their letters by themselves (`0 Tf`),
++ * which is what Acrobat gives a new field. Nothing could be typed into one,
++ * and an Arabic answer in it was not to be seen (2027-01-02). The keys are
++ * pressed here one by one: text put into the box by `fill()` did arrive, and
++ * that is how every test before this one filled such a form.
 + */
 +
-+/** PDFium's numbers for them. The sample's first page has a form field of its own, which is a mark too. */
-+const HIGHLIGHT = 9;
-+const RECTANGLE = 5;
-+const AT = 'C:\\Users\\me\\Documents\\';
-+const OLD = `${AT}old.pdf`;
-+const NEW = `${AT}new.pdf`;
-+const MORE = `${AT}more.pdf`;
-+const last = (...paths: string[]) => ({ tabs: paths.map((path) => ({ path, page: 1, group: null })), groups: [] as [], active: 0 });
-+const files: Record<string, string> = { [OLD]: base64(sheets(3, 'Older')), [NEW]: base64(sheets(5, 'Newer')), [MORE]: base64(sheets(7, 'Third')) };
-+const settings = { startWith: 'reopen', hiddenHomeSections: [] };
++/** Where each field stands, in points from the page's foot; the page is 300 by 400. */
++const PLACES = {
++  name: [20, 340, 280, 360],
++  tall: [20, 280, 280, 330],
++  narrow: [20, 250, 80, 270],
++  lines: [20, 180, 280, 240],
++  digits: [20, 150, 170, 170],
++  secret: [20, 120, 280, 140],
++  city: [20, 80, 280, 110],
++  // Its size is the form's own: it stays as it is.
++  fixed: [20, 50, 280, 70],
++} as const;
++type Name = keyof typeof PLACES;
++const MORE: Partial<Record<Name, string>> = {
++  lines: '/Ff 4096',
++  digits: '/Ff 16777216 /MaxLen 10',
++  secret: '/Ff 8192',
++  city: `/V <FEFF${Buffer.from('مدينة الرياض', 'utf16le').swap16().toString('hex')}>`,
++  fixed: '/DA (/Helv 9 Tf 0 g)',
++};
 +
-+/** Holds the page view's own engine back, as a slow or busy computer does, until the answer is called. */
-+async function viewStartsLate(page: Page): Promise<() => void> {
-+  let go = (): void => undefined;
-+  const held = new Promise<void>((resolve) => {
-+    go = resolve;
++function form(testInfo: TestInfo): string {
++  const names = Object.keys(PLACES) as Name[];
++  const refs = names.map((_n, i) => `${i + 5} 0 R`).join(' ');
++  const objects = [
++    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${refs}] /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> >> >>`,
++    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
++    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Annots [${refs}] >>`,
++    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
++    ...names.map(
++      (name) =>
++        `<< /Type /Annot /Subtype /Widget /F 4 /FT /Tx /T (${name}) /Rect [${PLACES[name].join(' ')}] ${/\/DA/.test(MORE[name] ?? '') ? '' : '/DA (/Helv 0 Tf 0 g)'} ${MORE[name] ?? ''} >>`,
++    ),
++  ];
++  let file = '%PDF-1.7\n';
++  const places = objects.map((object, i) => {
++    const at = file.length;
++    file += `${i + 1} 0 obj\n${object}\nendobj\n`;
++    return `${String(at).padStart(10, '0')} 00000 n \n`;
 +  });
-+  await page.route(/pdfium-[^/]*\.wasm/, async (route) => {
-+    await held;
-+    await route.continue();
-+  });
-+  return go;
++  const index = file.length;
++  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${places.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${index}\n%%EOF\n`;
++  const path = testInfo.outputPath('auto-size.pdf');
++  writeFileSync(path, file, 'latin1');
++  return path;
 +}
 +
-+/** The app as it was left, with `old.pdf` in front, and its page view not ready yet. */
-+async function startsWithOld(page: Page, also: string[] = []): Promise<() => void> {
-+  const go = await viewStartsLate(page);
-+  await desktop(page, { files, session: last(OLD, ...also), settings, savePath: '=' });
-+  await expect(inFront(page)).toContainText('old');
-+  await shows(page, 3);
-+  return go;
++const field = (page: Page, name: Name) => page.locator('embedpdf-container').locator(`input[name="${name}"], textarea[name="${name}"]`);
++
++/** Dark dots of a field as the screen shows it, its edge and the cursor left out. */
++async function seen(page: Page, name: Name): Promise<number> {
++  const box = (await field(page, name).boundingBox())!;
++  const clip = { x: box.x + 3, y: box.y + 3, width: box.width - 6, height: box.height - 6 };
++  const shot = (await page.screenshot({ clip, caret: 'hide' })).toString('base64');
++  return page.evaluate(async (data) => {
++    const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]));
++    const pen = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!;
++    pen.drawImage(picture, 0, 0);
++    const dots = pen.getImageData(0, 0, picture.width, picture.height).data;
++    let dark = 0;
++    for (let i = 0; i < dots.length; i += 4) if (Math.max(dots[i]!, dots[i + 1]!, dots[i + 2]!) < 120) dark += 1;
++    return dark;
++  }, shot);
 +}
 +
-+/** The view shows this document, a line of it is highlighted, and Save writes that and nothing else. */
-+async function isTheDocument(page: Page, path: string, pages: number, word: string): Promise<void> {
-+  await shows(page, pages);
-+  await expect.poll(async () => (await embedDocument(page)).pages, 'the document on the page is the one in front').toBe(pages);
++/** The size of the letters in a field, in points of the page. */
++const sizeOf = async (page: Page, name: Name) => {
++  const { width } = (await field(page, name).boundingBox())!;
++  const [x0, , x1] = PLACES[name];
++  const px = await field(page, name).evaluate((box) => Number.parseFloat(getComputedStyle(box).fontSize));
++  return (px * (x1 - x0)) / width;
++};
++
++const TYPED: [Name, string][] = [
++  ['name', 'Khalid Saleh'],
++  ['tall', 'محمد'],
++  ['narrow', 'Procurement department'],
++  ['lines', 'First line\nالسطر الثاني'],
++  ['digits', '1234567890'],
++  ['secret', 'hunter2'],
++  ['fixed', 'Riyadh'],
++];
++
++const open = async (page: Page, testInfo: TestInfo) => {
++  await page.addInitScript(() => localStorage.setItem('warraq.preferences', JSON.stringify({ lang: 'en', tourSeen: true })));
++  await page.goto('/');
++  await openPdf(page, form(testInfo));
 +  await showWholePage(page);
-+  const copy = test.info().outputPath('on-screen.pdf');
-+  writeFileSync(copy, Buffer.from(files[path]!, 'base64'));
-+  await tool(page, 'en', 'tool.comment');
-+  await press(page, 'en', 'action.highlight');
-+  await dragAcross(page, 'en', await lineOf(copy, `${word} 1`));
-+  await expect.poll(async () => (await marksOn(page)).filter((mark) => mark.type === HIGHLIGHT).length).toBe(1);
-+  await expect(inFront(page)).toContainText('•');
-+  const before = await onDesk(page, (desk) => ({ ...desk.files }));
-+  await saveButton(page).click();
-+  await expect(inFront(page)).not.toContainText('•');
-+  const after = await onDesk(page, (desk) => ({ ...desk.files }));
-+  for (const other of Object.keys(files)) if (other !== path) expect(after[other] === before[other], `${other} is as it was`).toBe(true);
-+  const written = Buffer.from(after[path]!, 'base64');
-+  const read = await readSaved(written);
-+  expect(read.pages).toBe(pages);
-+  expect(read.text[0]).toContain(`${word} 1`);
-+  expect(written.includes('/Highlight'), 'the mark is in the saved file').toBe(true);
-+}
++};
 +
-+test('a PDF double-clicked while last time’s tab is coming back is the one on the page', async ({ page, stayLocal: _ }) => {
-+  const go = await startsWithOld(page);
-+  await onDesk(page, (desk, path) => desk.arrive([path]), NEW);
-+  await expect(inFront(page)).toContainText('new');
-+  go();
-+  await isTheDocument(page, NEW, 5, 'Newer');
++test('an Arabic answer in a field that sizes its own letters is seen on the page', async ({ page, stayLocal: _ }, testInfo) => {
++  await open(page, testInfo);
++  await expect.poll(() => seen(page, 'city')).toBeGreaterThan(40);
 +});
 +
-+test('of two double-clicked one after the other, the last is the one on the page', async ({ page, stayLocal: _ }) => {
-+  const go = await startsWithOld(page);
-+  await onDesk(page, (desk, path) => desk.arrive([path]), NEW);
-+  await expect(inFront(page)).toContainText('new');
-+  await onDesk(page, (desk, path) => desk.arrive([path]), MORE);
-+  await expect(inFront(page)).toContainText('more');
-+  go();
-+  await isTheDocument(page, MORE, 7, 'Third');
-+});
-+
-+test('several files chosen together while last time’s tab is coming back: the one in front is on the page', async ({ page, stayLocal: _ }) => {
-+  const go = await startsWithOld(page);
-+  await onDesk(page, (desk, paths) => desk.arrive(paths), [NEW, MORE]);
-+  await expect(tabsOf(page)).toHaveCount(3);
-+  await expect(inFront(page)).toContainText('more');
-+  go();
-+  await isTheDocument(page, MORE, 7, 'Third');
-+});
-+
-+test('ZOOD started by double-clicking several files: the one in front is on the page', async ({ page, stayLocal: _ }) => {
-+  const go = await viewStartsLate(page);
-+  await desktop(page, { files, waiting: [NEW, MORE], session: last(OLD), settings, savePath: '=' });
-+  await expect(tabsOf(page)).toHaveCount(3);
-+  await expect(inFront(page)).toContainText('more');
-+  go();
-+  await isTheDocument(page, MORE, 7, 'Third');
-+});
-+
-+test('a tab clicked while last time’s tab is coming back is the one on the page', async ({ page, stayLocal: _ }) => {
-+  const go = await startsWithOld(page, [NEW]);
-+  await tabsOf(page).filter({ hasText: 'new' }).click();
-+  await expect(inFront(page)).toContainText('new');
-+  go();
-+  await isTheDocument(page, NEW, 5, 'Newer');
-+});
-+
-+test('in a browser, a file opened or dropped while the one before is coming up is the one on the page', async ({ page, stayLocal: _ }) => {
-+  for (const way of ['open', 'drop'] as const) {
-+    const go = await viewStartsLate(page);
-+    await page.goto('/');
-+    await give(page, 'old.pdf', sheets(3, 'Older'));
-+    await shows(page, 3);
-+    if (way === 'open') await give(page, 'new.pdf', sheets(5, 'Newer'));
-+    else {
-+      await page.evaluate((text) => {
-+        const moved = new DataTransfer();
-+        moved.items.add(new File([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))], 'new.pdf', { type: 'application/pdf' }));
-+        (window as unknown as { __moved: DataTransfer }).__moved = moved;
-+        window.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: moved, clientX: 300, clientY: 300 }));
-+      }, base64(sheets(5, 'Newer')));
-+      // On "Open", not on "Combine" beside it.
-+      const zone = page.locator('.drop-zone-open');
-+      await expect(zone).toBeVisible();
-+      const box = (await zone.boundingBox())!;
-+      await page.evaluate(
-+        (at) => {
-+          const moved = (window as unknown as { __moved: DataTransfer }).__moved;
-+          for (const kind of ['dragover', 'drop']) window.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: moved, ...at }));
-+        },
-+        { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 },
-+      );
-+    }
-+    await expect(inFront(page)).toContainText('new');
-+    go();
-+    await shows(page, 5);
-+    await expect.poll(async () => (await embedDocument(page)).pages, `${way}: the document on the page is the one in front`).toBe(5);
++test('what is typed into fields that size their own letters is taken, seen, saved and there again', async ({ page, stayLocal: _ }, testInfo) => {
++  await open(page, testInfo);
++  await chooseTool(page, 'Fill & sign');
++  for (const [name, words] of TYPED) {
++    await field(page, name).click();
++    await page.keyboard.type(words, { delay: 15 });
++    await expect(field(page, name), name).toHaveValue(words);
++    expect(await seen(page, name), `${name}, while it is typed`).toBeGreaterThan(20);
 +  }
-+});
++  expect(await sizeOf(page, 'fixed')).toBeCloseTo(9, 0);
++  // Long words are smaller, not cut off; a tall box of Arabic is the size it is saved in.
++  expect(await sizeOf(page, 'narrow')).toBeLessThanOrEqual(6);
++  expect(await sizeOf(page, 'tall')).toBeCloseTo(12, 0);
 +
-+/**
-+ * The second lock: whatever brings another document onto the page, Save never
-+ * says "saved" of a file without what was just done there. Nothing in the app
-+ * does this any more, so the test does it itself, behind the app's back.
-+ */
-+test('Save refuses while the page shows another document than the one in front', async ({ page, stayLocal: _ }) => {
-+  await desktop(page, { files, waiting: [NEW], settings, savePath: '=' });
-+  await expect(inFront(page)).toContainText('new');
-+  await expect.poll(async () => (await embedDocument(page)).pages).toBe(5);
-+  await page.evaluate(async (text) => {
-+    interface Manager {
-+      openDocumentBuffer(given: object): { toPromise(): Promise<{ documentId: string; task: { toPromise(): Promise<unknown> } }> };
-+      setActiveDocument(id: string): void;
-+    }
-+    const registry = await (document.querySelector('embedpdf-container') as unknown as { registry: Promise<{ getPlugin(id: string): { provides(): Manager } }> }).registry;
-+    const manager = registry.getPlugin('document-manager').provides();
-+    const bytes = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-+    const opened = await manager.openDocumentBuffer({ buffer: bytes.buffer, name: 'old.pdf', autoActivate: false }).toPromise();
-+    await opened.task.toPromise();
-+    manager.setActiveDocument(opened.documentId);
-+  }, files[OLD]!);
-+  await expect.poll(async () => (await embedDocument(page)).pages).toBe(3);
-+  await showWholePage(page);
-+  await tool(page, 'en', 'tool.comment');
-+  await press(page, 'en', 'action.rectangle');
-+  await drag(page, [0.3, 0.3], [0.6, 0.5]);
-+  await expect.poll(async () => (await marksOn(page)).filter((mark) => mark.type === RECTANGLE).length).toBe(1);
-+  await saveButton(page).click();
-+  await expect(page.getByText(/^Not saved: the file is still being updated/)).toBeVisible();
-+  await expect(inFront(page), 'and the work still counts as not saved').toContainText('•');
-+  const after = await onDesk(page, (desk) => ({ ...desk.files }));
-+  expect(after[NEW] === files[NEW], 'nothing was written').toBe(true);
++  // Left: each is on the page still.
++  await page.mouse.click(5, 500);
++  for (const [name] of TYPED) await expect.poll(() => seen(page, name), name).toBeGreaterThan(20);
++
++  const save = page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true });
++  const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
++  const path = testInfo.outputPath('saved.pdf');
++  await download.saveAs(path);
++  const { call_static } = await core();
++  const reply = call_static('forms.inspect', JSON.stringify({ password: null }), [new Uint8Array(readFileSync(path))]) as unknown as { json: string };
++  const { fields } = JSON.parse(reply.json) as { fields: { name: string; value: string | null }[] };
++  const kept = Object.fromEntries(fields.map((each) => [each.name, each.value]));
++  for (const [name, words] of TYPED) expect(kept[name]?.replace(/\r\n?/g, '\n'), name).toBe(words);
 +});
-diff --git a/packages/ui/src/embed/EmbedViewer.tsx b/packages/ui/src/embed/EmbedViewer.tsx
-index d1245929..7eca3065 100644
---- a/packages/ui/src/embed/EmbedViewer.tsx
-+++ b/packages/ui/src/embed/EmbedViewer.tsx
-@@ -100,7 +100,7 @@ export interface EmbedViewerProps {
-   /** EmbedPDF has opened the bytes it was given (these, by identity). */
-   onOpened?: (bytes: ArrayBuffer) => void;
-   /** These bytes are loaded: from here the view's own copy of them can be read back. */
--  onLoaded?: (bytes: ArrayBuffer) => void;
-+  onLoaded?: (bytes: ArrayBuffer, documentId: string) => void;
+diff --git a/apps/web/e2e/helpers.ts b/apps/web/e2e/helpers.ts
+index a20d43e0..5c4da076 100644
+--- a/apps/web/e2e/helpers.ts
++++ b/apps/web/e2e/helpers.ts
+@@ -89,6 +89,18 @@ async function poseAsMac(page: Page): Promise<void> {
+   page.keyboard.press = (keys, options) => press(keys.replace('ControlOrMeta', 'Meta'), options);
  }
  
- interface DocumentManager {
-@@ -316,7 +316,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
-       // it still loads, the view hands over the file from before.
-       loaded = (response.task?.toPromise() ?? Promise.resolve()).then(
-         () => {
--          if (openedRef.current === documentId) onLoaded?.(current);
-+          if (openedRef.current === documentId) onLoaded?.(current, documentId);
-           return true;
-         },
-         (error: unknown) => {
-@@ -424,6 +424,19 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
-     );
-   };
- 
-+  /**
-+   * Opens the document asked for now. EmbedPDF keeps the `onReady` it was
-+   * first given, and with it the file of that moment: a PDF double-clicked
-+   * while last time's tab was coming back had its name and its tab in front,
-+   * and the view, once started, opened the one from before. What the person
-+   * then did on the page was done to the wrong file (2027-01-01; so since the
-+   * first version with this view, 2026-09-18).
-+   */
-+  const openAskedRef = useRef<(registry: PluginRegistry) => void>(() => undefined);
-+  useEffect(() => {
-+    openAskedRef.current = (registry) => openInTurn(registry, bytes, name, password);
-+  });
++/**
++ * Types an answer over what a form's box holds, key by key. `fill()` puts the
++ * words into the box by script: it filled in forms in which no key a person
++ * pressed arrived (2027-01-02).
++ */
++export async function typeAnswer(box: Locator, words: string): Promise<void> {
++  await box.click();
++  await box.press('ControlOrMeta+a');
++  if (words) await box.page().keyboard.type(words, { delay: 5 });
++  else await box.press('Delete');
++}
 +
-   // A different document, or new bytes after a Warraq edit, reopens it.
-   useEffect(() => {
-     newestRef.current = bytes;
-@@ -565,7 +578,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
-           // reader's file opened on it (2026-12-31). The strip keeps its own page in the middle (pageStrip.ts).
-           edgeRef.current = holdReadingEdge(() => globalThis.document?.documentElement.dir === 'rtl' && !onePageAtATime(registry));
-           onRegistry?.(registry);
--          openInTurn(registry, bytes, name, password);
-+          openAskedRef.current(registry);
-         }}
-       />
-     </>
-diff --git a/packages/ui/src/state/AppContext.tsx b/packages/ui/src/state/AppContext.tsx
-index a29b4b07..91f95d9b 100644
---- a/packages/ui/src/state/AppContext.tsx
-+++ b/packages/ui/src/state/AppContext.tsx
-@@ -358,7 +358,7 @@ export interface AppServices {
-   /** Called by the EmbedPDF view each time it has opened a file, with the bytes it opened. */
-   embedOpened: () => void;
-   /** EmbedPDF has loaded the bytes it was given: its copy is the one to read from here. */
--  embedLoaded: (bytes: ArrayBuffer) => void;
-+  embedLoaded: (bytes: ArrayBuffer, id: string) => void;
-   /** Called by the EmbedPDF view when it could not open a file: `firstOpen` when the file had just come on screen. */
-   viewFailed: (firstOpen: boolean) => void;
-   /** Runs one of the EmbedPDF viewer's registered commands (ADR-0007). */
-@@ -2086,7 +2086,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
-    * EmbedPDF has loaded the bytes it was given: from here its own copy is
-    * the one to read. Until then the bytes themselves are (`docTruth.ts`).
-    */
--  const embedLoaded = useCallback((bytes: ArrayBuffer) => truth.viewLoaded(bytes), [truth]);
-+  const embedLoaded = useCallback((bytes: ArrayBuffer, id: string) => truth.viewLoaded(bytes, id), [truth]);
+ /**
+  * Every test fails if anything leaves the app, or if the app asks for a file
+  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
+diff --git a/apps/web/e2e/learn-details.spec.ts b/apps/web/e2e/learn-details.spec.ts
+index 936361ee..a285a96e 100644
+--- a/apps/web/e2e/learn-details.spec.ts
++++ b/apps/web/e2e/learn-details.spec.ts
+@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { expect } from '@playwright/test';
+ import type { Locator, Page } from '@playwright/test';
+-import { chooseTool, embedTiles, fieldValues, pageBox, test } from './helpers';
++import { chooseTool, embedTiles, fieldValues, pageBox, test, typeAnswer } from './helpers';
+ import { installDeviceStub, stubRecord } from './deviceStub';
  
-   /** EmbedPDF opened a file: a switch back to it is complete. */
-   const embedOpened = useCallback(() => {
-@@ -2127,6 +2127,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
-       },
-       onHistory: setEmbedHistory,
-       onChange: () => {
-+        truth.viewChanged();
-         truth.changed();
-         // Something drawn or filled in: what had been undone before it can no
-         // longer be redone, or the redo would put back a file without it.
-@@ -2337,6 +2338,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
-     // to bytes it has not loaded, so they are the file. This used to wait
-     // for the view, up to 20 s, and then asked it anyway: on a 95-page file
-     // Save wrote the page that had just been deleted (2026-12-21).
-+    // Unless something was done there all the same: then the page showed
-+    // another document than the one in front. Save waits until it shows the
-+    // right one, or says it could not save; it never says "saved" of a file
-+    // without what the person just did.
-+    if (truth.viewStrayed()) await truth.whenViewCaughtUp(HANDOVER_LIMIT_MS);
-     const behind = truth.viewBehind<ArrayBuffer>();
-     // A copy: the caller may hand its bytes to the engine, which takes them over.
-     if (behind) return { bytes: behind.slice(0), generation: truth.generation() };
-@@ -2349,6 +2355,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
-     // tool down before then discards them — a first attempt at this did exactly
-     // that — so while a drawing tool is active, Save waits the strokes out.
-     const id = provides<{ getActiveDocumentId(): string | null }>('document-manager')?.getActiveDocumentId();
-+    // Another document on the page than the one in front: its bytes are never this file's.
-+    if (!truth.viewShows(id ?? null)) throw new NotCurrentError();
-     if (id) {
-       const scope = provides<{
-         forDocument(documentId: string): {
-diff --git a/packages/ui/src/state/docTruth.test.ts b/packages/ui/src/state/docTruth.test.ts
-index fcf05198..0fd76e3d 100644
---- a/packages/ui/src/state/docTruth.test.ts
-+++ b/packages/ui/src/state/docTruth.test.ts
-@@ -42,6 +42,45 @@ describe('which copy of the document is the true one', () => {
-     expect(truth.generation()).toBe(2);
+ /**
+@@ -131,8 +131,7 @@ const box = (page: Page, name: string) => page.locator(`embedpdf-container input
+ 
+ async function type(page: Page, name: string, value: string): Promise<void> {
+   const input = box(page, name);
+-  await input.click();
+-  await input.fill(value);
++  await typeAnswer(input, value);
+   await input.press('Tab');
+ }
+ 
+diff --git a/apps/web/e2e/prepare-form.spec.ts b/apps/web/e2e/prepare-form.spec.ts
+index 9f41e5de..acdfd1c8 100644
+--- a/apps/web/e2e/prepare-form.spec.ts
++++ b/apps/web/e2e/prepare-form.spec.ts
+@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import { expect } from '@playwright/test';
+ import type { Page } from '@playwright/test';
+-import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test } from './helpers';
++import { chooseTool, corpus, enterEditText, fieldValues, openPdf, test, typeAnswer } from './helpers';
+ 
+ /** A flat Arabic invoice printed by Chrome: no fields at all (tests/fixtures/forms). */
+ const fixture = (name: string): string =>
+@@ -27,16 +27,14 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
+ /** Types into one of EmbedPDF's form inputs and commits it, as a person tabs on. */
+ async function fill(page: Page, name: string, value: string): Promise<void> {
+   const input = page.locator(`embedpdf-container input[name="${name}"]`);
+-  await input.click();
+-  await input.fill(value);
++  await typeAnswer(input, value);
+   await input.press('Tab');
+ }
+ 
+ /** Types into one of EmbedPDF's multi-line form inputs and commits it. */
+ async function fillArea(page: Page, name: string, value: string): Promise<void> {
+   const area = page.locator(`embedpdf-container textarea[name="${name}"]`);
+-  await area.click();
+-  await area.fill(value);
++  await typeAnswer(area, value);
+   await area.press('Tab');
+ }
+ 
+diff --git a/apps/web/e2e/save-integrity.spec.ts b/apps/web/e2e/save-integrity.spec.ts
+index f197b092..5f061ffe 100644
+--- a/apps/web/e2e/save-integrity.spec.ts
++++ b/apps/web/e2e/save-integrity.spec.ts
+@@ -67,16 +67,14 @@ async function saveNow(page: Page): Promise<Saved> {
+   return taken(download);
+ }
+ 
+-/** Presses Save twice, one press straight after the other, and reads both files. */
+-async function saveTwice(page: Page): Promise<Saved[]> {
+-  const downloads: Download[] = [];
+-  const collect = (download: Download) => downloads.push(download);
+-  page.on('download', collect);
+-  await saveButton(page).click();
+-  await saveButton(page).click();
+-  await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(2);
+-  page.off('download', collect);
+-  return Promise.all(downloads.map(taken));
++/**
++ * Presses Save twice, one press straight after the other, and reads what was
++ * written: one file, since nothing changed between the two presses. It was two
++ * of the same, and the installed Windows app asked twice where to save (2027-01-02).
++ */
++async function saveTwice(page: Page): Promise<Saved> {
++  const [saved] = await pressAndTake(page, [saveButton(page), saveButton(page)], 1);
++  return saved!;
+ }
+ 
+ /** The form's values in a saved file, as the engine reads them. */
+@@ -149,6 +147,9 @@ async function pressAndTake(page: Page, presses: readonly Press[], saves: number
+   page.on('download', collect);
+   await pressInTurn(page, presses);
+   await expect.poll(() => downloads.length, { timeout: 100_000 }).toBe(saves);
++  // One more than asked for would be the press after it, written right away.
++  await page.waitForTimeout(1_000);
++  expect(downloads.length, 'files written').toBe(saves);
+   page.off('download', collect);
+   return Promise.all(downloads.map(taken));
+ }
+@@ -291,11 +292,11 @@ test.describe('Save straight after a change, on a long file', () => {
+     await expect(documentStatus(page)).not.toContainText('Edited');
    });
  
-+  // 2027-01-01: a PDF double-clicked while ZOOD was starting had its name in
-+  // front and last time's document on the page. A mark made there was "saved"
-+  // into a file without it.
-+  it('something done in the view while it is behind was done to another document: a reader waits, then refuses', async () => {
-+    const truth = createDocTruth();
-+    const [older, newer] = [{ text: 'old' }, { text: 'new' }];
-+    truth.viewGiven(older);
-+    truth.viewGiven(newer);
-+    truth.viewLoaded(older, 'doc-1');
-+    expect(truth.viewBehind()).toBe(newer);
-+    expect(truth.viewStrayed(), 'nothing was done there yet: the bytes it was given are the file').toBe(false);
-+    truth.viewChanged();
-+    expect(truth.viewStrayed()).toBe(true);
-+    const refused = vi.fn();
-+    const waiting = truth.whenViewCaughtUp(1000).catch(refused);
-+    await vi.advanceTimersByTimeAsync(1001);
-+    await waiting;
-+    expect(isNotCurrent(refused.mock.calls[0]?.[0])).toBe(true);
+-  test('Organize: Save pressed twice in a row writes the new pages both times', async ({ page, stayLocal: _ }) => {
++  test('Organize: Save pressed twice in a row writes the new pages, once', async ({ page, stayLocal: _ }) => {
+     await openLong(page);
+     await deleteSecondPageInOrganize(page);
+-    const saved = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 2);
+-    for (const { file } of saved) expectSecondPageGone(file);
++    const [saved] = await pressAndTake(page, [control(page, 'Done'), saveButton(page), saveButton(page)], 1);
++    expectSecondPageGone(saved!.file);
+     await expect(documentStatus(page)).not.toContainText('Edited');
+   });
+ 
+@@ -363,9 +364,9 @@ test.describe('Save straight after a change, on a long file', () => {
+     await area.fill('Sheet one Kilimanjaro');
+     await area.press(commit);
+     await chooseTool(page, 'Comment');
+-    const [closed] = await saveTwice(page);
+-    expect(closed!.file.text[0]).toContain('Kilimanjaro');
+-    expect(closed!.file.text[0]).not.toContain('Zanzibar');
++    const closed = await saveTwice(page);
++    expect(closed.file.text[0]).toContain('Kilimanjaro');
++    expect(closed.file.text[0]).not.toContain('Zanzibar');
+     await expect(documentStatus(page)).not.toContainText('Edited');
+   });
+ 
+@@ -373,11 +374,9 @@ test.describe('Save straight after a change, on a long file', () => {
+     await openLong(page);
+     expect(inks(readFileSync(bigPdfFile('long-96.pdf', PAGES)))).toBe(0);
+     await drawStroke(page);
+-    const saved = await saveTwice(page);
+-    for (const { bytes, file } of saved) {
+-      expect(inks(bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
+-      expect(file.pages).toBe(PAGES);
+-    }
++    const { bytes, file } = await saveTwice(page);
++    expect(inks(bytes), 'the stroke is in the saved file').toBeGreaterThan(0);
++    expect(file.pages).toBe(PAGES);
+     await expect(documentStatus(page)).not.toContainText('Edited');
+   });
+ 
+diff --git a/apps/web/e2e/save-once.spec.ts b/apps/web/e2e/save-once.spec.ts
+new file mode 100644
+index 00000000..802a1e14
+--- /dev/null
++++ b/apps/web/e2e/save-once.spec.ts
+@@ -0,0 +1,129 @@
++import { expect } from '@playwright/test';
++import type { Page } from '@playwright/test';
++import { documentStatus, test } from './helpers';
++import { readSaved } from './bigFile';
++import { base64, deletePage, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
 +
-+    const caughtUp = truth.whenViewCaughtUp(1000);
-+    truth.viewLoaded(newer, 'doc-2');
-+    await caughtUp;
-+    expect(truth.viewStrayed()).toBe(false);
-+    truth.viewChanged();
-+    expect(truth.viewStrayed(), 'a change to the document in front is no straying').toBe(false);
++/**
++ * Save pressed again while a Save is under way (`state/saveTurns.ts`). The
++ * installed Windows app asked twice where to save when its button was
++ * double-clicked, and wrote the file twice (2027-01-02).
++ */
++const REPORT = 'C:\\Users\\me\\Documents\\report.pdf';
++const COPY = 'C:\\Users\\me\\Documents\\report copy.pdf';
++
++const asked = (page: Page) => onDesk(page, (desk) => desk.calls.filter((call) => call.cmd === 'plugin:dialog|save').length);
++const written = (page: Page) => onDesk(page, (desk) => desk.calls.filter((call) => call.cmd === 'save_file').map((call) => call.args.path as string));
++const pagesOn = async (page: Page, path: string) => (await readSaved(Buffer.from(await onDesk(page, (desk, at) => desk.files[at]!, path), 'base64'))).pages;
++const hold = (page: Page) =>
++  onDesk(page, (desk) => {
++    desk.holdPanel = true;
++  });
++const answer = (page: Page, path: string | null) =>
++  onDesk(
++    page,
++    (desk, given) => {
++      desk.savePath = given;
++      desk.answerPanels();
++    },
++    path,
++  );
++/** Long enough for a second window to have come, and for the next press to be one of its own (`SAME_PRESS_MS`). */
++const settle = (page: Page) => page.waitForTimeout(1_200);
++
++const openReport = async (page: Page) => {
++  await desktop(page, { files: { [REPORT]: base64(sheets(5)) }, waiting: [REPORT], savePath: '=' });
++  await shows(page, 5);
++};
++
++test('a double-click on Save asks once where to save, and writes the file once', async ({ page, stayLocal: _ }) => {
++  await openReport(page);
++  await deletePage(page, 2, 4);
++  await saveButton(page).dblclick();
++  await expect(documentStatus(page)).not.toContainText('Edited');
++  await settle(page);
++  expect(await asked(page)).toBe(1);
++  expect(await written(page)).toEqual([REPORT]);
++  expect(await pagesOn(page, REPORT)).toBe(4);
++  // A press later on is a Save of its own.
++  await saveButton(page).click();
++  await expect.poll(() => asked(page)).toBe(2);
++});
++
++test('Save pressed while the window is open, by button and by keys: cancelled once is cancelled, and it can be pressed again', async ({ page, stayLocal: _ }) => {
++  await openReport(page);
++  await deletePage(page, 2, 4);
++  await hold(page);
++  await saveButton(page).click();
++  await expect.poll(() => asked(page)).toBe(1);
++  await page.keyboard.press('ControlOrMeta+s');
++  await saveButton(page).click();
++  await settle(page);
++  expect(await asked(page)).toBe(1);
++  await answer(page, null);
++  await settle(page);
++  expect(await asked(page), 'not asked again after Cancel').toBe(1);
++  expect(await written(page)).toEqual([]);
++  await expect(documentStatus(page)).toContainText('Edited');
++  await answer(page, '=');
++  await saveButton(page).click();
++  await expect(documentStatus(page)).not.toContainText('Edited');
++  expect(await asked(page)).toBe(2);
++  expect(await pagesOn(page, REPORT)).toBe(4);
++});
++
++test('a change made while the first Save is still writing is in the file the second press writes', async ({ page, stayLocal: _ }) => {
++  await openReport(page);
++  await deletePage(page, 2, 4);
++  await hold(page);
++  await saveButton(page).click();
++  await expect.poll(() => asked(page)).toBe(1);
++  await deletePage(page, 2, 3);
++  await saveButton(page).click();
++  await settle(page);
++  expect(await asked(page), 'one window at a time').toBe(1);
++  await answer(page, '=');
++  await expect.poll(() => written(page)).toEqual([REPORT, REPORT]);
++  await expect(documentStatus(page)).not.toContainText('Edited');
++  expect(await pagesOn(page, REPORT)).toBe(3);
++});
++
++test('another tab brought in front meanwhile is not written in the first one’s place, and it is said', async ({ page, stayLocal: _ }) => {
++  await openReport(page);
++  await give(page, 'other.pdf', sheets(2));
++  await shows(page, 2);
++  await tabsOf(page).filter({ hasText: 'report' }).click();
++  await shows(page, 5);
++  await deletePage(page, 2, 4);
++  await hold(page);
++  await saveButton(page).click();
++  await expect.poll(() => asked(page)).toBe(1);
++  await deletePage(page, 2, 3);
++  await saveButton(page).click();
++  await tabsOf(page).filter({ hasText: 'other' }).click();
++  await shows(page, 2);
++  await answer(page, COPY);
++  await expect(page.locator('.banner').filter({ hasText: 'was not saved' })).toContainText('report');
++  await settle(page);
++  expect(await written(page)).toEqual([COPY]);
++  expect(await pagesOn(page, COPY)).toBe(4);
++  await expect(inFront(page)).toContainText('other');
++  await expect(tabsOf(page).filter({ hasText: 'report' })).toContainText('•');
++});
++
++test('in a browser, a double-click on Save writes one file, and a press later on another', async ({ page, stayLocal: _ }) => {
++  await page.goto('/');
++  await give(page, 'report.pdf', sheets(3));
++  await shows(page, 3);
++  const files: string[] = [];
++  page.on('download', (download) => files.push(download.suggestedFilename()));
++  // As slow as a double-click may be: this small file is long written by the second one.
++  await saveButton(page).click();
++  await expect.poll(() => files.length).toBe(1);
++  await page.waitForTimeout(200);
++  await saveButton(page).click();
++  await settle(page);
++  expect(files).toEqual(['report.pdf']);
++  await saveButton(page).click();
++  await expect.poll(() => files).toEqual(['report.pdf', 'report.pdf']);
++});
+diff --git a/apps/web/e2e/talk-form.spec.ts b/apps/web/e2e/talk-form.spec.ts
+index b5b56598..ec804415 100644
+--- a/apps/web/e2e/talk-form.spec.ts
++++ b/apps/web/e2e/talk-form.spec.ts
+@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
+ import { emptyWallet, newProfile } from '../../../packages/ui/src/ai/profile/wallet';
+ import type { DetailKey } from '../../../packages/ui/src/ai/profile/wallet';
+ import { installDeviceStub, stubRecord } from './deviceStub';
+-import { INVOICE, embedTiles, test } from './helpers';
++import { INVOICE, embedTiles, test, typeAnswer } from './helpers';
+ import { callOn } from './pdfBytes';
+ import { installTalkHost, talkRecord, tellPage } from './talkHost';
+ import type { TalkHost } from './talkHost';
+@@ -303,8 +303,7 @@ test('a field filled in by hand meanwhile is left as it is', async ({ page, stay
+   await press(page, 'Fill this form by talking');
+   await expect(talk(page)).toContainText('Question 1 of 8');
+   const box = page.locator('embedpdf-container input[name="name"]');
+-  await box.click();
+-  await box.fill('Sara A.');
++  await typeAnswer(box, 'Sara A.');
+   await box.press('Tab');
+   await expect.poll(async () => (await values(page)).name).toBe('Sara A.');
+   await talk(page).getByRole('button', { name: 'Yes', exact: true }).click();
+diff --git a/apps/web/e2e/tools.spec.ts b/apps/web/e2e/tools.spec.ts
+index 60020631..1e59a08b 100644
+--- a/apps/web/e2e/tools.spec.ts
++++ b/apps/web/e2e/tools.spec.ts
+@@ -15,6 +15,7 @@ import {
+   openPdf,
+   test,
+   useAction,
++  typeAnswer,
+ } from './helpers';
+ 
+ /** Clicks Save and returns the bytes of the file the person would get. */
+@@ -142,8 +143,7 @@ test.describe('each tool changes the file, not just the screen', () => {
+     // EmbedPDF draws each field as a real input named after it — not the first
+     // input in the viewer, which is its zoom box.
+     const field = page.locator('embedpdf-container input[name="Text2"]');
+-    await field.click();
+-    await field.fill('Warraq 123');
++    await typeAnswer(field, 'Warraq 123');
+     await field.press('Tab');
+     const saved = await save(page);
+     await page.goto('/');
+@@ -175,9 +175,8 @@ test.describe('each tool changes the file, not just the screen', () => {
+     // It opens on filling the fields, and says so (owner's review, 2026-11-15).
+     await expect(action(page, 'Fill form fields')).toHaveAttribute('aria-pressed', 'true');
+     const field = page.locator('embedpdf-container input[name="Text3"]');
+-    await field.click();
+     const value = 'مرحبا بالعالم';
+-    await field.fill(value);
++    await typeAnswer(field, value);
+     await field.press('Tab');
+     // Left, the field still shows its Arabic: PDFium's own picture of it,
+     // drawn in a font with no Arabic, used to show it empty until reopened.
+diff --git a/packages/ui/src/embed/EmbedViewer.tsx b/packages/ui/src/embed/EmbedViewer.tsx
+index 7eca3065..27a409cb 100644
+--- a/packages/ui/src/embed/EmbedViewer.tsx
++++ b/packages/ui/src/embed/EmbedViewer.tsx
+@@ -33,6 +33,7 @@ import { movedSince, onePageAtATime, watchMoves } from './readingKeys';
+ import { installSinglePageTurns } from './singlePage';
+ import { installJourneys } from './journeys';
+ import { installSteadyZoom } from './steadyZoom';
++import { installFieldText } from './fieldText';
+ import { installTextTool } from './textTool';
+ import { installUpright } from './turnSelected';
+ import { Link2 } from 'lucide-react';
+@@ -514,6 +515,8 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
+           const forget = rememberSignatures(registry);
+           // And one placed on a page that is stored turned stands upright.
+           const lie = installUpright(registry);
++          // A field that leaves the size of its letters to us is typed in and read (fieldText.ts).
++          const fields = installFieldText();
+           // A page asked for is reached though the view is resized on the way (journeys.ts).
+           const journeys = installJourneys(registry);
+           // …and is not scrolled back by a zoom that stays as it is (steadyZoom.ts).
+@@ -554,6 +557,7 @@ export function EmbedViewer({ bytes, name, password, theme, lang, markupBar = fa
+           signaturesRef.current = () => {
+             forget();
+             lie();
++            fields();
+             radios();
+             names();
+             journeys();
+diff --git a/packages/ui/src/embed/fieldText.test.ts b/packages/ui/src/embed/fieldText.test.ts
+new file mode 100644
+index 00000000..499ce14b
+--- /dev/null
++++ b/packages/ui/src/embed/fieldText.test.ts
+@@ -0,0 +1,47 @@
++import { describe, expect, it } from 'vitest';
++import { FIELD_SIZE_GLOBAL } from '../../vite/embedPatches';
++import { FIELD_SIZE_HOOK, fieldTextSize, installFieldText } from './fieldText';
++import type { FieldWidget } from './fieldText';
++
++const field = (width: number, height: number, more: Partial<FieldWidget> = {}): FieldWidget => ({ rect: { size: { width, height } }, fontSize: 0, fontFamily: 4, field: {}, ...more });
++/** Every letter half as wide as it is tall. */
++const half = (_face: unknown, words: string) => words.length / 2;
++
++describe('the size of the letters in a form field', () => {
++  it("is the form's own where it gives one", () => {
++    expect(fieldTextSize(field(100, 20, { fontSize: 9 }), 'Riyadh', half)).toBe(9);
 +  });
 +
-+  it('knows its document in the view by name, and no other', () => {
-+    const truth = createDocTruth();
-+    const file = { text: 'new' };
-+    truth.viewGiven(file);
-+    truth.viewLoaded(file, 'doc-2');
-+    expect(truth.viewShows('doc-2')).toBe(true);
-+    expect(truth.viewShows('doc-1')).toBe(false);
-+    expect(truth.viewShows(null), 'no document at all is not another one').toBe(true);
-+    truth.viewGiven(null);
-+    expect(truth.viewShows('doc-3')).toBe(true);
++  it('fills the box with English, and goes smaller for a long answer', () => {
++    expect(fieldTextSize(field(260, 20), 'Khalid', half)).toBe(14);
++    expect(fieldTextSize(field(60, 20), 'Procurement department', half)).toBe(4);
 +  });
 +
-   // D1 (2026-12-21): a page deleted in Organize, Done, Save at once. The view
-   // still held the 95 pages, and Save wrote them.
-   it('reads the bytes the view was given while it has not loaded them, not its old copy', () => {
-diff --git a/packages/ui/src/state/docTruth.ts b/packages/ui/src/state/docTruth.ts
-index eafcf419..9324da1b 100644
---- a/packages/ui/src/state/docTruth.ts
-+++ b/packages/ui/src/state/docTruth.ts
-@@ -20,6 +20,14 @@
-  *   loaded them. Nothing can have been done to bytes it has not loaded, so
-  *   until then those bytes themselves are the view's side of the truth and a
-  *   reader takes them, rather than wait for the view or ask it too early.
-+ *   If something IS done in the view while it is behind, it was done to
-+ *   another document than the one in front (`viewStrayed`): a reader then
-+ *   waits until the view has the right one, and past the limit it refuses.
-+ *   A PDF double-clicked while ZOOD was starting left last time's document on
-+ *   the page under the new one's name, and Save wrote the new file without
-+ *   the mark just made and called it saved (2027-01-01).
-+ * - the view's document is named with the bytes it was loaded from
-+ *   (`viewShows`): a reader never takes what another one in the view holds.
-  * - a hand-over from one holder to the other is open from `handOver()` until
-  *   its answer is called. While one is open neither copy may pass for the
-  *   current one: readers wait for it, and past their limit they refuse
-@@ -62,8 +70,16 @@ export interface DocTruth {
-   changed(): number;
-   /** The view was handed these bytes to open (`null`: there is no document). */
-   viewGiven(bytes: object | null): void;
--  /** The view has loaded these bytes. */
--  viewLoaded(bytes: object): void;
-+  /** The view has loaded these bytes, as the document it calls `id`. */
-+  viewLoaded(bytes: object, id?: string): void;
-+  /** Whether the document the view calls `id` is the one it was given: read from no other. */
-+  viewShows(id: string | null): boolean;
-+  /** Something was changed in the view: if it is behind, in a document that is not the one in front. */
-+  viewChanged(): void;
-+  /** Something was changed in the view while it was behind, and it still is. */
-+  viewStrayed(): boolean;
-+  /** Resolves once the view has loaded what it was given; past `limitMs`, rejects with `NotCurrentError`. */
-+  whenViewCaughtUp(limitMs: number): Promise<void>;
-   /**
-    * The bytes the view was given and has not loaded yet, or `null` when it
-    * has loaded what it was given: then the view itself is asked.
-@@ -111,6 +127,18 @@ export function createDocTruth(): DocTruth {
-   let generation = 0;
-   let given: object | null = null;
-   let loaded: object | null = null;
-+  /** What the view calls the document it loaded last. */
-+  let loadedId: string | null = null;
-+  let strayed = false;
-+  let catchingUp: (() => void)[] = [];
-+  const caughtUp = () => given === null || given === loaded;
-+  const wakeCaughtUp = () => {
-+    if (!caughtUp()) return;
-+    strayed = false;
-+    const wake = catchingUp;
-+    catchingUp = [];
-+    wake.forEach((each) => each());
-+  };
-   const open = new Set<symbol>();
-   let waiters: (() => void)[] = [];
-   /** The documents let go so far: a hand-over is for the one it was asked under. */
-@@ -139,10 +167,36 @@ export function createDocTruth(): DocTruth {
-     },
-     viewGiven(bytes) {
-       given = bytes;
--      if (bytes === null) loaded = null;
-+      strayed = false;
-+      if (bytes === null) {
-+        loaded = null;
-+        loadedId = null;
++  it('is at most twelve for what the core draws, Arabic above all', () => {
++    expect(fieldTextSize(field(260, 50), 'محمد', half)).toBe(12);
++    expect(fieldTextSize(field(260, 12), 'محمد', half)).toBeCloseTo(6.9, 1);
++    expect(fieldTextSize(field(260, 50, { field: { flag: 4096 } }), 'One\nTwo', half)).toBe(12);
++  });
++
++  it('fits one letter in each box of a field that has boxes', () => {
++    expect(fieldTextSize(field(100, 20, { field: { flag: 1 << 24, maxLen: 10 } }), '12', half)).toBe(10);
++  });
++
++  // A browser takes no key in a box whose letters have no size.
++  it('is never nothing, whatever a file says', () => {
++    for (const size of [0, -3, Number.NaN, undefined]) {
++      for (const [width, height] of [[0, 0], [1, 1], [Number.NaN, 20], [260, 20]] as const) {
++        for (const words of ['', ' ', 'a', 'م', 'x'.repeat(100_000)]) expect(fieldTextSize(field(width, height, { fontSize: size }), words, half)).toBeGreaterThanOrEqual(4);
 +      }
-+      wakeCaughtUp();
++    }
++  });
++
++  it('is asked for under the name the viewer knows, and taken away with the viewer', () => {
++    expect(FIELD_SIZE_HOOK).toBe(FIELD_SIZE_GLOBAL);
++    const host = globalThis as Record<string, unknown>;
++    const remove = installFieldText();
++    expect((host[FIELD_SIZE_GLOBAL] as (widget: FieldWidget, value: unknown) => number)(field(0, 0), null)).toBe(4);
++    remove();
++    expect(host[FIELD_SIZE_GLOBAL]).toBeUndefined();
++  });
++});
+diff --git a/packages/ui/src/embed/fieldText.ts b/packages/ui/src/embed/fieldText.ts
+new file mode 100644
+index 00000000..b436568c
+--- /dev/null
++++ b/packages/ui/src/embed/fieldText.ts
+@@ -0,0 +1,73 @@
++import { standardFontCssProperties } from '@embedpdf/models';
++import { widthAtOne } from './textFace';
++import type { FaceCss } from './textFace';
++
++/**
++ * The size of the letters in a form's text box that sets it by itself.
++ *
++ * A form may leave the size to the reader (`/DA (/Helv 0 Tf …)`): it is what
++ * Acrobat gives a new field. The viewer took the 0 as it stands. A browser
++ * types nothing into a box whose letters have no size, so every key pressed in
++ * such a field was lost, and an Arabic answer, which the box itself shows, was
++ * not to be seen (2027-01-02). The tests before it filled fields in by script,
++ * which a browser does take.
++ *
++ * The size is the one the answer has afterwards: PDFium's own steps for what
++ * PDFium draws once the field is left, and the core's for the rest
++ * (`warraq-pdf/src/appearance.rs`, `AUTO_MAX`).
++ */
++
++/** The sizes PDFium tries for a field of one line, largest last. */
++const STEPS = [4, 6, 8, 9, 10, 12, 14, 18, 20, 25, 30, 35, 40, 45, 50, 55, 60, 70, 80, 90, 100, 110, 120, 130, 144];
++/** A line of Helvetica, for each point of its size. */
++const LINE = 1.156;
++/** What the core draws at most, and the room it leaves at each side. */
++const MOST = 12;
++const PADDING = 2;
++const LEAST = 4;
++/** No field shows more; measuring a book typed into one would take its time at every key. */
++const MOST_MEASURED = 1000;
++
++/** PDF field flags (ISO 32000-2, table 228), as the viewer hands them on. */
++const MULTILINE = 1 << 12;
++const COMB = 1 << 24;
++
++/** A text field as the viewer has it. */
++export interface FieldWidget {
++  rect: { size: { width: number; height: number } };
++  fontSize?: number;
++  fontFamily?: number;
++  strokeWidth?: number;
++  field: { flag?: number; maxLen?: number };
++}
++
++/** The size, in points, of `value` in the field. `widthOf` is how wide words are at size 1. */
++export function fieldTextSize(widget: FieldWidget, value: string, widthOf = widthAtOne): number {
++  if (Number.isFinite(widget.fontSize) && widget.fontSize! > 0) return widget.fontSize!;
++  const flag = widget.field.flag ?? 0;
++  if (flag & MULTILINE) return MOST;
++  const { width, height } = widget.rect.size;
++  const pdfiums = /^[\u0020-\u00ff]+$/.test(value);
++  const edge = pdfiums ? (widget.strokeWidth ?? 0) : PADDING;
++  const tall = (height - 2 * edge) / LINE;
++  const words = value.slice(0, MOST_MEASURED);
++  const boxes = flag & COMB ? (widget.field.maxLen ?? 0) : 0;
++  const face = standardFontCssProperties(widget.fontFamily ?? -1) as FaceCss;
++  const wide = boxes > 0 ? width / boxes : (width - 2 * edge) / Math.max(0.001, words ? widthOf(face, words) : 0.001);
++  const size = Math.min(tall, wide);
++  if (!pdfiums) return Math.max(LEAST, Math.min(MOST, size)) || LEAST;
++  return STEPS.filter((step) => step <= size).pop() ?? LEAST;
++}
++
++/** The global the patched viewer asks (`FIELD_SIZE_GLOBAL` in `vite/embedPatches.ts`; a test holds the two together). */
++export const FIELD_SIZE_HOOK = '__warraqEmbedFieldSize';
++
++/** Before a file is opened: the viewer asks as it draws a field. Returns the removal. */
++export function installFieldText(): () => void {
++  const host = globalThis as Record<string, unknown>;
++  const hook = (widget: FieldWidget, value: unknown) => fieldTextSize(widget, typeof value === 'string' ? value : '');
++  host[FIELD_SIZE_HOOK] = hook;
++  return () => {
++    if (host[FIELD_SIZE_HOOK] === hook) delete host[FIELD_SIZE_HOOK];
++  };
++}
+diff --git a/packages/ui/src/embed/textFace.ts b/packages/ui/src/embed/textFace.ts
+index adb43db8..24ea6ba9 100644
+--- a/packages/ui/src/embed/textFace.ts
++++ b/packages/ui/src/embed/textFace.ts
+@@ -26,7 +26,8 @@ const MOST_KEPT = 4000;
+ 
+ let pen: CanvasRenderingContext2D | null | undefined;
+ 
+-function measured(css: FaceCss, text: string): number {
++/** How wide words are in a face, for each px of its size. */
++export function widthAtOne(css: FaceCss, text: string): number {
+   pen ??= document.createElement('canvas').getContext('2d');
+   if (!pen) return text.length * 0.6;
+   pen.font = `${css.fontStyle} ${css.fontWeight} ${LARGE}px ${css.fontFamily}`;
+@@ -39,7 +40,7 @@ function letterWidth(css: FaceCss, letter: string): number {
+   const key = `${css.fontFamily}|${css.fontWeight}|${css.fontStyle}|${letter}`;
+   const known = letters.get(key);
+   if (known !== undefined) return known;
+-  const width = measured(css, letter);
++  const width = widthAtOne(css, letter);
+   if (letters.size < MOST_KEPT) letters.set(key, width);
+   return width;
+ }
+@@ -72,7 +73,7 @@ const UNSURE = 1.07;
+  */
+ export function widthsOf(text: string, font: number): WidthOf {
+   const css = cssFor(text, font);
+-  if (css === AMIRI) return (words) => measured(css, words);
++  if (css === AMIRI) return (words) => widthAtOne(css, words);
+   const telling = TELLING[font] ?? TELLING[4]!;
+   const same = [...'Wmi'].every((letter, index) => Math.abs(letterWidth(css, letter) * 1000 - telling[index]!) < 12);
+   const by = same ? 1 : UNSURE;
+diff --git a/packages/ui/src/state/AppContext.tsx b/packages/ui/src/state/AppContext.tsx
+index 913a28ef..585abb64 100644
+--- a/packages/ui/src/state/AppContext.tsx
++++ b/packages/ui/src/state/AppContext.tsx
+@@ -79,6 +79,8 @@ import { asksForPassword } from './openCopy';
+ import type { OpenCopy } from './openCopy';
+ import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
+ import type { ReadAt } from './docTruth';
++import { createSaveTurns } from './saveTurns';
++import type { SaveTurn } from './saveTurns';
+ import { getSettings, subscribeSettings } from './settings';
+ import { adoptRecovery, fileKey, keepVersion, noteSaved } from '../history/versions';
+ import { drawPages, mountSheet } from '../print/printPages';
+@@ -4074,9 +4076,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
+     [commitTabs],
+   );
+ 
+-  /** Saves the live document; true once it was written (a cancelled save panel is not a failure, but not a save either). */
+-  const save = useCallback(
+-    async (toDevice: boolean): Promise<boolean> => {
++  /** Saves the document in front; true once it was written (a cancelled save panel is not a failure, but not a save either). */
++  const writeOut = useCallback(
++    async (toDevice: boolean, turn: SaveTurn): Promise<boolean> => {
+       let name = stateRef.current.document?.name;
+       if (!documentRef.current || !name) return false;
+       // The value still in its box is checked as if the box had been left.
+@@ -4100,6 +4102,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
+         if (!read) return false;
+         const { bytes, generation } = read;
+         refused = checks?.takeRefused() ?? null;
++        turn.took(generation);
++        // Pressed again while a Save was under way, and that one dealt with the
++        // file as it still is: it is not asked where to save a second time.
++        if (turn.before?.generation === generation && refused === null) {
++          backToBox?.();
++          return turn.before.saved;
++        }
+         unfilled = embedShowingRef.current ? emptyRequiredFields(embedRef.current) : [];
+         backToBox?.();
+         const target = toDevice ? null : saveTarget.current;
+@@ -4151,6 +4160,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
      },
--    viewLoaded(bytes) {
-+    viewLoaded(bytes, id) {
-       loaded = bytes;
-+      loadedId = id ?? null;
-+      wakeCaughtUp();
-+    },
-+    viewShows: (id) => id === null || loadedId === null || id === loadedId,
-+    viewChanged() {
-+      if (!caughtUp()) strayed = true;
-+    },
-+    viewStrayed: () => strayed,
-+    whenViewCaughtUp(limitMs) {
-+      if (caughtUp()) return Promise.resolve();
-+      return new Promise<void>((resolve, reject) => {
-+        const done = () => {
-+          clearTimeout(timer);
-+          resolve();
-+        };
-+        const timer = setTimeout(() => {
-+          catchingUp = catchingUp.filter((each) => each !== done);
-+          reject(new NotCurrentError());
-+        }, Math.max(0, limitMs));
-+        catchingUp.push(done);
+     [readForSave, markSaved, afterSave, becomeFile],
+   );
++  const [saveTurns] = useState(createSaveTurns);
++  const save = useCallback(
++    (toDevice: boolean): Promise<boolean> => {
++      const tab = activeTabRef.current;
++      const name = stateRef.current.document?.name;
++      const pressed = truth.generation();
++      return saveTurns(`${tab} ${toDevice ? 'device' : 'file'}`, async (turn) => {
++        if (activeTabRef.current === tab) return writeOut(toDevice, turn);
++        // Another tab came in front while this press waited for the Save before
++        // it: that one's document is not this press's to write.
++        if (turn.before && turn.before.generation >= pressed) return turn.before.saved;
++        dispatch({ type: 'DOCUMENT_FAILED', error: 'file.saveOvertaken', name });
++        return false;
 +      });
-     },
-     viewBehind<T extends object>() {
-       return given !== null && given !== loaded ? (given as T) : null;
++    },
++    [saveTurns, writeOut, truth],
++  );
+   useEffect(() => {
+     saveForClose.current = () => save(false);
+   }, [save]);
+diff --git a/packages/ui/src/state/saveTurns.test.ts b/packages/ui/src/state/saveTurns.test.ts
+new file mode 100644
+index 00000000..16a293d5
+--- /dev/null
++++ b/packages/ui/src/state/saveTurns.test.ts
+@@ -0,0 +1,103 @@
++import { describe, expect, it } from 'vitest';
++import { SAME_PRESS_MS, createSaveTurns } from './saveTurns';
++import type { SaveTurn } from './saveTurns';
++
++/** A Save that takes the file as it is now and ends when it is told to. */
++function held() {
++  let end: (saved: boolean) => void = () => undefined;
++  let fail: (error: Error) => void = () => undefined;
++  const ended = new Promise<boolean>((resolve, reject) => {
++    end = resolve;
++    fail = reject;
++  });
++  return { ended, end: (saved: boolean) => end(saved), fail: (error: Error) => fail(error) };
++}
++
++/** As the app saves: nothing is written again that the Save before has just dealt with. */
++function app() {
++  let time = 0;
++  const turns = createSaveTurns(() => time);
++  const panels: number[] = [];
++  let file = 1;
++  const press = (key: string, panel: Promise<boolean>) =>
++    turns(key, async ({ before, took }: SaveTurn) => {
++      took(file);
++      if (before?.generation === file) return before.saved;
++      panels.push(file);
++      return panel;
++    });
++  return { press, panels, change: () => (file += 1), wait: (ms: number) => (time += ms) };
++}
++
++describe('Save pressed while a Save is under way', () => {
++  it('asks once, and every press has the same answer', async () => {
++    const { press, panels } = app();
++    const first = held();
++    const all = [press('1', first.ended), press('1', Promise.resolve(false)), press('1', Promise.resolve(false))];
++    first.end(true);
++    expect(await Promise.all(all)).toEqual([true, true, true]);
++    expect(panels).toEqual([1]);
++  });
++
++  it('cancelled once is cancelled for both, and the next press asks again', async () => {
++    const { press, panels } = app();
++    const first = held();
++    const both = [press('1', first.ended), press('1', Promise.resolve(true))];
++    first.end(false);
++    expect(await Promise.all(both)).toEqual([false, false]);
++    expect(await press('1', Promise.resolve(true))).toBe(true);
++    expect(panels).toEqual([1, 1]);
++  });
++
++  it('writes the change made between two presses, and a third press adds nothing', async () => {
++    const { press, panels, change } = app();
++    const first = held();
++    const one = press('1', first.ended);
++    change();
++    const two = press('1', Promise.resolve(true));
++    const three = press('1', Promise.resolve(false));
++    first.end(true);
++    expect(await Promise.all([one, two, three])).toEqual([true, true, true]);
++    expect(panels).toEqual([1, 2]);
++  });
++
++  it('does not hold up another document', async () => {
++    const { press, panels } = app();
++    const first = held();
++    const one = press('1', first.ended);
++    expect(await press('2', Promise.resolve(true))).toBe(true);
++    first.end(true);
++    expect(await one).toBe(true);
++    expect(panels).toEqual([1, 1]);
++  });
++
++  it('goes on after one that failed', async () => {
++    const { press } = app();
++    const first = held();
++    const one = press('1', first.ended);
++    const two = press('1', Promise.resolve(true));
++    first.fail(new Error('E_IO'));
++    await expect(one).rejects.toThrow('E_IO');
++    // The same file: the first has said what went wrong.
++    expect(await two).toBe(false);
++    expect(await press('1', Promise.resolve(true))).toBe(true);
++  });
++
++  it('the second click of a double-click that comes just after the file was written adds nothing; a later press does', async () => {
++    const { press, panels, change, wait } = app();
++    await press('1', Promise.resolve(true));
++    wait(SAME_PRESS_MS - 1);
++    expect(await press('1', Promise.resolve(false))).toBe(true);
++    expect(panels).toEqual([1]);
++    wait(1);
++    await press('1', Promise.resolve(true));
++    expect(panels).toEqual([1, 1]);
++    // Changed in the same moment: another file.
++    change();
++    await press('1', Promise.resolve(true));
++    expect(panels).toEqual([1, 1, 2]);
++    // And another document is not that one.
++    await press('2', Promise.resolve(true));
++    expect(panels).toEqual([1, 1, 2, 2]);
++  });
++});
+diff --git a/packages/ui/src/state/saveTurns.ts b/packages/ui/src/state/saveTurns.ts
+new file mode 100644
+index 00000000..6c074df5
+--- /dev/null
++++ b/packages/ui/src/state/saveTurns.ts
+@@ -0,0 +1,70 @@
++/**
++ * Saves of one document, one after the other.
++ *
++ * Save pressed twice quickly (a double-click on its button, which is how many
++ * people press everything) started two Saves that knew nothing of each other:
++ * the "where to save" window came twice, one after the other, and the file was
++ * written twice (the installed Windows app, 2027-01-02). The second press now
++ * waits for the first to end and is told what that one wrote: if the file is
++ * still that one, both presses have the same answer and nothing is asked
++ * again. A change made between the two presses is another file, which the
++ * second press writes.
++ *
++ * In a browser there is no window to wait for, and a small file was often
++ * written before the second click of a double-click came: that one is told of
++ * the Save just done all the same.
++ */
++
++/** How long after a file was written a press still belongs to the one that wrote it: the second click of a double-click. */
++export const SAME_PRESS_MS = 1_000;
++
++export interface SaveTurn {
++  /**
++   * What the Save before this one took to write, by its number
++   * (`DocTruth.generation`): one that was under way at the press, or had written
++   * its file a moment before. `null` when there was none, or it could take nothing.
++   */
++  before: { generation: number; saved: boolean } | null;
++  /** This Save deals with the file of `generation`. Said before `before` is looked at: a third press asks the second. */
++  took(generation: number): void;
++}
++
++export type SaveTurns = (key: string, save: (turn: SaveTurn) => Promise<boolean>) => Promise<boolean>;
++
++interface Going {
++  generation: number | null;
++  answer: Promise<boolean>;
++}
++
++/** `key` names what is saved and where to: only Saves of the same one wait for each other. */
++export function createSaveTurns(now: () => number = () => performance.now()): SaveTurns {
++  const going = new Map<string, Going>();
++  /** The last Save that wrote its file, whatever it was of. One cancelled or failed is not here: the next press asks again. */
++  let done: { key: string; generation: number; at: number } | null = null;
++  return async (key, save) => {
++    let before: SaveTurn['before'] = done?.key === key && now() - done.at < SAME_PRESS_MS ? { generation: done.generation, saved: true } : null;
++    for (let last = going.get(key); last; last = going.get(key)) {
++      // One that failed has said so itself: here it only means "not saved".
++      const saved = await last.answer.catch(() => false);
++      before = last.generation === null ? null : { generation: last.generation, saved };
++    }
++    const mine: Going = { generation: null, answer: Promise.resolve(false) };
++    going.set(key, mine);
++    mine.answer = (async () => {
++      try {
++        const saved = await save({
++          before,
++          took: (generation) => {
++            mine.generation = generation;
++          },
++        });
++        // One that only joined the Save before it (the same file) does not make that moment last longer.
++        if (saved && mine.generation !== null && mine.generation !== before?.generation) done = { key, generation: mine.generation, at: now() };
++        return saved;
++      } finally {
++        going.delete(key);
++      }
++    })();
++    return mine.answer;
++  };
++}
+diff --git a/packages/ui/vite/embedPatches.ts b/packages/ui/vite/embedPatches.ts
+index fc7806d9..9887000b 100644
+--- a/packages/ui/vite/embedPatches.ts
++++ b/packages/ui/vite/embedPatches.ts
+@@ -98,6 +98,9 @@ export const UPRIGHT_GLOBAL = '__warraqEmbedUpright';
+  */
+ export const TEXT_BOX_GLOBAL = '__warraqEmbedTextBox';
+ 
++/** The global Warraq's page sets to the size of the letters in a field that leaves it to the reader (`src/embed/fieldText.ts`). */
++export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
++
+ /**
+  * The method Warraq puts on the viewer's selection plugin, asked when a
+  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
+@@ -460,6 +463,14 @@ export const EMBED_PATCHES: EmbedPatch[] = [
+       `visibility:c||${OWN_TEXT}?"hidden":"visible"}}),` +
+       `Be("div",{style:{position:"absolute",inset:0,zIndex:1,opacity:c||${OWN_TEXT}?1:0,boxShadow:!c&&${OWN_TEXT}?"inset 0 0 0 1px rgba(0,0,0,.4)":"none",direction:${RTL_TEXT}?"rtl":"ltr"}`,
+   },
++  {
++    // A field whose letters size themselves (`0 Tf`, Acrobat's own default)
++    // was a box with letters of size 0: a browser takes no key in one, and
++    // an Arabic answer in it could not be seen (2027-01-02).
++    why: 'nothing could be typed into a form field that sets the size of its letters by itself',
++    find: '{adjustedFontPx:y,wrapperStyle:b}=Hm(t.fontSize*s,!0)',
++    replace: `{adjustedFontPx:y,wrapperStyle:b}=Hm((globalThis.${FIELD_SIZE_GLOBAL}?.(t,m)??(t.fontSize||12))*s,!0)`,
++  },
+   {
+     // EmbedPDF shows a drop-down as PDFium's picture of the field with an
+     // unseen list over it, and has that picture drawn from the field's value.
 diff --git a/scripts/ci/dry-run/open-checks.sh b/scripts/ci/dry-run/open-checks.sh
 index 0a036d98..8ea1b804 100755
 --- a/scripts/ci/dry-run/open-checks.sh
