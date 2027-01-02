@@ -1,6 +1,7 @@
 import { expect, test as base } from '@playwright/test';
 import type { Locator, Page, Request, Route } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { INSTALLED, installedPage, openInstalled, ownAddress } from './installed';
 
 export const corpus = (name: string): string =>
   fileURLToPath(new URL(`../../../tests/corpus/arabic/${name}`, import.meta.url));
@@ -111,7 +112,11 @@ export async function typeAnswer(box: Locator, words: string): Promise<void> {
  * providers, faked so no request reaches Anthropic or a local model — and
  * what it expects the policy to refuse (`refuse`). Anything else still fails.
  */
-export const test = base.extend<{ stayLocal: string[] }>({
+const inTheApp = base.extend({
+  page: async ({ deviceScaleFactor }, use, info) => installedPage(info, use, deviceScaleFactor),
+  context: async ({ page }, use) => use(page.context()),
+});
+export const test = (INSTALLED ? inTheApp : base).extend<{ stayLocal: string[] }>({
   stayLocal: async ({ page, baseURL }, use) => {
     if (process.env.ZOOD_POSE === 'mac') await poseAsMac(page);
     const outside: string[] = [];
@@ -120,6 +125,7 @@ export const test = base.extend<{ stayLocal: string[] }>({
       const url = request.url();
       const own = handled.get(page);
       if (under(own?.answered, url) || under(own?.refused, url)) return;
+      if (INSTALLED && ownAddress(url)) return;
       if (!url.startsWith(`${home}/`) && !/^(blob|data):/.test(url)) outside.push(url);
     });
     // EmbedPDF's Arabic fallback font and its stamps were 404s once.
@@ -251,7 +257,8 @@ export const documentStatus = (page: Page): Locator =>
 
 /** Opens a PDF the way a person does, and waits until EmbedPDF has drawn it. */
 export async function openPdf(page: Page, file: string): Promise<void> {
-  await page.locator('input[type="file"]').setInputFiles(file);
+  if (INSTALLED) await openInstalled(file);
+  else await page.locator('input[type="file"]').setInputFiles(file);
   await expect.poll(() => embedTiles(page)).toBeGreaterThan(0);
 }
 

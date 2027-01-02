@@ -81,7 +81,8 @@ async function placeOf(first: Locator, locator: Locator): Promise<{ x: number; y
 /** How far a block is from where it was, in whole CSS px on its page. */
 async function movedBy(first: Locator, locator: Locator, from: Box): Promise<[number, number]> {
   const now = await onPage(first, locator);
-  return [Math.round(now.x - from.x), Math.round(now.y - from.y)];
+  // `+ 0`: a hair to the left rounds to -0, which is no 0 to `toEqual`.
+  return [Math.round(now.x - from.x) + 0, Math.round(now.y - from.y) + 0];
 }
 
 /** Press on a point, drag by so many pixels the way a hand does, let go. */

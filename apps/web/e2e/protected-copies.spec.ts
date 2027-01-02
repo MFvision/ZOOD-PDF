@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Download, Page } from '@playwright/test';
@@ -20,7 +21,7 @@ const LOCKED = corpus(`generated/${NAME}`);
 /** Protected by an owner's password alone: it opens for everybody. */
 const LIMITED = corpus('generated/variant-encrypted-aes256-owner-only.pdf');
 const PLAIN = corpus('generated/chrome-cairo-mixed-invoice.pdf');
-const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
+const FORM = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
 
 const pane = (page: Page) => page.locator('.pane-end');
 const tiles = (page: Page) => page.locator('.organize-tile');

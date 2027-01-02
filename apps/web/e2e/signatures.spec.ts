@@ -46,7 +46,7 @@ async function drag(page: Page, target: Locator, from: [number, number], to: [nu
 async function openCertificate(page: Page): Promise<void> {
   await chooseTool(page, 'Digital signature');
   await panel(page).getByRole('tab', { name: 'Sign' }).click();
-  await panel(page).getByLabel('Certificate file (.p12, .pfx)').setInputFiles(P12);
+  await panel(page).getByLabel('Certificate file (.p12, .pfx)', { exact: true }).setInputFiles(P12);
   await panel(page).getByLabel('Its password').fill('warraq-test');
   await panel(page).getByRole('button', { name: 'Open the certificate' }).click();
   await expect(panel(page).locator('.signature-identity')).toContainText(SIGNER);
@@ -293,7 +293,7 @@ test.describe('Digital signatures', () => {
     await expect(panel(page)).toContainText('Trusted timestamps are added by the desktop app');
     await expect(panel(page).getByLabel('Add a trusted timestamp')).toHaveCount(0);
     // A wrong password is named as such.
-    await panel(page).getByLabel('Certificate file (.p12, .pfx)').setInputFiles(P12);
+    await panel(page).getByLabel('Certificate file (.p12, .pfx)', { exact: true }).setInputFiles(P12);
     await panel(page).getByLabel('Its password').fill('not it');
     await panel(page).getByRole('button', { name: 'Open the certificate' }).click();
     await expect(panel(page).getByRole('alert')).toContainText('password is wrong');

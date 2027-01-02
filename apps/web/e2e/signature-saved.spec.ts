@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { INVOICE, chooseTool, openPdf, pageBox, showWholePage, test } from './helpers';
+import { INSTALLED } from './installed';
 import { core } from './pdfBytes';
 
 /**
@@ -51,6 +52,14 @@ async function openFillSign(page: Page, file: string): Promise<void> {
  * these tests close the app when the signature is kept, as it is for a person.
  */
 async function keptSignatures(page: Page): Promise<number> {
+  // The desktop app keeps them in a sealed file of its own, not in the browser's store.
+  if (INSTALLED) {
+    return page.evaluate(async () => {
+      const host = (window as unknown as { __TAURI_INTERNALS__: { invoke(command: string): Promise<string | null> } }).__TAURI_INTERNALS__;
+      const kept = JSON.parse((await host.invoke('saved_signatures_get')) ?? '{}') as { entries?: unknown[] };
+      return kept.entries?.length ?? 0;
+    });
+  }
   return page.evaluate(
     () =>
       new Promise<number>((resolve) => {

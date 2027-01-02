@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -12,7 +13,7 @@ import { callOn, pagesOf } from './pdfBytes';
  * The saved file is read with PDFium, not with the engine that wrote it.
  */
 const THREE = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
-const FORM = new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url).pathname;
+const FORM = fileURLToPath(new URL('../../../tests/fixtures/forms/choices-plain.pdf', import.meta.url));
 const REPLACED = 'Zoodundo';
 
 const pane = (page: Page, name: string) => page.locator('.pane-end').getByRole('button', { name, exact: true });
@@ -409,7 +410,7 @@ test.describe('one undo history for the document', () => {
   });
 
   test('layers shown by choice: steps made in Edit are undone in the view, and the file keeps its own layers', async ({ page, stayLocal: _ }) => {
-    const layers = new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url).pathname;
+    const layers = fileURLToPath(new URL('../../../tests/fixtures/layers/layers.pdf', import.meta.url));
     const listed = async (path: string) =>
       (await callOn<{ layers: { name: string; visible: boolean }[] }>('layers.list', path)).result.layers.map((one) => [one.name, one.visible]);
     const own = await listed(layers);
@@ -466,7 +467,7 @@ test.describe('one undo history for the document', () => {
   });
 
   test('a form that calculates: what was chosen, then a page added, all taken back in turn', async ({ page, stayLocal: _ }) => {
-    await openPdf(page, new URL('../../../tests/fixtures/forms/choices-calc.pdf', import.meta.url).pathname);
+    await openPdf(page, fileURLToPath(new URL('../../../tests/fixtures/forms/choices-calc.pdf', import.meta.url)));
     await chooseTool(page, 'Fill & sign');
     const list = (name: string) => page.locator('embedpdf-container').locator(`select[name="${name}"]`);
     await list('qty').selectOption('3');

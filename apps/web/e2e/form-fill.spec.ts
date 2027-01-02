@@ -1,3 +1,4 @@
+import { INSTALLED, pressKeys } from './installed';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -102,6 +103,12 @@ async function clickAt(page: Page, x: number, fromTop: number): Promise<void> {
 async function pickWithKeys(page: Page, list: Locator, down: number, words: string): Promise<void> {
   if (process.platform === 'darwin') {
     await list.selectOption(words);
+    return;
+  }
+  if (INSTALLED) {
+    // By its first letter: Windows' list opens on its first row, the browser's on none.
+    await page.waitForTimeout(500);
+    await pressKeys(`${words[0]}{ENTER}`);
     return;
   }
   for (let step = 0; step < down; step += 1) await page.keyboard.press('ArrowDown');

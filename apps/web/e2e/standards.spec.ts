@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -7,8 +8,8 @@ import { callOn, textOf } from './pdfBytes';
 const INVOICE = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const WORD = corpus('realworld/A_worldbank_malpass_g7_briefing_AR_word2016_pdftools.pdf');
 const BILEVEL = corpus('generated/scan-arial-200dpi-bilevel.pdf');
-const PRESS = new URL('../../../tests/fixtures/icc/test-press-cmyk.icc', import.meta.url).pathname;
-const SRGB = new URL('../../../packages/core/warraq-pdf/assets/icc/sRGB-v2-magic.icc', import.meta.url).pathname;
+const PRESS = fileURLToPath(new URL('../../../tests/fixtures/icc/test-press-cmyk.icc', import.meta.url));
+const SRGB = fileURLToPath(new URL('../../../packages/core/warraq-pdf/assets/icc/sRGB-v2-magic.icc', import.meta.url));
 
 const panel = (page: Page) => page.locator('.pane-end');
 
