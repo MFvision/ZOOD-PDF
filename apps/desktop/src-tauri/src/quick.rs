@@ -33,6 +33,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_fs::FsExt;
 
+use crate::starting::{Asked, Making};
+
 pub const QUICK_FLAG: &str = "--quick";
 const TOOL_PREFIX: &str = "--tool=";
 /// The tools a menu entry may name; the window offers them all when none is named.
@@ -655,29 +657,33 @@ pub fn quick_note<R: Runtime>(window: WebviewWindow<R>, note: String) {
 }
 
 /// The editor, created now if this run started for a quick tool only, and
-/// brought to the front.
-pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWindow<R>> {
-    let window = match app.get_webview_window("main") {
-        Some(window) => window,
-        None => {
-            let config = app
-                .config()
-                .app
-                .windows
-                .iter()
-                .find(|w| w.label == "main")?
-                .clone();
+/// brought to the front. True when it is there or on its way: its page asks
+/// for what waits once it listens, so nothing else has to be done for it.
+pub fn show_editor<R: Runtime>(app: &AppHandle<R>) -> bool {
+    static MAKING: Making = Making::new();
+    let asked = MAKING.once(
+        || app.get_webview_window("main"),
+        || {
+            let windows = &app.config().app.windows;
+            let config = windows.iter().find(|w| w.label == "main")?.clone();
             WebviewWindowBuilder::from_config(app, &config)
                 .and_then(|builder| builder.build())
                 .map_err(|e| eprintln!("warraq: cannot open the editor window: {e}"))
-                .ok()?
-        }
+                .ok()
+        },
+    );
+    let window = match asked {
+        Asked::There(window) => window,
+        // Whoever makes it brings it to the front, and its page asks for the
+        // files that wait.
+        Asked::Coming => return true,
+        Asked::Failed => return false,
     };
     // A run started in the background has no Dock icon until the editor comes.
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     raise(&window);
-    Some(window)
+    true
 }
 
 /// Shows `window` in front of the other programs' windows, with the keyboard.

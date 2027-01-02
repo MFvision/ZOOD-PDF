@@ -149,6 +149,21 @@ it and every key was lost. An Arabic answer already there was not to be seen. 0.
   password, Arabic) presses the keys; both of its tests fail before the repair. The form specs that filled
   such boxes by script press keys now (`typeAnswer`).
 - **Run on Linux only** so far. Not touched: drop-downs, which had a size of their own already.
+## Several PDFs opened together with ZOOD closed: one window (2027-01-02, L176 of `docs/bugs/BUGS.md`)
+
+Explorer starts ZOOD once for each PDF chosen. With ZOOD closed they come a few milliseconds apart, and a second, empty
+main window was made beside the real one (GitHub's Windows, installed app: 16 of 16 tries; 0.4.45 too). No file was lost,
+but the window in front could be the empty one.
+
+- **What comes during start waits** (`Early` in `src-tauri/src/starting.rs`), and is taken in order when `setup` is done. A
+  right-click tool started that early was dropped without a word: what it needs was not there yet. It waits too (read in the code).
+- **The main window is made by one caller at a time** (`Making`, used by `quick::show_editor`): the same could happen with
+  ZOOD waiting by the clock.
+- **Two starts on Windows take turns** until each is the app or has handed over (`turn`). Between two steps of the
+  single-instance plugin a second start could go on as a whole second ZOOD. Never seen; read in the plugin's code.
+- `scripts/ci/open-check.ps1` opens three at once with ZOOD running, closed and in the background, and counts windows.
+
+On Linux the fault does not show (its windows are made another way), so the proof is the built app on GitHub's Windows.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

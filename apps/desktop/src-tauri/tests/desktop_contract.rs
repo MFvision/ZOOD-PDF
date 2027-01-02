@@ -711,9 +711,20 @@ fn files_opened_from_outside_are_heard_and_checked_on_real_machines() {
     // Before setup the files only wait; setup lets them be read and shows
     // the editor for them.
     assert!(
-        lib.contains("if !SET_UP.load(") && lib.contains("queue.waiting_paths()"),
+        lib.contains("if !EARLY.is_ready() {") && lib.contains("queue.waiting_paths()"),
         "files macOS names before setup has run would be lost"
     );
+    // On Windows the other starts of several PDFs chosen together wait too,
+    // and the main window has one maker: two were made (L176, 2027-01-01).
+    assert!(
+        lib.contains("= EARLY.keep((args, cwd)) else {")
+            && lib.contains("in EARLY.ready() {")
+            && lib.contains("let turn = starting::turn();")
+            && lib.contains("turn.over();"),
+        "a start that comes while this one is starting would make a window of its own"
+    );
+    let quick = repo_file("apps/desktop/src-tauri/src/quick.rs");
+    assert!(quick.contains("MAKING.once("));
     // A background launch with a file shows the editor.
     assert!(lib.contains("open_queue::editor_at_start(hidden, waiting.len())"));
 
