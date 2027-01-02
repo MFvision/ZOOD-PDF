@@ -439,6 +439,31 @@ impl PdfDocument {
             .collect())
     }
 
+    /// For each of these links of a page a number for what it does when it is
+    /// pressed: those of one number do the same.
+    pub fn link_acts(&self, index: usize, ids: &[&str]) -> Result<HashMap<String, usize>> {
+        let annots = self.annots(self.page_id(index)?);
+        let mut acts: Vec<&Object> = vec![];
+        let mut out = HashMap::new();
+        for (k, entry) in annots.iter().enumerate() {
+            let id = link_id(k, entry);
+            if !ids.contains(&id.as_str()) {
+                continue;
+            }
+            let annot = self.resolved(entry).as_dict().ok();
+            let act = annot.and_then(|annot| annot.get(b"A").or_else(|_| annot.get(b"Dest")).ok());
+            let Some(act) = act.map(|act| self.resolved(act)) else {
+                continue;
+            };
+            let known = acts.iter().position(|known| *known == act);
+            out.insert(id, known.unwrap_or(acts.len()));
+            if known.is_none() {
+                acts.push(act);
+            }
+        }
+        Ok(out)
+    }
+
     /// Puts links of a page elsewhere on it, each in as many places as its
     /// words take: one has a single place to press in most programs, so each
     /// further one is a link of its own beside it. A link with no place is

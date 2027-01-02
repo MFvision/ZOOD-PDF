@@ -156,7 +156,13 @@ fn find_parts(old: &[Word], new: &[&[char]], from: &[Option<usize>], out: &mut [
                 .windows(part.len())
                 .position(|letters| letters == part);
             if let Some(at) = at {
-                for has in &mut out[n].0[at..at + part.len()] {
+                // What is typed right after it is more of it, as elsewhere.
+                let end = if at == 0 {
+                    new[n].len()
+                } else {
+                    at + part.len()
+                };
+                for has in &mut out[n].0[at..end] {
                     *has |= bit;
                 }
                 break;
@@ -190,10 +196,13 @@ fn alike(old: &[(char, Has)], new: &[char]) -> bool {
     in_common(old, new) * 2 >= old.len().max(new.len())
 }
 
-/// Whether it is all but the same word. Two that are only alike say nothing of
-/// the text they are in: "المكتب" and "الطلب" have half their letters in common.
+/// Whether it is the same word, with other signs about it or one letter in six
+/// another. Two that are only alike say nothing of the text they are in:
+/// "المكتب" and "الطلب" have half their letters in common, "the" and "they" more.
 fn nearly(old: &[(char, Has)], new: &[char]) -> bool {
-    in_common(old, new) * 4 >= old.len().max(new.len()) * 3
+    let a = old.iter().map(|(c, _)| *c).filter(|c| c.is_alphanumeric());
+    let b = new.iter().copied().filter(|c| c.is_alphanumeric());
+    a.clone().next().is_some() && a.eq(b) || in_common(old, new) * 6 >= old.len().max(new.len()) * 5
 }
 
 /// Whether next to nothing of the old text stayed in the new one.
@@ -544,6 +553,11 @@ mod tests {
                 "the reportSEVEN says",
                 "the report seven quickly says",
                 "the report SEVEN quickly says",
+            ),
+            (
+                "the reportSEVEN says",
+                "the report sevens says",
+                "the report SEVENS says",
             ),
             ("the reportSEVEN says", "the report says", "the report says"),
             (
