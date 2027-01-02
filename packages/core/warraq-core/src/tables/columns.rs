@@ -25,6 +25,10 @@ pub(super) const ROW_GAP: f32 = 2.5;
 const MOST_COLUMNS: usize = 200;
 /// A row's fonts past this many are not told.
 const MOST_FONTS: usize = 16;
+/// A gap between two columns is this much wider than one between two words of
+/// the same lines, and at least this much of an em.
+const WIDER: f32 = 1.25;
+const LEAST: f32 = 0.3;
 /// The page's width is looked at in at most this many steps.
 const STEPS: usize = 4_000;
 
@@ -249,11 +253,74 @@ impl Across {
     }
 }
 
+/// `rows` with the gaps that a text leaves which fills its column: no wider
+/// than words may stand apart where no space is drawn, as LibreOffice sets
+/// Arabic, so one alone says nothing. It parts two columns where it is wider
+/// than those between the words, and where most rows have a gap that begins, or
+/// ends, just there, some of them a wide one. `None` when there is none.
+fn with_filled_columns(rows: &[Row]) -> Option<Vec<Row>> {
+    // The gaps within its texts that say nothing by themselves.
+    let untold = |row: &Row| -> Vec<(f32, f32)> {
+        if row.apart.is_some() || !row.wide() {
+            return Vec::new();
+        }
+        let gaps = row.drawn.windows(2).map(|w| (w[0].x1, w[1].x0));
+        gaps.filter(|gap| gap.1 > gap.0 && !row.narrow.contains(gap))
+            .filter(|(a, b)| row.cells.iter().any(|c| c.x0 < *a && c.x1 > *b))
+            .collect()
+    };
+    let close: Vec<Vec<(f32, f32)>> = rows.iter().map(untold).collect();
+    if close.iter().all(Vec::is_empty) {
+        return None;
+    }
+    let told = |row: &Row| row.gaps().chain(row.narrow.clone()).collect::<Vec<_>>();
+    let sides = |gaps: Vec<(f32, f32)>| {
+        let (mut begins, mut ends): (Vec<f32>, Vec<f32>) = gaps.into_iter().unzip();
+        begins.sort_by(f32::total_cmp);
+        ends.sort_by(f32::total_cmp);
+        [begins, ends]
+    };
+    let wide = sides(rows.iter().flat_map(told).collect());
+    let all = sides(rows.iter().flat_map(told).chain(close.concat()).collect());
+    let full = rows.iter().filter(|r| r.wide()).count();
+    let (some, most) = (3.max(full.div_ceil(4)), (full * 2).div_ceil(3));
+    let at_edge = |(a, b): (f32, f32)| {
+        let sides = wide.iter().zip(&all).zip([a, b]);
+        sides
+            .into_iter()
+            .any(|((wide, all), x)| ink::near(wide, x) >= some && ink::near(all, x) >= most)
+    };
+    let mut words: Vec<f32> = (close.iter().flatten())
+        .filter(|gap| !at_edge(**gap))
+        .map(|(a, b)| b - a)
+        .collect();
+    words.sort_by(f32::total_cmp);
+    let word = words.get(words.len() / 2).copied().unwrap_or(0.0);
+    let mut out: Option<Vec<Row>> = None;
+    for (k, gaps) in close.iter().enumerate() {
+        let size = (rows[k].line.height / 1.2).max(1.0);
+        let least = (LEAST * size).max(WIDER * word);
+        let found = gaps.iter().copied();
+        let found: Vec<(f32, f32)> = found
+            .filter(|gap| gap.1 - gap.0 >= least && at_edge(*gap))
+            .collect();
+        if found.is_empty() {
+            continue;
+        }
+        let narrow = &mut out.get_or_insert_with(|| rows.to_vec())[k].narrow;
+        narrow.extend(found);
+        narrow.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    out
+}
+
 /// Lines one after another laid out as a table; `None` when they are not.
 fn table(rows: &[Row], glyphs: &[PositionedGlyph]) -> Option<FoundTable> {
     if rows.len() < 2 {
         return None;
     }
+    let parted = with_filled_columns(rows);
+    let rows = parted.as_deref().unwrap_or(rows);
     let from = rows.iter().map(|r| r.line.x).fold(f32::MAX, f32::min) - 1.0;
     let to = rows
         .iter()
