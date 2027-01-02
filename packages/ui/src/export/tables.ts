@@ -1,4 +1,6 @@
 import type { TextDirection } from '../core/types';
+import { signed } from './numbers';
+import type { FindNumbers } from './numbers';
 import { cleanText } from './text';
 
 /** A cell of a table the core found (`export.tables`): its text, and the grid cells it covers. */
@@ -464,6 +466,21 @@ export function linkSheets(sheets: readonly Sheet[], linked: readonly { text: st
       const found = usable.find((l) => cell.value.text.includes(l.text.trim()));
       if (found) cell.link = found.uri;
     }
+  }
+}
+
+/**
+ * Puts the signs round the numbers that stand from the left in cells that
+ * hold words as well (`numbers.ts`). A cell of nothing but a number is as it
+ * was: no letter turns it, and what is copied out of it stays clean.
+ */
+export function signSheets(sheets: readonly Sheet[], find: FindNumbers): void {
+  for (const { value } of sheets.flatMap((sheet) => sheet.rows.flat()).flatMap((cell) => cell ?? [])) {
+    const first = value.kind === 'text' ? /\p{L}/u.exec(value.text)?.[0] : undefined;
+    if (!first) continue;
+    // Excel lays a cell out from the side of its first letter.
+    const rtl = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(first);
+    value.text = signed(value.text, find(value.text), { rtl }).text;
   }
 }
 

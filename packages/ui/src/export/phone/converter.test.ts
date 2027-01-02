@@ -127,6 +127,9 @@ describe('the iPhone’s converter', () => {
       ['lined-words', 'pptx', false],
       ['doc-tables', 'xlsx', false],
       ['../export/arabic-table', 'xlsx', false],
+      ['../mixed-lines/set-from-the-left', 'docx', false],
+      ['../mixed-lines/set-from-the-left', 'docx', true],
+      ['../mixed-lines/set-from-the-left', 'pptx', false],
     ] as const) {
       it(`makes the computer’s own file: ${file}.pdf to ${format}${textOnly ? ', text only' : ''}`, { timeout: 60_000 }, async () => {
         const doc = openDoc(module, new Uint8Array(readFileSync(`${root}tests/fixtures/convert-quality/${file}.pdf`)));
@@ -155,6 +158,12 @@ describe('the iPhone’s converter', () => {
         const [one, other] = [unzipSync(new Uint8Array(phone!)), unzipSync(computer!.bytes)];
         expect(Object.keys(one)).toEqual(Object.keys(other));
         for (const [path, bytes] of Object.entries(other)) expect(strFromU8(one[path]!, true) === strFromU8(bytes, true), path).toBe(true);
+        if (file.endsWith('set-from-the-left')) {
+          // Row L129: after an Arabic word Word and PowerPoint show "2026-05-14" from its other end, unless the sign for it is there.
+          const made = Object.entries(one).flatMap(([path, bytes]) => (/document\.xml$|slides\/slide\d+\.xml$/.test(path) ? [strFromU8(bytes)] : [])).join('');
+          expect(made).toContain('\u200E2026-05-14');
+          return;
+        }
         if (!file.endsWith('arabic-table')) return;
         // Row J14: the table stood back to front, a deduction was text and 00123 was 123.
         // The same page and cells are in the app's own ExportTests.

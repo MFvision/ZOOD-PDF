@@ -239,6 +239,10 @@ pub fn call(
                         }
                         line["runs"] = runs.iter().map(run_json).collect();
                     }
+                    let numbers = from_the_left(l);
+                    if !numbers.is_empty() {
+                        line["numbers"] = json!(numbers);
+                    }
                     let on = links_on(l, &links);
                     if !on.is_empty() {
                         line["links"] = on
@@ -319,6 +323,22 @@ mod image_tests {
         assert!(encode_image(0, 3, &page(), "jpeg", 90).is_err());
         assert!(encode_image(40, 30, &page(), "webp", 90).is_err());
     }
+}
+
+/// The line's numbers that stand from the left on the page and would be turned
+/// round after an Arabic word, `[from, to]` in UTF-16 units as runs are.
+fn from_the_left(line: &TextLine) -> Vec<[usize; 2]> {
+    let numbers = warraq_text::numbers_from_the_left(line);
+    if numbers.is_empty() {
+        return vec![];
+    }
+    let mut at = vec![0];
+    for c in line.text.chars() {
+        at.push(at[at.len() - 1] + c.len_utf16());
+    }
+    (numbers.iter())
+        .map(|number| [at[number.start], at[number.end]])
+        .collect()
 }
 
 /// The page's links to web and mail addresses: where they are, and where to.

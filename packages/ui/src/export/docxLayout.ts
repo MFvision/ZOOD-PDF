@@ -3,6 +3,8 @@ import type { Zippable } from 'fflate';
 import type { TextLink } from '../core/types';
 import { DocxLinks, HYPERLINK_STYLE, linkedRuns, readsRtl, wordGrid } from './docx';
 import type { OwnLook, OwnRun } from './looks';
+import { aroundLine, signed } from './numbers';
+import type { Around, Signed, Stretch } from './numbers';
 import type { ExportFont } from './paragraphs';
 import type { Slide, SlideText } from './pptx';
 import type { LayoutTable } from './structure';
@@ -127,9 +129,10 @@ interface RunLook {
 /**
  * A run's properties, in the schema's order (rFonts, b, bCs, i, iCs, strike,
  * color, sz, szCs, u, fitText, vertAlign, rtl, then w14). `fit`: twips the run's text is set
- * into exactly, as wide as the page had it.
+ * into exactly, as wide as the page had it. `number`: it stands from the left,
+ * and its hyphens would be signs of the right in a run from there.
  */
-function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): string {
+function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }, number = false): string {
   const face = xmlAttribute(faceOf(text));
   const bold = (text.font?.weight ?? 400) >= 600;
   const italic = text.font?.italic ?? false;
@@ -146,7 +149,7 @@ function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { wi
     (text.underline ? '<w:u w:val="single"/>' : '') +
     (fit ? `<w:fitText w:val="${fit.width}" w:id="${fit.id}"/>` : '') +
     (text.raised ? `<w:vertAlign w:val="${text.raised > 0 ? 'superscript' : 'subscript'}"/>` : '') +
-    (text.direction === 'rtl' ? '<w:rtl/>' : '') +
+    (text.direction === 'rtl' && !number ? '<w:rtl/>' : '') +
     // A scan's text: there to find and copy, not to see.
     (hidden ? '<w14:textFill><w14:noFill/></w14:textFill>' : '') +
     '</w:rPr>'
@@ -154,8 +157,8 @@ function runProperties(text: RunLook, scale: number, hidden: boolean, fit?: { wi
 }
 
 /** What is inside a run's properties, for its words of another look too. */
-function propertiesOf(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): (own?: OwnLook) => string {
-  return (own) => runProperties(own ? { ...text, ...own } : text, scale, hidden, fit).slice('<w:rPr>'.length, -'</w:rPr>'.length);
+function propertiesOf(text: RunLook, scale: number, hidden: boolean, fit?: { width: number; id: number }): (own?: OwnLook, number?: boolean) => string {
+  return (own, number) => runProperties(own ? { ...text, ...own } : text, scale, hidden, fit, number).slice('<w:rPr>'.length, -'</w:rPr>'.length);
 }
 
 /** Word's `w:jc` is logical: in a right-to-left paragraph "right" is its end. */
@@ -174,10 +177,12 @@ function runText(text: string): string {
 function lineRuns(
   line: string,
   links: readonly TextLink[] | undefined,
-  properties: (own?: OwnLook) => string,
+  properties: (own?: OwnLook, number?: boolean) => string,
   docxLinks: DocxLinks | undefined,
   broken: boolean,
   own: readonly OwnRun[] | undefined,
+  numbers: readonly Stretch[] | undefined,
+  around: Around,
 ): string {
   const text = cleanText(line).replace(/[\t\n\r]+/g, ' ');
   let first = broken;
@@ -188,7 +193,8 @@ function lineRuns(
   };
   // Links and looks only where cleaning left the text as it was, so their places hold.
   const kept = text === line;
-  const runs = linkedRuns(text, kept ? links : undefined, properties, docxLinks, content, false, kept ? own : undefined);
+  const shown: Partial<Signed> & { text: string } = kept ? signed(text, numbers, around, links, own) : { text };
+  const runs = linkedRuns(shown.text, shown.links, properties, docxLinks, content, false, shown.runs, shown.numbers);
   return runs || (broken ? `<w:r><w:rPr>${properties()}</w:rPr><w:br/></w:r>` : '');
 }
 
@@ -196,7 +202,7 @@ function lineRuns(
 function boxParagraph(text: SlideText, scale: number, hidden: boolean, links?: DocxLinks): string {
   const rPr = runProperties(text, scale, hidden);
   const properties = propertiesOf(text, scale, hidden);
-  const runs = text.lines.map((line, k) => lineRuns(line, text.links?.[k], properties, links, k > 0, text.runs?.[k])).join('');
+  const runs = text.lines.map((line, k) => lineRuns(line, text.links?.[k], properties, links, k > 0, text.runs?.[k], text.numbers?.[k], aroundLine(text, k))).join('');
   const pitch = text.pitch !== null && text.pitch > 0 ? text.pitch : (text.largest ?? text.size) * 1.2;
   return (
     // Word cuts letters taller than an exact line. The schema's order: bidi, spacing, jc, rPr.
@@ -334,7 +340,8 @@ export function layoutTableXml(table: LayoutTable, scale: number, hidden: boolea
         fit,
       );
       const kept = text === cell.cell.text;
-      const runs = linkedRuns(text, kept && !fit ? cell.cell.links : undefined, properties, links, runText, false, kept ? look?.runs : undefined);
+      const shown: Partial<Signed> & { text: string } = kept ? signed(text, cell.cell.numbers, { rtl: cellRtl }, fit ? undefined : cell.cell.links, look?.runs) : { text };
+      const runs = linkedRuns(shown.text, shown.links, properties, links, runText, false, shown.runs, shown.numbers);
       const valign = look?.place.valign === 'top' ? '' : `<w:vAlign w:val="${look?.place.valign ?? 'center'}"/>`;
       const merge = cell.rows > 1 ? '<w:vMerge w:val="restart"/>' : '';
       const paragraph =
