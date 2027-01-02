@@ -1,0 +1,57 @@
+L178, judged at e7bcde48 against 2a19c59b (the commit below it)
+Second judge, 2027-01-02, 12:50 to 13:37 UTC. LINUX ONLY. The fault was measured on GitHub's Windows
+(run 53142100923); the repair has not run on Windows. One run of the finder's Windows measure is owed.
+Engine: not an engine row (the page's storage and the computer app's host).
+
+1. The builder's browser test (ended-by-force.spec.ts, a stand-in for the host):
+     before: fails        after: passes, and 12 of 12 more times
+
+2. My own tries, same stand-in (/mnt/project-files/judge-finds/l178-judge2/j2-l178.spec.ts); 8 tests, after: 8 of 8,
+   and 12 of 12 three times over with the builder's; before: the three that need the repair fail
+     language to Arabic and the look to dark, one after the other, then a forced end: both there
+     an older copy with the host never comes over a later choice
+     the recent files cleared (Clear everything) just before a forced end: the old names do not come back, and the
+       host's copy of the list is empty too
+     a damaged hand-over (a word in place of the list; an object; entries of every wrong kind, other apps' names,
+       __proto__, a 300-letter name; a value that is no JSON and one of 70,000 letters): ZOOD starts with its own
+       storage, no error, nothing of another name is written
+     what the host is given: only names beginning warraq. or zood., none with "session" (read in the code too: the
+       AI key and the cloud sign-ins are not handed over)
+
+3. The real computer app on Linux (debug builds of 2a19c59b and e7bcde48, Xvfb, driven with xdotool;
+   /mnt/project-files/judge-finds/l178-judge2/real/: force.sh, F1.out, four pictures)
+   Linux writes the page's storage within a second (seen: after the forced end it already held the change, in both
+   builds), so the page's storage was put back by hand to what it held before the change, as Windows leaves it.
+     View > Appearance: Dark, the whole process group ended with kill -9 one second later, storage put back, start:
+        before: light (the page's storage holds "system")       after: dark (the host's copy put it back)
+     ZOOD started with a PDF, ended with kill -9 one second after the file was in the list, storage put back, start:
+        before: the recent list in the storage is without the file      after: the file is in it
+   The host's file (page-kept.json) held the change after the forced end in the repaired build each time.
+
+4. The host's own tests at e7bcde48: kept_page 3 of 3, kept 4 of 4 (library 415 passed, 1 failed that cannot
+   pass as root, 10 ignored).
+
+5. Told, not held against it
+   - The host's file is written once for every stored change: 24 zoom steps gave 24 writes of the whole file
+     (about 15 KB with one recent file's picture in it); turning pages and rolling through a file gave none.
+   - Clear everything leaves the opened files' names in the per-file zoom list (zood.zooms), in the page's storage
+     and so in the host's copy too. Old (the storage has done so since the Settings window was made); new row.
+
+6. Neighbours at e7bcde48 (browser, 12 test files that touch My details or the settings: ai-device, ai-extras,
+   break-forms, failures-are-told, learn-details, quit-unsaved, scan-fill, settings-behaviour, shared-files,
+   talk-form, wallet, ended-by-force): 164 passed, 2 FAILED. Small tests of what changed: 1,171 of 1,171.
+   The two that fail, both in settings-behaviour.spec.ts:
+     :2206 "Reset all settings puts every setting back exactly as it comes, and touches nothing else the person has"
+     :2261 "the resets of one part (the drop panel, the shortcuts) put back that part only"
+   Both compare everything the page has stored before and after a reset, and the repair's own number `zood.keptAt`
+   (raised at every stored change) is now different. Run again alone: at 2a19c59b 2 of 2 pass, at e7bcde48 2 of 2
+   fail, for that one line only. Nothing of the person's is changed by the reset; the tests were not brought along.
+   (/mnt/project-files/judge-finds/l178-judge2/neighbours-e7bcde48.txt)
+
+Verdict: SENT BACK at e7bcde48 for one thing: two browser tests that passed before it fail with it (6). With
+e7bcde48 joined as it is, the full browser run of version 1.0 would be red.
+Everything else is good: the repair does what the row asks in the browser and in the real computer app on Linux
+(1 to 3), the host's tests pass (4), no key or sign-in is handed to the host's file, a damaged hand-over does no harm.
+Asked for: the two tests pass again without proving less than they do now (the repair's own number is not
+something the person keeps), and nothing else changes. Still owed after that: one run of the finder's measure on
+Windows, where the fault was found.
