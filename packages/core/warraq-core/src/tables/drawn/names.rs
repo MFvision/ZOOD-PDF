@@ -222,3 +222,72 @@ fn titles_their_room_tells_are_not_cut() {
     let all = [&[&titles[..]][..], &rows].concat();
     assert_eq!(read(&page.table()), whole(&all));
 }
+
+/// An Arabic sheet as LibreOffice prints it without grid lines: no blanks are
+/// drawn between Arabic words, each cell ends at the right of its column, and
+/// some names fill theirs. Left to right as drawn.
+fn sheet(rows: &[[&str; 4]], widths: [f32; 4]) -> Page {
+    let xs = edges(&widths);
+    let mut page = Page::default();
+    for (r, row) in rows.iter().enumerate() {
+        let y = 110.0 + 14.0 * r as f32;
+        for c in (0..row.len()).rev() {
+            let mut right = xs[c + 1] - PAD;
+            // Of a number the blank before it is drawn: "شقة 12".
+            for word in row[c].split(' ') {
+                page.text(word, right - width(word), y);
+                right -= width(word) + SPACE;
+                if word.contains(|c: char| c.is_ascii_digit()) {
+                    page.text(" ", right, y);
+                }
+            }
+        }
+    }
+    page
+}
+
+/// Two columns of ordinary sheets stood in one in Word and Excel, or the whole
+/// table came out as lines: the name that fills its column leaves room to the
+/// next one that is no wider than one between words might be. Where that room
+/// begins, every other row has its own.
+#[test]
+fn a_name_that_fills_its_column_does_not_run_into_the_next_one() {
+    let names = ["فيلا بحديقة ودورين", "قاعة", "إدارة المباني"];
+    let titles = ["المدفوع", "الإيجار", "الدور", "الوحدة"];
+    // How many of each five rows have the long name, and the room it leaves.
+    for long in [1, 2, 3] {
+        for room in [4.0, 6.0, 9.0] {
+            let mut rows = vec![titles];
+            for k in 0..10 {
+                let name = match k % 5 < long {
+                    true => names[0],
+                    false => names[1 + k % 2],
+                };
+                let word = ["شاغرة", "مباعة", "فيصل"][k % 3];
+                rows.push(["9,313", "860", word, name]);
+            }
+            let filled = width(names[0]) + PAD + room - PAD;
+            let page = sheet(&rows, [60.0, 60.0, 60.0, filled]);
+            assert_eq!(read(&page.table()), rows, "{long} of 5, {room}");
+        }
+    }
+}
+
+/// The blank between two words of a note that stands over two columns is none
+/// between them, though it begins just where the one on its left ends.
+#[test]
+fn a_note_over_two_columns_is_not_cut_at_a_blank() {
+    let mut rows = vec![["المدفوع", "الإيجار", "الدور", "الوحدة"]];
+    for k in 0..8 {
+        rows.push(["9,313", "860", ["شاغرة", "مباعة"][k % 2], "قاعة"]);
+    }
+    let note = "البيع قيد التنفيذ";
+    rows.insert(5, ["9,313", "860", "", note]);
+    let right = width("البيع قيد") + PAD + SPACE - PAD;
+    let page = sheet(&rows, [60.0, 60.0, 60.0, right]);
+    let found = said(&page).concat();
+    assert!(
+        found.iter().flatten().any(|text| text == note),
+        "{found:#?}"
+    );
+}
