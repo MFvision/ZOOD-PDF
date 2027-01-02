@@ -108,6 +108,9 @@ export const FIELD_SIZE_GLOBAL = '__warraqEmbedFieldSize';
 /** The global it sets to whether a field was filled in here in a font that may lack the letters (`src/embed/fieldText.ts`). */
 export const FIELD_OWN_GLOBAL = '__warraqEmbedFieldOwn';
 
+/** The global asked before a small page at the side is drawn (`src/embed/smallPages.ts`). */
+export const SMALL_PAGE_GLOBAL = '__warraqEmbedSmallPage';
+
 /**
  * The method Warraq puts on the viewer's selection plugin, asked when a
  * letter is clicked with Shift held (`src/embed/extendSelection.ts`).
@@ -162,6 +165,26 @@ const DRAWS_ITSELF =
   '(t.field,((t.field.options||[]).find(e=>e.isSelected)||{}).label)';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
+  {
+    // The pages on the screen carry their comments and answers as parts laid
+    // over the picture; the small pages at the side are a picture only, and it
+    // was asked for without either: a filled-in form looked empty there, and a
+    // page full of comments untouched (L175, 2027-01-02). Never with the forms
+    // drawn by PDFium itself: that writes pictures and fonts into the file.
+    why: 'the small pages at the side showed no comment, no signature and no answer of a form',
+    find: 'd=this.renderCapability.forDocument(o).renderPageRect({pageIndex:e,rect:{origin:{x:0,y:0},size:a.size},options:{scaleFactor:c,dpr:t,rotation:a.rotation}});return i.set(e,d)',
+    replace:
+      'u=n=>this.renderCapability.forDocument(o).renderPageRect({pageIndex:e,rect:{origin:{x:0,y:0},size:a.size},options:{scaleFactor:c,dpr:t,rotation:a.rotation,withAnnotations:n}}),' +
+      `d=globalThis.${SMALL_PAGE_GLOBAL}?.(u,o,a)??u(!0);return i.set(e,d)`,
+  },
+  {
+    // …and is drawn again when something on its page changed (`src/embed/smallPages.ts`).
+    why: 'the small pages at the side cannot be told that a page changed',
+    find: 'onRefreshPages:this.refreshPages$.onGlobal}}createThumbnailScope(e){',
+    replace:
+      'onRefreshPages:this.refreshPages$.onGlobal,refreshPages:(e,t)=>{const n=this.taskCaches.get(e);' +
+      'if(n){for(const e of t)n.delete(e);this.refreshPages$.emit(e,t)}}}}createThumbnailScope(e){',
+  },
   {
     // Nothing of a file is drawn before its first zoom, and that zoom waited until the view had
     // kept one size for 150 ms: every open and every switch of tab was blank that much longer.

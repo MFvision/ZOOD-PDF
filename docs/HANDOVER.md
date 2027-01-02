@@ -229,7 +229,7 @@ screen; our own drawing and reading left them out. Found while the computer app'
   `scripts/fonts/field-faces.py`.
 - **Limits:** 20,000 marks in a file, 20,000 bytes of one answer, a million of all. Left out as PDFium leaves
   them out: a stamp or an attached file's pin with no picture, and a link's frame. A picture that is
-  older than its answer is still believed in a file that does not ask for new ones. The side panel's small pages are EmbedPDF's own.
+  older than its answer is still believed in a file that does not ask for new ones. The side panel's small pages: L175.
 - A long answer is fitted to its box about three times faster (`layout`): each word is measured once.
 
 - **The picture left behind.** A program that fills in a form may leave the picture of the empty field, or of the
@@ -314,6 +314,19 @@ same, measured in the app installed on Windows (GitHub, run 53292586366).
   password, Arabic) presses the keys; both of its tests fail before the repair. The form specs that filled
   such boxes by script press keys now (`typeAnswer`).
 - **Run on Linux only** so far. Not touched: drop-downs, which had a size of their own already.
+
+## The small pages at the side showed no comment and no answer (2027-01-02, L175 of `docs/bugs/BUGS.md`)
+
+The pages panel showed the bare page: a filled-in form looked empty there, and a page full of comments untouched.
+
+- **Cause.** EmbedPDF asks for the small pictures without their marks, draws each once and keeps it.
+- **Repair.** They are asked for with the marks (two patches in `vite/embedPatches.ts`), and `embed/smallPages.ts` has a
+  page drawn again 0.3 seconds after the last change on it, an Undo too. What PDFium leaves out of a picture, Arabic
+  written here and answers that hold no picture of their own, is drawn into it by `embed/smallPageWords.ts`.
+- **Kept out of the saved file.** PDFium gives a comment without a picture one as it draws it, and the panel draws
+  every page: `rebase.rs` leaves such a picture out, and new objects that nothing leads to.
+- **Not shown there:** which of several radio buttons is chosen, when the file holds no picture of them.
+- **Tests.** `e2e/small-pages.spec.ts`, `embed/smallPages.test.ts`, `a_picture_the_page_view_made_up_is_not_saved`. Linux only.
 
 ## Answers in a form's own font lost letters (2027-01-02, L193, found beside L192)
 

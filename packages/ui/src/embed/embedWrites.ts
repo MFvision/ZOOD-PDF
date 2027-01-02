@@ -124,7 +124,15 @@ export interface ViewWrites {
   uninstall(): void;
 }
 
-export function watchViewWrites(registry: PluginRegistry): ViewWrites {
+/** The pages a call is about: the engine is handed each as the page itself. */
+const pagesOf = (args: readonly unknown[]): number[] =>
+  args.slice(1).flatMap((arg) => {
+    const page = arg as { index?: unknown; size?: unknown } | null | undefined;
+    return typeof page?.index === 'number' && page.size ? [page.index] : [];
+  });
+
+/** `onChanged` is told of each page that may look different, once the engine has changed it. */
+export function watchViewWrites(registry: PluginRegistry, onChanged?: (documentId: string, pages: number[]) => void): ViewWrites {
   const engine = registry.getEngine() as unknown as Record<string, Call | undefined>;
   let pending = 0;
   const own = new Map<string, Call>();
@@ -139,16 +147,18 @@ export function watchViewWrites(registry: PluginRegistry): ViewWrites {
     if (typeof original !== 'function' || (!counts && !changes)) continue;
     own.set(name, original);
     engine[name] = (...args: unknown[]) => {
+      const id = (args[0] as { id?: unknown } | null | undefined)?.id;
       // Noted as it is asked for, before it is carried out.
       if (changes) {
-        const id = (args[0] as { id?: unknown } | null | undefined)?.id;
         if (typeof id === 'string') changed.add(id);
         else anyChanged = true;
       }
-      if (!counts) return original.apply(engine, args);
       const task = original.apply(engine, args);
       const answered = task as Partial<Answered> | null;
-      if (answered && typeof answered.wait === 'function') {
+      if (!answered || typeof answered.wait !== 'function') return task;
+      const pages = changes && onChanged && typeof id === 'string' ? pagesOf(args) : [];
+      if (pages.length > 0) answered.wait(() => onChanged?.(id as string, pages), () => undefined);
+      if (counts) {
         pending += 1;
         let counted = true;
         const settle = () => {

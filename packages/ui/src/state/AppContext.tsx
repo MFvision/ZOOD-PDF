@@ -79,6 +79,8 @@ import { unsavedHere } from '../updates/unsaved';
 import { watchViewWrites } from '../embed/embedWrites';
 import type { ViewWrites } from '../embed/embedWrites';
 import { glided } from '../embed/readingKeys';
+import { keepSmallPages } from '../embed/smallPages';
+import type { SmallPagesKeeper } from '../embed/smallPages';
 import { asksForPassword } from './openCopy';
 import type { OpenCopy } from './openCopy';
 import { NotCurrentError, createDocTruth, isNotCurrent, readForOne, wasReplaced, writtenIsCurrent } from './docTruth';
@@ -748,6 +750,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const embedRef = useRef<PluginRegistry | null>(null);
   // The view's own writes still on their way (`embed/embedWrites.ts`).
   const viewWrites = useRef<ViewWrites | null>(null);
+  const smallPages = useRef<SmallPagesKeeper | null>(null);
   const [embed, setEmbed] = useState<PluginRegistry | null>(null);
   const [embedHistory, setEmbedHistory] = useState({ canUndo: false, canRedo: false });
   // EmbedPDF's changes to the file on screen since it opened or was saved:
@@ -2109,7 +2112,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const attachEmbed = useCallback((registry: PluginRegistry) => {
     viewWrites.current?.uninstall();
-    viewWrites.current = watchViewWrites(registry);
+    smallPages.current?.stop();
+    const small = keepSmallPages(registry);
+    smallPages.current = small;
+    viewWrites.current = watchViewWrites(registry, small.changed);
     embedRef.current = registry;
     setEmbed(registry);
   }, []);

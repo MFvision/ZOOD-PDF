@@ -8,8 +8,9 @@
 //! way Warraq saves its own edits.
 use std::collections::HashMap;
 
-use lopdf::{Dictionary, Object};
+use lopdf::{Dictionary, Object, ObjectId};
 
+use crate::hidden::collect_refs;
 use crate::{PdfDocument, Result};
 
 /// A stream of how the file is stored — an object stream, a cross-reference
@@ -102,6 +103,24 @@ fn same_but_made_up_names(ours: &Object, theirs: &Object) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether all `theirs` adds to the mark `ours` is a picture the other engine
+/// made up for it: PDFium gives a comment that holds none one as it draws it,
+/// and marks the two. The small pages at the side draw every page, so a save
+/// after any change held a picture for every such comment in the file, a change
+/// after its signature too (2027-01-02). Every reader draws it without.
+fn same_but_a_made_up_picture(ours: &Object, theirs: &Object) -> bool {
+    let (Object::Dictionary(x), Object::Dictionary(y)) = (ours, theirs) else {
+        return false;
+    };
+    if x.has(b"AP") || !y.has(b"AP") || !y.has(b"PDFIUM_HasGeneratedAP") {
+        return false;
+    }
+    let mut y = y.clone();
+    y.remove(b"AP");
+    y.remove(b"PDFIUM_HasGeneratedAP");
+    same_but_made_up_names(ours, &Object::Dictionary(y))
 }
 
 /// A form field the other engine named, with the name as every reader knows
@@ -259,6 +278,8 @@ impl PdfDocument {
         // An object made here takes a number neither of the two has used.
         theirs.doc.max_id = theirs.doc.max_id.max(self.doc.max_id);
         theirs.settle_fields(Some(self));
+        let mut added: HashMap<ObjectId, Object> = HashMap::new();
+        let mut wanted: Vec<ObjectId> = Vec::new();
         for (id, object) in &theirs.doc.objects {
             if storage_only(object) {
                 continue;
@@ -268,16 +289,30 @@ impl PdfDocument {
             let object = renamed.as_ref().unwrap_or(object);
             let restored = stored_values_back(ours, object);
             let object = restored.as_ref().unwrap_or(object);
-            if self
-                .doc
-                .objects
-                .get(id)
-                .is_some_and(|ours| same_but_made_up_names(ours, object))
-            {
+            let Some(ours) = ours else {
+                added.insert(*id, object.clone());
+                continue;
+            };
+            if same_but_made_up_names(ours, object) || same_but_a_made_up_picture(ours, object) {
                 continue;
             }
+            collect_refs(object, &mut wanted, 0);
             self.doc.objects.insert(*id, object.clone());
             self.mark_touched(*id);
+        }
+        for key in [b"Root".as_slice(), b"Info"] {
+            let held = theirs.doc.trailer.get(key);
+            wanted.extend(held.ok().and_then(|held| held.as_reference().ok()));
+        }
+        // What is new, where something leads to it: a made-up picture that was
+        // left out leaves its parts behind, and PDFium fonts nobody uses.
+        while let Some(id) = wanted.pop() {
+            let Some(object) = added.remove(&id) else {
+                continue;
+            };
+            collect_refs(&object, &mut wanted, 0);
+            self.doc.objects.insert(id, object);
+            self.mark_touched(id);
         }
         // Their catalog and information are the document's from now on.
         for key in [b"Root".as_slice(), b"Info"] {
@@ -503,6 +538,57 @@ mod tests {
         let original = with_form(dictionary! { "NeedAppearances" => false });
         let mut doc = PdfDocument::open(original.clone(), None).unwrap();
         assert_eq!(doc.rebase(original.clone(), None).unwrap(), Some(original));
+    }
+
+    /// Drawn, a comment without a picture gets one from PDFium, and the file
+    /// a font: neither is a change, and neither goes with a true one.
+    #[test]
+    fn a_picture_the_page_view_made_up_is_not_saved() {
+        let write = |doc: &mut lopdf::Document| {
+            let mut bytes = Vec::new();
+            doc.save_to(&mut bytes).unwrap();
+            bytes
+        };
+        let mut doc = lopdf::Document::load_mem(&read(THREE)).unwrap();
+        let page = doc.get_pages()[&1];
+        let rect: Vec<Object> = [10, 10, 90, 30].map(Object::Integer).to_vec();
+        let mark = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Highlight", "Rect" => rect,
+        });
+        let page = doc.get_dictionary_mut(page).unwrap();
+        page.set("Annots", vec![Object::Reference(mark)]);
+        let original = write(&mut doc);
+
+        let font = doc.add_object(dictionary! { "Type" => "Font" });
+        let held =
+            dictionary! { "Resources" => dictionary! { "Font" => dictionary! { "F" => font } } };
+        let picture = doc.add_object(lopdf::Stream::new(held, b"0 0 9 9 re f".to_vec()));
+        let drawn = doc.get_dictionary_mut(mark).unwrap();
+        drawn.set("AP", dictionary! { "N" => picture });
+        drawn.set("PDFIUM_HasGeneratedAP", true);
+        let rebased = |bytes: Vec<u8>| {
+            let mut doc = PdfDocument::open(original.clone(), None).unwrap();
+            doc.rebase(bytes, None).unwrap().expect("rebased")
+        };
+        assert_eq!(rebased(write(&mut doc)), original);
+
+        // Changed by the person, its picture goes with it, and that one's font.
+        let mut changed = doc.clone();
+        let mark_now = changed.get_dictionary_mut(mark).unwrap();
+        mark_now.set("Contents", Object::string_literal("seen"));
+        let saved = lopdf::Document::load_mem(&rebased(write(&mut changed))).unwrap();
+        for id in [picture, font] {
+            assert!(saved.objects.contains_key(&id));
+        }
+        // Another thing changed: this one's picture stays out.
+        let info = doc.add_object(dictionary! { "Title" => Object::string_literal("New") });
+        doc.trailer.set("Info", info);
+        let saved = lopdf::Document::load_mem(&rebased(write(&mut doc))).unwrap();
+        assert!(saved.objects.contains_key(&info));
+        for id in [picture, font] {
+            assert!(!saved.objects.contains_key(&id));
+        }
+        assert!(!saved.get_dictionary(mark).unwrap().has(b"AP"));
     }
 
     #[test]
