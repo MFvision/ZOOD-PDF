@@ -871,15 +871,25 @@ final class LibraryModel {
     /// A picture in the Library opens as a PDF made from it: one page, or
     /// every page of a TIFF.
     private func openPicture(at url: URL, key: String) {
+        arriving = url
         Task {
             do {
-                let bytes = try chosenFolder?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
+                let bytes = try await ChosenFolder.bytes(of: url, in: chosenFolder)
                 let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
+                // Something else was opened meanwhile: that one stays.
+                guard arriving == url else { return }
+                arriving = nil
                 let model = DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent)
+                if askWhenOpened {
+                    askWhenOpened = false
+                    model.asksZood = true
+                }
                 opened = model
                 await model.load()
                 if let note = made.note { error = LocalizedStringKey(note) }
             } catch {
+                if arriving == url { arriving = nil }
+                askWhenOpened = false
                 self.error = PagesModel.describe(error)
             }
         }

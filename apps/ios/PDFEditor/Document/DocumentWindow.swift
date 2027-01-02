@@ -63,6 +63,8 @@ struct DocumentWindow: View {
     let reference: DocumentReference?
     @State private var model: DocumentModel?
     @State private var failed = false
+    /// What of a picture's pages could not be shown.
+    @State private var note: String?
     @State private var recovery = WindowRecovery()
     @State private var copies: UnsavedCopies?
     @Environment(\.scenePhase) private var scenePhase
@@ -83,14 +85,21 @@ struct DocumentWindow: View {
         .task(id: reference) {
             model?.close()
             model = nil
-            guard let url = reference?.resolveURL(), let opened = try? DocumentModel(url: url) else {
-                failed = true
+            guard let url = reference?.resolveURL(), let (opened, said) = try? await Self.document(at: url) else {
+                failed = !Task.isCancelled
                 return
             }
+            guard !Task.isCancelled else { return opened.close() }
+            note = said
             let copies = UnsavedCopies(folder: recovery.folder) { [weak opened] in [opened].compactMap { $0 } }
             opened.onChange = { [weak copies] in copies?.update() }
             self.copies = copies
             model = opened
+        }
+        .alert("Could not open", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: note ?? "")
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .background, let model else { return }
@@ -109,5 +118,20 @@ struct DocumentWindow: View {
             }
             copies?.writeNow()
         }
+    }
+
+    /// A file as its window shows it, and what was left out of it. A picture
+    /// opens as a PDF made from it, as it does in the Library: Home lists the
+    /// pictures of a chosen folder with "Open in New Window" in their menu,
+    /// and the window said that the file could not be opened (2027-01-02).
+    /// Either kind is read away from the main thread: iCloud or OneDrive may
+    /// have to fetch it first, and every window would stand still meanwhile.
+    static func document(at url: URL) async throws -> (model: DocumentModel, note: String?) {
+        guard LibraryFileKind(url: url) == .image else { return (try await DocumentModel.reading(url), nil) }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let bytes = try await ChosenFolder.bytes(of: url, in: ChosenFolder.current())
+        let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
+        return (DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent), made.note)
     }
 }

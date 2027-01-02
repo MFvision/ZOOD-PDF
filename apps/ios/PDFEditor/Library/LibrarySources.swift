@@ -88,6 +88,16 @@ struct ChosenFolder: Sendable {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try body(url)
     }
+
+    /// A file's bytes, read away from the main thread, with the chosen folder
+    /// readable when there is one. iCloud or OneDrive may have to fetch the
+    /// file first, and the screen stood still until it came.
+    static func bytes(of url: URL, in folder: ChosenFolder?) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            guard let folder else { return try Data(contentsOf: url) }
+            return try folder.withAccess { _ in try Data(contentsOf: url) }
+        }.value
+    }
 }
 
 /// Lists the sources' files, one `stat` each and never a byte of content,

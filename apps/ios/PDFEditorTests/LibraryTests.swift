@@ -481,6 +481,28 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: kept), Data("%PDF-1.4 changed".utf8))
     }
 
+    /// A picture opened in a window of its own is shown as a page, as it is
+    /// when it is opened in the Library. The window said "Cannot open this file".
+    @MainActor
+    func testAPictureOpensInAWindowOfItsOwn() async throws {
+        let picture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "id-front", withExtension: "jpg"))
+        let reference = DocumentReference(url: picture)
+        let model = try await DocumentWindow.document(at: XCTUnwrap(reference.resolveURL())).model
+        await model.load()
+        XCTAssertEqual(model.state, .ready)
+        XCTAssertEqual(model.pageCount, 1)
+        XCTAssertEqual(model.name, "id-front")
+        model.close()
+
+        let pdf = try copyFixture("coretext-sfarabic-mixed-invoice", into: folder, as: "Window.pdf")
+        let (paper, note) = try await DocumentWindow.document(at: pdf)
+        await paper.load()
+        XCTAssertEqual(paper.state, .ready)
+        XCTAssertEqual(paper.url, pdf, "a PDF is the file itself, so Save goes back to it")
+        XCTAssertNil(note)
+        paper.close()
+    }
+
     /// A window whose changes were saved leaves no copy to turn up later as a
     /// file nobody asked for.
     @MainActor
