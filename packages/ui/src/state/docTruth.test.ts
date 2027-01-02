@@ -174,7 +174,7 @@ describe('which copy of the document is the true one', () => {
 async function save(truth: DocTruth, read: () => ReadAt<string>, write: (bytes: string) => Promise<void>, edited: { on: boolean }) {
   const taken = read();
   await write(taken.bytes);
-  if (writtenIsCurrent(truth, taken.generation)) edited.on = false;
+  if (truth.still(taken.generation)) edited.on = false;
   return taken.bytes;
 }
 
@@ -217,6 +217,33 @@ describe('"Edited" is only taken off for what was written', () => {
       edited,
     );
     expect(edited.on).toBe(true);
+  });
+
+  it('goes when the other engine took the file over as it was while it was being written', async () => {
+    const truth = createDocTruth();
+    const at = truth.changed();
+    const edited = { on: true };
+    await save(truth, () => ({ bytes: 'v1', generation: at }), async () => void truth.handedOn(at), edited);
+    expect(edited.on).toBe(false);
+    // The engine's own copy is a new one all the same: who held on to the old one is told.
+    expect(writtenIsCurrent(truth, at)).toBe(false);
+    truth.changed();
+    expect(truth.still(at)).toBe(false);
+  });
+
+  it('stays when something was changed before or while the other engine took the file over', () => {
+    const truth = createDocTruth();
+    const at = truth.changed();
+    const later = truth.changed();
+    // Read at the later one, handed over, handed over again: the file of `at` was never that.
+    truth.handedOn(truth.handedOn(later));
+    expect(truth.still(at)).toBe(false);
+    expect(truth.still(later)).toBe(true);
+    // Read, then changed, and only then handed over: what arrived is neither.
+    const read = truth.generation();
+    const changed = truth.changed();
+    const arrived = truth.handedOn(read);
+    expect([read, changed, arrived].map((one) => truth.still(one))).toEqual([false, false, true]);
   });
 
   it('two saves pressed one after the other each answer for what they wrote', async () => {

@@ -104,7 +104,12 @@ the file twice; both files were whole and right. Seen in the installed Windows a
 - **Tests:** `e2e/save-once.spec.ts` (four, all of which fail without the repair),
   `state/saveTurns.test.ts`. `save-integrity.spec.ts` asked for two files after two presses; a
   press that joined writes none, so it now looks at every file there is, one or two.
-- **Run on Linux only.** The installed Windows app is to be tried with the last test's build.
+- **Edit opened before a Save had ended (L226):** the file goes from the page to the engine as it is,
+  and that was counted as a change. The second press asked once more, and a Save answered after Edit
+  had opened left "Edited" on a file that was saved. `docTruth.ts` now knows such a hand-over
+  (`handedOn`) from a change, and a Save asks `still(generation)`. Two tests, both fail without it.
+- **Run:** the double press in the installed Windows app (one window, one file, by button and by
+  keys; run 53296670872). L226 on Linux only.
 
 ## Small window: a chosen signature or stamp goes on the page with the first press (2027-01-02, L189 of `docs/bugs/BUGS.md`)
 

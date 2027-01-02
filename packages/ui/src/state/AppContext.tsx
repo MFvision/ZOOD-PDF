@@ -680,10 +680,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [dispatch],
   );
-  /** A change to the document, or another in its place: counted the moment it is made. */
+  /**
+   * A change to the document, or another in its place: counted the moment it
+   * is made. `handed`: nothing changed, the engine took over the file as it
+   * was read at that generation.
+   */
   const changeDocument = useCallback(
-    (action: DocumentChange) => {
-      truth.changed();
+    (action: DocumentChange, handed?: number) => {
+      if (handed === undefined) truth.changed();
+      else truth.handedOn(handed);
       tellDocument(action);
     },
     [truth, tellDocument],
@@ -2546,13 +2551,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (warraqOwns) {
         // Kept as an update of the file's own bytes, so Warraq's edits are
         // appended after them too.
-        const bytes = (await readView(true))?.bytes;
+        const read = await readView(true);
         if (!current()) return;
         const name = stateRef.current.document?.name;
-        if (!bytes || !name) {
+        if (!read || !name) {
           done();
           return;
         }
+        const { bytes, generation: handed } = read;
         // EmbedPDF's copy keeps the file's protection, so it needs the password
         // too; without it this open failed and the editor showed a stale copy.
         const opened = await client.open(bytes, passwordRef.current);
@@ -2587,7 +2593,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             pageSizes: opened.pageSizes,
             metadata: opened.info,
           },
-        });
+        }, handed);
         // DOCUMENT_OPENED starts the count of edits again.
         syncedRevision.current = 0;
         done();
@@ -4143,7 +4149,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
    */
   const markSaved = useCallback(
     (generation: number): boolean => {
-      if (!writtenIsCurrent(truth, generation)) return false;
+      if (!truth.still(generation)) return false;
       tellDocument({ type: 'DOCUMENT_SAVED' });
       dispatch({ type: 'TOOK_TOO_SAVED', tab: activeTabRef.current });
       markLiveSaved();
@@ -4206,7 +4212,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         turn.took(generation);
         // Pressed again while a Save was under way, and that one dealt with the
         // file as it still is: it is not asked where to save a second time.
-        if (turn.before?.generation === generation && refused === null) {
+        if (turn.before && (turn.before.generation === generation || truth.still(turn.before.generation)) && refused === null) {
           backToBox?.();
           return turn.before.saved;
         }
@@ -4265,7 +4271,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt],
+    [readForSave, markSaved, afterSave, becomeFile, savedWithoutIt, truth],
   );
   const [saveTurns] = useState(createSaveTurns);
   const save = useCallback(

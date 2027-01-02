@@ -1,7 +1,8 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { documentStatus, test } from './helpers';
+import { chooseTool, documentStatus, enterEditText, pageBox, test, useAction } from './helpers';
 import { readSaved } from './bigFile';
+import { readable } from './pdfBytes';
 import { base64, deletePage, desktop, give, inFront, onDesk, saveButton, sheets, shows, tabsOf } from './desk';
 
 /**
@@ -110,3 +111,44 @@ test('another tab brought in front meanwhile is not written in the first one’s
   await expect(inFront(page)).toContainText('other');
   await expect(tabsOf(page).filter({ hasText: 'report' })).toContainText('•');
 });
+
+/**
+ * Opening Edit hands the file from the page to the engine as it is. That was
+ * counted as a change: the second press of a double-click, still waiting for
+ * the pen's stroke, asked again, and a Save answered after Edit had opened
+ * left "Edited" on a file that was saved (row L226, 2027-01-02).
+ */
+for (const presses of [1, 2]) {
+  test(`Edit opened while Save is under way, pressed ${presses === 1 ? 'once' : 'twice'}: asked once, and the file is saved`, async ({ page, stayLocal: _ }) => {
+    await openReport(page);
+    await chooseTool(page, 'Comment');
+    await useAction(page, 'Draw');
+    const sheet = await pageBox(page);
+    await page.mouse.move(sheet.x + sheet.width * 0.2, sheet.y + sheet.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(sheet.x + sheet.width * 0.5, sheet.y + sheet.height * 0.31, { steps: 5 });
+    await page.mouse.up();
+    await hold(page);
+    await saveButton(page).click({ clickCount: presses });
+    await expect.poll(() => asked(page)).toBe(1);
+    const first = await enterEditText(page);
+    await expect(documentStatus(page)).toContainText('Edited');
+    await answer(page, '=');
+    await expect(documentStatus(page)).not.toContainText('Edited');
+    await settle(page);
+    expect(await asked(page)).toBe(1);
+    expect(await written(page)).toEqual([REPORT]);
+
+    // What is changed after it is not saved, and a Save of its own.
+    await first.locator('.edit-box').first().click();
+    await first.locator('.paragraph-editor-area').fill('Sheet one Beta');
+    await first.locator('.paragraph-editor-area').press('ControlOrMeta+Enter');
+    await expect(documentStatus(page)).toContainText('Edited');
+    await saveButton(page).click();
+    await expect(documentStatus(page)).not.toContainText('Edited');
+    expect(await asked(page)).toBe(2);
+    const file = Buffer.from(await onDesk(page, (desk, at) => desk.files[at]!, REPORT), 'base64');
+    expect(readable(file)).toContain('/InkList');
+    expect((await readSaved(file)).pages).toBe(5);
+  });
+}

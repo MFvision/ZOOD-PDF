@@ -15,7 +15,9 @@
  * - `generation` counts the document's changes, in either holder, and never
  *   goes back: a new file on screen is a change too, so one number names one
  *   state of one document. A reader notes it when it takes the bytes, and
- *   "saved" is only said of the generation that was written.
+ *   "saved" is only said of the generation that was written. Handed over as
+ *   it was (`handedOn`), the file is the same one under a new number: a Save
+ *   that wrote it just before wrote what is on screen (`still`).
  * - the view is behind from the moment it is given new bytes until it has
  *   loaded them. Nothing can have been done to bytes it has not loaded, so
  *   until then those bytes themselves are the view's side of the truth and a
@@ -68,6 +70,14 @@ export interface DocTruth {
   generation(): number;
   /** The document was changed (or another took its place). */
   changed(): number;
+  /**
+   * The other holder has the document now, exactly as it was read at
+   * generation `of`: a new number, for those who hold on to the holder's own
+   * copy, and the same file.
+   */
+  handedOn(of: number): number;
+  /** The file of `generation` is the one on screen: nothing changed it since, whichever holder has it now. */
+  still(generation: number): boolean;
   /** The view was handed these bytes to open (`null`: there is no document). */
   viewGiven(bytes: object | null): void;
   /** The view has loaded these bytes, as the document it calls `id`. */
@@ -125,6 +135,8 @@ function ending(): Ending {
 
 export function createDocTruth(): DocTruth {
   let generation = 0;
+  /** The first generation of the file that is on screen now. */
+  let fileFrom = 0;
   let given: object | null = null;
   let loaded: object | null = null;
   /** What the view calls the document it loaded last. */
@@ -163,8 +175,17 @@ export function createDocTruth(): DocTruth {
     generation: () => generation,
     changed() {
       generation += 1;
+      fileFrom = generation;
       return generation;
     },
+    handedOn(of) {
+      const same = of >= fileFrom;
+      generation += 1;
+      // Changed while it was on its way: what arrived is not what was there.
+      if (!same) fileFrom = generation;
+      return generation;
+    },
+    still: (of) => of >= fileFrom,
     viewGiven(bytes) {
       given = bytes;
       strayed = false;
