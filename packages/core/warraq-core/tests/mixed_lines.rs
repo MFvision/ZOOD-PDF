@@ -15,6 +15,8 @@ use warraq_text::Direction;
 
 /// What the papers are set in, but for two sheets of the second.
 const PLEX: &[u8] = include_bytes!("../../../../tests/fonts/IBMPlexSansArabic-Regular.ttf");
+/// A face without an Arabic letter.
+const INTER: &[u8] = include_bytes!("../../../../tests/fonts/Inter-Variable.ttf");
 const FOLDER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../tests/fixtures/mixed-lines"
@@ -400,6 +402,79 @@ fn a_size_in_the_place_of_another_runs_as_that_did() {
         let (number, letter) = (line.spans[first].0, line.spans[line.spans.len() - 1].0);
         assert!(number > letter, "{now}: {number} {letter}");
     }
+}
+
+/// What the box needs to know that a person types in over the page: an English
+/// sentence that takes the place of a text has its full stop where `text.room`
+/// says it will have it, after its last word or, as in a cell of an Arabic
+/// table, before the first.
+#[test]
+fn which_way_a_new_sentence_will_run_is_told_before_it_is_written() {
+    const NOW: &str = "It ends here.";
+    let (mut own, mut as_set) = (0, 0);
+    for (file, page) in [(PAPERS, 0), (TWO_LANGUAGES, 4)] {
+        for para in (0..open(file).paragraphs(page).unwrap().len()).step_by(3) {
+            let mut doc = open(file);
+            let direction = doc.paragraphs(page).unwrap()[para].direction;
+            let which = json!({"page": page, "para": para});
+            let said = doc.call("text.room", &which.to_string(), vec![]).unwrap();
+            let said: Value = serde_json::from_str(&said.json).unwrap();
+            let told = said["runsAsSet"] == true;
+            let args = json!({"page": page, "para": para, "text": NOW});
+            call(&mut doc, "text.replace", args, true);
+            let lines = doc.text_lines(page).unwrap();
+            let Some((line, at)) =
+                (lines.iter()).find_map(|line| Some((line, line.text.find("It ends here")?)))
+            else {
+                continue;
+            };
+            let first = line.text[..at].chars().count();
+            let stop = line.text.chars().position(|c| c == '.');
+            let Some(stop) = stop.filter(|_| line.text.matches('.').count() == 1) else {
+                continue;
+            };
+            let after = line.spans[stop].0 > line.spans[first].0;
+            let way = match told {
+                true => direction,
+                false => Direction::Ltr,
+            };
+            assert_eq!(after, way == Direction::Ltr, "{file} {page} {para} {told}");
+            if direction == Direction::Rtl {
+                *(if told { &mut as_set } else { &mut own }) += 1;
+            }
+        }
+    }
+    assert!(own > 5 && as_set > 2, "{own} {as_set}");
+}
+
+/// An English sentence that takes the place of an Arabic one in a face that has
+/// no Arabic letter is as large as that was: the empty boxes such a face has for
+/// them say nothing of its width, and it was set at three quarters of its size.
+#[test]
+fn a_sentence_in_another_script_is_as_large_as_the_one_it_replaces() {
+    let sizes = |line: &str, font: &[u8]| {
+        let mut doc = open(PAPERS);
+        let texts = doc.paragraphs(0).unwrap();
+        let para = texts.iter().position(|text| text.text == line).unwrap();
+        let had = texts[para].font_size;
+        let args = json!({"page": 0, "para": para, "text": "It ends here."});
+        let args = args.to_string();
+        doc.call("text.replace", &args, vec![font.to_vec()])
+            .unwrap();
+        let texts = doc.paragraphs(0).unwrap();
+        let now = texts.iter().find(|text| text.text == "It ends here.");
+        (had, now.unwrap().font_size)
+    };
+    for line in [
+        "نسبة إنجاز المشروع 72.5% في نهاية Q3.",
+        "اسم المستخدم (User name)",
+    ] {
+        let (had, now) = sizes(line, INTER);
+        assert!((had - now).abs() < 0.05, "{line}: {had} {now}");
+    }
+    // One that has all but a name of it is matched as before.
+    let (had, now) = sizes("هل يدعم النظام PDF؟", PLEX);
+    assert!((had - now).abs() < 0.05, "{had} {now}");
 }
 
 /// The number of an item that is corrected is read as it was typed, its bracket

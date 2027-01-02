@@ -227,4 +227,50 @@ test.describe('lines that mix Arabic and English', () => {
     await area.press('ControlOrMeta+z');
     await expect(area).toHaveValue('تأجل الاجتماع إلى 2026-05-14 في القاعة الكبرى');
   });
+
+  // The page was right, and the box a person typed in showed ".It ends here" (L185).
+  test('give way to English, and its full stop is seen after it while it is typed', async ({ page, stayLocal: _stayLocal }) => {
+    await page.goto('/');
+    await openPdf(page, PAPERS);
+    const first = await enterEditText(page);
+    const box = (text: string) => first.locator(`.edit-box[aria-label$=": ${text}"]`);
+    const old = 'نسبة إنجاز المشروع 72.5% في نهاية Q3.';
+    await box(old).click();
+    const area = first.locator('.paragraph-editor-area');
+    await expect(area).toHaveValue(old);
+    /** Where the first letter and the last of what is typed are seen, and the words' right edge, in px. */
+    const seen = () =>
+      first.locator('.typing-words').evaluate((words) => {
+        const letter = (at: number) => {
+          const range = document.createRange();
+          range.setStart(words.firstChild!, at);
+          range.setEnd(words.firstChild!, at + 1);
+          return range.getBoundingClientRect();
+        };
+        // After the last letter stands a space without width.
+        const last = words.textContent!.length - 2;
+        const all = Array.from({ length: last + 1 }, (_, at) => letter(at));
+        return { first: all[0]!.left, last: all[last]!.left, right: Math.max(...all.map((one) => one.right)), left: Math.min(...all.map((one) => one.left)) };
+      });
+    const arabic = await seen();
+    for (const now of ['It ends here.', 'Is it ready?', 'Ready (all of it)']) {
+      await area.fill(now);
+      const typed = await seen();
+      expect(typed.last, now).toBeGreaterThan(typed.first);
+      // It starts where the Arabic did, at the right edge.
+      expect(Math.abs(typed.right - arabic.right), now).toBeLessThan(1.5);
+      const typing = await area.evaluate((words) => getComputedStyle(words).direction);
+      expect(typing, now).toBe('ltr');
+    }
+    // A word in Arabic among them, and the line runs from the right again.
+    await area.fill('نسبة Q3.');
+    expect((await seen()).last).toBeLessThan((await seen()).first);
+
+    await area.fill('It ends here.');
+    const typed = await seen();
+    await area.press(APPLY);
+    const put = (await box('It ends here.').boundingBox())!;
+    expect(Math.abs(put.x + put.width - typed.right)).toBeLessThan(3);
+    expect(Math.abs(put.x - typed.left)).toBeLessThan(6);
+  });
 });

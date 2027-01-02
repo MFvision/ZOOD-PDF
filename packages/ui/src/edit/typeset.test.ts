@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directionOf, fromFirstWords, leadingOf, linesIn, matchedTo, typeset } from './typeset';
+import { directionOf, fromFirstWords, leadingOf, linesIn, matchedTo, typeset, wayOf } from './typeset';
 import type { FaceMetrics } from './typeset';
 
 /** A face half a letter wide for every character. */
@@ -64,6 +64,15 @@ describe('letters in the typing box', () => {
     expect(directionOf('(a) الاسم')).toBe('ltr');
     expect(directionOf('٢٠٢٦ ,')).toBeNull();
     expect(directionOf('')).toBeNull();
+  });
+
+  it('run their own way in the place of a text in the other script, and its way otherwise', () => {
+    for (const set of ['ltr', 'rtl'] as const) {
+      expect(wayOf('It ends here.', set)).toBe('ltr');
+      expect(wayOf('Hello\u060c', set)).toBe('ltr');
+      expect(wayOf('ينتهي هنا. 2', set)).toBe('rtl');
+      for (const text of ['ZOOD PDF محرر', 'محرر ZOOD', '12.5%', '٢٠٢٦ .', '']) expect(wayOf(text, set)).toBe(set);
+    }
   });
 
   it('are put where they were typed, under the empty lines above them', () => {
