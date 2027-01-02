@@ -85,3 +85,21 @@
 6	line	ltr	Windows 11 مدعوم بالكامل
 6	line	ltr	طابعة المكتب HP 1320
 6	line	ltr	www.example.sa موقع الشركة
+7	line	ltr	المرجع: HR-2026-015
+7	line	ltr	التاريخ: 14/05/2026
+7	line	ltr	صفحة 3 من 12
+7	line	ltr	مدير الموارد البشرية
+7	line	ltr	نسخة إلى قسم IT
+7	line	ltr	البريد: hr@example.sa
+7	line	ltr	مدير تقنية المعلومات
+7	line	ltr	عرض خاص بموظفي شركة ZOOD
+7	line	ltr	إعداد: فريق ZOOD PDF
+7	line	ltr	Riyadh, 14 May 2026
+7	line	ltr	Contact: خالد الحربي
+7	line	ltr	Ref. 45/A
+7	line	ltr	الهاتف: 0114657788
+7	line	ltr	الفاكس: 0114657799
+7	line	ltr	إدارة HR
+7	line	ltr	الرقم الضريبي: 300012345600003
+7	line	ltr	رقم الطلب PO-2026-0457
+7	line	ltr	تحويلة 204
