@@ -132,42 +132,53 @@ enum LibraryListing {
     static let maxDepth = 8
 
     static func files(documentsFolder: URL, chosen: ChosenFolder?) -> [LibraryFile] {
-        var files = list(folder: documentsFolder, source: .documents, deep: true)
+        var files = list(folder: documentsFolder, source: .documents, deep: true).files
         if let chosen {
             files += folderFiles(of: chosen).files
         }
         return files
     }
 
-    /// The chosen folder and its files, and whether it is only out of reach
-    /// (`folderFiles`). Finding it and listing it both wait for iCloud or
-    /// OneDrive when a part of it is not on the device: never called on the
-    /// main thread, where iOS ends an app that stands still.
-    static func chosenFolder() -> (folder: ChosenFolder?, files: [LibraryFile], away: Bool) {
+    /// The chosen folder and its files, or none when the system says it is
+    /// `gone`; out of reach is another thing (`folderFiles`). Finding it and
+    /// listing it both wait for iCloud or OneDrive when a part of it is not on
+    /// the device: never called on the main thread, where iOS ends an app that
+    /// stands still.
+    static func chosenFolder() -> (folder: ChosenFolder?, files: [LibraryFile], gone: Bool) {
         do {
             guard let folder = try ChosenFolder.find() else { return (nil, [], false) }
-            let listed = folderFiles(of: folder)
-            return (folder, listed.files, listed.away)
+            return (folder, folderFiles(of: folder).files, false)
         } catch {
-            return (nil, [], !isGone(error))
+            return (nil, [], isGone(error))
         }
     }
 
-    /// The files of the chosen folder. `away` when it cannot be read just now,
-    /// as with OneDrive signed out: that is not an empty folder. It was taken
-    /// for one, and the phone's search forgot all that was read in it
-    /// (2027-01-02). A folder the system says is not there is gone.
-    static func folderFiles(of folder: ChosenFolder) -> (files: [LibraryFile], away: Bool) {
+    /// The files of the chosen folder, and the keys of what cannot be read just
+    /// now: all of it with OneDrive signed out, a folder in it, or a file iCloud
+    /// has taken off this device. That was taken for an empty folder, and the
+    /// phone's search forgot all that was read in it (2027-01-02). What the
+    /// system says is not there is gone.
+    static func folderFiles(of folder: ChosenFolder) -> (files: [LibraryFile], unread: Set<String>) {
         folder.withAccess { url in
-            let files = list(folder: url, source: .folder, deep: true)
-            guard files.isEmpty else { return (files, false) }
+            let listed = list(folder: url, source: .folder, deep: true)
             do {
                 _ = try FileManager.default.contentsOfDirectory(atPath: url.path)
-                return ([], false)
+                return listed
             } catch {
-                return ([], !isGone(error))
+                return (listed.files, isGone(error) ? listed.unread : [LibrarySource.folder.rawValue])
             }
         }
+    }
+
+    /// Whether a key is one of `unread`, or is in a folder that is.
+    static func isUnread(_ key: String, _ unread: Set<String>) -> Bool {
+        guard !unread.isEmpty else { return false }
+        var place = Substring(key)
+        while !unread.contains(String(place)) {
+            guard let up = place.lastIndex(of: "/") else { return false }
+            place = place[..<up]
+        }
+        return true
     }
 
     private static func isGone(_ error: any Error) -> Bool {
@@ -175,20 +186,32 @@ enum LibraryListing {
         return code == .fileReadNoSuchFile || code == .fileNoSuchFile
     }
 
-    private static func list(folder: URL, source: LibrarySource, deep: Bool) -> [LibraryFile] {
+    private static func list(folder: URL, source: LibrarySource, deep: Bool) -> (files: [LibraryFile], unread: Set<String>) {
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey, .contentModificationDateKey, .nameKey, .isHiddenKey,
                                          .ubiquitousItemDownloadingStatusKey]
-        guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys),
-                                                              options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
-        var files: [LibraryFile] = []
         let base = folder.standardizedFileURL.path
+        func key(of url: URL) -> String {
+            let path = url.standardizedFileURL.path
+            return source.keyPrefix + (path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : url.lastPathComponent)
+        }
+        var files: [LibraryFile] = []
+        var unread: Set<String> = []
+        let listing = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys),
+                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) { url, error in
+            if !isGone(error) { unread.insert(key(of: url)) }
+            return true
+        }
+        guard let enumerator = listing else { return ([], []) }
         for case let url as URL in enumerator {
             if files.count >= maxFiles { break }
             if enumerator.level > (deep ? maxDepth : 1) {
                 enumerator.skipDescendants()
                 continue
             }
-            guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+            guard let values = try? url.resourceValues(forKeys: keys) else {
+                unread.insert(key(of: url))
+                continue
+            }
             if values.isDirectory == true {
                 // iOS's own Inbox in Documents is not one of the person's folders.
                 if !deep || (source == .documents && enumerator.level == 1 && LibraryFiles.systemFolders.contains(url.lastPathComponent)) {
@@ -201,16 +224,15 @@ enum LibraryListing {
             // the run after it arrives, rather than waited for here.
             if let status = values.ubiquitousItemDownloadingStatus, status != .current {
                 try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                unread.insert(key(of: url))
                 continue
             }
-            let path = url.standardizedFileURL.path
-            let relative = path.hasPrefix(base + "/") ? String(path.dropFirst(base.count + 1)) : url.lastPathComponent
             let modified = values.contentModificationDate.map { Int(($0.timeIntervalSince1970 * 1000).rounded()) } ?? 0
-            files.append(LibraryFile(key: source.keyPrefix + relative, url: url,
+            files.append(LibraryFile(key: key(of: url), url: url,
                                      name: url.deletingPathExtension().lastPathComponent,
                                      modified: modified, size: values.fileSize ?? 0, kind: kind))
         }
-        return files.sorted { $0.key < $1.key }
+        return (files.sorted { $0.key < $1.key }, unread)
     }
 
     /// The file a key names now, or nil when it is gone.

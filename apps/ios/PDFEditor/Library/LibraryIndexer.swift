@@ -272,17 +272,17 @@ final class LibraryIndexer {
         func run(report: @Sendable (IndexingProgress) async -> Void) async -> Result<IndexingSummary, any Error> {
             var summary = IndexingSummary()
             let folder = chosen.map { LibraryListing.folderFiles(of: $0) }
-            let away = folder?.away ?? folderAway
+            let unread: Set<String> = folder?.unread ?? (folderAway ? [LibrarySource.folder.rawValue] : [])
             let files = LibraryListing.files(documentsFolder: documentsFolder, chosen: nil) + (folder?.files ?? [])
             listedFiles = files
             var progress = IndexingProgress(done: 0, total: files.count, current: "", stage: .reading)
             await report(progress)
 
             // Documents the index holds that no source holds any more. Nobody
-            // can say that of a folder that cannot be read.
+            // can say that of what cannot be read.
             let listed = Set(files.map(\.key))
             let known = LibraryIndexer.knownKeys(at: knownKeysURL)
-            let gone = known.filter { !listed.contains($0) && !(away && $0.hasPrefix(LibrarySource.folder.keyPrefix)) }
+            let gone = known.filter { !listed.contains($0) && !LibraryListing.isUnread($0, unread) }
             if !gone.isEmpty {
                 try? await index.forget(keys: gone)
                 await SpotlightIndex.delete(keys: gone)

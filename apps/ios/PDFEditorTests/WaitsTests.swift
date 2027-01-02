@@ -189,33 +189,48 @@ final class WaitsTests: XCTestCase {
     /// documents is read all the same. "Delete everything" takes that too.
     func testAFolderOutOfReachIsNotForgotten() async throws {
         _ = try put(Self.invoice, in: outside, as: "Invoice.pdf")
+        try await stays("folder/Invoice.pdf", without: outside)
+    }
+
+    /// Nor is a folder inside it, when the rest answers.
+    func testAPartOfTheFolderOutOfReachIsNotForgotten() async throws {
+        let part = outside.appending(path: "Part", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: part, withIntermediateDirectories: true)
+        _ = try put(Self.invoice, in: part, as: "Invoice.pdf")
+        _ = try put(Self.invoice, in: outside, as: "Beside.pdf")
+        try await stays("folder/Part/Invoice.pdf", without: part)
+    }
+
+    private func stays(_ key: String, without place: URL) async throws {
         try ChosenFolder.choose(outside)
         let before = self.library()
         before.refresh()
         await before.prepareIndex()
         before.indexNow()
-        let read = try await until { before.indexer?.isRunning == false && before.indexer?.catalog["folder/Invoice.pdf"] != nil }
+        let read = try await until { before.indexer?.isRunning == false && before.indexer?.catalog[key] != nil }
         XCTAssertTrue(read)
 
-        let readable = try FileManager.default.attributesOfItem(atPath: outside.path)
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: outside.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: readable[.posixPermissions] ?? 0o755], ofItemAtPath: outside.path) }
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0], ofItemAtPath: place.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: place.path) }
         _ = try put(Self.invoice, in: documents, as: "New.pdf")
         let library = self.library()
         library.refresh()
         await library.prepareIndex()
         library.indexNow()
-        let new = try await until { library.indexer?.isRunning == false && library.indexer?.catalog.keys.contains { $0.hasSuffix("New.pdf") } == true }
+        let new = try await until {
+            library.indexer?.isRunning == false && library.indexer?.catalog.keys.contains { $0.hasSuffix("New.pdf") } == true
+        }
         XCTAssertTrue(new, "a new file was not read while the folder is out of reach")
         // A run that follows the folder's list ends as well.
         try await Task.sleep(for: .seconds(1))
         _ = try await until { library.indexer?.isRunning == false }
         let indexer = try XCTUnwrap(library.indexer)
-        let kept = try? await indexer.index.document(key: "folder/Invoice.pdf")
+        let kept = try? await indexer.index.document(key: key)
         XCTAssertNotNil(kept, "the folder's papers were forgotten")
 
         await indexer.deleteEverything()
-        let left = try? await indexer.index.document(key: "folder/Invoice.pdf")
+        let left = try? await indexer.index.document(key: key)
         XCTAssertNil(left)
     }
 
