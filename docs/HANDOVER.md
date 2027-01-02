@@ -498,10 +498,31 @@ Of 7,300 tables made for it (Word and Excel files printed by LibreOffice, pages 
 Chrome, and the checkers' own) 2,324 were right in every row before, 3,787 now, and none that was
 right is wrong. 961 pages of this repository's PDFs: the last repair changed none. Still wrong: a
 title whose first or last line stands alone at the first column is taken for the table's name or
-a part's; the title of a part set at the far end of the table can go into the last title; Arabic
-titles that fill their columns to the last point can run together; names at the foot of rows
+a part's; the title of a part set at the far end of the table can go into the last title; names at the foot of rows
 exactly as close as lines, and in no small letters, go to the row over them, as before. Linux only; not
 one sheet saved by Microsoft's Excel.
+
+## The line over an Arabic table, and names that fill their column (2027-01-02, L169 and L209 of `docs/bugs/BUGS.md`)
+
+Two faults of the same Excel sheets without grid lines, in PDF to Word and Excel.
+
+**L169.** Where the first row's name has two lines, the line over the table ran into the column titles, or the titles and
+some rows came out as plain lines. `part` in `tables/titled.rs` takes a line that stands alone for a part's title only
+where the rows under it do not go on as the table's first rows do. 2 of the checker's 1,472 sheets, both right now.
+
+**L209.** LibreOffice draws no blanks between Arabic words, so the room between two Arabic texts was never asked whether it
+parts two columns. A name as wide as its column and the word beside it were one text, and one such row made one column of
+two, or left no table at all. `with_filled_columns` (`tables/columns.rs`) asks the other rows: the room parts two cells
+where it is wider than the room between words and two rows of three have a gap that begins or ends just there. A note
+that runs over two columns is not cut (`a_note_over_two_columns_is_not_cut_at_a_blank`). The titles are found with the
+same gaps, for they must be as many as the cells of the rows under them: two lines of titles were two rows.
+
+Measured on 2,680 new tables (Excel and Word files printed by LibreOffice, pages printed by Chrome, the checker's makers
+with other seeds): 1,814 whole before, 1,881 now (106 better), none worse. On 4,096 pages of 2,292 other PDFs nothing changed, so
+few real files try the rule.
+
+Known and left: names of two or three lines at the FOOT of their row can still come out as rows of their own (L210, with
+another thread). Run on Linux only, with our own drawing; no sheet saved by Microsoft's Excel.
 
 ## A framed table of two rows keeps its rows apart (2027-01-01, L123 of `docs/bugs/BUGS.md`)
 

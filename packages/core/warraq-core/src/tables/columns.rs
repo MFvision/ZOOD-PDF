@@ -258,7 +258,7 @@ impl Across {
 /// Arabic, so one alone says nothing. It parts two columns where it is wider
 /// than those between the words, and where most rows have a gap that begins, or
 /// ends, just there, some of them a wide one. `None` when there is none.
-fn with_filled_columns(rows: &[Row]) -> Option<Vec<Row>> {
+pub(super) fn with_filled_columns(rows: &[Row]) -> Option<Vec<Row>> {
     // The gaps within its texts that say nothing by themselves.
     let untold = |row: &Row| -> Vec<(f32, f32)> {
         if row.apart.is_some() || !row.wide() {

@@ -2,7 +2,7 @@
 //! stand as close as those lines do: an Excel sheet without grid lines. The
 //! room between two lines says nothing there. That the rows hold figures, or
 //! are set in other letters, and the titles do not, does.
-use super::columns::{bands, Row};
+use super::columns::{bands, with_filled_columns, Row};
 use super::headed::{is_figure, is_year};
 use super::stacked::is_set_apart;
 use super::wraps::{had_no_room, rows_by_spacing, LOOSER, WIDEST_SPACING};
@@ -83,6 +83,8 @@ fn is_share(cells: &[LineCell]) -> bool {
 /// The titles of several lines among `rows`, lines that stand near each
 /// other, going down.
 pub(super) fn titles(rows: &[Row]) -> Vec<Titles> {
+    let parted = with_filled_columns(rows);
+    let rows = parted.as_deref().unwrap_or(rows);
     let cut = |r: &Row| match r.drawn.len() <= MOST_TEXTS {
         true => r.cut(|_| true),
         false => Vec::new(),
