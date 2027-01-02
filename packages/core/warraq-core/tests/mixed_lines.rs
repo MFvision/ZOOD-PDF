@@ -51,7 +51,7 @@ fn typed(name: &str) -> Vec<Typed> {
     let texts = match name {
         PAPERS => 227,
         NUMBERS => 192,
-        SET_FROM_THE_LEFT => 87,
+        SET_FROM_THE_LEFT => 105,
         _ => 146,
     };
     assert_eq!(typed.len(), texts);

@@ -1194,6 +1194,56 @@ mod tests {
         assert_eq!(read(&page(&links, Ltr)), links);
     }
 
+    /// An English letter has its Arabic lines at the left edge too, and what such
+    /// a line ends in stands at its right end, where an Arabic one begins.
+    #[test]
+    fn an_arabic_line_of_a_page_that_is_set_from_the_left_is_read_from_its_left() {
+        let foot = [
+            "المرجع: HR-2026-015",
+            "مدير الموارد البشرية",
+            "نسخة إلى قسم IT",
+            "البريد: hr@example.sa",
+            "Riyadh, 14 May 2026",
+        ];
+        assert_eq!(read(&page(&foot, Ltr)), foot);
+        // The same lines of an Arabic letter, at either of its edges.
+        assert_eq!(read(&at_the_left(&foot)), foot);
+        assert_eq!(read(&page(&foot, Rtl)), foot);
+    }
+
+    /// «التاريخ: 14/05/2026» has its colon on the same side in any text, and so
+    /// has "Date: 14/05/2026", so that it does not say how the page is set.
+    #[test]
+    fn a_sign_between_a_word_and_its_number_says_nothing_of_the_page() {
+        let head = [
+            "التاريخ: 14/05/2026",
+            "الهاتف: 0114657788",
+            "الرقم الضريبي: 300012345600003",
+            "البريد: hr@example.sa",
+            "رقم الطلب PO-2026-0457",
+            "إدارة HR",
+            "Riyadh, 14 May 2026",
+        ];
+        assert_eq!(read(&page(&head, Ltr)), head);
+        assert_eq!(read(&at_the_left(&head)), head);
+        assert_eq!(read(&page(&head, Rtl)), head);
+        // Nor is a form in two languages an Arabic one for the dates in it.
+        let form = [
+            "Date: 14/05/2026",
+            "التاريخ: 14/05/2026",
+            "Signature التوقيع",
+            "Employee number رقم الموظف",
+            "Department القسم",
+        ];
+        assert_eq!(read(&page(&form, Ltr)), form);
+        for base in [Ltr, Rtl] {
+            for line in page(&["التاريخ: 14/05/2026", "Date: 14/05/2026"], base) {
+                let typed = vec![false; line.visual.len()];
+                assert_eq!(Look::at(&line.visual, &typed).closing(), 0);
+            }
+        }
+    }
+
     #[test]
     fn a_text_of_which_the_file_says_its_way_is_not_guessed_about() {
         // The two look the same.
