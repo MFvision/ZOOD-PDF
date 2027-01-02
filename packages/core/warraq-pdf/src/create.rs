@@ -76,6 +76,32 @@ pub struct PageSetup {
     pub header: f32,
     /// From the bottom edge to the foot of the footer.
     pub footer: f32,
+    /// A frame round the page.
+    pub border: Option<PageBorder>,
+}
+
+/// The lines round a page, each so far inside its edge.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PageBorder {
+    /// Top, right, bottom, left.
+    pub sides: [Option<Edge>; 4],
+    pub on: BorderedPages,
+}
+
+/// Which pages of a section have its frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BorderedPages {
+    #[default]
+    All,
+    First,
+    NotFirst,
+}
+
+/// A line beside something: its rule, and the room between the two.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edge {
+    pub rule: Rule,
+    pub space: f32,
 }
 
 impl PageSetup {
@@ -87,6 +113,7 @@ impl PageSetup {
             margins,
             header: 36.0,
             footer: 36.0,
+            border: None,
         }
     }
 }
@@ -109,6 +136,36 @@ pub enum BlockDir {
     Ltr,
 }
 
+/// How a run stands against its line: on it, or smaller and raised (the 2 of
+/// 10²) or lowered (the 2 of H₂O).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Script {
+    #[default]
+    Level,
+    Super,
+    Sub,
+}
+
+impl Script {
+    /// Its size, as a share of the line's.
+    fn scale(self) -> f32 {
+        match self {
+            Script::Level => 1.0,
+            Script::Super | Script::Sub => 0.65,
+        }
+    }
+
+    /// How far above the line it stands, as a share of the line's size. What
+    /// is raised keeps within the line's own height, so lines stay even.
+    fn rise(self) -> f32 {
+        match self {
+            Script::Level => 0.0,
+            Script::Super => 0.34,
+            Script::Sub => -0.14,
+        }
+    }
+}
+
 /// A stretch of a paragraph set differently from the rest of it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextRun {
@@ -122,6 +179,56 @@ pub struct TextRun {
     /// An `http:`, `https:` or `mailto:` address the run links to; any
     /// other is left out.
     pub link: Option<String>,
+    pub script: Script,
+    /// A text marker's colour behind it.
+    pub highlight: Option<[f32; 3]>,
+}
+
+/// How what follows a tab stands at its stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TabAlign {
+    /// It starts there.
+    #[default]
+    Start,
+    Center,
+    /// It ends there: the page numbers of a list of contents.
+    End,
+    /// Its decimal point is there.
+    Decimal,
+}
+
+/// Where a tab goes: from the side the paragraph starts on, in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TabStop {
+    pub at: f32,
+    /// `at` is a share of the line's width, 0 to 1, in place of points.
+    pub part: bool,
+    pub align: TabAlign,
+    /// The sign that fills the way to it: `.`, `-`, `_` or `·`.
+    pub leader: Option<char>,
+}
+
+/// How a word processor's paragraph is set: every space kept as it was
+/// typed, and its tabs going to their stops.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Typed {
+    pub tabs: Vec<TabStop>,
+    /// Past the last of `tabs` there is a stop at each multiple of this.
+    pub every: f32,
+    /// The first line's indent, over the paragraph's own; negative when the
+    /// lines under it hang.
+    pub first: f32,
+}
+
+/// The lines round a paragraph; start and end follow its direction.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ParagraphBorder {
+    pub top: Option<Edge>,
+    pub bottom: Option<Edge>,
+    pub start: Option<Edge>,
+    pub end: Option<Edge>,
+    /// One frame with the paragraph before it: its sides run on from there.
+    pub joined: bool,
 }
 
 /// A paragraph, a heading, a list item or a line of code.
@@ -156,6 +263,9 @@ pub struct TextBlock {
     /// The face the source names for it (an index into the document's
     /// faces), used when it has every letter; otherwise the first that does.
     pub face: Option<usize>,
+    /// A word processor's spaces and tabs; otherwise a tab is a space.
+    pub typed: Option<Typed>,
+    pub border: Option<ParagraphBorder>,
 }
 
 impl Default for TextBlock {
@@ -178,6 +288,8 @@ impl Default for TextBlock {
             shade: None,
             preserve: false,
             face: None,
+            typed: None,
+            border: None,
         }
     }
 }
@@ -236,6 +348,9 @@ pub struct CellBorders {
 
 /// The widest rule drawn round a cell: Word's own widest.
 const MAX_RULE: f32 = 6.0;
+
+/// The narrowest column text is set in.
+const MIN_COLUMN: f32 = 24.0;
 
 /// A table: rows of cells over columns of relative widths, drawn with
 /// borders. Its first `header_rows` rows are shaded and repeated on every
@@ -402,6 +517,30 @@ impl Furniture {
     }
 }
 
+/// One of the columns text runs down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Column {
+    pub width: f32,
+    /// Between it and the next.
+    pub gap: f32,
+}
+
+/// Text in columns, as a newspaper has it: down the first, then the next.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColumnsBlock {
+    /// In the order they are read.
+    pub columns: Vec<Column>,
+    /// The first column is on the right.
+    pub rtl: bool,
+    /// A line between each two.
+    pub line: bool,
+    /// The columns are made equally long where they end, for what comes
+    /// under them.
+    pub balance: bool,
+    /// Columns, pages and sections inside columns are left out.
+    pub blocks: Vec<Block>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     Text(TextBlock),
@@ -415,6 +554,9 @@ pub enum Block {
     /// already, from the next one.
     Section(Furniture),
     PageBreak,
+    /// The next column; where there are none, the next page.
+    ColumnBreak,
+    Columns(ColumnsBlock),
     /// A thin line across the text area.
     Rule,
 }
@@ -462,6 +604,19 @@ fn refuse(why: &str) -> Error {
     Error::Edit(format!("E_CREATE: {why}"))
 }
 
+/// A line that can be drawn: of some width, and no wider than Word's widest.
+fn usable_edge(e: Edge) -> Option<Edge> {
+    let (color, width) = e.rule;
+    (width.is_finite() && width > 0.0).then(|| Edge {
+        rule: (color, width.min(MAX_RULE)),
+        space: if e.space.is_finite() {
+            e.space.clamp(0.0, 72.0)
+        } else {
+            0.0
+        },
+    })
+}
+
 fn usable_setup(page: &PageSetup) -> Result<PageSetup> {
     let ok = |v: f32| v.is_finite() && (MIN_SIDE..=MAX_SIDE).contains(&v);
     if !ok(page.width) || !ok(page.height) {
@@ -491,6 +646,10 @@ fn usable_setup(page: &PageSetup) -> Result<PageSetup> {
         margins,
         header: distance(page.header, margins[0]),
         footer: distance(page.footer, margins[2]),
+        border: page.border.map(|b| PageBorder {
+            sides: b.sides.map(|e| e.and_then(usable_edge)),
+            ..b
+        }),
         ..*page
     })
 }
@@ -568,6 +727,11 @@ impl<'a> Face<'a> {
         w
     }
 
+    /// How far its letters go above and below the line at `size`.
+    fn tall(&self, size: f32) -> (f32, f32) {
+        (self.ascent / 1000.0 * size, -self.descent / 1000.0 * size)
+    }
+
     /// The height of one line of `size`, and how far below its top the
     /// baseline sits, at `spacing` times the face's own line.
     fn line(&self, size: f32, spacing: f32) -> (f32, f32) {
@@ -590,6 +754,15 @@ struct Style {
     color: [f32; 3],
     /// Into the document's links.
     link: Option<usize>,
+    script: Script,
+    highlight: Option<[f32; 3]>,
+}
+
+impl Style {
+    /// It shows under white space too.
+    fn marks_space(&self) -> bool {
+        self.underline || self.strike || self.highlight.is_some()
+    }
 }
 
 /// A character and the style it is set in (an index into the paragraph's styles).
@@ -600,7 +773,85 @@ struct Line {
     chars: Vec<SChar>,
     /// It ends a line of the source: not justified.
     last: bool,
+    /// Its stretches between tabs, when it has any; `chars` is then empty.
+    parts: Vec<Part>,
 }
+
+impl Line {
+    fn of(chars: Vec<SChar>) -> Self {
+        Self {
+            chars,
+            last: false,
+            parts: Vec::new(),
+        }
+    }
+}
+
+/// A stretch of a line with tabs, from `from` to `to` points from the side
+/// its paragraph starts on.
+struct Part {
+    chars: Vec<SChar>,
+    from: f32,
+    to: f32,
+    align: TabAlign,
+    /// The tab before it: what fills its way, and the style it is set in.
+    tab: Option<(Option<char>, u16)>,
+}
+
+/// The room a paragraph's lines have, in points from the side it starts on.
+#[derive(Clone, Copy)]
+struct LineRoom {
+    /// Where its first line starts, and the others.
+    first: f32,
+    start: f32,
+    end: f32,
+}
+
+/// A part of a line while its words are put in it.
+struct OpenPart {
+    chars: Vec<SChar>,
+    width: f32,
+    /// Where the text before it ended: it never starts before that.
+    pen: f32,
+    at: f32,
+    align: TabAlign,
+    tab: Option<(Option<char>, u16)>,
+}
+
+impl OpenPart {
+    fn starting(at: f32) -> Self {
+        Self {
+            chars: Vec::new(),
+            width: 0.0,
+            pen: at,
+            at,
+            align: TabAlign::Start,
+            tab: None,
+        }
+    }
+
+    /// Where it starts when it is `width` wide, its decimal point `before`
+    /// after that.
+    fn from(&self, width: f32, before: f32, end: f32) -> f32 {
+        let from = match self.align {
+            TabAlign::Start => return self.at,
+            TabAlign::Center => self.at - width / 2.0,
+            TabAlign::End => self.at - width,
+            TabAlign::Decimal => self.at - before,
+        };
+        from.min(end - width).max(self.pen)
+    }
+}
+
+/// White space a line may be broken at.
+fn breaks(c: char) -> bool {
+    c.is_whitespace() && c != '\u{00A0}' && c != '\u{202F}'
+}
+
+/// The most signs filling the way to one tab stop.
+const MAX_LEADERS: usize = 2000;
+/// Line lengths within this many points are the same.
+const NEAR: f32 = 0.01;
 
 fn text_of(chars: &[SChar]) -> String {
     chars.iter().map(|c| c.0).collect()
@@ -672,6 +923,23 @@ impl Draw {
             Draw::Picture { matrix, .. } => matrix[5] += dy,
             Draw::Shapes { origin, .. } => origin.1 += dy,
             // A frame's own, which never moves.
+            Draw::Turn { .. } | Draw::Unturn => {}
+        }
+    }
+
+    /// Moved across by `dx`: a table's rows that go on in the next column.
+    fn slide(&mut self, dx: f32) {
+        match self {
+            Draw::Text { x, .. } => *x += dx,
+            Draw::Line { from, to, .. } => {
+                from.0 += dx;
+                to.0 += dx;
+            }
+            Draw::Border { rect, .. } | Draw::Fill { rect, .. } | Draw::Link { rect, .. } => {
+                rect[0] += dx
+            }
+            Draw::Picture { matrix, .. } => matrix[4] += dx,
+            Draw::Shapes { origin, .. } => origin.0 += dx,
             Draw::Turn { .. } | Draw::Unturn => {}
         }
     }
@@ -831,7 +1099,38 @@ struct Typesetter<'a> {
     cell_room: Option<f32>,
     depth: usize,
     cuts: Vec<(usize, f32)>,
+    /// The columns text runs down now.
+    columns: Option<InColumns>,
+    /// Where the table being drawn has its left edge: what is drawn of it in
+    /// another column goes across by as much as that column is further.
+    table_left: Option<f32>,
+    /// Where the lines of the framed paragraph before this one ended: page,
+    /// height, and the left edge of its column.
+    framed_to: Option<(usize, f32, f32)>,
 }
+
+/// Columns while text runs down them.
+struct InColumns {
+    /// Left and right edge of each, in the order they are read.
+    sides: Vec<(f32, f32)>,
+    /// The one text is in.
+    at: usize,
+    /// The page's whole text area, and where the columns start on it.
+    page: Area,
+    top: f32,
+    /// How far down the longest column on this page goes.
+    low: f32,
+    line: bool,
+    /// Where the columns of a page end before its foot: the page, the height.
+    short: Option<(usize, f32)>,
+}
+
+/// The most columns on a page: Word's own limit is 45.
+const MAX_COLUMNS: usize = 45;
+/// The most blocks laid out again and again to make columns equally long.
+const MAX_BALANCED: usize = 2000;
+/// How often: each halves how far off they may be.
+const BALANCE_STEPS: usize = 12;
 
 /// A block's direction: as given, or from its first strong letter, or —
 /// for text with no letters at all, a number or a date — the direction of
@@ -938,10 +1237,22 @@ impl<'a> Typesetter<'a> {
     }
     /// Where the flow must start a new page; inside a frame, nowhere.
     fn bottom(&self) -> f32 {
-        if self.framed {
+        let last = self
+            .columns
+            .as_ref()
+            .is_none_or(|c| c.at + 1 == c.sides.len());
+        if self.framed && last {
             f32::NEG_INFINITY
         } else {
             self.area.bottom
+        }
+    }
+    /// The height of a whole page's text, of which the columns on it may have
+    /// less.
+    fn page_room(&self) -> f32 {
+        match &self.columns {
+            Some(c) => c.page.top - c.page.bottom,
+            _ => self.area.top - self.area.bottom,
         }
     }
     fn left(&self) -> f32 {
@@ -955,10 +1266,30 @@ impl<'a> Typesetter<'a> {
         self.y >= self.top() - 0.01
     }
 
+    /// Room before a block, which the first thing on a page or in a column
+    /// does without: the heads of columns stand level.
+    fn room_before(&mut self, space: f32) {
+        let heads_column = |c: &InColumns| self.y >= c.top - 0.01;
+        if !self.at_top() && !self.columns.as_ref().is_some_and(heads_column) {
+            self.y -= space.max(0.0);
+        }
+    }
+
+    /// The next column, or the next page when this was the last.
     fn new_page(&mut self) {
+        if let Some(c) = &mut self.columns {
+            c.low = c.low.min(self.y);
+            if c.at + 1 < c.sides.len() {
+                c.at += 1;
+                (self.area.left, self.area.right) = c.sides[c.at];
+                self.y = c.top;
+                return;
+            }
+        }
         if self.framed {
             return;
         }
+        self.column_lines();
         self.pages.push(OutPage {
             setup: self.setup,
             draws: Vec::new(),
@@ -971,6 +1302,211 @@ impl<'a> Typesetter<'a> {
         });
         self.current = self.pages.len() - 1;
         self.start_page();
+        if let Some(mut c) = self.columns.take() {
+            c.at = 0;
+            c.page = self.area;
+            c.top = self.area.top;
+            c.low = c.top;
+            self.columns = Some(c);
+            self.enter_columns();
+        }
+    }
+
+    /// The area is the column text is in.
+    fn enter_columns(&mut self) {
+        let Some(c) = &self.columns else {
+            return;
+        };
+        (self.area.left, self.area.right) = c.sides[c.at];
+        if let Some((page, foot)) = c.short {
+            if page == self.current {
+                self.area.bottom = self.area.bottom.max(foot);
+            }
+        }
+    }
+
+    /// How wide the next column is, when text may go on in one.
+    fn next_column(&self) -> Option<f32> {
+        let c = self.columns.as_ref()?;
+        let (left, right) = c.sides.get(c.at + 1).or(c.sides.first())?;
+        Some(right - left)
+    }
+
+    /// The lines between the columns of a page that is done.
+    fn column_lines(&mut self) {
+        let Some(c) = self.columns.as_ref().filter(|c| c.line) else {
+            return;
+        };
+        let (top, low) = (c.top, c.low);
+        // Only between columns there is text in.
+        let lines: Vec<f32> = c
+            .sides
+            .windows(2)
+            .take(c.at)
+            .map(|two| (two[0].1.min(two[1].1) + two[0].0.max(two[1].0)) / 2.0)
+            .collect();
+        for x in lines {
+            self.draw(Draw::Line {
+                from: (x, top),
+                to: (x, low),
+                width: 0.5,
+                color: [0.0; 3],
+            });
+        }
+    }
+
+    /// Lays blocks out in columns; what comes after them goes under the
+    /// longest.
+    fn in_columns(&mut self, b: &ColumnsBlock) {
+        let page = self.area;
+        let room = page.right - page.left;
+        let good = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        let given: Vec<(f32, f32)> = b
+            .columns
+            .iter()
+            .take(MAX_COLUMNS)
+            .map(|c| (good(c.width), good(c.gap)))
+            .collect();
+        let last = given.len().saturating_sub(1);
+        let asked: f32 = given
+            .iter()
+            .enumerate()
+            .map(|(k, c)| c.0 + if k < last { c.1 } else { 0.0 })
+            .sum();
+        // Made to fit the text area, which a header may not have said.
+        let fit = if asked > 0.0 { room / asked } else { 0.0 };
+        let usable = given.len() > 1 && given.iter().all(|c| c.0 * fit >= MIN_COLUMN);
+        if self.columns.is_some() || !usable {
+            self.flow(&b.blocks);
+            return;
+        }
+        // No room for two lines: they start on the next page.
+        if !self.at_top() && self.y - self.bottom() < 30.0 {
+            self.new_page();
+        }
+        let page = self.area;
+        let mut before = 0.0;
+        let sides: Vec<(f32, f32)> = given
+            .iter()
+            .map(|(width, gap)| {
+                let (from, to) = (before, before + width * fit);
+                before = to + gap * fit;
+                if b.rtl {
+                    (page.right - to, page.right - from)
+                } else {
+                    (page.left + from, page.left + to)
+                }
+            })
+            .collect();
+        let start = self.y;
+        let first = self.current;
+        let drawn = self.pages[first].draws.len();
+        let counted = self.report.clone();
+        let restart = self.restart;
+        let mut short = None;
+        let mut steps = 0;
+        // Between a height known to hold it all and one known not to.
+        let mut reach: Option<(f32, f32)> = None;
+        loop {
+            self.columns = Some(InColumns {
+                sides: sides.clone(),
+                at: 0,
+                page,
+                top: start,
+                low: start,
+                line: b.line,
+                short,
+            });
+            self.enter_columns();
+            self.flow(&b.blocks);
+            let used = self.columns.as_ref().map_or((0, start), |c| (c.at, c.low));
+            let low = used.1.min(self.y);
+            if !b.balance || self.framed || b.blocks.len() > MAX_BALANCED {
+                break;
+            }
+            let (page_of, top, foot) = match &self.columns {
+                Some(c) => (self.current, c.top, c.page.bottom),
+                None => break,
+            };
+            let (holds, not) = match (reach, short) {
+                // As it falls: the page it ends on is the one made even.
+                (None, _) => (low, top),
+                (Some((holds, not)), Some((page, tried))) => {
+                    if steps > BALANCE_STEPS {
+                        break;
+                    }
+                    if page_of == page {
+                        (tried, not)
+                    } else {
+                        (holds, tried)
+                    }
+                }
+                _ => break,
+            };
+            let next = match steps.cmp(&BALANCE_STEPS) {
+                std::cmp::Ordering::Less => (holds + not) / 2.0,
+                // The last time, at the shortest that is known to hold it.
+                _ => holds.max(foot),
+            };
+            let of = short.map_or(page_of, |s| s.0);
+            reach = Some((holds, not));
+            short = Some((of, next));
+            steps += 1;
+            self.pages.truncate(first + 1);
+            self.pages[first].draws.truncate(drawn);
+            self.current = first;
+            self.area = page;
+            self.y = start;
+            self.report = counted.clone();
+            self.restart = restart;
+        }
+        if let Some(c) = &mut self.columns {
+            c.low = c.low.min(self.y);
+        }
+        self.column_lines();
+        if let Some(c) = self.columns.take() {
+            self.area = c.page;
+            self.y = c.low;
+        }
+    }
+
+    /// Lays blocks out one after the other, down the pages.
+    fn flow(&mut self, blocks: &[Block]) {
+        for (k, block) in blocks.iter().enumerate() {
+            match block {
+                Block::Text(b) => {
+                    let next = if b.keep_with_next {
+                        self.first_line(blocks.get(k + 1))
+                    } else {
+                        0.0
+                    };
+                    self.text(b, next);
+                }
+                Block::Table(b) => self.table(b),
+                Block::Image(b) => self.image(b),
+                Block::Frame(f) => self.frame(f),
+                Block::Page(p) if self.columns.is_none() => self.page(p),
+                Block::Section(f) if self.columns.is_none() => self.begin_section(f),
+                Block::PageBreak => {
+                    if !self.pages[self.current].draws.is_empty() || !self.at_top() {
+                        if let Some(c) = &mut self.columns {
+                            c.low = c.low.min(self.y);
+                            // The lines between the columns go down the page.
+                            c.at = c.sides.len() - 1;
+                        }
+                        self.new_page();
+                    }
+                }
+                Block::ColumnBreak => {
+                    if self.columns.is_some() || !self.untouched() {
+                        self.new_page();
+                    }
+                }
+                Block::Columns(c) => self.in_columns(c),
+                Block::Rule => self.rule(),
+                Block::Drawing(_) | Block::Page(_) | Block::Section(_) => {}
+            }
+        }
     }
 
     /// Nothing is on the page yet.
@@ -1133,6 +1669,14 @@ impl<'a> Typesetter<'a> {
         if let Draw::Text { face, glyphs, .. } = &d {
             self.faces[*face].note(glyphs);
         }
+        self.put(d);
+    }
+
+    /// `draw`, for what was noted when it was first laid out.
+    fn put(&mut self, mut d: Draw) {
+        if let Some(left) = self.table_left.filter(|_| self.columns.is_some()) {
+            d.slide(self.area.left - left);
+        }
         if let Some(page) = self.pages.get_mut(self.current) {
             page.draws.push(d);
         }
@@ -1197,6 +1741,8 @@ impl<'a> Typesetter<'a> {
             strike: false,
             color: b.color,
             link: None,
+            script: Script::Level,
+            highlight: None,
         };
         let mut styles = vec![own];
         if b.runs.is_empty() {
@@ -1211,6 +1757,8 @@ impl<'a> Typesetter<'a> {
                 strike: run.strike,
                 color: run.color.unwrap_or(b.color),
                 link: run.link.as_deref().and_then(|u| self.link(u)),
+                script: run.script,
+                highlight: run.highlight,
             };
             let k = match styles.iter().position(|s| *s == style) {
                 Some(k) => k,
@@ -1225,12 +1773,404 @@ impl<'a> Typesetter<'a> {
         (chars, styles)
     }
 
+    /// Width of `text` in its styles, in 1/1000 of the size: what is raised
+    /// or lowered is smaller.
+    fn measure(&mut self, face: usize, text: &[SChar], styles: &[Style]) -> f32 {
+        let scale = |c: &SChar| styles.get(c.1 as usize).map_or(1.0, |s| s.script.scale());
+        text.chunk_by(|a, b| scale(a) == scale(b))
+            .map(|same| self.faces[face].width(&text_of(same)) * scale(&same[0]))
+            .sum()
+    }
+
+    /// Where a tab at `pen` goes. `None` where no stop is left on the line.
+    fn stop_after(pen: f32, typed: &Typed, room: &LineRoom, first_line: bool) -> Option<TabStop> {
+        let mut next: Option<TabStop> = None;
+        for stop in &typed.tabs {
+            let at = if stop.part {
+                stop.at * room.end
+            } else {
+                stop.at
+            };
+            // A stop past the edge, as Word's own lists of contents have by
+            // a hair, is at the edge.
+            let at = at.min(room.end);
+            if at > pen + NEAR && next.is_none_or(|n| at < n.at) {
+                next = Some(TabStop { at, ..*stop });
+            }
+        }
+        let plain = |at: f32| TabStop {
+            at,
+            part: false,
+            align: TabAlign::Start,
+            leader: None,
+        };
+        // Lines that hang under the first are a stop for it: "1.", tab, text.
+        if first_line && pen < room.start - NEAR && next.is_none_or(|n| room.start < n.at) {
+            next = Some(plain(room.start));
+        }
+        if next.is_some() {
+            return next;
+        }
+        let every = if typed.every.is_finite() && typed.every >= 1.0 {
+            typed.every
+        } else {
+            36.0
+        };
+        let at = (((pen + NEAR) / every).floor() + 1.0) * every;
+        (at < room.end - NEAR).then(|| plain(at))
+    }
+
+    /// Where the decimal point of a number is, from the side it starts on;
+    /// after the last figure when it has none.
+    fn before_point(
+        &mut self,
+        face: usize,
+        text: &[SChar],
+        styles: &[Style],
+        dir: Direction,
+    ) -> f32 {
+        let point = text
+            .iter()
+            .rposition(|c| matches!(c.0, '.' | ',' | '\u{066B}'));
+        match (point, dir) {
+            (Some(k), Direction::Ltr) => self.measure(face, &text[..k], styles),
+            (None, Direction::Ltr) => self.measure(face, text, styles),
+            // A number reads left to right in Arabic too: its point is so
+            // far from the right as what follows it is wide.
+            (Some(k), Direction::Rtl) => self.measure(face, &text[k..], styles),
+            (None, Direction::Rtl) => 0.0,
+        }
+    }
+
+    /// A word processor's paragraph broken into lines: every space it has is
+    /// kept, but those a line is broken at, and its tabs go to their stops.
+    #[allow(clippy::too_many_arguments)]
+    fn break_typed(
+        &mut self,
+        face: usize,
+        text: &[SChar],
+        styles: &[Style],
+        size: f32,
+        room: LineRoom,
+        typed: &Typed,
+        dir: Direction,
+    ) -> Vec<Line> {
+        let scale = size / 1000.0;
+        let marks = |c: &SChar| styles.get(c.1 as usize).is_some_and(Style::marks_space);
+        let mut out: Vec<Line> = Vec::new();
+        for (h, hard) in text.split(|c| c.0 == '\n').enumerate() {
+            let mut first_line = h == 0;
+            let mut parts: Vec<Part> = Vec::new();
+            let mut open = OpenPart::starting(if first_line { room.first } else { room.start });
+            let mut gap: Vec<SChar> = Vec::new();
+            let mut i = 0;
+            while i < hard.len() {
+                let c = hard[i];
+                if c.0 == '\t' {
+                    i += 1;
+                    let end = self.close(face, &mut open, &mut gap, styles, scale, room.end, dir);
+                    let after = hard[i..].iter().any(|c| !breaks(c.0));
+                    let stop = match Self::stop_after(end.1, typed, &room, first_line) {
+                        Some(stop) => stop,
+                        // Nothing but white space left: to the edge.
+                        None if !after => TabStop {
+                            at: room.end.max(end.1),
+                            part: false,
+                            align: TabAlign::Start,
+                            leader: None,
+                        },
+                        None => {
+                            let blank = parts.is_empty() && open.chars.is_empty();
+                            if !blank {
+                                self.end_line(&mut out, &mut parts, &mut open, end, room.start);
+                                first_line = false;
+                            }
+                            // On a line too narrow for any stop, a tab is a space.
+                            let from = if blank { end.1 } else { room.start };
+                            Self::stop_after(from, typed, &room, false).unwrap_or(TabStop {
+                                at: from + size * 0.3,
+                                part: false,
+                                align: TabAlign::Start,
+                                leader: None,
+                            })
+                        }
+                    };
+                    let pen = if parts.is_empty() && open.chars.is_empty() && open.tab.is_none() {
+                        open.pen
+                    } else {
+                        end.1
+                    };
+                    self.keep_part(&mut parts, &mut open, end);
+                    open = OpenPart {
+                        chars: Vec::new(),
+                        width: 0.0,
+                        pen,
+                        at: stop.at.max(pen),
+                        align: stop.align,
+                        tab: Some((stop.leader, c.1)),
+                    };
+                    continue;
+                }
+                if breaks(c.0) {
+                    if c.0 != '\r' {
+                        gap.push((' ', c.1));
+                    }
+                    i += 1;
+                    continue;
+                }
+                let end = hard[i..]
+                    .iter()
+                    .position(|c| breaks(c.0))
+                    .map_or(hard.len(), |p| i + p);
+                let word = &hard[i..end];
+                i = end;
+                let word_w = self.measure(face, word, styles) * scale;
+                let gap_w = self.measure(face, &gap, styles) * scale;
+                let width = open.width + gap_w + word_w;
+                let before = if open.align == TabAlign::Decimal {
+                    let mut all = open.chars.clone();
+                    all.extend(gap.iter().chain(word).copied());
+                    self.before_point(face, &all, styles, dir) * scale
+                } else {
+                    0.0
+                };
+                if open.from(width, before, room.end) + width <= room.end + NEAR {
+                    open.chars.append(&mut gap);
+                    open.chars.extend_from_slice(word);
+                    open.width = width;
+                    continue;
+                }
+                if !(parts.is_empty() && open.chars.is_empty()) {
+                    gap.clear();
+                    let end = self.close(face, &mut open, &mut gap, styles, scale, room.end, dir);
+                    self.end_line(&mut out, &mut parts, &mut open, end, room.start);
+                }
+                gap.clear();
+                let max = (room.end - open.at).max(size);
+                if word_w > max {
+                    self.split_to_fit(face, word, styles, scale, max, &mut out);
+                    if let Some(last) = out.pop() {
+                        open.width = self.measure(face, &last.chars, styles) * scale;
+                        open.chars = last.chars;
+                    }
+                } else {
+                    open.chars = word.to_vec();
+                    open.width = word_w;
+                }
+                first_line = false;
+            }
+            // Blanks to write on are often spaces with a line under them:
+            // they stay, as far as the line goes. Others at its end do not.
+            if !gap.iter().any(marks) {
+                gap.clear();
+            }
+            let space = self.faces[face].width(" ") * scale;
+            let left =
+                (room.end - open.from(open.width, open.width, room.end) - open.width).max(0.0);
+            if space > 0.0 {
+                gap.truncate((left / space) as usize);
+            }
+            let end = self.close(face, &mut open, &mut gap, styles, scale, room.end, dir);
+            self.end_line(&mut out, &mut parts, &mut open, end, room.start);
+            if let Some(last) = out.last_mut() {
+                last.last = true;
+            }
+        }
+        out
+    }
+
+    /// An open part with the spaces after it: where it starts and ends.
+    #[allow(clippy::too_many_arguments)]
+    fn close(
+        &mut self,
+        face: usize,
+        open: &mut OpenPart,
+        gap: &mut Vec<SChar>,
+        styles: &[Style],
+        scale: f32,
+        end: f32,
+        dir: Direction,
+    ) -> (f32, f32) {
+        open.chars.append(gap);
+        open.width = self.measure(face, &open.chars, styles) * scale;
+        let before = if open.align == TabAlign::Decimal {
+            self.before_point(face, &open.chars, styles, dir) * scale
+        } else {
+            0.0
+        };
+        let from = open.from(open.width, before, end);
+        (from, from + open.width)
+    }
+
+    fn keep_part(&mut self, parts: &mut Vec<Part>, open: &mut OpenPart, (from, to): (f32, f32)) {
+        if open.tab.is_some() || !open.chars.is_empty() {
+            parts.push(Part {
+                chars: std::mem::take(&mut open.chars),
+                from,
+                to,
+                align: open.align,
+                tab: open.tab.take(),
+            });
+        }
+    }
+
+    /// The line's words, as one stretch when it has no tab; a new one is open.
+    fn end_line(
+        &mut self,
+        out: &mut Vec<Line>,
+        parts: &mut Vec<Part>,
+        open: &mut OpenPart,
+        end: (f32, f32),
+        start: f32,
+    ) {
+        if parts.is_empty() && open.tab.is_none() {
+            out.push(Line::of(std::mem::take(&mut open.chars)));
+        } else {
+            self.keep_part(parts, open, end);
+            out.push(Line {
+                chars: Vec::new(),
+                last: false,
+                parts: std::mem::take(parts),
+            });
+        }
+        *open = OpenPart::starting(start);
+    }
+
+    /// A line with tabs: each of its stretches at its stop, what fills the
+    /// way to it, and what is drawn under or behind a tab itself. `start` is
+    /// the paragraph's edge, `room` how far the line goes from it.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_parts(
+        &mut self,
+        face: usize,
+        line: &Line,
+        (left, right): (f32, f32),
+        baseline: f32,
+        size: f32,
+        align: BlockAlign,
+        dir: Direction,
+        styles: &[Style],
+    ) {
+        let room = right - left;
+        let end = line.parts.last().map_or(0.0, |p| p.to);
+        let free = (room - end).max(0.0);
+        let shift = match align {
+            BlockAlign::Center => free / 2.0,
+            BlockAlign::End => free,
+            BlockAlign::Start | BlockAlign::Justify => 0.0,
+        };
+        let place = |from: f32, to: f32| match dir {
+            Direction::Ltr => (left + shift + from, left + shift + to),
+            Direction::Rtl => (right - shift - to, right - shift - from),
+        };
+        let mut pen = line.parts.first().map_or(0.0, |p| match p.tab {
+            Some(_) => 0.0,
+            None => p.from,
+        });
+        for (k, part) in line.parts.iter().enumerate() {
+            if let Some((leader, s)) = part.tab {
+                let (x0, x1) = place(pen.min(part.from), part.from);
+                if let Some(style) = styles.get(s as usize).filter(|s| s.marks_space()) {
+                    self.mark(style, (x0, x1), baseline, self.faces[face].tall(size));
+                    self.rules(style, (x0, x1), baseline, size);
+                }
+                if leader == Some('_') {
+                    // A line: in many Arabic faces the sign does not reach
+                    // the next one.
+                    let gap = size * 0.1;
+                    if x1 - x0 > 3.0 * gap {
+                        self.draw(Draw::Line {
+                            from: (x0 + gap, baseline - size * 0.12),
+                            to: (x1 - gap, baseline - size * 0.12),
+                            width: (size * 0.055).max(0.4),
+                            color: styles.get(s as usize).map_or([0.0; 3], |s| s.color),
+                        });
+                    }
+                } else if let Some(sign) = leader {
+                    let sign = [(sign, s)];
+                    let wide = (self.faces[face].width(&text_of(&sign)) * size / 1000.0).max(0.5);
+                    // Counted from the page's edge, so that the dots of one
+                    // line stand under those of the line above it.
+                    let from = ((x0 + wide * 0.5) / wide).ceil() as i64;
+                    let to = ((x1 - wide * 0.5) / wide).floor() as i64;
+                    let many = usize::try_from(to - from).unwrap_or(0).min(MAX_LEADERS);
+                    let mut plain = styles.to_vec();
+                    if let Some(own) = plain.get_mut(s as usize) {
+                        // They are drawn level, whatever the tab is set in.
+                        own.underline = false;
+                        own.highlight = None;
+                        own.script = Script::Level;
+                    }
+                    self.draw_line(
+                        face,
+                        &sign.repeat(many),
+                        true,
+                        (from as f32 * wide, to as f32 * wide),
+                        baseline,
+                        size,
+                        BlockAlign::Start,
+                        Direction::Ltr,
+                        &plain,
+                    );
+                }
+            }
+            pen = part.to;
+            let (x0, x1) = place(part.from, part.to);
+            let fills = k + 1 == line.parts.len()
+                && align == BlockAlign::Justify
+                && part.align == TabAlign::Start;
+            let (bounds, how) = match (fills, part.align) {
+                (true, _) => (place(part.from, room), BlockAlign::Justify),
+                (_, TabAlign::End) => ((x0, x1), BlockAlign::End),
+                _ => ((x0, x1), BlockAlign::Start),
+            };
+            self.draw_line(
+                face,
+                &part.chars,
+                line.last,
+                bounds,
+                baseline,
+                size,
+                how,
+                dir,
+                styles,
+            );
+        }
+    }
+
+    /// The text marker behind what is set in `style`, over the line's height.
+    fn mark(&mut self, style: &Style, (x0, x1): (f32, f32), baseline: f32, (up, down): (f32, f32)) {
+        if let Some(color) = style.highlight.filter(|_| x1 > x0) {
+            self.draw(Draw::Fill {
+                rect: [x0, baseline - down, x1 - x0, up + down],
+                color,
+            });
+        }
+    }
+
+    /// The lines under and through what is set in `style`.
+    fn rules(&mut self, style: &Style, (x0, x1): (f32, f32), baseline: f32, size: f32) {
+        let rule = |y: f32| Draw::Line {
+            from: (x0, y),
+            to: (x1, y),
+            width: (size * 0.055).max(0.4),
+            color: style.color,
+        };
+        if style.underline {
+            self.draw(rule(baseline - size * 0.12));
+        }
+        if style.strike {
+            self.draw(rule(baseline + size * 0.26));
+        }
+    }
+
     /// `text` broken into lines no wider than `width` at `size`: at spaces,
     /// and inside a word only when the word alone is wider than the line.
     fn break_lines(
         &mut self,
         face: usize,
         text: &[SChar],
+        styles: &[Style],
         size: f32,
         width: f32,
         preserve: bool,
@@ -1249,7 +2189,7 @@ impl<'a> Typesetter<'a> {
                         _ => source.push((c, s)),
                     }
                 }
-                self.split_to_fit(face, &source, scale, max, &mut out);
+                self.split_to_fit(face, &source, styles, scale, max, &mut out);
             } else {
                 let source = collapse(hard);
                 let space = self.faces[face].width(" ") * scale;
@@ -1269,17 +2209,14 @@ impl<'a> Typesetter<'a> {
                         .map_or(source.len(), |p| i + p);
                     let word = &source[i..end];
                     i = end;
-                    let w = self.faces[face].width(&text_of(word)) * scale;
+                    let w = self.measure(face, word, styles) * scale;
                     if w > max {
                         if !current.is_empty() {
-                            out.push(Line {
-                                chars: std::mem::take(&mut current),
-                                last: false,
-                            });
+                            out.push(Line::of(std::mem::take(&mut current)));
                         }
-                        self.split_to_fit(face, word, scale, max, &mut out);
+                        self.split_to_fit(face, word, styles, scale, max, &mut out);
                         if let Some(last) = out.pop() {
-                            current_w = self.faces[face].width(&text_of(&last.chars)) * scale;
+                            current_w = self.measure(face, &last.chars, styles) * scale;
                             current = last.chars;
                         }
                     } else if current.is_empty() {
@@ -1290,26 +2227,17 @@ impl<'a> Typesetter<'a> {
                         current.extend_from_slice(word);
                         current_w += space + w;
                     } else {
-                        out.push(Line {
-                            chars: std::mem::replace(&mut current, word.to_vec()),
-                            last: false,
-                        });
+                        out.push(Line::of(std::mem::replace(&mut current, word.to_vec())));
                         current_w = w;
                     }
                     gap = None;
                 }
                 if !current.is_empty() {
-                    out.push(Line {
-                        chars: current,
-                        last: false,
-                    });
+                    out.push(Line::of(current));
                 }
             }
             if out.len() == start {
-                out.push(Line {
-                    chars: Vec::new(),
-                    last: false,
-                });
+                out.push(Line::of(Vec::new()));
             }
             if let Some(last) = out.last_mut() {
                 last.last = true;
@@ -1323,6 +2251,7 @@ impl<'a> Typesetter<'a> {
         &mut self,
         face: usize,
         text: &[SChar],
+        styles: &[Style],
         scale: f32,
         max: f32,
         out: &mut Vec<Line>,
@@ -1330,23 +2259,16 @@ impl<'a> Typesetter<'a> {
         let mut piece: Vec<SChar> = Vec::new();
         let mut piece_w = 0.0f32;
         for &(c, s) in text {
-            let mut buf = [0u8; 4];
-            let w = self.faces[face].width(c.encode_utf8(&mut buf)) * scale;
+            let w = self.measure(face, &[(c, s)], styles) * scale;
             if !piece.is_empty() && piece_w + w > max {
-                out.push(Line {
-                    chars: std::mem::take(&mut piece),
-                    last: false,
-                });
+                out.push(Line::of(std::mem::take(&mut piece)));
                 piece_w = 0.0;
             }
             piece.push((c, s));
             piece_w += w;
         }
         if !piece.is_empty() || out.is_empty() {
-            out.push(Line {
-                chars: piece,
-                last: false,
-            });
+            out.push(Line::of(piece));
         }
     }
 
@@ -1366,7 +2288,10 @@ impl<'a> Typesetter<'a> {
         dir: Direction,
         styles: &[Style],
     ) {
-        if line.iter().all(|c| c.0.is_whitespace()) {
+        let shows = |c: &SChar| {
+            !c.0.is_whitespace() || styles.get(c.1 as usize).is_some_and(Style::marks_space)
+        };
+        if !line.iter().any(shows) {
             return;
         }
         let text = text_of(line);
@@ -1515,16 +2440,6 @@ impl<'a> Typesetter<'a> {
             return;
         }
         let scale = size / 1000.0;
-        let natural = glyphs.iter().map(|g| g.x_advance).sum::<f32>() * scale;
-        let spaces = glyphs.iter().filter(|g| is_space(g)).count();
-        let room = right - left;
-        let justify = align == BlockAlign::Justify && !last && spaces > 0 && natural < room;
-        let (stretch, width) = if justify {
-            ((room - natural) / spaces as f32 / scale, room)
-        } else {
-            (0.0, natural)
-        };
-        let x = line_x(align, dir, left, right, width);
         // The style of each glyph; a glyph with no text of its own is part
         // of the cluster before it, and never starts a stretch.
         let mut glyph_style = Vec::with_capacity(glyphs.len());
@@ -1537,6 +2452,24 @@ impl<'a> Typesetter<'a> {
             };
             glyph_style.push(s);
         }
+        // What is raised or lowered is smaller, and takes as much less room.
+        let own_scale =
+            |s: u16| -> f32 { styles.get(s as usize).map_or(1.0, |s| s.script.scale()) };
+        let natural = glyphs
+            .iter()
+            .zip(&glyph_style)
+            .map(|(g, s)| g.x_advance * own_scale(*s))
+            .sum::<f32>()
+            * scale;
+        let spaces = glyphs.iter().filter(|g| is_space(g)).count();
+        let room = right - left;
+        let justify = align == BlockAlign::Justify && !last && spaces > 0 && natural < room;
+        let (stretch, width) = if justify {
+            ((room - natural) / spaces as f32 / scale, room)
+        } else {
+            (0.0, natural)
+        };
+        let x = line_x(align, dir, left, right, width);
         let own = Style {
             bold: false,
             italic: false,
@@ -1544,16 +2477,37 @@ impl<'a> Typesetter<'a> {
             strike: false,
             color: [0.0; 3],
             link: None,
+            script: Script::Level,
+            highlight: None,
         };
+        // A text marker goes behind all the letters, or it would cover the
+        // edge of the one before it.
+        if styles.iter().any(|s| s.highlight.is_some()) {
+            let tall = self.faces[face].tall(size);
+            let mut pen = x;
+            let mut k = 0;
+            while k < glyphs.len() {
+                let (s, from) = (glyph_style[k], pen);
+                while k < glyphs.len() && glyph_style[k] == s {
+                    let extra = if is_space(&glyphs[k]) { stretch } else { 0.0 };
+                    pen += (glyphs[k].x_advance * own_scale(s) + extra) * scale;
+                    k += 1;
+                }
+                if let Some(style) = styles.get(s as usize) {
+                    self.mark(style, (from, pen), baseline, tall);
+                }
+            }
+        }
         let mut pen = 0.0f32;
         let mut k = 0;
         while k < glyphs.len() {
             let s = glyph_style[k];
             let in_face = glyph_face[k];
             let (start, from) = (k, pen);
+            let small = own_scale(s);
             while k < glyphs.len() && glyph_style[k] == s && glyph_face[k] == in_face {
                 let extra = if is_space(&glyphs[k]) { stretch } else { 0.0 };
-                pen += (glyphs[k].x_advance + extra) * scale;
+                pen += (glyphs[k].x_advance * small + extra) * scale;
                 k += 1;
             }
             let style = styles.get(s as usize).unwrap_or(&own).clone();
@@ -1568,25 +2522,14 @@ impl<'a> Typesetter<'a> {
                 groups: inside,
                 glyphs: glyphs[start..k].to_vec(),
                 x: x0,
-                baseline,
-                size,
-                stretch,
+                baseline: baseline + style.script.rise() * size,
+                size: size * small,
+                stretch: stretch / small,
                 color: style.color,
                 bold: style.bold,
                 skew: if style.italic { ITALIC_SLANT } else { 0.0 },
             });
-            let rule = |y: f32| Draw::Line {
-                from: (x0, y),
-                to: (x1, y),
-                width: (size * 0.055).max(0.4),
-                color: style.color,
-            };
-            if style.underline {
-                self.draw(rule(baseline - size * 0.12));
-            }
-            if style.strike {
-                self.draw(rule(baseline + size * 0.26));
-            }
+            self.rules(&style, (x0, x1), baseline, size);
             if let Some(uri) = style.link {
                 self.draw(Draw::Link {
                     rect: [x0, baseline - size * 0.28, x1 - x0, size * 1.15],
@@ -1629,56 +2572,152 @@ impl<'a> Typesetter<'a> {
             }
         }
         let (line_h, baseline_off) = self.faces[face].line(size, b.spacing);
-        let (left, right) = match dir {
-            Direction::Rtl => (self.left(), self.right() - indent),
-            Direction::Ltr => (self.left() + indent, self.right()),
+        let first = match &b.typed {
+            Some(t) if t.first.is_finite() && b.marker.is_none() => {
+                (indent + t.first).clamp(0.0, (self.right() - self.left()) * 0.6)
+            }
+            _ => indent,
         };
-        let lines = self.break_lines(face, &chars, size, right - left, b.preserve);
-        if !self.at_top() {
-            self.y -= b.space_before.max(0.0);
+        let broken = |t: &mut Self, span: f32| match &b.typed {
+            Some(typed) => {
+                let room = LineRoom {
+                    first,
+                    start: indent,
+                    end: span,
+                };
+                t.break_typed(face, &chars, &styles, size, room, typed, dir)
+            }
+            None => t.break_lines(face, &chars, &styles, size, span - indent, b.preserve),
+        };
+        let span = self.right() - self.left();
+        let mut lines = broken(self, span);
+        // Columns of different widths: what goes on in a narrower one has to
+        // fit there.
+        if let Some(next) = self.next_column().filter(|next| *next < span - NEAR) {
+            if self.y - lines.len() as f32 * line_h < self.bottom() {
+                lines = broken(self, next);
+            }
         }
+        let border = b.border.unwrap_or_default();
+        let [above, below, start_edge, end_edge] =
+            [border.top, border.bottom, border.start, border.end].map(|e| e.and_then(usable_edge));
+        let thick = |e: &Option<Edge>| e.map_or(0.0, |e| e.rule.1 + e.space);
+        let (up, down) = (thick(&above), thick(&below));
+        let joined_from = self
+            .framed_to
+            .take()
+            .filter(|f| border.joined && f.0 == self.current && (f.2 - self.left()).abs() < NEAR)
+            .map(|f| f.1);
+        self.room_before(b.space_before);
         // A heading, or a short block, is not left alone at the foot of a page.
-        let whole = lines.len() as f32 * line_h;
+        let whole = lines.len() as f32 * line_h + up + down;
         let keep = if b.keep_with_next { next_line } else { 0.0 };
         if !self.at_top()
-            && self.y - whole - keep < self.bottom()
+            && self.y - whole - keep < self.bottom() - 0.01
             && (b.keep_with_next || lines.len() <= 2)
         {
             self.new_page();
         }
+        // The box of its frame and shade, which its first line may start before.
+        let pad = |e: &Option<Edge>, other: f32| e.map_or(other, |e| e.space + e.rule.1 / 2.0);
+        let around = |t: &Self| {
+            let bare = if b.shade.is_some() { size * 0.3 } else { 0.0 };
+            let (s, e) = (pad(&start_edge, bare), pad(&end_edge, bare));
+            let from = first.min(indent);
+            match dir {
+                Direction::Rtl => (t.left() - e, t.right() - from + s),
+                Direction::Ltr => (t.left() + from - s, t.right() + e),
+            }
+        };
+        let count = lines.len();
         for (k, line) in lines.iter().enumerate() {
-            if !self.at_top() && self.y - line_h < self.bottom() - 0.01 {
+            let over = if k == 0 { up } else { 0.0 };
+            let under = if k + 1 == count { down } else { 0.0 };
+            if !self.at_top() && self.y - over - line_h - under < self.bottom() - 0.01 {
                 self.new_page();
             }
+            let (left, right) = match dir {
+                Direction::Rtl => (self.left(), self.right() - indent),
+                Direction::Ltr => (self.left() + indent, self.right()),
+            };
+            let (box_left, box_right) = around(self);
+            let (top, foot) = (self.y, self.y - over - line_h - under);
             if let Some(color) = b.shade {
-                let pad = size * 0.3;
                 self.draw(Draw::Fill {
-                    rect: [
-                        left - pad,
-                        self.y - line_h,
-                        right - left + 2.0 * pad,
-                        line_h,
-                    ],
+                    rect: [box_left, foot, box_right - box_left, top - foot],
                     color,
                 });
             }
+            if b.border.is_some() {
+                let (at_start, at_end) = match dir {
+                    Direction::Rtl => (box_right, box_left),
+                    Direction::Ltr => (box_left, box_right),
+                };
+                let side_top = joined_from.filter(|_| k == 0).unwrap_or(top).max(top);
+                for (edge, x) in [(start_edge, at_start), (end_edge, at_end)] {
+                    if let Some(e) = edge {
+                        self.draw(Draw::Line {
+                            from: (x, side_top),
+                            to: (x, foot),
+                            width: e.rule.1,
+                            color: e.rule.0,
+                        });
+                    }
+                }
+                // As wide as the sides reach, for whole corners.
+                let corner = |e: &Option<Edge>| e.map_or(0.0, |e| e.rule.1 / 2.0);
+                let wide = match dir {
+                    Direction::Rtl => (
+                        box_left - corner(&end_edge),
+                        box_right + corner(&start_edge),
+                    ),
+                    Direction::Ltr => (
+                        box_left - corner(&start_edge),
+                        box_right + corner(&end_edge),
+                    ),
+                };
+                for (edge, y, drawn) in [(above, top, k == 0), (below, foot, k + 1 == count)] {
+                    if let Some(e) = edge.filter(|_| drawn) {
+                        let inside = e.rule.1 / 2.0;
+                        let y = if y == top { y - inside } else { y + inside };
+                        self.draw(Draw::Line {
+                            from: (wide.0, y),
+                            to: (wide.1, y),
+                            width: e.rule.1,
+                            color: e.rule.0,
+                        });
+                    }
+                }
+            }
+            self.y -= over;
             let baseline = self.y - baseline_off;
             let align = if b.preserve {
                 BlockAlign::Start
             } else {
                 b.align
             };
-            self.draw_line(
-                face,
-                &line.chars,
-                line.last,
-                (left, right),
-                baseline,
-                size,
-                align,
-                dir,
-                &styles,
-            );
+            // Its first line may start further in than the others, or before them.
+            let more = if k == 0 { first - indent } else { 0.0 };
+            if line.parts.is_empty() {
+                let bounds = match dir {
+                    Direction::Rtl => (left, right - more),
+                    Direction::Ltr => (left + more, right),
+                };
+                self.draw_line(
+                    face,
+                    &line.chars,
+                    line.last,
+                    bounds,
+                    baseline,
+                    size,
+                    align,
+                    dir,
+                    &styles,
+                );
+            } else {
+                let bounds = (self.left(), self.right());
+                self.draw_parts(face, line, bounds, baseline, size, align, dir, &styles);
+            }
             if k == 0 {
                 if let Some(marker) = b.marker.as_deref().filter(|m| !m.trim().is_empty()) {
                     let mface = self.face_for(marker);
@@ -1704,8 +2743,11 @@ impl<'a> Typesetter<'a> {
                     );
                 }
             }
-            self.y -= line_h;
+            self.y -= line_h + under;
             self.cut();
+        }
+        if b.border.is_some() {
+            self.framed_to = Some((self.current, self.y, self.left()));
         }
         self.y -= b.space_after.max(0.0);
     }
@@ -1727,9 +2769,7 @@ impl<'a> Typesetter<'a> {
     }
 
     fn rule(&mut self) {
-        if !self.at_top() {
-            self.y -= 6.0;
-        }
+        self.room_before(6.0);
         if self.y - 1.0 < self.bottom() {
             self.new_page();
         }
@@ -1780,14 +2820,12 @@ impl<'a> Typesetter<'a> {
         };
         let (max_w, max_h) = (
             (self.right() - self.left()).max(1.0),
-            (self.area.top - self.area.bottom - below).max(1.0),
+            (self.page_room() - below).max(1.0),
         );
         let fit = (max_w / w).min(max_h / h).min(1.0);
         w *= fit;
         h *= fit;
-        if !self.at_top() {
-            self.y -= b.space_before.max(0.0);
-        }
+        self.room_before(b.space_before);
         if !self.at_top() && self.y - h < self.bottom() {
             self.new_page();
         }
@@ -1868,7 +2906,7 @@ impl<'a> Typesetter<'a> {
         // may take of one.
         let tallest = match self.cell_room {
             Some(room) => room,
-            None => self.area.top - self.area.bottom,
+            None => self.page_room(),
         };
         let mut laid: Vec<Vec<LaidCell>> = Vec::with_capacity(t.rows.len());
         for (r, row) in t.rows.iter().enumerate() {
@@ -1907,7 +2945,7 @@ impl<'a> Typesetter<'a> {
                 };
                 let lines = if c.blocks.is_empty() {
                     let chars: Vec<SChar> = c.text.chars().map(|ch| (ch, 0)).collect();
-                    self.break_lines(face, &chars, cell_size, inner.max(cell_size), false)
+                    self.break_lines(face, &chars, &[], cell_size, inner.max(cell_size), false)
                 } else {
                     Vec::new()
                 };
@@ -2048,9 +3086,8 @@ impl<'a> Typesetter<'a> {
             }
         }
         let head = &laid[..repeated];
-        if !self.at_top() {
-            self.y -= t.space_before.max(0.0);
-        }
+        self.room_before(t.space_before);
+        let outer = self.table_left.replace(self.left());
         // The rows left of a group kept together, and the cells drawn over it.
         let mut kept = 0usize;
         let mut waiting: Vec<(usize, usize, f32)> = Vec::new();
@@ -2149,6 +3186,7 @@ impl<'a> Typesetter<'a> {
             }
             kept -= 1;
         }
+        self.table_left = outer;
         self.y -= t.space_after.max(0.0);
     }
 
@@ -2190,13 +3228,13 @@ impl<'a> Typesetter<'a> {
                 FrameAnchor::Middle => slack / 2.0,
                 FrameAnchor::Bottom => slack,
             };
-        if let (Some(first), Some(page)) = (c.pieces.get(from), self.pages.get_mut(self.current)) {
+        if let Some(first) = c.pieces.get(from) {
             let dy = top - CELL_PAD.1 - first.top;
             for piece in c.pieces.iter().skip(from).take(take) {
                 for d in &piece.draws {
                     let mut d = d.clone();
                     d.shift(dy);
-                    page.draws.push(d);
+                    self.put(d);
                 }
             }
         }
@@ -2207,6 +3245,8 @@ impl<'a> Typesetter<'a> {
             strike: false,
             color: c.color,
             link: None,
+            script: Script::Level,
+            highlight: None,
         }];
         // A smaller cell's lines sit in the middle of the table's.
         let own = self.faces[c.face].line(c.size, 1.0);
@@ -2318,6 +3358,9 @@ impl<'a> Typesetter<'a> {
             return 0.0;
         }
         let saved = (self.area, self.y, self.framed);
+        // The page's columns are not the frame's.
+        let columns = self.columns.take();
+        let table_left = self.table_left.take();
         self.area = area;
         self.y = area.top;
         self.framed = true;
@@ -2332,7 +3375,12 @@ impl<'a> Typesetter<'a> {
                     block: Arc::new(d.clone()),
                     origin: (area.left, self.y),
                 }),
-                Block::Frame(_) | Block::Page(_) | Block::Section(_) | Block::PageBreak => {}
+                Block::Columns(c) => self.in_columns(c),
+                Block::Frame(_)
+                | Block::Page(_)
+                | Block::Section(_)
+                | Block::PageBreak
+                | Block::ColumnBreak => {}
             }
         }
         let used = area.top - self.y;
@@ -2351,6 +3399,7 @@ impl<'a> Typesetter<'a> {
             }
         }
         (self.area, self.y, self.framed) = saved;
+        (self.columns, self.table_left) = (columns, table_left);
         used
     }
 
@@ -2453,6 +3502,50 @@ impl<'a> Typesetter<'a> {
             self.layout_in(footer_area(&setup), &footer, FrameAnchor::Bottom);
         }
         self.report = counted;
+    }
+
+    /// The frame round each page that has one, under what is on it.
+    fn page_borders(&mut self) {
+        for page in &mut self.pages {
+            let Some(border) = page.setup.border else {
+                continue;
+            };
+            let on = match border.on {
+                BorderedPages::All => true,
+                BorderedPages::First => page.first,
+                BorderedPages::NotFirst => !page.first,
+            };
+            if !on {
+                continue;
+            }
+            let (w, h) = (page.setup.width, page.setup.height);
+            // The middle of each line, and how far it reaches past a corner.
+            let [top, right, bottom, left] = border.sides;
+            let at = |e: Option<Edge>| e.map_or(0.0, |e| e.space + e.rule.1 / 2.0);
+            let half = |e: Option<Edge>| e.map_or(0.0, |e| e.rule.1 / 2.0);
+            let (x0, x1) = (at(left), w - at(right));
+            let (y0, y1) = (at(bottom), h - at(top));
+            let (a, b) = (x0 - half(left), x1 + half(right));
+            let (c, d) = (y0 - half(bottom), y1 + half(top));
+            let lines = [
+                (top, (a, y1), (b, y1)),
+                (right, (x1, c), (x1, d)),
+                (bottom, (a, y0), (b, y0)),
+                (left, (x0, c), (x0, d)),
+            ];
+            // A page filled with a colour has that under its frame.
+            let under = usize::from(matches!(page.draws.first(), Some(Draw::Fill { rect, .. })
+                if rect[2] >= w && rect[3] >= h));
+            let lines = lines.into_iter().filter_map(|(edge, from, to)| {
+                edge.map(|e| Draw::Line {
+                    from,
+                    to,
+                    width: e.rule.1,
+                    color: e.rule.0,
+                })
+            });
+            page.draws.splice(under..under, lines);
+        }
     }
 }
 
@@ -2797,8 +3890,9 @@ pub fn create_document(source: &DocumentSource) -> Result<(Vec<u8>, CreateReport
     for block in source.blocks {
         match block {
             Block::Text(b) => count(&b.plain(), b.dir),
-            Block::Frame(f) => {
-                for inner in &f.blocks {
+            Block::Frame(FrameBlock { blocks, .. })
+            | Block::Columns(ColumnsBlock { blocks, .. }) => {
+                for inner in blocks {
                     if let Block::Text(b) = inner {
                         count(&b.plain(), b.dir);
                     }
@@ -2836,38 +3930,19 @@ pub fn create_document(source: &DocumentSource) -> Result<(Vec<u8>, CreateReport
         cell_room: None,
         depth: 0,
         cuts: Vec::new(),
+        columns: None,
+        table_left: None,
+        framed_to: None,
     };
     t.new_page();
-    for (k, block) in source.blocks.iter().enumerate() {
-        match block {
-            Block::Text(b) => {
-                let next = if b.keep_with_next {
-                    t.first_line(source.blocks.get(k + 1))
-                } else {
-                    0.0
-                };
-                t.text(b, next);
-            }
-            Block::Table(b) => t.table(b),
-            Block::Image(b) => t.image(b),
-            Block::Frame(f) => t.frame(f),
-            Block::Page(p) => t.page(p),
-            Block::Section(f) => t.begin_section(f),
-            Block::PageBreak => {
-                if !t.pages[t.current].draws.is_empty() || !t.at_top() {
-                    t.new_page();
-                }
-            }
-            Block::Rule => t.rule(),
-            Block::Drawing(_) => {}
-        }
-    }
+    t.flow(source.blocks);
     // A break at the very end leaves no empty page behind it.
     if t.pages.len() > 1 && t.pages.last().is_some_and(|p| p.draws.is_empty()) {
         t.pages.pop();
         t.current = t.pages.len() - 1;
     }
     t.furniture();
+    t.page_borders();
     let Typesetter {
         mut doc,
         faces,

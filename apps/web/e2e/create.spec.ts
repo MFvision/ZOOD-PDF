@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import { strToU8, zipSync } from 'fflate';
 import { chooseTool, documentStatus, test } from './helpers';
 import { lettersOf, pagesOf } from './pdfBytes';
+import type { Letter } from './pdfBytes';
 import { damagedScan } from './quickHost';
 import { openQuick } from './quickWindow';
 
@@ -162,6 +163,66 @@ test.describe('Create PDF makes a PDF of other files, here on this device', () =
         return [cells[k]![1], Math.abs(before - after) < 4 ? 'middle' : before < 4 ? 'left' : after < 4 ? 'right' : `${before} from the left`];
       });
       expect(sides).toEqual(cells.map(([, words, side]) => [words, side]));
+    });
+  }
+
+  // L236, L237: a tab was one blank, so the two signatures of a contract ran
+  // together and a list of contents lost its dots and its numbers' edge; and
+  // 10² was set level, read as 102, or in an Arabic line as 210.
+  for (const arabic of [false, true]) {
+    test(`a Word contract keeps its signatures, contents and powers in place in ${arabic ? 'Arabic' : 'English'}`, async ({ page, stayLocal: _ }) => {
+      const words = arabic ? ['الطرف', 'ثاني', 'عمر', 'هدى', 'المقدمة', 'القيمة 10'] : ['First', 'Second', 'Omar', 'Huda', 'Opening', 'Worth 10'];
+      const run = (text: string, props = '') =>
+        `<w:r><w:rPr>${props}${arabic && !props ? '<w:rtl/>' : ''}</w:rPr>${text.split('\t').map((t) => `<w:t xml:space="preserve">${t}</w:t>`).join('<w:tab/>')}</w:r>`;
+      const line = (runs: string, stops = '') => `<w:p><w:pPr>${stops ? `<w:tabs>${stops}</w:tabs>` : ''}${arabic ? '<w:bidi/>' : ''}</w:pPr>${runs}</w:p>`;
+      const side = '<w:tab w:val="left" w:pos="5000"/>';
+      const edge = '<w:tab w:val="right" w:leader="dot" w:pos="8000"/>';
+      const file = zipSync({
+        'word/document.xml': strToU8(
+          `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>` +
+            line(run(`${words[4]}\t7`), edge) +
+            line(run(`${words[5]}`) + run('2', '<w:vertAlign w:val="superscript"/>')) +
+            line(run(`${words[0]}\t${words[1]}`), side) +
+            line(run(`${words[2]}\t${words[3]}`), side) +
+            '<w:sectPr><w:pgSz w:w="12000" w:h="16000"/><w:pgMar w:top="1000" w:right="1000" w:bottom="1000" w:left="1000"/></w:sectPr></w:body></w:document>',
+        ),
+      });
+      await page.goto('/');
+      const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Create PDF…' }).click()]);
+      await chooser.setFiles([{ name: 'contract.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(file) }]);
+      await expect(status(page)).toHaveText('Made “contract.pdf”.', { timeout: 60_000 });
+      const [download] = await Promise.all([
+        page.waitForEvent('download', { timeout: 60_000 }),
+        page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
+      ]);
+      const path = test.info().outputPath('contract.pdf');
+      await download.saveAs(path);
+      // Each line's letters, from the top of the page, as they stand on it.
+      const lines: Letter[][] = [];
+      for (const letter of (await lettersOf(path)).sort((a, b) => b.bottom - a.bottom)) {
+        const last = lines.at(-1);
+        // A power stands a little above its line, a dot of a letter under it.
+        if (last && last[0]!.bottom - letter.bottom < 12) last.push(letter);
+        else lines.push([letter]);
+      }
+      expect(lines).toHaveLength(4);
+      // How far from the side the text starts on: 50 points in, on paper 600 wide.
+      const from = (letter: Letter) => (arabic ? 550 - letter.right : letter.left - 50);
+      const [contents, worth, ...sides] = lines.map((one) => one.sort((a, b) => from(a) - from(b)));
+      const number = contents!.at(-1)!;
+      expect(number.char).toBe('7');
+      expect(Math.abs(from(number) + (number.right - number.left) - 400)).toBeLessThan(3);
+      expect(contents!.filter((one) => one.char === '.').length).toBeGreaterThan(50);
+      for (const one of sides) {
+        // The first letter after the widest gap.
+        const gaps = one.slice(1).map((letter, k) => from(letter) - from(one[k]!));
+        const second = one[gaps.indexOf(Math.max(...gaps)) + 1]!;
+        expect(Math.abs(from(second) - 250)).toBeLessThan(4);
+      }
+      const digits = worth!.filter((one) => /[0-9]/.test(one.char)).sort((a, b) => a.left - b.left);
+      expect(digits.map((one) => one.char).join('')).toBe('102');
+      expect(digits[2]!.bottom).toBeGreaterThan(digits[1]!.bottom + 2);
+      expect(digits[2]!.top - digits[2]!.bottom).toBeLessThan((digits[1]!.top - digits[1]!.bottom) * 0.8);
     });
   }
 

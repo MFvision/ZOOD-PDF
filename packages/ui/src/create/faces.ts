@@ -43,7 +43,7 @@ function visit(blocks: readonly Block[], note: (family: string | undefined, text
         if (cell.blocks) visit(cell.blocks, note);
         else note(cell.font ?? block.font, cell.text);
       }
-    } else if (block.type === 'frame') visit(block.blocks, note);
+    } else if (block.type === 'frame' || block.type === 'columns') visit(block.blocks, note);
     else if (block.type === 'section') {
       for (const f of [block, block.first, block.even]) for (const list of [f?.header, f?.footer]) if (list) visit(list, note);
     }

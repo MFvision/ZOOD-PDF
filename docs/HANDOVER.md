@@ -9,6 +9,33 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Word to PDF: tabs, powers, the text marker, frames and columns (2027-01-02, L236, L237, L239 and the Word half of L240 of `docs/bugs/BUGS.md`)
+
+A tab was one blank, so the two signatures of a contract ran together and a list of contents lost
+its dots and the edge of its numbers. 10² was set level and read 102, and in an Arabic line 210;
+H₂O read 2OH. The text marker, a frame round a paragraph and the frame round the page were left
+out, and a section in columns came out as one.
+
+- **The engine** (`warraq-pdf/src/create.rs`) breaks a line with tabs itself: stops on the left,
+  right, middle or the decimal point, with dots, dashes or a line before them, and the even stops
+  after the last one. A tab is measured from the side the text starts on, so Arabic needs nothing of
+  its own. Columns are a block (`{type: "columns"}`, `Typesetter::in_columns`): what stands before
+  the end of a section is shared out level, as Word does, and a column break is honoured.
+- **The Word reader** (`create/docx.ts`) reads the stops of a style and of a paragraph as one list,
+  the first line's indent, the alignment tab of newer headers (`w:ptab`), the marker, raised and
+  lowered letters, frames (neighbours with the same one share it) and the page's frame.
+- **Arabic.** A number or a Latin word of which only a piece is marked left to right stays one piece
+  (`isolateLtrRuns`): Word marks the 2 of 10² by itself.
+
+**Chosen.** A double, dashed or picture frame is one plain line of its colour. A line of underscores
+is drawn, because the underscores of Arabic faces do not join. Letters raised by a distance of their
+own (`w:position`) are set level, as before.
+
+**Checked on Linux only:** `word_layout.rs`, `docx.layout.test.ts`, `create.spec.ts` (the page's
+letters read by Chrome's reader, in both languages) and pictures beside LibreOffice's. Not compared
+with Microsoft Word itself. The iPhone gets it only when its `converter.js`
+(`pnpm --filter @warraq/ui build:phone-converter`) and its engine are built again from this code.
+
 ## Redact on the computer: the file's earlier versions go with the save (2027-01-01)
 
 After a redaction was saved, File › Versions still held the file from before it, one click away, and

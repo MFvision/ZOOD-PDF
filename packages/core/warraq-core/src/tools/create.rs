@@ -7,10 +7,11 @@
 //! - `create.images`: pictures, one to a page (each page of a TIFF).
 use serde::Deserialize;
 use warraq_pdf::create::{
-    create_document, create_from_pictures, Block, BlockAlign, BlockDir, CellBorders,
-    DocumentSource, FileInfo, FrameAnchor, FrameBlock, Furniture, ImageBlock, PageBlock,
-    PageNumbers, PageSetup, PaperTurn, PicturePaper, PictureSetup, TableBlock, TableCell,
-    TextBlock, TextRun,
+    create_document, create_from_pictures, Block, BlockAlign, BlockDir, BorderedPages, CellBorders,
+    Column, ColumnsBlock, DocumentSource, Edge, FileInfo, FrameAnchor, FrameBlock, Furniture,
+    ImageBlock, PageBlock, PageBorder, PageNumbers, PageSetup, PaperTurn, ParagraphBorder,
+    PicturePaper, PictureSetup, Script, TabAlign, TabStop, TableBlock, TableCell, TextBlock,
+    TextRun, Typed,
 };
 use warraq_pdf::drawing::{DrawingBlock, Shape, Stroke};
 
@@ -34,6 +35,125 @@ struct Page {
     header: f32,
     #[serde(default = "half_inch")]
     footer: f32,
+    /// A frame round it, each side so far inside the page's edge.
+    #[serde(default)]
+    border: Option<PageBorderArgs>,
+}
+
+#[derive(Deserialize)]
+struct PageBorderArgs {
+    #[serde(default)]
+    top: Option<EdgeArgs>,
+    #[serde(default)]
+    right: Option<EdgeArgs>,
+    #[serde(default)]
+    bottom: Option<EdgeArgs>,
+    #[serde(default)]
+    left: Option<EdgeArgs>,
+    #[serde(default)]
+    on: PagesArgs,
+}
+
+/// The pages of a section that have its frame.
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum PagesArgs {
+    #[default]
+    All,
+    First,
+    NotFirst,
+}
+
+/// A line beside something, `space` from it.
+#[derive(Deserialize)]
+struct EdgeArgs {
+    color: String,
+    #[serde(default = "one")]
+    width: f32,
+    #[serde(default)]
+    space: f32,
+}
+
+fn edge(e: &Option<EdgeArgs>) -> Option<Edge> {
+    let e = e.as_ref()?;
+    Some(Edge {
+        rule: (colour(&e.color)?, e.width),
+        space: e.space,
+    })
+}
+
+/// The lines round a paragraph.
+#[derive(Deserialize)]
+struct ParagraphBorderArgs {
+    #[serde(default)]
+    top: Option<EdgeArgs>,
+    #[serde(default)]
+    bottom: Option<EdgeArgs>,
+    #[serde(default)]
+    start: Option<EdgeArgs>,
+    #[serde(default)]
+    end: Option<EdgeArgs>,
+    /// One frame with the paragraph before it.
+    #[serde(default)]
+    joined: bool,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum TabAlignArgs {
+    #[default]
+    Start,
+    Center,
+    End,
+    Decimal,
+}
+
+#[derive(Deserialize)]
+struct TabArgs {
+    at: f32,
+    /// `at` is a share of the line, 0 to 1.
+    #[serde(default)]
+    part: bool,
+    #[serde(default)]
+    align: TabAlignArgs,
+    /// The sign that fills the way to it.
+    #[serde(default)]
+    leader: Option<char>,
+}
+
+impl TabArgs {
+    fn stop(&self) -> Option<TabStop> {
+        (self.at.is_finite() && self.at >= 0.0).then(|| TabStop {
+            at: self.at,
+            part: self.part,
+            align: match self.align {
+                TabAlignArgs::Start => TabAlign::Start,
+                TabAlignArgs::Center => TabAlign::Center,
+                TabAlignArgs::End => TabAlign::End,
+                TabAlignArgs::Decimal => TabAlign::Decimal,
+            },
+            leader: self.leader.filter(|c| ".-_·".contains(*c)),
+        })
+    }
+}
+
+/// The most tab stops a paragraph has: Word's own limit is 64.
+const MAX_TABS: usize = 64;
+
+#[derive(Deserialize)]
+struct ColumnArgs {
+    width: f32,
+    #[serde(default)]
+    gap: f32,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+enum ScriptArgs {
+    #[default]
+    Level,
+    Super,
+    Sub,
 }
 
 impl Page {
@@ -44,6 +164,14 @@ impl Page {
             margins: self.margins,
             header: self.header,
             footer: self.footer,
+            border: self.border.as_ref().map(|b| PageBorder {
+                sides: [&b.top, &b.right, &b.bottom, &b.left].map(edge),
+                on: match b.on {
+                    PagesArgs::All => BorderedPages::All,
+                    PagesArgs::First => BorderedPages::First,
+                    PagesArgs::NotFirst => BorderedPages::NotFirst,
+                },
+            }),
         }
     }
 }
@@ -140,6 +268,12 @@ struct Run {
     color: Option<String>,
     #[serde(default)]
     link: Option<String>,
+    /// Smaller, and above or below the line.
+    #[serde(default)]
+    script: ScriptArgs,
+    /// A text marker's colour.
+    #[serde(default)]
+    highlight: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -294,6 +428,18 @@ enum BlockArgs {
         /// Into the document's faces.
         #[serde(default)]
         face: Option<usize>,
+        /// A word processor's paragraph: its spaces kept, its tabs at their
+        /// stops. The three after it are for such a one only.
+        #[serde(default)]
+        typed: bool,
+        #[serde(default)]
+        tabs: Vec<TabArgs>,
+        #[serde(default = "half_inch")]
+        tab_every: f32,
+        #[serde(default)]
+        first_indent: f32,
+        #[serde(default)]
+        border: Option<ParagraphBorderArgs>,
     },
     Table {
         #[serde(default)]
@@ -386,6 +532,22 @@ enum BlockArgs {
         numbers: Numbers,
     },
     PageBreak,
+    ColumnBreak,
+    /// Text in columns.
+    Columns {
+        columns: Vec<ColumnArgs>,
+        /// The first is on the right.
+        #[serde(default)]
+        rtl: bool,
+        /// A line between them.
+        #[serde(default)]
+        line: bool,
+        /// Equally long where they end.
+        #[serde(default)]
+        balance: bool,
+        #[serde(default)]
+        blocks: Vec<BlockArgs>,
+    },
     Rule,
 }
 
@@ -527,6 +689,11 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             shade,
             preserve,
             face,
+            typed,
+            tabs,
+            tab_every,
+            first_indent,
+            border,
         } => Block::Text(TextBlock {
             text,
             runs: runs
@@ -539,6 +706,12 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
                     strike: r.strike,
                     color: r.color.as_deref().and_then(colour),
                     link: r.link,
+                    script: match r.script {
+                        ScriptArgs::Level => Script::Level,
+                        ScriptArgs::Super => Script::Super,
+                        ScriptArgs::Sub => Script::Sub,
+                    },
+                    highlight: r.highlight.as_deref().and_then(colour),
                 })
                 .collect(),
             size,
@@ -556,6 +729,22 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             shade: shade.as_deref().and_then(colour),
             preserve,
             face,
+            typed: typed.then(|| Typed {
+                tabs: tabs
+                    .iter()
+                    .filter_map(TabArgs::stop)
+                    .take(MAX_TABS)
+                    .collect(),
+                every: tab_every,
+                first: first_indent,
+            }),
+            border: border.map(|b| ParagraphBorder {
+                top: edge(&b.top),
+                bottom: edge(&b.bottom),
+                start: edge(&b.start),
+                end: edge(&b.end),
+                joined: b.joined,
+            }),
         }),
         BlockArgs::Table {
             widths,
@@ -669,6 +858,29 @@ fn block(b: BlockArgs, nested: bool) -> Option<Block> {
             numbers: numbers.into(),
         }),
         BlockArgs::PageBreak if !nested => Block::PageBreak,
+        BlockArgs::ColumnBreak if !nested => Block::ColumnBreak,
+        BlockArgs::Columns {
+            columns,
+            rtl,
+            line,
+            balance,
+            blocks,
+        } => Block::Columns(ColumnsBlock {
+            columns: columns
+                .iter()
+                .map(|c| Column {
+                    width: c.width,
+                    gap: c.gap,
+                })
+                .collect(),
+            rtl,
+            line,
+            balance,
+            blocks: blocks
+                .into_iter()
+                .filter_map(|b| block(b, nested))
+                .collect(),
+        }),
         BlockArgs::Rule => Block::Rule,
         _ => return None,
     })

@@ -85,7 +85,7 @@ export const MAX_LETTERS = 3_000_000;
 function lettersOf(block: Block): number {
   if (block.type === 'text') return block.runs ? block.runs.reduce((sum, run) => sum + run.text.length, 0) : block.text.length;
   if (block.type === 'table') return block.rows.reduce((sum, row) => sum + row.reduce((s, cell) => s + cell.text.length, 0), 0);
-  if (block.type === 'frame') return block.blocks.reduce((sum, inner) => sum + lettersOf(inner), 0);
+  if (block.type === 'frame' || block.type === 'columns') return block.blocks.reduce((sum, inner) => sum + lettersOf(inner), 0);
   return 0;
 }
 
@@ -97,9 +97,19 @@ function lettersOf(block: Block): number {
  */
 export function withinLimits(read: ReadDocument): ReadDocument {
   let letters = 0;
+  let many = 0;
   let k = 0;
-  for (; k < read.blocks.length && k < MAX_BLOCKS; k += 1) {
-    letters += lettersOf(read.blocks[k]!);
+  for (; k < read.blocks.length && many < MAX_BLOCKS; k += 1) {
+    const block = read.blocks[k]!;
+    const inside = block.type === 'columns' ? withinLimits({ ...read, blocks: block.blocks }) : null;
+    const own = lettersOf(block);
+    if (block.type === 'columns' && inside && (inside.blocks !== block.blocks || letters + own > MAX_LETTERS)) {
+      // A section in columns is one block, however long it is: its first part.
+      const kept = letters + own > MAX_LETTERS && letters > 0 ? [] : [{ ...block, blocks: inside.blocks }];
+      return { ...read, blocks: [...read.blocks.slice(0, k), ...kept], truncated: true };
+    }
+    letters += own;
+    many += block.type === 'columns' ? block.blocks.length : 1;
     if (letters > MAX_LETTERS) break;
   }
   if (k === read.blocks.length) return read;
@@ -297,7 +307,7 @@ async function createDocument(
   const { result, blobs: out } = await env.callStatic<{ pages: number; missingGlyphs: number; picturesLeftOut: number }>(
     'create.document',
     {
-      page: { width, height, margins, header: own?.header ?? 36, footer: own?.footer ?? 36 },
+      page: { width, height, margins, header: own?.header ?? 36, footer: own?.footer ?? 36, ...(own?.border ? { border: own.border } : {}) },
       blocks: faces.blocks,
       header: faces.header,
       footer: faces.footer,

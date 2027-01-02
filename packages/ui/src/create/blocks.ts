@@ -19,6 +19,48 @@ export interface TextRun {
   color?: string;
   /** Web or mail addresses only; the core drops any other. */
   link?: string;
+  /** Smaller, and raised (the 2 of 10²) or lowered (the 2 of H₂O). */
+  script?: 'super' | 'sub';
+  /** A text marker's colour behind it, `#rrggbb`. */
+  highlight?: string;
+}
+
+/** Where a tab goes, from the side its paragraph starts on. */
+export interface TabStop {
+  /** Points; with `part`, a share of the line from 0 to 1. */
+  at: number;
+  part?: boolean;
+  /** What follows starts there, stands about it, ends there, or has its decimal point there. */
+  align?: 'start' | 'center' | 'end' | 'decimal';
+  /** What fills the way to it: a list of contents' dots. */
+  leader?: '.' | '-' | '_' | '·';
+}
+
+/** A line beside something: `#rrggbb`, and points; `space` between the two. */
+export interface EdgeLine {
+  color: string;
+  width: number;
+  space?: number;
+}
+
+/** The lines round a paragraph; start and end follow its direction. */
+export interface ParagraphBorder {
+  top?: EdgeLine;
+  bottom?: EdgeLine;
+  start?: EdgeLine;
+  end?: EdgeLine;
+  /** One frame with the paragraph before it: its sides run on from there. */
+  joined?: boolean;
+}
+
+/** The lines round a page, each so far inside its edge. */
+export interface PageBorder {
+  top?: EdgeLine;
+  right?: EdgeLine;
+  bottom?: EdgeLine;
+  left?: EdgeLine;
+  /** Which of a section's pages have it; all when absent. */
+  on?: 'first' | 'notFirst';
 }
 
 export interface TextBlock {
@@ -47,6 +89,17 @@ export interface TextBlock {
   shade?: string;
   /** Spaces and line breaks exactly as written. */
   preserve?: boolean;
+  /**
+   * A word processor's paragraph: each space kept, and its tabs at their
+   * stops. Otherwise white space of any length is one space.
+   */
+  typed?: boolean;
+  /** Its tab stops, and points between the ones past the last of them; 36 when absent (`typed` only). */
+  tabs?: TabStop[];
+  tabEvery?: number;
+  /** Its first line's indent over the others', in points; negative when they hang (`typed` only). */
+  firstIndent?: number;
+  border?: ParagraphBorder;
   /** The family the source sets it in ("Arial"), for its face to be found. */
   font?: string;
   /** Into the document's faces: set by `createPdf` from `font`. */
@@ -174,6 +227,22 @@ export interface PageBlock {
   header?: number;
   footer?: number;
   background?: string;
+  border?: PageBorder;
+}
+
+/** Text in columns: down the first, then the next. */
+export interface ColumnsBlock {
+  type: 'columns';
+  /** In the order they are read: points wide, and points to the next. */
+  columns: { width: number; gap?: number }[];
+  /** The first is on the right. */
+  rtl?: boolean;
+  /** A line between them. */
+  line?: boolean;
+  /** Equally long where they end, for what comes under them. */
+  balance?: boolean;
+  /** No columns, pages or sections. */
+  blocks: Block[];
 }
 
 /** A header and a footer. */
@@ -195,7 +264,19 @@ export interface SectionBlock extends Furniture {
   numbers?: 'lowerRoman' | 'upperRoman' | 'lowerLetter' | 'upperLetter' | 'arabicIndic';
 }
 
-export type Block = TextBlock | TableBlock | ImageBlock | DrawingBlock | FrameBlock | PageBlock | SectionBlock | { type: 'pageBreak' } | { type: 'rule' };
+export type Block =
+  | TextBlock
+  | TableBlock
+  | ImageBlock
+  | DrawingBlock
+  | FrameBlock
+  | PageBlock
+  | SectionBlock
+  | ColumnsBlock
+  | { type: 'pageBreak' }
+  /** To the next column, or the next page where there are none. */
+  | { type: 'columnBreak' }
+  | { type: 'rule' };
 
 /** In a header or footer's text: the page's number, and the number of pages. */
 export const PAGE_NUMBER = '\uE000';
@@ -217,6 +298,7 @@ export interface SourcePage {
   /** From the top edge to the header, and from the bottom edge to the footer. */
   header?: number;
   footer?: number;
+  border?: PageBorder;
 }
 
 /** A document read into blocks. */
@@ -244,14 +326,14 @@ export function blockText(block: TextBlock): string {
   return block.runs ? block.runs.map((run) => run.text).join('') : block.text;
 }
 
-/** `blocks` with `change` made to each list of blocks they hold: a cell's, a frame's, a section's headers and footers. */
+/** `blocks` with `change` made to each list of blocks they hold: a cell's, a frame's, columns', a section's headers and footers. */
 export function mapInside(blocks: readonly Block[], change: (list: Block[]) => Block[]): Block[] {
   const pair = (f: Furniture): Furniture => ({
     ...(f.header ? { header: change(f.header) } : {}),
     ...(f.footer ? { footer: change(f.footer) } : {}),
   });
   return blocks.map((block): Block => {
-    if (block.type === 'frame') return { ...block, blocks: change(block.blocks) };
+    if (block.type === 'frame' || block.type === 'columns') return { ...block, blocks: change(block.blocks) };
     if (block.type === 'section') {
       return { ...block, ...pair(block), ...(block.first ? { first: pair(block.first) } : {}), ...(block.even ? { even: pair(block.even) } : {}) };
     }
@@ -280,7 +362,7 @@ export function dominantDirection(blocks: readonly Block[]): 'rtl' | 'ltr' {
     for (const block of list) {
       if (block.type === 'text') count(blockText(block), block.dir);
       if (block.type === 'table') for (const cell of block.rows.flat()) count(cell.text, cell.dir ?? block.dir);
-      if (block.type === 'frame') visit(block.blocks);
+      if (block.type === 'frame' || block.type === 'columns') visit(block.blocks);
     }
   };
   visit(blocks);
@@ -296,7 +378,9 @@ export function mergeRuns(runs: readonly TextRun[]): TextRun[] {
     !!a.underline === !!b.underline &&
     !!a.strike === !!b.strike &&
     a.color === b.color &&
-    a.link === b.link;
+    a.link === b.link &&
+    a.script === b.script &&
+    a.highlight === b.highlight;
   for (const run of runs) {
     if (run.text.length === 0) continue;
     const last = out[out.length - 1];
@@ -313,6 +397,6 @@ export function mergeRuns(runs: readonly TextRun[]): TextRun[] {
 export function withRuns(block: Omit<TextBlock, 'text' | 'runs'>, runs: readonly TextRun[]): TextBlock {
   const merged = mergeRuns(runs);
   const text = merged.map((run) => run.text).join('');
-  const plain = merged.every((run) => !run.bold && !run.italic && !run.underline && !run.strike && !run.color && !run.link);
+  const plain = merged.every((run) => !run.bold && !run.italic && !run.underline && !run.strike && !run.color && !run.link && !run.script && !run.highlight);
   return plain ? { ...block, text } : { ...block, text, runs: merged };
 }
