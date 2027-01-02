@@ -69,7 +69,9 @@ struct QuickStrip: View {
         .overlay(alignment: .bottom) { Divider() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("document.quick")
-        .task(id: model.revision) { fillable = FormAutofill.hasTextFields(model.pdf) }
+        // Before the strip is first drawn, not after: Autofill came in a moment
+        // later and pushed Summarize away from under the finger.
+        .onChange(of: model.revision, initial: true) { fillable = FormAutofill.hasTextFields(model.pdf) }
     }
 
     private func row(icons: Bool) -> some View {

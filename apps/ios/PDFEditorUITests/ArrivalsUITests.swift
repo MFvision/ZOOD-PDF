@@ -116,8 +116,13 @@ final class ArrivalsUITests: XCTestCase {
         for language in ["ar", "en"] {
             let app = try launch(sharing: [("acroform-pdflib-arabic-fields", language == "ar" ? "نموذج طلب إجازة" : "Leave request form")], language: language)
             XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 90), "the shared file is on screen")
+            // As first seen and a moment later: Autofill came in late once, and
+            // pushed the others along under the finger.
+            XCTAssertTrue(app.buttons["quick.summarize"].waitForExistence(timeout: 10))
+            let first = app.buttons["quick.summarize"].frame
             XCTAssertTrue(app.buttons["quick.autofill"].waitForExistence(timeout: 10))
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+            XCTAssertEqual(app.buttons["quick.summarize"].frame.midX, first.midX, accuracy: 1, "the options stay where they came")
             for option in ["sign", "autofill", "summarize", "ask"] {
                 XCTAssertTrue(app.buttons["quick.\(option)"].waitForExistence(timeout: 10), option)
                 XCTAssertTrue(app.buttons["quick.\(option)"].isHittable, "\(option) is in sight, not past the edge")
