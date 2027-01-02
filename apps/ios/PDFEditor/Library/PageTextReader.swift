@@ -46,11 +46,16 @@ struct ScannerPageTextReader: PageTextReading {
         let supported = TextRecognizer.supportedLanguages()
         let wanted = TextRecognizer.languages(chosen: languages, supported: supported)
         let sendable = SendableImage(image)
+        let waiting = Task.currentPriority > .utility
         return try await withCheckedThrowingContinuation { continuation in
             // Vision holds its thread for the whole page: a queue of its own.
-            Self.queue.async {
+            // The index reads in its own time; Read aloud and the summaries
+            // have a person waiting, and go first. (On a very busy test Mac
+            // a scanned page was not read in half a minute, 2027-01-01. That
+            // this pace was the cause is likely, not proven.)
+            Self.queue.async(qos: waiting ? .userInitiated : .utility, flags: .enforceQoS) {
                 do {
-                    let recognition = try TextRecognizer.recognize(sendable.image, languages: wanted)
+                    let (recognition, _) = try TextRecognizer.readAnyWay(sendable.image) { try TextRecognizer.recognize($0, languages: wanted) }
                     let ordered = TextRecognizer.readingOrder(recognition.lines)
                     var words: [IndexedWord] = []
                     for (index, line) in ordered.enumerated() {

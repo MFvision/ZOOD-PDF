@@ -14,6 +14,7 @@ pub mod interp;
 pub mod run;
 pub mod scan;
 pub mod script;
+mod settle;
 
 pub use blanks::{detect_in_picture, PicturePage};
 pub use detect::{detect, PageInput, Proposal, Rule};

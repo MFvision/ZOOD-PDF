@@ -3,8 +3,9 @@ import { prefersReducedMotion } from '../components/useReducedMotion';
 import { scrollerRound } from '../edit/followPress';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { isCovered, isEditable } from '../shell/typing';
-import { capability, embedRoot } from './embedControl';
+import { embedRoot } from './embedControl';
 import { styleIn } from './embedSettings';
+import { embedLayerOpen } from './markKeys';
 import { chosenTextBox, drawnPages, FREE_TEXT, sheetOf, watchTextBoxes } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 
@@ -78,22 +79,6 @@ export function textBoxAt(path: readonly EventTarget[]): string | null {
 
 /** What has keys of its own among all that can have the keyboard on a page. */
 const OWN_KEYS = 'select, button, a[href], [role="listbox"], [role="option"]';
-
-interface ViewerUi {
-  forDocument(documentId: string): { getOpenMenus(): readonly unknown[]; isModalOpen(): boolean };
-}
-
-/** Whether one of the viewer's own menus or windows is open. They are in its own part of the page, where `document` finds nothing. */
-function embedLayerOpen(registry: PluginRegistry): boolean {
-  try {
-    const id = capability<{ getActiveDocumentId(): string | null }>(registry, 'document-manager')?.getActiveDocumentId();
-    const ui = id ? capability<ViewerUi>(registry, 'ui')?.forDocument(id) : undefined;
-    return ui !== undefined && (ui.getOpenMenus().length > 0 || ui.isModalOpen());
-  } catch {
-    // Between two files the plugins have none, and say so by throwing.
-    return false;
-  }
-}
 
 /**
  * Whether a key is about what is on the pages: pressed on them, on what is

@@ -11,6 +11,15 @@ struct BatchDoc: Sendable, Equatable {
     var password: String?
     /// "pdf" until Export makes something else of it.
     var fileExtension = "pdf"
+    /// It was made of a file that asks for a password, and opens without one.
+    var opensBare = false
+    /// Pages (from zero) in which the text recognition read nothing.
+    var unread: [Int] = []
+
+    /// What is said of those pages, if there are any.
+    func unreadNote(locale: Locale) -> String? {
+        unread.isEmpty ? nil : String(localized: "No text could be read on these pages: \(MarkSpec.pagesLabel(unread)).", locale: locale)
+    }
 }
 
 /// Why a file of the batch was not done, in the interface's words. A broken
@@ -113,6 +122,15 @@ enum BatchEngine {
     }
 
     static func run(_ step: BatchStep, on doc: BatchDoc, context: BatchContext) async throws -> BatchDoc {
+        var made = try await perform(step, on: doc, context: context)
+        // Here, for every step there is and the next one too: a step that
+        // hands back a file with no password has taken it off.
+        made.opensBare = !Protect.asks(made.password) && (doc.opensBare || Protect.asks(doc.password))
+        if made.unread.isEmpty { made.unread = doc.unread }
+        return made
+    }
+
+    private static func perform(_ step: BatchStep, on doc: BatchDoc, context: BatchContext) async throws -> BatchDoc {
         do {
             switch step.kind {
             case .ocr: return try await ocr(doc, scope: step.ocrScope, context: context)
@@ -129,8 +147,6 @@ enum BatchEngine {
             throw failure
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as CoreError {
-            throw BatchFailure.core(error.message)
         } catch {
             throw BatchFailure.core(error.localizedDescription)
         }
@@ -186,7 +202,7 @@ enum BatchEngine {
             if chosen.isEmpty { throw BatchFailure.noPages }
             if chosen.count == count { return doc }
             let reply = try await core.call(op: "pages.extract", args: PagesArgs(pages: chosen))
-            guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("pages.extract answered no file") }
+            guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("pages.extract answered no file") }
             // A new file of those pages, made without the original's protection.
             return BatchDoc(bytes: bytes, password: nil, fileExtension: "pdf")
         }
@@ -204,7 +220,7 @@ enum BatchEngine {
         switch answer.refused {
         case "protected"?: throw BatchFailure.compressProtected
         case "signed"?: throw BatchFailure.compressSigned
-        case let other?: throw BatchFailure.core(other)
+        case let other?: throw CoreError.badReply(other)
         case nil: break
         }
         // Already as small as it gets: the file itself, not a rewrite of it.
@@ -216,7 +232,7 @@ enum BatchEngine {
         struct Args: Encodable { let password: String?; let remove: [String] }
         let reply = try await Core.callStatic(op: "redact.scrub", args: Args(password: doc.password, remove: kinds), blobs: [doc.bytes])
         if reply.object["refused"] != nil { throw BatchFailure.hiddenProtected }
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("redact.scrub answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("redact.scrub answered no file") }
         return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
     }
 
@@ -232,7 +248,7 @@ enum BatchEngine {
         let args = Args(password: doc.password, openPassword: open, ownerPassword: owner,
                         permissions: Protect.Permissions(print: step.allowPrint, copy: step.allowCopy, change: step.allowChange))
         let reply = try await Core.callStatic(op: "protect.set", args: args, blobs: [doc.bytes])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("protect.set answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("protect.set answered no file") }
         return BatchDoc(bytes: bytes, password: open, fileExtension: doc.fileExtension)
     }
 
@@ -260,7 +276,10 @@ enum BatchEngine {
         let chosen = try pages(step, count: count)
         if chosen.isEmpty { return doc }
         let form = markForm(step, locale: context.locale)
-        guard let font = form.font.bytes else { throw BatchFailure.core("the bundled font is missing") }
+        let mark = MarkSpec.spec(of: form, fileName: context.name, now: context.now, locale: context.locale)
+        guard let font = MarkSpec.face(of: form, spec: mark, fileName: context.name).bytes else {
+            throw CoreError.badReply("the bundled font is missing")
+        }
         struct Args: Encodable {
             let password: String?
             let mark: [String: JSONValue]
@@ -269,10 +288,10 @@ enum BatchEngine {
             let fontBlob = 1
         }
         let args = Args(password: doc.password,
-                        mark: MarkSpec.spec(of: form, fileName: context.name, now: context.now, locale: context.locale),
+                        mark: mark,
                         pages: chosen.count == count ? [] : chosen)
         let reply = try await Core.callStatic(op: "marks.add", args: args, blobs: [doc.bytes, font])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw BatchFailure.core("marks.add answered no file") }
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("marks.add answered no file") }
         return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
     }
 
@@ -292,8 +311,9 @@ enum BatchEngine {
     /// by the core as an invisible, shaped text layer — what the scanner does.
     static func ocr(_ doc: BatchDoc, scope: BatchStep.OCRScope, context: BatchContext) async throws -> BatchDoc {
         let wanted = TextRecognizer.languages(chosen: context.languages, supported: TextRecognizer.supportedLanguages())
-        let layers: [LayerPage] = try await withCore(doc) { core in
+        let (layers, unread): ([LayerPage], [Int]) = try await withCore(doc) { core in
             var layers: [LayerPage] = []
+            var unread: [Int] = []
             for index in 0..<(await core.pageCount) {
                 try Task.checkCancellation()
                 if scope == .blank {
@@ -303,33 +323,38 @@ enum BatchEngine {
                 let size = try await core.pageSize(index)
                 let scale = min(300 / 72, ocrLongSide / max(1, max(size.width, size.height)))
                 let page = try await core.renderPage(index, scale: scale)
-                guard let image = UIImage.from(rgba: page.rgba, width: page.width, height: page.height)?.cgImage else { continue }
-                let recognition = try await recognize(image, languages: wanted)
+                guard let image = UIImage.from(rgba: page.rgba, width: page.width, height: page.height)?.cgImage else {
+                    unread.append(index)
+                    continue
+                }
+                let (recognition, angle) = try await recognize(image, languages: wanted)
                 let words = recognition.words.map { word in
                     LayerWord(text: word.text, bbox: [Float(word.box.minX) / scale, Float(word.box.minY) / scale,
                                                       Float(word.box.maxX) / scale, Float(word.box.maxY) / scale])
                 }
-                if !words.isEmpty { layers.append(LayerPage(index: index, words: words, angle: 0)) }
+                if words.isEmpty { unread.append(index) } else { layers.append(LayerPage(index: index, words: words, angle: Float(angle))) }
             }
-            return layers
+            return (layers, unread)
         }
-        // Nothing to read: the file goes on as it was.
-        if layers.isEmpty { return doc }
+        var same = doc
+        same.unread = unread
+        // Nothing was read: the file goes on as it was.
+        if layers.isEmpty { return same }
         let font = try ScanExporter.fontData()
         let reply = try await Core.callStatic(op: "ocr.add_text_layer",
                                               args: LayerArgs(password: doc.password, pages: layers, modified: ScanExporter.pdfDate(context.now)),
                                               blobs: [doc.bytes, font])
-        guard let bytes = reply.blobs.first, !bytes.isEmpty else { return doc }
-        return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension)
+        guard let bytes = reply.blobs.first, !bytes.isEmpty else { throw CoreError.badReply("ocr.add_text_layer answered no file") }
+        return BatchDoc(bytes: bytes, password: doc.password, fileExtension: doc.fileExtension, unread: unread)
     }
 
     /// Vision holds its thread for the whole page: a queue of its own.
-    private static func recognize(_ image: CGImage, languages: [String]) async throws -> Recognition {
+    private static func recognize(_ image: CGImage, languages: [String]) async throws -> (recognition: Recognition, angle: Double) {
         let held = HeldImage(image: image)
         return try await withCheckedThrowingContinuation { continuation in
             ocrQueue.async {
                 do {
-                    continuation.resume(returning: try TextRecognizer.recognize(held.image, languages: languages))
+                    continuation.resume(returning: try TextRecognizer.readAnyWay(held.image) { try TextRecognizer.recognize($0, languages: languages) })
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -348,15 +373,18 @@ enum BatchEngine {
         try await withCore(doc) { core in
             switch format {
             case .word:
-                let pages = try await DocxWriter.pages(of: core)
-                guard pages.contains(where: { $0.paragraphs.contains { !$0.text.isEmpty } }) else { throw BatchFailure.noText }
-                return BatchDoc(bytes: DocxWriter.docx(pages: pages, title: context.name), password: nil, fileExtension: "docx")
+                do {
+                    let bytes = try await OfficeConverter.file(.wordText, of: core, name: context.name, locale: context.locale)
+                    return BatchDoc(bytes: bytes, password: nil, fileExtension: "docx")
+                } catch is OfficeConverter.NoText {
+                    throw BatchFailure.noText
+                }
             case .text:
                 var out = ""
                 var any = false
                 let count = await core.pageCount
                 for index in 0..<count {
-                    let text = DocxWriter.clean(try await core.extractText(page: index))
+                    let text = PlainText.clean(try await core.extractText(page: index))
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { any = true }
                     if index > 0 { out += "\n\n" }
                     out += String(localized: "Page \(index + 1)", locale: context.locale) + "\n\n" + text

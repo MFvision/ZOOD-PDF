@@ -34,6 +34,8 @@ final class DocumentScreen {
     /// The "Add to My documents" strip over a file the Library does not
     /// keep: closed, or done, for this document.
     var libraryOfferClosed = false
+    /// The quick options over a file that just arrived: put away.
+    var quickOptionsClosed = false
     var showingProtect = false
     var showingCompare = false
     var showingSignatures = false
@@ -43,6 +45,9 @@ final class DocumentScreen {
     var showingCrop = false
     var placingSignature: UIImage?
     var saveError: String?
+    /// The file was changed somewhere else since it was opened, and Save
+    /// asks what to do.
+    var askingToReplace = false
     var pageText: String?
     // On-device AI and read-aloud (AI/, Speech/): the assistant is made once
     // the engine is known to be there; the reader lives as long as the screen.
@@ -59,6 +64,38 @@ final class DocumentScreen {
     /// How many copies of the screen are up. During a fold the new copy
     /// comes as the old one goes; read aloud stops only once none is left.
     @ObservationIgnored var views = 0
+
+    /// The person is in the middle of something here (a tool open, a sheet
+    /// up, a signature being placed): a shared file must not take its place.
+    var isBusy: Bool {
+        editing || markup || placingSignature != nil || editor?.hasUncommittedInk == true
+            || tools?.redacting == true || tools?.preparing == true || showsSheet
+    }
+
+    /// Something that reads or changes the document is over its pages.
+    var showsSheet: Bool {
+        tools?.showingFill == true
+            || showingMarksSheet || pickingPicture || showingPages || showingExport || showingProtect || showingCompare
+            || showingSignatures || showingMarks || showingStamps || showingSignature || showingCrop || showingScanner
+            || assistant != nil || autofill != nil || pendingAutofill != nil
+    }
+
+    /// What the person did on the pages that the document does not have yet:
+    /// the pen's strokes, the words in Edit PDF's field, a change on its way.
+    var holdsWork: Bool {
+        editor?.hasUncommittedInk == true || editor?.pendingCommit != nil
+            || edit?.hasDraft == true || edit?.working == true || pagesModel?.working == true
+    }
+
+    /// Puts all of that into the document.
+    func takeWorkInHand() async {
+        if let editor {
+            if editor.hasUncommittedInk { editor.commitInk() }
+            await editor.settle()
+        }
+        await edit?.takeDraft()
+        while pagesModel?.working == true { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 
     func appeared() {
         views += 1

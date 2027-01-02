@@ -1,9 +1,11 @@
 //! Unicode Bidirectional Algorithm (UAX #9) helpers over the `unicode-bidi` crate.
 //!
-//! `unicode-bidi` 0.3.18 resolves a European terminator that *follows* a number
-//! (`15%`) to the paragraph level instead of the number's level (rule W5), which
-//! renders `(15%)` as `(%15)` in Arabic text. We therefore take its per-character
-//! levels, repair W5, and reorder ourselves.
+//! By the standard a sign that follows a number (`15%`) stands on the left of it
+//! when the number stands after an Arabic word, `%15`: the number is an Arabic
+//! one there (rule W2), and a sign joins only a European one (W5). ZOOD writes
+//! `15%` whatever stands before it, so we take the levels `unicode-bidi` finds
+//! for each character, keep the sign with its number, and reorder ourselves.
+//! A text of a page whose signs stand on the left keeps them there ([`Signs`]).
 use std::ops::Range;
 use unicode_bidi::{bidi_class, BidiClass, BidiInfo, Level};
 
@@ -22,6 +24,12 @@ pub struct VisualRun {
     pub level: u8,
 }
 
+/// A letter of a script written from right to left (not a digit or a mark).
+pub fn is_rtl_char(c: char) -> bool {
+    use unicode_bidi::{bidi_class, BidiClass};
+    matches!(bidi_class(c), BidiClass::R | BidiClass::AL)
+}
+
 /// Base direction of a paragraph: first strong character wins, LTR when none (UAX #9 P3).
 pub fn base_direction(text: &str) -> Direction {
     let info = BidiInfo::new(text, None);
@@ -32,7 +40,18 @@ pub fn base_direction(text: &str) -> Direction {
     }
 }
 
-/// Resolved embedding level of every character (with the W5 repair).
+/// On which side of a number that stands after an Arabic word its sign is seen,
+/// the `%` of `18%` and the `°` of `25°`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Signs {
+    /// On its right, as everywhere else: how ZOOD writes.
+    #[default]
+    Right,
+    /// On its left: how browsers and Word draw them, by the standard.
+    Left,
+}
+
+/// Resolved embedding level of every character, a number's sign with it.
 pub fn char_levels(line: &str) -> Vec<(usize, char, Level)> {
     char_levels_in(line, None)
 }
@@ -41,16 +60,26 @@ pub fn char_levels(line: &str) -> Vec<(usize, char, Level)> {
 /// from the line's first strong letter: a line of an Arabic paragraph that
 /// happens to begin with an English word is still laid out right to left.
 pub fn char_levels_in(line: &str, base: Option<Direction>) -> Vec<(usize, char, Level)> {
+    let mut levels = standard_levels(line, base);
+    keep_signs(&mut levels);
+    levels
+}
+
+/// The level of every character as the standard has it.
+fn standard_levels(line: &str, base: Option<Direction>) -> Vec<(usize, char, Level)> {
     let level = base.map(|d| match d {
         Direction::Ltr => Level::ltr(),
         Direction::Rtl => Level::rtl(),
     });
     let info = BidiInfo::new(line, level);
-    let mut out: Vec<(usize, char, Level)> = line
-        .char_indices()
+    line.char_indices()
         .map(|(i, c)| (i, c, info.levels[i]))
-        .collect();
-    // W5 repair: a run of European terminators directly after a European number takes the number's level
+        .collect()
+}
+
+/// A run of European terminators right after a European number takes the
+/// number's level, and is seen after it.
+fn keep_signs(out: &mut [(usize, char, Level)]) {
     let mut i = 0;
     while i < out.len() {
         if bidi_class(out[i].1) == BidiClass::EN {
@@ -65,7 +94,6 @@ pub fn char_levels_in(line: &str, base: Option<Direction>) -> Vec<(usize, char, 
             i += 1;
         }
     }
-    out
 }
 
 /// Resolve the visual runs of a single line of logical text.
@@ -75,7 +103,45 @@ pub fn visual_runs(line: &str) -> Vec<VisualRun> {
 
 /// `visual_runs` in a paragraph of direction `base` (`None`: the line's own).
 pub fn visual_runs_in(line: &str, base: Option<Direction>) -> Vec<VisualRun> {
-    let chars = char_levels_in(line, base);
+    Levels::of(line, base, Signs::Right).runs(0..line.len())
+}
+
+/// The level of each character of a text, for the runs of the lines it is
+/// broken into. What a line looks like can hang on a word of the one before it:
+/// the number it begins with, on that of the letter the other ended in.
+#[derive(Debug, Clone)]
+pub struct Levels(Vec<(usize, char, Level)>);
+
+impl Levels {
+    /// Of a text whose paragraphs, each up to a line end of its own, have the
+    /// direction `base` (`None`: each that of its first strong letter).
+    pub fn of(text: &str, base: Option<Direction>, signs: Signs) -> Levels {
+        Levels(match signs {
+            Signs::Right => char_levels_in(text, base),
+            Signs::Left => standard_levels(text, base),
+        })
+    }
+
+    /// The same, `base` giving the direction of each paragraph by its number.
+    pub fn of_lines(text: &str, base: impl Fn(usize) -> Option<Direction>, signs: Signs) -> Levels {
+        let (mut all, mut from) = (vec![], 0);
+        for (k, line) in text.split_inclusive('\n').enumerate() {
+            let Levels(of) = Levels::of(line, base(k), signs);
+            all.extend(of.into_iter().map(|(at, c, level)| (from + at, c, level)));
+            from += line.len();
+        }
+        Levels(all)
+    }
+
+    /// The visual runs of one line, by its bytes in the text.
+    pub fn runs(&self, line: Range<usize>) -> Vec<VisualRun> {
+        let at = |byte: usize| self.0.partition_point(|(i, ..)| *i < byte);
+        runs_of(self.0.get(at(line.start)..at(line.end)).unwrap_or(&[]))
+    }
+}
+
+/// The characters of one line in the runs they are seen in.
+fn runs_of(chars: &[(usize, char, Level)]) -> Vec<VisualRun> {
     if chars.is_empty() {
         return vec![];
     }
@@ -201,5 +267,44 @@ mod tests {
         assert_eq!(to_visual("ضريبة (15%)"), "(15%) ةبيرض");
         assert_eq!(to_visual("نسبة (12.5%) مقارنة"), "ةنراقم (12.5%) ةبسن");
         assert_eq!(to_visual("abc"), "abc");
+    }
+
+    #[test]
+    fn a_line_looks_as_it_does_in_its_whole_text() {
+        // The line begins with the number, which stands after an Arabic word.
+        let (before, line) = ("ارتفعت النسبة ", "18-20 درجة");
+        let text = format!("{before}{line}");
+        let seen = |levels: Levels, line: Range<usize>, text: &str| -> Vec<String> {
+            let runs = levels.runs(line).into_iter();
+            runs.map(|run| text[run.range].trim().to_string()).collect()
+        };
+        let whole = Levels::of(&text, None, Signs::Right);
+        let of_it = seen(whole, before.len()..text.len(), &text);
+        assert_eq!(of_it, ["درجة", "20", "-", "18"]);
+        let alone = Levels::of(line, None, Signs::Right);
+        assert_eq!(seen(alone, 0..line.len(), line), ["درجة", "18-20"]);
+    }
+
+    #[test]
+    fn a_sign_stands_on_the_left_of_a_number_where_a_page_has_it_there() {
+        let seen = |text: &str, signs| -> Vec<String> {
+            let runs = Levels::of(text, Some(Direction::Rtl), signs).runs(0..text.len());
+            let words = runs.iter().map(|run| text[run.range.clone()].trim());
+            words
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        // From left to right, as a browser draws it and as ZOOD does.
+        let text = "الحرارة 25°C اليوم";
+        assert_eq!(
+            seen(text, Signs::Left),
+            ["اليوم", "C", "°", "25", "الحرارة"]
+        );
+        assert_eq!(seen(text, Signs::Right), ["اليوم", "25°C", "الحرارة"]);
+        // No Arabic word before the number: the same in both.
+        for text in ["15% خصم", "ضريبة VAT 15% فقط"] {
+            assert_eq!(seen(text, Signs::Left), seen(text, Signs::Right), "{text}");
+        }
     }
 }

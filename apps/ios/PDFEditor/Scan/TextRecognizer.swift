@@ -1,5 +1,7 @@
 import CoreGraphics
+import CoreImage
 import Foundation
+import ImageIO
 import Vision
 
 /// A word Vision read, and where: its box in pixels from the picture's
@@ -25,6 +27,9 @@ struct Recognition: Sendable, Equatable {
     /// The languages Vision was asked to read.
     var languages: [String]
     var imageSize: CGSize
+    /// How the page lies, in degrees counter-clockwise as it is shown: 0,
+    /// 90, 180 or 270.
+    var turn = 0
 
     static let empty = Recognition(lines: [], languages: [], imageSize: .zero)
 
@@ -88,6 +93,7 @@ enum TextRecognizer {
         try handler.perform([request])
         let size = CGSize(width: image.width, height: image.height)
         var lines: [RecognizedLine] = []
+        var ways: [(letters: Int, along: CGVector)] = []
         for observation in request.results ?? [] {
             guard let candidate = observation.topCandidates(1).first, !candidate.string.isEmpty else { continue }
             let text = candidate.string
@@ -113,10 +119,62 @@ enum TextRecognizer {
             }
             closeWord(at: text.endIndex)
             guard !words.isEmpty else { continue }
+            ways.append((text.count { !$0.isWhitespace },
+                         CGVector(dx: (observation.bottomRight.x - observation.bottomLeft.x) * size.width,
+                                  dy: (observation.bottomRight.y - observation.bottomLeft.y) * size.height)))
             lines.append(RecognizedLine(text: text, box: pixels(observation.boundingBox, in: size), words: words,
                                         confidence: candidate.confidence, isRightToLeft: readsRightToLeft(text)))
         }
-        return Recognition(lines: readingOrder(lines), languages: languages, imageSize: size)
+        return Recognition(lines: readingOrder(lines), languages: languages, imageSize: size, turn: turn(of: ways))
+    }
+
+    /// How a page lies, from the way each of its lines runs (`along`, from
+    /// the line's left end to its right as it is read, y up). The letters
+    /// vote: a stamp on its side does not turn a page.
+    static func turn(of ways: [(letters: Int, along: CGVector)]) -> Int {
+        var votes = [0, 0, 0, 0]
+        for (letters, along) in ways where along.dx != 0 || along.dy != 0 {
+            let quarter = Int((atan2(along.dy, along.dx) / (.pi / 2)).rounded())
+            votes[(quarter + 4) % 4] += letters
+        }
+        for quarter in 1...3 where 2 * votes[quarter] > votes.reduce(0, +) { return 90 * quarter }
+        return 0
+    }
+
+    /// Reads a page whichever way it lies, and straightened when its lines
+    /// slant. Vision reads the words of a page on its side, but gives its
+    /// lines out of order and passes over a figure that stands alone
+    /// (`ScanNumbersTests`, 2027-01-02): such a page is turned upright and
+    /// read again, as the computer does. The words' boxes lie on the page
+    /// turned back by `angle` about its centre, which is how
+    /// `ocr.add_text_layer` takes them.
+    static func readAnyWay(_ picture: CGImage,
+                           with reader: (CGImage) throws -> Recognition) rethrows -> (recognition: Recognition, angle: Double) {
+        func letters(_ recognition: Recognition) -> Int { recognition.text.count { !$0.isWhitespace } }
+        let (level, slant) = levelled(picture)
+        let first = try reader(level)
+        guard let way: CGImagePropertyOrientation = [90: .right, 180: .down, 270: .left][first.turn],
+              let upright = ScanPipeline.render(CIImage(cgImage: picture).oriented(way)) else { return (first, slant) }
+        let (again, left) = levelled(upright)
+        var second = try reader(again)
+        guard second.turn == 0, 10 * letters(second) >= 8 * letters(first) else { return (first, slant) }
+        let shift = CGVector(dx: CGFloat(picture.width - upright.width) / 2, dy: CGFloat(picture.height - upright.height) / 2)
+        second.lines = second.lines.map { line in
+            RecognizedLine(text: line.text, box: line.box.offsetBy(dx: shift.dx, dy: shift.dy), words: line.words.map {
+                RecognizedWord(text: $0.text, box: $0.box.offsetBy(dx: shift.dx, dy: shift.dy), confidence: $0.confidence)
+            }, confidence: line.confidence, isRightToLeft: line.isRightToLeft)
+        }
+        second.imageSize = first.imageSize
+        let angle = Double(first.turn) + left
+        return (second, angle > 180 ? angle - 360 : angle)
+    }
+
+    /// The picture with the slant of its lines taken out, and that slant.
+    private static func levelled(_ picture: CGImage) -> (CGImage, Double) {
+        let angle = ScanPipeline.skewAngle(of: picture)
+        guard abs(angle) >= 0.4,
+              let level = ScanPipeline.render(ScanPipeline.rotated(CIImage(cgImage: picture), counterClockwiseDegrees: -angle)) else { return (picture, 0) }
+        return (level, angle)
     }
 
     /// Vision's normalized box (from the bottom-left) as pixels from the top-left.

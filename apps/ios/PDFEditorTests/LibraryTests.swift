@@ -206,6 +206,34 @@ final class LibraryTests: XCTestCase {
         await index.close()
     }
 
+    /// "Delete everything" pressed while files are still being read: the run
+    /// has ended when it answers, and nothing of the files is written after it.
+    @MainActor
+    func testDeleteEverythingWhileFilesAreReadLeavesNoneOfTheirWords() async throws {
+        let documents = folder.appending(path: "Documents", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        for i in 0..<12 {
+            _ = try copyFixture("chrome-cairo-mixed-invoice", into: documents, as: "file-\(i).pdf")
+        }
+        let indexURL = folder.appending(path: "Index/library.wlx")
+        let index = try await LibraryIndex.open(at: indexURL)
+        let indexer = LibraryIndexer(index: index, documentsFolder: documents, thumbnailsFolder: folder.appending(path: "Thumbnails"))
+        indexer.run(chosen: nil)
+        // Asked for again meanwhile, as a file that arrives does.
+        indexer.run(chosen: nil)
+        try await waitUntil { (indexer.progress?.done ?? 0) >= 2 }
+        await indexer.deleteEverything()
+
+        XCTAssertFalse(indexer.isRunning, "no run goes on behind it")
+        XCTAssertEqual(indexer.catalog.count, 0)
+        let kept = await index.documents
+        XCTAssertEqual(kept, 0, "the index holds none of them")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Index/library-keys.json").path), "nor their names")
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(indexer.isRunning, "and none starts again")
+        await index.close()
+    }
+
     func testVisionLanguagesOnThisSimulator() {
         let languages = TextRecognizer.supportedLanguages()
         // Recorded in docs/STATUS.md: whether Arabic is among them here.
@@ -394,10 +422,20 @@ final class LibraryTests: XCTestCase {
                        "and it was not taken for a run that ended")
         XCTAssertNil(second.notice)
 
-        // Its own window comes back: its changes are in memory, the copy goes.
+        // Its own window comes back: the copy stays, since the app can end in
+        // front too, and goes once the changes are in the file.
         first.takeUnsavedCopies()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: first.unsavedFolder.path))
+        XCTAssertEqual(pdfs(under: first.unsavedFolder), ["0-Lease.pdf"])
         XCTAssertTrue(model.isEdited)
+        try await model.save()
+        try await waitForNoCopies(in: first.unsavedFolder)
+    }
+
+    /// The copies go a moment after they are no longer needed.
+    @MainActor
+    private func waitForNoCopies(in folder: URL) async throws {
+        for _ in 0..<100 where !pdfs(under: folder).isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(pdfs(under: folder), [])
     }
 
     /// Every PDF under a folder, by name.
@@ -430,24 +468,40 @@ final class LibraryTests: XCTestCase {
         let unsaved = folder.appending(path: "WindowUnsaved", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
         var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
-        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
+        let copies = try XCTUnwrap(window).folder
+        try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+        try Data("%PDF-1.4 changed".utf8).write(to: copies.appending(path: LibraryModel.copyName(0, "Report")))
         XCTAssertFalse(FileManager.default.fileExists(atPath: documents.appending(path: "Report (recovered).pdf").path), "not while the window lives")
-        window = nil
         let kept = documents.appending(path: "Report (recovered).pdf")
+        let told = expectation(forNotification: LibraryModel.keptFromAWindow, object: nil) { note in
+            (note.object as? [URL])?.map(\.lastPathComponent) == [kept.lastPathComponent]
+        }
+        window = nil
+        wait(for: [told], timeout: 5)
         XCTAssertEqual(try Data(contentsOf: kept), Data("%PDF-1.4 changed".utf8))
     }
 
-    /// The window came back on screen: its changes are in memory, and no
-    /// copy is left to turn up later as a file nobody asked for.
-    func testAWindowBackOnScreenLeavesNoCopy() throws {
+    /// A window whose changes were saved leaves no copy to turn up later as a
+    /// file nobody asked for.
+    @MainActor
+    func testAWindowWhoseChangesWereSavedLeavesNoCopy() async throws {
         let documents = folder.appending(path: "WindowDocs2", directoryHint: .isDirectory)
         let unsaved = folder.appending(path: "WindowUnsaved2", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+        let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         var window: WindowRecovery? = WindowRecovery(in: unsaved, documents: documents)
-        window?.keep(Data("%PDF-1.4 changed".utf8), name: "Report")
-        window?.drop()
+        let copies = UnsavedCopies(folder: try XCTUnwrap(window).folder) { [model] }
+        model.onChange = { copies.update() }
+        struct Rotate: Encodable { let pages: [Int]; let quarterTurns: Int }
+        try await model.apply("pages.rotate", args: Rotate(pages: [0], quarterTurns: 1))
+        copies.writeNow()
+        XCTAssertEqual(pdfs(under: unsaved).count, 1)
+        try await model.save()
+        try await waitForNoCopies(in: unsaved)
         window = nil
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: documents.path), [])
+        model.onChange = nil
+        model.close()
     }
 
     func testRecentlyDeletedSurvivesALostList() throws {
@@ -530,9 +584,9 @@ final class LibraryTests: XCTestCase {
         library.keepUnsavedCopies()
         XCTAssertEqual(pdfs(under: library.unsavedFolder), ["0-a.pdf"])
         XCTAssertEqual(try Data(contentsOf: file), before)
-        // Back in front, still open: the copy goes.
+        // Back in front, still not saved: the copy stays.
         library.takeUnsavedCopies()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: library.unsavedFolder.path))
+        XCTAssertEqual(pdfs(under: library.unsavedFolder), ["0-a.pdf"])
 
         // Left by the back button: asked about, then saved.
         library.opened = nil
@@ -548,6 +602,7 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(library.leftUnsaved.count, 1, "only the one still waiting for its answer")
         library.resolveUnsaved(save: false)
         XCTAssertTrue(library.leftUnsaved.isEmpty)
+        try await waitForNoCopies(in: library.unsavedFolder)
     }
 
     /// Work a run left behind when it was ended in the background comes
@@ -565,6 +620,14 @@ final class LibraryTests: XCTestCase {
         let recovered = documents.appending(path: "عقد-2 (recovered).pdf")
         XCTAssertEqual(try Data(contentsOf: recovered), bytes)
         XCTAssertFalse(FileManager.default.fileExists(atPath: library.unsavedFolder.path))
-        XCTAssertNotNil(library.notice)
+        XCTAssertEqual(library.keptCopies.map(\.lastPathComponent), ["عقد-2 (recovered).pdf"], "the person is told until the line is put away")
+        // The next look finds nothing new, and takes nothing back.
+        library.takeUnsavedCopies()
+        XCTAssertEqual(library.keptCopies.count, 1)
+    }
+
+    func testTheKeptCopysNameIsArabicInTheArabicApp() throws {
+        let arabic = try XCTUnwrap(Bundle(path: XCTUnwrap(Bundle.main.path(forResource: "ar", ofType: "lproj"))))
+        XCTAssertEqual(arabic.localizedString(forKey: "recovered", value: nil, table: nil), "مسترجع")
     }
 }

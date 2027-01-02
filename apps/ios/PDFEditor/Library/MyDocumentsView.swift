@@ -297,7 +297,12 @@ struct MyDocumentsView: View {
         // outside would be the button's name too.
         .accessibilityIdentifier("document.\(file.name)")
         .contextMenu { if !selecting { menu(file) } }
-        .draggableToNewWindow(DocumentReference(url: file.url), enabled: supportsMultipleWindows && !selecting)
+        .draggableToNewWindow(file.url, enabled: supportsMultipleWindows && !selecting)
+        .overlay(alignment: .topLeading) {
+            if library.isNew(file) {
+                NewMark().background(Surface.paper, in: Capsule()).padding(Space.x3)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if selecting {
                 checkmark(selection.contains(file.url)).padding(Space.x3)
@@ -341,7 +346,10 @@ struct MyDocumentsView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radius.control / 2))
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(file.name).themeFont(.callout).foregroundStyle(Surface.label).lineLimit(2)
-                    detail(file).themeFont(.caption).foregroundStyle(Surface.secondaryLabel).lineLimit(1)
+                    HStack(spacing: Space.x3) {
+                        if library.isNew(file) { NewMark() }
+                        detail(file).themeFont(.caption).foregroundStyle(Surface.secondaryLabel).lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -385,9 +393,9 @@ struct MyDocumentsView: View {
         if let indexed = library.indexer?.catalog[file.key] {
             Button("Tags…", systemImage: "tag") { tagging = indexed }
         }
-        if supportsMultipleWindows, let reference = DocumentReference(url: file.url) {
+        if supportsMultipleWindows {
             Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                openWindow(id: "document", value: reference)
+                openWindow(id: "document", value: DocumentReference(url: file.url))
             }
         }
         Divider()

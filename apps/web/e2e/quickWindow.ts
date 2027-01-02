@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 /**
@@ -16,7 +17,10 @@ import type { Page } from '@playwright/test';
  * desktop's is. The files live in the test, and what the window writes is
  * kept for the test to open and read.
  *
- * What it cannot show: the ring, the window's own frame and size, and
+ * The ring (`?ring=1`) and the drop panel (`?dropzone=1`) run tools by the
+ * same code; `openHolding` opens either with files in hand.
+ *
+ * What it cannot show: the windows' own frames and sizes, a real drag, and
  * PDFium's drawing. Those exist only in the desktop app.
  */
 
@@ -46,7 +50,15 @@ export interface WrittenFile {
   bytes: Buffer;
 }
 
+/** What a window handed on to another: the tool, and the names of the files it gave. */
+export interface HandedOn {
+  tool: string;
+  files: string[];
+}
+
 export interface QuickWindow {
+  /** What the ring or the drop panel passed to the quick window, in order. */
+  handedOn(): Promise<HandedOn[]>;
   /** The pages the engine was asked to draw, zero-based, in the order asked. */
   drawn(): Promise<number[]>;
   /** The most pages that were waiting on the engine at one time. */
@@ -67,6 +79,7 @@ interface Kept {
   mostWaiting: number;
   written: { name: string; beside: string; data: string }[];
   closed: boolean;
+  handedOn: HandedOn[];
 }
 
 /** The app's engine worker, by the name this build gave it. */
@@ -79,6 +92,26 @@ function engineWorker(): string {
 
 /** Opens the quick window on `files`, at `tool`, as the ring does when a file is let go on it. */
 export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWindow> {
+  return openWindow(page, setup, 'quick');
+}
+
+/** Opens the ring or the drop panel with `files` in hand, waiting for a click on a tool. */
+export async function openHolding(page: Page, where: 'ring' | 'dropzone', files: readonly QuickFile[]): Promise<QuickWindow> {
+  const opened = await openWindow(page, { tool: null, files }, where);
+  const listening = where === 'ring' ? 'ring://hold' : 'drop://state';
+  await expect.poll(() => page.evaluate((event) => (window as unknown as { __quickHears: (event: string) => boolean }).__quickHears(event), listening)).toBe(true);
+  const say = (event: string, payload: unknown) =>
+    page.evaluate(([name, sent]) => (window as unknown as { __quickSay: (event: string, payload: unknown) => void }).__quickSay(name as string, sent), [event, payload] as const);
+  if (where === 'ring') {
+    await say('ring://files', { names: files.map((file) => file.name) });
+    await say('ring://hold', null);
+  } else {
+    await say('drop://state', { look: 'shelf', count: files.length, over: false });
+  }
+  return opened;
+}
+
+async function openWindow(page: Page, setup: QuickSetup, where: 'quick' | 'ring' | 'dropzone'): Promise<QuickWindow> {
   const { files } = setup;
   await page.route('**/__quick-files/*', async (route) => {
     const file = files[Number(new URL(route.request().url()).pathname.split('/').pop())];
@@ -87,7 +120,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
   });
   await page.addInitScript(
     (given) => {
-      const kept = { drawn: [] as number[], waiting: 0, mostWaiting: 0, written: [] as unknown[], closed: false };
+      const kept = { drawn: [] as number[], waiting: 0, mostWaiting: 0, written: [] as unknown[], closed: false, handedOn: [] as unknown[] };
       const w = window as unknown as Record<string, unknown>;
       w.__quick = kept;
       if (localStorage.getItem('warraq.preferences') === null) localStorage.setItem('warraq.preferences', JSON.stringify(given.preferences));
@@ -143,7 +176,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
       const fromHex = (hex: string) => new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16)));
       const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-      type Args = Record<string, never> & { path: string; handle: number; index: number; scale: number };
+      type Args = Record<string, never> & { path: string; handle: number; index: number; scale: number; tool: string; only: string[] | null; paths: string[]; event: string; handler: number };
       const answers: Record<string, (args: Args, headers: Record<string, string>) => unknown> = {
         quick_job: () => ({ tool: given.tool, files: given.files }),
         quick_close: () => {
@@ -167,6 +200,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
         },
         doc_page_count: ({ handle }) => open.get(handle)!.pageCount,
         doc_page_size: ({ handle, index }) => open.get(handle)!.pageSizes[index],
+        doc_page_sizes: ({ handle }) => open.get(handle)!.pageSizes,
         doc_metadata: ({ handle }) => JSON.stringify(open.get(handle)!.metadata),
         doc_render_page: async ({ handle, index, scale }) => {
           kept.drawn.push(index);
@@ -236,13 +270,31 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
           kept.written.push({ name, beside: decodeURIComponent(headers['x-warraq-beside'] ?? ''), data: btoa(data) });
           return `${given.folder}${name}`;
         },
-        'plugin:event|listen': () => 1,
+        ring_take: () => given.files,
+        ring_pick: ({ tool, only }) => handOn(tool, only),
+        ring_phone: () => false,
+        shelf_items: () => given.files.map((file) => ({ ...file, kind: 'pdf', made: false })),
+        shelf_has_phone: () => false,
+        shelf_made: () => 0,
+        shelf_quick: ({ tool, paths }) => handOn(tool, paths),
+        'plugin:event|listen': ({ event, handler }) => listeners.push({ event, handler }),
       };
+      const handOn = (tool: string, paths: readonly string[] | null) => {
+        kept.handedOn.push({ tool, files: given.files.filter((file) => !paths || paths.includes(file.path)).map((file) => file.name) });
+        return null;
+      };
+      const listeners: { event: string; handler: number }[] = [];
+      const callbacks = new Map<number, (event: unknown) => void>();
+      w.__quickHears = (event: string) => listeners.some((one) => one.event === event);
+      w.__quickSay = (event: string, payload: unknown) => listeners.filter((one) => one.event === event).forEach((one) => callbacks.get(one.handler)?.({ event, payload }));
 
       let nextCallback = 1;
       w.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'quick-0' }, currentWebview: { label: 'quick-0', windowLabel: 'quick-0' } },
-        transformCallback: () => nextCallback++,
+        metadata: { currentWindow: { label: given.label }, currentWebview: { label: given.label, windowLabel: given.label } },
+        transformCallback: (callback: (event: unknown) => void) => {
+          callbacks.set(nextCallback, callback);
+          return nextCallback++;
+        },
         unregisterCallback: () => undefined,
         async invoke(cmd: string, args: Args, options?: { headers?: Record<string, string> }) {
           return (await answers[cmd]?.(args, options?.headers ?? {})) ?? null;
@@ -251,6 +303,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
     },
     {
       engine: engineWorker(),
+      label: where === 'quick' ? 'quick-0' : where,
       folder: FOLDER,
       tool: setup.tool,
       files: files.map((file) => ({ name: file.name, path: `${FOLDER}${file.name}`, size: file.bytes?.length ?? 0 })),
@@ -259,7 +312,7 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
       drawingMs: setup.drawingMs ?? 0,
     },
   );
-  await page.goto('/?quick=1');
+  await page.goto(`/?${where}=1`);
 
   const kept = <K extends keyof Kept>(key: K): Promise<Kept[K]> =>
     page.evaluate((name) => (window as unknown as { __quick: Record<string, never> }).__quick[name] as never, key) as Promise<Kept[K]>;
@@ -268,5 +321,6 @@ export async function openQuick(page: Page, setup: QuickSetup): Promise<QuickWin
     mostWaiting: () => kept('mostWaiting'),
     written: async () => (await kept('written')).map(({ name, beside, data }) => ({ name, beside, bytes: Buffer.from(data, 'base64') })),
     closed: () => kept('closed'),
+    handedOn: () => kept('handedOn'),
   };
 }

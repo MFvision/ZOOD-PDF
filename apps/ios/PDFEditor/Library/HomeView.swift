@@ -23,6 +23,10 @@ struct HomeView: View {
                 if returning {
                     greetingLine
                         .padding(.horizontal, Space.x5)
+                    // What was just shared here comes before everything.
+                    if !library.justAdded.isEmpty {
+                        JustAddedSection(library: library)
+                    }
                     // Files, never an empty row: with nothing opened yet,
                     // My documents takes the first place.
                     if library.recents.isEmpty {
@@ -396,15 +400,16 @@ struct DocumentRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
-            HStack {
+            RowOrStack {
                 Text(title)
                     .themeFont(.title)
                     .foregroundStyle(Surface.label)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if !items.isEmpty {
                     NavigationLink(value: section) {
                         Text("See all")
                             .font(TextStyle.subheadline)
+                            .fixedSize()
                     }
                     .accessibilityIdentifier("home.seeAll.\(section.rawValue)")
                 }
@@ -562,9 +567,9 @@ struct DocumentRow: View {
             library.toggleStar(item.url)
         }
         .accessibilityIdentifier("home.star.\(item.name)")
-        if supportsMultipleWindows, let url = item.url, let reference = DocumentReference(url: url) {
+        if supportsMultipleWindows, let url = item.url {
             Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                openWindow(id: "document", value: reference)
+                openWindow(id: "document", value: DocumentReference(url: url))
             }
         }
         if item.key == nil, let url = item.url, !library.isInLibrary(url) {

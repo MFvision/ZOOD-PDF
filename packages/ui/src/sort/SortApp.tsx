@@ -41,7 +41,6 @@ import {
   writeBatchResult,
 } from '../core/host-tauri';
 import type { SortJob, SortStep } from '../core/host-tauri';
-import { DEFAULT_CREATE_OPTIONS, createPdf } from '../create/createPdf';
 import { appCreateEnvironment } from '../create/environment';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { useI18n } from '../i18n/useT';
@@ -51,6 +50,7 @@ import { defaultLook, readPreferences } from '../state/preferences';
 import { languageOf } from '../ask/plan';
 import { talk } from '../ask/voice';
 import { guessTopics } from './ai';
+import { pdfOfPictures } from './merge';
 import { KIND_ORDER, filesOf, stemOf, suggest, topicsOf } from './plan';
 import type { FileLook, Shelf, SortFile, Suggestion, SuggestionKind, Topic } from './plan';
 import { readAnswer } from './voice';
@@ -205,7 +205,7 @@ function SortWindow() {
           bytes = made[0];
         } else {
           const sources = s.files.map((i, k) => ({ name: fileName(i), bytes: blobs[k]! }));
-          bytes = (await createPdf(sources, DEFAULT_CREATE_OPTIONS, appCreateEnvironment(client))).bytes;
+          bytes = await pdfOfPictures(sources, appCreateEnvironment(client));
         }
         const written = await write(bytes, s.name || t('sort.mergedName'));
         const next = await sortMade([written]);

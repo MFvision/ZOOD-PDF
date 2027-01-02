@@ -207,8 +207,8 @@ final class BatchTests: XCTestCase {
         XCTAssertEqual(kept, 2)
         doc = try await BatchEngine.run(export, on: doc, context: context())
         XCTAssertEqual(doc.fileExtension, "txt")
-        let page2 = DocxWriter.clean(try await text(three, page: 1))
-        let page3 = DocxWriter.clean(try await text(three, page: 2))
+        let page2 = PlainText.clean(try await text(three, page: 1))
+        let page3 = PlainText.clean(try await text(three, page: 2))
         XCTAssertEqual(String(decoding: doc.bytes, as: UTF8.self), "Page 1\n\n\(page2)\n\nPage 2\n\n\(page3)")
     }
 
@@ -230,6 +230,21 @@ final class BatchTests: XCTestCase {
         // A second OCR pass leaves a page with text alone.
         let again = try await BatchEngine.run(BatchStep(kind: .ocr), on: done, context: context())
         XCTAssertEqual(again.bytes, done.bytes)
+    }
+
+    /// A page with nothing to read on it went by in silence.
+    func testPagesWithoutReadableTextAreNamed() async throws {
+        let scan = try PartB.fixture("scan-arial-200dpi-bilevel")
+        struct Insert: Encodable { let at: Int; let like: Int }
+        let core = try await Core.open(bytes: scan)
+        _ = try await core.call(op: "pages.insert_blank", args: Insert(at: 1, like: 0))
+        let two = try await core.save()
+        let done = try await BatchEngine.run(BatchStep(kind: .ocr), on: BatchDoc(bytes: two), context: context())
+        XCTAssertEqual(done.unread, [1], "the empty page")
+        XCTAssertTrue(done.unreadNote(locale: Locale(identifier: "en"))?.hasSuffix(": 2.") == true)
+        // Said at the end, whatever steps follow.
+        let after = try await BatchEngine.run(BatchStep(kind: .rotate), on: done, context: context())
+        XCTAssertEqual(after.unread, [1])
     }
 
     func testDeletingEveryPageIsRefused() async throws {

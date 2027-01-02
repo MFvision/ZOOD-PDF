@@ -221,6 +221,56 @@ final class EditTests: XCTestCase {
         }
     }
 
+    /// Arabic with Inter chosen came out as a row of empty boxes.
+    func testWordsTheChosenFaceCannotWriteAreDrawnInOneThatCan() async throws {
+        XCTAssertEqual(EditFace.inter.able(toWrite: "معتمد من الإدارة"), .cairo)
+        XCTAssertEqual(EditFace.inter.able(toWrite: "Invoice 2026, 50%"), .inter)
+        XCTAssertEqual(EditFace.amiri.able(toWrite: "مُعتمَدة ٥٠"), .amiri)
+        XCTAssertEqual(EditFace.cairo.able(toWrite: "Договор"), .inter)
+        XCTAssertEqual(EditFace.cairo.able(toWrite: "ڀاڱو"), .amiri, "Sindhi's letters are in Amiri alone")
+        XCTAssertEqual(EditFace.closest(fontClass: "serif", text: "Договор", rightToLeft: false), .inter)
+        XCTAssertEqual(EditFace.inter.missing(in: "Done 🎉🎉"), 1)
+
+        let model = try await PartB.loadedModel("raw-amiri-cid-identity-tounicode", in: folder)
+        let edit = EditModel(model: model)
+        edit.font = .inter
+        edit.beginLine(at: CGPoint(x: 80, y: 60), onPage: 0)
+        edit.draft = "معتمد من الإدارة"
+        await edit.addLine()
+        try await settle(edit)
+        XCTAssertNotNil(edit.notice, "the person is told")
+        XCTAssertTrue(latin(model.bytes).contains("WARRAQ+Cairo"))
+        XCTAssertFalse(latin(model.bytes).contains("WARRAQ+Inter"), "no empty boxes")
+
+        // An existing text, and a page mark.
+        await edit.read(page: 0)
+        let paragraph = try XCTUnwrap(edit.paragraphs(onPage: 0)?.first)
+        edit.begin(editing: paragraph, onPage: 0)
+        edit.draft = "نص جديد"
+        await edit.commit()
+        try await settle(edit)
+        XCTAssertFalse(latin(model.bytes).contains("WARRAQ+Inter"), "no empty boxes")
+
+        var form = MarkSpec.Form()
+        form.font = .inter
+        form.watermarkText = "Draft"
+        func face() -> EditFace {
+            MarkSpec.face(of: form, spec: MarkSpec.spec(of: form, fileName: "عقد.pdf", now: .now, locale: .current), fileName: "عقد.pdf")
+        }
+        XCTAssertEqual(face(), .inter)
+        form.watermarkText = "مسودة"
+        XCTAssertEqual(face(), .cairo)
+        form.kind = .header
+        form.slots = ["Approved", "", ""]
+        XCTAssertEqual(face(), .inter)
+        form.slots = ["{file}", "", ""]
+        XCTAssertEqual(face(), .cairo)
+        form.kind = .pageNumber
+        XCTAssertEqual(face(), .inter)
+        form.numberFormat = .pageOfArabic
+        XCTAssertEqual(face(), .cairo)
+    }
+
     func testAnEmptyLineWritesNothing() async throws {
         let model = try await PartB.loadedModel("coretext-sfarabic-mixed-invoice", in: folder)
         let edit = EditModel(model: model)

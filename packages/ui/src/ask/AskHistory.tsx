@@ -1,4 +1,4 @@
-import { Check, FileText, FolderOpen, Search, Square, Trash2, X } from 'lucide-react';
+import { Check, FileText, FolderOpen, MessageSquareText, Search, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useConfirm } from '../components/ConfirmDialog';
 import { invokeHost, isTauriHost } from '../core/host-tauri';
@@ -13,16 +13,16 @@ export const HISTORY_PAGE = 10;
 /** An answer longer than this is folded until it is asked for. */
 const FOLD_AT = 320;
 
-const END_WORDS = { done: 'ask.plan.end.done', failed: 'ask.plan.end.failed', stopped: 'ask.plan.end.stopped' } as const;
+const END_WORDS = { done: 'ask.plan.end.done', answered: 'ask.plan.end.answered', failed: 'ask.plan.end.failed', stopped: 'ask.plan.end.stopped' } as const;
 
 function Mark({ end }: { end: TurnStep['end'] }) {
-  return end === 'done' ? <Check /> : end === 'failed' ? <X /> : <Square />;
+  return end === 'done' ? <Check /> : end === 'answered' ? <MessageSquareText /> : end === 'failed' ? <X /> : <Square />;
 }
 
 /**
  * Settings › AI › Ask ZOOD › History: every request as it was kept
  * (`journal.ts`), the newest first. Each shows what was asked, its steps
- * with a tick or a cross and the proof or the reason, its answer, and the
+ * with a tick, a cross or neither (words) and the proof or the reason, its answer, and the
  * files it made, which open from here on a later day too: the host opens
  * only a file it wrote down as made by Ask ZOOD (`ask/made.rs`), and one
  * that has since been moved or deleted is said to be gone. The list is

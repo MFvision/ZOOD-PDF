@@ -1,8 +1,6 @@
 import PDFKit
 import PencilKit
 import SwiftUI
-import os
-let gateTrace = Logger(subsystem: "app.warraq.gate", category: "view") // GATE-TRACE
 
 /// The PDFView on screen, reachable from SwiftUI views that need its
 /// geometry (placing a signature) or its navigation (Go to page).
@@ -67,6 +65,10 @@ struct PDFKitView: UIViewRepresentable {
     @Binding var currentPage: Int
     /// Read-aloud draws its highlight in this view and turns its pages.
     var reader: ReadAloudController? = nil
+    /// Told what is filled in on the pages themselves.
+    var typing: PageTyping? = nil
+    /// What the core reads under boxes of a page, for Copy.
+    var read: PageCopy.Reader?
 
     func makeUIView(context: Context) -> DocumentPDFView {
         let view = DocumentPDFView()
@@ -86,6 +88,7 @@ struct PDFKitView: UIViewRepresentable {
         view.onMarkup = { [weak editor] tool, selection in
             editor?.markup(selection, as: tool)
         }
+        view.read = read
         view.accessibilityIdentifier = "document.pdfView"
         // One element to UIKit's accessibility too: PDFKit's own text
         // elements (visual order for Arabic) stay out of the tree; the
@@ -99,6 +102,10 @@ struct PDFKitView: UIViewRepresentable {
             name: .PDFViewPageChanged,
             object: view
         )
+        context.coordinator.watchTyping(in: view)
+        #if DEBUG
+        TouchLog.watch(view)
+        #endif
         host?.view = view
         context.coordinator.layout = layout
         context.coordinator.night = night
@@ -106,7 +113,6 @@ struct PDFKitView: UIViewRepresentable {
         context.coordinator.lastReported = currentPage
         // Opened at a page (a search hit from the Library): go there once
         // the view has laid out its pages.
-        gateTrace.log("GATE make cur=\(currentPage) count=\(document.pageCount)") // GATE-TRACE
         if currentPage > 0, let page = document.page(at: min(currentPage, max(document.pageCount - 1, 0))) {
             DispatchQueue.main.async { view.go(to: page) }
         }
@@ -119,6 +125,47 @@ struct PDFKitView: UIViewRepresentable {
         host?.view = view
         view.locale = context.environment.locale
         reader?.attach(view)
+        // Another document, or another way of laying out its pages, takes the
+        // views of the old pages away, and with them the keyboard's focus.
+        // SwiftUI then looks up, in the middle of its own update, who has the
+        // focus: a question that leads back to this update. It went round in
+        // it, and an iPad stopped answering for good after a signature was
+        // placed (run 53116808964: 26 million rounds written down in its log
+        // and the processor at 100%). A tool put away gives the focus up too,
+        // and so does Edit PDF's field as it closes. So these are done once
+        // the update is over, with all that follows from them, and with what
+        // is newest then.
+        guard movesNoFocus(in: view, by: coordinator) else {
+            guard !coordinator.waits else { return }
+            coordinator.waits = true
+            DispatchQueue.main.async { [weak view] in
+                coordinator.waits = false
+                guard let view else { return }
+                coordinator.parent.show(in: view, by: coordinator)
+            }
+            return
+        }
+        show(in: view, by: coordinator)
+    }
+
+    /// Whether `show` leaves the keyboard's focus where it is.
+    private func movesNoFocus(in view: DocumentPDFView, by coordinator: Coordinator) -> Bool {
+        view.document === document && coordinator.layout == layout && view.isInMarkupMode == marking
+            && coordinator.tool == tool && coordinator.editor === editor
+            && coordinator.edit === edit && coordinator.editSignature == editSignature
+    }
+
+    private var marking: Bool { tool != nil || edit != nil || redact != nil || form != nil }
+
+    /// Brings the PDFView to what this value says.
+    private func show(in view: DocumentPDFView, by coordinator: Coordinator) {
+        // On iOS 26 PDFKit switches a page's view off for touches and answers
+        // every one itself, so nothing laid over the page was ever pressed:
+        // no highlight, no drawing, no field of Edit PDF (measured on 26.4.1,
+        // 2026-12-31). In its markup mode it lets them through. Only while a
+        // tool is in hand: with none, selecting, links and a form's boxes are
+        // PDFKit's own.
+        if view.isInMarkupMode != marking { view.isInMarkupMode = marking }
         if view.document !== document {
             // The bytes changed (an edit): show the same place in the new
             // document, and keep the direction the document asks for.
@@ -139,7 +186,6 @@ struct PDFKitView: UIViewRepresentable {
             let scroller = view.documentView?.superview as? UIScrollView
             let offset = scroller?.contentOffset
             let scale = view.scaleFactor
-            gateTrace.log("GATE swap old=\(view.document?.pageCount ?? -1) new=\(document.pageCount) cur=\(currentPage) last=\(coordinator.lastReported) moved=\(moved) offset=\(String(describing: offset)) auto=\(view.autoScales)") // GATE-TRACE
             coordinator.overlays.removeAll()
             view.document = document
             view.displaysRTL = displaysRTL
@@ -150,8 +196,6 @@ struct PDFKitView: UIViewRepresentable {
                 let inset = scroller.adjustedContentInset
                 let lowest = max(-inset.top, scroller.contentSize.height - scroller.bounds.height + inset.bottom)
                 scroller.contentOffset = CGPoint(x: offset.x, y: min(max(offset.y, -inset.top), lowest))
-                gateTrace.log("GATE kept offset=\(String(describing: scroller.contentOffset))") // GATE-TRACE
-                DispatchQueue.main.async { gateTrace.log("GATE after offset=\(String(describing: scroller.contentOffset))") } // GATE-TRACE
             } else if let page = document.page(at: min(max(currentPage, 0), max(document.pageCount - 1, 0))) {
                 view.go(to: page)
             }
@@ -245,7 +289,6 @@ struct PDFKitView: UIViewRepresentable {
         if let document = view.document, let page = view.currentPage, document.index(for: page) != currentPage,
            currentPage >= 0, currentPage < document.pageCount, coordinator.lastReported != currentPage,
            let target = document.page(at: currentPage) {
-            gateTrace.log("GATE outside go \(currentPage) from \(document.index(for: page))") // GATE-TRACE
             view.go(to: target)
         }
     }
@@ -275,12 +318,14 @@ struct PDFKitView: UIViewRepresentable {
     }
 
     @MainActor
-    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider, @preconcurrency PDFViewDelegate {
+    final class Coordinator: NSObject, @preconcurrency PDFPageOverlayViewProvider, @preconcurrency PDFViewDelegate, UIGestureRecognizerDelegate {
         func pdfViewWillClick(onLink sender: PDFView, with url: URL) {
             LinkGuard.ask(url, from: sender)
         }
 
         var parent: PDFKitView
+        /// Whether another document or layout is about to be shown.
+        var waits = false
         var layout: PageLayout = .continuous
         var night = false
         var tool: AnnotationTool?
@@ -300,12 +345,71 @@ struct PDFKitView: UIViewRepresentable {
             self.parent = parent
         }
 
+        // MARK: Filling in on the page
+
+        private weak var typedView: PDFView?
+
+        /// PDFKit says nothing of a box typed in or a square ticked: the
+        /// boxes are UIKit's own fields inside its pages, so those are
+        /// listened to, and a tap for the rest.
+        func watchTyping(in view: PDFView) {
+            typedView = view
+            let center = NotificationCenter.default
+            for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+                center.addObserver(self, selector: #selector(boxOpened(_:)), name: name, object: nil)
+            }
+            for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
+                center.addObserver(self, selector: #selector(boxTyped(_:)), name: name, object: nil)
+            }
+            for name in [UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification] {
+                center.addObserver(self, selector: #selector(boxLeft(_:)), name: name, object: nil)
+            }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(pageTapped(_:)))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            view.addGestureRecognizer(tap)
+        }
+
+        /// Only PDFKit's boxes: Edit PDF's own field lives in a page's overlay.
+        @objc private func boxOpened(_ notification: Notification) {
+            guard let field = notification.object as? UIView, let typedView, field.isDescendant(of: typedView) else { return }
+            var parent = field.superview
+            while let view = parent, view !== typedView {
+                if view is PageOverlayView { return }
+                parent = view.superview
+            }
+            self.parent.typing?.began(in: field)
+        }
+
+        @objc private func boxTyped(_ notification: Notification) {
+            guard let field = notification.object as? UIView else { return }
+            parent.typing?.typed(in: field)
+        }
+
+        @objc private func boxLeft(_ notification: Notification) {
+            guard let field = notification.object as? UIView else { return }
+            parent.typing?.ended(in: field)
+        }
+
+        @objc private func pageTapped(_ tap: UITapGestureRecognizer) {
+            guard parent.edit == nil, parent.redact == nil, parent.form == nil, tool == nil,
+                  let typedView, let page = typedView.page(for: tap.location(in: typedView), nearest: false) else { return }
+            let point = typedView.convert(tap.location(in: typedView), to: page)
+            guard let widget = page.annotations.first(where: { $0.type == "Widget" && $0.bounds.contains(point) }),
+                  widget.widgetFieldType != .text else { return }
+            parent.typing?.tapped(widget)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
+        }
+
         @objc func pageChanged(_ notification: Notification) {
             guard let view = notification.object as? PDFView,
                   let page = view.currentPage,
                   let document = view.document else { return }
             let index = document.index(for: page)
-            gateTrace.log("GATE pageChanged \(index) parent=\(self.parent.currentPage)") // GATE-TRACE
             lastReported = index
             if parent.currentPage != index {
                 parent.currentPage = index
@@ -347,6 +451,10 @@ private struct WeakView {
 /// words, then Highlight, Underline or Strike through, as in Books.
 final class DocumentPDFView: PDFView {
     var onMarkup: ((AnnotationTool, PDFSelection) -> Void)?
+    /// What the core reads under boxes of a page, for Copy.
+    var read: PageCopy.Reader?
+    /// The last Copy, until the clipboard has the text as it is read.
+    private(set) var copying: Task<Void, Never>?
     /// The interface's language (chosen in Settings, not always the system's).
     var locale: Locale = .current
     /// Edit PDF's arrow keys, with a keyboard: a point at a time over the
@@ -366,6 +474,123 @@ final class DocumentPDFView: PDFView {
     var toolLayers: [UIView] {
         toolLayerRefs.compactMap(\.view).filter { $0.window != nil }
             .sorted { $0.accessibilityIdentifier ?? "" < $1.accessibilityIdentifier ?? "" }
+    }
+
+    // MARK: The same place when the view changes its width
+
+    /// What was in the middle of the view before it got another width.
+    private struct Place {
+        weak var page: PDFPage?
+        let point: CGPoint
+        let atTop: Bool
+    }
+
+    private var place: Place?
+    /// Lets go of the place once the view has settled.
+    private var letGo: Task<Void, Never>?
+    /// PDFKit's own work on a new size, which may turn to a page by itself.
+    private var fitting = false
+
+    private var scroller: UIScrollView? { documentView?.superview as? UIScrollView }
+
+    override var frame: CGRect {
+        willSet { remember(before: newValue.width); fitting = true }
+        didSet { fitting = false }
+    }
+
+    override var bounds: CGRect {
+        willSet { remember(before: newValue.width); fitting = true }
+        didSet { fitting = false }
+    }
+
+    /// PDFKit fits the pages to the new width and leaves the pages where they
+    /// were in points, so the page being worked on slid away: in Edit PDF an
+    /// iPad turned on its side went from page 3 to page 2, and its list of
+    /// paragraphs with it (2026-12-31). A new height alone (the keyboard)
+    /// changes no scale, and stays PDFKit's.
+    ///
+    /// A turn is several new widths, as the lists beside the page come and go,
+    /// and PDFKit sets its scale again after some of them. The place of before
+    /// the first one is held until a second after the last: taken anew for each,
+    /// it slid with the page (upright again in Edit PDF, 2027-01-01).
+    private func remember(before width: CGFloat) {
+        guard bounds.width > 0, width > 0, abs(bounds.width - width) > 0.5,
+              !isUsingPageViewController, let scroller else { return }
+        if place == nil {
+            let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+            guard let page = page(for: middle, nearest: true) else { return }
+            place = Place(page: page, point: convert(middle, to: page),
+                          atTop: scroller.contentOffset.y <= -scroller.adjustedContentInset.top + 1)
+            NotificationCenter.default.addObserver(self, selector: #selector(scaled), name: .PDFViewScaleChanged, object: self)
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, place != nil else { return }
+            layoutIfNeeded()
+            putBack()
+        }
+        letGo?.cancel()
+        letGo = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            putBack()
+            forgetPlace()
+        }
+    }
+
+    private func forgetPlace() {
+        guard place != nil else { return }
+        place = nil
+        letGo?.cancel()
+        letGo = nil
+        NotificationCenter.default.removeObserver(self, name: .PDFViewScaleChanged, object: self)
+    }
+
+    @objc private func scaled() {
+        putBack()
+    }
+
+    override func layoutSubviews() {
+        fitting = true
+        super.layoutSubviews()
+        fitting = false
+        putBack()
+    }
+
+    private func putBack() {
+        guard let place, let page = place.page, page.document === document, let scroller else { return }
+        let top = -scroller.adjustedContentInset.top
+        let lowest = max(top, scroller.contentSize.height - scroller.bounds.height + scroller.adjustedContentInset.bottom)
+        let away = convert(place.point, from: page).y - bounds.midY
+        let y = place.atTop ? top : min(max(scroller.contentOffset.y + away, top), lowest)
+        if abs(y - scroller.contentOffset.y) > 0.5 { scroller.contentOffset.y = y }
+    }
+
+    // A finger on the page, or a page asked for, is where the person wants to
+    // be now.
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches { forgetPlace() }
+        return super.hitTest(point, with: event)
+    }
+
+    override func go(to page: PDFPage) {
+        if !fitting { forgetPlace() }
+        super.go(to: page)
+    }
+
+    override func go(to destination: PDFDestination) {
+        if !fitting { forgetPlace() }
+        super.go(to: destination)
+    }
+
+    override func go(to selection: PDFSelection) {
+        if !fitting { forgetPlace() }
+        super.go(to: selection)
+    }
+
+    override func go(to rect: CGRect, on page: PDFPage) {
+        if !fitting { forgetPlace() }
+        super.go(to: rect, on: page)
     }
 
     private var toolLayerRefs: [WeakView] = []
@@ -411,6 +636,26 @@ final class DocumentPDFView: PDFView {
         case UIKeyCommand.inputUpArrow: onNudge(0, -1, far)
         case UIKeyCommand.inputDownArrow: onNudge(0, 1, far)
         default: break
+        }
+    }
+
+    /// The selection goes to the clipboard at once as PDFKit has it, and a
+    /// moment later as it is read, unless something else was copied since.
+    override func copy(_ sender: Any?) {
+        guard let read, document?.allowsCopying == true,
+              let selection = currentSelection?.copy() as? PDFSelection,
+              let theirs = selection.string, !theirs.isEmpty else {
+            super.copy(sender)
+            return
+        }
+        let board = UIPasteboard.general
+        let arabic = PageCopy.hasArabic(theirs)
+        if arabic { board.string = theirs } else { super.copy(sender) }
+        // PDFKit may still be about to write what it copies itself.
+        let latest = board.changeCount + (arabic ? 0 : 1)
+        copying = Task {
+            guard let text = await PageCopy.text(of: selection, read: read), board.changeCount <= latest else { return }
+            board.string = text
         }
     }
 

@@ -70,6 +70,18 @@ impl<'a> Shaper<'a> {
             / self.upem
     }
 
+    /// How tall the letter of a character is, from its foot to its top, in
+    /// 1/1000 em. None when the font has none, or does not say.
+    pub fn tall(&self, c: char) -> Option<f32> {
+        let glyph = self.sk.charmap().map(c)?;
+        let bounds = self
+            .sk
+            .glyph_metrics(Size::unscaled(), LocationRef::default())
+            .bounds(glyph)?;
+        let tall = (bounds.y_max - bounds.y_min) * 1000.0 / self.upem;
+        (tall > 0.0).then_some(tall)
+    }
+
     /// True when the font's cmap covers every non-mark, non-control character.
     pub fn covers(&self, text: &str) -> bool {
         let cmap = self.sk.charmap();
@@ -78,6 +90,17 @@ impl<'a> Shaper<'a> {
                 !c.is_control() && !crate::normalize::is_mark_or_control(*c) && !c.is_whitespace()
             })
             .all(|c| cmap.map(c).is_some())
+    }
+
+    /// The sign that is seen where a glyph shows the other one of the two that
+    /// its text is of: right-to-left text has a "(" drawn for its ")".
+    pub fn turned(&self, glyph: &ShapedGlyph) -> Option<char> {
+        let mut chars = glyph.text.chars();
+        let typed = chars.next().filter(|_| chars.next().is_none())?;
+        let seen = crate::normalize::mirror_bracket(typed);
+        let drawn = |gid: &GlyphId| gid.to_u32() == u32::from(glyph.gid);
+        let drawn = self.sk.charmap().map(seen).filter(drawn);
+        drawn.filter(|_| seen != typed).map(|_| seen)
     }
 
     /// Ascent/descent/bbox in 1/1000 em, for PDF font descriptors.

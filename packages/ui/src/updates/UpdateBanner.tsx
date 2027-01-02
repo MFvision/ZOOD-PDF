@@ -7,7 +7,7 @@ import { useT } from '../i18n/useT';
 import { hasUnsavedEdits } from '../state/appReducer';
 import { useAppState, useServices } from '../state/AppContext';
 import { isTauriHost } from '../core/host-tauri';
-import { reportCloseWords, reportOpen, reportUnsaved, unsavedEverywhere, unsavedHere } from './unsaved';
+import { answerUnsaved, reportCloseWords, reportOpen, reportUnsaved, unsavedEverywhere, unsavedHere } from './unsaved';
 import {
   checkForUpdate,
   dismissUpdate,
@@ -45,9 +45,10 @@ export function useInstallUpdate(): { install: () => void; dialog: ReactNode } {
 /** Tells the host how many of this window's documents are open, and how many have unsaved changes. */
 function useReportUnsaved(): void {
   const state = useAppState();
-  const { tabs, activeTab, liveEdited } = useServices();
+  const { tabs, activeTab, liveEdited, unsavedNow } = useServices();
   const count = unsavedHere(tabs, activeTab, state.document !== null && (hasUnsavedEdits(state) || liveEdited));
   useEffect(() => reportUnsaved(count), [count]);
+  useEffect(() => answerUnsaved(unsavedNow), [unsavedNow]);
   // The host asks before a window with unsaved changes closes: in these words.
   const t = useT();
   useEffect(() => {
@@ -57,6 +58,7 @@ function useReportUnsaved(): void {
       many: t('native.closeUnsaved.many'),
       close: t('native.closeUnsaved.close'),
       cancel: t('native.quitUnsaved.cancel'),
+      unsure: t('native.closeUnsaved.unsure', { app: `\u2067${t('app.name')}\u2069` }),
     });
   }, [t]);
   // A browser tab closed or reloaded with unsaved work asks first, as the

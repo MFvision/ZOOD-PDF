@@ -25,12 +25,44 @@ fn code_of(b: &[u8]) -> Option<u32> {
     }
 }
 
+/// The map with a space around every `<code>` and `[`, and none inside. Apple
+/// writes `<28><0644 0645>`: read by its spaces alone, that is no entry, and
+/// every letter of such a font seemed to have no name.
+fn spaced(cmap: &str) -> String {
+    let mut out = String::with_capacity(cmap.len() + cmap.len() / 4);
+    let mut inside = false;
+    for c in cmap.chars() {
+        match c {
+            '<' => {
+                out.push_str(" <");
+                inside = true;
+            }
+            '>' => {
+                out.push_str("> ");
+                inside = false;
+            }
+            '[' | ']' => {
+                out.push(' ');
+                out.push(c);
+                out.push(' ');
+                inside = false;
+            }
+            c if inside && c.is_ascii_whitespace() => {}
+            c => {
+                inside &= c.is_ascii_hexdigit();
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
 /// Parse a ToUnicode CMap stream into code → text. Codes are 1 or 2 bytes wide.
 pub fn parse(cmap: &[u8]) -> BTreeMap<u32, String> {
     // Every code of a 2-byte font has one entry at most, but a hostile map can
     // repeat a range over every code thousands of times: the work is bounded.
     let mut budget: usize = 1 << 20;
-    let text = String::from_utf8_lossy(cmap);
+    let text = spaced(&String::from_utf8_lossy(cmap));
     let toks: Vec<&str> = text.split_whitespace().collect();
     let mut map = BTreeMap::new();
     let mut i = 0;
@@ -108,5 +140,15 @@ mod tests {
         assert_eq!(m[&2], "لا");
         assert_eq!(m[&0x12], "C");
         assert_eq!(m[&0x21], "c");
+    }
+    #[test]
+    fn parses_what_apple_writes_without_spaces_between() {
+        let m = parse(b"/CIDSystemInfo << /Registry (AAAAAB+GeezaPro) >> def\n2 beginbfchar\n<28><0644 0645>\n<29><0627>\nendbfchar\n1 beginbfrange\n<30><32><0628>\n<33><34>[<0641><0642 0643>]\nendbfrange\nendcmap");
+        assert_eq!(m[&0x28], "لم");
+        assert_eq!(m[&0x29], "ا");
+        assert_eq!(m[&0x32], "\u{62a}");
+        assert_eq!(m[&0x33], "ف");
+        assert_eq!(m[&0x34], "قك");
+        assert_eq!(m.len(), 7);
     }
 }

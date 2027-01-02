@@ -71,7 +71,8 @@ async function save(page: Page): Promise<{ path: string; bytes: Buffer }> {
     page.waitForEvent('download'),
     page.getByRole('toolbar').getByRole('button', { name: 'Save' }).click(),
   ]);
-  const path = `test-results/saved-${download.suggestedFilename()}`;
+  // A folder of the test's own: three specs saved under one name, and side by side one read another's file (2026-12-31).
+  const path = test.info().outputPath(download.suggestedFilename());
   await download.saveAs(path);
   return { path, bytes: readFileSync(path) };
 }
@@ -93,6 +94,20 @@ async function clickAt(page: Page, x: number, fromTop: number): Promise<void> {
   await page.mouse.click(box.x + x * scale, box.y + fromTop * scale);
 }
 
+/**
+ * Picks from an open list with the arrows. On a Mac the open list is the
+ * system's own menu, outside the page: the keys a test sends go to the page
+ * and never reach it, so there the option is chosen directly.
+ */
+async function pickWithKeys(page: Page, list: Locator, down: number, words: string): Promise<void> {
+  if (process.platform === 'darwin') {
+    await list.selectOption(words);
+    return;
+  }
+  for (let step = 0; step < down; step += 1) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+}
+
 test.describe('drop-downs and lists', () => {
   test('a choice shows the words chosen, is kept by Save for every reader, and Undo takes it back', async ({
     page,
@@ -104,9 +119,7 @@ test.describe('drop-downs and lists', () => {
 
     // With the keyboard, as a person opens a list and picks from it.
     await select(page, 'city').click();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await pickWithKeys(page, select(page, 'city'), 2, 'Jeddah');
     await expect.poll(() => values(page)).toMatchObject({ city: 'Jeddah' });
     // Words that are their own value: PDFium's picture of the field says them.
     expect(await shown(select(page, 'city'))).toMatchObject({ seen: false, words: 'Jeddah' });
@@ -147,6 +160,8 @@ test.describe('drop-downs and lists', () => {
     // A read-only drop-down cannot be opened; a required field is marked so.
     await expect(select(page, 'locked')).toBeDisabled();
     await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('required', '');
+    // …and the browser puts no words of its own, in its own language, over it.
+    await expect(form(page).locator('input[name="needed"]')).toHaveAttribute('title', '');
 
     const saved = await save(page);
     expect(await savedValues(saved.path)).toMatchObject({
@@ -225,6 +240,56 @@ test.describe('drop-downs and lists', () => {
     expect(text.split('.6 .757 .855 rg').length - 1 + (text.split('0.6 0.757 0.855 rg').length - 1)).toBeGreaterThanOrEqual(2);
   });
 
+  // A click on a row of a several-choice list said "the rows as last drawn,
+  // and this one": a second row clicked before the first was drawn left the
+  // first out, and only the second was in the file.
+  test('two rows of a several-choice list clicked at once are both chosen, and a third click takes one back', async ({
+    page,
+    stayLocal: _,
+  }) => {
+    await page.goto('/');
+    await openPdf(page, fixture('choices-list-ar.pdf'));
+    await chooseTool(page, 'Fill & sign');
+    const row = (words: string) => form(page).getByText(words, { exact: true });
+    const chosen = () =>
+      form(page).evaluate((host) =>
+        [...(host.shadowRoot?.querySelectorAll('div') ?? [])]
+          .filter((div) => div.childElementCount === 0 && getComputedStyle(div).backgroundColor === 'rgb(0, 51, 113)')
+          .map((div) => div.textContent ?? ''),
+      );
+    // The first click opens the list for filling; its rows are then the ones clicked.
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual(['الفرنسية']);
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual([]);
+
+    // Both within one frame: nothing can be drawn in between.
+    const together = async (...rows: string[]) => {
+      const found = await Promise.all(rows.map((words) => row(words).elementHandle()));
+      await page.evaluate((all) => all.forEach((one) => (one as HTMLElement).click()), found);
+    };
+    await together('العربية', 'الإنجليزية');
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية']);
+    // One more, and the first taken back, in the same breath.
+    await together('الفرنسية', 'العربية');
+    await expect.poll(chosen).toEqual(['الإنجليزية', 'الفرنسية']);
+    // Later clicks go by what is on screen, not by what was asked for then.
+    await page.waitForTimeout(400);
+    await page.mouse.click(5, 500);
+    await undo(page).click();
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية', 'الفرنسية']);
+    await undo(page).click();
+    await expect.poll(chosen).toEqual(['العربية', 'الإنجليزية']);
+    await row('العربية').click();
+    await expect.poll(chosen).toEqual(['الإنجليزية']);
+    await row('الفرنسية').click();
+    await expect.poll(chosen).toEqual(['الإنجليزية', 'الفرنسية']);
+
+    await page.mouse.click(5, 500);
+    const saved = await save(page);
+    expect(await savedValues(saved.path)).toMatchObject({ langs_ar: 'الإنجليزية, الفرنسية' });
+  });
+
   // A drop-down the form lets the person type into (/Ff Edit) could only be
   // chosen from: EmbedPDF shows every drop-down as a list, and its engine
   // sets one by the number of an option. It is now a box to type in with its
@@ -250,8 +315,7 @@ test.describe('drop-downs and lists', () => {
     // (The box took the keyboard from it, and the list shut as it opened.)
     await list('job').click();
     await expect(list('job')).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await pickWithKeys(page, list('job'), 1, 'Engineer');
     await expect.poll(() => values(page)).toMatchObject({ job: 'Engineer' });
     await expect(box('job')).toHaveValue('Engineer');
 
@@ -552,7 +616,9 @@ test.describe('choices and ticks that fill other fields in', () => {
     // (it used to bring the calculated value straight back, and stop there).
     await undo(page).click();
     await expect.poll(() => values(page)).toMatchObject({ 'extra.a': '10', extras: '10' });
-    expect((await values(page))['extra.b']).toBeUndefined();
+    // The sum goes back a few milliseconds before the tick does: a single look on a busy computer
+    // can fall between the two.
+    await expect.poll(async () => (await values(page))['extra.b']).toBeUndefined();
     await undo(page).click();
     await expect.poll(async () => (await values(page)).extras).toBe('0');
     // And a choice with what followed from it.

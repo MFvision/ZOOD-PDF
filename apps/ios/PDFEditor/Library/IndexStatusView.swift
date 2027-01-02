@@ -5,6 +5,10 @@ import SwiftUI
 struct IndexStatusView: View {
     let library: LibraryModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var letters
+
+    /// One line is a word or two of the largest letters.
+    private var lines: Int { letters.isAccessibilitySize ? 3 : 1 }
 
     var body: some View {
         if let indexer = library.indexer {
@@ -28,24 +32,25 @@ struct IndexStatusView: View {
     }
 
     private func running(_ progress: IndexingProgress) -> some View {
-        HStack(spacing: Space.x4) {
+        RowOrStack {
             ProgressView(value: progress.fraction)
                 .progressViewStyle(.linear)
                 .frame(maxWidth: 160)
             VStack(alignment: .leading, spacing: 1) {
                 stage(progress)
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 Text("\(progress.done) of \(progress.total)")
                     .foregroundStyle(Surface.secondaryLabel)
                     .tabularNumbers()
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Stop", systemImage: "stop.fill") {
                 library.stopIndexing()
             }
             .labelStyle(.titleOnly)
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("library.stopIndexing")
         }
     }
@@ -60,7 +65,7 @@ struct IndexStatusView: View {
     }
 
     private func idle(_ indexer: LibraryIndexer) -> some View {
-        HStack(spacing: Space.x4) {
+        RowOrStack {
             Image(systemName: "text.magnifyingglass")
                 .foregroundStyle(Surface.secondaryLabel)
             VStack(alignment: .leading, spacing: 1) {
@@ -71,24 +76,25 @@ struct IndexStatusView: View {
                 if let summary = indexer.summary {
                     describe(summary)
                         .foregroundStyle(Surface.secondaryLabel)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 } else if let error = indexer.error {
                     Text(error)
                         .foregroundStyle(.red)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 } else {
                     Text("Search finds words inside every document here, in Arabic or English.")
                         .foregroundStyle(Surface.secondaryLabel)
-                        .lineLimit(1)
+                        .lineLimit(lines)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Button("Index now", systemImage: "arrow.clockwise") {
                 library.indexNow()
             }
             .labelStyle(.titleOnly)
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("library.indexNow")
         }
     }

@@ -667,7 +667,10 @@ pub fn zone_took(id: u64, tile: String) {
 /// (the Sort window), open it in ZOOD, send it to the phone, All tools
 /// (`tools`, the quick window's chooser) or one quick tool (`quick:<tool>`). Only
 /// the files of that drop, never a path from the page.
-#[tauri::command]
+// Off the main thread: "open" and "ask" make the editor's window when the
+// app waits in the tray, which on Windows' main thread freezes the app
+// (`quick_view::peek_open` did, 2026-12-31).
+#[tauri::command(async)]
 pub fn zone_act<R: Runtime>(app: AppHandle<R>, id: u64, act: String) -> bool {
     let files = match PENDING.lock() {
         Ok(mut pending) if pending.as_ref().is_some_and(|(at, _)| *at == id) => {

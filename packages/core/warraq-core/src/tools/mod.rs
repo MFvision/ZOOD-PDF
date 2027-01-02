@@ -23,6 +23,7 @@ pub mod images;
 pub mod library;
 pub mod links;
 pub mod marks;
+pub mod mend;
 pub mod ocr;
 pub mod pages;
 pub mod panes;
@@ -31,6 +32,7 @@ pub mod protect;
 pub mod redact;
 pub mod signatures;
 pub mod standards;
+mod still_said;
 pub mod text;
 pub mod view;
 
@@ -73,6 +75,7 @@ pub fn call(
         Some(("forms", name)) => forms::call(doc, name, args, blobs),
         Some(("images", name)) => images::call(doc, name, args, blobs),
         Some(("links", name)) => links::call(doc, name, args, blobs),
+        Some(("ocr", name)) => ocr::call(doc, name, args),
         Some(("pages", name)) => pages::call(doc, name, args, blobs),
         Some(("redact", name)) => redact::call(doc, name, args, blobs),
         Some(("text", name)) => text::call(doc, name, args, blobs),

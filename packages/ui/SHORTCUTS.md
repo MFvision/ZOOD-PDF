@@ -18,7 +18,7 @@ the editor (`setKeyboard` in `embed/embedControl.ts`).
 | `Mod+F` | Find | EmbedPDF's search panel, with the cursor in its field and the last words selected to type over (pressed again it stays open); Warraq's find bar in Edit text. `Esc` closes it. |
 | `Mod+A` | Select all the text | Every page of the file, to copy with `Mod+C` (the first pages are shown selected; all of them are copied). In a field it is the field's own text. A click on the page ends it. |
 | `Mod+Z` | Undo the last change | EmbedPDF's history (comments, fields, redaction marks); Warraq's edit stack in Edit text. |
-| `Mod+Shift+Z` | Redo | Also `Ctrl+Y` on Windows and Linux while EmbedPDF is showing. |
+| `Mod+Shift+Z` | Redo | Also `Ctrl+Y` on Windows and Linux. |
 | `Mod+=` / `Mod++` | Zoom in | |
 | `Mod+-` | Zoom out | |
 | `Mod+0` | Fit page | |
@@ -31,7 +31,8 @@ the editor (`setKeyboard` in `embed/embedControl.ts`).
 | `F10` | Go to the menu bar | Windows and Linux: the keyboard goes to the first menu; the arrows move from there. |
 | `F4` | Toggle the page thumbnails | EmbedPDF's sidebar, or Warraq's navigation pane in Edit text. Only while a document is open. |
 | `Shift+F4` | Toggle the tools pane | |
-| `Esc` | Close the find bar or the open dialog/menu | |
+| `Delete` / `Backspace` | Remove the selected mark | A text box, signature, drawing, shape, highlight, note or redaction mark selected on the page, as its bin button does; Undo brings it back. While words are typed, and in every field, the keys are the typing's. |
+| `Esc` | Close the find bar or the open dialog/menu, or put the drawing tool away | One thing for each press: what is open closes first. In a text box on the page the words typed so far stay. |
 
 Taken before EmbedPDF sees them (`useKeyboardShortcuts`, capture phase): `Mod+F`,
 `F3`, `Enter` in the search field, `Ctrl+G`, `Mod+W`/`Ctrl+F4` and `F10`. A

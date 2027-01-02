@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { corpus, documentStatus, embedTiles, test } from './helpers';
 
@@ -20,6 +21,8 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 /** Two invoices in different fonts: "فاتورة" is in both, so one search crosses files. */
 const INVOICE_A = corpus('generated/chrome-cairo-mixed-invoice.pdf');
 const INVOICE_B = corpus('generated/raw-amiri-cid-identity-tounicode.pdf');
+/** Letters whose hamza or madda is a character of its own (tests/fixtures/search/make_two_part_letters.py). */
+const TWO_PARTS = fileURLToPath(new URL('../../../tests/fixtures/search/two-part-letters.pdf', import.meta.url));
 /** Not a PDF at all: read by the same readers Create PDF uses. */
 const WORD = fileURLToPath(new URL('../../../tests/fixtures/create/report-ar.docx', import.meta.url));
 const MARKDOWN = fileURLToPath(new URL('../../../tests/fixtures/create/notes-ar.md', import.meta.url));
@@ -97,8 +100,21 @@ test.describe('The Library searches across every document that was added', () =>
     // One word, hits in more than one file: what the Library is for.
     const invoices = await search(library, 'فاتورة');
     await expect(invoices.locator('li').first()).toBeVisible();
-    const named = await invoices.locator('.library-hit-name').allInnerTexts();
-    expect(new Set(named).size).toBeGreaterThan(1);
+    await expect.poll(async () => new Set(await invoices.locator('.library-hit-name').allInnerTexts()).size).toBeGreaterThan(1);
+  });
+
+  test('finds a word whose hamza a PDF and a Markdown file store as a character of its own', async ({ page, stayLocal: _ }) => {
+    const library = await openLibrary(page);
+    await needsEngine(library);
+    const notes = test.info().outputPath('notes.md');
+    writeFileSync(notes, '# مى\u0654ة صفحة\n\nشاطى\u0654 البحر، شو\u0654ون الموظفين\n');
+    await addFiles(library, [TWO_PARTS, notes]);
+    await expect(summary(library)).toContainText('Added: 2.', { timeout: 60_000 });
+    for (const word of ['شاطئ', 'شؤون', 'شو\u0654ون']) {
+      const results = await search(library, word);
+      await expect(results.getByText('two-part-letters.pdf').first(), word).toBeVisible();
+      await expect(results.getByText('notes.md').first(), word).toBeVisible();
+    }
   });
 
   test('opens a hit at the page the match is on, and reads a file only once', async ({ page, stayLocal: _ }) => {
@@ -200,14 +216,16 @@ test.describe('The Library searches across every document that was added', () =>
     // rest; the person types neither mark. One word, four kinds of file.
     const hits = await search(library, 'وراق');
     await expect(hits.locator('li').first()).toBeVisible();
-    const named = await hits.locator('.library-hit-name').allInnerTexts();
+    // Read once the list is there: it steps aside while the search that follows
+    // the typing answers, a moment after the one the button asked for.
     for (const name of ['chrome-notonaskh-justified-3pages.pdf', 'scan-notonaskh-300dpi-skewed-jpeg.pdf', 'photo-arabic.jpg', 'report-ar.docx']) {
-      expect(named, name).toContain(name);
+      await expect.poll(() => hits.locator('.library-hit-name').allInnerTexts(), name).toContain(name);
     }
     // And each is named by what it turned out to be, not by its extension:
     // the PDF with no text of its own is a scan, the photograph a picture.
-    const kinds = (await hits.locator('.library-hit-where').allInnerTexts()).join(' ');
-    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) expect(kinds, kind).toContain(kind);
+    for (const kind of ['PDF', 'Scan', 'Picture', 'Word']) {
+      await expect.poll(async () => (await hits.locator('.library-hit-where').allInnerTexts()).join(' '), kind).toContain(kind);
+    }
 
     // Open one, at the page its match is on.
     const chosen = hits.locator('li', { hasText: 'chrome-notonaskh-justified-3pages.pdf' }).first();

@@ -3,10 +3,11 @@ import type { Zippable } from 'fflate';
 import type { TextAlignment, TextDirection, TextLink } from '../core/types';
 import type { ExportFont } from './paragraphs';
 import { wordGrid } from './docx';
-import { wordFamily } from './docxLayout';
-import { linkedPieces } from './structure';
+import { styledPieces } from './looks';
+import type { OwnLook, OwnRun } from './looks';
 import type { LayoutTable } from './structure';
 import { cleanText } from './text';
+import { wordFamily } from './wordFonts';
 
 /**
  * PowerPoint: each page a slide. Behind it, the page drawn without its text
@@ -60,6 +61,8 @@ export interface SlideText {
   alignment: TextAlignment;
   /** Points. */
   size: number;
+  /** Points: its largest letters, when they are larger than that. One line only. */
+  largest?: number;
   /** Top of one line to the top of the next, in points; null for one line. */
   pitch: number | null;
   /** `rrggbb`. */
@@ -76,6 +79,8 @@ export interface SlideText {
   hidden?: boolean;
   /** For each of `lines`, the stretches of it that link to a web or mail address. */
   links?: TextLink[][];
+  /** For each of `lines`, the stretches of it of another look. */
+  runs?: OwnRun[][];
 }
 
 export interface Slide {
@@ -169,7 +174,12 @@ interface RunLook {
  * Arabic (complex script) letters alike, so the text is set in the face it
  * had. The link comes after the faces, as the schema orders them.
  */
-function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
+function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string, own?: OwnLook) => string {
+  const properties = lookProperties(look, scale, hidden, links);
+  return (tag, uri, own) => (own ? lookProperties({ ...look, ...own }, scale, hidden, links) : properties)(tag, uri);
+}
+
+function lookProperties(look: RunLook & Pick<OwnLook, 'raised' | 'underline' | 'strike'>, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
   // To a tenth of a point: a PDF's 43.99 is the 44 its writer set, and PowerPoint shows the number.
   const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 10) * 10;
   const fill = hidden
@@ -177,8 +187,10 @@ function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLink
     : `<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(look.color) ? look.color.toUpperCase() : '000000'}"/></a:solidFill>`;
   const font = xmlAttribute(slideFamily(look.font));
   const weight = `${(look.font?.weight ?? 400) >= 600 ? ' b="1"' : ''}${look.font?.italic ? ' i="1"' : ''}`;
+  const lines = `${look.underline ? ' u="sng"' : ''}${look.strike ? ' strike="sngStrike"' : ''}`;
+  const raised = look.raised ? ` baseline="${look.raised > 0 ? 30_000 : -25_000}"` : '';
   return (tag, uri) =>
-    `<a:${tag} lang="${look.direction === 'rtl' ? 'ar-SA' : 'en-US'}" sz="${size}"${weight} dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
+    `<a:${tag} lang="${look.direction === 'rtl' ? 'ar-SA' : 'en-US'}" sz="${size}"${weight}${lines}${raised} dirty="0">${fill}<a:latin typeface="${font}"/><a:cs typeface="${font}"/>` +
     `${uri ? `<a:hlinkClick r:id="${links.id(uri)}"/>` : ''}</a:${tag}>`;
 }
 
@@ -195,7 +207,7 @@ const TABLE_URI = 'http://schemas.openxmlformats.org/drawingml/2006/table';
  * and its rows as tall as the page drew them, cells merged across and down
  * as they were, each cell's text in its face, size, colour, side and
  * direction. Over the page's picture it has no rules or fills of its own
- * (the picture draws the page's); with the text alone it draws its rules.
+ * (the picture draws the page's); with the text alone it draws both.
  */
 function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placement>, hidden: boolean, links: SlideLinks, bare: boolean): string {
   const rtl = table.direction === 'rtl';
@@ -204,10 +216,12 @@ function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placem
     bare && table.ruled
       ? `<a:${side} w="6350"><a:solidFill><a:srgbClr val="7F7F7F"/></a:solidFill></a:${side}>`
       : `<a:${side} w="0"><a:noFill/></a:${side}>`;
-  const edges = `${edge('lnL')}${edge('lnR')}${edge('lnT')}${edge('lnB')}<a:noFill/>`;
+  const lines = `${edge('lnL')}${edge('lnR')}${edge('lnT')}${edge('lnB')}`;
+  // The page's picture has the shades; without it, the cells have their own.
+  const ground = (fill: string | undefined) => (bare && fill ? `${lines}<a:solidFill><a:srgbClr val="${fill}"/></a:solidFill>` : `${lines}<a:noFill/>`);
   const margin = emu(Math.max(0, table.margin) * at.scale);
   const empty = (attributes: string) =>
-    `<a:tc${attributes}><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr marL="${margin}" marR="${margin}" marT="0" marB="0">${edges}</a:tcPr></a:tc>`;
+    `<a:tc${attributes}><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr marL="${margin}" marR="${margin}" marT="0" marB="0">${ground(undefined)}</a:tcPr></a:tc>`;
   const rows = wordGrid(table).map((row, r) => {
     const cells = row.map((cell) => {
       const span = cell.span > 1 ? ` gridSpan="${cell.span}"` : '';
@@ -223,8 +237,9 @@ function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placem
         hidden || look?.hidden === true,
         links,
       );
-      const pieces = linkedPieces(text, text === cell.cell.text ? cell.cell.links : undefined).filter((piece) => piece.text.length > 0);
-      const runs = pieces.map((piece) => `<a:r>${properties('rPr', piece.uri)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
+      const kept = text === cell.cell.text;
+      const pieces = styledPieces(text, kept ? cell.cell.links : undefined, kept ? look?.runs : undefined).filter((piece) => piece.text.length > 0);
+      const runs = pieces.map((piece) => `<a:r>${properties('rPr', piece.uri, piece.look)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
       const place = look?.place.align ?? 'start';
       const side = place === 'center' ? 'ctr' : (place === 'start') !== cellRtl ? 'l' : 'r';
       const anchor = look?.place.valign === 'top' ? 't' : look?.place.valign === 'bottom' ? 'b' : 'ctr';
@@ -236,7 +251,7 @@ function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placem
       return (
         `<a:tc${down}${span}><a:txBody><a:bodyPr/><a:lstStyle/>` +
         `<a:p><a:pPr algn="${side}" rtl="${cellRtl ? 1 : 0}"/>${runs}${properties('endParaRPr')}</a:p></a:txBody>` +
-        `<a:tcPr marL="${margin}" marR="${margin}" marT="${above}" marB="0" anchor="${anchor}">${edges}</a:tcPr></a:tc>${covered}`
+        `<a:tcPr marL="${margin}" marR="${margin}" marT="${above}" marB="0" anchor="${anchor}">${ground(cell.cell.fill)}</a:tcPr></a:tc>${covered}`
       );
     });
     return `<a:tr h="${Math.max(1, emu((table.heights[r] ?? 0) * at.scale))}">${cells.join('')}</a:tr>`;
@@ -257,10 +272,11 @@ function textBox(text: SlideText, id: number, at: ReturnType<typeof placement>, 
   const runs = text.lines
     .map((raw, k) => {
       const line = cleanText(raw).replace(/[\t\n]+/g, ' ');
-      // Links only where cleaning left the line as it was, so their places hold.
-      const pieces = linkedPieces(line, line === raw ? text.links?.[k] : undefined).filter((piece) => piece.text.length > 0);
+      // Links and looks only where cleaning left the line as it was, so their places hold.
+      const kept = line === raw;
+      const pieces = styledPieces(line, kept ? text.links?.[k] : undefined, kept ? text.runs?.[k] : undefined).filter((piece) => piece.text.length > 0);
       if (pieces.length === 0) pieces.push({ text: '' });
-      return pieces.map((piece) => `<a:r>${runProperties('rPr', piece.uri)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
+      return pieces.map((piece) => `<a:r>${runProperties('rPr', piece.uri, piece.look)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
     })
     .join(`<a:br>${runProperties('rPr')}</a:br>`);
   const spacing =

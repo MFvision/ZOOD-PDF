@@ -4,6 +4,8 @@ import {
   PLANNER_PROMPT,
   arrange,
   asksHow,
+  asksToBeReminded,
+  startsAsAReminder,
   asksToRemember,
   factOf,
   fileNamed,
@@ -15,10 +17,91 @@ import {
   readPlan,
   settle,
   toolsNamed,
+  toolCommand,
 } from './agent';
 import type { Step } from './agent';
 
 const plan = (steps: unknown[]) => JSON.stringify({ steps });
+
+describe('a file wanted smaller', () => {
+  it('is Compress, however it is wanted', () => {
+    for (const words of [
+      'ابي الملف اصغر', 'الملف كبير ابي اصغره', 'ابغى الملف أخف شوي', 'الملف كبير على الايميل', 'الملف ثقيل مرة', 'خل الملف أصغر عشان أرسله', 'المستند كبير ممكن تصغره',
+      'can you get this pdf under 5 MB', 'I need this document below 10 megabytes', 'the file must be under 5 MB', 'bring this pdf down to 3 MB', 'ابي الملف أقل من ٥ ميجا', 'خل الملف تحت 5 ميقا', 'نزل حجم الملف ل 5 ميجا',
+      'can I have this at 2 MB', 'can this be 5 MB instead?', 'can you make this under 5 MB?', 'is there a way to have this file at 5 MB?', 'could you get it down to 3 megabytes?',
+      'هل تقدر تخلي الملف أقل من ٥ ميجا؟', 'ممكن تخليه ٥ ميجا؟', 'تقدر تنزل حجم العقد إلى ٣ ميجا؟', 'ممكن يصير الملف تحت ٥ ميجا؟',
+      'the file is too big to email', 'this PDF is too large', 'I need this pdf smaller', 'I want the file to be lighter',
+    ])
+      expect(toolCommand(words), words).toBe('compress');
+  });
+  it('stays Compress when the planner says so, and runs without being thought over again', () => {
+    for (const words of ['الملف كبير ابي اصغره', 'the file is too big to email'])
+      expect(settle([{ kind: 'tool', words, tool: 'compress' }]), words).toEqual([{ kind: 'tool', words, tool: 'compress' }]);
+  });
+  it('is not what is said of something else, or asked', () => {
+    for (const words of [
+      'ابي خط الملف اصغر', 'الملف كبير وش فيه', 'ليش الملف كبير', 'الملف كبير قسمه', 'ابي الأيقونات أصغر', 'ابي الحلقة اصغر', 'الملف ناقص',
+      'can you email this 5 MB file to Sara?', 'هل ممكن ترسل الملف اللي حجمه ٥ ميجا لسارة؟', 'can this go over 5 MB?', 'can you tell me if this is under 5 MB?', 'can I upload this if the limit is 10 MB?', 'هل الملف أقل من ٥ ميجا؟', 'ممكن أرفع الملف والحد ١٠ ميجا؟',
+      'is this file under 5 MB', 'the file is under 5 MB', 'how do I get this pdf under 5 MB', 'keep the pdf under 5 pages', 'get this file under the folder',
+      'the file is too big to read in one day', 'I want the icons smaller', 'why is the file too big', 'the file is too big, split it', 'this document is too long',
+    ])
+      expect(toolCommand(words), words).not.toBe('compress');
+  });
+});
+
+describe('the tool the words name, in everyday Arabic', () => {
+  it('takes the password off where that is asked, and never puts one on instead', () => {
+    for (const words of ['شيل الباسورد من الملف', 'فك الرقم السري', 'شيل الرقم السري', 'الغ حماية الملف', 'take the password off']) expect(toolCommand(words), words).toBe('unlock');
+    for (const words of ['يرجى إزالة كلمة المرور من المستند', 'ابي الملف بدون كلمة سر', 'ابي الملف بدون باسورد', 'I want the file without a password']) expect(toolsNamed(words), words).toEqual(['unlock']);
+  });
+  it('puts one on where nobody is to open it without', () => {
+    for (const words of ['ابي محد يفتح الملف بدون كلمة سر', 'ابي محد يفتح الملف إلا بكلمة سر', 'nobody should open this without a password', "i don't want anyone to open this without a password", 'لا ينفتح الملف بدون باسورد'])
+      expect(toolsNamed(words), words).toEqual(['protect']);
+    expect(toolCommand('اقفل الملف بالرقم السري')).toBe('protect');
+  });
+  it('joins files that are to be one, and makes one PDF of pictures', () => {
+    for (const words of ['خل الملفات كلها في بي دي اف واحد', 'حط الملفين مع بعض', 'put these two files together', 'خلهم ملف واحد']) expect(toolCommand(words), words).toBe('combine');
+    for (const words of ['الصق الملفين ببعض', 'I want one pdf out of these']) expect(toolsNamed(words), words).toEqual(['combine']);
+    for (const words of ['ابي الصور هذي ملف واحد بي دي اف', 'حول الصور لبي دي اف واحد']) expect(toolsNamed(words), words).toEqual(['topdf']);
+  });
+});
+
+describe('a file wanted as a PDF', () => {
+  it('is To PDF, whoever is said to turn it, in Arabic too', () => {
+    for (const words of [
+      'ابي احول ملف وورد الى بي دي اف', 'أبي أحول ملف وورد إلى PDF', 'حول ملف الوورد إلى بي دي اف', 'ابغى احول اكسل الى بي دي اف', 'أحتاج أحول الصورة إلى بي دي اف', 'ودي أخلي ملف الوورد بي دي اف',
+      'خل الوورد بي دي اف', 'نبي نحول العرض إلى بي دي اف', 'أريد تحويل ملف وورد إلى ملف بي دي اف', 'تحويل وورد الى بي دي اف', 'سو لي بي دي اف من ملف الوورد', 'طلع لي بي دي اف من هذا الملف',
+      'عندي ملف وورد أبيه بي دي اف', 'أبي الوورد يصير بي دي اف', 'ابي هالصور تصير بي دي اف', 'احفظ الوورد كـ بي دي اف', 'نحتاج الوورد بصيغة بي دي اف', 'ابي نسخة بي دي اف من الوورد', 'لو سمحت حول لي هالوورد بي دي اف', 'عطني الاكسل بي دي اف', 'خل ملف الاكسل اللي فاتحه بي دي اف', 'وورد الى بي دي اف',
+      'رجاءً حوّل التقرير من وورد إلى PDF', 'نبي الوورد بي دي اف قبل الاجتماع', 'بي دي اف من الصور لو سمحت',
+      'can you make my excel a pdf', 'I want to turn a Word file into a PDF', 'I need this Word file as a PDF', 'I have a Word file, I want it as a PDF',
+    ])
+      expect(toolCommand(words), words).toBe('topdf');
+  });
+  it('is that tool too when the planner only says that something is to be done', () => {
+    for (const words of ['نبي الوورد بي دي اف قبل الاجتماع', 'محتاج الباوربوينت يكون بي دي اف', 'صدّر الوورد كـ بي دي اف', 'بي دي اف من الصور لو سمحت', 'ممكن تحول لي الوورد بي دي اف؟', 'ودي أطلع بي دي اف من ملف الوورد هذا', 'I need the Word report as a PDF'])
+      expect(settle([{ kind: 'do', words }]), words).toEqual([{ kind: 'tool', words, tool: 'topdf' }]);
+    for (const words of ['اكتب ايميل لأحمد عن تحويل الوورد الى بي دي اف', 'أرسل البي دي اف لأحمد', 'خل زود يفتح البي دي اف', 'change the word total to sum'])
+      expect(settle([{ kind: 'do', words }]).map((one) => one.tool), words).toEqual([undefined]);
+  });
+  it('is the other way round when the PDF is what there is', () => {
+    for (const words of ['حول البي دي اف الى وورد', 'ابي احول بي دي اف الى وورد', 'أبي أحول ملف PDF إلى وورد', 'حول هذا الـ PDF إلى ملف وورد', 'طلع لي وورد من البي دي اف', 'سو لي وورد من هذا البي دي اف', 'ابي احول البي دي اف حق العقد الى وورد',
+      'خل البي دي اف يصير وورد', 'حول لي هالبي دي اف وورد', 'عطني البي دي اف وورد', 'بي دي اف الى وورد', 'turn this PDF into a Word file']) expect(toolCommand(words), words).toBe('word');
+    for (const words of ['حول البي دي اف الى اكسل', 'ابي احول البي دي اف لاكسل']) expect(toolCommand(words), words).toBe('excel');
+    expect(toolCommand('حول البي دي اف صور')).toBe('images');
+  });
+  it('leaves what else is asked of a PDF to its own tool', () => {
+    for (const [words, tool] of [['اضغط البي دي اف', 'compress'], ['ادمج ملفات البي دي اف', 'combine'], ['قسم البي دي اف', 'split'], ['احم البي دي اف بكلمة سر', 'protect'], ['وقع البي دي اف', 'sign'], ['طلع النص من البي دي اف', 'text'], ['لف البي دي اف', 'rotate'], ['خل البي دي اف أصغر', 'compress']] as const)
+      expect(toolCommand(words), words).toBe(tool);
+  });
+  it('is not a PDF spoken of, asked about, opened or sent', () => {
+    for (const words of [
+      'خل ملفات بي دي اف تنفتح عند زود', 'وش معنى بي دي اف', 'كيف أحول ملف وورد إلى بي دي اف', 'افتح البي دي اف', 'أرسل البي دي اف لأحمد', 'ابي زود يفتح ملفات بي دي اف', 'الملف بي دي اف', 'عندي ملف بي دي اف', 'عندي بي دي اف أبيه أصغر',
+      'البرنامج الافتراضي للبي دي اف', 'سو لي ملخص من البي دي اف', 'حول لي المبلغ', 'خل البي دي اف يفتح بزود دايم', 'اكتب ايميل لأحمد عن تحويل الوورد الى بي دي اف', 'ابي أرسل الوورد والبي دي اف لأحمد', 'الملف وورد مو بي دي اف', 'عندي وورد وبي دي اف',
+      'حول البي دي اف لأحمد', 'حط الصورة في البي دي اف', 'سوي لي جدول من البي دي اف', 'ابي ارسل ملف بي دي اف لسارة', 'is it a Word file or a PDF',
+    ])
+      expect(toolCommand(words), words).not.toBe('topdf');
+  });
+});
 
 describe("Ask ZOOD's planner", () => {
   it('sees when a message may hold more than one thing', () => {
@@ -191,6 +274,42 @@ describe("Ask ZOOD's planner", () => {
     expect(factOf('remember that my manager is Khalid')).toBe('my manager is Khalid');
     expect(factOf('تذكر إن مديري اسمه خالد')).toBe('مديري اسمه خالد');
     expect(factOf('remind me to call the bank tomorrow at ten')).toBe('remind me to call the bank tomorrow at ten');
+  });
+
+  it('keeps a reminder with a moment or a matter in it: when I get home, about the rent', () => {
+    for (const words of ['remind me when I get home to water the plants', 'remind me when we land', 'remind me if it rains to take the umbrella', 'remind me when the meeting ends to call Sara', 'ذكرني إذا وصلت البيت أسقي الزرع', 'ذكرني إذا جا أحمد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+    for (const words of ['can you remind me on Sunday about the rent', 'please remind me about the summary tomorrow', 'remind me when I get home to water the plants', 'ممكن تذكرني بكرة عن الإيجار'])
+      expect([words, startsAsAReminder(words)]).toEqual([words, true]);
+    for (const words of ['remind me when the contract ends', 'remind me when I was hired', 'remind me if the lease is still valid', 'remind me what the rent is', 'ذكرني إذا كان العقد ساري', 'ذكرني متى ينتهي العقد'])
+      expect([words, asksToBeReminded(words)]).toEqual([words, false]);
+    for (const words of ['summarise this and remind me to send it', 'write a reminder about the rent', 'لخص هذا وذكرني أرسله']) expect([words, startsAsAReminder(words)]).toEqual([words, false]);
+  });
+
+  it('knows a reminder, which nothing in ZOOD gives, from a fact to keep', () => {
+    // "Remind me tomorrow at 9" was ticked "Done, I'll remember that", and nothing would have spoken at 9 (the tester, 2026-12-31).
+    for (const words of [
+      'remind me tomorrow at 9 to call Sara', 'remind me to call the bank', "don't let me forget the meeting", 'and remind me to follow up on Thursday', 'give me a reminder in an hour', 'set a reminder for 5 pm to send the report', 'wake me up at 6', 'alert me when it is 5', "don't forget to call Sara at 9", 'remember to send it on Sunday',
+      'ذكرني بعد ساعة', 'وذكرني أجهز العرض', 'ذكّرني بكرة الساعة 9 أكلم سارة', 'نبهني قبل الاجتماع', 'صحني الساعة ست', 'لا تخليني أنسى الموعد', 'لا تنسى تذكرني بالموعد',
+    ])
+      // Kept as a note without a model being asked: "wake me up at 6" came back with nothing written, and «نبهني الساعة خمس» was offered a setting (the judge's own tries).
+      expect([words, asksToBeReminded(words), asksToRemember(words)]).toEqual([words, true, true]);
+    // Said another way they went to the model, which wrote "Here is a notification for you in one hour" into the open window (the tester, 2026-12-31).
+    for (const words of [
+      'ping me in ten minutes', 'nudge me at 3', 'set a timer for 10 minutes', 'put a reminder on Sunday to pay', 'add a reminder: dentist, Tuesday 10 am', 'I need a reminder for the meeting', 'can you make me an alarm for 7', 'start a timer', 'tell me when it is 5', 'tell me in half an hour to leave', 'notify me tomorrow morning about the rent', 'remind Sara to send the contract', 'create an alert for the deadline', 'I want an alarm at 6 am',
+      'حط منبه الساعة ٦', 'فكرني أكلم سارة بكرة', 'حط لي تذكير بكرة', 'سوي لي تنبيه بعد ساعة', 'قل لي الساعة خمسة أمشي', 'حط مؤقت عشر دقايق', 'ذكّر سارة ترسل العقد', 'أبغى تنبيه قبل الاجتماع', 'شغل المؤقت', 'اضبط المنبه على ستة', 'خبرني إذا صارت الساعة ثلاث', 'لا يفوتني موعد الدكتور بكرة', 'ممكن تذكرني بكرة',
+    ]) {
+      expect([words, asksToBeReminded(words)]).toEqual([words, true]);
+      for (const kind of ['do', 'answer', 'remember'] as const) expect([words, settle([{ kind, words }])]).toMatchObject([words, [{ kind: 'remember' }]]);
+    }
+    for (const words of [
+      'remember that my manager is Khalid', 'remember my car is a white Camry', "don't forget that I am allergic to nuts", 'note that the meeting is on Sunday', 'remind me what the notice period is', 'remember that Sara sends the reminders',
+      'tell me about the timer in this phone', 'tell me when the war ended', 'what is a reminder', 'write a reminder to the team about the deadline', 'remind Sara that the contract is due', 'turn off notifications', 'explain how alarms work', 'tell me a story in ten lines', 'call me Abu Khalid',
+      'قل لي كم الساعة', 'وش معنى تنبيه', 'اكتب تذكير للموظفين عن الدوام', 'خبرني عن الرياض', 'طف التنبيهات', 'قل لي نكتة',
+      'تذكر إن مديري اسمه خالد', 'سجل عندك أن الاجتماع يوم الأحد', 'احفظ أن رقم جوالي 0500000000', 'لا تنسى إني نباتي', 'ذكرني وش قلنا أمس', 'تذكر إن سارة ترسل التذكيرات',
+    ])
+      expect([words, asksToBeReminded(words)]).toEqual([words, false]);
+    for (const words of ['wake me up at 6', 'set a reminder for 5 pm to send the report', 'نبهني الساعة خمس', 'remind me in an hour']) expect(settle([{ kind: 'do', words }])).toMatchObject([{ kind: 'remember' }]);
   });
 
   it('does what is quick first, then searches, then answers every question at once', () => {

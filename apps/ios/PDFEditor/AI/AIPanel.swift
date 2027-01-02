@@ -13,11 +13,9 @@ struct AIPanel: View {
     var body: some View {
         AppSheet(title: "AI on this device") {
             List {
-                if assistant.engine == nil {
-                    ZoodModelSetupSection(availability: assistant.availability) {
-                        assistant.refreshEngine()
-                    }
-                }
+                // Above the task until there is an answer; then below it, or a
+                // summary asked for with one tap is written out of sight.
+                if assistant.state == .idle { modelSetup }
                 Section {
                     Picker("Task", selection: $assistant.task) {
                         ForEach(AITask.allCases) { task in
@@ -51,6 +49,7 @@ struct AIPanel: View {
                 }
 
                 answerSection
+                if assistant.state != .idle { modelSetup }
 
                 if assistant.engine != nil {
                     Section {
@@ -70,12 +69,18 @@ struct AIPanel: View {
                                 Label(file.lastPathComponent, systemImage: "square.and.arrow.up")
                             }
                             .accessibilityIdentifier("ai.deck.share")
+                            if Protect.asks(assistant.model.password) {
+                                Text(Protect.opensBare(takenFrom: assistant.model.name))
+                                    .font(TextStyle.caption)
+                                    .foregroundStyle(Surface.secondaryLabel)
+                                    .accessibilityIdentifier("ai.deck.opensWithout")
+                            }
                         }
                         if let error = assistant.deckError {
                             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                         }
                     } footer: {
-                        Text("ZOOD writes the slides on this iPhone and builds a PowerPoint file you can open in PowerPoint or Keynote.")
+                        Text("ZOOD writes the slides on this device and builds a PowerPoint file you can open in PowerPoint or Keynote.")
                     }
                 }
 
@@ -93,6 +98,15 @@ struct AIPanel: View {
             .accessibilityIdentifier("ai.list")
         }
         .sensoryFeedback(.success, trigger: isAnswered)
+    }
+
+    @ViewBuilder
+    private var modelSetup: some View {
+        if assistant.engine == nil {
+            ZoodModelSetupSection(availability: assistant.availability) {
+                assistant.refreshEngine()
+            }
+        }
     }
 
     /// Autofill is offered only for a document with text fields to fill.
@@ -135,8 +149,8 @@ struct AIPanel: View {
                 if let context = assistant.context {
                     contextNote(context)
                 }
-                if assistant.engine == nil {
-                    Text("A quick summary: the document's key sentences, picked on this iPhone without an AI model.")
+                if assistant.pickedSentences {
+                    Text("A quick summary: the document's key sentences, picked on this device without an AI model.")
                         .font(TextStyle.caption)
                         .foregroundStyle(Surface.secondaryLabel)
                 }
@@ -198,7 +212,7 @@ struct ZoodModelSetupSection: View {
             switch download.state {
             case .idle, .failed:
                 if availability == .deviceTooSmall {
-                    Label("This iPhone has too little memory for ZOOD's AI.", systemImage: "memorychip")
+                    Label("This device has too little memory for ZOOD's AI.", systemImage: "memorychip")
                 } else {
                     Button {
                         download.start()
@@ -228,7 +242,7 @@ struct ZoodModelSetupSection: View {
                     Text("Checking the file…")
                 }
             case .ready:
-                Label("ZOOD's AI is ready on this iPhone.", systemImage: "checkmark.seal")
+                Label("ZOOD's AI is ready on this device.", systemImage: "checkmark.seal")
                     .accessibilityIdentifier("ai.model.ready")
             }
         } header: {
@@ -264,8 +278,10 @@ struct AutofillReviewSheet: View {
                     }
                 case .noProfile:
                     Section {
-                        Label("Your profile is empty. Add your details in Settings first.", systemImage: "person.crop.circle.badge.questionmark")
+                        Label("Your profile is empty. Add your details, and forms fill themselves from them.", systemImage: "person.crop.circle.badge.questionmark")
                             .accessibilityIdentifier("autofill.noProfile")
+                        NavigationLink("Add my details") { ProfileEditorView() }
+                            .accessibilityIdentifier("autofill.addDetails")
                     }
                 case .noFields:
                     Section {
@@ -314,6 +330,10 @@ struct AutofillReviewSheet: View {
                 }
             }
             .accessibilityIdentifier("autofill.list")
+            .onAppear {
+                // Also when coming back from "Add my details".
+                Task { await autofill.detailsChanged(ProfileStore().load()) }
+            }
         }
         .task { await autofill.start() }
         .sensoryFeedback(.success, trigger: autofill.writtenCount)
@@ -347,8 +367,24 @@ private struct ProposalRow: View {
             .accessibilityIdentifier("autofill.accept.\(proposal.field.name)")
             TextField("Value", text: $proposal.value)
                 .textFieldStyle(.roundedBorder)
-                .disabled(!proposal.accepted)
+                .disabled(!proposal.accepted && !proposal.tooLong)
                 .accessibilityIdentifier("autofill.value.\(proposal.field.name)")
+            if proposal.tooLong {
+                Text("Too long for this field, which takes \(proposal.field.box.maxLength) characters: it is not filled, so nothing is cut.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.tooLong.\(proposal.field.name)")
+            } else if proposal.isRefused {
+                Text("This form does not take this value. Change it, or press Fill to leave it out.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.refused.\(proposal.field.name)")
+            } else if proposal.needsALook {
+                Text("This box may be about somebody else. Turn it on if this is right.")
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("autofill.asked.\(proposal.field.name)")
+            }
         }
         .padding(.vertical, Space.x1)
     }
@@ -385,7 +421,7 @@ final class FormAutofillModel: Identifiable {
     let id = UUID()
     let model: DocumentModel
     let engine: any AIEngine
-    let profile: Profile
+    private(set) var profile: Profile
     private(set) var state: State = .idle
     var proposals: [FillProposal] = []
     private(set) var isWriting = false
@@ -397,7 +433,15 @@ final class FormAutofillModel: Identifiable {
     }
 
     var acceptedCount: Int {
-        proposals.count { $0.accepted && !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        proposals.count { $0.goesIn }
+    }
+
+    /// Back from adding details: asks again with them.
+    func detailsChanged(_ profile: Profile) async {
+        guard state == .noProfile || state == .nothingFound, profile != self.profile else { return }
+        self.profile = profile
+        state = .idle
+        await start()
     }
 
     func start() async {
@@ -435,6 +479,12 @@ final class FormAutofillModel: Identifiable {
         do {
             let count = try await FormAutofill.write(proposals, into: model, undoManager: undoManager)
             state = .written(count)
+        } catch let refusal as FormValuesRefused {
+            // Back to the list, each marked: changed, or left out by pressing
+            // Fill again.
+            for index in proposals.indices where refusal.fields.contains(proposals[index].field.name) {
+                proposals[index].refused = proposals[index].value
+            }
         } catch {
             state = .failed(error.localizedDescription)
         }

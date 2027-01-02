@@ -260,11 +260,10 @@ struct ThemeTypeface: ViewModifier {
     @Environment(\.appTheme) private var theme
 
     func body(content: Content) -> some View {
-        if theme == .zood {
-            content.font(BrandType.text(.body))
-        } else {
-            content
-        }
+        // Never an `if` around the content: this sits at the root of every
+        // scene, and another branch is another view. Choosing or leaving
+        // ZOOD's theme then built the whole screen anew, and lost what was open.
+        content.font(theme == .zood ? BrandType.text(.body) : nil)
     }
 }
 

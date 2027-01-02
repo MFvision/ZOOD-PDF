@@ -80,6 +80,10 @@ const t = sayAll([
   'Guest',
   'transparent',
   'px',
+  '0 (unlimited)',
+  'Field name must not be empty.',
+  'That field name is used by multiple fields. Choose a unique name.',
+  'That field name is already used by a different widget type.',
 ]);
 
 /**
@@ -145,6 +149,24 @@ const DRAWS_ITSELF =
   '(t.field,((t.field.options||[]).find(e=>e.isSelected)||{}).label)';
 
 export const EMBED_PATCHES: EmbedPatch[] = [
+  {
+    // Nothing of a file is drawn before its first zoom, and that zoom waited until the view had
+    // kept one size for 150 ms: every open and every switch of tab was blank that much longer.
+    // The first size is taken as it comes. A size that changes after it is still waited for; one
+    // that did not is not zoomed again, which could take back a page gone to meanwhile.
+    // By then the file may be closed, and asking its view for a size is an error in the window.
+    why: 'a file on its way in is given its first zoom as soon as its view has a size',
+    find: 'this.viewport.onViewportResize(e=>this.recalcAuto(e.documentId,ns.Top),{',
+    replace:
+      'this.firstSize=new Map,this.viewport.onViewportResize(e=>{const n=e.documentId;' +
+      'if(!this.viewport.hasGate("zoom",n))return;this.recalcAuto(n,ns.Top);' +
+      'if(this.viewport.hasGate("zoom",n))return;const o=this.viewport.forDocument(n).getMetrics();' +
+      'this.firstSize.set(n,o.clientWidth+"x"+o.clientHeight)}),' +
+      'this.viewport.onViewportResize(e=>{const n=e.documentId,o=this.firstSize.get(n);this.firstSize.delete(n);' +
+      'if(!this.getDocumentState(n))return;' +
+      'const i=o&&this.viewport.forDocument(n).getMetrics();' +
+      'i&&o===i.clientWidth+"x"+i.clientHeight||this.recalcAuto(n,ns.Top)},{',
+  },
   {
     why: 'its loading screens',
     find: 'text:"Initializing PDF engine..."',
@@ -232,6 +254,84 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'p=ou(p,i),n(p,{data:d.imageData}),(null==(l=c.behavior)?void 0:l.insertUpright)&&r&&' +
       `setTimeout(()=>{var e;null==(e=globalThis.${UPRIGHT_GLOBAL})||e(p.id,r)},0),t(null)`,
   },
+  // The boxes of a field's properties showed the field's own words again each
+  // time anything about it was drawn, and one change is still being written
+  // when the next is typed: "Jeddah" typed over "Option 2" became "Option
+  // 2eddah", or was lost (2026-12-31). A box now keeps what is typed in it,
+  // and takes the field's own words again once the cursor is out of it: after
+  // Undo it went on showing the name taken back, and wrote it again when left.
+  // So does the box the cursor is in while nothing was typed in it: the answer
+  // of a field just linked was put back to the old one as its box was left.
+  {
+    why: 'typing a field name while an earlier change is written lost letters (text field)',
+    find: 'type:"text",class:Gk,value:o.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:o.name,ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=o.name),e.shown=o.name)},onBlur',
+  },
+  {
+    why: 'the same, the other kinds of field',
+    find: 'type:"text",class:Gk,value:t.name,onBlur',
+    replace: 'type:"text",class:Gk,defaultValue:t.name,ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=t.name),e.shown=t.name)},onBlur',
+    count: 3,
+  },
+  {
+    why: 'the same, the default value of a text field',
+    find: 'type:"text",class:Gk,value:null!==(n=o.value)&&void 0!==n?n:"",maxLength',
+    replace: 'type:"text",class:Gk,defaultValue:null!==(n=o.value)&&void 0!==n?n:"",ref:e=>{e&&((e.getRootNode().activeElement!==e||e.value===e.shown)&&(e.value=o.value??""),e.shown=o.value??"")},maxLength',
+  },
+  {
+    why: 'the same, the choices of a list',
+    find: 'type:"text",class:Gk+" flex-1",value:e.label,onBlur',
+    replace: 'type:"text",class:Gk+" flex-1",defaultValue:e.label,ref:t=>{t&&((t.getRootNode().activeElement!==t||t.value===t.shown)&&(t.value=e.label),t.shown=e.label)},onBlur',
+  },
+  {
+    // Every box of a field's properties wrote its value back when it was left,
+    // changed or not, and each time was a step of Undo that did nothing
+    // (2026-12-31).
+    why: 'a box of a field\'s properties left as it was is not a change',
+    find: 'w=Re(function(e){b({field:h(h({},g.field),e)})},[b,g.field])',
+    replace:
+      'w=Re(function(e){Object.keys(e).every(t=>JSON.stringify(e[t]??"")===JSON.stringify(g.field[t]??""))||b({field:h(h({},g.field),e)})},[b,g.field])',
+  },
+  {
+    // It was the browser's own box, with OK and Cancel in the browser's
+    // language, and its words in English in the Arabic app. The app asks now,
+    // and links the two so that Undo can part them (`src/forms/fieldNames.ts`);
+    // what is left here is to put the old name back when the answer is no.
+    why: 'a field given the name of another: asked by the app, not by the browser',
+    find:
+      '(u(null),"conflict"===e.outcome)&&(null!==(n=null===(i=globalThis.confirm)||void 0===i?void 0:i.call(globalThis,"Share this ".concat(f,\' with the existing field "\').concat(e.fieldName,\'"?\')))&&void 0!==n&&n?s.shareField(g.id,e.targetAnnotationId,o).wait(function(){return u(null)},function(e){u(e.reason.message),t.value=g.field.name}):t.value=g.field.name)',
+    replace: '(u(null),"kept"===e.outcome)&&(t.value=g.field.name)',
+  },
+  ...['Field name must not be empty.', 'That field name is used by multiple fields. Choose a unique name.', 'That field name is already used by a different widget type.'].map((english) => ({
+    why: `why a field's new name is refused: ${english}`,
+    find: `gn.reject({code:pn.Unknown,message:${JSON.stringify(english)}})`,
+    replace: `gn.reject({code:pn.Unknown,message:${t(english)}})`,
+  })),
+  // A drawn signature is ink, placed by a handler of its own that never asked
+  // how the page is turned: on a turned page it lay on its side, where a typed
+  // one stood upright (the break-test of 2026-12-31). Ink needs no picture, so
+  // it is turned as it is made: one Undo takes it away, and the box EmbedPDF
+  // then keeps on the page is the turned one.
+  {
+    why: 'a drawn signature on a turned page: how the page is turned',
+    find: 'const Lv={annotationType:$t.INK,create(e){const{onPreview:t,onCommit:n,getTool:o,pageSize:i,getToolContext:r}=e;',
+    replace: 'const Lv={annotationType:$t.INK,create(e){const{onPreview:t,onCommit:n,getTool:o,pageSize:i,getToolContext:r}=e,warraqTurns=(e.pageRotation??0)%4;',
+  },
+  {
+    why: 'a drawn signature on a turned page: upright under the pointer',
+    find: 'const{inkList:o,strokeWidth:i}=zv(n.inkData,n.targetSize,e),a=o.flatMap(e=>e.points);',
+    replace:
+      'let{inkList:o,strokeWidth:i}=zv(n.inkData,n.targetSize,e);' +
+      'for(let k=warraqTurns;k-->0;)o=o.map(t=>({points:t.points.map(t=>({x:e.x+t.y-e.y,y:e.y-t.x+e.x}))}));' +
+      'const a=o.flatMap(e=>e.points);',
+  },
+  {
+    why: 'a drawn signature on a turned page: upright where it is placed',
+    find: 'flags:s.defaults.flags??["print"],pageIndex:e.pageIndex,id:Hn(),created:new Date};const p=m.rect;',
+    replace:
+      'flags:s.defaults.flags??["print"],pageIndex:e.pageIndex,id:Hn(),created:new Date};' +
+      'if(warraqTurns)m={...m,...iu(m,{type:"property-update",changes:{rotation:360-90*warraqTurns}})};const p=m.rect;',
+  },
   // EmbedPDF writes marks into the file in batches, one batch at a time, and
   // when a batch is done it marks everything in it written — even a mark
   // changed again while the batch was being written. That second change was
@@ -266,7 +366,19 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       'for(const[e,t]of Object.entries(i.byUid))r.has(e)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=t,',
     replace:
       'case Yc:{const{documentId:n,committedUids:o,committedAs:c}=t.payload,i=e.documents[n];if(!i)return e;const r=new Set(o),a={};let s=!1;' +
-      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState?{...t,commitState:"dirty"}:t,',
+      'for(const[e,t]of Object.entries(i.byUid))r.has(e)&&!(c&&e in c&&c[e]!==t)?a[e]={...t,commitState:"dirty"===t.commitState||"new"===t.commitState||"moved"===t.commitState?"synced":t.commitState}:(a[e]=r.has(e)&&"new"===t.commitState&&"deleted"!==c[e].commitState?{...t,commitState:"dirty"}:t,',
+  },
+  {
+    // Undo in the same breath as Delete: the mark was put back while its
+    // deletion was being written, and went for good when that was done, from
+    // the page and the file, with nothing left to undo (2026-12-31). Taken
+    // off the page only when it is still the one deleted; put back, it stays
+    // new, for the next batch to write (the patch above).
+    why: 'a mark brought back by Undo while its deletion was being written was lost',
+    find: 'case"delete":this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
+    replace:
+      'case"delete":const warraqNow=this.getDocumentState(e).byUid[o.uid];' +
+      '(!warraqNow||warraqNow===o.ta)&&this.dispatch(md(e,o.ta.object.pageIndex,o.uid)),',
   },
   {
     why: 'a signature can be saved without initials: Save stayed grey, with no word why, until both were drawn',
@@ -290,6 +402,16 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: "the zoom field's name",
     find: '"aria-label":"Set zoom"',
     replace: `"aria-label":${t('Set zoom')}`,
+  },
+  {
+    // It was drawn empty, and the words searched for before were put in a
+    // moment later, over what had been typed meanwhile: Ctrl+F, words, Esc,
+    // Ctrl+F and new words at once searched for the old ones, or for both in
+    // a row, as the cursor was put in the box before they were there to be
+    // chosen (row G22, 2027-01-01).
+    why: 'the search box has the words searched for before in it from the moment it is drawn',
+    find: 's=De(null),l=v(Se(""),2),c=l[0],d=l[1];Me(function(){},[])',
+    replace: 's=De(null),l=v(Se(i?.getState().query??""),2),c=l[0],d=l[1];Me(function(){},[])',
   },
   {
     why: 'a comment with no date, in the comments sidebar',
@@ -381,7 +503,7 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       `y={opacity:1,${OWN_FRAME},colorScheme:"light",color:t.fontColor??"#000000",` +
       '...On(t.fontFamily),fontSize:Math.max(6,Math.min(t.fontSize||12,.8*t.rect.size.height))*f,direction:x?"rtl":"ltr"};' +
       'return Be(B,{children:[Be("input",{ref:e=>{null==r||r(e),e&&e.getRootNode().activeElement!==e&&e.value!==k&&(e.value=k)},' +
-      'type:"text",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
+      'type:"text",title:"",required:u,disabled:d,name:a.name,"aria-label":c,autoComplete:"off",' +
       'onInput:e=>{const t=e.target.value;null==o||o({...a,value:t,options:l.map(e=>({...e,isSelected:e.label===t}))})},' +
       'onBlur:i,style:{...Gf,...y,cursor:"text",width:"calc(100% - "+v+"px)",left:x?v:0,paddingInline:2*f,borderInlineEndWidth:0}}),' +
       'Be("select",{disabled:d,"aria-label":c,tabIndex:-1,value:m[0]||"",onChange:h,onBlur:i,' +
@@ -461,6 +583,25 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     why: "a list field's options were drawn twice, one over the other",
     find: 'onChangeField:r}),!c&&Be(Bf,{',
     replace: 'onChangeField:r}),!1&&Be(Bf,{',
+  },
+  {
+    // A click on a row of a several-choice list wrote "the rows as last
+    // drawn, and this one": a second row clicked before the first write was
+    // drawn left the first out, on the page and in the file. While a list's
+    // own writes are on their way (`Uf.q`, the next patch), and
+    // until the last of them is drawn, a click goes on from what the click
+    // before it asked for (`P`: `f` the rows as drawn then, `t` as asked
+    // for, `over` the write done). A moment after that write is over it is
+    // forgotten: from then on what is drawn is right, whatever it is (a
+    // choice refused, an Undo).
+    why: 'two rows of a several-choice list clicked quickly: the first was lost',
+    find:
+      'v=Re(e=>{if(d)return;const t=c.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t})},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
+    replace:
+      'P=De(null),v=Re(e=>{if(d)return;const g=P.current,b=g&&(!g.over||g.f===c)?g.t:c,' +
+      't=b.map((t,n)=>({...t,isSelected:u?n===e?!t.isSelected:t.isSelected:n===e}));null==o||o({...s,options:t});' +
+      'const k=P.current={f:c,t,over:!1};Promise.resolve(Uf.q).then(()=>{k.over=!0;setTimeout(()=>{P.current===k&&(P.current=null)},100)})' +
+      '},[d,u,c,s,o]);return Be("div",{ref:r,onBlur:i,style:f,',
   },
   {
     // EmbedPDF writes a field's value at every key, each write several steps
@@ -579,6 +720,48 @@ export const EMBED_PATCHES: EmbedPatch[] = [
       `...!n&&globalThis.${TEXT_BOX_GLOBAL}?.style(o.object,r)` +
       '},contentEditable:n,...Lm,children:o.object.contents})})}function rp(',
   },
+  // Resting the pointer on an empty field that must be filled showed "Please
+  // fill out this field." in the browser's language, whatever the app's
+  // (2026-12-31). A title that is there and empty keeps the browser quiet.
+  ...(
+    [
+      ['a field of one box a letter', 'Be("input",{ref:t,required:n,'],
+      ['a field of several lines', 'Be("textarea",{ref:a,required:k,'],
+      ['a text field', 'Be("input",{ref:a,required:k,'],
+      ['a drop-down or list', 'Be("select",{ref:r,required:u,'],
+    ] as const
+  ).map(([field, find]) => ({
+    why: `the browser puts no words of its own over ${field}`,
+    find,
+    replace: find.replace('required:', 'title:"",required:'),
+  })),
+  {
+    why: 'the browser puts no words of its own over a box for a number',
+    find: 'j("input",{type:"number",',
+    replace: 'j("input",{title:"",type:"number",',
+    count: 3,
+  },
+  {
+    why: 'the box for the most characters a field takes spoke English, and so did the browser over it',
+    find: 'Be("input",{type:"number",min:"0",class:Gk,value:c||"",placeholder:"0 (unlimited)",',
+    replace: `Be("input",{type:"number",title:"",min:"0",class:Gk,value:c||"",placeholder:${t('0 (unlimited)')},`,
+  },
+  // What is changed about one box of a field is changed about its others too
+  // (the buttons of a question, fields linked by name). EmbedPDF made that a
+  // step of its own in Undo's list, after the person's: Undo took back the
+  // one nobody had made, wrote a new step in doing so, and the button that was
+  // moved stayed where it was (2026-12-31).
+  {
+    why: 'what follows for the other boxes of a field is no step of its own in Undo',
+    find: 'patch:{field:{...o}}});this.annotation.forDocument(e).updateAnnotations(r)}',
+    replace: 'patch:{field:{...o}}});r.follows=!0,this.annotation.forDocument(e).updateAnnotations(r)}',
+  },
+  {
+    why: 'the same, where a change to several marks is made',
+    find: 'if(!this.history)return r(),void(!1!==this.config.autoCommit&&this.commit(n));const a=i.map(({pageIndex:e,id:t,patch:n,originalObject:o})=>({pageIndex:e,id:t,originalPatch',
+    replace: 'if(!this.history||e.follows)return r(),void(!1!==this.config.autoCommit&&this.commit(n));const a=i.map(({pageIndex:e,id:t,patch:n,originalObject:o})=>({pageIndex:e,id:t,originalPatch',
+    count: 2,
+  },
   {
     // A change of a mark can bring others with it: a thicker line has a larger
     // box, and so have larger letters. Its Undo put back only what was asked
@@ -587,7 +770,31 @@ export const EMBED_PATCHES: EmbedPatch[] = [
     find: 'const l=Object.fromEntries(Object.keys(n).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
     replace: 'const l=Object.fromEntries(Object.keys(a).map(e=>[e,r[e]])),c={execute:s,undo:()=>{this.dispatch(dd(i,e,t,l))',
   },
+  // EmbedPDF's windows and menus lost an Escape in two ways, and the Print
+  // window stayed open (GitHub's full runs of 2027-01-01). They began to listen
+  // only after they had been drawn (`Me`, useEffect, which waits for the next
+  // picture), up to 50 ms on a busy computer: `Pe` is useLayoutEffect, from the
+  // moment they are there. And each time they were drawn again they stopped
+  // listening and began anew: when that came of the key itself, by the menu
+  // that was still closing and heard it first, they were not told of it. They
+  // listen once now, for as long as they are there, and what is to be called
+  // is kept beside their own element (`c` and `a` are their refs). The sheet a
+  // phone has for a menu is drawn only after it listens, and needs nothing.
+  {
+    why: 'Escape closes one of its windows from the moment it is on the screen, whatever is drawn again meanwhile',
+    find: 'Me(function(){if(t){var e=function(e){"Escape"===e.key&&(null==i||i())};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}}},[t,i])',
+    replace: 'Pe(function(){c.close=i}),Pe(function(){if(t){var e=function(e){"Escape"===e.key&&(null==c.close||c.close())};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}}},[t])',
+  },
+  {
+    why: 'the same for its menus',
+    find: 'Me(function(){var e=function(e){"Escape"===e.key&&i()};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}},[i])',
+    replace: 'Pe(function(){a.close=i}),Pe(function(){var e=function(e){"Escape"===e.key&&a.close()};return document.addEventListener("keydown",e),function(){return document.removeEventListener("keydown",e)}},[])',
+  },
 ];
+
+/** `name`, an expression of the engine's own code, with the mark that says UTF-8 when it is more than ASCII. */
+const utf8Named = (name: string) =>
+  `(Array.from(${name}).some((c) => c.codePointAt(0) > 127) ? String.fromCharCode(65279) + ${name}.trim() : ${name})`;
 
 /**
  * The same for EmbedPDF's engine, the code that drives PDFium. It runs in a
@@ -598,6 +805,36 @@ export const EMBED_PATCHES: EmbedPatch[] = [
  * put in may hold a quote mark `'` or a line's end of its own.
  */
 export const ENGINE_PATCHES: EmbedPatch[] = [
+  // The name of a form field. This PDFium writes it as bare UTF-8, which every
+  // reader takes for Latin letters: an Arabic name was garbled in the file,
+  // and garbled once more each time the field was written again (2026-12-31).
+  // With the mark U+FEFF before it, the bytes say that they are UTF-8 (PDF
+  // 2.0); saving then writes the name the way older readers know too
+  // (`rebase.rs`). The three places are: made, renamed, changed.
+  {
+    why: 'an Arabic name given to a new form field was saved garbled',
+    find: 'const fieldName = ((_a = widget.field) == null ? void 0 : _a.name) ?? "";',
+    replace: `const fieldName = ${utf8Named('(widget.field?.name ?? "")')};`,
+  },
+  {
+    // …and marked: the core joins boxes of one name into one field when the
+    // file leaves the view, and only those named here (`settle.rs`).
+    why: 'an Arabic name was garbled when a form field was renamed',
+    find:
+      'const ok = this.withWString(\\n            name,\\n' +
+      '            (namePtr) => this.pdfiumModule.EPDFAnnot_SetFormFieldName(formHandle, annotationPtr, namePtr)\\n          );\\n',
+    replace:
+      'const ok = nameAside(this, annotationPtr, name) || nameField(this, formHandle, annotationPtr, name);\\n' +
+      '          if (!fieldIsAside(this, annotationPtr)) markBox(this, annotationPtr, "one");\\n',
+  },
+  {
+    why: 'an Arabic name was garbled when anything else about its form field changed',
+    find:
+      'if (annotation.field.name) {\\n      this.withWString(\\n        annotation.field.name,\\n' +
+      '        (namePtr) => this.pdfiumModule.EPDFAnnot_SetFormFieldName(formHandle, annotationPtr, namePtr)\\n      );\\n    }\\n',
+    replace: 'if (annotation.field.name) nameField(this, formHandle, annotationPtr, annotation.field.name);\\n',
+    count: 3,
+  },
   {
     // Words of the person's own in a drop-down that takes them. The engine
     // sets a drop-down by the number of the option chosen and did nothing
@@ -610,7 +847,8 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
     // "Analyst" chosen, then emptied, stayed "Analyst"). A key that types
     // nothing will not do: PDFium wrote it after the words as a stray
     // character. 262144 is the Edit flag of a choice field (ISO 32000-1,
-    // table 230).
+    // table 230). One that takes no words is given its answer straight: Undo
+    // of the first choice in it did nothing (2026-12-31).
     why: "words typed into a drop-down that takes the person's own were never written to the form",
     find:
       'const selectedIndex = field.options.findIndex((opt) => opt.isSelected);\\n' +
@@ -625,8 +863,200 @@ export const ENGINE_PATCHES: EmbedPatch[] = [
       'this.pdfiumModule.pdfium.stringToUTF16(typed, typedPtr, typedLength); ' +
       'this.pdfiumModule.FORM_ReplaceSelection(formHandle, pageCtx.pagePtr, typedPtr); this.memoryManager.free(typedPtr); ' +
       'this.pdfiumModule.FORM_OnChar(formHandle, pageCtx.pagePtr, 8, 0); }\\n' +
+      '              if (selectedIndex < 0 && (field.flag & 262144) === 0) { this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
+      'this.withWString(field.value ?? "", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)); ' +
+      'return PdfTaskHelper.resolve(true); }\\n' +
       '              if (selectedIndex >= 0) {\\n' +
       '                if (!this.pdfiumModule.FORM_SetIndexSelected(',
+  },
+  // Deleting a field took its box off the page and nothing else: PDFium cannot
+  // take a field out of a form. Its name, answer and calculation stayed in the
+  // saved file, unseen, and Undo drew a new field over the old one, without
+  // its tick, its stored values or its calculation (2026-12-31). A field is
+  // set aside instead: hidden, under a name nobody uses, and marked with what
+  // it was, so that Undo gives back the very same field. What is still set
+  // aside when the file leaves the view is taken out of it by the core
+  // (`warraq-pdf/src/forms/settle.rs`, which reads these marks).
+  {
+    why: 'a deleted form field is set aside whole, for Undo',
+    find: 'result = this.removeAnnotationByName(pageCtx.pagePtr, annotation.id);\\n    if (!result) {',
+    replace: 'result = setFieldAside(this, pageCtx, annotation.id) || this.removeAnnotationByName(pageCtx.pagePtr, annotation.id);\\n    if (!result) {',
+  },
+  {
+    why: 'a deleted form field given back by Undo is the one that was deleted',
+    find: 'let widgetFormHandle;\\n    if (annotation.type === PdfAnnotationSubtype.WIDGET) {',
+    replace:
+      'let widgetFormHandle;\\n    if (annotation.type === PdfAnnotationSubtype.WIDGET && annotation.id && giveFieldBack(this, pageCtx, annotation.id)) { pageCtx.release(); return PdfTaskHelper.resolve(annotation.id); }\\n' +
+      '    if (annotation.type === PdfAnnotationSubtype.WIDGET) {',
+  },
+  {
+    // Each on one line: a line put into the worker is a whole statement.
+    // A name is written where it stands: on the box, or on the field the box
+    // is part of. The view knows a field below another by the names of both
+    // (`person.first`), and PDFium wrote that whole name as the field's own,
+    // so anything changed about it made it `person.person.first`.
+    // With other boxes under its name a box set aside keeps it: they need it.
+    // One renamed while it is aside (Undo pressed twice in one breath: the
+    // name, then the field) has the name it is given back with changed, or,
+    // where others share it, its own name as if it were there.
+    // A mark begins with letters of this run of the view's own: one like it
+    // that came with the file is not ours. Such a field was not shown, and
+    // was gone at the next save (2026-12-31).
+    why: 'how a form field is set aside and given back',
+    find: 'MEMORY: MEMORY_LIMITS\\n};\\nconst ',
+    replace:
+      'MEMORY: MEMORY_LIMITS\\n};\\n' +
+      'function markOf(engine, box) { const mark = engine.getAnnotString(box, "ZoodField") ?? ""; ' +
+      'return engine.zoodSession && mark.startsWith(engine.zoodSession) ? mark.slice(engine.zoodSession.length) : ""; }\\n' +
+      'function setMark(engine, box, mark) { engine.zoodSession ??= Math.random().toString(36).slice(2, 10) + ":"; ' +
+      'engine.setAnnotString(box, "ZoodField", engine.zoodSession + mark); }\\n' +
+      'function fieldIsAside(engine, box) { return markOf(engine, box).startsWith("away "); }\\n' +
+      'function markBox(engine, box, mark) { const was = markOf(engine, box); ' +
+      'if (!was || mark === "one") setMark(engine, box, was.endsWith("-") ? mark + "-" : mark); }\\n' +
+      'function nameAside(engine, box, name) { if (!fieldIsAside(engine, box)) return false; ' +
+      'const [, flags, ...was] = markOf(engine, box).split(" "); ' +
+      'if (!was.join(" ")) return false; setMark(engine, box, "away " + flags + " " + name); return true; }\\n' +
+      'function fullName(engine, form, box) { const pdf = engine.pdfiumModule; ' +
+      'return readString(pdf.pdfium, (buffer, length) => pdf.FPDFAnnot_GetFormFieldName(form, box, buffer, length), pdf.pdfium.UTF16ToString) ?? ""; }\\n' +
+      'function nameField(engine, form, box, name) { const pdf = engine.pdfiumModule; ' +
+      'const was = fullName(engine, form, box); if (was === name) return true; ' +
+      'if (pdf.FPDFAnnot_HasKey(box, "T")) { const own = engine.getAnnotString(box, "T") ?? ""; ' +
+      'const above = own && was.endsWith("." + own) ? was.slice(0, -own.length) : ""; ' +
+      'return engine.setAnnotString(box, "T", name.startsWith(above) ? name.slice(above.length) : name); } ' +
+      `const put = (part) => engine.withWString(${utf8Named('part')}, (at) => pdf.EPDFAnnot_SetFormFieldName(form, box, at)); ` +
+      'if (!put(name)) return false; ' +
+      'const now = fullName(engine, form, box); const above = now !== name && now.endsWith("." + name) ? now.slice(0, -name.length) : ""; ' +
+      'return above && name.startsWith(above) ? put(name.slice(above.length)) : true; }\\n' +
+      'function setFieldAside(engine, pageCtx, id) { const pdf = engine.pdfiumModule; ' +
+      'const box = engine.getAnnotationByName(pageCtx.pagePtr, id); if (!box) return false; ' +
+      'try { if (pdf.FPDFAnnot_GetSubtype(box) !== PdfAnnotationSubtype.WIDGET) return false; ' +
+      'if (fieldIsAside(engine, box)) return true; ' +
+      'const flags = pdf.FPDFAnnot_HasKey(box, "F") ? pdf.FPDFAnnot_GetFlags(box) : -1; ' +
+      'const name = pageCtx.withFormHandle((form) => { if (pdf.FPDFAnnot_GetFormControlCount(form, box) !== 1) return ""; ' +
+      'const full = fullName(engine, form, box); nameField(engine, form, box, full.slice(0, full.lastIndexOf(".") + 1) + "zood-away-" + id); return full; }); ' +
+      'setMark(engine, box, "away " + flags + " " + name); ' +
+      'return !!pdf.FPDFAnnot_SetFlags(box, Math.max(0, flags) | 2); ' +
+      '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
+      'function giveFieldBack(engine, pageCtx, id) { const pdf = engine.pdfiumModule; ' +
+      'const box = engine.getAnnotationByName(pageCtx.pagePtr, id); if (!box) return false; ' +
+      'try { if (!fieldIsAside(engine, box)) return false; ' +
+      'const [, flags, ...words] = markOf(engine, box).split(" "); const name = words.join(" "); ' +
+      'if (name) pageCtx.withFormHandle((form) => nameField(engine, form, box, name)); ' +
+      'pdf.FPDFAnnot_SetFlags(box, Math.max(0, Number(flags))); ' +
+      'setMark(engine, box, Number(flags) < 0 ? "back-" : "back"); return true; ' +
+      '} finally { pdf.FPDFPage_CloseAnnot(box); } }\\n' +
+      'const ',
+  },
+  {
+    why: 'a form field that is set aside is not on the page',
+    find: '  readPdfWidgetAnno(doc, page, annotationPtr, formHandle, index) {\\n    const pageRect',
+    replace: '  readPdfWidgetAnno(doc, page, annotationPtr, formHandle, index) {\\n    if (fieldIsAside(this, annotationPtr)) return;\\n    const pageRect',
+  },
+  {
+    why: 'a form field that is set aside runs no script',
+    find: 'if (subtype !== PdfAnnotationSubtype.WIDGET) return;\\n',
+    replace: 'if (subtype !== PdfAnnotationSubtype.WIDGET || fieldIsAside(this, annotPtr)) return;\\n',
+  },
+  {
+    // Without the Print flag a reader that goes by the rules (ISO 32000-1,
+    // table 165), Acrobat among them, leaves a field off the paper: a form
+    // made here printed with its answers missing (2026-12-31).
+    why: 'a form field drawn here is printed by every reader',
+    find: 'const widget = saveAnnotation;\\n        if (widgetFormHandle !== void 0) {\\n',
+    replace: 'const widget = saveAnnotation;\\n        this.pdfiumModule.FPDFAnnot_SetFlags(annotationPtr, 4);\\n        if (widgetFormHandle !== void 0) {\\n',
+  },
+  {
+    // PDFium turns a radio button on, never off: Undo of the first choice in
+    // a question left it chosen (2026-12-31). The question is given the answer
+    // "Off" instead, which takes the choice off every button of it; the button
+    // is left first, or PDFium puts back what it held as it is left. Undo asks
+    // this of the question's first button, whichever one was chosen: that it
+    // is off already says nothing, only an answer of "Off" does.
+    why: 'Undo of the first choice among radio buttons takes the choice off',
+    find: 'field.value === annotation.exportValue;\\n              if (currentlyChecked !== desiredChecked) {\\n',
+    replace:
+      'field.value === annotation.exportValue;\\n' +
+      '              if (field.type === PDF_FORM_FIELD_TYPE.RADIOBUTTON && !desiredChecked && (currentlyChecked || !field.value || field.value === "Off")) { ' +
+      'this.pdfiumModule.FORM_ForceToKillFocus(formHandle); ' +
+      'this.withWString("Off", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)); ' +
+      'return PdfTaskHelper.resolve(true); }\\n' +
+      '              if (currentlyChecked !== desiredChecked) {\\n',
+  },
+  {
+    // How many characters a field takes could be set and never taken off, by
+    // Undo or by hand (2026-12-31): this PDFium has no way to take a number
+    // off a box. None is written as 0, which the core takes off as the file
+    // leaves the view, and which is read as none here.
+    why: 'the most characters a field takes can be taken off again',
+    find: 'if (textField.maxLen != null && textField.maxLen > 0) {\\n      this.pdfiumModule.EPDFAnnot_SetNumberValue(annotationPtr, "MaxLen", textField.maxLen);\\n    }\\n',
+    replace:
+      'const limit = textField.maxLen > 0 ? textField.maxLen : 0;\\n' +
+      '    if (limit !== (this.readPdfWidgetAnnoField(formHandle, annotationPtr).maxLen ?? 0)) { markBox(this, annotationPtr, "limit"); ' +
+      'this.pdfiumModule.EPDFAnnot_SetNumberValue(annotationPtr, "MaxLen", limit); }\\n',
+  },
+  {
+    why: 'a field that says it takes 0 characters takes any number of them',
+    find: 'maxLen = this.pdfiumModule.pdfium.getValue(floatPtr, "float");',
+    replace: 'maxLen = this.pdfiumModule.pdfium.getValue(floatPtr, "float") || void 0;',
+  },
+  {
+    // Whatever changed about a drop-down or a list, its place too, the engine
+    // wrote its options again by their words alone: what each stands for
+    // ("S" for "Small") was lost, and of several chosen all but the first
+    // (2026-12-31). Options that are the ones it has are not written; for
+    // ones that were changed, the core puts back what they stand for
+    // (`rebase.rs`).
+    why: 'moving a drop-down lost what its options stand for',
+    find: 'const options = field.options ?? [];\\n    if (options.length > 0) {\\n',
+    replace:
+      'const options = field.options ?? [];\\n' +
+      '    const held = this.readPdfWidgetAnnoField(formHandle, annotationPtr);\\n' +
+      '    const sameWords = options.length === (held.options ?? []).length && options.every((option, i) => option.label === held.options[i].label);\\n' +
+      '    if (sameWords && (field.value ?? "") === (held.value ?? "") && options.every((option, i) => !!option.isSelected === !!held.options[i].isSelected)) return true;\\n' +
+      '    if (sameWords) return this.withWString(options.find((option) => option.isSelected)?.label ?? field.value ?? "", (at) => this.pdfiumModule.EPDFAnnot_SetFormFieldValue(formHandle, annotationPtr, at)) || true;\\n' +
+      '    if (options.length > 0) {\\n',
+  },
+];
+
+/**
+ * What the queue in front of the engine's worker needs. Everything the view asks of PDFium waits
+ * there, one call at a time. Scrolling asks for each page's comments and letters as it goes by,
+ * and nothing takes that back when the page has gone: after a scroll through 2,000 pages, 3,938
+ * such reads stood in the queue, ahead of the search and of the page now on screen, and a search
+ * that takes PDFium three seconds took 78 (measured 2026-12-31, `docs/testing/benchmarks.md`).
+ */
+export const QUEUE_PATCHES: EmbedPatch[] = [
+  {
+    why: 'what a page shows on top of itself waits in the background tier, never ahead of an edit or a save',
+    find: 'operation:"getPageGeometry"}},{priority:u.MEDIUM}',
+    replace: 'operation:"getPageGeometry"}},{priority:u.LOW}',
+  },
+  {
+    why: 'the same for the pictures of its comments, asked for alone or through the encoder',
+    find: 'operation:"renderPageAnnotationsRaw"}},{priority:u.MEDIUM}',
+    replace: 'operation:"renderPageAnnotationsRaw"}},{priority:u.LOW}',
+    count: 2,
+  },
+  {
+    why: 'calls asked for in one go are one burst',
+    find: 'const s={id:n,priority:i,',
+    replace:
+      'this.burstOpen||(this.burstOpen=!0,this.burst=(this.burst??0)+1,queueMicrotask(()=>{this.burstOpen=!1}));' +
+      'const s={id:n,burst:this.burst,priority:i,',
+  },
+  {
+    why: 'in the background tier the newest burst goes first: the page on screen, then the search, then pages gone by',
+    find: 'defaultRank(e){return 0}',
+    replace: 'defaultRank(e){return e.priority>0?0:e.burst}',
+  },
+  {
+    // The time was read from the start of the call's id, which is a random UUID in every browser
+    // we ship to. About one id in forty reads as a number, and that call went behind all later
+    // ones of its tier: an edit behind the save that came after it. The sort is stable, so equal
+    // calls keep the order in which they were asked for.
+    why: 'calls of one tier run in the order they were asked for',
+    find: 'return r!==i?i-r:this.extractTime(e.id)-this.extractTime(t.id)',
+    replace: 'return i-r',
   },
 ];
 
@@ -654,6 +1084,11 @@ export function patchEngine(code: string): string {
   return applyPatches(code, ENGINE_PATCHES);
 }
 
+/** Applies every queue patch to `code`, the chunk that holds the queue; throws like `patchEmbed`. */
+export function patchQueue(code: string): string {
+  return applyPatches(code, QUEUE_PATCHES);
+}
+
 /** The chunk of `@embedpdf/snippet` that holds its interface. */
 export const isEmbedBundle = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]embedpdf-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
@@ -662,9 +1097,14 @@ export const isEmbedBundle = (id: string) =>
 export const isEngineWorker = (id: string) =>
   /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]worker-engine-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
 
+/** The chunk of `@embedpdf/snippet` that holds the queue in front of the engine. */
+export const isQueue = (id: string) =>
+  /[\\/]@embedpdf[\\/+]snippet[@\\/][^?]*[\\/]dist[\\/]browser-[A-Za-z0-9_-]+\.js$/.test(id.split('?')[0] ?? '');
+
 const transform = (code: string, id: string) => {
   if (isEmbedBundle(id)) return { code: patchEmbed(code), map: null };
   if (isEngineWorker(id)) return { code: patchEngine(code), map: null };
+  if (isQueue(id)) return { code: patchQueue(code), map: null };
   return null;
 };
 
@@ -677,6 +1117,7 @@ export function embedPatches(): Plugin {
   let building = false;
   let patched = false;
   let engine = false;
+  let queue = false;
   return {
     name: 'warraq:embedpdf-patches',
     enforce: 'pre',
@@ -686,6 +1127,7 @@ export function embedPatches(): Plugin {
     transform(code, id) {
       const out = transform(code, id);
       if (out && isEngineWorker(id)) engine = true;
+      else if (out && isQueue(id)) queue = true;
       else if (out) patched = true;
       return out;
     },
@@ -696,6 +1138,9 @@ export function embedPatches(): Plugin {
       }
       if (building && !error && !engine) {
         this.error("EmbedPDF patches: the engine's worker was never seen (@embedpdf/snippet dist/worker-engine-*.js)");
+      }
+      if (building && !error && !queue) {
+        this.error("EmbedPDF patches: the engine's queue was never seen (@embedpdf/snippet dist/browser-*.js)");
       }
     },
   };

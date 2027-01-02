@@ -109,11 +109,8 @@ final class ScanTests: XCTestCase {
         modes.buttons.element(boundBy: 1).tap()
         app.switches["enhance.creases"].firstMatch.tap()
         let compare = app.descendants(matching: .any)["enhance.original"].firstMatch
-        if !compare.waitForExistence(timeout: 3) {
-            // Below the sheet's fold on a phone: a list makes its rows as they scroll in.
-            app.swipeUp()
-        }
-        XCTAssertTrue(compare.waitForExistence(timeout: 5))
+        // Below the sheet's fold on a phone, at its very edge on an iPad.
+        XCTAssertTrue(PartBApp(app: app, fileURL: nil).bringUp(compare), "the comparing button can be pressed")
         compare.press(forDuration: 1.0)
         app.buttons["sheet.done"].tap()
         waitForPage(0, in: app)
@@ -167,7 +164,17 @@ final class ScanTests: XCTestCase {
         // the scanner's own Photos button carries a symbol, not a photo.
         let images = app.images.matching(NSPredicate(format: "(label BEGINSWITH[c] 'photo,' OR label BEGINSWITH 'صورة' OR identifier CONTAINS 'PXG') AND NOT (identifier CONTAINS 'rectangle') AND NOT (label CONTAINS 'rectangle')"))
         XCTAssertTrue(images.firstMatch.waitForExistence(timeout: 45), "the photo library shows its photos")
-        images.firstMatch.tap()
+        // The picker is another program's window: it can call a photo in
+        // plain sight "not hittable", and a tap by element is then refused.
+        // The spot itself is tapped once the grid has stopped moving.
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = images.firstMatch.frame
+            if now == last, !now.isEmpty { break }
+            last = now
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+        }
+        images.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'إضافة' OR label == 'Done' OR label == 'تم'")).firstMatch
         if add.waitForExistence(timeout: 5) {
             add.tap()
@@ -201,7 +208,9 @@ final class ScanTests: XCTestCase {
     func testBookModeSplitsASpreadIntoTwoPages() async throws {
         let app = launch(language: "ar", scan: [try fixture("book-spread")], mode: "book")
         waitForPage(1, in: app)
-        XCTAssertFalse(app.buttons["scan.page.2"].exists, "one spread, two pages")
+        let strip = (0..<6).map { app.buttons["scan.page.\($0)"] }.filter(\.exists).map(\.label)
+        print("BREAK book-spread: one spread gave \(strip)")
+        XCTAssertFalse(app.buttons["scan.page.2"].exists, "one spread, two pages: \(strip)")
         app.buttons["scan.save"].tap()
         XCTAssertTrue(app.buttons["save.confirm"].waitForExistence(timeout: 10))
         app.buttons["save.confirm"].tap()

@@ -23,19 +23,7 @@ final class RedactUITests: XCTestCase {
 
     /// A button of the redact bar, brought into the window first.
     private func tapBar(_ ui: PartBApp, _ identifier: String) {
-        let button = ui.app.buttons[identifier]
-        let bar = ui.app.descendants(matching: .any).matching(identifier: "redact.bar").firstMatch
-        XCTAssertTrue(ui.poll(timeout: 20) { button.exists }, "redact button \(identifier): \(ui.tree)")
-        // The bar's tools scroll inside it (Apply and Done stay beside
-        // it): the button is brought inside the bar's own frame, not just
-        // the window's.
-        var tries = 0
-        while bar.exists, !bar.frame.insetBy(dx: 2, dy: 0).contains(button.frame), tries < 8 {
-            if button.frame.minX < bar.frame.minX + 2 { bar.swipeRight() } else { bar.swipeLeft() }
-            tries += 1
-        }
-        XCTAssertTrue(ui.poll(timeout: 10) { button.exists && button.isHittable }, "redact button \(identifier): \(ui.tree)")
-        button.tap()
+        ui.tapBar(identifier, in: "redact.bar")
     }
 
     /// The marks' labels as the list shows them — beside the pages on iPad,
@@ -130,9 +118,11 @@ final class RedactUITests: XCTestCase {
         openRedact(ui)
         tapBar(ui, "redact.find")
         ui.type("Haddad", into: "redact.find.query")
-        ui.app.buttons["redact.find.go"].tap()
+        let search = ui.app.buttons["redact.find.go"]
+        XCTAssertTrue(ui.bringUp(search), "Search, under what the keyboard leaves free on an iPad: \(ui.tree)")
+        search.tap()
         let count = ui.app.staticTexts["redact.find.count"]
-        XCTAssertTrue(count.waitForExistence(timeout: 30), "the matches are listed: \(ui.tree)")
+        XCTAssertTrue(ui.bringUp(count, timeout: 30), "the matches are listed: \(ui.tree)")
         XCTAssertEqual(count.label, "Found: 2")
         let mark = ui.app.buttons["redact.find.mark"]
         XCTAssertEqual(mark.label, "Mark 2")
@@ -154,8 +144,11 @@ final class RedactUITests: XCTestCase {
         openRedact(ui)
         tapBar(ui, "redact.find")
         ui.type("وراق", into: "redact.find.query")
-        ui.app.buttons["redact.find.go"].tap()
-        XCTAssertTrue(ui.app.buttons["redact.match.ورّاق"].waitForExistence(timeout: 30), "found with its shadda: \(ui.tree)")
+        let search = ui.app.buttons["redact.find.go"]
+        XCTAssertTrue(ui.bringUp(search), "Search, under what the keyboard leaves free on an iPad: \(ui.tree)")
+        search.tap()
+        // On an iPad what is found stands under the fold.
+        XCTAssertTrue(ui.bringUp(ui.app.buttons["redact.match.ورّاق"], timeout: 30), "found with its shadda: \(ui.tree)")
         ui.app.buttons["redact.find.mark"].tap()
         XCTAssertEqual(markLabels(ui, count: 1), ["ورّاق"])
         applyMarks(ui)
@@ -185,6 +178,46 @@ final class RedactUITests: XCTestCase {
         let read = try await lines(saved)
         XCTAssertEqual(read[0], "between Warraq Labs and Nadia Haddad")
         try await assertGone("Contract", from: saved)
+    }
+
+    /// The bar answers a finger right after a word was marked, each time. Once
+    /// in six runs the list's button stood in the bar and was said to be no
+    /// place for a finger (iPhone, run 53129269830), and once the list never
+    /// opened (2026-12-31). Whatever the test tool says of the button, a
+    /// finger is put on it here, and the list has to open.
+    func testTheListOfMarksOpensEachTimeAWordWasTapped() throws {
+        var missed: [String] = []
+        for round in 1...6 {
+            let log = FileManager.default.temporaryDirectory.appending(path: "touches-\(UUID().uuidString).txt")
+            try Data().write(to: log)
+            let ui = try PartBApp.launch(fixture: Self.contract, arguments: ["-warraqTouchLog", log.path])
+            try XCTSkipIf(ui.isPad, "on an iPad the marks are listed beside the pages")
+            ui.waitForPage(containing: "Contract")
+            openRedact(ui)
+            let page = ui.app.descendants(matching: .any).matching(identifier: "redact.layer.0").firstMatch
+            XCTAssertTrue(page.waitForExistence(timeout: 20), "the page's redact layer: \(ui.tree)")
+            let frame = page.frame
+            page.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.width * 76 / 595, dy: frame.height * 57 / 842)).tap()
+            let bar = ui.app.descendants(matching: .any).matching(identifier: "redact.bar").firstMatch
+            let button = ui.app.buttons["redact.marks"]
+            bar.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+            let free = ui.poll(timeout: 4) { button.exists && button.isHittable }
+            if !free {
+                for line in ui.app.debugDescription.split(separator: "\n").dropFirst(70).prefix(150) {
+                    print("TOUCH \(round) | \(line.trimmingCharacters(in: .whitespaces).prefix(200))")
+                }
+            }
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            let opened = ui.app.buttons["redact.mark.0"].waitForExistence(timeout: 10)
+            let heard = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").filter { $0.hasPrefix("down on") }
+            print("TYPED round \(round): said to be free \(free), the list opened \(opened), windows \(ui.app.windows.count), keyboards \(ui.app.keyboards.count), \(button.exists ? "\(button.frame)" : "gone"), fingers: \(heard.joined(separator: "; "))")
+            if !opened { missed.append("round \(round)") }
+            ui.app.terminate()
+        }
+        XCTAssertEqual(missed, [], "the list of marks opened each time")
     }
 
     // MARK: - Hidden information

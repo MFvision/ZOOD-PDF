@@ -1,8 +1,11 @@
+import { normalize } from '../ai/chat/commands';
 import { documentLines, fitWindowText } from './draft';
 import { stillFresh } from './followUp';
 import type { LastTurn } from './followUp';
 import type { DocumentLine } from './draft';
 import type { Decision } from './plan';
+import { asksAGeneralQuestion, asksForText } from './content';
+import { asksBack, asksForWords, ordersIt } from './orders';
 
 /**
  * Ask ZOOD's answers, in plain words.
@@ -105,14 +108,77 @@ export function answerTurn(asked: string, whole: string | null, moment: AnswerMo
  * not hold (`checks.ts`): one cut at its length is asked for shorter, one in
  * the wrong language is told the language again. Nothing for a plain retry.
  */
-export function retryLine(how: 'plain' | 'shorter' | 'language', language: 'ar' | 'en'): string {
+export function retryLine(how: 'plain' | 'shorter' | 'language' | 'off' | 'blank', language: 'ar' | 'en'): string {
   if (how === 'shorter')
     return 'Your last reply was too long and was cut off before its end. Reply again in at most 120 words, and finish your last sentence.';
+  if (how === 'off') return 'Important: your last reply was only an example, not about this message. Answer this message itself.';
+  if (how === 'blank') return 'Important: your last reply had no text in it. Write the whole text, every sentence of it, in "text".';
   if (how === 'language')
     return language === 'ar'
       ? 'Important: write the whole reply in Arabic (العربية), not in English.'
       : 'Important: write the whole reply in English, not in Arabic.';
   return '';
+}
+
+/**
+ * The whole instructions of a second try at a translation. Asked again with
+ * `ANSWER_PROMPT`, the lighter model gave its examples for "translate to
+ * Arabic: the meeting moved to Monday"; with this line it translates (the
+ * real model, 2027-01-01).
+ */
+export function translatorPrompt(into: 'ar' | 'en'): string {
+  return `You are a translator. Translate the person's text into ${into === 'ar' ? 'Arabic' : 'English'}. Write only the translation, nothing before or after it.`;
+}
+
+/**
+ * Whether an answer tells the day, the date or the time, which every request carries as a note and most do not ask
+ * for: «تعبان اليوم وعندي ثلاث اجتماعات» was answered with the date and "work begins at three in the morning".
+ */
+export function tellsTheDate(answer: string): boolean {
+  return /\b20\d\d\b|\btoday['’]?s date is\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day,|\btoday is (?:the )?(?:\d|(?:mon|tues|wednes|thurs|fri|satur|sun)day)|اليوم هو (?:يوم )?(?:ال(?:[اأ]حد|[اإ]ثنين|ثلاثاء|[اأ]ربعاء|خميس|جمع[ةه]|سبت)|[\d٠-٩])|تاريخ اليوم|التاريخ(?: هو)? [\d٠-٩]/i.test(answer);
+}
+
+/** Words about how the person feels. */
+const FEELS =
+  /\b(?:nervous|anxious|worried|scared|afraid|stressed|tired|exhausted|sad|upset|overwhelmed|lonely|frustrated|burned out|burnt out|hopeless|excited|(?:i m|i am|so|feel|feeling) (?:\S+ )?(?:happy|glad|proud))\b|مبسوط|فرحان|متحمس|فخور|(?:انا|اني) سعيد|متوتر|قلقان|(?:^| )قلق|خايف|خائف|تعبان|مرهق|زعلان|حزين|متضايق|مضغوط|زهقان|طفشان|محبط|مهموم|مكتئب/;
+
+/** Whether the person says how they feel. */
+export function saysAFeeling(words: string): boolean {
+  return FEELS.test(normalize(words));
+}
+
+/**
+ * Whether how they feel is all the person says: nothing asked for, nothing
+ * asked. "I am tired, make a plan for my day" is a plan to be made.
+ */
+export function onlyAFeeling(words: string): boolean {
+  const asks = (said: string) => asksBack(said) || ordersIt(said) || asksForText(said) || asksAGeneralQuestion(said) || asksForWords(said);
+  return saysAFeeling(words) && !asks(words) && !words.split(/[,.;:!\n،؛]/).some((part) => part.trim() && asks(part.trim()));
+}
+
+/**
+ * The whole instructions for someone who says how they feel: the lighter
+ * model's first, and a second try for the others that gave an example out of
+ * `ANSWER_PROMPT`. With that one the lighter model's first answer was poor
+ * ten times of ten (the day's date, the feeling said back), and with this
+ * good every time it was asked (the real model, 2027-01-01). Asked again with the same
+ * instructions, the lighter model told a person worried about tomorrow's
+ * meeting today's date; with these few lines it answered the worry, six
+ * times of six (the real model, 2027-01-01). Given to other requests it
+ * consoled them too, so they are not.
+ */
+export const FEELING_PROMPT =
+  'You are Ask ZOOD, a kind and capable assistant. The person tells you how they feel, or what is ahead of them. Say something kind, and give one or two things that help with exactly that, in two or three plain sentences. Never say that you have done something.';
+
+/**
+ * The whole instructions of a second try at a letter whose first try had no
+ * words in it. Asked again with the long instructions, the lighter model
+ * began an apology for an absence and went on about a file it had updated;
+ * with these lines it keeps to what was asked (the real model, 2027-01-01).
+ * A reply to what is on the screen keeps the long ones: they hold the screen.
+ */
+export function letterPrompt(language: 'ar' | 'en'): string {
+  return `You write a letter or message for the person. The person is the sender and it is about the person: "I" is the person. It goes to the one they name. Write it in ${language === 'ar' ? 'Arabic' : 'English'}, polite and short: a greeting to that one, two or three sentences that say exactly what was asked for, and a closing. Write only the message, and [ ] where a name, a date or a reason is missing.`;
 }
 
 // What a model that thinks may leave in front of its answer.

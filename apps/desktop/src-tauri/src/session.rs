@@ -8,10 +8,13 @@
 //! panel, dropped on the window or opened from Explorer or Finder. The
 //! webview cannot make the host remember, and so later read, a file nobody
 //! chose. Reading the session back puts each file that is still there into
-//! the scope again, and leaves out the ones moved or deleted since.
+//! the scope again, and leaves out the ones moved or deleted since; one on a
+//! drive that is not connected now is kept (`drives.rs`).
 //!
 //! Everything is bounded: a damaged or hand-edited file can never make the
 //! interface open hundreds of files or draw a name a page long.
+use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -20,8 +23,9 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_fs::FsExt;
 
 const FILE_NAME: &str = "session.json";
-/// The interface's own limit is twelve tabs (`MAX_TABS`); a few more cost nothing.
-const MAX_TABS: usize = 16;
+/// The most the interface ever has open (`MAX_TABS_OUTSIDE`, for files opened
+/// from Explorer or Finder): with fewer here, a restart lost the last ones.
+const MAX_TABS: usize = 24;
 const MAX_GROUPS: usize = 16;
 const MAX_PATH: usize = 4096;
 const MAX_GROUP_NAME: usize = 60;
@@ -65,7 +69,47 @@ pub struct Session {
 
 /// The lock that keeps two writes from crossing.
 #[derive(Default)]
-pub struct SessionState(pub Mutex<()>);
+pub struct SessionState(Mutex<()>, Away);
+
+/// The tabs' files whose drive was not connected when they were read back.
+/// Tauri's file scope holds the real place of a file, which a mapped drive
+/// has only once it answers (`Z:\` is then `\\server\share`): put in while the
+/// drive was away, the file was refused the moment it could be read. So each
+/// is put in again when it is next asked for.
+#[derive(Default)]
+pub struct Away(Mutex<HashSet<PathBuf>>);
+
+impl Away {
+    fn keep(&self, file: &Path) {
+        if let Ok(mut away) = self.0.lock() {
+            away.insert(file.to_path_buf());
+        }
+    }
+
+    fn allowed(
+        &self,
+        file: &Path,
+        is_allowed: impl Fn(&Path) -> bool,
+        allow: impl Fn(&Path) -> bool,
+    ) -> bool {
+        if is_allowed(file) {
+            return true;
+        }
+        let ours = self.0.lock().is_ok_and(|away| away.contains(file));
+        ours && allow(file) && is_allowed(file)
+    }
+}
+
+/// Whether `file` is one the person chose, this time or, for a tab brought
+/// back from a drive that was not connected then, the last.
+pub fn is_chosen<R: Runtime>(app: &AppHandle<R>, file: &Path) -> bool {
+    let scope = app.fs_scope();
+    app.state::<SessionState>().1.allowed(
+        file,
+        |path| scope.is_allowed(path),
+        |path| scope.allow_file(path).is_ok(),
+    )
+}
 
 /// The session cut down to what is allowed: bounded lists, names and pages;
 /// groups only with a known colour and only while a tab is in them; a tab's
@@ -164,17 +208,16 @@ pub fn session_save<R: Runtime>(
     if window.label() != "main" {
         return Ok(());
     }
-    let scope = app.fs_scope();
     let session = keep_tabs(tidy(session), |path| {
         let file = Path::new(path);
-        file.is_absolute() && scope.is_allowed(file)
+        file.is_absolute() && is_chosen(&app, file)
     });
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let target = session_file(&app)?;
     store(&target, &session)
 }
 
-/// The tabs as they were left, with only the files still there, each put
+/// The tabs as they were left, without the files known to be gone, each put
 /// back in the file scope so the interface reads it as any chosen file.
 // Off the main thread on Windows, where it draws every window (`stall.rs`).
 #[cfg_attr(windows, tauri::command(async))]
@@ -190,9 +233,16 @@ pub fn session_load<R: Runtime>(
     let _guard = state.0.lock().map_err(|_| "E_STATE: lock poisoned")?;
     let session = load(&session_file(&app)?)?;
     let scope = app.fs_scope();
+    let drives = RefCell::new(crate::drives::Drives::default());
     Ok(keep_tabs(session, |path| {
         let file = Path::new(path);
-        file.is_absolute() && file.is_file() && scope.allow_file(file).is_ok()
+        if !file.is_absolute() || drives.borrow_mut().gone(file) {
+            return false;
+        }
+        if drives.borrow_mut().away(file) {
+            state.1.keep(file);
+        }
+        scope.allow_file(file).is_ok()
     }))
 }
 
@@ -215,6 +265,22 @@ mod tests {
             colour: colour.into(),
             collapsed: false,
         }
+    }
+
+    #[test]
+    fn a_file_whose_drive_came_back_is_let_in_again_and_no_other_is() {
+        let away = Away::default();
+        let ours = Path::new("/z/ours.pdf");
+        let other = Path::new("/z/other.pdf");
+        away.keep(ours);
+        // The scope as Tauri's is: it knows a file by its real place only.
+        let scope = RefCell::new(HashSet::new());
+        let real = |file: &Path| Path::new("/server/share").join(file.file_name().unwrap());
+        let is_allowed = |file: &Path| scope.borrow().contains(&real(file));
+        let allow = |file: &Path| scope.borrow_mut().insert(real(file));
+        assert!(away.allowed(ours, is_allowed, allow));
+        assert!(!away.allowed(other, is_allowed, allow));
+        assert!(!is_allowed(other));
     }
 
     #[test]

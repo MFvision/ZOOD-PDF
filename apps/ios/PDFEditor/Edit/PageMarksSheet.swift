@@ -123,13 +123,31 @@ struct PageMarksSheet: View {
         }
     }
 
+    /// The form as the core takes it.
+    private var mark: [String: JSONValue] {
+        MarkSpec.spec(of: form, fileName: model.name, now: Date(), locale: locale)
+    }
+
+    private func face(of mark: [String: JSONValue]) -> EditFace {
+        MarkSpec.face(of: form, spec: mark, fileName: model.name)
+    }
+
+    /// What is said of the font while the words are typed, when it is not the
+    /// one chosen or lacks some of them.
+    private var fontNotice: LocalizedStringKey? {
+        let mark = mark
+        return EditModel.notice(for: MarkSpec.letters(of: form, spec: mark, fileName: model.name),
+                                drawnIn: face(of: mark), chosen: form.font)
+    }
+
     /// What the preview must be drawn again for.
     private var previewKey: String {
         "\(model.revision)|\(model.currentPage)|\(form)"
     }
 
     private func drawPreview() async {
-        guard form.hasContent, let font = form.font.bytes else {
+        let mark = mark
+        guard form.hasContent, let font = face(of: mark).bytes else {
             preview = nil
             return
         }
@@ -143,7 +161,7 @@ struct PageMarksSheet: View {
             let fontBlob = 1
         }
         let args = Args(password: model.password,
-                        mark: MarkSpec.spec(of: form, fileName: model.name, now: Date(), locale: locale),
+                        mark: mark,
                         page: model.currentPage, scale: 1)
         do {
             let reply = try await Core.callStatic(op: "marks.preview", args: args, blobs: [model.bytes, font])
@@ -332,6 +350,12 @@ struct PageMarksSheet: View {
                 }
             }
             .accessibilityIdentifier("marks.font")
+            if let fontNotice {
+                Text(fontNotice)
+                    .font(TextStyle.caption)
+                    .foregroundStyle(Surface.secondaryLabel)
+                    .accessibilityIdentifier("marks.font.notice")
+            }
         }
     }
 
@@ -410,10 +434,16 @@ struct PageMarksSheet: View {
     private func list() async {
         struct Args: Encodable { let password: String? }
         struct Answer: Decodable { let marks: [PageMarkInfo] }
+        // The list of the file as it was before a change can come after the
+        // list of the file as it is: it is not shown.
+        let revision = model.revision
         do {
             let reply = try await Core.callStatic(op: "marks.list", args: Args(password: model.password), blobs: [model.bytes])
-            marks = try reply.decode(Answer.self).marks
+            let found = try reply.decode(Answer.self).marks
+            guard revision == model.revision else { return }
+            marks = found
         } catch {
+            guard revision == model.revision else { return }
             marks = []
         }
     }
@@ -421,7 +451,8 @@ struct PageMarksSheet: View {
     // MARK: - Writing
 
     private func add() {
-        guard let font = form.font.bytes else {
+        let mark = mark
+        guard let font = face(of: mark).bytes else {
             error = "The bundled font is missing."
             return
         }
@@ -434,7 +465,7 @@ struct PageMarksSheet: View {
             let fontBlob = 1
         }
         let args = Args(password: model.password,
-                        mark: MarkSpec.spec(of: form, fileName: model.name, now: Date(), locale: locale),
+                        mark: mark,
                         pages: pages)
         working = true
         Task {

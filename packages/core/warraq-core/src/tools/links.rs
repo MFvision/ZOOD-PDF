@@ -87,7 +87,7 @@ pub fn call(
                     .ok_or_else(|| CoreError::Args("links.add takes where to".into()))?;
             let id = doc.pdf_mut().add_link(a.page, rect, &to.target()?)?;
             doc.refresh_after_edit()?;
-            let mut reply = json(doc.pdf_mut().list_links(a.page)?);
+            let mut reply = json(doc.pdf.list_links(a.page)?);
             reply["id"] = serde_json::Value::String(id);
             return Reply::of(&reply);
         }
@@ -103,7 +103,7 @@ pub fn call(
         }
         _ => return Err(CoreError::UnknownOp(format!("links.{name}"))),
     }
-    Reply::of(&json(doc.pdf_mut().list_links(a.page)?))
+    Reply::of(&json(doc.pdf.list_links(a.page)?))
 }
 
 pub fn call_static(name: &str, json_args: &str, blobs: Vec<Vec<u8>>) -> Result<Reply, CoreError> {

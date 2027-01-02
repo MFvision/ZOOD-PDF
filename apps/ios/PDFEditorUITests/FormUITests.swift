@@ -20,19 +20,7 @@ final class FormUITests: XCTestCase {
     }
 
     private func tapBar(_ ui: PartBApp, _ identifier: String) {
-        let button = ui.app.buttons[identifier]
-        let bar = ui.app.descendants(matching: .any).matching(identifier: "form.bar").firstMatch
-        XCTAssertTrue(ui.poll(timeout: 20) { button.exists }, "form button \(identifier): \(ui.tree)")
-        // The bar's tools scroll inside it (Apply and Done stay beside
-        // it): the button is brought inside the bar's own frame, not just
-        // the window's.
-        var tries = 0
-        while bar.exists, !bar.frame.insetBy(dx: 2, dy: 0).contains(button.frame), tries < 8 {
-            if button.frame.minX < bar.frame.minX + 2 { bar.swipeRight() } else { bar.swipeLeft() }
-            tries += 1
-        }
-        XCTAssertTrue(ui.poll(timeout: 10) { button.exists && button.isHittable }, "form button \(identifier): \(ui.tree)")
-        button.tap()
+        ui.tapBar(identifier, in: "form.bar")
     }
 
     /// The notice Prepare form puts up after detecting or creating.

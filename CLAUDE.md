@@ -82,7 +82,7 @@ One engine, one interface, thin hosts:
   surface, used as source by the web, desktop and extension hosts. EmbedPDF 2.15.1 (PDFium as
   WebAssembly, version pinned) shows the document and supplies the marking on the page for
   Comment, Fill & sign, Prepare form and Redact. The Rust engine does the document work of all
-  20 tools (`tools/tools.ts` says, tool by tool, which engine and why).
+  20 tools, applying redactions included (`tools/tools.ts` says, tool by tool, which engine and why).
 - **How a document moves.** `state/AppContext.tsx` keeps each open document as bytes and hands
   it between EmbedPDF and the engine. EmbedPDF writes files whole, so what it saves goes
   through the engine's `file.rebase`, which appends only the changed objects to the original.
@@ -106,8 +106,9 @@ One engine, one interface, thin hosts:
   (llama.cpp), Ask ZOOD, the quick tools and ring, the phone remote, cloud drives.
   `apps/extension` is Chrome MV3. `apps/android` is a small Java shell around the web build.
   `apps/ios` is a separate native SwiftUI app that shares only the engine: what the interface
-  does in TypeScript (PDF to Word, Excel and PowerPoint; the cloud drives) is written again in
-  Swift there, so a fix to one of those is made in both places.
+  does in TypeScript is written again in Swift there (the cloud drives), so a fix is made in both
+  places. PDF to Word, Excel and PowerPoint is not: the app runs `packages/ui/src/export` itself,
+  as one built file (`pnpm --filter @warraq/ui build:phone-converter` after a change there).
 - **Ask ZOOD** (desktop): the assistant behind a key tap in any app. It answers by the cheapest
   sure route first: a fixed command from the command book (`ask/book.ts`) or the settings book
   (`ask/settingsBook.ts`), then a small decision model that ranks options without writing a
@@ -122,7 +123,7 @@ One engine, one interface, thin hosts:
 packages/core/            the Rust engine (its own cargo workspace)
   warraq-core/src/tools/  one module per tool; every tool operation is added here
   warraq-core/tests/      tool tests, golden renders, robustness and hostile-input suites
-  vendor/                 hayro crates patched with hard limits (ZOOD-PATCHES.md in each)
+  vendor/                 hayro crates and lopdf, patched with hard limits (ZOOD-PATCHES.md in each)
   fuzz/                   cargo-fuzz targets (nightly)
   API.md                  the engine's contract: every op, its arguments and its answer
 packages/ui/src/          the interface
@@ -141,6 +142,7 @@ packages/ui/src/          the interface
   ai/                     the AI tool: chat, on-device model catalogue (device/models.json)
   ask/                    Ask ZOOD: island, command book, settings book, coverage test
   quick/ sort/ remote/    quick tools and ring, Sort with ZOOD, phone remote (desktop)
+  peek/                   Quick View's window (Windows: Space on a file in File Explorer)
   settings/ home/ tour/ support/ updates/ speech/ cloud/ history/ viewer/
 packages/ui/vite/         build plugins: EmbedPDF string patches, OCR models, notices, cloud ids
 apps/web/                 web host; e2e/ holds the Playwright specs and their helpers
@@ -155,7 +157,8 @@ tests/golden/ fixtures/ fonts/   reference renders, sample files, the bundled OF
 scripts/                  verify.sh, install-macos.sh, ios/, ci/ (Windows checks, the
                           open-a-file check of the built app, and dry-run/, which tries that
                           check on Linux against a stand-in app), support/ (guide pictures
-                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory)
+                          and PDFs), icon/, windows/ (Store package), bench/ (speed and memory),
+                          fonts/ (signs added to the bundled faces)
 docs/                     HANDOVER.md, STATUS.md, feature-matrix.md, architecture.md,
                           architecture-assessment.md (rebuild or repair, measured), decisions/
                           (ADRs), design/README.md, updates.md, cloud.md, local-ai.md, store.md,
@@ -179,6 +182,7 @@ Python 3 and Google Chrome.
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:core                 # engine -> packages/ui/src/core-wasm (needs wasm-pack)
+pnpm --filter @warraq/ui build:phone-converter   # src/export -> the iPhone app; after any change there
 pnpm dev:web                    # the web app with hot reload, http://localhost:5173
 pnpm --filter @warraq/desktop dev   # the desktop app (a Mac or Windows only)
 ```
@@ -192,6 +196,9 @@ pnpm -r --filter './packages/**' build              # the typecheck (vitest does
 pnpm -r test                                        # every vitest suite
 pnpm --filter @warraq/ui exec vitest run src/ask/coverage.test.ts     # one file
 
+# The iPhone app's texts: every one has its Arabic (needs no Mac)
+python3 scripts/ios/check-arabic.py
+
 # Engine
 cargo fmt --all --check --manifest-path packages/core/Cargo.toml
 cargo clippy --all-targets --manifest-path packages/core/Cargo.toml -- -D warnings
@@ -199,6 +206,11 @@ cargo test --manifest-path packages/core/Cargo.toml
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --test tool_pages  # one suite
 cargo check --manifest-path packages/core/Cargo.toml --target wasm32-unknown-unknown -p warraq-core
 cargo test --manifest-path packages/core/Cargo.toml -p warraq-core --features ffi ffi::  # iOS C ABI
+# the same tests as the Mac app is built, PDFium painting (Windows has no PDFium; pip install pypdfium2;
+# a target folder of its own). A run without it says nothing about the Mac (2027-01-01).
+PDFIUM_LIB_DIR=$(python3 -c "import pypdfium2_raw,os;print(os.path.dirname(pypdfium2_raw.__file__))") \
+  CARGO_TARGET_DIR=$PWD/.tools/pdfium-target cargo test --manifest-path packages/core/Cargo.toml \
+  --features warraq-core/pdfium,warraq-render/pdfium
 
 # Desktop host (a Mac or Windows; it does not compile in a Linux cloud session)
 cargo fmt --check --manifest-path apps/desktop/src-tauri/Cargo.toml
@@ -252,7 +264,9 @@ Building and shipping:
   `scripts/ios/build.sh` for tests, `scripts/ios/testflight.sh` to upload (team AWV883QWPU,
   bundle `app.warraq.ios`). A build reaches his phone only once it is assigned to a tester in
   App Store Connect. Without a Mac, the `iOS compile` workflow on the pull request is the proof
-  that it builds.
+  that it builds. Started by hand with `before` (a commit) and `before_tests`, it also shows that
+  a fix's tests fail without the fix. After a few failures, start it with `only` (those tests' names):
+  it runs them alone, without the twenty minutes of screens.
 - **Android:** only on GitHub (`android.yml`): on a push to `app`, or by hand for a branch. It
   is on Google Play as `sa.zood.pdf`.
 - **Website:** `node website/tools/serve.mjs 8080` to look at it; merging `website/**` into
@@ -270,8 +284,8 @@ private repository pays for GitHub Actions (Mac minutes most of all). From 2026-
 2026-11-25 every run ended within seconds, which is what a billing stop looks like; runs work
 again since 2026-12-01. If checks end at once with no log, say so, and run here what a Linux
 session can run. Do not push to start a build you do not need, and note that changing a
-workflow file starts that workflow where its own path is in its triggers (the two iPhone
-picture workflows run for up to two hours on a Mac).
+workflow file starts that workflow where its own path is in its triggers (the iPhone Library's
+pictures run for up to two hours on a Mac; the App Store's are started by hand only).
 
 Every workflow installs the same Rust version (`RUSTUP_TOOLCHAIN` at the top of each, and the
 `toolchain:` lines). Moving to a newer Rust is a job of its own: change the number in every
@@ -339,6 +353,9 @@ The engine (Rust):
 - **A tool's work is an op.** Add `"<tool>.<verb>"` in `warraq-core/src/tools/<tool>.rs`
   (arguments are camelCase JSON, bytes travel as blobs) and describe it in `API.md`. The
   bridges carry any op, so the WASM bindings, worker and desktop bridge need no change.
+- **Every question of `RenderDoc` is answered by both of its engines.** It has no default answers:
+  one of them told the computer app "nothing known" about bold, colour and ink while every browser
+  check passed. PDFium only paints what a person sees; what the engine looks at is `look`.
 - **No panic on anything read from a file:** no `unwrap`, `expect` or bare indexing on parsed
   data outside tests. In a browser a panic ends the engine for that tab.
 - **Limits are named constants** (`MAX_*`) beside the code they guard, with the reason. A new
@@ -380,7 +397,7 @@ The interface (TypeScript, React):
 - CSS uses logical properties and tokens only (see Design rules).
 
 The iPhone and iPad app (Swift): Swift 6 with strict concurrency; strings in the `.xcstrings`
-catalogues in both languages; the engine only through the `WarraqCore` wrapper; colours and
+catalogues in both languages (`scripts/ios/check-arabic.py` fails on one with no Arabic); the engine only through the `WarraqCore` wrapper; colours and
 spacing from `Design/Theme.swift` and the themes.
 
 Tests:
@@ -437,7 +454,7 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
   design (2026-11-15): Home shows the tools in more than one way (the sidebar, the grid, the
   Tools menu) so each person finds them their way. Do not call that clutter or cut tools.
 - **Build from the parts that exist:** `IconButton`, `Dialog`, `Popover`, `ContextMenu`,
-  `Stepper`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
+  `Stepper`, `FileButton`, `DateField`, `.segmented`, `.tool-actions`. A tool panel is `<div className="tool-panel">`
   with choices in `fieldset`/`legend` and one primary button. Icons are Lucide.
 - **Motion with a purpose.** A control answers on press; things come in from where they live.
   All motion sits under `prefers-reduced-motion` and the app's own Reduce motion setting.
@@ -469,8 +486,8 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
    nothing.
 4. **Testing against yesterday's engine, or the mock one.** The built engine is git-ignored,
    and without it the interface quietly loads a mock (`core/loadModule.ts`), so tests can pass
-   on fake answers. Playwright serves `apps/web/dist` and does not build it. Rebuild the
-   engine and the web app before every browser test.
+   on fake answers. Playwright serves `apps/web/dist` and does not build it, and refuses to
+   start when it is older than its source (`e2e/freshBuild.ts`): build what it names.
 5. **One language, or text typed into a component.** `i18n.test.ts` fails on a key missing
    from either file, mismatched placeholders, an old name (Warraq, ورّاق) or a competitor's
    name. Add both languages in the same change, and reread the Arabic as a native reader.
@@ -532,6 +549,51 @@ looks existed, so where it says "one accent colour" or "nothing loops", `styles/
     `docs/feature-matrix.md` marks done, and lists only downloads that exist.
 24. **Asking the owner a technical question, or answering with jargon.** Decide, then report
     in plain words what changed for him.
+
+## What stops each mistake
+
+The rules above are read and still broken, so each one that can be is held by a check. **When the
+owner corrects you, fix the mistake and add its row here. If its row is already here and says
+"nothing", that is a repeat: build the check in the same change**, at the highest level that works
+(one owner in the code, then a type, then a lint or a scan whose error names what to use, then a
+test; words last). A check covers every file, the next one too, never a list of the files that were
+wrong: two bugs came back in a new file beside a guarded one. Show it failing on the commit where
+the mistake shipped. Remove a row once its mistake cannot happen.
+
+| Mistake (times seen) | What stops it |
+| --- | --- |
+| A setting written in place, or a failed write answered "done" (7 files on 2026-12-21, 6 more on 2026-12-31) | `src-tauri/tests/one_way.rs`: only `save.rs` and `kept.rs` write; in the interface `core/silentCatches.test.ts` |
+| A window working out positions itself (3 fixes, the last after "it came back") | `src-tauri/tests/one_way.rs`: only `geometry.rs`; `core/hostPoint.test.ts` for the page's side |
+| Browser tests on an old build, or on the stand-in engine (rule 4; twice) | `apps/web/e2e/freshBuild.ts` stops the run before the first test |
+| A release built from a branch without what `app` has (2026-10-31) | `scripts/ci/release-base.sh`, the first job of `desktop-release.yml` |
+| A model or voice the app can no longer download, because its maker replaced the file (2026-11-21, out for six weeks) | `scripts/ci/model-addresses.mjs`, in the first job of `desktop-release.yml`: every address, size and SHA-256, the iPhone's too |
+| A full artifact store turning a passing build red (3 fixes, a workflow at a time); a workflow on its own Rust version | `apps/web/src/workflows.test.ts`, over every workflow |
+| An older copy of the open file saved or shown, a result put on another tab (6 fixes) | Tests: `save-integrity.spec.ts`, `lifecycle.spec.ts`, `state/docTruth.test.ts`. A tool that keeps a result without its document's id is stopped by nothing |
+| Something the app keeps of a file besides the file (the index, page 1's picture, Undo, marks not applied) still saying what was redacted or protected (2027-01-01, the iPhone) | `RedactLeftoversTests.swift`, `phone_redact.rs`; `library/ingest.test.ts` for the computer's index. A new thing kept: nothing stops it |
+| A failure nobody is told of (181 places on 2026-12-21) | `core/silentCatches.test.ts` |
+| The old code name in the App Store's pictures, from the test corpus (0.2.0) | `apps/web/src/storePictures.test.ts`: a picture shows only papers made for it (`scripts/ios/store-samples.mjs`) |
+| One language, an old name, mismatched placeholders (rule 5) | `i18n.test.ts`. Words typed into a component: nothing |
+| The browser's own words on screen, in the browser's language: "No file chosen", "mm/dd/yyyy", a warning over a form (2026-12-31) | `core/browserWords.test.ts`, over every component: use `FileButton`, `DateField`, `noValidate`, `title=""` |
+| A setting, command or tool Ask ZOOD does not know (rule 8); a setting with no proof | `ask/coverage.test.ts`; `e2e/settings-behaviour.spec.ts` |
+| A physical CSS property (rule 7), a new network address (rule 17), a help guide changed in one place | stylelint; `csp.test.ts` and `stayLocal`; `support/guideCopies.test.ts` |
+| A file opened from outside not in front | `scripts/ci/open-check.*`, on Windows and a Mac, every pull request |
+| Ask ZOOD going on after Esc or Close: a reply pasted, a command run, a file saved (every kind of request, 2026-12-31) | `ask/stop.test.ts`: in the island only `act()` asks the host to do something; `e2e/ask-stop.mjs` presses Esc at every step of each kind. In the host the hands take the act they press for and look before each press (`ask/still.rs`), and `src-tauri/tests/one_way.rs` keeps every press in `ask/hands.rs`. A new kind of request gets a line in the first script |
+| Something called done that was not: a claim of the model's ticked, a cancelled Save (2026-12-31, and twice more with other wordings the same day, because the words were judged) | In the island a tick needs an act of the host (`acted`) or a lane's proof: a step with neither ends `answered`, with no mark. `e2e/ask-truth.mjs`; `e2e/ask-editor.spec.ts`. Never decide a tick from words again; `ask/orders.ts` decides only what is said beside an answer. A new command that ends later than it answers must return how it ended (`shell/askBridge.ts`): nothing stops one that does not |
+| An order worded as a question answered with a bare "it is done" (2027-01-01, three times, because the wordings were listed) | `checks.test.ts` over `ask/questions.cases.ts`: the answer is judged, not the wording (`onlySaysItIsDone`). It missed about one in three it had not seen: try new ones, and add them |
+| An everyday request taken for a setting, or a setting missed for one (2026-12-31) | `SOMETHING_ELSE` in `ask/coverage.cases.ts`, and "finds how ZOOD opens" and "takes none of its own settings for another program's" in `coverage.test.ts`: add the sentence that was misread. Both directions: a real setting with a reason or an odd word beside it goes in `OWN_WAY`. Which way a file is turned (Word to PDF, PDF to Word): "a file wanted as a PDF" in `agent.test.ts`, and `e2e/ask-truth.mjs`, "no setting opens". Something done to the page or the file: `asksOfThePage` (`ask/elsewhere.ts`) and `OF_THE_DOCUMENT` (`ask/fuzzy.ts`), so add the kind of thing there and not one sentence. Of one thing on the page (its title, a word, the signature) to be black, bigger or English: `ask/parts.ts`, and the grid in `coverage.test.ts`, "turns nothing of its own" |
+| ZOOD's own settings reset, or something deleted or cleared, by a sentence misheard or misread (2026-12-31) | `ask/losing.test.ts`: a setting named for resetting, deleting or clearing is only shown, whatever is added next; `e2e/ask-truth.mjs`, "said first" and "only shown". A command that takes something away and whose name does not say so goes in `takesAway` (`ask/losing.ts`): nothing stops one that does not |
+| "Should I do it?" carried out by words that are not a yes: "why not?", "open it", «افتحه» (2026-12-31) | `followUp.test.ts`, "is a plain yes", and `e2e/ask-truth.mjs`, "the question stays". `isYes` is for offers only; before an act ask `isClearYes` |
+| Something promised that ZOOD cannot do: a reminder ticked "Done", which nothing would have given (2026-12-31) | `e2e/ask-truth.mjs`, "cannot remind". Another kind of promise: nothing |
+| ZOOD told not to do something it does by itself, answering that it won't and changing nothing; a privacy switch one way in did not ask (2026-12-31) | `ask/negation.test.ts`, "told not to do what ZOOD does by itself", both directions, and `e2e/ask-truth.mjs`, "told not to". In the host `eyes` decides every look at the screen (its test in `ask/mod.rs`). A new thing ZOOD does by itself goes in `HABITS`: nothing stops one that does not |
+| The lighter model's slips passed on: an example for an answer, a tool for what no tool does, the wrong language, a question passed over, an email sent back to its sender (2027-01-01) | `e2e/ask-answers.mjs` plays back what the real one wrote. A new kind of slip: nothing. Try Ask ZOOD's changes with the real model too (`ai_stdio`, built with `--release`) |
+| A setting changed by a word said in passing: "say it again", "none of them", "my car is red" (2027-01-01, twice) | `ask/fuzzy.test.ts`: a choice's own word has to be asked for, or be all that was said (`choiceAskedFor`). A new choice made of everyday words goes in `WEAK` (`ask/fuzzy.ts`): nothing stops one that does not |
+| The engine's own error words shown to the person (2026-12-31) | `e2e/ask-words.mjs` for the island; words for a new error go in `ask/problems.ts`. The AI tool: `e2e/model-download.spec.ts` |
+| A long job held by the screen that shows it, so that leaving the screen loses it (models and voices, 2026-12-31) | `e2e/model-download.spec.ts`. A new kind of job: nothing. Keep it outside the component, as `ai/device/downloads.ts` does |
+| A browser test acting before the app is ready (6 fixes) | Nothing: each waited for something else. Wait for what a person would see, never for a time |
+| A conversion fix made for the desktop and not the iPhone (H7, H8, the underlines: all three) | The iPhone runs the same converter; `export/phone/converter.test.ts` fails when its built file is older than `src/export` |
+| A cloud fix made for the desktop and not the iPhone | Nothing: two languages, no shared code. Rule only |
+| Starting on the wrong tree (rule 1) | Nothing until the owner makes `app` the default branch; a release is stopped by `release-base.sh` |
+| Claiming what was not run (rule 18), jargon (rule 24) | Nothing can: judgment |
 
 ## Before you say a task is done
 

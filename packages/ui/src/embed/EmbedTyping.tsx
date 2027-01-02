@@ -14,7 +14,7 @@ import { WidthHandle } from '../edit/WidthHandle';
 import { useI18n } from '../i18n/useT';
 import { shortcutLetter } from '../shell/shortcutEcho';
 import { needsShaping, settingOf } from './textBox';
-import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, sideOf, textBox, textsBeside, textsOn, textToolOn } from './textBoxes';
+import { addTextBox, changeTextBox, deleteTextBox, markOf, nextLook, putTextToolDown, sideOf, textBox, textsBeside, textsOn, textToolOn } from './textBoxes';
 import type { Sheet, TextObject } from './textBoxes';
 import { cssFor, widthsOf } from './textFace';
 import { hideWords, onBarePage } from './textView';
@@ -56,7 +56,8 @@ const OF_THE_WORDS = 'abciuvxyz';
  * have them in.
  *
  * Enter keeps them, and so does a press anywhere else; Shift+Enter starts
- * another line, and Escape drops them.
+ * another line. Escape keeps them too, and puts the tool away; Cancel drops
+ * them.
  */
 export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingProps) {
   const { t, dir } = useI18n();
@@ -128,6 +129,11 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     keep();
     onDone(how, on);
   };
+  /** Over, and the page stays as it was. */
+  const cancel = () => {
+    over.current = true;
+    onDone('stays');
+  };
   const keep = () => {
     const wide = getWidth();
     const { words, above } = fromFirstWords(getText().trimEnd());
@@ -169,8 +175,12 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     const typing = event.target instanceof HTMLTextAreaElement;
     if (event.key === 'Escape') {
       event.preventDefault();
-      over.current = true;
-      onDone('stays');
+      // Enough typed: the words stay, as they do with a press beside them, and
+      // the tool goes with the box (`markKeys.ts`). Only a text that was there
+      // already, and is empty now, stays as it was.
+      if (object && getText().trim() === '') cancel();
+      else commit('stays');
+      putTextToolDown(registry);
     } else if (event.key === 'Enter' && (mod || (typing && !event.shiftKey)) && !event.nativeEvent.isComposing) {
       event.preventDefault();
       commit('stays');
@@ -190,6 +200,7 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
     <div
       ref={root}
       className="add-text-editor"
+      data-unapplied={text.trim() !== (mark?.text ?? '').trim() || (object !== null && width !== on.width) || undefined}
       data-splits={!shaped || undefined}
       style={{ '--ink': look.fontColor ?? 'black', '--paper': look.color ?? 'transparent' } as CSSProperties}
       onKeyDown={onKeyDown}
@@ -263,14 +274,7 @@ export function EmbedTyping({ registry, sheet, on, layer, onDone }: EmbedTypingP
               <span className="block-tools-divider" aria-hidden="true" />
             </>
           )}
-          <button
-            type="button"
-            className="icon-btn icon-btn-labeled"
-            onClick={() => {
-              over.current = true;
-              onDone('stays');
-            }}
-          >
+          <button type="button" className="icon-btn icon-btn-labeled" onClick={cancel}>
             {t('edit.cancel')}
           </button>
           <button type="button" className="icon-btn icon-btn-labeled icon-btn-primary" onClick={() => commit('stays')}>

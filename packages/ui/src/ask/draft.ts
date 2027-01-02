@@ -2,6 +2,7 @@ import { normalize } from '../ai/chat/commands';
 import { schemaToGrammar } from '../ai/device/grammar';
 import { examplesFor } from './style';
 import type { WritingStyle } from './style';
+import { arabicShare, writtenInAnother } from './tongue';
 
 /**
  * Double tap: the window the person is working in is read, and the model
@@ -294,14 +295,15 @@ export function readDraft(json: string, notes = ''): Draft | null {
         .filter((idea) => idea.length > 0)
         .slice(0, 3)
     : [];
-  if (raw.kind === 'reply' && text) return { kind: 'reply', say, text, ideas: [] };
+  // A lone "- " is no reply: the lighter model wrote one, and it was pasted (2027-01-01).
+  if (raw.kind === 'reply' && /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(text)) return { kind: 'reply', say, text, ideas: [] };
   if (say || ideas.length) return { kind: 'suggest', say, text: '', ideas };
   return null;
 }
 
 // An amount of money or a percentage, as a reply writes it: "$50", "50 USD", "SAR 4,600", «٥٠ ريالًا», "15%".
 const FIGURE = String.raw`[0-9٠-٩۰-۹](?:[0-9٠-٩۰-۹.,٫٬]*[0-9٠-٩۰-۹])?`;
-const SIGN = String.raw`[$€£¥﷼]`;
+const SIGN = String.raw`[$€£¥﷼\u20C1]`;
 const CODE = String.raw`(?:usd|sar|aed|eur|gbp|kwd|qar|bhd|omr|egp|dollars?|riyals?|dirhams?|dinars?|pounds?|euros?)`;
 const NAME_AR = String.raw`(?:ريال(?:ات|ا)?|دولار(?:ات|ا)?|درهم(?:ا)?|دراهم|دينار(?:ا)?|دنانير|جنيه(?:ات|ا)?|يورو|ر\.س)`;
 const MONEY = new RegExp(
@@ -334,9 +336,339 @@ export function unprovenMoney(reply: string, known: string): string[] {
   for (const found of bare(reply).matchAll(MONEY)) {
     const figure = found[1] ?? found[2] ?? found[3] ?? found[4];
     const written = found[0].trim();
+    // "I agree 100% with you" is a way of speaking, not a figure.
+    if (figure && plainNumber(figure) === '100' && /[%٪]$/.test(written)) continue;
     if (figure && !have.has(plainNumber(figure)) && !amounts.includes(written)) amounts.push(written);
   }
   return amounts.slice(0, 4);
+}
+
+const MONTHS: readonly (readonly string[])[] = [
+  ['january', 'jan', 'يناير', 'كانون الثاني'],
+  ['february', 'feb', 'فبراير', 'شباط'],
+  ['march', 'mar', 'مارس', 'اذار'],
+  ['april', 'apr', 'ابريل', 'نيسان'],
+  ['may', 'مايو', 'ايار'],
+  ['june', 'jun', 'يونيو', 'حزيران'],
+  ['july', 'jul', 'يوليو', 'تموز'],
+  ['august', 'aug', 'اغسطس', 'اب'],
+  ['september', 'sept', 'sep', 'سبتمبر', 'ايلول'],
+  ['october', 'oct', 'اكتوبر', 'تشرين الاول'],
+  ['november', 'nov', 'نوفمبر', 'تشرين الثاني'],
+  ['december', 'dec', 'ديسمبر', 'كانون الاول'],
+];
+/** The Hijri months, as letters are compared here; how they are spelt in English varies. */
+const HIJRI = String.raw`محرم|صفر|ربيع (?:الاول|الاخر|الثاني)|جمادي? ?(?:ي )?(?:الاولي|الاولى|الاخره|الاخرة|الثانيه|الثانية)|جمادى (?:الاولى|الاخره|الاخرة|الثانيه|الثانية)|رجب|شعبان|رمضان|شوال|ذو القعد[هة]|ذي القعد[هة]|ذو الحج[هة]|ذي الحج[هة]|muharram|safar|rabi[ʿ' -]*(?:al[ -])?(?:awwal|thani|akhir|i{1,2})|jumada[ -]*(?:al[ -])?(?:ula|awwal|thani|thaniyah|akhirah?|i{1,2})|rajab|sha['ʿ]?ban|ramad[ah]+n|shawwal|dhu[l ]*[ -]?(?:al[ -])?(?:qi['ʿ]?dah?|hijjah?)`;
+const MONTH = MONTHS.flat().sort((a, b) => b.length - a.length).join('|');
+/** The end of a word, in Arabic too, where `\b` knows no letters. */
+const END = String.raw`(?![\p{L}\p{N}])`;
+const START = String.raw`(?<![\p{L}\p{N}])`;
+// "14 March", "14th of March", «١٤ مارس»; "March 14"; 14/03/2027; 2027-03-14.
+const DATE = new RegExp(
+  String.raw`${START}(?<d1>\d{1,2})(?:st|nd|rd|th)?(?: of)? (?<m1>${MONTH})${END}|${START}(?<m2>${MONTH})\.? (?<d2>\d{1,2})(?:st|nd|rd|th)?(?!\d|:\d)${END}|${START}(?<a>\d{1,2})[/.-](?<b>\d{1,2})[/.-](?:20)?\d{2}${END}|${START}20\d{2}[/-](?<m3>\d{1,2})[/-](?<d3>\d{1,2})${END}|${START}(?!24/7|[123]/[2-9]${END} of|[12]/[2-4]${END}|3/[45]${END})(?<a2>\d{1,2})/(?<b2>\d{1,2})(?![/\d])${END}`,
+  'giu',
+);
+/** "April 2027": a month and its year. */
+const MONTH_YEAR = new RegExp(String.raw`${START}(?<m>${MONTH})\.?,? 20\d{2}${END}`, 'giu');
+/** "The 22nd", "on 22nd", with no thing after it that it counts ("the 1st draft"). */
+const NTH = /\b(?:the|on|by) (?<d>\d{1,2})(?:st|nd|rd|th)\b(?=\s*(?:[.,;:!?)]|$)| (?:at|for|and|or|if|to|with|works|suits|before|after|because|instead|as|then|so|but|until|in the)\b)/giu;
+/** «٥ رجب ١٤٤٩», "5 Rajab 1449", "Rajab 1449"; the month alone is a season to speak of, not a date. */
+const HIJRI_DATE = new RegExp(String.raw`${START}(?:\d{1,2} (?:${HIJRI})(?:,? 1[34]\d{2})?|(?:${HIJRI}),? 1[34]\d{2})${END}`, 'giu');
+const EMAIL = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu;
+const LINK = /(?:https?:\/\/|www\.)[^\s<>"'«»،]+/giu;
+/** An address with nothing before it: "zood.sa/contract". A file's name ends in none of these. */
+const SITE = /(?<![\p{L}\p{N}@._/-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+(?:com|net|org|sa|ae|gov|edu|io|co|info|app|uk|eg|kw|qa|bh|om)(?![\p{L}\p{N}-])(?:\/[^\s<>"'«»،]*)?/giu;
+/** Any other address with something after its name: "wa.me/966…", "meet.example.zone/abc". */
+const PATH = /(?<![\p{L}\p{N}@._/-])(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}\/[^\s<>"'«»،]+/giu;
+/** Letters and digits run together, five digits or more: a parcel, an order, a policy. A standard's name ("ISO-27001") is none of them. */
+const MIXED = /(?<![\p{L}\p{N}._/@-])(?!(?:iso|iec|en|rfc)-?\d)(?=[a-z-]{0,12}[a-z\d-]*[a-z])(?=(?:[a-z-]*\d){5})[a-z\d][a-z\d-]{5,30}(?![\p{L}\p{N}])/giu;
+/** A number by what it is said to be, however short: a P.O. box, a postal code, an office, an order number. */
+const NAMED = new RegExp(
+  [
+    String.raw`p\.? ?o\.? ?box:? (?:no\.? ?|number )?(?<n1>\d{1,7})`,
+    String.raw`(?:postal|post|zip) ?code:? (?:is )?(?<n2>\d{4,6})`,
+    String.raw`(?:building|office|suite|apartment|apt|room|gate|villa|flat|desk)\.? (?:no\.? ?|number |#)?(?<n3>[a-z]?-?\d{1,5}[a-z]?)`,
+    String.raw`(?:invoice|order|ticket|reference|ref|case|booking|policy|parcel|shipment|tracking|contract|account|extension|ext|flight|id|cr)\.? ?(?:number|no\.?|#|code)(?: is|:)? ?#?(?<n4>[a-z]{0,5}[ -]?\d{2,}[a-z\d-]*)`,
+    String.raw`(?:reference|ref|flight)(?: is|:)? #?(?<n5>[a-z\d]{1,5}[ -]?\d{2,6})`,
+    String.raw`(?:ص\.? ?ب|صندوق (?:ال)?بريد)\.?:? (?:رقم )?(?<n6>\d{1,7})`,
+    String.raw`(?:ال)?رمز (?:ال)?بريدي:? (?:هو )?(?<n7>\d{4,6})`,
+    String.raw`(?:ال)?(?:مبنى|مبني|مكتب|غرف[هة]|شق[هة]|بواب[هة]|فيلا) (?:رقم )?(?<n8>\d{1,5})`,
+    String.raw`(?:ال)?(?:رحل(?:[هة]|تي|تك|تنا)) (?:رقم(?:ها)? |هي )?(?<n9>[a-z\d]{2} ?\d{2,4})`,
+    String.raw`رقم (?:ال)?(?:فاتور[هة]|طلب|تذكر[هة]|شحن[هة]|حجز|عقد|حساب|هوي[هة]|مرجع|رحل[هة])(?: هو|:)? #?(?<n10>[a-z]{0,5}[ -]?\d{2,}[a-z\d-]*)`,
+    // A booking's letters and digits mixed, and a car's plate: "ZX7Q9K", "ABC 1234", «أ ب ج ١٢٣٤».
+    String.raw`(?:reference|ref|pnr|booking|reservation|confirmation|code|رقم (?:ال)?(?:حجز|مرجع|تاكيد))(?: (?:number|no\.?|code))?(?: is|:| هو)? #?(?<n11>(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{5,10})`,
+    String.raw`(?:car|vehicle|plate|registration)(?: (?:number|plate|registration))?(?: is|:)? (?<n12>[a-z]{1,3}[ -]?\d{3,4})`,
+    String.raw`(?:لوح[هة]|سيار[هة])(?: (?:ال)?سيار[هة]| رقمها| هي)?:? (?<n13>(?:[ء-ي] ){2}[ء-ي] ?\d{1,4})`,
+  ]
+    .map((one) => String.raw`${START}(?:${one})${END}`)
+    .join('|'),
+  'giu',
+);
+const ACCOUNT = /(?<![a-z\d])[a-z]{2}\d{2}(?: ?[a-z\d]{4}){3,7}(?: ?[a-z\d]{1,3})?(?![a-z\d])/giu;
+/** Written as a phone number is: a + or a 0 first, then at least eight more digits, in groups or not. */
+const PHONE = /(?<![\p{L}\p{N}.,/-])(?:\+|00?)\d(?:[ ().-]{0,2}\d){7,13}(?![\p{L}\p{N}])/giu;
+/**
+ * Any other number of seven digits or more, in one piece or in groups: a
+ * phone without its first 0, a 9200 number, an ID, an account, an order. A
+ * shorter one is a year, a page, a room. "2026-2027" is two years.
+ */
+const NUMBER = /(?<![\p{L}\p{N}.,/-])(?!20\d{2}[ -]20\d{2}(?!\d))(?=(?:[ .-]?\d){7})\d{2,}(?:[ .-]\d{2,}){0,5}(?![\p{L}\p{N}]|[.,/-]\d)/giu;
+/** "2457 King Fahd Road", «شارع التحلية». */
+const STREET_EN = /(?<![\p{L}\p{N}])\d{1,5},? (?<name>(?!(?:\S+ ){0,3}(?:on|in|at|by|of|a|an|the|to|from|are|is|and) )(?:[\p{L}'.-]+ ){1,4})(?:road|street|avenue|boulevard|highway|rd|st|ave|blvd)(?![\p{L}\p{N}])/giu;
+const STREET_AR = /(?<![\p{L}\p{N}])(?:شارع|طريق) (?<name>ال\p{L}{3,}|(?:الملك|الامير|الامام) \p{L}{3,})(?![\p{L}\p{N}])/giu;
+
+/** Western digits, one alef, no marks: letter for letter as long as what was written, so a place in one is the same place in the other. */
+function comparable(text: string): string {
+  return text
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(/[أإآ]/g, 'ا')
+    .toLowerCase();
+}
+
+/** The days a date may be, as "month-day": 03/04 is read both ways. */
+function daysOf(found: RegExpMatchArray): string[] {
+  const { d1, m1, d2, m2, m3, d3, a2, b2 } = found.groups ?? {};
+  const { a = a2, b = b2 } = found.groups ?? {};
+  const month = (name: string) => MONTHS.findIndex((names) => names.includes(name)) + 1;
+  const pairs: [number, number][] = m1 ? [[month(m1), Number(d1)]] : m2 ? [[month(m2), Number(d2)]] : m3 ? [[Number(m3), Number(d3)]] : [[Number(b), Number(a)], [Number(a), Number(b)]];
+  return pairs.filter(([of, day]) => of >= 1 && of <= 12 && day >= 1 && day <= 31).map(([of, day]) => `${of}-${day}`);
+}
+
+/**
+ * A detail of the person's own that an email asks for, by what it is called, what in a
+ * reply gives it or speaks of it, and the sentence that leaves it for the person to fill.
+ */
+const ASKED_DETAILS: readonly [asked: RegExp, spoken: RegExp, en: string, ar: string][] = [
+  [
+    /\b(?:phone|mobile|cell|telephone|whatsapp|contact|direct) (?:number|no\b)|\b(?:number|mobile) (?:can|should|to|do) (?:i|we|you)?\b|\byour (?:number|mobile)\b|رقم(?:ك|كم)?(?: (?:ال)?(?:جوال|هاتف|تلفون|موبايل|واتس\S*|تواصل)\S*)|رقمكم?(?=[\s؟?.]|$)|جوالك/i,
+    /\d[\d ()+-]{5,}\d|\b(?:number|phone|mobile|cell|whatsapp|telephone)\b|رقم|جوال|هاتف|موبايل|تلفون/i,
+    'My number is [phone number].',
+    'رقمي هو [رقم الجوال].',
+  ],
+  [/\b(?:e-?mail address|your e-?mail)\b|ايميلك|إيميلك|بريدك/i, /\S@\S|\be-?mail address\b|\bmy e-?mail\b|يميل|بريد/i, 'My email address is [email address].', 'بريدي هو [البريد الإلكتروني].'],
+  [/\b(?:iban|bank account|account number)\b|[اآ]يبان|رقم (?:ال)?حساب/i, /\b(?:iban|account)\b|\bSA\d|يبان|حساب/i, 'My account number is [account number].', 'رقم حسابي هو [رقم الحساب].'],
+  [/\b(?:national id|id number|iqama|passport number)\b|رقم (?:ال)?(?:هويه|هوية|اقامة|إقامة|جواز)|هويتك/i, /\b(?:id|iqama|passport)\b|\d{9,}|هوي|قام|جواز/i, 'My ID number is [ID number].', 'رقم هويتي هو [رقم الهوية].'],
+  [/\bwhere (?:is|are) (?:your|the) (?:office|company|branch|shop|building|location|clinic|house)\b|\byour (?:address|location)\b|وين (?:مكتب|موقع|مقر|عنوان)\S*|(?:أين|اين) (?:مكتب|موقع|مقر|يقع)\S*|عنوانك|موقعك/i, /\b(?:office|address|location|located|floor|street|building|branch|map|st\.)\b|مكتب|عنوان|موقع|شارع|مبنى|دور|حي /i, 'The address is [address].', 'العنوان هو [العنوان].'],
+];
+/** Put to the person: a question, or asked for. */
+const PUT_TO_THEM = /[?؟]|\b(?:send|share|give|provide|let me know|tell|need|confirm|forward|what(?:'s| is))\b|أرسل|ارسل|زود|عطني|أعطني|ابعث|شارك|محتاج|أحتاج|(?:^|\s)(?:وش|ما هو|كم)(?=\s)/i;
+/** Told, not asked: the sender's own. */
+const THEIR_OWN = /\b(?:my|our) (?:\S+ )?(?:number|mobile|phone|e-?mail|address|iban|account|office|location|id)\b|\d[\d ()+-]{6,}\d|\S@\S|جوالي|رقمي|هاتفي|[اإ]يميلي|[اآ]يباني|حسابي|عنواني|مكتبي|موقعنا|رقمنا/i;
+
+/**
+ * A detail the window asks the person for that the reply neither gives nor
+ * speaks of: the sentence that asks it, or null. "What is your mobile
+ * number? I will call you today." was answered "I will call you today as
+ * promised" by the lighter model (2027-01-01), and nothing said that the
+ * question was dropped. Only details like these can be told for certain; a
+ * question answered by "Yes, see you then" has no word of it in the reply.
+ */
+export function detailLeftOut(reply: string, window: string): LeftOut | null {
+  if (!reply.trim()) return null;
+  const sentencesOf = (text: string) => text.split(/(?<=[.!?؟])\s+|\n+/).map((one) => one.trim()).filter(Boolean);
+  // Asked back is not answered: "Could you share your mobile number with me?" was the model's second try.
+  const told = sentencesOf(reply).filter((one) => !/[?؟]\s*$/.test(one) && !/\b(?:share|send|give|provide|have|need) (?:me |us )?your\b/i.test(one)).join('\n');
+  const sentences = sentencesOf(window);
+  for (const [asked, spoken, en, ar] of ASKED_DETAILS) {
+    if (spoken.test(told)) continue;
+    const question = sentences.find((one) => one.length <= 240 && asked.test(one) && PUT_TO_THEM.test(one) && !THEIR_OWN.test(one));
+    if (question) return { question, blank: plainLanguage(question) === 'ar' ? ar : en };
+  }
+  return null;
+}
+
+/** The words of a text by themselves, for holding one beside another. */
+const bareWords = (text: string) => normalize(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Whether two words are one read twice: the same, or a letter more, less or other in a word of four or more. */
+function readAs(one: string, other: string): boolean {
+  if (one === other) return true;
+  if (one.length < 4 || other.length < 3 || Math.abs(one.length - other.length) > 1) return false;
+  let at = 0;
+  while (at < one.length && one[at] === other[at]) at += 1;
+  const [left, right] = [one.slice(at), other.slice(at)];
+  return left.slice(1) === right.slice(1) || left.slice(1) === right || left === right.slice(1);
+}
+
+/**
+ * How many words of `said` are not where they would be had they been copied
+ * from `theirs`, one sentence of the window, at the place in it that fits
+ * best: another word or one missing counts as one, and one that `said` adds as
+ * two, since a picture misreads words and an answer adds them. Two words the
+ * picture ran together, or one it cut in two, are the same words.
+ */
+function wordsOtherwise(said: readonly string[], theirs: readonly string[]): number {
+  // Row by row: what `said` up to this word costs when it ends at each place of `theirs`. It may begin and end anywhere.
+  const rows: number[][] = [theirs.map(() => 0).concat(0)];
+  for (let i = 1; i <= said.length; i += 1) {
+    const row = [2 * i];
+    const [word, before] = [said[i - 1]!, said[i - 2]];
+    for (let j = 1; j <= theirs.length; j += 1) {
+      const [read, earlier] = [theirs[j - 1]!, theirs[j - 2]];
+      let least = Math.min(rows[i - 1]![j - 1]! + (readAs(word, read) ? 0 : 1), rows[i - 1]![j]! + 2, row[j - 1]! + 1);
+      if (earlier !== undefined && readAs(word, earlier + read)) least = Math.min(least, rows[i - 1]![j - 2]!);
+      if (before !== undefined && readAs(before + word, read)) least = Math.min(least, rows[i - 2]![j - 1]!);
+      row.push(least);
+    }
+    rows.push(row);
+  }
+  return Math.min(...rows[said.length]!);
+}
+
+/** The most of a window and of a reply held beside each other, in words. */
+const MAX_HELD = 1500;
+const MAX_SENTENCE = 80;
+const MAX_ASKED = 200;
+
+/**
+ * Whether a reply is mostly the sentences it answers, sent back as they came:
+ * «كيف حالك؟ متى نجتمع بخصوص الميزانية؟» was answered with itself by the
+ * lighter model and pasted (2027-01-01). Sentences of three words or more are
+ * held beside the window; a greeting that is in both is no echo. The window
+ * was read from a picture, so a word of it may be misread («هل» was "Ja", and
+ * on GitHub's machine a word in the middle of four): a question put back may
+ * have one word of four otherwise, two of seven, and "Can we meet about the
+ * budget on Sunday?" adds its own. A statement has to be theirs to the letter, since "I
+ * agree to move the delivery to Sunday" uses their words and answers, and
+ * «أرسل» for «نرسل» is a letter and another person.
+ */
+export function sendsItBack(reply: string, window: string): boolean {
+  const read = bareWords(window).slice(0, MAX_HELD);
+  const theirs = ` ${read.join(' ')} `;
+  const asked = window.split(/[.!?؟]+/).map(bareWords).filter((words) => words.length >= 3).slice(0, MAX_ASKED);
+  const sentences = (reply.match(/[^.!?؟\n،؛,;:]+[.!?؟]?/g) ?? [])
+    .map((said) => ({ words: bareWords(said).slice(0, MAX_SENTENCE), question: /[?؟]$/.test(said) }))
+    .filter(({ words }) => words.length >= 3);
+  const back = sentences.filter(({ words, question }) => {
+    if (theirs.includes(` ${words.join(' ')} `)) return true;
+    const most = Math.max(1, Math.floor(words.length * 0.3));
+    return question && words.length >= 4 && asked.some((one) => wordsOtherwise(words, one.slice(0, MAX_HELD)) <= most);
+  });
+  const count = (all: typeof sentences) => all.reduce((sum, { words }) => sum + words.length, 0);
+  return count(back) >= 4 && count(back) > 0.6 * count(sentences);
+}
+
+/**
+ * The language a reply to this window is to be in, when nobody could doubt
+ * it: its lines of words (not its buttons and names) are nearly all in one
+ * alphabet. Null for a window with both.
+ */
+export function languageToReplyIn(window: string): 'ar' | 'en' | null {
+  const lines = window.split('\n').filter((line) => bareWords(line).length >= 4);
+  const share = lines.length === 0 ? 0.5 : arabicShare(lines.join('\n'));
+  // Read from a picture, an Arabic line has a word or two in Latin letters («أنا مريض… وما راح» was "Lif" and "aly").
+  return share > 0.7 ? 'ar' : share < 0.1 && /[a-z]{2}/i.test(lines.join('')) ? 'en' : null;
+}
+
+/** What is wrong with a reply that is not one: sent back as it came, or not in the language it was written to them in. */
+export function replyFault(reply: string, window: string, style: WritingStyle): 'echo' | 'notArabic' | 'notEnglish' | null {
+  if (sendsItBack(reply, window)) return 'echo';
+  const language = languageToReplyIn(window);
+  // Someone whose notes name a language has chosen it.
+  if (!language || /\b(?:english|arabic)\b|[إا]نجليزي|[إا]نقليزي|عربي/i.test(style.about)) return null;
+  return writtenInAnother(reply, '', language, '') ? (language === 'ar' ? 'notArabic' : 'notEnglish') : null;
+}
+
+/**
+ * The whole instructions of a second try at such a reply. With the long ones
+ * the lighter model took the sender's part in four Arabic emails of five;
+ * with these few lines it kept to the person's in eight of ten, in clumsy
+ * Arabic (the real model, 2027-01-01). It does not promise what nobody knows.
+ */
+export function replyTurn(window: string, language: 'ar' | 'en', style: WritingStyle, previous = ''): { role: 'system' | 'user'; content: string }[] {
+  const into = language === 'ar' ? 'Arabic' : 'English';
+  const about = style.about.trim() ? `\n\nAbout the person who answers, and how they write:\n${style.about.trim().slice(0, 400)}` : '';
+  return [
+    {
+      role: 'system',
+      content: `The person received the message below: someone else wrote it to them. Write what the person answers, in ${into}, as "I", to the one who wrote it. Agree to what is asked, or say that you will check and come back to them when only the person can know it. Never put their question back to them. What they say they will do, they do: thank them for it. A greeting and one or two short sentences. Write only the reply.${about}`,
+    },
+    {
+      role: 'user',
+      content: `The message they received:\n<message>\n${fitWindowText(window, 1600)}\n</message>\n\nWrite the person's reply in ${into}.${previous ? `\n\n${anotherDraft(previous)}` : ''}`,
+    },
+  ];
+}
+
+/** What an email asks for and a reply leaves out: the sentence that asks, and one for the reply with a blank for the person to fill. */
+export interface LeftOut {
+  question: string;
+  blank: string;
+}
+
+/** Whether the draft written again is the better one: it leaves nothing out, and does not put the question back to the one who asked it. */
+export function answersItNow(reply: string, window: string, { question }: LeftOut): boolean {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').toLowerCase();
+  return detailLeftOut(reply, window) === null && !plain(reply).includes(plain(question));
+}
+
+/** Said after a draft that left such a question out, for the one written again: the lighter model puts a sentence in where it would not think of one. */
+export function answerThisToo({ question, blank }: LeftOut): string {
+  return `Your last draft did not answer this: ${question}\nWrite the reply again, and put this sentence in it, word for word: ${blank}`;
+}
+
+/**
+ * The phone and other long numbers, email, web and street addresses, bank
+ * accounts and calendar dates a reply names that nothing the model was given holds: made up, like
+ * the amounts above, and worse to send unseen. A day of the week or a time is
+ * an answer, not a detail to look up, and is not among them.
+ */
+export function unprovenDetails(reply: string, known: string): string[] {
+  const bare = (text: string) => text.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+  const written = bare(reply);
+  const said = comparable(written);
+  const have = comparable(bare(known));
+  const digits = (text: string) => text.replace(/\D/g, '');
+  const close = (text: string) => text.replace(/[^a-z\d]/g, '');
+  // The last eight digits: one number is written with 0, +966 or 00966 before them.
+  const haveDigits = have.replace(/[ ().+-]/g, '');
+  const haveClose = close(have);
+  const haveDays = new Set([...have.matchAll(DATE)].flatMap(daysOf));
+  const out: { at: number; text: string }[] = [];
+  // Read once: the window's own date with dashes is no phone number as well.
+  const read: { at: number; end: number }[] = [];
+  const look = (what: RegExp, given: (text: string, found: RegExpMatchArray) => boolean) => {
+    for (const found of said.matchAll(what)) {
+      const at = found.index;
+      const text = written.slice(at, at + found[0].length).replace(/[.,;:!?)]+$/, '');
+      if (read.some((one) => at < one.end && one.at < at + text.length)) continue;
+      read.push({ at, end: at + text.length });
+      if (!given(comparable(text), found)) out.push({ at, text });
+    }
+  };
+  const site = (text: string) => have.includes(text.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, ''));
+  look(LINK, site);
+  look(EMAIL, (text) => have.includes(text));
+  look(SITE, site);
+  look(PATH, site);
+  look(ACCOUNT, (text) => haveClose.includes(close(text)));
+  look(PHONE, (text) => haveDigits.includes(digits(text).slice(-8)));
+  look(DATE, (_, found) => {
+    const days = daysOf(found);
+    return days.length === 0 || days.some((day) => haveDays.has(day));
+  });
+  look(MONTH_YEAR, (_, found) => {
+    const month = MONTHS.findIndex((names) => names.includes(found.groups?.m ?? '')) + 1;
+    return [...haveDays].some((day) => day.startsWith(`${month}-`)) || (MONTHS[month - 1] ?? []).some((name) => new RegExp(`${START}${name}${END}`, 'u').test(have));
+  });
+  look(NTH, (_, found) => [...haveDays].some((day) => day.endsWith(`-${Number(found.groups?.d)}`)) || new RegExp(String.raw`(?<!\d)${found.groups?.d}(?:st|nd|rd|th)?(?!\d)`).test(have));
+  look(HIJRI_DATE, (text) => have.includes(text.replace(/,? 1[34]\d{2}$/, '')));
+  const named = (_: string, found: RegExpMatchArray) => have.includes((found.groups?.name ?? '').trim());
+  look(STREET_EN, named);
+  look(STREET_AR, named);
+  look(NAMED, (_, found) => {
+    const number = Object.values(found.groups ?? {}).find(Boolean) ?? '';
+    const short = digits(number);
+    // Its letters and digits as they stand, or its number alone where that is long enough to be the same one.
+    return new RegExp(String.raw`(?<!\d)${short}(?!\d)`).test(have) && (short.length > 3 || !/[a-z]/.test(number) || haveClose.includes(close(number)));
+  });
+  look(MIXED, (text) => haveClose.includes(close(text)));
+  look(NUMBER, (text) => {
+    const all = digits(text);
+    return haveDigits.includes(all) || (/^(?:00966|966)/.test(all) && haveDigits.includes(all.slice(-8)));
+  });
+  return [...new Set(out.sort((one, other) => one.at - other.at).map((one) => one.text))].slice(0, 4);
 }
 
 const STOP = new Set(

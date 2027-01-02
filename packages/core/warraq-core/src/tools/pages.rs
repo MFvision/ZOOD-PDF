@@ -94,7 +94,7 @@ fn white_margins(
     index: usize,
     padding: f32,
 ) -> Result<Option<warraq_pdf::Margins>, CoreError> {
-    let page = doc.render_page(index, TRIM_SCALE)?;
+    let page = doc.look_at_page(index, TRIM_SCALE)?;
     let (w, h) = (page.width as usize, page.height as usize);
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
     for y in 0..h {
@@ -138,6 +138,35 @@ pub struct Shape {
     pub page_sizes: Vec<[f32; 2]>,
 }
 
+/// A page whatever its number is now, and where its corner lies.
+#[derive(Serialize)]
+struct Place {
+    /// The number of the page's own object: it stays with the page when pages
+    /// are moved, taken out or put in, and when a change is undone.
+    id: u32,
+    /// The top left corner of its crop box in the page's own space: what every
+    /// box of `redact.find` and `redact.apply` is measured from.
+    left: f32,
+    top: f32,
+}
+
+/// Where each page is. What is laid on the pages and not yet in the file (the
+/// iPhone's redaction marks) follows its page by this: by number alone, a mark
+/// left for later stood on another page once one before it was deleted.
+fn places(doc: &Document) -> Result<Reply, CoreError> {
+    let pages = (0..doc.page_count())
+        .map(|index| {
+            let (left, top) = doc.pdf.page_corner(index)?;
+            Ok(Place {
+                id: doc.pdf.page_id(index)?.0,
+                left,
+                top,
+            })
+        })
+        .collect::<Result<Vec<_>, CoreError>>()?;
+    Reply::of(&serde_json::json!({ "pages": pages }))
+}
+
 fn shape(doc: &Document) -> Result<Shape, CoreError> {
     let page_sizes = (0..doc.page_count())
         .map(|i| doc.page_size(i).map(|(w, h)| [w, h]))
@@ -155,6 +184,7 @@ pub fn call(
     blobs: Vec<Vec<u8>>,
 ) -> Result<Reply, CoreError> {
     match name {
+        "places" => return places(doc),
         "rotate" => {
             let a: Rotate = args(json)?;
             doc.pdf_mut().rotate_pages(&a.pages, a.quarter_turns)?;
@@ -204,6 +234,11 @@ pub fn call(
             }
             for (index, margins) in cuts {
                 doc.pdf_mut().crop_pages(&[index], margins)?;
+            }
+        }
+        "for_paper" => {
+            if !doc.pdf_mut().show_paper_only()? {
+                return Reply::of(&shape(doc)?);
             }
         }
         "insert_file" => {

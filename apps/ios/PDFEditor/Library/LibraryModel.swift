@@ -118,23 +118,39 @@ final class LibraryModel {
     /// They used to go without a word (launch review, 2026-11-15).
     var opened: DocumentModel? {
         didSet {
-            guard let left = oldValue, left !== opened else { return }
-            guard !discarding else {
-                left.close()
-                return
+            guard oldValue !== opened else { return }
+            opened?.onChange = { [weak self] in self?.copies.update() }
+            if let left = oldValue { leave(left) }
+            copies.update()
+        }
+    }
+
+    /// What the person was in the middle of (the pen not put down with Done,
+    /// words in Edit PDF's field) becomes part of the document first, so it
+    /// is asked about with the rest instead of vanishing.
+    private func leave(_ left: DocumentModel) {
+        guard !discarding else {
+            left.close()
+            return
+        }
+        // Held here: its own view is going, and the work is in it.
+        let screen = left.screen
+        guard left.holdsWork else {
+            letGo(left)
+            return
+        }
+        inProgress.append(left)
+        Task {
+            await left.takeWorkInHand()
+            // Opened again meanwhile, or closed for good.
+            guard inProgress.contains(where: { $0 === left }) else { return }
+            if let words = screen.edit?.giveBackDraft() {
+                UIPasteboard.general.string = words
+                notice = "The page could not take what you typed. It is copied, so you can paste it."
             }
-            // Pen strokes still on the canvas (the pen was not put down with
-            // Done) become part of the document first, so they are asked
-            // about with the rest instead of vanishing.
-            if let editor = left.screen.editor, editor.hasUncommittedInk {
-                editor.commitInk()
-                Task {
-                    await editor.settle()
-                    letGo(left)
-                }
-            } else {
-                letGo(left)
-            }
+            letGo(left)
+            inProgress.removeAll { $0 === left }
+            copies.update()
         }
     }
 
@@ -150,6 +166,37 @@ final class LibraryModel {
     /// Documents left with changes not saved, oldest first: the Library asks
     /// about the first (`resolveUnsaved(save:)`).
     private(set) var leftUnsaved: [DocumentModel] = []
+    /// Documents no longer on screen whose work is on its way: the last of it
+    /// going into the document, or the document into its file.
+    @ObservationIgnored private var inProgress: [DocumentModel] = []
+    /// Copies of everything not saved yet, for when the app is ended.
+    @ObservationIgnored private lazy var copies = UnsavedCopies(folder: ownCopies) { [weak self] in
+        guard let self else { return [] }
+        return self.everyDocument
+    }
+
+    /// Each document this Library holds, once.
+    private var everyDocument: [DocumentModel] {
+        var all: [DocumentModel] = []
+        for model in [opened].compactMap({ $0 }) + inProgress + leftUnsaved where !all.contains(where: { $0 === model }) {
+            all.append(model)
+        }
+        return all
+    }
+
+    /// Where a file is, written one way: the system hands out the same place
+    /// both as "/var/…" and as "/private/var/…".
+    nonisolated private static func place(of url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        return path.hasPrefix("/private/var/") ? String(path.dropFirst("/private".count)) : path
+    }
+
+    nonisolated private static func isAt(_ url: URL?, orUnder place: String) -> Bool {
+        guard let url else { return false }
+        let path = Self.place(of: url)
+        return path == place || path.hasPrefix(place + "/")
+    }
+
     /// True while a document is closed on purpose with whatever it holds
     /// (its file was deleted, "Delete everything").
     @ObservationIgnored private var discarding = false
@@ -172,6 +219,23 @@ final class LibraryModel {
     /// the camera would be the wrong thing to put in front of that card.
     var scanStart = ScanStart.camera
 
+    /// Shared files not opened yet, newest first ("Just added").
+    private(set) var arrivals: [Arrival] = []
+    /// Goes up when several files came in at once and nothing is open: the
+    /// shell shows Home, where they are.
+    private(set) var homeRequests = 0
+    /// Shared files were taken in during this run: the scene is not put back
+    /// over them (`LibraryShell.restoreScene`).
+    private(set) var tookArrivals = false
+    /// The arrival opened by itself, and when; and when the person last asked
+    /// for something else (a widget, a Shortcut). A tap on a widget and the
+    /// Inbox reach a waking app in either order, and the tap wins.
+    @ObservationIgnored private var openedByItself: (arrival: Arrival, at: Date)?
+    @ObservationIgnored private var lastAsked = Date.distantPast
+    private static let wakingTime: TimeInterval = 3
+
+    let arrivalsStore: ArrivalsStore
+    let inboxURL: URL
     let store: RecentsStore
     let searches: SearchesStore
     let stars: StarredStore
@@ -183,12 +247,58 @@ final class LibraryModel {
          stars: StarredStore = StarredStore(),
          documentsFolder: URL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0],
          indexURL: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-             .appending(path: "Library/library.wlx")) {
+             .appending(path: "Library/library.wlx"),
+         arrivalsStore: ArrivalsStore = ArrivalsStore(),
+         inboxURL: URL = AppGroup.inboxURL) {
         self.store = store
         self.searches = searches
         self.stars = stars
         self.documentsFolder = documentsFolder
         self.indexURL = indexURL
+        self.arrivalsStore = arrivalsStore
+        self.inboxURL = inboxURL
+        saves = SaveWatch { [weak self] url in self?.documentSaved(at: url) }
+    }
+
+    /// Hears of every document saved in the app, for as long as it is held.
+    @MainActor
+    private final class SaveWatch {
+        nonisolated(unsafe) private var token: (any NSObjectProtocol)?
+
+        init(_ saved: @escaping @MainActor (URL) -> Void) {
+            token = NotificationCenter.default.addObserver(forName: .zoodDocumentSaved, object: nil, queue: .main) { note in
+                guard let url = note.object as? URL else { return }
+                MainActor.assumeIsolated { saved(url) }
+            }
+        }
+
+        deinit {
+            if let token { NotificationCenter.default.removeObserver(token) }
+        }
+    }
+
+    @ObservationIgnored private var saves: SaveWatch?
+
+    /// What the phone keeps of a file besides the file follows it at once:
+    /// the picture of its first page (Home, the widgets), and the words the
+    /// Library and the phone's own search find it by. They kept what had been
+    /// redacted until the app was next opened, and the picture until the
+    /// file was (2027-01-01).
+    private func documentSaved(at url: URL) {
+        let place = Self.place(of: url)
+        if let recent = recent(at: url) {
+            // A document in a window of its own is not one of this Library's.
+            let pdf = everyDocument.first { $0.url.map(Self.place) == place }?.pdf ?? PDFDocument(url: url)
+            if let pdf, !pdf.isEncrypted {
+                _ = writeThumbnail(of: pdf, id: recent.id)
+            } else if let picture = recent.thumbnailURL {
+                // Protected now: nothing of it is shown outside it.
+                try? FileManager.default.removeItem(at: picture)
+            }
+            recents = store.load()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        if isInLibrary(url) { indexNow() }
     }
 
     // MARK: - Listing
@@ -199,6 +309,7 @@ final class LibraryModel {
         forgetListings()
         filesVersion += 1
         documents = listDocuments()
+        readArrivals()
         starred = stars.load()
         chosenFolder = ChosenFolder.current()
         folderFiles = chosenFolder.map { chosen in
@@ -286,51 +397,133 @@ final class LibraryModel {
         guard !urls.isEmpty else { return }
         Task {
             var files: [(name: String, bytes: Data)] = []
+            var unreadable: [String] = []
             for url in urls {
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let bytes = try? Data(contentsOf: url) {
                     files.append((url.lastPathComponent, bytes))
+                } else {
+                    unreadable.append(url.lastPathComponent)
                 }
             }
             do {
-                let bytes = try await PDFMaker.pdf(fromFiles: files)
+                let made = try await PDFMaker.make(fromFiles: files, unreadable: unreadable)
                 let name = urls.count == 1 ? urls[0].deletingPathExtension().lastPathComponent : String(localized: "Combined")
-                _ = try adopt(bytes: bytes, name: name)
+                let url = try adopt(bytes: made.bytes, name: name, open: made.note == nil)
+                // Read first, then the PDF opens: a document coming up at
+                // the same moment would take the message off the screen.
+                if let note = made.note { leftOut = LeftOut(note: note, url: url) }
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }
 
+    /// Said when a PDF was made without some of what was chosen for it.
+    struct LeftOut {
+        let note: String
+        /// The PDF that was made, opened once this has been read.
+        let url: URL
+    }
+
+    var leftOut: LeftOut?
+
+    // MARK: - Just added
+
     /// Moves what the share extension left in the Inbox into Documents,
     /// under a name that is not taken, and reads the new files into the index.
-    func takeInbox() {
-        let inbox = AppGroup.inboxURL
-        guard let files = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
-            return
-        }
-        var moved = false
-        for file in files where file.pathExtension.lowercased() == "pdf" {
+    ///
+    /// One new file opens by itself: the person shared it to read it. It
+    /// waits under "Just added" instead when `mayOpen` is false (another
+    /// screen is in front) or when the open document is being worked on.
+    /// Several are listed there, on Home, each new until it is opened.
+    func takeInbox(mayOpen: Bool = true, now: Date = .now) {
+        var moved: [URL] = []
+        for (index, file) in ShareInbox.waiting(in: inboxURL, now: now).enumerated() {
             let destination = freeName(for: file.lastPathComponent, in: documentsFolder)
-            if (try? FileManager.default.moveItem(at: file, to: destination)) != nil {
-                moved = true
-            }
+            guard (try? FileManager.default.moveItem(at: file, to: destination)) != nil else { continue }
+            // The day it arrived is the date the Library lists it by: newest
+            // first, it is then at the top, the last one shared first.
+            ShareInbox.stamp(destination, now.addingTimeInterval(-Double(index) / 100))
+            moved.append(destination)
         }
-        if moved {
-            documents = listDocuments()
-            indexNow()
+        guard !moved.isEmpty else { return }
+        tookArrivals = true
+        ArrivalNotice.withdraw()
+        let new = moved.map { Arrival(path: LibraryFiles.relativePath(of: $0, in: documentsFolder), date: now) }
+        arrivalsStore.save(new + arrivalsStore.load())
+        forgetListings()
+        filesVersion += 1
+        documents = listDocuments()
+        readArrivals()
+        indexNow()
+
+        let asked = now.timeIntervalSince(lastAsked) < Self.wakingTime
+        let busy = opened.map { $0.isEdited || $0.screen.isBusy } ?? false
+        if new.count == 1, mayOpen, !asked, !busy {
+            zoomSource = nil
+            open(url: moved[0], arrived: true)
+            openedByItself = (new[0], now)
+        } else if opened == nil, mayOpen, !asked {
+            homeRequests += 1
+        } else {
+            notice = "\(new.count) new files are waiting under Just added"
         }
+    }
+
+    /// The person asked for something else as the app woke: a shared file
+    /// that had just opened by itself goes back to Just added, still new.
+    private func askedForSomething(now: Date = .now) {
+        lastAsked = now
+        if let last = openedByItself, now.timeIntervalSince(last.at) < Self.wakingTime {
+            arrivalsStore.save([last.arrival] + arrivalsStore.load().filter { $0.path != last.arrival.path })
+            readArrivals()
+        }
+        openedByItself = nil
+    }
+
+    /// The list as kept, without files that are gone.
+    private func readArrivals() {
+        let kept = arrivalsStore.load()
+        let here = Set(documents.map(\.relativePath))
+        let live = kept.filter { here.contains($0.path) }
+        if live.count != kept.count { arrivalsStore.save(live) }
+        arrivals = live
+    }
+
+    /// The files under "Just added", the last one shared first.
+    var justAdded: [LocalDocument] {
+        guard !arrivals.isEmpty else { return [] }
+        let new = Set(arrivals.map(\.path))
+        return documents.filter { new.contains($0.relativePath) }
+    }
+
+    func isNew(_ local: LocalDocument) -> Bool {
+        arrivals.contains { $0.path == local.relativePath }
+    }
+
+    private func forgetArrival(at url: URL) {
+        let path = LibraryFiles.relativePath(of: url, in: documentsFolder)
+        guard arrivals.contains(where: { $0.path == path }) else { return }
+        arrivals.removeAll { $0.path == path }
+        arrivalsStore.save(arrivals)
+    }
+
+    /// "Clear": the files stay in My documents, and are no longer new.
+    func clearArrivals() {
+        arrivals = []
+        arrivalsStore.clear()
     }
 
     /// "Name.pdf", then "Name 2.pdf", "Name 3.pdf"…
     func freeName(for fileName: String, in folder: URL) -> URL {
         let base = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension
-        var candidate = folder.appending(path: fileName)
+        var candidate = folder.appending(path: FileNames.fitting(base, ext: ext))
         var n = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = folder.appending(path: "\(base) \(n).\(ext)")
+            candidate = folder.appending(path: FileNames.fitting(base, suffix: " \(n)", ext: ext))
             n += 1
         }
         return candidate
@@ -355,12 +548,22 @@ final class LibraryModel {
     /// documents"), then cleared by the banner.
     var notice: LocalizedStringKey?
 
+    /// Whether a file is in My documents, or in one of its folders: not in
+    /// the bin, nor in the Inbox where iOS leaves what other apps hand over.
+    private func isKept(_ url: URL) -> Bool {
+        let root = Self.place(of: documentsFolder)
+        let path = Self.place(of: url)
+        guard path.hasPrefix(root + "/") else { return false }
+        let inside = path.dropFirst(root.count + 1).split(separator: "/")
+        guard inside.count > 1, let top = inside.first else { return true }
+        return !top.hasPrefix(".") && !LibraryFiles.systemFolders.contains(String(top))
+    }
+
     /// Whether a file is one the Library already keeps: in My documents, in
     /// the chosen folder, or a copy of it already added (same name and size).
     func isInLibrary(_ url: URL?, size: Int? = nil) -> Bool {
         guard let url else { return true }
-        let folder = url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
-        if folder == documentsFolder.resolvingSymlinksInPath().standardizedFileURL.path { return true }
+        if isKept(url) { return true }
         if let chosen = chosenFolder?.url {
             let root = chosen.resolvingSymlinksInPath().standardizedFileURL.path
             if url.resolvingSymlinksInPath().standardizedFileURL.path.hasPrefix(root + "/") { return true }
@@ -491,10 +694,28 @@ final class LibraryModel {
     /// once. One from elsewhere (iCloud, OneDrive, a USB stick, another
     /// app) may have to be fetched first, so it is read away from the main
     /// thread and the app stays alive while it comes.
-    func open(url: URL, page: Int? = nil) {
+    ///
+    /// `arrived` says it just came in from another app; `quickly` is what to
+    /// do with it once it is open (Sign, Summarize…).
+    func open(url: URL, page: Int? = nil, arrived: Bool = false, quickly option: QuickOption? = nil) {
+        // A Word, Excel or PowerPoint file, text, sound or film: shown as it is.
+        guard OtherFiles.opensInEditor(url) else {
+            preview(url)
+            return
+        }
+        // Already here with work not saved: that one comes to the front. The
+        // file as it is on disk would show without the work, and saving it
+        // later would then write over what was saved first.
+        if let held = held(at: url) {
+            bringBack(held, page: page, arrived: arrived, quickly: option)
+            return
+        }
         guard !Self.isOwn(url) else {
             do {
-                show(try DocumentModel(url: url), page: page)
+                let model = try DocumentModel(url: url)
+                model.arrived = arrived
+                model.quickOption = option
+                show(model, page: page)
             } catch {
                 self.error = LocalizedStringKey(error.localizedDescription)
             }
@@ -510,7 +731,14 @@ final class LibraryModel {
                     model.close()
                     return
                 }
+                if let held = held(at: url) {
+                    model.close()
+                    bringBack(held, page: page, arrived: arrived, quickly: option)
+                    return
+                }
                 arriving = nil
+                model.arrived = arrived
+                model.quickOption = option
                 if askWhenOpened {
                     askWhenOpened = false
                     model.asksZood = true
@@ -524,6 +752,62 @@ final class LibraryModel {
         }
     }
 
+    /// The document of this file that holds work the file does not have.
+    private func held(at url: URL) -> DocumentModel? {
+        let place = Self.place(of: url)
+        return everyDocument.first { model in
+            guard let own = model.url, Self.place(of: own) == place else { return false }
+            return model !== opened || model.isEdited || model.holdsWork
+        }
+    }
+
+    /// A document with work not saved comes to the front as it was left.
+    private func bringBack(_ model: DocumentModel, page: Int?, arrived: Bool, quickly option: QuickOption?) {
+        leftUnsaved.removeAll { $0 === model }
+        inProgress.removeAll { $0 === model }
+        arriving = nil
+        if let page, page > 0 { model.currentPage = page - 1 }
+        if arrived { model.arrived = true }
+        if let option { model.quickOption = option }
+        if askWhenOpened {
+            askWhenOpened = false
+            model.asksZood = true
+        }
+        opened = model
+        if let url = model.url { forgetArrival(at: url) }
+        Task {
+            if !model.isReady { await model.load() }
+            await remember(model)
+        }
+    }
+
+    /// A file that is neither a PDF nor a picture, being shown by the
+    /// system's previewer: the copy of it in the app's temporary folder.
+    private(set) var previewing: URL?
+
+    /// Shows a file the editor does not open, as it is (`OtherFiles`). It may
+    /// have to be fetched first (iCloud, OneDrive), so it is copied away
+    /// from the main thread.
+    private func preview(_ url: URL) {
+        notice = "Opening…"
+        Task {
+            do {
+                let copy = try await Task.detached(priority: .userInitiated) { try OtherFiles.copy(url) }.value
+                endPreview()
+                previewing = copy
+            } catch {
+                self.error = LocalizedStringKey(error.localizedDescription)
+            }
+        }
+    }
+
+    /// The previewer was closed: its copy goes.
+    func endPreview() {
+        guard let copy = previewing else { return }
+        previewing = nil
+        OtherFiles.discard(copy)
+    }
+
     /// A file from outside the app that is being fetched to be opened.
     private(set) var arriving: URL?
     /// Ask ZOOD was asked for while its document was still arriving.
@@ -535,6 +819,7 @@ final class LibraryModel {
         }
         arriving = nil
         opened = model
+        if let url = model.url { forgetArrival(at: url) }
         Task {
             await model.load()
             await remember(model)
@@ -563,6 +848,13 @@ final class LibraryModel {
         open(url: local.url)
     }
 
+    /// Opens a file from "Just added": its quick options are over it, and the
+    /// one chosen on the list, if any, is done as soon as it is ready.
+    func open(new local: LocalDocument, quickly option: QuickOption? = nil) {
+        zoomSource = nil
+        open(url: local.url, arrived: true, quickly: option)
+    }
+
     /// Opens a document the index knows by its key, at a page.
     func open(key: String, page: Int? = nil) {
         guard let url = LibraryListing.url(for: key, documentsFolder: documentsFolder, chosen: chosenFolder) else {
@@ -576,17 +868,19 @@ final class LibraryModel {
         }
     }
 
-    /// A picture in the Library opens as a one-page PDF made from it.
+    /// A picture in the Library opens as a PDF made from it: one page, or
+    /// every page of a TIFF.
     private func openPicture(at url: URL, key: String) {
         Task {
             do {
                 let bytes = try chosenFolder?.withAccess { _ in try Data(contentsOf: url) } ?? Data(contentsOf: url)
-                let made = try await PDFMaker.pdf(fromPictures: [bytes])
-                let model = DocumentModel(bytes: made, name: url.deletingPathExtension().lastPathComponent)
+                let made = try await PDFMaker.make(fromFiles: [(url.lastPathComponent, bytes)])
+                let model = DocumentModel(bytes: made.bytes, name: url.deletingPathExtension().lastPathComponent)
                 opened = model
                 await model.load()
+                if let note = made.note { error = LocalizedStringKey(note) }
             } catch {
-                self.error = LocalizedStringKey(error.localizedDescription)
+                self.error = PagesModel.describe(error)
             }
         }
     }
@@ -595,7 +889,8 @@ final class LibraryModel {
     /// routes from a widget.
     func handle(_ url: URL) {
         if url.isFileURL {
-            open(url: url)
+            askedForSomething()
+            open(url: url, arrived: true)
             return
         }
         if let route = AppRoute(url: url) {
@@ -606,6 +901,7 @@ final class LibraryModel {
     /// One of the places a widget, a control, a Shortcut or a quick action
     /// sends the app.
     func handle(_ route: AppRoute) {
+        askedForSomething()
         switch route {
         case .scan:
             // Always the camera, whatever the scanner was last opened for.
@@ -653,9 +949,25 @@ final class LibraryModel {
         discarding = true
         opened = nil
         discarding = false
-        for left in leftUnsaved { left.close() }
+        for left in leftUnsaved + inProgress { left.close() }
         leftUnsaved.removeAll()
-        dropUnsavedCopies()
+        inProgress.removeAll()
+        copies.update()
+    }
+
+    /// Closes these documents, with whatever they hold: their file was
+    /// deleted. Any other that waits to be asked about goes on waiting.
+    private func discard(_ gone: [DocumentModel]) {
+        guard !gone.isEmpty else { return }
+        for model in gone where model !== opened { model.close() }
+        leftUnsaved.removeAll { model in gone.contains { $0 === model } }
+        inProgress.removeAll { model in gone.contains { $0 === model } }
+        if let open = opened, gone.contains(where: { $0 === open }) {
+            discarding = true
+            opened = nil
+            discarding = false
+        }
+        copies.update()
     }
 
     // MARK: - Unsaved changes
@@ -669,10 +981,14 @@ final class LibraryModel {
         let model = leftUnsaved.removeFirst()
         guard save else {
             if opened !== model { model.close() }
+            copies.update()
             return
         }
+        inProgress.append(model)
         Task {
             await saveLeft(model)
+            inProgress.removeAll { $0 === model }
+            copies.update()
         }
     }
 
@@ -687,11 +1003,13 @@ final class LibraryModel {
             notice = "Saved"
         } catch {
             if (try? adopt(bytes: model.bytes, name: model.name, open: false)) != nil {
-                notice = "Saved as a copy in My documents"
+                notice = error as? DocumentSaveError == .changedElsewhere
+                    ? "The file was changed somewhere else, so yours was saved as a copy in My documents"
+                    : "Saved as a copy in My documents"
             } else {
                 // Neither its file nor a copy could be written: the question
                 // comes back, so the work is not lost to one failed save.
-                if !leftUnsaved.contains(where: { $0 === model }) { leftUnsaved.append(model) }
+                if opened !== model, !leftUnsaved.contains(where: { $0 === model }) { leftUnsaved.append(model) }
                 self.error = LocalizedStringKey(error.localizedDescription)
                 return
             }
@@ -700,7 +1018,17 @@ final class LibraryModel {
         refresh()
     }
 
-    /// Where unsaved work waits while the app is in the background.
+    /// Keeps the work of the open document as a new file beside its own (in
+    /// My documents, when its own is somewhere else), and goes on with that.
+    func saveAsCopy(_ model: DocumentModel) async throws {
+        let beside = model.url.flatMap { isKept($0) ? $0.deletingLastPathComponent() : nil }
+        try await model.saveAsCopy(in: beside ?? documentsFolder)
+        filesChanged()
+        notice = "Saved as a copy in My documents"
+        await remember(model)
+    }
+
+    /// Where unsaved work waits in case the app is ended.
     var unsavedFolder: URL {
         indexURL.deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "Unsaved", directoryHint: .isDirectory)
@@ -724,40 +1052,24 @@ final class LibraryModel {
         unsavedFolder.appending(path: "\(Self.launchID)-\(copiesID)", directoryHint: .isDirectory)
     }
 
-    /// The app is out of sight (between `keepUnsavedCopies` and
-    /// `takeUnsavedCopies`).
-    @ObservationIgnored private var outOfSight = false
-
     /// The app goes to the background, where the system may end it: every
-    /// document with unsaved changes is written to `unsavedFolder` first.
+    /// document with unsaved changes is in `unsavedFolder` before that.
     /// Nothing of the person's own files changes. Pen strokes still on the
-    /// canvas become part of the document before that: someone who draws
-    /// for a long while without putting the pen down would lose all of it.
+    /// canvas become part of the document first: someone who draws for a
+    /// long while without putting the pen down would lose all of it.
     func keepUnsavedCopies() {
-        outOfSight = true
-        if let editor = opened?.screen.editor, editor.hasUncommittedInk {
+        if let opened, opened.screen.editor?.hasUncommittedInk == true || opened.typing.mayHaveTyped {
             let background = UIApplication.shared.beginBackgroundTask(withName: "Keep pen strokes")
-            editor.commitInk()
+            let editor = opened.screen.editor
+            editor?.commitInk()
             Task {
-                await editor.settle()
-                if outOfSight { writeUnsavedCopies() }
+                await editor?.settle()
+                await opened.typing.keep()
+                copies.writeNow()
                 UIApplication.shared.endBackgroundTask(background)
             }
-        } else {
-            writeUnsavedCopies()
         }
-    }
-
-    private func writeUnsavedCopies() {
-        dropUnsavedCopies()
-        let models = ([opened].compactMap { $0 } + leftUnsaved).filter(\.isEdited)
-        guard !models.isEmpty else { return }
-        let folder = ownCopies
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (index, model) in models.enumerated() {
-            try? model.bytes.write(to: folder.appending(path: Self.copyName(index, model.name)),
-                                   options: [.atomic, .completeFileProtectionUnlessOpen])
-        }
+        copies.writeNow()
     }
 
     /// "0-Name.pdf": the number keeps two documents of one name apart.
@@ -766,32 +1078,35 @@ final class LibraryModel {
         return "\(index)-\(clean.isEmpty ? "Document" : clean).pdf"
     }
 
-    /// Back in front with the documents still open: this Library's copies
-    /// are not needed.
-    func dropUnsavedCopies() {
-        try? FileManager.default.removeItem(at: ownCopies)
-        Self.removeIfEmpty(unsavedFolder)
-    }
-
     /// The app comes to the front. Copies an earlier run left behind (it was
     /// ended in the background with work unsaved) are brought into My
-    /// documents, named "… (recovered)"; this Library's own are dropped.
+    /// documents, named "… (recovered)". This Library's own stay until their
+    /// documents are saved or let go of: the app can end in front too.
     func takeUnsavedCopies() {
-        outOfSight = false
-        dropUnsavedCopies()
-        guard Self.recoverCopies(leftIn: unsavedFolder, into: documentsFolder) > 0 else { return }
+        let back = Self.broughtBack(leftIn: unsavedFolder, into: documentsFolder)
+        guard !back.isEmpty else { return }
         documents = listDocuments()
         indexNow()
-        notice = "Unsaved changes were kept as a copy in My documents"
+        keptCopies += back
     }
+
+    /// The copies just brought back, said until the person puts the line away
+    /// or opens one. The app starts on the document it had open, which is the
+    /// original without the change; the line was up for three seconds, and
+    /// after that nothing said where the work was (2026-12-31).
+    var keptCopies: [URL] = []
 
     /// Everything under `root` that is not this run's goes into `documents`
     /// as "… (recovered)". Answers how many documents came back.
     nonisolated static func recoverCopies(leftIn root: URL, into documents: URL) -> Int {
+        broughtBack(leftIn: root, into: documents).count
+    }
+
+    nonisolated private static func broughtBack(leftIn root: URL, into documents: URL) -> [URL] {
         let entries = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        var kept = 0
+        var kept: [URL] = []
         for entry in entries where !entry.lastPathComponent.hasPrefix(launchID) {
-            kept += recover(from: entry, into: documents)
+            kept += broughtBack(from: entry, into: documents)
         }
         removeIfEmpty(root)
         return kept
@@ -800,8 +1115,16 @@ final class LibraryModel {
     /// Moves the PDF at `place`, or every PDF under it, into `documents` as
     /// "… (recovered)", and removes `place`. Answers how many were kept.
     nonisolated static func recover(from place: URL, into documents: URL) -> Int {
+        broughtBack(from: place, into: documents).count
+    }
+
+    /// Said once the copy of a window that went is in My documents, with the
+    /// files (`[URL]`): a Library still on screen tells the person.
+    nonisolated static let keptFromAWindow = Notification.Name("ZoodKeptFromAWindow")
+
+    nonisolated static func broughtBack(from place: URL, into documents: URL) -> [URL] {
         var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return 0 }
+        guard FileManager.default.fileExists(atPath: place.path, isDirectory: &isFolder) else { return [] }
         var files: [URL] = []
         if isFolder.boolValue {
             if let walker = FileManager.default.enumerator(at: place, includingPropertiesForKeys: nil) {
@@ -812,21 +1135,24 @@ final class LibraryModel {
         } else if place.pathExtension.lowercased() == "pdf" {
             files = [place]
         }
-        var kept = 0
+        // The one word is what is translated, as on the computer: "Lease
+        // (مسترجع).pdf". It was in English in the Arabic app.
+        let word = String(localized: "recovered")
+        var kept: [URL] = []
         for file in files {
             var base = file.deletingPathExtension().lastPathComponent
             // "0-Name": the number only kept two copies of one name apart.
             if let dash = base.firstIndex(of: "-"), dash != base.startIndex, base[..<dash].allSatisfy(\.isNumber) {
                 base = String(base[base.index(after: dash)...])
             }
-            let target = LibraryFiles.freeURL(for: "\(base) (recovered).pdf", in: documents, isFolder: false)
-            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept += 1 }
+            let target = LibraryFiles.freeURL(for: "\(base) (\(word)).pdf", in: documents, isFolder: false)
+            if (try? FileManager.default.moveItem(at: file, to: target)) != nil { kept.append(target) }
         }
         try? FileManager.default.removeItem(at: place)
         return kept
     }
 
-    nonisolated private static func removeIfEmpty(_ folder: URL) {
+    nonisolated static func removeIfEmpty(_ folder: URL) {
         if let left = try? FileManager.default.contentsOfDirectory(atPath: folder.path), left.isEmpty {
             try? FileManager.default.removeItem(at: folder)
         }
@@ -841,7 +1167,7 @@ final class LibraryModel {
         guard model.isReady, model.metadata?.encrypted != true, let url = model.url else { return }
         guard let bookmark = try? url.bookmarkData(options: .minimalBookmark) else { return }
         let id = recent(at: url)?.id ?? UUID()
-        let thumbnailFile = writeThumbnail(of: model, id: id)
+        let thumbnailFile = writeThumbnail(of: model.pdf, id: id)
         let entry = RecentDocument(id: id, name: model.name, bookmark: bookmark, lastOpened: .now,
                                    pageCount: model.pageCount, thumbnailFile: thumbnailFile)
         try? store.remember(entry)
@@ -850,8 +1176,8 @@ final class LibraryModel {
         QuickActions.update(lastDocument: entry)
     }
 
-    private func writeThumbnail(of model: DocumentModel, id: UUID) -> String? {
-        guard let page = model.pdf?.page(at: 0) else { return nil }
+    private func writeThumbnail(of pdf: PDFDocument?, id: UUID) -> String? {
+        guard let page = pdf?.page(at: 0) else { return nil }
         let image = page.thumbnail(of: CGSize(width: 320, height: 452), for: .cropBox)
         guard let png = image.pngData() else { return nil }
         let folder = AppGroup.ensure(AppGroup.thumbnailsURL)
@@ -942,6 +1268,7 @@ final class LibraryModel {
         forgetListings()
         filesVersion += 1
         documents = listDocuments()
+        readArrivals()
         recents = store.load()
         indexNow()
         WidgetCenter.shared.reloadAllTimelines()
@@ -974,6 +1301,13 @@ final class LibraryModel {
             try? stars.save(paths)
             starred = stars.load()
         }
+        // A new file renamed or moved is still new.
+        let oldRelative = LibraryFiles.relativePath(of: old, in: documentsFolder)
+        let newRelative = LibraryFiles.relativePath(of: new, in: documentsFolder)
+        arrivalsStore.save(arrivalsStore.load().map { arrival in
+            guard arrival.path == oldRelative || arrival.path.hasPrefix(oldRelative + "/") else { return arrival }
+            return Arrival(path: newRelative + arrival.path.dropFirst(oldRelative.count), date: arrival.date)
+        })
         let prefix = LibrarySource.documents.keyPrefix
         let oldKey = prefix + LibraryFiles.relativePath(of: old, in: documentsFolder)
         let newKey = prefix + LibraryFiles.relativePath(of: new, in: documentsFolder)
@@ -992,26 +1326,27 @@ final class LibraryModel {
         return found
     }
 
-    /// The document on screen, when it is this file or inside this folder.
-    private func isOpen(_ url: URL) -> Bool {
-        guard let open = opened?.url?.standardizedFileURL.path else { return false }
-        let path = url.standardizedFileURL.path
-        return open == path || open.hasPrefix(path + "/")
+    /// The documents of these files, or of files inside these folders.
+    private func held(under urls: [URL]) -> [DocumentModel] {
+        let places = urls.map(Self.place)
+        return everyDocument.filter { model in places.contains { Self.isAt(model.url, orUnder: $0) } }
     }
 
     /// Before a file on screen is renamed or moved: with changes not saved
     /// yet it stays put (they would be written to the old place); otherwise
     /// the answer is where it is open from, to open it again afterwards.
     private func openedPath(under urls: [URL]) throws -> String? {
-        guard urls.contains(where: isOpen), let open = opened else { return nil }
-        if open.isEdited { throw LibraryFileError.openWithChanges }
-        return open.url?.standardizedFileURL.path
+        let mine = held(under: urls)
+        if mine.contains(where: { $0 !== opened || $0.isEdited || $0.holdsWork }) {
+            throw LibraryFileError.openWithChanges
+        }
+        return mine.first?.url.map(Self.place)
     }
 
     /// Opens the document again where it went.
     private func reopen(_ openPath: String?, from old: URL, to new: URL) {
         guard let openPath else { return }
-        let oldPath = old.standardizedFileURL.path
+        let oldPath = Self.place(of: old)
         guard openPath == oldPath || openPath.hasPrefix(oldPath + "/") else { return }
         let page = opened?.currentPage
         open(url: URL(filePath: new.standardizedFileURL.path + openPath.dropFirst(oldPath.count)), page: page.map { $0 + 1 })
@@ -1054,17 +1389,35 @@ final class LibraryModel {
         }
     }
 
+    /// Moves files and folders, each with its star and its tags. When one
+    /// cannot go, the others still do, and the reason is said.
     func move(_ urls: [URL], into folder: URL) {
+        let openPath: String?
         do {
-            let openPath = try openedPath(under: urls)
-            let moved = try LibraryFiles.move(urls, into: folder)
-            for (old, new) in zip(urls, moved) { carry(from: old, to: new) }
-            filesChanged()
-            for (old, new) in zip(urls, moved) { reopen(openPath, from: old, to: new) }
-            notice = urls.count == 1 ? LocalizedStringKey("Moved") : LocalizedStringKey("Moved \(urls.count) items")
+            openPath = try openedPath(under: urls)
+            try LibraryFiles.checkMove(urls, into: folder)
         } catch {
             report(error)
             filesChanged()
+            return
+        }
+        var moved: [(old: URL, new: URL)] = []
+        var refusal: (any Error)?
+        for url in urls {
+            do {
+                guard let new = try LibraryFiles.move([url], into: folder).first else { continue }
+                carry(from: url, to: new)
+                moved.append((url, new))
+            } catch {
+                refusal = refusal ?? error
+            }
+        }
+        filesChanged()
+        for file in moved { reopen(openPath, from: file.old, to: file.new) }
+        if let refusal {
+            report(refusal)
+        } else {
+            notice = urls.count == 1 ? LocalizedStringKey("Moved") : LocalizedStringKey("Moved \(urls.count) items")
         }
     }
 
@@ -1072,12 +1425,13 @@ final class LibraryModel {
     func trash(_ urls: [URL]) {
         var gone: [TrashedItem] = []
         for url in urls {
-            if isOpen(url) { closeDocument() }
+            let mine = held(under: [url])
             do {
                 let key = LibrarySource.documents.keyPrefix + LibraryFiles.relativePath(of: url, in: documentsFolder)
                 var tags: [String: [String]] = [:]
                 for (known, list) in tagsUnder(key) { tags[String(known.dropFirst(key.count).drop { $0 == "/" })] = list }
                 gone.append(try LibraryFiles.trash(url, root: documentsFolder, tags: tags))
+                discard(mine)
                 if let recent = recent(at: url) {
                     forget(recent)
                 }
@@ -1135,7 +1489,10 @@ final class LibraryModel {
 
     /// "Delete everything": the documents, the index, Spotlight's items,
     /// the recents, the thumbnails, the searches, the Inbox, the chosen
-    /// folder's bookmark (never the folder) and the settings.
+    /// folder's bookmark (never the folder), the copies of cloud files and
+    /// the cloud sign-ins (never the files in the drives), the signatures,
+    /// the certificates, the person's details and the settings. Whatever the
+    /// app starts to keep about the person has to go here too.
     func deleteEverything() async {
         closeDocument()
         await indexer?.deleteEverything()
@@ -1145,6 +1502,17 @@ final class LibraryModel {
             try? FileManager.default.removeItem(at: document.url)
         }
         try? FileManager.default.removeItem(at: LibraryFiles.trashFolder(root: documentsFolder))
+        // The Word files and texts the app writes there (Batch, the scanner's
+        // notes), which hold the documents' words but are not listed.
+        for file in Self.files(in: documentsFolder) where ["docx", "txt"].contains(file.pathExtension.lowercased()) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        // The originals Sort with ZOOD puts aside for its Undo, what iOS
+        // copied in from another app (its Inbox is iOS's: only emptied), and
+        // unsaved work an earlier run of the app left.
+        try? FileManager.default.removeItem(at: documentsFolder.appending(path: SortPlan.asideName))
+        for file in Self.files(in: documentsFolder.appending(path: "Inbox")) { try? FileManager.default.removeItem(at: file) }
+        try? FileManager.default.removeItem(at: unsavedFolder)
         LibraryFiles.removeEmptyFolders(in: documentsFolder)
         lastDeleted = []
         forgetListings()
@@ -1152,23 +1520,47 @@ final class LibraryModel {
         try? store.clear()
         try? searches.clear()
         try? stars.clear()
-        try? FileManager.default.removeItem(at: AppGroup.inboxURL)
+        try? FileManager.default.removeItem(at: inboxURL)
+        clearArrivals()
+        ArrivalNotice.turnOff()
         try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
         try? FileManager.default.removeItem(at: indexURL.deletingLastPathComponent())
         ChosenFolder.forget()
-        for key in [SettingsKey.language, SettingsKey.appearance, SettingsKey.scanColorMode, SettingsKey.ocrLanguages, SettingsKey.appLock, "AppleLanguages"] {
+        // Every setting there is, not a list of them: the list had missed the
+        // theme, the layout and the computer the remote last reached. Only
+        // "the welcome was seen" stays.
+        let settings = Bundle.main.bundleIdentifier.flatMap { UserDefaults.standard.persistentDomain(forName: $0) } ?? [:]
+        for key in settings.keys where key != SettingsKey.onboardingSeen {
             UserDefaults.standard.removeObject(forKey: key)
         }
-        // The autofill profile (Keychain) and read aloud's voices and speed.
+        // In the Keychain: the autofill profile, the drawn signature and its
+        // key, the certificates, and the sign-ins to the cloud drives.
         try? ProfileStore().delete()
-        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix("readAloud.") {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
+        SignatureStore().delete()
+        SigningIdentities().deleteEverything()
+        CloudCenter.shared.forgetEverything()
+        Self.deleteWorkingCopies()
         _ = AppRoute.takePending()
         indexer = nil
         refresh()
         WidgetCenter.shared.reloadAllTimelines()
         QuickActions.update(lastDocument: nil)
         await prepareIndex()
+    }
+
+    private static func files(in folder: URL) -> [URL] {
+        (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    }
+
+    /// The copies of documents made in passing, to share, export or show
+    /// one: in the temporary folder, which iOS empties only when it likes.
+    private static func deleteWorkingCopies() {
+        let ours = ["export-", "share-", "pages-", "remote-received", OtherFiles.folderPrefix]
+        for item in files(in: FileManager.default.temporaryDirectory) {
+            let name = item.lastPathComponent
+            // "Make a PDF" names its copy's folder with a bare UUID.
+            guard ours.contains(where: name.hasPrefix) || UUID(uuidString: name) != nil else { continue }
+            try? FileManager.default.removeItem(at: item)
+        }
     }
 }

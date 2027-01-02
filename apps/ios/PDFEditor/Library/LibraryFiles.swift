@@ -228,15 +228,24 @@ enum LibraryFiles {
         return target
     }
 
+    /// Refuses before anything is moved when one of these is `folder` itself
+    /// or holds it: a folder never goes inside itself.
+    static func checkMove(_ urls: [URL], into folder: URL) throws {
+        let destination = folder.standardizedFileURL.path
+        for url in urls {
+            let source = url.standardizedFileURL.path
+            if destination == source || destination.hasPrefix(source + "/") { throw LibraryFileError.intoItself }
+        }
+    }
+
     /// Moves files and folders into `folder`; a name already there gets a
     /// number. A folder never goes inside itself. Returns where each went.
     @discardableResult
     static func move(_ urls: [URL], into folder: URL) throws -> [URL] {
+        try checkMove(urls, into: folder)
         let destination = folder.standardizedFileURL.path
         var moved: [URL] = []
         for url in urls {
-            let source = url.standardizedFileURL.path
-            if destination == source || destination.hasPrefix(source + "/") { throw LibraryFileError.intoItself }
             // Already there.
             if url.deletingLastPathComponent().standardizedFileURL.path == destination {
                 moved.append(url)

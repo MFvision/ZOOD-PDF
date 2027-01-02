@@ -47,15 +47,21 @@ final class OnboardingUITests: XCTestCase {
     func testTheTourIsWalkedThroughRememberedAndFoundAgainInSettings() throws {
         let app = launch("show")
         XCTAssertTrue(app.descendants(matching: .any)["onboarding"].waitForExistence(timeout: 30))
-        // Six screens: Next five times, then Start.
-        for page in 0..<5 {
+        // Next on every screen but the last, which has Start. They are counted
+        // as they come: the tour grew from six screens to nine, and this test
+        // went on looking for Start on the sixth (2027-01-01).
+        let done = app.buttons["onboarding.done"]
+        var page = 0
+        while page < 30 {
             XCTAssertTrue(app.descendants(matching: .any)["onboarding.page.\(page)"].waitForExistence(timeout: 10),
                           "screen \(page + 1)")
+            if done.exists { break }
             XCTAssertTrue(app.buttons["onboarding.next"].exists, "screen \(page + 1) has Next")
             app.buttons["onboarding.next"].tap()
+            page += 1
         }
-        XCTAssertTrue(app.descendants(matching: .any)["onboarding.page.5"].waitForExistence(timeout: 10))
-        let done = app.buttons["onboarding.done"]
+        print("TYPED tour: \(page + 1) screens")
+        XCTAssertGreaterThan(page, 4, "every screen of the tour came")
         XCTAssertTrue(done.waitForExistence(timeout: 10), "the last screen finishes rather than going on")
         done.tap()
         XCTAssertTrue(app.buttons["library.scan"].waitForExistence(timeout: 20))

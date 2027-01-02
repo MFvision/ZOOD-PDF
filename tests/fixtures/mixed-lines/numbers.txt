@@ -1,0 +1,192 @@
+0	row	rtl	الهاتف	055 555 1234
+0	row	rtl	الجوال	+966 55 123 4567
+0	row	rtl	الفرق	055-555-1234
+0	row	rtl	العدد	-5
+0	row	rtl	النسبة	-1,250.75
+0	row	rtl	الوقت	+3
+0	row	rtl	الرقم	5-7
+0	row	rtl	الهاتف	2026-2027
+0	row	rtl	الجوال	15/3/2027
+0	row	rtl	الفرق	1,200.50
+0	row	rtl	العدد	50%
+0	row	rtl	النسبة	9:30
+0	row	rtl	الوقت	10 - 20
+0	row	rtl	الرقم	9:30 - 14:00
+0	row	rtl	الهاتف	1 000 000
+0	row	rtl	الجوال	(5)
+0	row	rtl	الفرق	±2
+0	row	rtl	العدد	3 × 4
+0	row	rtl	النسبة	12.
+0	row	rtl	الوقت	#12
+0	row	rtl	الرقم	$250
+0	row	rtl	الهاتف	00966 55 123 4567
+0	row	rtl	الجوال	8000 123 456
+0	row	rtl	الفرق	1010 2020 3030
+0	row	rtl	العدد	~40
+0	row	rtl	النسبة	120 / 80
+1	row	rtl	الهاتف	٠٥٥ ٥٥٥ ١٢٣٤
+1	row	rtl	الجوال	+٩٦٦ ٥٥ ١٢٣ ٤٥٦٧
+1	row	rtl	الفرق	٠٥٥-٥٥٥-١٢٣٤
+1	row	rtl	العدد	-٥
+1	row	rtl	النسبة	-١,٢٥٠.٧٥
+1	row	rtl	الوقت	+٣
+1	row	rtl	الرقم	٥-٧
+1	row	rtl	الهاتف	٢٠٢٦-٢٠٢٧
+1	row	rtl	الجوال	١٥/٣/٢٠٢٧
+1	row	rtl	الفرق	١,٢٠٠.٥٠
+1	row	rtl	العدد	٥٠٪
+1	row	rtl	النسبة	٩:٣٠
+1	row	rtl	الوقت	١٠ - ٢٠
+1	row	rtl	الرقم	٩:٣٠ - ١٤:٠٠
+1	row	rtl	الهاتف	١ ٠٠٠ ٠٠٠
+1	row	rtl	الجوال	(٥)
+1	row	rtl	الفرق	±٢
+1	row	rtl	العدد	٣ × ٤
+1	row	rtl	النسبة	١٢.
+1	row	rtl	الوقت	#١٢
+1	row	rtl	الرقم	$٢٥٠
+1	row	rtl	الهاتف	٠٠٩٦٦ ٥٥ ١٢٣ ٤٥٦٧
+1	row	rtl	الجوال	٨٠٠٠ ١٢٣ ٤٥٦
+1	row	rtl	الفرق	١٠١٠ ٢٠٢٠ ٣٠٣٠
+1	row	rtl	العدد	~٤٠
+1	row	rtl	النسبة	١٢٠ / ٨٠
+2	row	rtl	الهاتف	055 555 1234
+2	row	rtl	الجوال	+966 55 123 4567
+2	row	rtl	الفرق	011 465 0000
+2	row	rtl	العدد	00966 55 123 4567
+2	row	rtl	النسبة	(011) 465-0000
+2	row	rtl	الوقت	-5
+2	row	rtl	الرقم	-1,250.75
+2	row	rtl	الهاتف	10 - 20
+2	row	rtl	الجوال	9:30 - 14:00
+2	row	rtl	الفرق	2026 - 2027
+2	row	rtl	العدد	1 000 000
+2	row	rtl	النسبة	1 250 000.50
+2	row	rtl	الوقت	100 050
+2	row	rtl	الرقم	12.
+2	row	rtl	الهاتف	1,200.50
+2	row	rtl	الجوال	15/3/2027
+3	line	rtl	055 555 1234
+3	line	rtl	+966 55 123 4567
+3	line	rtl	10 - 20
+3	line	rtl	9:30 - 14:00
+3	line	rtl	1 000 000
+3	line	rtl	3 × 4
+3	line	rtl	8000 123 456
+4	item	rtl	’١‘ القتل العمد؛
+4	item	rtl	’٢‘ التعذيب أو المعاملة السيئة
+4	item	rtl	’٣‘ أخذ رهائن.
+4	item	rtl	‘1’ القتل العمد؛
+4	item	rtl	‘2’ التعذيب أو المعاملة السيئة
+4	item	rtl	‘3’ أخذ رهائن.
+4	item	rtl	١- القتل العمد؛
+4	item	rtl	٢- التعذيب أو المعاملة السيئة
+4	item	rtl	٣- أخذ رهائن.
+4	item	rtl	1- القتل العمد؛
+4	item	rtl	2- التعذيب أو المعاملة السيئة
+4	item	rtl	3- أخذ رهائن.
+4	item	rtl	(١) القتل العمد؛
+4	item	rtl	(٢) التعذيب أو المعاملة السيئة
+4	item	rtl	(٣) أخذ رهائن.
+4	item	rtl	1) القتل العمد؛
+4	item	rtl	2) التعذيب أو المعاملة السيئة
+4	item	rtl	3) أخذ رهائن.
+4	item	rtl	١. القتل العمد؛
+4	item	rtl	٢. التعذيب أو المعاملة السيئة
+4	item	rtl	٣. أخذ رهائن.
+4	item	rtl	1. القتل العمد؛
+4	item	rtl	2. التعذيب أو المعاملة السيئة
+4	item	rtl	3. أخذ رهائن.
+4	item	rtl	أ- القتل العمد؛
+4	item	rtl	ب- التعذيب أو المعاملة السيئة
+4	item	rtl	ج- أخذ رهائن.
+4	item	rtl	١/ القتل العمد؛
+4	item	rtl	٢/ التعذيب أو المعاملة السيئة
+4	item	rtl	٣/ أخذ رهائن.
+4	item	rtl	٣-١ القتل العمد؛
+4	item	rtl	٣-٢ التعذيب أو المعاملة السيئة
+4	item	rtl	٣-٣ أخذ رهائن.
+4	item	rtl	3-1- القتل العمد؛
+4	item	rtl	3-2- التعذيب أو المعاملة السيئة
+4	item	rtl	3-3- أخذ رهائن.
+4	item	rtl	٣.١ القتل العمد؛
+4	item	rtl	٣.٢ التعذيب أو المعاملة السيئة
+4	item	rtl	٣.٣ أخذ رهائن.
+4	item	rtl	“١” القتل العمد؛
+4	item	rtl	“٢” التعذيب أو المعاملة السيئة
+4	item	rtl	“٣” أخذ رهائن.
+4	item	rtl	١ - القتل العمد؛
+4	item	rtl	٢ - التعذيب أو المعاملة السيئة
+4	item	rtl	٣ - أخذ رهائن.
+5	item	rtl	’١‘ القتل العمد؛
+5	item	rtl	’٢‘ التعذيب أو المعاملة السيئة
+5	item	rtl	’٣‘ أخذ رهائن.
+5	item	rtl	‘1’ القتل العمد؛
+5	item	rtl	‘2’ التعذيب أو المعاملة السيئة
+5	item	rtl	‘3’ أخذ رهائن.
+5	item	rtl	١- القتل العمد؛
+5	item	rtl	٢- التعذيب أو المعاملة السيئة
+5	item	rtl	٣- أخذ رهائن.
+5	item	rtl	1- القتل العمد؛
+5	item	rtl	2- التعذيب أو المعاملة السيئة
+5	item	rtl	3- أخذ رهائن.
+5	item	rtl	(١) القتل العمد؛
+5	item	rtl	(٢) التعذيب أو المعاملة السيئة
+5	item	rtl	(٣) أخذ رهائن.
+5	item	rtl	1) القتل العمد؛
+5	item	rtl	2) التعذيب أو المعاملة السيئة
+5	item	rtl	3) أخذ رهائن.
+5	item	rtl	١. القتل العمد؛
+5	item	rtl	٢. التعذيب أو المعاملة السيئة
+5	item	rtl	٣. أخذ رهائن.
+5	item	rtl	1. القتل العمد؛
+5	item	rtl	2. التعذيب أو المعاملة السيئة
+5	item	rtl	3. أخذ رهائن.
+5	item	rtl	أ- القتل العمد؛
+5	item	rtl	ب- التعذيب أو المعاملة السيئة
+5	item	rtl	ج- أخذ رهائن.
+5	item	rtl	١/ القتل العمد؛
+5	item	rtl	٢/ التعذيب أو المعاملة السيئة
+5	item	rtl	٣/ أخذ رهائن.
+5	item	rtl	٣-١ القتل العمد؛
+5	item	rtl	٣-٢ التعذيب أو المعاملة السيئة
+5	item	rtl	٣-٣ أخذ رهائن.
+5	item	rtl	3-1- القتل العمد؛
+5	item	rtl	3-2- التعذيب أو المعاملة السيئة
+5	item	rtl	3-3- أخذ رهائن.
+5	item	rtl	٣.١ القتل العمد؛
+5	item	rtl	٣.٢ التعذيب أو المعاملة السيئة
+5	item	rtl	٣.٣ أخذ رهائن.
+5	item	rtl	“١” القتل العمد؛
+5	item	rtl	“٢” التعذيب أو المعاملة السيئة
+5	item	rtl	“٣” أخذ رهائن.
+5	item	rtl	١ - القتل العمد؛
+5	item	rtl	٢ - التعذيب أو المعاملة السيئة
+5	item	rtl	٣ - أخذ رهائن.
+6	item	ltr	1. Wilful killing;
+6	item	ltr	2. Torture or inhuman treatment
+6	item	ltr	3. Taking of hostages.
+6	item	ltr	(1) Wilful killing;
+6	item	ltr	(2) Torture or inhuman treatment
+6	item	ltr	(3) Taking of hostages.
+6	item	ltr	1) Wilful killing;
+6	item	ltr	2) Torture or inhuman treatment
+6	item	ltr	3) Taking of hostages.
+6	item	ltr	a) Wilful killing;
+6	item	ltr	b) Torture or inhuman treatment
+6	item	ltr	c) Taking of hostages.
+6	item	ltr	1- Wilful killing;
+6	item	ltr	2- Torture or inhuman treatment
+6	item	ltr	3- Taking of hostages.
+6	item	ltr	‘1’ Wilful killing;
+6	item	ltr	‘2’ Torture or inhuman treatment
+6	item	ltr	‘3’ Taking of hostages.
+6	item	ltr	3.1 Wilful killing;
+6	item	ltr	3.2 Torture or inhuman treatment
+6	item	ltr	3.3 Taking of hostages.
+6	item	ltr	“1” Wilful killing;
+6	item	ltr	“2” Torture or inhuman treatment
+6	item	ltr	“3” Taking of hostages.
+6	item	ltr	3-1- Wilful killing;
+6	item	ltr	3-2- Torture or inhuman treatment
+6	item	ltr	3-3- Taking of hostages.

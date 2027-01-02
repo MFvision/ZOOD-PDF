@@ -1485,6 +1485,8 @@ mod tests {
             text: Some(text.to_string()),
             gid: 0,
             font: 0,
+            typed: false,
+            told: None,
         }
     }
 

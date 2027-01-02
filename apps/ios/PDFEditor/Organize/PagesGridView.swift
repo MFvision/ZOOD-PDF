@@ -16,7 +16,6 @@ struct PagesGridView: View {
     @State private var dropTarget: Int?
     @State private var showingImporter = false
     @State private var importPassword = ""
-    @State private var pendingImport: Data?
     @State private var showingMerge = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var showingPhotos = false
@@ -43,6 +42,7 @@ struct PagesGridView: View {
                 .animation(Motion.travel(reduceMotion: reduceMotion), value: pages.pageCount)
             }
             .background(Surface.grouped)
+            .safeAreaInset(edge: .top) { insertedNotice }
             .navigationTitle("Pages")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -70,15 +70,19 @@ struct PagesGridView: View {
             .photosPicker(isPresented: $showingPhotos, selection: $photos, maxSelectionCount: 50, matching: .images)
             .onChange(of: photos) { _, items in
                 guard !items.isEmpty else { return }
+                let place = insertionPoint
                 Task {
                     var pictures: [Data] = []
+                    var unreadable = 0
                     for item in items {
                         if let data = try? await item.loadTransferable(type: Data.self) {
                             pictures.append(data)
+                        } else {
+                            unreadable += 1
                         }
                     }
                     photos = []
-                    pages.insert(pictures: pictures, at: insertionPoint)
+                    pages.insert(pictures: pictures, unreadable: unreadable, at: place)
                 }
             }
             .sheet(isPresented: $showingCrop) {
@@ -86,32 +90,27 @@ struct PagesGridView: View {
             }
             .alert("Split into files", isPresented: $showingSplit) {
                 TextField("Pages per file", value: $splitEvery, format: .number)
-                    .keyboardType(.numberPad)
+                    .keyboardType(.digits)
                 Button("Split") { pages.split(every: splitEvery) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Every file takes this many pages, in order.")
             }
-            .alert("That file needs its password", isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } })) {
+            // Only an answer takes the question away: `question` is the model's.
+            .alert("That file needs its password", isPresented: Binding(get: { pages.question != nil }, set: { _ in }), presenting: pages.question) { _ in
                 SecureField("Password", text: $importPassword)
                 Button("Insert") {
-                    if let bytes = pendingImport {
-                        if let target = importTarget, target.replace {
-                            pages.replace(page: target.page, with: bytes, password: importPassword)
-                        } else if let target = importTarget {
-                            pages.insert(pdf: bytes, password: importPassword, at: target.page + 1)
-                        } else {
-                            pages.insert(pdf: bytes, password: importPassword, at: insertionPoint)
-                        }
-                    }
-                    pendingImport = nil
-                    importPassword = ""
-                    importTarget = nil
-                }
-                Button("Cancel", role: .cancel) {
-                    pendingImport = nil
+                    pages.answer(importPassword)
                     importPassword = ""
                 }
+                Button("Leave it out", role: .cancel) {
+                    pages.answer(nil)
+                    importPassword = ""
+                }
+            } message: { question in
+                question.wrong
+                    ? Text(verbatim: question.name + "\n") + Text("That password is not right. Try again.")
+                    : Text(verbatim: question.name)
             }
             .confirmationDialog("Delete the selected pages?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete \(pages.selection.count) pages", role: .destructive) {
@@ -123,16 +122,50 @@ struct PagesGridView: View {
             } message: {
                 Text(pages.error ?? "")
             }
+            .alert("Not everything was added", isPresented: Binding(get: { pages.note != nil }, set: { if !$0 { pages.note = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(pages.note ?? "")
+            }
             .sheet(isPresented: Binding(get: { !pages.produced.isEmpty }, set: { if !$0 { pages.produced = [] } })) {
-                ProducedFilesSheet(files: pages.produced)
+                ProducedFilesSheet(files: pages.produced, bareFrom: pages.producedOpenBare ? model.name : nil)
             }
         }
         .onAppear {
             pages.undoManager = undoManager
             pages.locale = locale
+            pages.noticeOtherChanges()
         }
+        .onChange(of: model.revision) { pages.noticeOtherChanges() }
+        .onDisappear { pages.answer(nil) }
         .sensoryFeedback(.success, trigger: model.revision)
         .accessibilityIdentifier("pages.grid")
+    }
+
+    /// Over the pages and not in an alert: an alert may be up already, naming
+    /// a file that could not be read. It stays until it is closed.
+    @ViewBuilder
+    private var insertedNotice: some View {
+        if !pages.insertedFrom.isEmpty {
+            HStack(alignment: .top, spacing: Space.x3) {
+                Image(systemName: "lock.open")
+                    .accessibilityHidden(true)
+                Text(Protect.opensBare(insertedFrom: pages.insertedFrom, into: model.name, locale: locale))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("pages.opensWithout")
+                Button("Close", systemImage: "xmark") { pages.insertedFrom = [] }
+                    .labelStyle(.iconOnly)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityIdentifier("pages.opensWithout.close")
+            }
+            .font(TextStyle.caption)
+            .foregroundStyle(Surface.label)
+            .padding(Space.x4)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .padding(.horizontal, Space.x5)
+        }
     }
 
     private var status: Text? {
@@ -232,7 +265,15 @@ struct PagesGridView: View {
             Button("Blank page", systemImage: "doc") { pages.insertBlank(after: insertionPoint - 1) }
                 .accessibilityIdentifier("pages.insertBlank")
             Button("Pages from a PDF…", systemImage: "doc.on.doc") {
+                importTarget = nil
                 showingMerge = false
+                #if DEBUG
+                // A UI test names the file: the system's own picker is not its to use.
+                if let path = UserDefaults.standard.string(forKey: "warraqInsert"), !path.isEmpty {
+                    handleImport(.success([URL(filePath: path)]))
+                    return
+                }
+                #endif
                 showingImporter = true
             }
             .accessibilityIdentifier("pages.insertFile")
@@ -241,6 +282,7 @@ struct PagesGridView: View {
             }
             .accessibilityIdentifier("pages.insertPictures")
             Button("Merge documents…", systemImage: "rectangle.stack.badge.plus") {
+                importTarget = nil
                 showingMerge = true
                 showingImporter = true
             }
@@ -272,27 +314,18 @@ struct PagesGridView: View {
     }
 
     private func handleImport(_ result: Result<[URL], any Error>) {
+        defer { importTarget = nil }
         guard case let .success(urls) = result else { return }
-        for url in urls {
+        let files = urls.map { url in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let bytes = try? Data(contentsOf: url) else { continue }
-            // A protected file asks for its password first.
-            if bytes.range(of: Data("/Encrypt".utf8)) != nil {
-                pendingImport = bytes
-                continue
-            }
-            if let target = importTarget {
-                if target.replace {
-                    pages.replace(page: target.page, with: bytes)
-                } else {
-                    pages.insert(pdf: bytes, at: target.page + 1)
-                }
-            } else {
-                pages.insert(pdf: bytes, at: showingMerge ? pages.pageCount : insertionPoint)
-            }
+            return PagesModel.Incoming(name: url.lastPathComponent, bytes: try? Data(contentsOf: url))
         }
-        importTarget = nil
+        if let target = importTarget {
+            pages.bring(files, to: target.replace ? .inPlaceOf(target.page) : .at(target.page + 1))
+        } else {
+            pages.bring(files, to: showingMerge ? .end : .at(insertionPoint))
+        }
     }
 }
 
@@ -316,8 +349,12 @@ extension UTType {
 /// keep in the Library.
 struct ProducedFilesSheet: View {
     let files: [URL]
+    /// The document they were taken from, when it asks for a password.
+    var bareFrom: String?
     @Environment(\.dismiss) private var dismiss
     @State private var saved = false
+    /// Files that could not be kept.
+    @State private var failed = 0
 
     var body: some View {
         AppSheet(title: "Files ready") {
@@ -329,19 +366,29 @@ struct ProducedFilesSheet: View {
                         }
                     }
                 } footer: {
-                    Text("Share a file, or keep them all in My documents.")
+                    VStack(alignment: .leading, spacing: Space.x2) {
+                        if let bareFrom {
+                            Text(Protect.opensBare(takenFrom: bareFrom))
+                                .accessibilityIdentifier("produced.opensWithout")
+                        }
+                        Text("Share a file, or keep them all in My documents.")
+                    }
                 }
                 Section {
                     Button(saved ? "Kept in My documents" : "Keep in My documents", systemImage: saved ? "checkmark" : "folder.badge.plus") {
                         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                        let library = LibraryModel()
+                        failed = 0
                         for url in files {
-                            let destination = LibraryModel().freeName(for: url.lastPathComponent, in: documents)
-                            try? FileManager.default.copyItem(at: url, to: destination)
+                            let destination = library.freeName(for: url.lastPathComponent, in: documents)
+                            do { try FileManager.default.copyItem(at: url, to: destination) } catch { failed += 1 }
                         }
-                        saved = true
+                        saved = failed == 0
                     }
                     .disabled(saved)
                     .accessibilityIdentifier("produced.keep")
+                } footer: {
+                    if failed > 0 { Text("Not kept: \(failed). The device may be full.") }
                 }
             }
             .accessibilityIdentifier("produced.list")

@@ -29,6 +29,8 @@ struct SettingsView: View {
                 // The scanner's own settings (part C): the colour mode and
                 // the OCR languages this device supports.
                 ScanSettingsSection()
+                // The notification for files shared to ZOOD PDF.
+                ArrivalSettingsSection()
                 // On-device AI, the form profile and read aloud (part F).
                 AISettingsSection()
                 ReadAloudSettingsSection()
@@ -57,7 +59,7 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.deleteConfirm")
             } message: {
-                Text("Every document in My documents, the index, the recents, the thumbnails and the settings will be deleted from this device. Documents in your own folder are not touched.")
+                Text("Every document in My documents, the copies of cloud files, your signatures, certificates and details, the recents and the settings will be deleted from this device, and you will be signed out of cloud drives. Files in the cloud and in your own folder are not touched.")
             }
             .alert("Cannot turn on the lock", isPresented: Binding(get: { lockError != nil }, set: { if !$0 { lockError = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -182,7 +184,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.deleteEverything")
         } footer: {
-            Text("Deletes every document kept by the app, its index and its settings.")
+            Text("Deletes every document kept by the app, your signatures and details, and its settings.")
         }
     }
 

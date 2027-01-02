@@ -15,6 +15,7 @@ import type { DetectedPage, PageRect, Proposal, ProposalKind } from './formTypes
 import { KIND_LABELS, ProposalOverlay } from './ProposalOverlay';
 import './forms.css';
 import { OpenFirst } from '../tools/OpenFirst';
+import { ToolActions } from '../tools/ToolActions';
 
 const KINDS: ProposalKind[] = ['text', 'checkbox', 'date', 'hijri', 'signature'];
 
@@ -263,18 +264,8 @@ export function PrepareFormPanel() {
       )}
 
       <p className="form-section-title">{t('forms.byHand.legend')}</p>
-      <div className="tool-actions">
-        {(tool?.actions ?? []).map((action) => (
-          <IconButton
-            key={action.command}
-            label={t(action.labelKey)}
-            icon={<Icon of={action.icon} />}
-            showLabel
-            disabled={!ready}
-            onClick={() => services.runEmbedCommand(action.command)}
-          />
-        ))}
-      </div>
+      <ToolActions tool={tool} ready={ready} />
+      <p className="tool-panel-note">{t('forms.byHand.radios')}</p>
 
       <CalculationEditor ready={ready} />
     </div>

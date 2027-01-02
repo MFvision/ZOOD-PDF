@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime, State};
 
+use super::still::Act;
 use super::{eye, AskState, LABEL};
 
 /// Where the person clicked, 0..1 across and down the screen asked about.
@@ -122,6 +123,10 @@ pub async fn ask_look_again<R: Runtime>(
 ) -> Result<(), String> {
     let (monitor, window) =
         areas(&state).ok_or_else(|| "E_SCREEN: nothing was looked at".to_string())?;
+    // "Let it see the screen" turned off, perhaps since the last step.
+    if !state.settings.lock().map(|s| s.looks).unwrap_or(false) {
+        return Err("E_SCREEN: the screen is not to be looked at".to_string());
+    }
     super::hide_point(&app);
     let screen = tauri::async_runtime::spawn_blocking(move || {
         // The pointer window goes before the picture is taken.
@@ -185,6 +190,7 @@ pub async fn ask_click<R: Runtime>(
     y: f64,
     resume: Option<bool>,
     control: Option<bool>,
+    act: Act,
 ) -> Result<Clicked, String> {
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: clicking is on Windows and macOS".to_string());
@@ -209,7 +215,7 @@ pub async fn ask_click<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         super::focus::restore(&front);
         std::thread::sleep(Duration::from_millis(150));
-        super::hands::click_at(at.0, at.1)
+        super::hands::click_at(at.0, at.1, act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))??;

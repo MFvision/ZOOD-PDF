@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { chooseTool, embedTiles, fieldValues, test } from './helpers';
+import { chooseTool, embedTiles, fieldValues, pageBox, test } from './helpers';
 import { installDeviceStub, stubRecord } from './deviceStub';
 
 /**
@@ -152,6 +152,22 @@ async function myDetails(page: Page): Promise<Locator> {
   const sheet = page.getByRole('dialog', { name: 'Settings' });
   await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
   return sheet;
+}
+
+/** Draws a signature in Fill & sign and takes it in the hand, ready to be put on the page. */
+async function takeSignature(page: Page): Promise<void> {
+  const pane = page.locator('.pane-end');
+  const embed = page.locator('embedpdf-container');
+  await pane.getByRole('button', { name: 'Create a signature', exact: true }).click();
+  const pad = await embed.locator('canvas[style*="touch-action"]').first().boundingBox();
+  if (!pad) throw new Error('no signature pad');
+  await page.mouse.move(pad.x + 30, pad.y + 70);
+  await page.mouse.down();
+  for (const [x, y] of [[120, 50], [210, 84], [300, 54], [370, 70]] as const) await page.mouse.move(pad.x + x, pad.y + y, { steps: 6 });
+  await page.mouse.up();
+  await embed.getByRole('button', { name: 'Save', exact: true }).click();
+  await pane.getByRole('button', { name: 'Place signature', exact: true }).click();
+  await embed.getByAltText('Signature').first().click();
 }
 
 test.describe('ZOOD learns who you are', () => {
@@ -404,5 +420,47 @@ test.describe('ZOOD learns who you are', () => {
     await expect(sheet.getByLabel('IBAN', { exact: true })).toHaveValue('SA4420000001234567891234');
     await expect(sheet.getByLabel('National ID / Iqama number', { exact: true })).toHaveValue('');
     await expect(sheet.getByLabel('E-mail', { exact: true })).toHaveValue('');
+  });
+
+  // The break-test of 2026-12-31: the card lay over the foot of the page, where a form is signed.
+  test('the card is out of the way while a signature is put where it stood, and comes back after', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await openPdf(page, JOINING());
+    await chooseTool(page, 'Fill & sign');
+    await type(page, 'fullName', 'Salem Test Alnajdi');
+    await leaveForm(page);
+    const card = page.getByRole('region', { name: 'Remember these for next time?' });
+    await expect(card).toBeVisible();
+    const over = await card.boundingBox();
+    const sheet = await pageBox(page);
+    if (!over) throw new Error('no card');
+    // A spot on the page that the card covers.
+    const x = (Math.max(over.x, sheet.x) + Math.min(over.x + over.width, sheet.x + sheet.width)) / 2;
+    const y = over.y + over.height / 2;
+    expect(x).toBeGreaterThan(over.x);
+    expect(x).toBeLessThan(sheet.x + sheet.width);
+
+    await takeSignature(page);
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.click(x, y);
+    const handle = page.locator('embedpdf-container [data-epdf-rotation-handle]');
+    await expect(handle).toBeVisible();
+    // It is still chosen, to be moved or turned: nothing lies over it.
+    await expect(card).toBeHidden();
+    const corner = page.locator('embedpdf-container [data-epdf-handle="se"]');
+    const from = await corner.boundingBox();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 40, y - 20, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round(((await corner.boundingBox())?.x ?? 0) - (from?.x ?? 0))).toBeLessThan(-30);
+
+    // Done with it: the card asks again, with what it had.
+    await page.mouse.click(sheet.x + 20, sheet.y + 20);
+    await expect(handle).toBeHidden();
+    await expect(card).toBeVisible();
+    await expect(row(card, 'Salem Test Alnajdi').getByRole('checkbox')).toBeChecked();
+    await card.getByRole('button', { name: 'Save (1)' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved in My details.' })).toBeVisible();
   });
 });

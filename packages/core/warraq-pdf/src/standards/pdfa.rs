@@ -816,7 +816,7 @@ fn validate(pdf: &PdfDocument, level: Level, scan: &Scan) -> Findings {
                 continue;
             }
             if subtype != b"Popup" {
-                match annot.get(b"F").ok().and_then(|f| f.as_i64().ok()) {
+                match crate::marked::annotation_flags(doc, annot) {
                     None => fail("annotationFlags", label.clone(), Some(index), annot_id),
                     Some(f) if f & 4 == 0 || f & (1 | 2 | 32 | 256) != 0 => {
                         fail("annotationFlags", label.clone(), Some(index), annot_id)
@@ -1367,6 +1367,12 @@ impl PdfDocument {
         let level = options.level;
         let mut report = Conversion::default();
         let mut copy = self.detached_copy();
+        // The standard allows no protection. Told with the rest, first: the
+        // copy of a file that asks for a password opened without one, and
+        // nothing said so.
+        if self.was_encrypted {
+            report.changes.push(("protection", String::new()));
+        }
         copy.was_encrypted = false;
         copy.sealer = None;
         for key in [b"Encrypt".as_slice(), b"Prev", b"XRefStm"] {
@@ -2413,11 +2419,7 @@ impl PdfDocument {
                     KNOWN_ANNOTATIONS.contains(&subtype.as_slice())
                         && !matches!(subtype.as_slice(), b"3D" | b"Sound" | b"Screen" | b"Movie")
                 };
-                let flags = annot
-                    .get(b"F")
-                    .ok()
-                    .and_then(|f| f.as_i64().ok())
-                    .unwrap_or(0);
+                let flags = crate::marked::annotation_flags(&self.doc, &annot).unwrap_or(0);
                 // Hidden ones show nothing: gone rather than shown.
                 let hidden = flags & (1 | 2 | 32) != 0;
                 if !allowed || (hidden && subtype != b"Popup") {
@@ -3099,6 +3101,21 @@ mod tests {
         let out = doc.to_pdfa(&options(Level::A2b)).unwrap();
         assert!(out.findings.passed(), "{:#?}", out.findings.items);
         assert!(PdfDocument::open(out.bytes, None).is_ok());
+        // The standard allows no protection. It is told with everything else
+        // that was changed: the copy opened without its password in silence.
+        assert!(out.changes.contains(&("protection", String::new())));
+        // A file whose limits are all it had loses those too.
+        let limited = PdfDocument::open(
+            corpus("generated/variant-encrypted-aes256-owner-only.pdf"),
+            None,
+        )
+        .unwrap();
+        let out = limited.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(out.changes.contains(&("protection", String::new())));
+        let plain =
+            PdfDocument::open(corpus("generated/chrome-cairo-mixed-invoice.pdf"), None).unwrap();
+        let out = plain.to_pdfa(&options(Level::A2b)).unwrap();
+        assert!(!out.changes.iter().any(|(kind, _)| *kind == "protection"));
     }
 
     /// Every Arabic file in the corpus, at every level: converted, read

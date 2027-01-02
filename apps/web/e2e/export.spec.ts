@@ -137,14 +137,16 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const docx = await exportAs(page, 'Word (.docx), text only');
     expect(docx.name).toBe(`${WORD_NAME}.docx`);
     const parts = unzipSync(docx.bytes);
-    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml']);
+    expect(Object.keys(parts).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/fontTable.xml', 'word/styles.xml']);
     for (const [name, data] of Object.entries(parts)) expect(await wellFormed(page, strFromU8(data)), name).toBe(true);
     const xml = strFromU8(parts['word/document.xml']!);
-    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
+    // Its dark grey is the PDF's own (0.2 of white); it came out black before.
+    expect(xml).toMatch(/<w:p><w:pPr><w:bidi\/><\/w:pPr><w:r><w:rPr><w:color w:val="333333"\/>(<w:sz w:val="\d+"\/><w:szCs w:val="\d+"\/>)?<w:rtl\/><\/w:rPr><w:t xml:space="preserve">صباح الخير\./);
     expect(xml.match(/<w:pageBreakBefore\/>/g)).toHaveLength(1);
     expect(xml).not.toContain(GREETING_VISUAL);
-    // The date reads left to right: no w:bidi and no w:rtl on it; it is set in italic, as in the PDF.
-    expect(xml).toContain('<w:p><w:r><w:rPr><w:i/><w:iCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr><w:t xml:space="preserve">06/13/2021</w:t></w:r></w:p>');
+    // The date stands at the right edge of the page, as the Arabic lines round it do: its paragraph runs from there too
+    // (until L78 Word set it at the left edge). It is in italic, as in the PDF.
+    expect(xml).toContain('<w:p><w:pPr><w:bidi/></w:pPr><w:r><w:rPr><w:i/><w:iCs/><w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr><w:t xml:space="preserve">06/13/2021</w:t></w:r></w:p>');
 
     // Page images: one PNG per page in one zip, drawn at the chosen resolution.
     const zip = await exportAs(page, 'Page images (.png)', '72 dpi');
@@ -165,7 +167,7 @@ test.describe('Export saves the document in other formats, Arabic in reading ord
     const html = strFromU8((await exportAs(page, 'Web page (.html)')).bytes);
     expect(html).toContain('<meta charset="utf-8">');
     expect(html).toContain(`<p dir="rtl">${GREETING}.`);
-    expect(html).toContain('<p dir="auto">06/13/2021</p>');
+    expect(html).toContain('<p dir="rtl">06/13/2021</p>');
     expect(html).not.toMatch(/<script|<link|<img|\bsrc=|\bhref=|url\(|@import/i);
     // Opened in the browser, it reads right to left and loads nothing (the fixture fails on any request).
     await page.setContent(html);

@@ -892,6 +892,58 @@ mod tests {
         unsafe { warraq_close(doc) };
     }
 
+    /// The iPhone and iPad correct a text through calls of their own, the
+    /// other hosts through `text.replace`: a text comes out the same, each word
+    /// with its look and in its place, whichever asked.
+    #[test]
+    fn a_text_corrected_on_the_phone_is_as_one_corrected_on_the_computer() {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests");
+        let amiri = std::fs::read(format!("{root}/fonts/Amiri-Regular.ttf")).unwrap();
+        let mut tried = 0;
+        for name in [
+            "fixtures/convert-quality/mixed-looks.pdf",
+            "corpus/arabic/generated/coretext-sfarabic-mixed-invoice.pdf",
+        ] {
+            let original = std::fs::read(format!("{root}/{name}")).unwrap();
+            let read = crate::Document::open(original.clone(), None).unwrap();
+            for (at, paragraph) in read.paragraphs(0).unwrap().into_iter().enumerate() {
+                // One word in the middle written anew, and words added.
+                let words: Vec<&str> = paragraph.text.split(' ').collect();
+                let mut said = words.clone();
+                said[words.len() / 2] = "2031";
+                let said = said.join(" ");
+                let text = c(&said);
+                let phone = open(&original, None).unwrap();
+                let replace = |font: &[u8]| unsafe {
+                    warraq_replace_paragraph(phone, 0, at, text.as_ptr(), font.as_ptr(), font.len())
+                };
+                let (code, answer, _) = take(replace(&[]));
+                let own = code == WARRAQ_OK;
+                if !own {
+                    assert_eq!(answer["code"], "E_OWN_FONT", "{answer}");
+                    ok(replace(&amiri));
+                }
+                let (_, blobs) = ok(unsafe { warraq_save(phone) });
+                unsafe { warraq_close(phone) };
+
+                let mut computer = crate::Document::open(original.clone(), None).unwrap();
+                let args = serde_json::json!({ "page": 0, "para": at, "text": said }).to_string();
+                let fonts = if own { vec![] } else { vec![amiri.clone()] };
+                computer.call("text.replace", &args, fonts).unwrap();
+                let drawn = |bytes: Vec<u8>| {
+                    let mut doc = crate::Document::open(bytes, None).unwrap();
+                    let reply = doc.call("export.lines", r#"{"page":0}"#, vec![]);
+                    reply.unwrap().json
+                };
+                let (phone, computer) = (drawn(blobs[0].clone()), drawn(computer.save().unwrap()));
+                assert!(phone.contains("2031"), "{name}: {said}");
+                assert_eq!(phone, computer, "{name}: {said}");
+                tried += 1;
+            }
+        }
+        assert!(tried > 10, "{tried} texts tried");
+    }
+
     #[test]
     fn a_static_call_takes_blobs_and_answers_bytes() {
         let a = corpus("coretext-sfarabic-mixed-invoice.pdf");

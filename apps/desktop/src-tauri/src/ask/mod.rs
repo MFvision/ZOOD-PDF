@@ -39,6 +39,8 @@ pub mod hands;
 pub mod made;
 pub mod notch;
 pub mod reach;
+pub mod still;
+pub mod talk;
 pub mod tap;
 pub mod tidy;
 pub mod web;
@@ -59,6 +61,7 @@ use tauri_plugin_fs::FsExt;
 use crate::ai::{self, AiState, GenerateRequest, Generated, Media, Message, MEDIA_MARKER};
 use crate::core_bridge::debug_log;
 use crate::geometry;
+use still::Act;
 
 pub const LABEL: &str = "ask";
 pub const POINT_LABEL: &str = "ask-point";
@@ -128,6 +131,18 @@ pub struct AskState {
     settings: Mutex<Settings>,
 }
 
+impl AskState {
+    /// The microphone is open for the island, or opening.
+    fn listens(&self) -> bool {
+        self.opening.try_lock().is_err()
+            || self
+                .recording
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .is_some()
+    }
+}
+
 /// Counts the times listening began, so a time limit only ends its own.
 static LISTEN_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -139,6 +154,10 @@ pub struct Settings {
     pub shortcut: String,
     /// The chosen model reads pictures and the person lets it see the screen.
     pub sees: bool,
+    /// "Let it see the screen": off, no window is looked at, by a picture or
+    /// by its words (`eyes`).
+    #[serde(default = "yes")]
+    pub looks: bool,
     /// The tap key is watched: twice drafts a reply, once opens typing.
     #[serde(default)]
     pub taps: bool,
@@ -166,6 +185,7 @@ impl Default for Settings {
             enabled: false,
             shortcut: String::new(),
             sees: false,
+            looks: true,
             taps: false,
             tap_key: String::new(),
             tap_to_type: true,
@@ -178,6 +198,37 @@ impl Default for Settings {
 
 fn yes() -> bool {
     true
+}
+
+/// What may be looked at when Ask ZOOD is called.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Eyes {
+    /// The window in front is captured, for its name and its words.
+    window: bool,
+    /// The picture itself may go to the model.
+    picture: bool,
+}
+
+/// Nothing at all once the person turned "Let it see the screen" off. A tap
+/// (`tapped`: typing, or twice for a reply) used to take the picture without
+/// asking that switch, and showed it to a model that sees (2026-12-31).
+fn eyes(settings: &Settings, tapped: bool) -> Eyes {
+    if !settings.looks {
+        return Eyes::default();
+    }
+    if tapped {
+        return Eyes {
+            window: true,
+            picture: true,
+        };
+    }
+    // The picture goes to a model that sees; the window's words are read
+    // for a text model when the person let the taps read the window.
+    let picture = settings.enabled && settings.sees;
+    Eyes {
+        window: picture || (settings.enabled && settings.taps),
+        picture,
+    }
 }
 
 /// How Settings asks for the taps.
@@ -220,6 +271,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
             saved.enabled,
             Some(saved.shortcut),
             saved.sees,
+            Some(saved.looks),
             Some(taps),
             Some(saved.glow),
             saved.microphone,
@@ -305,6 +357,7 @@ pub fn ask_configure<R: Runtime>(
     enabled: bool,
     shortcut: Option<String>,
     sees: bool,
+    looks: Option<bool>,
     taps: Option<TapChoice>,
     glow: Option<bool>,
     microphone: Option<String>,
@@ -326,6 +379,7 @@ pub fn ask_configure<R: Runtime>(
         enabled,
         shortcut: keys.clone(),
         sees,
+        looks: looks.unwrap_or(settings.looks),
         taps: taps.on,
         tap_key: tap::TapKey::from_name(&taps.key).name().to_string(),
         tap_to_type: taps.to_type,
@@ -451,13 +505,11 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
         return;
     }
     let state = app.state::<AskState>();
-    // The picture goes to a model that sees; the window's words are read
-    // for a text model when the person let the taps read the window.
-    let (sees, reads, glow) = state
+    let (eyes, glow) = state
         .settings
         .lock()
-        .map(|s| (s.enabled && s.sees, s.enabled && s.taps, s.glow))
-        .unwrap_or((false, false, true));
+        .map(|s| (eyes(&s, false), s.glow))
+        .unwrap_or((Eyes::default(), true));
     let (turn, failed) = {
         let _opening = state.opening.lock().unwrap_or_else(|e| e.into_inner());
         if state
@@ -468,6 +520,7 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
         {
             return; // The keys repeating while held.
         }
+        talk::give_way(app);
         let before = LISTEN_TURN.load(Ordering::Relaxed);
         // Whatever is in front now gets the keyboard back for typing.
         let front = focus::remember();
@@ -532,18 +585,18 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
     hide_point(app);
     guide::stop_watching();
     // The window in front before the island is on it.
-    let shot = if sees || reads {
+    let shot = if eyes.window {
         eye::capture_front()
             .map_err(|e| debug_log(format!("ask: {e}")))
             .ok()
     } else {
         None
     };
-    let looked = sees && shot.is_some();
+    let looked = eyes.picture && shot.is_some();
     if let (Ok(mut moment), Some(shot)) = (state.moment.lock(), shot) {
         moment.window = Some((shot.app, shot.title));
         moment.sharp = Some(shot.sharp);
-        if sees {
+        if eyes.picture {
             moment.screen = Some(shot.screen);
         }
     }
@@ -560,6 +613,10 @@ fn pressed<R: Runtime>(app: &AppHandle<R>, opened: Opened) {
             tapped: opened == Opened::Tapped,
         },
     );
+    // Not when the keys came up while the screen was being read.
+    if LISTEN_TURN.load(Ordering::Relaxed) == turn {
+        bubble_listens(app, true);
+    }
     // Reading Explorer's selection takes a moment; the island is up already.
     let files = crate::ring::selected_files();
     if let Ok(mut moment) = state.moment.lock() {
@@ -630,9 +687,18 @@ fn summoned<R: Runtime>(app: &AppHandle<R>, tap: tap::Tap, asked: bool) {
     guide::stop_watching();
     let front = focus::remember();
     let monitor = monitor_at_pointer(app);
-    let shot = eye::capture_front()
-        .map_err(|e| debug_log(format!("ask: {e}")))
-        .ok();
+    let eyes = state
+        .settings
+        .lock()
+        .map(|s| eyes(&s, true))
+        .unwrap_or_default();
+    let shot = if eyes.window {
+        eye::capture_front()
+            .map_err(|e| debug_log(format!("ask: {e}")))
+            .ok()
+    } else {
+        None
+    };
     let looked = shot.is_some();
     let (app_name, title) = shot
         .as_ref()
@@ -823,6 +889,9 @@ fn tell<R: Runtime, S: Serialize + Clone>(
 #[tauri::command]
 pub fn ask_window_ready<R: Runtime>(app: AppHandle<R>, window: tauri::WebviewWindow<R>) {
     let label = window.label().to_string();
+    if label == LABEL {
+        still::begin_again();
+    }
     let waiting = match TOLD.lock() {
         Ok(mut told) => {
             if !told.ready.contains(&label) {
@@ -1017,7 +1086,15 @@ fn show_glow<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// The bubble glows while Ask ZOOD listens. Told by name: a page hears only
+/// what is sent to its own window, not what the island and the glow are told.
+fn bubble_listens<R: Runtime>(app: &AppHandle<R>, on: bool) {
+    let _ = app.emit_to(crate::presence::BUBBLE_LABEL, LISTEN_EVENT, on);
+}
+
+/// Listening is over, however it ended.
 fn hide_glow<R: Runtime>(app: &AppHandle<R>) {
+    bubble_listens(app, false);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(window) = handle.get_webview_window(GLOW_LABEL) {
@@ -1108,6 +1185,7 @@ fn let_go<R: Runtime>(app: &AppHandle<R>, state: &AskState) -> focus::Front {
             let _ = window.set_focusable(false);
         }
     }
+    still::works_in(&front.0);
     front.0
 }
 
@@ -1238,7 +1316,9 @@ pub async fn ask_microphones() -> Vec<ear::Microphone> {
 /// What the person said, as text: the recording made ready (`clean.rs`)
 /// and read by a model that hears, told the person's own `words` first —
 /// names and terms it would not know — then tidied, and any of those words
-/// it still misheard put right (`words.rs`).
+/// it still misheard put right (`words.rs`). `langs` holds it to the
+/// language of a question just asked (`talk::spoken_in`); without it the
+/// model chooses freely, as for any request.
 #[tauri::command]
 pub async fn ask_transcribe<R: Runtime>(
     app: AppHandle<R>,
@@ -1247,17 +1327,71 @@ pub async fn ask_transcribe<R: Runtime>(
     id: String,
     model: String,
     words: Option<Vec<String>>,
+    langs: Option<Vec<String>>,
 ) -> Result<String, String> {
-    if !ai::model_spec(&model)?.hears {
-        return Err("E_ARGS: that model does not hear".to_string());
-    }
     let sound = state
         .moment
         .lock()
         .ok()
         .and_then(|m| m.sound.clone())
         .ok_or_else(|| "E_ASK: nothing was heard".to_string())?;
-    let words = words.unwrap_or_default();
+    words_in(
+        &app,
+        &ai_state,
+        sound,
+        id,
+        model,
+        words.unwrap_or_default(),
+        langs.unwrap_or_default(),
+    )
+    .await
+}
+
+/// `sound` as text, held to the languages an answer can be in when they are
+/// known (`talk::spoken_in`): the island's words, and the chat's (`talk.rs`).
+///
+/// Held to Arabic, an English "no" was once written «نعم» (1 of 12 speakers,
+/// 2026-12-31), and a yes is what lets something be done. So a lone «نعم» is
+/// read once more as English, and where that says "no", nothing was heard:
+/// the person is asked again.
+async fn words_in<R: Runtime>(
+    app: &AppHandle<R>,
+    ai_state: &State<'_, AiState>,
+    sound: ear::Sound,
+    id: String,
+    model: String,
+    words: Vec<String>,
+    langs: Vec<String>,
+) -> Result<String, String> {
+    let held = talk::spoken_in(&langs);
+    let again = (sound.clone(), id.clone(), model.clone(), words.clone());
+    let heard = words_of(app, ai_state, sound, id, model, words, held).await?;
+    if !talk::a_yes_to_check(&langs, &heard) {
+        return Ok(heard);
+    }
+    let (sound, id, model, words) = again;
+    let english = talk::spoken_in(&["en".to_string()]);
+    let other = words_of(app, ai_state, sound, id, model, words, english).await?;
+    Ok(if talk::says_no(&other) {
+        String::new()
+    } else {
+        heard
+    })
+}
+
+/// One reading of `sound`, held to `grammar` when there is one.
+async fn words_of<R: Runtime>(
+    app: &AppHandle<R>,
+    ai_state: &State<'_, AiState>,
+    sound: ear::Sound,
+    id: String,
+    model: String,
+    words: Vec<String>,
+    grammar: Option<String>,
+) -> Result<String, String> {
+    if !ai::model_spec(&model)?.hears {
+        return Err("E_ARGS: that model does not hear".to_string());
+    }
     let samples =
         tauri::async_runtime::spawn_blocking(move || clean::for_model(&sound.samples, sound.rate))
             .await
@@ -1266,7 +1400,7 @@ pub async fn ask_transcribe<R: Runtime>(
         id,
         model,
         messages: transcribe_messages(&words),
-        grammar: None,
+        grammar,
         max_tokens: 400,
         context_tokens: Some(4096),
         keep_instructions: false,
@@ -1276,7 +1410,7 @@ pub async fn ask_transcribe<R: Runtime>(
             samples,
         }],
     };
-    let heard = ai::run(&app, &ai_state, request).await?;
+    let heard = ai::run(app, ai_state, request).await?;
     Ok(words::apply_custom_words(
         &words::tidy(&clean_transcript(&heard.text)),
         &words,
@@ -1433,6 +1567,47 @@ pub fn ask_moment(state: State<'_, AskState>) -> MomentView {
     }
 }
 
+/// The most files measured for one question.
+const MOST_SIZED: usize = 500;
+
+/// A selected file and its size; no size for a folder, or for a file that
+/// has gone or cannot be read.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct SizedFile {
+    pub name: String,
+    pub bytes: Option<u64>,
+}
+
+fn sizes_of(files: &[PathBuf]) -> Vec<SizedFile> {
+    files
+        .iter()
+        .take(MOST_SIZED)
+        .filter_map(|path| {
+            Some(SizedFile {
+                name: path.file_name()?.to_string_lossy().into_owned(),
+                bytes: std::fs::metadata(path)
+                    .ok()
+                    .filter(|found| found.is_file())
+                    .map(|found| found.len()),
+            })
+        })
+        .collect()
+}
+
+/// How big the selected files are, read from the disk when it is asked.
+/// Off the main thread: they may be on a slow drive of the network.
+#[tauri::command(async)]
+pub fn ask_file_sizes(state: State<'_, AskState>) -> Vec<SizedFile> {
+    let files = state
+        .moment
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .files
+        .clone()
+        .unwrap_or_default();
+    sizes_of(&files)
+}
+
 /// The window in front at the tap, as a PNG, for the island to read its
 /// words with the app's own recogniser when the model reads text only.
 /// Encoded off the main thread, and without holding the moment meanwhile.
@@ -1469,6 +1644,7 @@ pub async fn ask_paste<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     text: String,
+    act: Act,
 ) -> Result<(), String> {
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: pasting is on Windows and macOS".to_string());
@@ -1481,7 +1657,7 @@ pub async fn ask_paste<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(220));
-        hands::paste(&text)
+        hands::paste(&text, act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
@@ -1495,6 +1671,7 @@ pub async fn ask_shortcut<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     name: String,
+    act: Act,
 ) -> Result<(), String> {
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: shortcuts are on Windows and macOS".to_string());
@@ -1506,7 +1683,7 @@ pub async fn ask_shortcut<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(220));
-        hands::shortcut(&name)
+        hands::shortcut(&name, act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
@@ -1536,7 +1713,9 @@ pub fn ask_step_tool<R: Runtime>(
     state: State<'_, AskState>,
     tool: String,
     files: Option<Vec<String>>,
+    act: Act,
 ) -> Result<StepTool, String> {
+    act.wanted()?;
     let tool = crate::quick::TOOLS
         .iter()
         .find(|t| **t == tool)
@@ -1571,7 +1750,7 @@ pub fn ask_step_tool<R: Runtime>(
         return Err("E_ASK: no files were selected".to_string());
     }
     let count = files.len();
-    let ticket = crate::quick::request_for_ask(&app, tool, files);
+    let ticket = crate::quick::request_for_ask(&app, tool, files, act.number());
     Ok(StepTool { ticket, count })
 }
 
@@ -1598,12 +1777,12 @@ pub async fn ask_open<R: Runtime>(
 /// app was in front when the keys went down — with Tab between them, as if
 /// typed by hand. The island confirmed them with the person first.
 #[tauri::command]
-pub fn ask_type<R: Runtime>(
+pub async fn ask_type<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
     parts: Vec<String>,
+    act: Act,
 ) -> Result<(), String> {
-    use crate::remote::input::{perform, Act, Named};
     if !crate::remote::input::AVAILABLE {
         return Err("E_ASK: typing is on Windows and macOS".to_string());
     }
@@ -1619,19 +1798,14 @@ pub fn ask_type<R: Runtime>(
         .collect();
     let front = let_go(&app, &state);
     ask_hide(app.clone(), state);
-    std::thread::spawn(move || {
+    // Answered once it is typed: until then the island listens for Stop and Esc.
+    tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(200));
-        for (i, part) in parts.into_iter().enumerate() {
-            if i > 0 {
-                perform(Act::Key(Named::Tab));
-            }
-            if !part.is_empty() {
-                perform(Act::Text(part));
-            }
-        }
-    });
-    Ok(())
+        hands::type_parts(parts, act)
+    })
+    .await
+    .map_err(|e| format!("E_ASK: {e}"))?
 }
 
 /// Undoes the draft just pasted, in the app it went to, so Write it again
@@ -1640,12 +1814,13 @@ pub fn ask_type<R: Runtime>(
 pub async fn ask_undo<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AskState>,
+    act: Act,
 ) -> Result<(), String> {
     let front = let_go(&app, &state);
     tauri::async_runtime::spawn_blocking(move || {
         focus::restore(&front);
         std::thread::sleep(Duration::from_millis(150));
-        hands::undo()
+        hands::undo(act)
     })
     .await
     .map_err(|e| format!("E_ASK: {e}"))?
@@ -1767,6 +1942,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_size_is_read_from_the_file_or_not_given() {
+        let dir = std::env::temp_dir().join(format!(
+            "zood-ask-sizes-{}",
+            crate::remote::seal::random_id()
+        ));
+        std::fs::create_dir_all(dir.join("Folder")).unwrap();
+        std::fs::write(dir.join("عقد.pdf"), vec![0u8; 3000]).unwrap();
+        let asked = ["عقد.pdf", "Folder", "gone.pdf"].map(|name| dir.join(name));
+        let sizes = sizes_of(&asked);
+        std::fs::remove_dir_all(&dir).unwrap();
+        let bytes: Vec<_> = sizes.iter().map(|one| one.bytes).collect();
+        assert_eq!(bytes, [Some(3000), None, None]);
+        assert_eq!(sizes[0].name, "عقد.pdf");
+        assert_eq!(sizes_of(&vec![dir; MOST_SIZED + 5]).len(), MOST_SIZED);
+    }
+
+    #[test]
     fn settings_that_cannot_be_written_say_so() {
         let dir = std::env::temp_dir().join(format!(
             "zood-ask-settings-{}",
@@ -1829,6 +2021,47 @@ mod tests {
         assert!(old.tap_speaks && old.glow && !old.tap_to_type);
         let choice: TapChoice = serde_json::from_str(r#"{"on":true,"key":"right-alt"}"#).unwrap();
         assert!(choice.to_type && !choice.speak);
+    }
+
+    #[test]
+    fn nothing_is_looked_at_once_the_person_turned_it_off() {
+        let on = Settings {
+            enabled: true,
+            sees: true,
+            taps: true,
+            ..Settings::default()
+        };
+        for tapped in [false, true] {
+            assert_eq!(
+                eyes(&on, tapped),
+                Eyes {
+                    window: true,
+                    picture: true
+                }
+            );
+            // The interface sends `sees` off with it; a tap never asked either.
+            for sees in [false, true] {
+                let off = Settings {
+                    looks: false,
+                    sees,
+                    ..on.clone()
+                };
+                assert_eq!(eyes(&off, tapped), Eyes::default());
+            }
+        }
+        let reads = Settings { sees: false, ..on };
+        assert_eq!(
+            eyes(&reads, false),
+            Eyes {
+                window: true,
+                picture: false
+            }
+        );
+        // Settings kept before the switch was sent: as they were.
+        let old: Settings =
+            serde_json::from_str(r#"{"enabled":true,"shortcut":"x","sees":false,"taps":true}"#)
+                .unwrap();
+        assert!(old.looks);
     }
 
     #[test]

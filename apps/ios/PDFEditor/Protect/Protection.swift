@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import WarraqCore
 
 /// What protects a document, and the three operations that change it — all of
@@ -16,6 +17,25 @@ import WarraqCore
 /// document written whole and `DocumentModel.replace` takes it; the file on
 /// disk is untouched until the person saves, as with every other tool.
 enum Protect {
+    /// A file that opened with `password` asks everybody for one. A file
+    /// protected only against changes opens without any, and `password` is nil.
+    static func asks(_ password: String?) -> Bool { password?.isEmpty == false }
+
+    /// What is taken out of a protected file is a new file, without its
+    /// protection (as on the computer). It has to be said where the new file
+    /// is handed over: nothing said so, and the pages of a contract that asks
+    /// for a password could be sent on by a person who believed they did too.
+    static func opensBare(takenFrom name: String) -> LocalizedStringKey {
+        "“\(name)” asks for a password. What was taken from it opens without one."
+    }
+
+    /// The same of pages put into a document that asks for no password.
+    static func opensBare(insertedFrom names: [String], into document: String, locale: Locale) -> LocalizedStringKey {
+        if names.count == 1 { return "“\(names[0])” asks for a password. Its pages in “\(document)” open without one." }
+        let list = names.formatted(.list(type: .and).locale(locale))
+        return "\(list) ask for a password. What was taken from them opens without one."
+    }
+
     /// What a reader may do without the owner password. The same three choices
     /// the desktop offers, so a document protected here says the same thing
     /// there.

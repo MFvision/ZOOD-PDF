@@ -382,16 +382,28 @@ pub fn locate_pdfium<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     candidates.into_iter().find(|dir| has_library(dir))
 }
 
+/// The folder PDFium may be loaded from: the app's own copy. Only a build
+/// made to be worked on takes another one that is named from outside
+/// (`PDFIUM_LIB_DIR`), so a developer can test it. A library runs with all the
+/// app may do, and the app a person has loads none but its own.
+fn pdfium_folder(own: Option<PathBuf>, named: Option<PathBuf>) -> Option<PathBuf> {
+    named
+        .filter(|dir| cfg!(debug_assertions) && dir.is_absolute())
+        .or(own)
+}
+
 /// Points `warraq_render` at the bundled PDFium and starts the core thread.
-/// An existing `PDFIUM_LIB_DIR` wins, so a developer can test another build.
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> CoreBridge {
-    if std::env::var_os("PDFIUM_LIB_DIR").is_none() {
-        match locate_pdfium(app) {
-            Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
-            None => eprintln!(
+    let named = std::env::var_os("PDFIUM_LIB_DIR").map(PathBuf::from);
+    match pdfium_folder(locate_pdfium(app), named) {
+        Some(dir) => std::env::set_var("PDFIUM_LIB_DIR", &dir),
+        None => {
+            // Whatever was named there is not ours.
+            std::env::remove_var("PDFIUM_LIB_DIR");
+            eprintln!(
                 "warraq: no {PDFIUM_LIB_FILE} found next to the app; \
                  falling back to the pure-Rust renderer"
-            ),
+            );
         }
     }
     CoreBridge::start()
@@ -519,6 +531,26 @@ pub fn doc_page_size(
     })
 }
 
+/// Every page's size, in one answer: what opening a file needs. The interface
+/// asked page by page, one trip between the window and the core for each, so
+/// a 2,000-page file made 2,000 of them before its first page showed.
+#[tauri::command(async)]
+pub fn doc_page_sizes(bridge: State<'_, CoreBridge>, handle: u32) -> Result<Vec<[f32; 2]>, String> {
+    bridge.with_document(handle, page_sizes)
+}
+
+/// [`doc_page_sizes`], without the bridge.
+pub fn page_sizes(document: &Document) -> Result<Vec<[f32; 2]>, String> {
+    (0..document.page_count())
+        .map(|index| {
+            document
+                .page_size(index)
+                .map(|(w, h)| [w, h])
+                .map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
 /// RGBA8 page bitmap as a raw IPC body: see [`encode_bitmap`].
 #[tauri::command(async)]
 pub fn doc_render_page(
@@ -633,6 +665,27 @@ pub fn core_engine(bridge: State<'_, CoreBridge>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Tests are built to be worked on, so the folder named from outside
+    /// counts here; `own_libraries.rs` reads what the released app does.
+    #[test]
+    fn pdfium_is_taken_from_the_apps_own_folder() {
+        let (own, named) = (std::env::temp_dir(), std::env::temp_dir().join("other"));
+        let folder = super::pdfium_folder;
+        assert_eq!(folder(None, None), None);
+        assert_eq!(folder(Some(own.clone()), None), Some(own.clone()));
+        for here in ["", ".", "pdfium"] {
+            assert_eq!(folder(None, Some(here.into())), None, "{here}");
+            assert_eq!(
+                folder(Some(own.clone()), Some(here.into())),
+                Some(own.clone()),
+                "{here}"
+            );
+        }
+        let taken = folder(Some(own.clone()), Some(named.clone()));
+        let expected = if cfg!(debug_assertions) { named } else { own };
+        assert_eq!(taken, Some(expected));
+    }
+
     #[test]
     fn the_debug_file_is_only_ever_one_named_by_an_absolute_path() {
         assert_eq!(super::debug_log_path(None), None);
@@ -776,6 +829,9 @@ pub struct ParagraphDto {
     pub movable: bool,
     pub added: bool,
     pub run: Option<f32>,
+    /// How far outside the box its letters and marks are drawn from: past
+    /// the left, top, right and bottom edge. See `paragraph_reach`.
+    pub reach: [f32; 4],
 }
 
 #[tauri::command(async)]
@@ -791,11 +847,14 @@ pub fn doc_paragraphs(
         let fonts = document
             .paragraph_fonts(index as usize)
             .map_err(|e| e.to_string())?;
+        let reach = document
+            .paragraph_reach(index as usize)
+            .map_err(|e| e.to_string())?;
         Ok(paragraphs
             .into_iter()
-            .zip(fonts)
+            .zip(fonts.into_iter().zip(reach))
             .enumerate()
-            .map(|(i, (p, font))| ParagraphDto {
+            .map(|(i, (p, (font, reach)))| ParagraphDto {
                 index: i,
                 text: p.text,
                 x: p.bbox.0,
@@ -827,6 +886,7 @@ pub fn doc_paragraphs(
                 movable: font.movable,
                 added: font.added,
                 run: font.run,
+                reach,
             })
             .collect())
     })

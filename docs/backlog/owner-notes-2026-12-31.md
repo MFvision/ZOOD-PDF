@@ -15,6 +15,9 @@ it can be done again.
 
 ## N1. On a scanned form, nothing finds the places to fill
 
+**Built on 2026-12-31**, waiting for its check: see `docs/HANDOVER.md`, "A scanned form is filled in
+from My details". What follows is the problem as it was found.
+
 **What he said.** The form was all pictures, so autofill could not understand it. The iPhone
 does: it takes the blank spaces and turns them into things to fill in.
 

@@ -4,6 +4,7 @@ import SwiftUI
 enum DocumentAction {
     case find, goToPage, nextPage, previousPage
     case toggleThumbnails, toggleNight, toggleReader, showPages
+    case redact, prepareForm, signatures
     case export, protect, save
 }
 
@@ -45,6 +46,12 @@ struct DocumentCommands: Commands {
             item("Night Mode", .toggleNight, "n", [.command, .option])
             item("Reader Mode", .toggleReader, "r", [.command, .option])
             item("Pages…", .showPages, "p", [.command, .option])
+            Divider()
+            // In the toolbar's More menu alone these keys did nothing: that
+            // menu is not made until it is opened (iPad, 2027-01-01).
+            item("Redact", .redact, "r", [.command, .shift])
+            item("Prepare form", .prepareForm, "p", [.command, .shift])
+            item("Signatures…", .signatures, "d", [.command, .shift])
             Divider()
             item("Export…", .export, "e", [.command, .shift])
             item("Protect…", .protect, "l", [.command, .shift])

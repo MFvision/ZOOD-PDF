@@ -219,6 +219,18 @@
   stroke-width: 1.5;
 }
 
+.present-note {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: 0;
+  margin: 0;
+  padding-inline: var(--space-6);
+  transform: translateY(-50%);
+  color: rgb(255 255 255 / 80%);
+  font-size: var(--text-title2);
+  text-align: center;
+}
+
 .present-black {
   position: absolute;
   inset: 0;

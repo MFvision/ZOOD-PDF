@@ -22,25 +22,27 @@
 //! moved in place would vanish at the clip's edge. Its show operators are
 //! emptied where they are and written again in a block, with the same
 //! operands, the same font and the same state round them (`lift`): the same
-//! glyphs, in the same places, before the block's `cm` moves them.
+//! glyphs, in the same places, before the block's `cm` moves them. The lines
+//! under its words and through them are taken up with it (`word_lines`).
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Object, ObjectId};
-use warraq_text::{
-    layout_paragraph, typed_lines, Alignment, Direction, LayoutBox, LayoutStyle, Shaper,
-};
+use warraq_text::{Alignment, Direction};
 
-use crate::fonts::{embed_subset_font, FontSubset};
 use crate::frame::Frame;
-use crate::ops::{mark_page_objects, subset_name};
-use crate::ownfont::OwnFont;
-use crate::page_text::{resolve, At, Block, Edits, Ink, PageText, Run};
+use crate::ops::mark_page_objects;
+use crate::page_text::{At, Block, Edits, Ink, PageText, Run, Strength, UNSEEN};
 use crate::pagework::name;
-use crate::show::{show_line, ShownLine};
+use crate::said::Said;
 use crate::text_walk::Matrix;
+use crate::word_lines::{Drawing, NewLine, WordLines};
+use crate::word_shapes::WordShape;
 use crate::{Error, PdfDocument, Result};
+
+mod drawn;
+use drawn::Drawn;
 
 /// The tag of a block's marked-content sequence.
 pub(crate) const TAG: &[u8] = b"WarraqText";
@@ -53,8 +55,6 @@ const MAX_LEADING: f32 = 1.0e4;
 /// is long full.
 const MAX_LINES: usize = 10_000;
 const MAX_BREAKS: i64 = 1_000;
-/// How thick the outline of synthetic bold is, as a share of the font size.
-const SYNTHETIC_BOLD_STROKE: f32 = 0.035;
 /// What one paragraph takes at most when it is written again, in bytes, and
 /// the graphics states made for it: more than any page's own content. Letters
 /// each drawn under a transform of its own, with dozens of states in effect
@@ -77,7 +77,11 @@ pub struct Layout {
     /// From one baseline to the next.
     pub leading: Option<f32>,
     pub alignment: Option<Alignment>,
+    /// At which edge its lines start: at the right one in a text from there.
     pub direction: Option<Direction>,
+    /// Which way its words run where it is not that: an English sentence in the
+    /// place of an Arabic one.
+    pub words: Option<Direction>,
     /// How many breaks the text has of its own after each line but the last:
     /// none where a line only ran out of room, two where a blank one follows.
     /// Empty when that is not known, or there is none.
@@ -106,7 +110,7 @@ impl Layout {
             Ok(b"Justify") => Some(Alignment::Justify),
             _ => None,
         };
-        let direction = match properties.get(b"Dir").and_then(Object::as_name) {
+        let way = |key: &[u8]| match properties.get(key).and_then(Object::as_name) {
             Ok(b"RTL") => Some(Direction::Rtl),
             Ok(b"LTR") => Some(Direction::Ltr),
             _ => None,
@@ -127,7 +131,8 @@ impl Layout {
             edges,
             leading,
             alignment,
-            direction,
+            direction: way(b"Dir"),
+            words: way(b"Words"),
             breaks,
         }
     }
@@ -148,10 +153,14 @@ impl Layout {
                 Alignment::Justify => "/A/Justify",
             });
         }
-        if let Some(d) = self.direction {
-            out.push_str(match d {
-                Direction::Rtl => "/Dir/RTL",
-                Direction::Ltr => "/Dir/LTR",
+        for (key, way) in [("/Dir", self.direction), ("/Words", self.words)] {
+            out.push_str(match way {
+                Some(_) => key,
+                None => continue,
+            });
+            out.push_str(match way {
+                Some(Direction::Rtl) => "/RTL",
+                _ => "/LTR",
             });
         }
         if self.breaks.iter().any(|n| *n > 0) {
@@ -234,75 +243,11 @@ pub struct TextRun {
     pub block: Option<u32>,
 }
 
-/// What new words are drawn in.
-pub enum Face<'a> {
-    /// The font the text is set in already, by that font's own codes.
-    Own(Box<OwnFont>),
-    /// A font file: shaped, and embedded as a subset. `bold` draws the
-    /// letters heavier than the face is.
-    Given {
-        font: &'a [u8],
-        shaper: Box<Shaper<'a>>,
-        bold: bool,
-    },
-}
-
-impl<'a> Face<'a> {
-    pub fn given(font: &'a [u8], bold: bool) -> Result<Face<'a>> {
-        let shaper = Shaper::new(font).map_err(|e| Error::Font(e.to_string()))?;
-        Ok(Face::Given {
-            font,
-            shaper: Box::new(shaper),
-            bold,
-        })
-    }
-
-    /// How wide `text` is on one line, for a size of 1: the widest of its
-    /// lines when it has breaks of its own.
-    pub fn width(&self, text: &str) -> f32 {
-        match self {
-            Face::Own(own) => own.width(text),
-            Face::Given { shaper, .. } => typed_lines(text)
-                .into_iter()
-                .map(|line| {
-                    let glyphs = shaper.shape_line(line);
-                    glyphs.iter().map(|g| g.x_advance).sum::<f32>() / 1000.0
-                })
-                .fold(0.0, f32::max),
-        }
-    }
-
-    /// How many lines `text` takes, wrapped at `width` for a size of 1, its
-    /// blank ones among them.
-    pub fn lines(&self, text: &str, width: f32) -> usize {
-        match self {
-            Face::Own(own) => own.lines(text, width).last().map_or(0, |l| l.row + 1),
-            Face::Given { shaper, .. } => layout_paragraph(
-                shaper,
-                text,
-                &LayoutBox {
-                    left: 0.0,
-                    right: width * 1000.0,
-                    first_baseline: 0.0,
-                },
-                &LayoutStyle {
-                    font_size: 1000.0,
-                    leading: -1000.0,
-                    direction: Direction::Ltr,
-                    alignment: Alignment::Start,
-                },
-            )
-            .last()
-            .map_or(0, |l| l.row + 1),
-        }
-    }
-}
-
 /// New words, and how they are set. Places are in the frame the text is
 /// upright in: points, y down, `upright` taking it to the page as shown.
 pub struct NewText<'a> {
-    pub text: &'a str,
-    pub face: &'a Face<'a>,
+    pub said: &'a Said<'a>,
+    /// The size most of them are set in: that of a look is told by it.
     pub size: f32,
     pub leading: f32,
     /// The left and right edges the words are wrapped and set between.
@@ -313,8 +258,9 @@ pub struct NewText<'a> {
     /// Whether the edges are the block's from now on. A line that ran on into
     /// the room beside it is measured again the next time.
     pub keep_edges: bool,
-    /// Red, green and blue from 0 to 1; without it the words are painted as
-    /// the ones they replace, or black.
+    /// Red, green and blue from 0 to 1, for words that look like none of the
+    /// page's; without it these are painted as most of the ones they replace,
+    /// or black.
     pub color: Option<[f32; 3]>,
     pub upright: Matrix,
     /// How far across and down the page as shown they are moved, from where
@@ -459,15 +405,6 @@ fn no_block(id: u32) -> Error {
     Error::Edit(format!("there is no block of text {id} on the page"))
 }
 
-/// How strongly something is painted, and how it mixes with what it is
-/// painted on; `None` where it simply covers it.
-#[derive(Debug, Clone, PartialEq)]
-struct Strength {
-    fill: f32,
-    stroke: f32,
-    blend: Option<Object>,
-}
-
 /// A form's resource: its category, the stream that names it, and its name.
 type Named = (&'static [u8], usize, Vec<u8>);
 
@@ -555,6 +492,7 @@ impl<'a> Lift<'a> {
             b"gs" => Some(b"ExtGState"),
             b"cs" | b"CS" => Some(b"ColorSpace"),
             b"scn" | b"SCN" => Some(b"Pattern"),
+            b"Do" => Some(b"XObject"),
             _ => None,
         };
         let held = op.operands.len().checked_sub(1).and_then(|k| op.name(k));
@@ -587,8 +525,11 @@ impl<'a> Lift<'a> {
             Some(outside) => self.operators(outside)?,
             None => false,
         };
+        // Words that are painted as what was seen through a mask of them have
+        // none.
+        let bare = ink.mask.is_none() && (masked || ink.masked);
         for at in ink.general.iter() {
-            if masked && ink.mask.is_none() {
+            if bare {
                 self.without_mask(*at)?;
             } else {
                 self.operator(*at)?;
@@ -607,6 +548,12 @@ impl<'a> Lift<'a> {
         let (Some(state), Some(named)) = (state, named) else {
             return self.operator(at);
         };
+        if state
+            .iter()
+            .all(|(key, _)| key == b"SMask" || key == b"Type")
+        {
+            return Ok(());
+        }
         let key = (b"SMask".as_slice(), at.stream, named.to_vec());
         let known = self.names.get(&key).cloned();
         let brought = match known {
@@ -623,38 +570,6 @@ impl<'a> Lift<'a> {
         Ok(())
     }
 
-    /// How strongly a run is painted. A transparency group is painted as one
-    /// with the strength outside it, and what is in it starts again from
-    /// full.
-    fn strength(&self, ink: &Ink) -> Strength {
-        let mut own = Strength {
-            fill: 1.0,
-            stroke: 1.0,
-            blend: None,
-        };
-        for at in ink.general.iter() {
-            let Some(state) = self.page.state(&self.pdf.doc, *at) else {
-                continue;
-            };
-            let held = |key: &[u8]| state.get(key).ok().map(|v| resolve(&self.pdf.doc, v));
-            let share = |key: &[u8]| (held(key)?.as_float().ok()).map(|v: f32| v.clamp(0.0, 1.0));
-            own.fill = share(b"ca").unwrap_or(own.fill);
-            own.stroke = share(b"CA").unwrap_or(own.stroke);
-            if let Some(blend) = held(b"BM") {
-                let covers =
-                    matches!(blend, Object::Name(n) if n == b"Normal" || n == b"Compatible");
-                own.blend = (!covers).then(|| blend.clone());
-            }
-        }
-        if let Some(outside) = &ink.outside {
-            let outer = self.strength(outside);
-            own.fill *= outer.fill;
-            own.stroke *= outer.fill;
-            own.blend = own.blend.or(outer.blend);
-        }
-        own
-    }
-
     /// The general graphics state a run is painted under. Faded words out of
     /// a group are given the strength of both: replayed one after the other,
     /// the state inside the group would undo the one outside it.
@@ -663,11 +578,28 @@ impl<'a> Lift<'a> {
         let Some(outside) = &ink.outside else {
             return Ok(());
         };
-        let outer = self.strength(outside);
+        let outer = self.page.strength(outside);
         if outer.fill == 1.0 && outer.blend.is_none() {
             return Ok(());
         }
-        let strength = self.strength(ink);
+        let strength = self.page.strength(ink);
+        self.strength(strength)
+    }
+
+    /// Full strength after the state of `ink`, where that shows nothing.
+    fn seen(&mut self, ink: &Ink) -> Result<()> {
+        let strength = self.page.strength(ink);
+        if strength.fill > UNSEEN {
+            return Ok(());
+        }
+        self.strength(Strength {
+            fill: 1.0,
+            stroke: 1.0,
+            ..strength
+        })
+    }
+
+    fn strength(&mut self, strength: Strength) -> Result<()> {
         let known = self.states.iter().find(|(s, _)| *s == strength);
         let state = match known {
             Some((_, name)) => name.clone(),
@@ -757,6 +689,31 @@ impl<'a> Lift<'a> {
         Ok(())
     }
 
+    /// What words that are unseen are seen as, drawn as it was.
+    fn shape(&mut self, shape: &WordShape) -> Result<()> {
+        let ctm = shape.ctm.then(self.from_user);
+        if !finite(ctm) {
+            return Err(Error::Edit("the text cannot be placed".into()));
+        }
+        self.text("q\n");
+        self.under(ctm, &shape.around)?;
+        if let Some(form) = shape.form() {
+            self.operator(form)?;
+        }
+        if let Some(path) = shape.path() {
+            if path.fills() {
+                self.colour(path.fill, "0 g\n")?;
+            }
+            if path.strokes() {
+                self.colour(path.stroke, "0 G\n")?;
+            }
+            self.out.extend_from_slice(self.page.shape_bytes(shape));
+            self.out.push(b'\n');
+        }
+        self.text("Q\n");
+        Ok(())
+    }
+
     /// The glyphs of a run, shown where the pen is.
     fn show(&mut self, run: &Run) {
         let Some(op) = self.page.op(run.at) else {
@@ -799,10 +756,14 @@ impl<'a> Lift<'a> {
         let placed = |n: usize| n == 0 || page.runs[runs[n]].lead != page.runs[runs[n - 1]].lead;
         let together = |a: &Run, b: &Run| {
             a.ctm == b.ctm
+                && a.shape == b.shape
                 && a.ink.general == b.ink.general
                 && a.ink.mask == b.ink.mask
                 && a.ink.outside == b.ink.outside
         };
+        // What the unseen ones are seen as goes with them, each drawn right
+        // before its words, as it was.
+        let mut shapes = page.shapes_of(runs);
         // Where each sequence starts and ends among the runs, and whether
         // one text object holds it.
         let mut object = 0;
@@ -863,6 +824,17 @@ impl<'a> Lift<'a> {
                 if !finite(ctm) {
                     return Err(Error::Edit("the text cannot be placed".into()));
                 }
+                if !shapes.is_empty() {
+                    let more = (n + 1..runs.len())
+                        .take_while(|&m| !placed(m))
+                        .map(|m| runs[m]);
+                    let its = std::iter::once(k).chain(more);
+                    for number in its.filter_map(|k| page.runs[k].shape) {
+                        if let Some(shape) = shapes.take(&number).and_then(|n| page.shapes.get(n)) {
+                            self.shape(shape)?;
+                        }
+                    }
+                }
                 self.text("q\n");
                 self.under(ctm, &run.ink)?;
                 self.text("BT\n");
@@ -894,6 +866,81 @@ impl<'a> Lift<'a> {
             self.text("ET\nQ\n");
         }
         self.close(&mut around, 0);
+        Ok(())
+    }
+
+    /// Draws lines of the page again, `each` of them in the state it was
+    /// painted in. They say nothing to whoever has the page read out.
+    fn lines<T: Copy>(
+        &mut self,
+        lines: &[T],
+        each: impl Fn(&mut Self, T) -> Result<()>,
+    ) -> Result<()> {
+        if lines.is_empty() {
+            return Ok(());
+        }
+        self.text("/Artifact BMC\n");
+        for line in lines {
+            if self.out.len() > MAX_LIFTED {
+                return Err(too_long());
+            }
+            self.text("q\n");
+            each(self, *line)?;
+            self.text("Q\n");
+        }
+        self.text("EMC\n");
+        Ok(())
+    }
+
+    /// The state a line is painted in, under `ctm`.
+    fn line_state(&mut self, line: &Drawing<'_>, ctm: Matrix) -> Result<()> {
+        if !finite(ctm) {
+            return Err(Error::Edit("the text cannot be placed".into()));
+        }
+        let ink = &line.rule.ink;
+        self.under(ctm, ink)?;
+        if line.stroked {
+            self.colour(ink.stroke, "0 G\n")
+        } else {
+            self.colour(ink.fill, "0 g\n")
+        }
+    }
+
+    /// A line of the page as it was drawn.
+    fn line(&mut self, number: usize) -> Result<()> {
+        let Some(line) = self.page.drawing(number) else {
+            return Ok(());
+        };
+        self.line_state(&line, line.rule.ctm.then(self.from_user))?;
+        for bytes in [line.path, line.paint] {
+            self.out.extend_from_slice(bytes);
+            self.out.push(b'\n');
+        }
+        Ok(())
+    }
+
+    /// A line drawn like one of the page's, from one end to the other in the
+    /// block's own space.
+    fn new_line(&mut self, new: &NewLine, to_space: Matrix) -> Result<()> {
+        let Some(line) = self.page.drawing(new.like) else {
+            return Ok(());
+        };
+        let ends = [new.from, new.to].map(|x| to_space.apply(x, new.y));
+        let ([(x0, y), (x1, _)], times) = (ends, new.times);
+        let (left, right) = (x0.min(x1), x0.max(x1));
+        if line.stroked {
+            // Under a transform as large as its own was, its thickness and
+            // its dashes are in proportion.
+            let k = line.rule.ctm.then(self.from_user).scale() * times;
+            self.line_state(&line, Matrix([k, 0.0, 0.0, k, 0.0, 0.0]))?;
+            let [left, right, y] = [left, right, y].map(|v| exact(v / k));
+            self.text(&format!("{left} {y} m\n{right} {y} l\nS\n"));
+            return Ok(());
+        }
+        self.line_state(&line, Matrix::IDENTITY)?;
+        let thick = line.thick(self.from_user.scale() * times);
+        let [x, y, w, h] = [left, y - thick / 2.0, right - left, thick].map(exact);
+        self.text(&format!("{x} {y} {w} {h} re\nf\n"));
         Ok(())
     }
 
@@ -1074,12 +1121,15 @@ impl PdfDocument {
     /// Changes a paragraph's place or size, as `change` moves the page as
     /// shown: the block's own `cm`, or, for the page's own text, a new block
     /// it is taken up into. `layout` is how that one is set, in the frame
-    /// `upright` takes to the page; `cover` is painted where it was. Returns
-    /// the block's number.
+    /// `upright` takes to the page; `cover` is painted where it was. `lines`
+    /// are those of the page's under its words and through them
+    /// (`lines_beside`): they go along. Returns the block's number.
+    #[allow(clippy::too_many_arguments)]
     pub fn move_text(
         &mut self,
         page_index: usize,
         held: &Held,
+        lines: &[usize],
         layout: &Layout,
         upright: Matrix,
         change: Matrix,
@@ -1140,8 +1190,13 @@ impl PdfDocument {
         for &k in &runs {
             page.blank(&page.runs[k], &mut edits);
         }
+        page.without_shapes(&page.shapes_of(&runs), &mut edits);
+        page.without_lines(lines, &mut edits);
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
+        let (under, over) = painted_before(&page, &runs, lines, |n| *n);
+        lift.lines(&under, |lift, n| lift.line(n))?;
         lift.runs(&runs, &carried)?;
+        lift.lines(&over, |lift, n| lift.line(n))?;
         let block = written(id, &layout, matrix, &lift.out);
         self.put_change(page_id, &page, edits, cover, Some((None, block)))?;
         Ok(id)
@@ -1157,10 +1212,13 @@ impl PdfDocument {
         change: Matrix,
         edits: &mut Edits,
     ) -> Result<()> {
+        let lines = page.rules.all.iter().filter(|rule| rule.block == Some(id));
         let chosen: BTreeSet<usize> = page
             .of_block(id)
             .into_iter()
-            .flat_map(|k| [page.runs[k].ink.fill[1], page.runs[k].ink.stroke[1]])
+            .map(|k| page.seen_in(&page.runs[k]))
+            .chain(lines.map(|rule| &rule.ink))
+            .flat_map(|ink| [ink.fill[1], ink.stroke[1]])
             .flatten()
             .filter(|at| at.stream == 0)
             .map(|at| at.op)
@@ -1180,12 +1238,14 @@ impl PdfDocument {
         Ok(())
     }
 
-    /// Takes a paragraph off the page, `cover` painted where it was. Returns
-    /// how many of its show operators went.
+    /// Takes a paragraph off the page and `lines` of the page's with it, those
+    /// under its words and through them; `cover` is painted where it was.
+    /// Returns how many of its show operators went.
     pub fn delete_text(
         &mut self,
         page_index: usize,
         held: &Held,
+        lines: &[usize],
         cover: Option<&Cover>,
     ) -> Result<usize> {
         let frame = self.display_frame(page_index)?;
@@ -1193,20 +1253,23 @@ impl PdfDocument {
         let page = PageText::read_to_change(self, page_index)?;
         let cover = cover.map(|c| c.painted(&frame)).transpose()?;
         let mut edits = Edits::default();
-        let runs = take_off(self, &page, &frame, held, &mut edits)?;
+        let runs = take_off(self, &page, &frame, held, lines, &mut edits)?;
         self.put_change(page_id, &page, edits, cover, None)?;
         Ok(runs)
     }
 
     /// Draws new words as a block: in the place of `held`, whose own words
     /// go, `cover` painted where they were, or where they are told to when
-    /// there is none. A block keeps its number, its place among the page's
-    /// blocks and its own space. Returns its number and the lines drawn.
+    /// there is none; of the lines under words and through them, `under` says
+    /// which go and which are drawn with the new ones. A block keeps its
+    /// number, its place among the page's blocks and its own space. Returns
+    /// its number and the lines of text drawn.
     pub fn set_text(
         &mut self,
         page_index: usize,
         held: Option<&Held>,
         new: &NewText<'_>,
+        under: WordLines<'_>,
         cover: Option<&Cover>,
     ) -> Result<(u32, usize)> {
         let frame = self.display_frame(page_index)?;
@@ -1272,7 +1335,8 @@ impl PdfDocument {
             .invert()
             .ok_or_else(|| Error::Edit("the text cannot be placed".into()))?;
         let mut lift = Lift::new(&page, self, page_id, from_user, change);
-        lift.text("q\n");
+        let (below, above) = painted_before(&page, &runs, under.new, |line| line.like);
+        lift.lines(&below, |lift, line| lift.new_line(&line, to_space))?;
         let drawn = Drawn {
             new,
             size,
@@ -1281,9 +1345,9 @@ impl PdfDocument {
             baseline,
         };
         let written_lines = drawn.write(&mut lift, ink.as_ref())?;
-        let mut inside = lift.out;
         let lines = written_lines.len();
-        inside.extend_from_slice(b"Q");
+        lift.lines(&above, |lift, line| lift.new_line(&line, to_space))?;
+        let inside = lift.out.trim_ascii_end().to_vec();
 
         let id = block.map_or_else(|| fresh_id(&page), |b| b.id);
         let layout = Layout {
@@ -1291,6 +1355,7 @@ impl PdfDocument {
             leading: Some(leading),
             alignment: Some(new.alignment),
             direction: Some(new.direction),
+            words: new.said.way().filter(|way| *way != new.direction),
             breaks: breaks_between(written_lines.into_iter()),
         };
         let stretch = written(id, &layout, matrix, &inside);
@@ -1298,7 +1363,7 @@ impl PdfDocument {
         let place = own.map(|w| w.range.clone());
         if place.is_none() {
             if let Some(held) = held {
-                take_off(self, &page, &frame, held, &mut edits)?;
+                take_off(self, &page, &frame, held, under.gone, &mut edits)?;
             }
         }
         let block = match place {
@@ -1385,13 +1450,31 @@ fn fresh_id(page: &PageText) -> u32 {
     (1..=u32::MAX).find(|id| !used.contains(id)).unwrap_or(1)
 }
 
-/// Empties a paragraph's show operators, or takes a whole block out.
-/// Returns how many operators went.
+/// Those of `lines` that are painted before the first of `runs`, and those
+/// painted over it.
+fn painted_before<T: Copy>(
+    page: &PageText,
+    runs: &[usize],
+    lines: &[T],
+    number: impl Fn(&T) -> usize,
+) -> (Vec<T>, Vec<T>) {
+    let first = runs.first().copied().unwrap_or(0);
+    let before = |line: &T| {
+        let rule = page.rules.all.get(number(line));
+        rule.is_some_and(|rule| rule.after <= first)
+    };
+    lines.iter().copied().partition(before)
+}
+
+/// Empties a paragraph's show operators and takes `lines` of the page's off,
+/// or takes a whole block out, its lines in it. Returns how many operators
+/// went.
 fn take_off(
     pdf: &PdfDocument,
     page: &PageText,
     frame: &Frame,
     held: &Held,
+    lines: &[usize],
     edits: &mut Edits,
 ) -> Result<usize> {
     let runs = match held {
@@ -1415,6 +1498,8 @@ fn take_off(
     for &k in &runs {
         page.blank(&page.runs[k], edits);
     }
+    page.without_shapes(&page.shapes_of(&runs), edits);
+    page.without_lines(lines, edits);
     Ok(runs.len())
 }
 
@@ -1424,7 +1509,7 @@ fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
     // How many are painted in each, and the first that is.
     let mut counts: HashMap<_, (usize, usize)> = HashMap::new();
     for (n, &k) in runs.iter().enumerate() {
-        let ink = &page.runs[k].ink;
+        let ink = page.seen_in(&page.runs[k]);
         let painted = (ink.fill, ink.general.as_slice());
         counts.entry(painted).or_insert((0, n)).0 += 1;
     }
@@ -1432,135 +1517,7 @@ fn most_shared_ink(page: &PageText, runs: &[usize]) -> Option<Ink> {
     let (_, first) = counts
         .into_values()
         .max_by_key(|(n, first)| (*n, Reverse(*first)))?;
-    Some(page.runs[runs[first]].ink.as_ref().clone())
-}
-
-/// New words as they are drawn, everything in the block's own space.
-struct Drawn<'a, 'b> {
-    new: &'a NewText<'b>,
-    size: f32,
-    leading: f32,
-    edges: (f32, f32),
-    baseline: f32,
-}
-
-impl Drawn<'_, '_> {
-    /// Writes the words into `lift`, painted in `ink`; returns the row of
-    /// each line, and whether the text ends it there.
-    fn write(&self, lift: &mut Lift<'_>, ink: Option<&Ink>) -> Result<Vec<(usize, bool)>> {
-        let new = self.new;
-        if let Some(ink) = ink {
-            lift.under(Matrix::IDENTITY, ink)?;
-        }
-        let fill = |lift: &mut Lift<'_>, outline: bool| -> Result<()> {
-            if let Some(rgb) = new.color {
-                let rgb: Vec<String> = rgb.iter().map(|v| exact(v.clamp(0.0, 1.0))).collect();
-                let operator = if outline { "RG" } else { "rg" };
-                lift.text(&format!("{} {operator}\n", rgb.join(" ")));
-                return Ok(());
-            }
-            let chosen = ink.map(|i| i.fill).unwrap_or_default();
-            if !outline {
-                return lift.colour(chosen, "0 g\n");
-            }
-            // The outline in the letters' own colour: each operator as its
-            // twin for strokes.
-            let from = lift.out.len();
-            lift.colour(chosen, "0 g\n")?;
-            let written = lift.out.split_off(from);
-            lift.out.extend(as_stroke(&written)?);
-            Ok(())
-        };
-        match new.face {
-            Face::Own(own) => {
-                let lines = own.lines(new.text, (self.edges.1 - self.edges.0) / self.size);
-                if lines.is_empty() {
-                    return Ok(vec![]);
-                }
-                fill(lift, false)?;
-                let font = lift.named(b"Font", own.from, &own.resource)?;
-                // The outline of letters drawn heavier than their face.
-                let outlined = ink.filter(|i| i.strokes());
-                if let Some(ink) = outlined {
-                    lift.colour(ink.stroke, "0 G\n")?;
-                }
-                lift.text("BT\n");
-                lift.text(&format!("{} {} Tf\n", name(&font), exact(self.size)));
-                if let Some(ink) = outlined {
-                    lift.text(&format!("{} Tr\n", ink.mode));
-                }
-                let ops = own.write(
-                    &lines,
-                    self.edges,
-                    self.size,
-                    self.baseline,
-                    self.leading,
-                    new.alignment,
-                );
-                lift.out.extend(encoded(ops)?);
-                lift.text("\nET\n");
-                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
-            }
-            Face::Given { font, shaper, bold } => {
-                let area = LayoutBox {
-                    left: self.edges.0,
-                    right: self.edges.1,
-                    first_baseline: self.baseline,
-                };
-                // Lines run down the page: the step is negative where y is up.
-                let style = LayoutStyle {
-                    font_size: self.size,
-                    leading: -self.leading,
-                    direction: new.direction,
-                    alignment: new.alignment,
-                };
-                let lines = layout_paragraph(shaper, new.text, &area, &style);
-                let glyphs: Vec<_> = lines.iter().flat_map(|l| l.glyphs.clone()).collect();
-                if glyphs.is_empty() {
-                    return Ok(vec![]);
-                }
-                let subset = FontSubset::build(font, shaper, &glyphs)?;
-                let font_id = embed_subset_font(
-                    &mut lift.pdf.doc,
-                    shaper,
-                    &subset,
-                    &subset_name(font, "Warraq"),
-                );
-                let resource = lift.pdf.add_font(lift.page_id, font_id)?;
-                if *bold {
-                    fill(lift, true)?;
-                    lift.text(&format!(
-                        "{} w\n1 j\n",
-                        exact(self.size * SYNTHETIC_BOLD_STROKE)
-                    ));
-                }
-                fill(lift, false)?;
-                lift.text("BT\n");
-                lift.text(&format!("{} {} Tf\n", name(&resource), exact(self.size)));
-                if *bold {
-                    lift.text("2 Tr\n");
-                }
-                let mut ops = vec![];
-                for line in &lines {
-                    show_line(
-                        &mut ops,
-                        &subset,
-                        shaper,
-                        &ShownLine {
-                            glyphs: &line.glyphs,
-                            matrix: [1.0, 0.0, 0.0, 1.0, line.x, line.y],
-                            size: self.size,
-                            space_stretch: line.space_stretch,
-                            groups: &[],
-                        },
-                    );
-                }
-                lift.out.extend(encoded(ops)?);
-                lift.text("\nET\n");
-                Ok(lines.iter().map(|l| (l.row, l.ends)).collect())
-            }
-        }
-    }
+    Some(page.seen_in(&page.runs[runs[first]]).as_ref().clone())
 }
 
 /// Fill colour operators as their stroke twins (`rg` → `RG`…), so an
@@ -1648,6 +1605,7 @@ mod tests {
             leading: Some(14.4),
             alignment: Some(Alignment::Justify),
             direction: Some(Direction::Rtl),
+            words: Some(Direction::Ltr),
             breaks: vec![0, 2, 1],
         };
         let read = |s: &str| {
@@ -1661,7 +1619,7 @@ mod tests {
         assert_eq!(read("/L 14.4").leading, Some(14.4));
         assert_eq!(read(""), Layout::default());
         assert_eq!(
-            read("/Box[340 100]/L -3/A/Sideways/Dir 7"),
+            read("/Box[340 100]/L -3/A/Sideways/Dir 7/Words/Up"),
             Layout::default()
         );
         assert_eq!(

@@ -7,13 +7,14 @@
 use warraq_core::Document;
 
 const FONT: &[u8] = include_bytes!("../../../../tests/fonts/Amiri-Regular.ttf");
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 7] = [
     "written on the page",
     "font list shared",
     "list of its own",
     "on the parent",
     "list named by the parent",
     "on the grandparent",
+    "null on the page",
 ];
 
 /// Two pages, each a picture and two lines of text.
@@ -29,6 +30,11 @@ fn file(kind: &str) -> Vec<u8> {
         "list of its own" => ("/Resources 8 0 R".into(), String::new(), String::new()),
         "on the parent" => (String::new(), format!("/Resources {list}"), String::new()),
         "list named by the parent" => (String::new(), "/Resources 8 0 R".into(), String::new()),
+        "null on the page" => (
+            "/Resources null".into(),
+            format!("/Resources {list}"),
+            String::new(),
+        ),
         _ => (
             String::new(),
             String::new(),
@@ -78,43 +84,89 @@ fn file(kind: &str) -> Vec<u8> {
     out
 }
 
-/// The saved file read afresh: the page's words, and that its picture is drawn
-/// (the middle of the picture is not paper).
-fn check(what: &str, kind: &str, page: usize, saved: &[u8], has: &[&str], not: &[&str]) {
+/// What is wrong with a page of the saved file, read afresh; every layout is
+/// tried before a test fails, so its message names each one that is broken.
+fn check(
+    wrong: &mut Vec<String>,
+    kind: &str,
+    page: usize,
+    saved: &[u8],
+    has: &[&str],
+    not: &[&str],
+) {
+    let mut say = |what: String| wrong.push(format!("resources {kind}, page {page}: {what}"));
     let doc = Document::open(saved.to_vec(), None).unwrap();
     let text = doc.extract_text(page).unwrap();
-    for word in has {
-        assert!(
-            text.contains(word),
-            "{what}, resources {kind}, page {page}: {word:?} not in {text:?}"
-        );
+    for word in has.iter().filter(|w| !text.contains(**w)) {
+        say(format!("{word:?} is not in {text:?}"));
     }
-    for word in not {
-        assert!(
-            !text.contains(word),
-            "{what}, resources {kind}, page {page}: {word:?} left in {text:?}"
-        );
+    for word in not.iter().filter(|w| text.contains(**w)) {
+        say(format!("{word:?} is left in {text:?}"));
     }
-    let drawn = doc.render_page(page, 1.0).unwrap();
+    let drawn = doc.look_at_page(page, 1.0).unwrap();
     let at = (242 * drawn.width as usize + 250) * 4;
-    let middle = &drawn.rgba[at..at + 3];
-    assert!(
-        middle.iter().any(|v| *v < 200),
-        "{what}, resources {kind}, page {page}: the picture is gone"
-    );
-    // The text is drawn too, not only listed: ink where the second paragraph is.
+    if drawn.rgba[at..at + 3].iter().all(|v| *v >= 200) {
+        say("the picture is not drawn".into());
+    }
     let ink = (620..645)
         .any(|y| (100..300).any(|x| drawn.rgba[(y * drawn.width as usize + x) * 4] < 100));
-    assert!(
-        ink,
-        "{what}, resources {kind}, page {page}: the text that was there is not drawn"
-    );
+    if !ink {
+        say("the text that was there is not drawn".into());
+    }
+    for name in unlisted(saved, page) {
+        say(format!(
+            "/{name} is drawn, but the page's resources do not list it"
+        ));
+    }
+}
+
+/// The fonts and pictures the page's content names that the resources in
+/// force for it do not list: its own, or else its nearest parent's, never both
+/// together. ZOOD's own reader looks further and shows such a page whole, where
+/// Acrobat and poppler show it blank, so the saved objects are looked at.
+fn unlisted(saved: &[u8], page: usize) -> Vec<String> {
+    let doc = lopdf::Document::load_mem(saved).unwrap();
+    let id = doc.get_pages()[&(page as u32 + 1)];
+    let mut node = doc.get_dictionary(id).unwrap();
+    let resources = loop {
+        match node.get(b"Resources") {
+            Ok(found) if !found.is_null() => {
+                break doc.dereference(found).unwrap().1.as_dict().unwrap()
+            }
+            _ => {
+                let parent = node.get(b"Parent").unwrap().as_reference().unwrap();
+                node = doc.get_dictionary(parent).unwrap();
+            }
+        }
+    };
+    let lists = |group: &[u8], name: &[u8]| {
+        resources
+            .get(group)
+            .and_then(|g| doc.dereference(g))
+            .and_then(|(_, g)| g.as_dict())
+            .is_ok_and(|g| g.has(name))
+    };
+    let content = lopdf::content::Content::decode(&doc.get_page_content(id)).unwrap();
+    let mut missing = Vec::new();
+    for op in &content.operations {
+        let group: &[u8] = match op.operator.as_str() {
+            "Tf" => b"Font",
+            "Do" => b"XObject",
+            _ => continue,
+        };
+        let name = op.operands[0].as_name().unwrap();
+        if !lists(group, name) {
+            missing.push(String::from_utf8_lossy(name).into_owned());
+        }
+    }
+    missing
 }
 
 const KEPT: &str = "Second paragraph stays";
 
 #[test]
 fn text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had() {
+    let mut wrong = Vec::new();
     for kind in KINDS {
         let mut doc = Document::open(file(kind), None).unwrap();
         doc.add_text(0, 300.0, 100.0, 20.0, "ADDED NOTE", FONT)
@@ -124,7 +176,7 @@ fn text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had() {
         let saved = doc.save().unwrap();
         let old = "Contract value 12750 riyals";
         check(
-            "text added",
+            &mut wrong,
             kind,
             0,
             &saved,
@@ -132,7 +184,7 @@ fn text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had() {
             &["OTHER"],
         );
         check(
-            "text added",
+            &mut wrong,
             kind,
             1,
             &saved,
@@ -140,10 +192,12 @@ fn text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had() {
             &["ADDED"],
         );
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn an_edited_line_is_saved_and_the_page_keeps_what_it_had() {
+    let mut wrong = Vec::new();
     for kind in KINDS {
         let mut doc = Document::open(file(kind), None).unwrap();
         let at = doc
@@ -156,7 +210,7 @@ fn an_edited_line_is_saved_and_the_page_keeps_what_it_had() {
             .unwrap();
         let saved = doc.save().unwrap();
         check(
-            "line edited",
+            &mut wrong,
             kind,
             0,
             &saved,
@@ -164,7 +218,7 @@ fn an_edited_line_is_saved_and_the_page_keeps_what_it_had() {
             &["12750"],
         );
         check(
-            "line edited",
+            &mut wrong,
             kind,
             1,
             &saved,
@@ -172,10 +226,12 @@ fn an_edited_line_is_saved_and_the_page_keeps_what_it_had() {
             &["99999"],
         );
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
 fn recognized_text_is_saved_and_the_scan_stays_in_sight() {
+    let mut wrong = Vec::new();
     for kind in KINDS {
         let words = r#"[{"text":"recognized","bbox":[100,700,200,720]}]"#;
         let args =
@@ -185,7 +241,7 @@ fn recognized_text_is_saved_and_the_scan_stays_in_sight() {
                 .unwrap();
         for page in 0..2 {
             check(
-                "recognized",
+                &mut wrong,
                 kind,
                 page,
                 &reply.blobs[0],
@@ -194,6 +250,21 @@ fn recognized_text_is_saved_and_the_scan_stays_in_sight() {
             );
         }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_footer_leaves_the_page_what_it_had() {
+    let args = r#"{"mark":{"kind":"footer","slots":["FOOTER","",""],"size":10},"pages":[0,1],"fontBlob":1}"#;
+    let mut wrong = Vec::new();
+    for kind in KINDS {
+        let reply =
+            warraq_core::call_static("marks.add", args, vec![file(kind), FONT.to_vec()]).unwrap();
+        for page in 0..2 {
+            check(&mut wrong, kind, page, &reply.blobs[0], &[KEPT], &[]);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

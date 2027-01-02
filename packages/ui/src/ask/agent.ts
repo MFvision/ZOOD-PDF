@@ -3,7 +3,7 @@ import { siteAsked } from './followUp';
 import { refersBack } from './journal';
 import { ASK_TOOLS } from './plan';
 import type { AskTool } from './plan';
-import { settingAsked } from './settingsBook';
+import { opensPdfs, settingAsked } from './settingsBook';
 import { shortcutAsked } from './shortcuts';
 
 /**
@@ -170,7 +170,7 @@ const JOIN_WORD = /^(?:and|then|also|plus|afterwards|ثم|بعدين|وبعدي�
 const LEAD_IN =
   /^(?:(?:and|then|also|plus|so|ok|okay|well|now|first|next|finally|lastly|after that|afterwards|please|pls|kindly|just|can you|could you|would you|will you|i want you to|i need you to|i would like you to|i d like you to|i want to|i need to|lets|let s|hey zood|zood|um|uh|like|basically|actually|what i (?:need|want) is|what i d like is|the first thing is|first of all)(?: |$))+/;
 const LEAD_IN_AR =
-  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
+  /^(?:(?:ثم|بعدين|وبعدين|بعدها|وبعدها|كمان|وكمان|طيب|اسمع|اول شي|بعد كذا|لو سمحت|من فضلك|فضلا|رجاء|رجاءا|ممكن|ابيك|ابغاك|ابي|ابغي|ابغا|بغيت|اريد|اريدك|ودي|تقدر|احتاج|محتاج|نبي|نبغي|نبغا|يا زود|زود|يعني|بس|لو|اممم|امم|اللي ابيه|اللي ابغاه|اللي ابغيه|اللي اريده|اللي احتاجه|اول شي انك|اول شي|انك)(?: |$))+/;
 
 /** The words as they are compared, without the courtesies and joining words in front. */
 function plainOf(words: string): string {
@@ -206,7 +206,7 @@ function asksToFind(words: string): boolean {
 
 /** Whether the words begin as a question does: "what…", "tell me…", «كم…», or ask how something is done. */
 function startsAsking(words: string): boolean {
-  return STARTS_ASKING.test(plainOf(words)) || asksHow(words);
+  return !ASKED_SMALLER.test(normalize(words)) && (STARTS_ASKING.test(plainOf(words)) || asksHow(words));
 }
 
 /**
@@ -216,7 +216,7 @@ function startsAsking(words: string): boolean {
  */
 function asks(words: string): boolean {
   if (startsAsking(words)) return true;
-  if (!/[?؟]\s*$/u.test(words.trim())) return false;
+  if (ASKED_SMALLER.test(normalize(words)) || !/[?؟]\s*$/u.test(words.trim())) return false;
   const said = plainOf(words);
   return !STARTS_DOING.test(said) && !STARTS_TOOL.test(said);
 }
@@ -244,24 +244,24 @@ const TOOL_NAMES: Record<AskTool, RegExp> = {
     /\b(?:to|into|as) (?:a |an )?(?:power ?point|pptx?|slides|presentation)\b|\bpptx\b|(?:حول|تحويل)\S*(?: \S+){0,2} (?:ل|لل|الي )?(?:ال)?(?:بوربوينت|باوربوينت|بور بوينت|عرض تقديمي|شرائح)|(?:^| )(?:ل|لل|الي )(?:ال)?(?:بوربوينت|باوربوينت|بور بوينت)(?= |$)/,
   text: /\b(?:extract|take|pull|get|copy|grab) (?:out )?(?:all )?(?:the )?text\b|\btext (?:out|only)\b|\b(?:to|as|into) (?:plain )?(?:text|txt)\b|\btxt\b|(?:استخرج|طلع|اسحب|انسخ)\S*(?: لي)? (?:ال)?(?:نص|نصوص|كلام)\S*|(?:^| )(?:ل|الي )(?:نص|تكست)(?= |$)/,
   images:
-    /\b(?:to|into|as) (?:images?|pictures?|photos?|jpe?gs?|pngs?)\b|\bpages? (?:to|into|as) (?:images?|pictures?)\b|\b(?:images?|pictures?) of (?:the |each |every )?pages?\b|(?:ال)?صفح\S*(?: \S+){0,2} صور|(?:^| )(?:ل|الي )(?:ال)?صور(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} صور(?= |$)/,
+    /\b(?:to|into|as) (?:images?|pictures?|photos?|jpe?gs?|pngs?)\b|\bpages? (?:to|into|as) (?:images?|pictures?)\b|\b(?:images?|pictures?) of (?:the |each |every )?pages?\b|(?:ال)?صفح\S*(?: \S+){0,2} صور|(?:^| )(?:ل|الي )(?:ال)?صور(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} صور(?= |$)|(?:^| )(?:ال)?pdf (?:يصير |تصير )?(?:ل|الي )?صور(?= |$)/,
   ocr: /\bocr\b|\bscan(?:ned)?\b.{0,24}\b(?:text|read|recogni[sz]e|searchable)|\brecogni[sz]e (?:the )?text\b|\bsearchable\b|\bread (?:the |this )?scan|(?:ال)?تعرف علي (?:ال)?نص|قابل للبحث|ممسوح\S*|مصور\S*(?: \S+){0,3} (?:ال)?نص|سكانر|\b(?:text|words)\b.{0,24}\bscan(?:ned)?\b/,
   combine:
-    /\b(?:combine|merge)\w*|\bjoin (?:them|these|the files|the pdfs)\b|\b(?:into|in|as) (?:one|a single) (?:file|pdf|document)\b|\bput (?:them|these) together\b|(?:^| )و?(?:ا|ت)?دمج(?:ه|ها|هم)?(?= |$)|(?:^| )و?(?:اجمع|ضم)(?:ه|ها|هم)?(?: \S+){0,2} (?:ال)?(?:ملف|ملفات|pdf)\S*|ملف واحد/,
+    /\b(?:combine|merge)\w*|\bjoin (?:them|these|the files|the pdfs)\b|\bone (?:pdf|file) (?:out )?(?:of|from) (?:these|them|all|both|the (?:two|three|files|pdfs))\b|\bput (?:them|these|those|the|both)(?: \S+){0,3} together\b|\b(?:into|in|as) (?:one|a single) (?:file|pdf|document)\b|(?:^| )و?(?:ا|ت)?دمج(?:ه|ها|هم)?(?= |$)|(?:^| )و?(?:اجمع|ضم)(?:ه|ها|هم)?(?: \S+){0,2} (?:ال)?(?:ملف|ملفات|pdf)\S*|(?:ملف|pdf) واحد|(?:ملف|مستند|عقد)\S*(?: \S+){0,2} (?:مع بعض|ببعض|في بعض)(?= |$)/,
   protect:
-    /\bprotect\w*|\bpassword\b|\bencrypt\w*|\block (?:it|this|the (?:file|pdf|document))\b|(?:^| )و?(?:احم|احمي|حمايه|شفر|تشفير|اقفل)(?:ه|ها)?(?= |$)|كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم سري/,
+    /\bprotect\w*|\bpassword\b|\bencrypt\w*|\block (?:it|this|the (?:file|pdf|document))\b|(?:^| )و?(?:احم|احمي|حمايه|شفر|تشفير|اقفل)(?:ه|ها)?(?= |$)|كلمه (?:ال)?(?:سر|مرور)|باسورد|(?:ال)?رقم (?:ال)?سري/,
   unlock:
-    /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|احذف|الغ)\S*(?: \S+){0,2} (?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
+    /\bunlock\w*|\b(?:remove|take off|delete|drop) (?:the |its )?(?:password|protection|lock)\b|\bdecrypt\w*|\btake (?:the )?password off\b|(?:فك|شيل|ازل|ازاله|احذف|حذف|الغ)\S*(?: \S+){0,2} (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|قفل|حمايه|تشفير|رقم (?:ال)?سري)|فك (?:ال)?(?:قفل|تشفير|حمايه)|\bpassword\b.{0,60}\b(?:remove|delete|drop|get rid of|take off|strip)\b(?! (?:the |all |every |any )?(?:last |first |blank |empty |extra )?pages?\b)|(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)(?: \S+){0,6} و?(?:شيل|احذف|ازل|الغ|فك)(?:ه|ها)(?= |$)/,
   rotate:
-    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
+    /\brotat\w*|\bflip\b|\bsideways\b|\bupside down\b|\bturn (?:it|them|this page|the pages?|page \d+)\b(?! (?:on|off|into|to)\b)|(?:^| )و?(?:تدوير|دور(?:ه|ها)|دور(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?(?:صفح|ملف|ورق)\S*|(?:لف|اقلب)(?:ه|ها)?(?: (?:ال)?(?:صفح|ملف|ورق)\S*)?|(?:تدور|تلف|تقلب) (?:ال|ها?ل)?صفح\S*|مقلوب\S*|اعدل (?:ال)?صفح\S*)(?= |$)/,
   extract:
     /\b(?:extract|take out|pull out|keep only|save only)\b.{0,24}\bpages?\b|\bextract pages?\b|\bpages? \d+ ?(?:-|to|through|and) ?\d+\b.{0,16}\b(?:out|only|new)\b|(?:استخرج|طلع|اسحب|خذ)\S*(?: لي)?(?: \S+){0,2} (?:ال)?صفح\S*|صفح\S* (?:من )?\d+ (?:الي|ل|-) ?\d+/,
-  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:قسم|تقسيم|افصل|فصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
+  split: /\bsplit\w*|\bseparate (?:the |each |every )?(?:pages?|file|pdf)\b|\bdivide (?:the |this )?(?:file|pdf|document)\b|\b(?:one|a) (?:file|pdf) (?:per|for each) page\b|(?:^| )و?(?:ت?قسم|تقسيم|ا?فصل|تفصل)(?:ه|ها)?(?= |$)|كل صفحه (?:في|ب) ?ملف/,
   resize: /\bresiz\w*|\bpage size\b|\b(?:to|as) (?:a[345]|letter|legal)\b|\b(?:a4|a3|a5|letter) size\b|(?:حجم|مقاس|قياس) (?:ال)?(?:صفح|ورق)\S*|(?:مقاس|قياس|ورق) a[345]|غير\S* (?:ال)?مقاس/,
   numbers: /\bpage numbers?\b|\bnumber (?:the |all |each )?pages?\b|\bnumbering\b|\badd numbers\b|(?:^| )و?[تيا]?(?:رقم|ترقيم|ارقام)\S*(?: (?:هذا|هذه|هذي|هاذا|هاذي|ذا|ذي|ذلك|ذاك|تلك|هذول|هاذول))? (?:ال)?صفح\S*|(?:^| )و?ترقيم(?= |$)|(?:^| )و?رقم(?:ه|ها)(?= |$)/,
   watermark: /\bwatermark\w*|\bstamp\b|علامه مائيه|(?:^| )و?(?:ختم|اختم)\S*(?= |$)/,
   sign: /\bsign\b(?! (?:in|up|out|off|into|on)\b)|\bsignature\b|\bsigning\b|(?:^| )و?(?:ا|ت)?وقع(?:ه|ها|لي)?(?= |$)|(?:^| )و?(?:توقيع|امض|امضاء|امضي)\S*(?= |$)|حط\S* (?:ال)?توقيع\S*/,
-  topdf: /\b(?:to|into|as) (?:a |one )?pdf\b|\bmake (?:a |one )?pdf (?:of|from|out of)\b|\bpdf (?:of|from) (?:this|these|the|my) (?:pictures?|images?|photos?|word|excel|files?)\b|(?:^| )(?:ل|الي |الي ملف |لملف )pdf(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} (?:ل|الي )?(?:ملف )?pdf(?= |$)|بي دي اف/,
+  topdf: /\b(?:to|into|as) (?:a |one )?pdf\b|\bmake (?:a |one )?pdf (?:of|from|out of)\b|\bpdf (?:of|from) (?:this|these|the|my) (?:pictures?|images?|photos?|word|excel|files?)\b|(?:^| )(?:ل|الي |الي ملف |لملف )pdf(?= |$)|(?:حول|خل)\S*(?: \S+){0,2} (?:ل|الي )?(?:ملف )?pdf(?= |$)|(?:^| )pdf(?= |$)(?=.*[\u0600-\u06ff])|[\u0600-\u06ff].* pdf(?= |$)|\b(?:word|excel|powerpoint|files?|documents?|pictures?|images?|photos?)(?: (?:files?|documents?|sheets?))? a pdf\b/,
 };
 
 // The tools that only add something. "Remove the watermark", «شيل الترقيم» ask for the opposite, which is none of them.
@@ -274,6 +274,39 @@ const UNDOES: Partial<Record<AskTool, RegExp>> = {
 };
 const ADDS = ['watermark', 'numbers', 'sign'] as const;
 
+// What a file is, in Arabic, when it is no PDF.
+const NO_PDF = '(?:وورد|ورد|اكسل|اكسيل|بوربوينت|باوربوينت|عرض|صوره|صور|نص|word|docx?|excel|xlsx?|power ?point|pptx?)';
+const A_PDF = '(?:الي |لملف |ملف |بصيغه |ل|ك |ك)*pdf';
+const OF_IT = '(?:من|عن) (?:(?:هذا|هذه|هذي|هال|ذا) )?(?:ملف |ملفات )?';
+const INTO_PDF = new RegExp(`(?:^| )(?:ها|هال|ال|لل|ل|ب)?${NO_PDF}(?: (?!و?ا?ل?pdf(?: |$))\\S+){0,4}? ${A_PDF}(?= |$)|(?:^| )(?:ال)?pdf ${OF_IT}(?:ها|هال|ال)?${NO_PDF}(?= |$)`, 'u');
+const OUT_OF_PDF = new RegExp(
+  `(?:^| )(?:ال|لل)?pdf(?: (?!من |عن )\\S+){0,4}? (?:الي |لملف |ملف |بصيغه |ك )*(?:لل|ل|ك)?${NO_PDF}(?= |$)|(?:^| )(?:ملف )?${NO_PDF} ${OF_IT}(?:ال)?pdf(?= |$)`,
+  'u',
+);
+
+// «بدون كلمة سر» wants the password off; "nobody should open it without one" wants it on.
+const WITHOUT_PASSWORD = /\bwithout (?:a |the |any |its )?password\b|\bno password\b|(?:بدون|بلا|من غير) (?:ال)?(?:كلمه (?:ال)?(?:سر|مرور)|باسورد|رقم (?:ال)?سري)/;
+const KEEPS_OUT = /\b(?:open|opens|opened|read|access|see|get in)\b|(?:^| )(?:محد|ما ?حد|احد|لا|ما) |(?:^| )(?:ي|ت|ين)(?:فتح|نفتح|قرا|شوف|دخل)\S*(?= |$)/;
+
+/** PDF in one way, however it is written: «بي دي اف», «البي دي اف», «لبي دي اف», "ال PDF". */
+function withPdf(words: string): string {
+  return normalize(words)
+    .replace(/(^| )(و?(?:ال|لل|ل|ب|ك)?)(?:بي دي ?ا?ف|بيدياف)(?:ات)?(?= |$)/g, '$1$2pdf')
+    .replace(/(^| )(ال|لل|ل|ك) (?=pdf(?: |$))/g, '$1$2');
+}
+
+/**
+ * Which way an Arabic request turns a file: the kind named last is what is
+ * wanted («حول الوورد الى بي دي اف»), or the first when the last stands after
+ * "from" («سو لي وورد من البي دي اف»). Null when only one kind is named.
+ */
+function turnedInto(said: string): 'pdf' | 'other' | null {
+  if (!/[\u0600-\u06ff]/.test(said)) return null;
+  const into = INTO_PDF.test(said);
+  const out = OUT_OF_PDF.test(said);
+  return into === out ? null : into ? 'pdf' : 'other';
+}
+
 /**
  * The quick tools the words name. In Arabic "this" may stand between the
  * verb and the thing («صغّر هذا الملف», «رقّم هذه الصفحات»): the island's
@@ -283,18 +316,26 @@ const ADDS = ['watermark', 'numbers', 'sign'] as const;
  * Text, not Extract pages; "this Word file to PDF" is To PDF, not Word.
  */
 export function toolsNamed(words: string): AskTool[] {
-  const said = normalize(words);
-  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said));
+  const said = withPdf(words);
+  const turn = turnedInto(said);
+  let named = ASK_TOOLS.filter((tool) => TOOL_NAMES[tool].test(said) || (tool === 'topdf' && turn === 'pdf') || (tool === 'compress' && (WANTED_SMALLER.test(plainOf(words)) || ASKED_SMALLER.test(normalize(words)))));
+  // «خل ملفات بي دي اف تنفتح عند زود» is about which program opens them.
+  if (opensPdfs(words)) named = named.filter((tool) => tool !== 'topdf');
   const drop = (...tools: AskTool[]) => {
     named = named.filter((tool) => !tools.includes(tool));
   };
+  if (named.includes('protect') && WITHOUT_PASSWORD.test(said) && !KEEPS_OUT.test(said)) named = ['unlock', ...named.filter((tool) => tool !== 'unlock')];
   if (named.includes('unlock')) drop('protect');
+  // Pictures or Word files into one PDF is To PDF, which joins them.
+  if (named.includes('combine') && turn === 'pdf') drop('combine');
   for (const tool of ADDS) if (named.includes(tool) && UNDOES[tool]!.test(said)) drop(tool);
   if (named.includes('text')) drop('extract');
   if (named.includes('topdf')) {
     // "PDF to Word" names where it goes after the PDF; "Word to PDF" before it.
-    const made = /\b(?:to|into|as) (?:a |an )?(?:ms )?(?:word|docx?|excel|xlsx?|power ?point|pptx?|images?|pictures?|text|txt)\b/.test(said);
-    if (made) drop('topdf');
+    const made = /\b(?:to|into|as) (?:a |an )?(?:ms )?(?:word|docx?|excel|xlsx?|power ?point|pptx?|images?|pictures?|text|txt)\b/.test(said) || turn === 'other';
+    // A PDF spoken of with something else to do to it («اضغط البي دي اف») is not one to be made.
+    const spoken = turn === null && /[\u0600-\u06ff]/.test(said) && (/(?:^| )(?:و?ال|لل|ب)pdf(?= |$)/.test(said) || named.length > 1);
+    if (made || spoken) drop('topdf');
     else drop('word', 'excel', 'powerpoint', 'images');
   }
   return named;
@@ -307,12 +348,65 @@ export function namesTool(tool: AskTool, words: string): boolean {
 
 // A quick tool is asked for with one of these in front: "compress…", "add…", «صغّر…», «حط…».
 const STARTS_TOOL =
-  /^(?:compress|shrink|reduce|cut|lower|make|convert|export|turn|change|save|add|put|insert|stamp|protect|lock|encrypt|unlock|remove|decrypt|rotate|flip|extract|take|pull|keep|split|separate|divide|combine|merge|join|resize|number|watermark|sign|ocr|scan|recogni[sz]e|get|copy|grab)(?= |$)|^و?(?:ت|ي)?(?:صغر|اضغط|ضغط|قلل|خفف|حول|صدر|ضيف|اضف|حط|احم|احمي|اقفل|شفر|فك|شيل|ازل|الغ|دور|لف|اقلب|اعدل|استخرج|طلع|اسحب|خذ|قسم|افصل|ادمج|دمج|اجمع|ضم|رقم|وقع|اوقع|امض|اختم|غير|خل)\S*(?= |$)/;
+  /^(?:compress|shrink|reduce|cut|lower|make|convert|export|turn|change|save|add|put|insert|stamp|protect|lock|encrypt|unlock|remove|decrypt|rotate|flip|extract|take|pull|keep|split|separate|divide|combine|merge|join|resize|number|watermark|sign|ocr|scan|recogni[sz]e|get|copy|grab)(?= |$)|^و?(?:ت|ي)?(?:صغر|اضغط|ضغط|قلل|خفف|حول|صدر|ضيف|اضف|حط|احم|احمي|اقفل|شفر|فك|شيل|ازل|الغ|دور|لف|اقلب|اعدل|استخرج|طلع|اسحب|خذ|قسم|افصل|ادمج|دمج|اجمع|ضم|رقم|وقع|اوقع|امض|اختم|غير|خل)\S*(?= |$)|^(?:[ان]حول|[ان]صدر|تحويل|تصدير|[ان]خلي)\S*(?= |$)/;
+
+/** A file wanted smaller, without a word for the doing (`plainOf` takes "I want" off): "I need this PDF smaller", «ابي الملف اصغر», «الملف كبير ابي اصغره» (the ring's size was offered, 2027-01-01). */
+const WANTED_SMALLER = new RegExp(
+  [
+    String.raw`^(?:(?:(?:i|we) )?(?:want|need|would like|d like) )?(?:this|the|my) (?:file|pdf|document) (?:to be )?(?:much |a bit |a little )?(?:smaller|lighter)(?: (?:to|for|so) .*)?$`,
+    String.raw`^(?:this|the|my) (?:file|pdf|document)(?: is| s)? (?:way |much |far |a bit )?too (?:big|large|heavy)(?: (?:to|for) (?:the )?(?:e-?mail|send|upload|attach|share|whatsapp|teams|outlook|attachment)\b.*)?$`,
+    String.raw`^(?:(?:ابي|ابغي|ابغا|اريد|ودي|احتاج|خل|خلي) )?(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:يصير |يكون )?(?:حجمه )?(?:اصغر|اخف)(?: (?:شوي|بكثير))?(?: (?:عشان|علشان|لل|ل)\S*.*)?$`,
+    String.raw`^(?:هذا )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:حجمه )?(?:مره |جدا |واجد |وايد )?(?:كبير|ثقيل|ضخم)(?: (?:مره|جدا|واجد|وايد|شوي))?(?: (?:على|علي) (?:الايميل|البريد|الواتساب|الارسال|الرفع))?(?: و?(?:ابي|ابغي|ابغا|ودي|ممكن|تقدر))?(?: [اتن]?(?:صغر|خفف|ضغط|قلل)(?:ه|وه|ها|لي|لي اياه)?(?: شوي)?)?$`,
+    // To a size: "get this pdf under 5 MB" (the computer extra judge, 2027-01-01). "The file is under 5 MB" says it is.
+    String.raw`^(?:(?:i |we )?(?:(?:can|could) (?:you|we|i) )?(?:get|make|need|want|keep|bring|take|squeeze|shrink|cut|push|have) )?(?:this|the|my|a) (?:file|pdf|document)(?: size)? (?:(?:has|needs|have|must|should|to|be|stay|get|down|a bit) )*(?:to|under|below|less than|smaller than|lighter than|no more than|at most|within|around|about) (?:\d+(?:[. ]\d+)?|an?|one|two|three|five|ten) ?(?:mb|kb|megs?|mega|megabytes?|kilobytes?)(?= |$).*$`,
+    String.raw`^(?:(?:ابي|ابغي|ابغا|اريد|ودي|احتاج|خل|خلي|لازم|نزل|قلل|صغر|ضغط|ضغطه) )?(?:هذا |حجم )?(?:ال)?(?:ملف|مستند|بي دي اف)(?:ي|نا)? (?:(?:يصير|يكون|ينزل|حجمه|لازم) )*(?:الي |ل ?|اقل من |تحت |اصغر من |ما يزيد عن |ما يتعدي |في حدود |حدود )[\d٠-٩]+(?:[. ][\d٠-٩]+)? ?(?:ميجا|ميقا|ميغا|ميجابايت|ميغابايت|كيلو|كيلوبايت|mb|kb)(?= |$).*$`,
+  ].join('|'),
+  'u',
+);
+
+/** One kind of file wanted as another, without a word for turning it: «سو لي بي دي اف من ملف الوورد», «أبي الوورد يصير بي دي اف», "I need this Word file as a PDF". Which way it goes, `turnedInto` says. */
+const KIND = `(?:(?:هذا|هذه|هذي) )?(?:الي |لملف |ملف |نسخه |بصيغه |ك )*(?:ها|هال|ال|لل|ل|ك)?(?:${NO_PDF}|pdf)`;
+const WANTED_AS = new RegExp(
+  [
+    String.raw`^(?:(?:عندي|معي|هذا|خل|خلي|خله|[اتن]?سو|[اتن]?سوي|[اتن]?عمل|[اتن]?حفظ|[اتن]?جهز|[اتن]?طلع|عطني|اعطني|ابي|ابغي|ابغا|اريد|ودي|احتاج|نحتاج|لي|لنا) )*${KIND}(?: (?!و?(?:ال)?pdf)\S+){0,2} (?:(?:من|و?(?:ابي|ابغا|ابغي|اريد|نبي|نبغا)(?:ه|ها|هم)?|[يت](?:صير|كون|تحول|طلع|نحفظ)) )*${KIND}(?: (?:هذا|هذي|هذه|ذا))?(?: (?:لو سمحت|الحين|الان|اليوم|بكره|بسرعه|من فضلك|(?:عشان|علشان|قبل|بعد) .*))?$`,
+    String.raw`^(?:(?:i |we )?(?:have|got|want|need|save) )?(?:a|an|the|this|that|my|these|those)? ?(?:word|excel|powerpoint|docx?|xlsx?|pptx?|picture|image|photo)s?(?: files?| documents?| sheets?| presentations?| reports?| letters?| contracts?)?(?: (?:and )?(?:i|we) (?:want|need|d like|would like) (?:it|them))? (?:as|to be) (?:a |one )?pdf$`,
+  ].join('|'),
+  'u',
+);
+// Nothing but from what to what: «وورد الى بي دي اف».
+const TURNED_ONLY = new RegExp(`^${KIND} (?=الي |ل(?:لل|ل)?(?:ملف |pdf))${KIND}$`, 'u');
+// A file wanted, and not one said to be there: «الملف وورد مو بي دي اف», «عندي وورد ونسخة بي دي اف».
+const WANTING = /(?:^| )(?:و?(?:ابي|ابغي|ابغا|ابغى|بغيت|اريد|ودي|احتاج|نحتاج|محتاج|نبي|نبغي|نبغا)(?:ه|ها|هم)?|خل|خلي|خله|ت?سو|ت?سوي|[ات]عمل|[ات]حفظ|جهز|طلع|عطني|اعطني|لو سمحت|من فضلك)(?= |$)|^(?!.*[\u0600-\u06ff])/u;
+const NOT_SO = /(?:^| )(?:و?(?:مو|مهو|ليس|ليست|ما|لا|بدون|او|ولا))(?= |$)/u;
+
+/**
+ * The same, to a size and put as a question: "can I have this at 2 MB?", "can this be 5 MB instead?",
+ * «هل تقدر تخلي الملف أقل من ٥ ميجا؟» (the computer extra judge, 2027-01-01). "Is it under 5 MB?" only asks.
+ */
+const SIZE_SAID = String.raw`(?:[\d٠-٩]+(?:[. ][\d٠-٩]+)?|an?|one|two|three|five|ten) ?(?:mb|kb|megs?|megabytes?|kilobytes?|(?:ميجا|ميقا|ميغا|كيلو)(?:بايت)?)(?= |$)(?! (?:file|pdf|limit|attachment|upload))`;
+const TO_A_SIZE_EN = '(?:(?:to|be|made|down|back|at|in|under|below|less|smaller|lighter|no|more|than|most|within|around|about|only|just) )+';
+const THE_FILE_EN = '(?:it|this|that|(?:this|the|my|that) (?:file|pdf|document|contract|report)(?: size)?)';
+const ASKED_SMALLER = new RegExp(
+  [
+    String.raw`^(?:please )?(?:(?:can|could|would|will) (?:you|we|i)|is there (?:a|any) way (?:to|i can|you can)|is it possible to) (?:please )?(?:make|get|have|bring|take|keep|put|cut|squeeze|reduce|shrink|compress|give me) (?:me )?${THE_FILE_EN} ${TO_A_SIZE_EN}${SIZE_SAID}`,
+    String.raw`^(?:can|could) ${THE_FILE_EN} be ${TO_A_SIZE_EN.replace(/\+$/, '*')}${SIZE_SAID}`,
+    String.raw`^(?:هل )?(?:لو سمحت )?(?:تقدر|تقدرين|ممكن|تستطيع|بامكانك|يمديك|فيه طريقه|في طريقه) (?:ان )?[تاني]?(?:خلي|سوي|صير|كون|نزل|وصل|جيب|خفض|قلل|صغر|ضغط|خفف)(?:ه|ها|لي)? (?:(?:هذا |هذي |حجم )*(?:ال)?(?:ملف|مستند|عقد|تقرير|بي دي اف)(?:ي|نا)? )?(?:(?:يصير|يكون|حجمه|الي|ل|ب|بحجم|اقل من|تحت|اصغر من|اخف من|في حدود|حدود|ما يزيد عن|ما يتعدي) ?)*${SIZE_SAID}`,
+  ].join('|'),
+  'u',
+);
+
+// «هل ممكن تدمج الملفين؟»: a request, as «ممكن تدمج الملفين» is, and no question whether it can be done.
+const POLITELY_ASKED = /^\s*هل (?=(?:ممكن|تقدر|تقدرين|تستطيع|بامكانك|بإمكانك|يمديك) (?:انك |إنك |ان |أن )?ت)/;
 
 /** The one quick tool these words ask for, when they are a command for it and nothing else. */
-export function toolCommand(words: string): AskTool | null {
+export function toolCommand(asked: string): AskTool | null {
+  const words = asked.replace(POLITELY_ASKED, '');
+  if (ASKED_SMALLER.test(normalize(words))) return 'compress';
   if (asks(words)) return null;
-  if (!STARTS_TOOL.test(plainOf(words))) return null;
+  if (WANTED_SMALLER.test(plainOf(words))) return 'compress';
+  const said = withPdf(plainOf(words));
+  const turned = TURNED_ONLY.test(said) || (WANTED_AS.test(said) && WANTING.test(normalize(words)) && !NOT_SO.test(normalize(words)));
+  if (!turned && !STARTS_TOOL.test(plainOf(words))) return null;
   const named = toolsNamed(words);
   return named.length === 1 ? named[0]! : null;
 }
@@ -322,14 +416,57 @@ const TO_REMEMBER =
   /\b(?:remember|remind|don ?t forget|do not forget|note (?:that|down)|keep in mind|make a note)\b|(?:^|\s)و?(?:ذكرني|ذكريني|تذكر|تذكري|اذكر|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?(?= ))/u;
 // "remind me what…", «ذكرني وش…»: asks to be told, not to be reminded later.
 const ASKS_TO_BE_TOLD =
-  /\b(?:remind me|remember) (?:what|when|where|who|which|why|how|if|whether)\b|(?:ذكرني|ذكريني|تذكر) (?:وش|ايش|متي|وين|مين|كيف|كم|ليش|هل|اذا)(?=\s|$)/u;
+  /\b(?:remind me|remember) (?:what|when|where|who|which|why|how|if|whether)\b|(?:ذكرني|ذكريني|تذكر) (?:وش|ايش|متي|وين|مين|كيف|كم|ليش|هل|اذا (?:كان|كانت|في|فيه))(?=\s|$)/u;
+// "Remind me when I get home to water the plants", "if it rains": the moment to speak up, not something to be told.
+const WHEN_IT_COMES =
+  /\bremind me (?:when|if|once|after|before) (?:.* to (?!be\b)[a-z]+|(?:i|we|you|he|she|they|it|someone|somebody|nobody|anyone) (?:am |is |are |do not |don ?t |does not |doesn ?t )?(?!was|were|had|did|got|went|came)[a-z]+(?<!ed)\b)/u;
 const STARTS_REMEMBER =
-  /^(?:remember|remind me|don ?t forget|do not forget|note that|note down|keep in mind|make a note)(?= |$)|^و?(?:ذكرني|ذكريني|تذكر|تذكري|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?)(?= |$)/;
+  /^(?:remember|remind me|wake me|alert me|(?:set|give me|send me) (?:an? |the )?(?:reminder|alarm|alert)|don ?t let me forget|don ?t forget|do not forget|note that|note down|keep in mind|make a note)(?= |$)|^و?(?:ذكرني|ذكريني|نبهني|نبهيني|صحني|صحيني|قومني|لا تخليني انس[يى]?|تذكر|تذكري|لا تنس|لا تنسي|لاتنس|سجل عندك|احفظ عندك|خل في بالك|خلي في بالك|(?:احفظ|سجل)(?: لي| عندك)? ان(?:ه|ي|ها|هم|نا)?)(?= |$)/;
+
+// "Remind me at 9", «نبهني», "don't forget to call Sara": somebody is to speak up later. "Remember that Sara sends the reminders" is a fact.
+const TO_BE_REMINDED =
+  /\b(?:remind|alert|wake) (?:me|us)\b|\blet me forget\b|\b(?:set|give|send)(?: me)? (?:an? |the )?(?:reminder|alarm|alert)\b|\b(?:don ?t forget|do not forget|remember) to\b|(?:^|\s)و?ت?(?:ذكرني|ذكريني|ذكرنا|نبهني|نبهيني|صحني|صحيني|قومني)(?=\s|$)|(?:تخليني|تخلني|تخلوني) انس/u;
+
+const REMINDER_EN = String.raw`(?:reminder|alarm|alert|timer|countdown|notification)`;
+const AT_A_TIME_EN = String.raw`(?:in (?:\S+ ){1,3}(?:seconds?|minutes?|mins?|hours?|days?|weeks?)|at (?:\d|noon|midnight|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)|when it(?: s| is) (?:\d|time|noon|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b)|when (?:the )?time)`;
+const REMINDER_AR = '(?:ال)?(?:منبه|تنبيه|تذكير|م[ؤو]قت|عداد تنازلي)';
+/** The same, said another way: "ping me in ten minutes", "put a reminder on Sunday", "remind Sara to…", «حط منبه», «سوي لي تنبيه». */
+const REMINDED_TOO = new RegExp(
+  [
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:ping|nudge|buzz|poke|notify|beep) me\b`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:tell|text|message|call|let) me (?:know )?(?:\S+ )?${AT_A_TIME_EN}`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*remind (?!me\b|us\b)\S+(?: \S+)? to\b`,
+    String.raw`^(?:(?:please|can you|could you|will you|and|then|also|hey|zood) )*(?:set|put|add|create|make|start|schedule|give|get|need|want|i need|i want|i would like|i d like|we need)(?: me| us| up)?(?: an?| the| my| another)?(?: \S+)? ${REMINDER_EN}\b(?! (?:sound|tone|settings?|email|template|letter|message|text|bar)\b)`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود|بعدين|وبعدين) )*(?:(?:ت?فكر|ت?ذكر|ت?نبه|ت?صحي?)(?:ني|يني|نا)(?= \S)|رن علي(?= |$))`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود) )*(?:حط|سو|سوي|تسوي|تحط|اضبط|ضبط|اعمل|اضف|ضيف|شغل|عطني|اعطني|ابي|ابغي|ابغا|اريد|احتاج|جهز|خل)(?: لي| لنا)? ${REMINDER_AR}(?= |$)`,
+    String.raw`^و?(?:(?:لو سمحت|ممكن|زود|يا زود) )*(?:(?:قل|قول|قولي) لي|قلي|علمني|خبرني|بلغني) (?:(?:لما|اذا|يوم|وقت) (?:تصير|صارت|يصير|تجي|جت) |(?:علي |في |مع )?الساعه (?!كم)|بعد (?!كم)\S+ ?(?:ساع|دقي|يوم))`,
+    String.raw`^و?(?:ذكر|نبه|فكر) (?!ان|اني|انه|لي|عن|فيها|في|بال)\S+ (?:[تي]\S{2,}|انه? [تي]\S+|ان [تي]\S+)`,
+    String.raw`(?:^| )لا يفوتني(?= )`,
+  ].join('|'),
+  'u',
+);
+
+/**
+ * Whether the words ask to be reminded. Nothing in ZOOD speaks up at a time:
+ * such a request is kept as a note, and says so. "Remind me tomorrow at 9 to
+ * call Sara" was ticked "Done", and 9 o'clock would have passed in silence
+ * (the tester, 2026-12-31).
+ */
+export function asksToBeReminded(words: string): boolean {
+  const said = normalize(words);
+  return (TO_BE_REMINDED.test(said) || REMINDED_TOO.test(said)) && (!ASKS_TO_BE_TOLD.test(said) || WHEN_IT_COMES.test(said));
+}
+
+/** The same, and it is what the sentence begins with: "about the rent" and "the summary" in it are only what to be reminded of. */
+export function startsAsAReminder(words: string): boolean {
+  const said = normalize(words).replace(/^(?:(?:please|can you|could you|will you|would you|hey|zood|لو سمحت|ممكن|يا زود|زود) )+/u, '').replace(/^ت(?=ذكرني|نبهني|صحيني)/u, '');
+  return asksToBeReminded(words) && (STARTS_REMEMBER.test(said) || REMINDED_TOO.test(said));
+}
 
 /** Whether the words ask for something to be kept for later. */
 export function asksToRemember(words: string): boolean {
   const said = normalize(words);
-  return TO_REMEMBER.test(said) && !ASKS_TO_BE_TOLD.test(said);
+  return (TO_REMEMBER.test(said) && !ASKS_TO_BE_TOLD.test(said)) || asksToBeReminded(words);
 }
 
 // "remember that…", «تذكر إن…»: what stands in front of the fact itself.
@@ -923,6 +1060,7 @@ function settleOne(step: Step, source: boolean): Step {
     return { kind: TEXT_TASK.test(said) || refersBack(words) ? 'answer' : 'do', words };
   }
   if (step.kind === 'answer') {
+    if (asksToBeReminded(words)) return { kind: 'remember', words };
     if (asksToFind(words)) return { kind: 'do', words };
     if (!inWords && !refersBack(words)) {
       // Not a question: what the words are by themselves, when a rule knows («ذكرني آخذ الجاكيت» is a reminder).
@@ -947,14 +1085,16 @@ function settleOne(step: Step, source: boolean): Step {
   }
   if (step.kind === 'do') {
     // "Remind me to…", «واحفظ لي ان…»: kept for later, whatever it was called.
-    if (asksToRemember(words) && STARTS_REMEMBER.test(said)) return { kind: 'remember', words };
+    if (asksToBeReminded(words) || (asksToRemember(words) && STARTS_REMEMBER.test(said))) return { kind: 'remember', words };
     const file = source ? fileAsked(words) : null;
     if (file) return { kind: 'file', words, file };
     // A plain question is answered with the others, at the end; "where is my file" is found.
     const command = STARTS_DOING.test(said) || siteAsked(words) !== null || asksToFind(words);
     if (asks(words) && !command) return { kind: 'answer', words };
     // «احم الملف», "protect the file": a quick tool's own command is that tool, whatever it was called.
-    const tool = settingAsked(words) === null && siteAsked(words) === null && ABOUT_A_FILE.test(normalize(words)) ? toolCommand(words) : null;
+    // Into a PDF names the file by its kind: «نبي الوورد بي دي اف قبل الاجتماع».
+    const commanded = settingAsked(words) === null && siteAsked(words) === null ? toolCommand(words) : null;
+    const tool = commanded === 'topdf' || ABOUT_A_FILE.test(normalize(words)) ? commanded : null;
     if (tool) return { kind: 'tool', words, tool };
     const after = settingAsked(words) === null && siteAsked(words) === null ? toolAfterStating(words) : null;
     if (after) return { kind: 'tool', words, tool: after };

@@ -9,15 +9,17 @@ import { useAppDispatch, useAppState, useServices } from '../state/AppContext';
 import { warraqOwnsDocument } from '../state/appReducer';
 import { EmbedToolPanel } from '../tools/EmbedToolPanel';
 import type { ToolDefinition } from '../tools/tools';
+import { afterRemoving } from './tookToo';
 import { PATTERNS, defaultChoices, detailText, marksOf, placed } from './findings';
 import type { FoundMatch, HiddenKind, HiddenReport, PatternKind } from './findings';
 import './redact.css';
 
 /**
- * Redact: EmbedPDF's own marking and applying (ADR-0007), and two things it
- * does not do, by Warraq's core — find and redact, with the Arabic-aware
- * search and ready-made patterns, and Remove hidden information. Those two
- * are sections of the inspector with headings of their own (an `h4`: the
+ * Redact: EmbedPDF's own marking (ADR-0007), and by Warraq's core what it
+ * does not do, or not well: applying the marks (`applyRedactionsWith`; since
+ * 2027-01-01, PDFium spoiled the rest of some pages), find and redact, with
+ * the Arabic-aware search and ready-made patterns, and Remove hidden
+ * information. Those last two are sections of the inspector with headings of their own (an `h4`: the
  * inspector hides a panel's leading `h3`, which its header already shows).
  *
  * What they found belongs to the file they read: another file — or this
@@ -120,7 +122,7 @@ function FindAndRedact() {
         <Icon of={FileSearch} />
         {t('redact.search.title')}
       </h4>
-      <form className="redact-form" onSubmit={(event) => void search(event)}>
+      <form noValidate className="redact-form" onSubmit={(event) => void search(event)}>
         <label className="field">
           <span>{t('redact.search.query')}</span>
           <input className="text-input" type="search" dir="auto" value={query} disabled={!ready || busy} onChange={(event) => setQuery(event.target.value)} />
@@ -221,6 +223,7 @@ function HiddenInformation() {
   const { t, lang } = useI18n();
   const services = useServices();
   const dispatch = useAppDispatch();
+  const { tookToo } = useAppState();
   const ready = useReady();
   const [busy, setBusy] = useState<'checking' | 'removing' | null>(null);
   const [report, setReport] = useState<HiddenReport | null>(null);
@@ -261,9 +264,10 @@ function HiddenInformation() {
       if (result.refused || !blobs[0]) throw new Error('E_EDIT: refused');
       // A file written whole replaces the open one in both views, as an
       // applied redaction does: what is saved next is built on it, so no
-      // earlier revision comes back.
+      // earlier revision comes back — nor does Undo bring it back.
       const written = blobs[0];
-      await services.replaceFile(written.slice(0), bytes);
+      await services.replaceFile(written.slice(0), bytes, { forgetHistory: true });
+      if (tookToo && tookToo.tab === services.activeTab) dispatch({ type: 'TOOK_TOO', took: afterRemoving(tookToo, chosen) });
       setReport(await inspect(written));
       setChosen(new Set());
       setDone(true);

@@ -112,11 +112,12 @@ export function materialFor(file: Step['file'], results: readonly StepResult[]):
 }
 
 /** Whether a second try is worth it for an answer with this fault, and how it is asked. */
-export function secondTry(fault: AnswerFault | null, timedOut: boolean): 'plain' | 'shorter' | 'language' | null {
+export function secondTry(fault: AnswerFault | null, timedOut: boolean): 'plain' | 'shorter' | 'language' | 'off' | null {
   if (timedOut) return null;
   if (fault === 'empty') return 'plain';
   if (fault === 'cut') return 'shorter';
   if (fault === 'language') return 'language';
+  if (fault === 'example') return 'off';
   return null;
 }
 

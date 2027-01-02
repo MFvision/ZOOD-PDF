@@ -385,6 +385,11 @@ export async function readyBrain(brain: DeviceModel, memoryGiB: number | null): 
   return brain;
 }
 
+/** Whether this is a lighter model than the one 16 GB computers get: long instructions lose it, and some things are asked of it in a few lines instead (`answer.ts`, `draft.ts`). */
+export function isLighter(model: DeviceModel): boolean {
+  return model.bytes < 2 * 1024 ** 3;
+}
+
 /**
  * The model that writes what is read or heard — a reply, a summary, advice,
  * an answer said aloud: the best one downloaded that this computer can run,
@@ -552,6 +557,7 @@ export async function configureAsk(
     enabled: voice,
     shortcut: toAccelerator(prefs.shortcut),
     sees: Boolean(brain.sees && prefs.screen),
+    looks: prefs.screen,
     taps: {
       on: taps,
       key: prefs.tapKey,

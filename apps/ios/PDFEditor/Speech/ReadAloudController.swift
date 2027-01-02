@@ -45,11 +45,50 @@ final class ReadAloudController: NSObject {
     /// cancellation does not read as the end of the sentence.
     private var replacing = false
     private var loadTask: Task<Void, Never>?
+    /// Something was read since Start: the end of the file is then the end,
+    /// and not "nothing to read".
+    private var heard = false
+    /// Between two pages: the sentences are still those of the page left.
+    private var turning = false
+    /// Paused by a call or another app, not by the person.
+    private var interrupted = false
 
     override init() {
         super.init()
         synthesizer.delegate = self
         synthesizer.usesApplicationAudioSession = true
+        // A call or another app takes the sound, or the headphones are pulled
+        // out: it is paused, and goes on after a call when the system says so.
+        // The bar went on saying it was playing.
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(soundTaken), name: AVAudioSession.interruptionNotification, object: nil)
+        center.addObserver(self, selector: #selector(outputChanged), name: AVAudioSession.routeChangeNotification, object: nil)
+    }
+
+    @objc nonisolated private func soundTaken(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        let options = AVAudioSession.InterruptionOptions(rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+        let goOn = options.contains(.shouldResume)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if type == .began {
+                self.interrupted = self.state == .playing
+                self.pause()
+            } else {
+                if self.interrupted, goOn {
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    self.resume()
+                }
+                self.interrupted = false
+            }
+        }
+    }
+
+    @objc nonisolated private func outputChanged(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        Task { @MainActor [weak self] in self?.pause() }
     }
 
     var isActive: Bool { state != .idle }
@@ -69,12 +108,13 @@ final class ReadAloudController: NSObject {
         stop()
         self.model = model
         documentName = model.name
+        heard = false
         self.page = max(0, min(page, max(model.pageCount - 1, 0)))
         state = .loading
         setUpAudioSession()
         setUpRemoteCommands()
         loadTask = Task { [weak self] in
-            await self?.load(page: self?.page ?? 0, thenSpeak: true)
+            await self?.load(page: self?.page ?? 0)
         }
     }
 
@@ -89,7 +129,7 @@ final class ReadAloudController: NSObject {
         guard state == .paused else { return }
         if synthesizer.isPaused {
             synthesizer.continueSpeaking()
-        } else {
+        } else if !turning {
             speakCurrent()
         }
         state = .playing
@@ -107,6 +147,7 @@ final class ReadAloudController: NSObject {
     func stop() {
         loadTask?.cancel()
         loadTask = nil
+        turning = false
         replacing = true
         synthesizer.stopSpeaking(at: .immediate)
         replacing = false
@@ -133,66 +174,68 @@ final class ReadAloudController: NSObject {
     func previous() {
         guard isActive else { return }
         if index > 0 {
+            loadTask?.cancel()
+            turning = false
             index -= 1
             restartCurrent()
         } else if page > 0 {
-            let wasPlaying = state != .paused
-            replacing = true
-            synthesizer.stopSpeaking(at: .immediate)
-            replacing = false
-            page -= 1
-            loadTask = Task { [weak self] in
-                await self?.load(page: self?.page ?? 0, thenSpeak: wasPlaying, fromEnd: true)
-            }
+            turn(to: page - 1, fromEnd: true)
         }
     }
 
     // MARK: - Reading
 
-    /// Reads the page's lines from the core and cuts them into sentences.
-    private func load(page: Int, thenSpeak: Bool, fromEnd: Bool = false, searchedFrom: Int? = nil) async {
+    /// Goes to `first` and reads it: its lines from the core, cut into
+    /// sentences, or, on a page with no text (a scan), the words read off its
+    /// picture. A page with no words at all is passed over. A scan between
+    /// pages with text was passed over too, and nothing said so; and a file
+    /// whose last page is blank ended with "There is no text to read" after
+    /// it had been read (2026-12-31).
+    private func load(page first: Int, fromEnd: Bool = false) async {
         guard let model, let core = model.engine else {
             stop()
             return
         }
-        let lines = (try? await core.textLines(page: page)) ?? []
-        if Task.isCancelled { return }
         let hint = model.isRightToLeft ? "ar" : nil
-        sentences = SentenceMap.sentences(of: lines, hint: hint)
-        self.page = page
-        if sentences.isEmpty {
-            // A page without text (a scan): on to the next. When none has
-            // any, the page reading began on is read off its picture instead.
-            if page + 1 < model.pageCount {
-                await load(page: page + 1, thenSpeak: thenSpeak, searchedFrom: searchedFrom ?? page)
-            } else {
-                let first = searchedFrom ?? page
-                let recognized = await recognizedSentences(page: first, core: core)
-                if Task.isCancelled { return }
-                if recognized.isEmpty {
-                    error = "There is no text to read. Scan & OCR can add some."
-                    stop()
-                    return
-                }
-                sentences = recognized
-                self.page = first
-                index = 0
-                showPage()
-                state = thenSpeak ? .playing : .paused
-                if thenSpeak { speakCurrent() } else { updateNowPlaying() }
+        var page = first
+        var step = fromEnd ? -1 : 1
+        while true {
+            if page < 0 {
+                // Nothing to read before: back to the page it came from.
+                step = 1
+                page = first + 1
             }
-            return
+            guard page < model.pageCount else { break }
+            let lines = (try? await core.textLines(page: page)) ?? []
+            if Task.isCancelled { return }
+            var found = SentenceMap.sentences(of: lines, hint: hint)
+            if found.isEmpty {
+                found = await recognizedSentences(page: page, core: core)
+                if Task.isCancelled { return }
+            }
+            guard found.isEmpty else {
+                heard = true
+                turning = false
+                sentences = found
+                self.page = page
+                index = step < 0 ? found.count - 1 : 0
+                showPage()
+                // Paused, also while the page was read off its picture: it
+                // stays so.
+                if state != .paused {
+                    state = .playing
+                    speakCurrent()
+                } else {
+                    state = .paused
+                    highlightCurrent()
+                    updateNowPlaying()
+                }
+                return
+            }
+            page += step
         }
-        index = fromEnd ? sentences.count - 1 : 0
-        showPage()
-        if thenSpeak {
-            state = .playing
-            speakCurrent()
-        } else {
-            state = .paused
-            highlightCurrent()
-            updateNowPlaying()
-        }
+        if !heard { error = "There is no text to read. Scan & OCR can add some." }
+        stop()
     }
 
     /// The page's words read off its picture (Vision, on the device), as
@@ -210,15 +253,22 @@ final class ReadAloudController: NSObject {
     private func advancePage() {
         guard let model else { return stop() }
         if page + 1 < model.pageCount {
-            replacing = true
-            synthesizer.stopSpeaking(at: .immediate)
-            replacing = false
-            let wasPlaying = state == .playing
-            loadTask = Task { [weak self] in
-                await self?.load(page: (self?.page ?? 0) + 1, thenSpeak: wasPlaying)
-            }
+            turn(to: page + 1, fromEnd: false)
         } else {
             stop()
+        }
+    }
+
+    /// Leaves the page being read for another. A scan takes a moment to be
+    /// read off its picture: what was asked for before is let go of.
+    private func turn(to other: Int, fromEnd: Bool) {
+        loadTask?.cancel()
+        turning = true
+        replacing = true
+        synthesizer.stopSpeaking(at: .immediate)
+        replacing = false
+        loadTask = Task { [weak self] in
+            await self?.load(page: other, fromEnd: fromEnd)
         }
     }
 
@@ -234,6 +284,7 @@ final class ReadAloudController: NSObject {
     }
 
     private func restartCurrent() {
+        guard !turning else { return }
         let wasPlaying = state == .playing
         replacing = true
         synthesizer.stopSpeaking(at: .immediate)

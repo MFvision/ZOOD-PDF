@@ -24,7 +24,7 @@ final class RedactPageLayer: UIView, UIGestureRecognizerDelegate {
     private let picked = CAShapeLayer()
     private let preview = CAShapeLayer()
     private let hovered = CAShapeLayer()
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+    private lazy var pan = PageDrag(target: self, action: #selector(panned(_:)))
     private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
     private var dragStart = CGPoint.zero
 
@@ -197,7 +197,7 @@ final class RedactPageLayer: UIView, UIGestureRecognizerDelegate {
         let point = gesture.location(in: self)
         switch gesture.state {
         case .began:
-            dragStart = point
+            dragStart = pan.start
         case .changed:
             let path = CGMutablePath()
             if redact.mode == .text {

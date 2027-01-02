@@ -6,6 +6,9 @@
 //! typed Enter sends, while a pasted line break is only a line break, so a
 //! draft can never send itself. Typing many lines is also much slower.
 
+use super::still::Act;
+use crate::remote::input::{Act as Press, Named};
+
 /// The longest draft pasted, in characters.
 pub const MAX_DRAFT: usize = 8000;
 /// How long the pasted text stays on the clipboard before the person's own
@@ -102,27 +105,32 @@ pub fn shortcut_keys(name: &str) -> Option<(char, bool)> {
 
 /// Presses the shortcut called `name` (one of `SHORTCUTS`).
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn shortcut(name: &str) -> Result<(), String> {
+pub fn shortcut(name: &str, act: Act) -> Result<(), String> {
     let (key, shift) =
         shortcut_keys(name).ok_or_else(|| format!("E_ARGS: no shortcut called {name:?}"))?;
+    act.wanted()?;
     chord_with(key, shift).map_err(|e| format!("E_ASK: {e}"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn shortcut(name: &str) -> Result<(), String> {
+pub fn shortcut(name: &str, _act: Act) -> Result<(), String> {
     shortcut_keys(name).ok_or_else(|| format!("E_ARGS: no shortcut called {name:?}"))?;
     Err("E_ASK: shortcuts are on Windows and macOS".to_string())
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn paste(text: &str) -> Result<(), String> {
+pub fn paste(text: &str, act: Act) -> Result<(), String> {
     use crate::remote::clip::{read, write, Clip};
 
+    act.wanted()?;
     let before = read();
     if !write(&Clip::Text(text.to_string())) {
         return Err("E_ASK: the clipboard could not be written".to_string());
     }
-    let pressed = chord('v');
+    // Reading and writing the clipboard may take a while (another app holds it): looked at once more.
+    let pressed = act
+        .wanted()
+        .and_then(|()| chord('v').map_err(|e| format!("E_ASK: {e}")));
     std::thread::sleep(KEEP);
     // The person's own clipboard comes back unless something replaced the draft.
     if let Some(clip) = before {
@@ -130,53 +138,103 @@ pub fn paste(text: &str) -> Result<(), String> {
             write(&clip);
         }
     }
-    pressed.map_err(|e| format!("E_ASK: {e}"))
+    pressed
 }
 
 /// Takes the draft just pasted back out (the app's own Undo), before
 /// another is written.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn undo() -> Result<(), String> {
+pub fn undo(act: Act) -> Result<(), String> {
+    act.wanted()?;
     chord('z').map_err(|e| format!("E_ASK: {e}"))
 }
 
 /// One left click at `x`, `y`, in the system's own units (pixels on
 /// Windows, points on a Mac): Do it for me's click inside ZOOD PDF.
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub fn click_at(x: f64, y: f64) -> Result<(), String> {
+pub fn click_at(x: f64, y: f64, act: Act) -> Result<(), String> {
     use enigo::{Button, Coordinate, Direction, Enigo, Mouse, Settings};
     if !x.is_finite() || !y.is_finite() {
         return Err("E_ASK: no place to click".to_string());
     }
+    act.wanted()?;
     let mut mouse = Enigo::new(&Settings::default()).map_err(|e| e.to_string())?;
     mouse
         .move_mouse(x.round() as i32, y.round() as i32, Coordinate::Abs)
         .map_err(|e| format!("E_ASK: {e}"))?;
     // The app sees the pointer arrive before the button goes down.
     std::thread::sleep(std::time::Duration::from_millis(60));
+    act.wanted()?;
     mouse
         .button(Button::Left, Direction::Click)
         .map_err(|e| format!("E_ASK: {e}"))
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn click_at(_x: f64, _y: f64) -> Result<(), String> {
+pub fn click_at(_x: f64, _y: f64, _act: Act) -> Result<(), String> {
     Err("E_ASK: clicking is on Windows and macOS".to_string())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn paste(_text: &str) -> Result<(), String> {
+pub fn paste(_text: &str, _act: Act) -> Result<(), String> {
     Err("E_ASK: pasting is on Windows and macOS".to_string())
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub fn undo() -> Result<(), String> {
+pub fn undo(_act: Act) -> Result<(), String> {
     Err("E_ASK: pasting is on Windows and macOS".to_string())
+}
+
+/// Types the person's saved details, with Tab between them, as if by hand.
+/// Stopped between two of them, the rest are not typed.
+pub fn type_parts(parts: Vec<String>, act: Act) -> Result<(), String> {
+    type_with(parts, act, crate::remote::input::perform)
+}
+
+fn type_with(parts: Vec<String>, act: Act, mut press: impl FnMut(Press)) -> Result<(), String> {
+    for (i, part) in parts.into_iter().enumerate() {
+        act.wanted()?;
+        if i > 0 {
+            press(Press::Key(Named::Tab));
+        }
+        if !part.is_empty() {
+            act.wanted()?;
+            press(Press::Text(part));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn details_are_typed_with_a_tab_between_and_none_after_stop() {
+        use crate::ask::still::tests::{act, stop_up_to};
+        let parts = || {
+            vec![
+                "1012345678".to_string(),
+                String::new(),
+                "0500000000".to_string(),
+            ]
+        };
+        let mut typed = Vec::new();
+        type_with(parts(), act(u64::MAX), |press| typed.push(press)).unwrap();
+        assert_eq!(
+            typed.len(),
+            4,
+            "two details and a Tab before each after the first"
+        );
+        // Stopped while the first is being typed: nothing follows it.
+        let mut typed = Vec::new();
+        let ended = type_with(parts(), act(30), |press| {
+            typed.push(press);
+            stop_up_to(30);
+        });
+        assert_eq!(typed.len(), 1);
+        assert!(ended.unwrap_err().starts_with("E_CANCELLED"));
+    }
 
     #[test]
     fn a_draft_keeps_its_lines_and_loses_stray_controls() {

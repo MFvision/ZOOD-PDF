@@ -39,7 +39,7 @@ struct EditInspector: View {
             } else if let paragraphs {
                 ForEach(paragraphs, id: \.index) { paragraph in
                     Button {
-                        edit.begin(editing: paragraph, onPage: page)
+                        edit.open(paragraph, onPage: page)
                     } label: {
                         VStack(alignment: .leading, spacing: Space.x1) {
                             Text(verbatim: paragraph.text)

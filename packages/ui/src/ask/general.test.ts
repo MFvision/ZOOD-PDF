@@ -35,6 +35,9 @@ describe('a general question', () => {
     'وش يقول هذا الإيميل',
     'كيف أوقع الملف',
     'make me a presentation about our sales',
+    // Asked to be typed where the person writes: shown as an answer instead (the third judge, 2026-12-31).
+    'type my usual greeting',
+    'insert a quote here',
     'do you see my screen?',
     'what do you think about this product?',
     'what do you know about this?',
@@ -92,5 +95,16 @@ describe('an answer kept as a file', () => {
   it('gives the slides the answer to build from', () => {
     expect(deckRequest('Hub', '', 'Step one.')).toBe('Topic: Hub\nBuild the slides from this answer, keeping its facts and steps:\nStep one.');
     expect(deckRequest('Hub', 'for staff')).toBe('Topic: Hub\nWho it is for and what it must cover: for staff');
+  });
+});
+
+describe('a tool asked for politely, with a question mark', () => {
+  it('is the tool, and no question to answer in words («ممكن تضغط الملف؟» got only words, 2027-01-01)', () => {
+    for (const words of ['ممكن تضغط الملف؟', 'ممكن تحول لي الوورد بي دي اف؟', 'ممكن تدمج الملفات؟', 'ممكن توقع البي دي اف؟', 'ممكن تفك الباسورد؟', 'تقدر تقسم الملف؟', 'هل ممكن تدمج هالملفين؟', 'هل تقدر تفك الحماية؟', 'ممكن تدور الصفحة؟', 'لو سمحت ممكن تضغط الملف؟', 'could you merge the files?'])
+      expect(asksAGeneralQuestion(words), words).toBe(false);
+  });
+  it('is still a question when no tool is asked for', () => {
+    for (const words of ['كيف أختار باسورد قوي؟', 'how do I merge two companies?', 'what is a watermark?', 'هل التوقيع الإلكتروني معترف فيه بالسعودية؟', 'هل تقدر تقول لي وش يعني دمج الشركات؟', 'ممكن تقول لي متى العيد؟', 'ممكن تعطيني فكرة هدية؟', 'تقدر تساعدني في خطة سفر؟', 'can people merge companies in Saudi Arabia?'])
+      expect(asksAGeneralQuestion(words), words).toBe(true);
   });
 });

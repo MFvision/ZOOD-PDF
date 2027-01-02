@@ -160,6 +160,60 @@ final class RedactTests: XCTestCase {
 
     // MARK: - Marks laid by hand
 
+    /// A word tapped on the page is boxed by PDFKit, as tall as its font says;
+    /// what is marked is what Find and redact marks for that word, and
+    /// applying straight after the tap goes by those boxes too.
+    func testATappedWordIsMarkedAsFindMarksIt() async throws {
+        let model = try await PartB.loadedModel("contract", in: folder)
+        let redact = RedactModel(model: model)
+        redact.undoManager = UndoManager()
+        for word in ["Haddad", "نادية"] {
+            redact.query = word
+            await redact.search()
+            let found = try XCTUnwrap(redact.matches.first).rects.map(\.cgRect)
+            redact.clearSearch()
+            let page = try XCTUnwrap(model.pdf?.page(at: 0))
+            let frame = PageSpace.Frame(page: page)
+            let middle = PageSpace.userRect(fromStored: found[0], in: frame)
+            let tapped = try XCTUnwrap(page.selectionForWord(at: CGPoint(x: middle.midX, y: middle.midY)))
+            let box = PageSpace.storedRect(fromUser: tapped.bounds(for: page), in: frame)
+            await redact.mark(rects: [box], onPage: 0, kind: .text)
+            XCTAssertEqual(redact.marks.last?.label, word)
+            XCTAssertEqual(redact.marks.last?.rects, found, "PDFKit's own box was \(box)")
+        }
+        // Applied in the same breath as the tap.
+        let rough = try XCTUnwrap(redact.marks.first?.rects.first).insetBy(dx: -1, dy: -4)
+        redact.removeAll()
+        let tap = Task { await redact.mark(rects: [rough], onPage: 0, kind: .text) }
+        while redact.marks.isEmpty { await Task.yield() }
+        await redact.apply()
+        await tap.value
+        try await settle(redact)
+        XCTAssertNil(redact.error)
+        XCTAssertEqual(redact.applied?.glyphs, 6, "Haddad alone")
+    }
+
+    /// An area drawn across the top of a word, over no letter's middle, takes
+    /// the letters it crosses, as on the computer.
+    func testAnAreaTakesEveryLetterItCrosses() async throws {
+        let model = try await PartB.loadedModel("contract", in: folder)
+        let redact = RedactModel(model: model)
+        redact.undoManager = UndoManager()
+        redact.query = "Haddad"
+        await redact.search()
+        let box = try XCTUnwrap(redact.matches.first?.rects.first?.cgRect)
+        redact.clearSearch()
+        for at in [0.36, 0.6] {
+            await redact.mark(rects: [CGRect(x: box.minX + 1, y: box.minY + at * box.height, width: box.width - 2, height: 1)], onPage: 0, kind: .area)
+        }
+        await redact.apply()
+        try await settle(redact)
+        XCTAssertNil(redact.error)
+        let lines = try await Self.lines(model.bytes)
+        XCTAssertFalse(lines[0].contains("dd"), lines[0])
+        XCTAssertTrue(lines[0].hasPrefix("Contract between Warraq Labs and Nadia"), lines[0])
+    }
+
     /// An area marked over a word is named by what the core reads under it,
     /// exactly, and taking it out leaves the words beside it.
     func testAnAreaMarkIsNamedByTheCoreAndTakesOutOnlyItsWord() async throws {

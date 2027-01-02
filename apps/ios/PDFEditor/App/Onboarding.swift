@@ -23,6 +23,7 @@ struct OnboardingView: View {
             message: "Open a PDF from Files or from your own library and read it as it was written — Arabic in its own order, right to left, page by page.",
             points: [
                 OnboardingPoint(symbol: "text.alignright", text: "Arabic read and searched properly, tashkeel and all"),
+                OnboardingPoint(symbol: "square.and.arrow.up", text: "Share a PDF here from any app and it is open when you come in"),
                 OnboardingPoint(symbol: "lock.shield", text: "No account, and nothing leaves this device unless you send it"),
             ]
         ),
@@ -64,8 +65,8 @@ struct OnboardingView: View {
         ),
         OnboardingScreen(
             symbol: "sparkles",
-            title: "Ask ZOOD, on this iPhone",
-            message: "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the iPhone itself: no internet, no account, nothing sent.",
+            title: "Ask ZOOD, on this device",
+            message: "Ask ZOOD summarizes a document, answers questions about it and writes a presentation, in Arabic or English. Its model runs on the device itself: no internet, no account, nothing sent.",
             points: [
                 OnboardingPoint(symbol: "text.badge.star", text: "Summaries and answers about the open PDF"),
                 OnboardingPoint(symbol: "rectangle.on.rectangle.angled", text: "“Make me a presentation” writes a PowerPoint"),

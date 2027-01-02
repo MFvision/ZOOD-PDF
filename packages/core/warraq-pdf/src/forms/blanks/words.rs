@@ -108,6 +108,8 @@ pub(super) fn on_the_ink(words: &[PositionedGlyph], sheet: &Sheet) -> Vec<Positi
                     text: Some(" ".into()),
                     gid: 0,
                     font: 0,
+                    typed: false,
+                    told: None,
                 });
             }
         }

@@ -52,6 +52,44 @@ function handledOn(page: Page): { answered: string[]; refused: string[] } {
 const under = (prefixes: readonly string[] | undefined, url: string) => (prefixes ?? []).some((prefix) => url.startsWith(prefix));
 
 /**
+ * The page says which system it is on: `Win32` or `MacIntel`. A test of the
+ * keys of one system calls this before the page loads, so it proves the same
+ * thing on whatever machine it runs. (Seven tests pressed or named Ctrl keys,
+ * or played the Windows app, and left the system to the machine: they passed
+ * on Linux and failed on the owner's Mac, where the app rightly has ⌘.)
+ */
+export async function runsOn(page: Page, platform: 'Win32' | 'MacIntel'): Promise<void> {
+  await page.addInitScript((name) => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => name, configurable: true });
+  }, platform);
+}
+
+/**
+ * The typing place at the end of a box's words. No one key does it: Ctrl+End
+ * on Windows and Linux, ⌘↓ on a Mac, where ⌘End leaves it where it was.
+ */
+export async function caretToEnd(box: Locator): Promise<void> {
+  await box.evaluate((field: HTMLTextAreaElement | HTMLInputElement) => {
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  });
+}
+
+/**
+ * ZOOD_POSE=mac: every page says it is on a Mac and `ControlOrMeta` is ⌘, so
+ * a run on Linux finds the tests that hold only where the keys are Ctrl
+ * (nine failed on the owner's Mac and nowhere else, December 2026). It is not
+ * a Mac: the system's own menus and lists are still this machine's.
+ */
+async function poseAsMac(page: Page): Promise<void> {
+  await page.context().addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel', configurable: true });
+  });
+  const press = page.keyboard.press.bind(page.keyboard);
+  page.keyboard.press = (keys, options) => press(keys.replace('ControlOrMeta', 'Meta'), options);
+}
+
+/**
  * Every test fails if anything leaves the app, or if the app asks for a file
  * it does not have. EmbedPDF reaches for jsDelivr and Google Fonts out of the
  * box; Warraq must not (N1, N7). A request the CSP blocks, or one that comes
@@ -63,6 +101,7 @@ const under = (prefixes: readonly string[] | undefined, url: string) => (prefixe
  */
 export const test = base.extend<{ stayLocal: string[] }>({
   stayLocal: async ({ page, baseURL }, use) => {
+    if (process.env.ZOOD_POSE === 'mac') await poseAsMac(page);
     const outside: string[] = [];
     const home = new URL(baseURL ?? 'http://127.0.0.1').origin;
     page.on('request', (request) => {
@@ -84,6 +123,13 @@ export const test = base.extend<{ stayLocal: string[] }>({
         outside.push(`blocked by CSP: ${text.slice(0, 160)}`);
       }
     });
+    // Someone listens for the file window all through the test. Playwright
+    // switches its listening on and off around each `waitForEvent`, and when
+    // one window had just been answered the next was at times not caught: the
+    // browser cancelled it at once, and a test waited for a window that never
+    // came after Ctrl+O, though the app had asked for it (25 of 120 presses
+    // measured on 2027-01-01, and none of 120 with this line).
+    page.on('filechooser', () => undefined);
     // Edit text asks once whether matching fonts may be downloaded from the
     // open library, the first time an edit would be helped by it. Every test
     // runs as a person who has answered no — nothing is fetched, and an edit
@@ -293,6 +339,9 @@ export async function useAction(page: Page, name: string): Promise<string> {
   return activeMode(page);
 }
 
+/** The box words are typed in on a page of the reading view; there once the page was clicked with the text tool. */
+export const typingOnPage = (page: Page): Locator => page.locator('.embed-text textarea');
+
 /** Marked but not yet applied redactions, as EmbedPDF counts them. */
 export async function pendingRedactions(page: Page): Promise<number> {
   return page.evaluate(async () => {
@@ -318,6 +367,21 @@ export async function embedZoom(page: Page): Promise<number> {
     const id = registry.getPlugin('document-manager')?.provides?.().getActiveDocumentId() ?? '';
     return Number(registry.getPlugin('zoom')?.provides?.().forDocument(id).getState().currentZoomLevel ?? 0);
   });
+}
+
+/**
+ * The whole page on screen (View > Fit page, by its keys), for a test that
+ * presses near the page's foot: a page opens as wide as its room, which puts
+ * the foot below the window.
+ */
+export async function showWholePage(page: Page): Promise<void> {
+  await page.keyboard.press('ControlOrMeta+0');
+  await expect
+    .poll(async () => {
+      const box = await pageBox(page);
+      return box.y + box.height <= page.viewportSize()!.height;
+    })
+    .toBe(true);
 }
 
 /**
@@ -351,4 +415,14 @@ export async function pageOnScreen(page: Page, pages: number): Promise<number> {
     const span = scroller.scrollHeight / count;
     return Math.floor((scroller.scrollTop + span / 2) / span) + 1;
   }, pages);
+}
+
+/** From here on every message to the engine is held back, as on a slow or busy computer. */
+export async function engineAnswersLate(page: Page, late = 500): Promise<void> {
+  await page.evaluate((ms) => {
+    const post = Worker.prototype.postMessage as (...all: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...all: unknown[]) {
+      setTimeout(() => post.apply(this, all), ms);
+    };
+  }, late);
 }

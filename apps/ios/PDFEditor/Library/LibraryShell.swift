@@ -1,4 +1,5 @@
 import CoreSpotlight
+import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -110,7 +111,7 @@ struct LibraryShell: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var library: LibraryModel
-    @State private var lock = AppLock()
+    private let lock = AppLock.shared
     @Namespace private var zoom
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
@@ -147,6 +148,13 @@ struct LibraryShell: View {
     /// from Settings whenever it is asked for again.
     @AppStorage(SettingsKey.onboardingSeen) private var onboardingSeen = false
     @State private var showingOnboarding = false
+
+    /// Something is in front of the Library: a shared file waits on Home
+    /// instead of opening unseen behind it.
+    private var covered: Bool {
+        showingRemote || showingBatch || screen != nil || library.scanRequested || showingSettings || showingOnboarding
+            || showingCreate || showingImporter || showingCombiner
+    }
 
     init() {
         #if DEBUG
@@ -206,6 +214,19 @@ struct LibraryShell: View {
     static let halfBelow: CGFloat = 1000
 
     private var bookWidth: Bool { width > 0 && width < Self.bookBreakpoint }
+
+    /// The columns that fit a window this wide. On a book-width screen a
+    /// document opened takes the whole screen, and the Library comes back
+    /// when it is closed; the sidebar stays behind its button. Chosen
+    /// before the columns are built: all three used to be asked for first and
+    /// put right while they were being laid out, and a shared file then stood
+    /// beside the Library instead of taking the screen. (That the iPad did not
+    /// answer meanwhile has another cause: `Main` in PDFEditorApp.swift.)
+    private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
+        if width >= Self.bookBreakpoint { return .all }
+        return library.opened != nil ? .detailOnly : .doubleColumn
+    }
+
     /// The two halves of a book: the Library up to the fold.
     private var halves: Bool { bookWidth && width < Self.halfBelow }
 
@@ -217,15 +238,22 @@ struct LibraryShell: View {
                 } else {
                     compact
                 }
-            } else {
+            } else if width > 0, restored {
                 regular
+                    .onAppear { DebugLaunch.note("columns are up, \(Int(width)) points wide") }
+            } else {
+                // Built once it is known how wide the window is and which
+                // document it opens with (`columns(for:)`).
+                Color.clear
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay {
-            if lock.state != .unlocked {
-                LockScreen(lock: lock)
-            }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured in
+            // Only while the columns are not built: at the start, and in a
+            // window that starts narrow, as on an iPhone, and is made wide.
+            // Changed from here once they are, the iPad turned upright kept
+            // the Library beside the document (run 53087883415).
+            if width == 0 || sizeClass == .compact { columnVisibility = columns(for: measured) }
+            width = measured
         }
         .sheet(isPresented: $showingSettings) {
             SettingsView(library: library)
@@ -250,6 +278,9 @@ struct LibraryShell: View {
         // "Added to My documents", for a moment.
         .overlay(alignment: .top) {
             LibraryNoticeBanner(library: library)
+        }
+        .overlay(alignment: .bottom) {
+            KeptCopiesBanner(library: library)
         }
         .fullScreenCover(isPresented: $showingRemote, onDismiss: { library.sendToComputer = [] }) {
             // A PDF sent from the computer joins the Library and opens.
@@ -295,11 +326,13 @@ struct LibraryShell: View {
             }
             .appEnvironment()
         }
-        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf]) { result in
+        .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.pdf] + OtherFiles.types) { result in
             if case let .success(url) = result {
                 library.open(url: url)
             }
         }
+        // A file that is not a PDF, shown as it is by the system's previewer.
+        .quickLookPreview(Binding(get: { library.previewing }, set: { if $0 == nil { library.endPreview() } }))
         .fileImporter(isPresented: $showingCombiner, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
             if case let .success(urls) = result {
                 library.combine(urls: urls)
@@ -321,6 +354,12 @@ struct LibraryShell: View {
         } message: {
             Text(library.error ?? "")
         }
+        .alert("Not everything was added", isPresented: Binding(get: { library.leftOut != nil }, set: { if !$0 { library.leftOut = nil } }),
+               presenting: library.leftOut) { left in
+            Button("OK", role: .cancel) { library.open(url: left.url) }
+        } message: { left in
+            Text(verbatim: left.note)
+        }
         // A document left with changes not saved: asked about, not dropped.
         // It cannot be waved away, so nothing is lost to a stray tap; an
         // error on screen is read first.
@@ -338,7 +377,7 @@ struct LibraryShell: View {
             switch phase {
             case .active:
                 library.takeUnsavedCopies()
-                library.takeInbox()
+                library.takeInbox(mayOpen: !covered)
                 library.refresh()
                 library.takePendingRoute()
                 Task {
@@ -349,25 +388,34 @@ struct LibraryShell: View {
                         library.indexNow()
                     }
                 }
-                Task { await lock.unlock() }
             case .background:
                 library.keepUnsavedCopies()
-                lock.lock()
             default:
                 break
             }
         }
-        .onChange(of: library.opened?.id) {
-            // The scene remembers the open document by a bookmark.
+        // Several files shared at once: Home, where they are listed.
+        .onChange(of: library.homeRequests) {
+            tabID = AppTab.home.rawValue
+            sectionID = LibrarySection.home.rawValue
+            classicPath = []
+            columnPath = NavigationPath()
+        }
+        .onChange(of: library.opened?.url) {
+            if sizeClass == .compact { columnVisibility = columns(for: width) }
+            // The scene remembers the open document by a bookmark: another
+            // one when the work goes on in a copy.
             restoredBookmark = library.opened?.url.flatMap { try? $0.bookmarkData(options: .minimalBookmark).base64EncodedString() }
         }
         .task {
             guard !restored else { return }
-            restored = true
+            defer {
+                columnVisibility = columns(for: width)
+                restored = true
+            }
             AppGroup.setFlag("cameraAvailable", DocumentCameraView.isSupported)
             // Listens for saves of files that came from a cloud drive.
             _ = CloudCenter.shared
-            lock.lock()
             restoreScene()
         }
     }
@@ -472,11 +520,13 @@ struct LibraryShell: View {
         .onChange(of: sectionID) {
             columnPath = NavigationPath()
         }
+        // Said as the columns are first built too, not only when the width
+        // changes.
         .onChange(of: bookWidth, initial: true) { wasBook, isBook in
             if isBook {
                 arrangeBook()
             } else if wasBook {
-                columnVisibility = .all
+                Task { await showColumnsAtRest() }
             }
         }
         .onChange(of: halves) {
@@ -489,13 +539,45 @@ struct LibraryShell: View {
     /// columns as the person left them.
     private func arrangeBook() {
         guard bookWidth else { return }
-        if library.opened != nil {
-            columnVisibility = .detailOnly
-        } else {
-            // Wider than halves, iPadOS itself puts the sidebar away when
-            // the three do not fit (an iPad held upright).
-            columnVisibility = halves ? .doubleColumn : .all
+        columnVisibility = columns(for: width)
+    }
+
+    /// The iPad was turned on its side, or its window made wide: all three
+    /// columns, asked for once the turn is over. Asked for while the window
+    /// was still turning, iPadOS left a document alone on the screen, and the
+    /// Library and its sidebar did not come back (run 53110368201).
+    private func showColumnsAtRest() async {
+        for _ in 1...3 {
+            var waits = 0
+            repeat {
+                try? await Task.sleep(for: .milliseconds(300))
+                waits += 1
+            } while waits < 20 && Self.frontController?.transitionCoordinator != nil
+            guard !bookWidth, sizeClass != .compact else { return }
+            let alone = Self.splitController(in: Self.frontController)?.displayMode == .secondaryOnly
+            DebugLaunch.note("wide and at rest: all asked for: \(columnVisibility == .all), the document alone: \(alone)")
+            if columnVisibility == .all {
+                guard alone else { return }
+                // Said already and not done: only another value is heard.
+                columnVisibility = .detailOnly
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            columnVisibility = .all
         }
+    }
+
+    private static var frontController: UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.keyWindow?.rootViewController
+    }
+
+    private static func splitController(in controller: UIViewController?) -> UISplitViewController? {
+        guard let controller else { return nil }
+        if let split = controller as? UISplitViewController { return split }
+        for child in controller.children {
+            if let split = splitController(in: child) { return split }
+        }
+        return nil
     }
 
     private func run(_ tool: LibraryTool) {
@@ -719,14 +801,21 @@ struct LibraryShell: View {
             library.closeDocument()
             restoredBookmark = nil
             sectionID = LibrarySection.home.rawValue
+            // The iPhone comes back to the tab an earlier test left it on.
+            tabID = AppTab.home.rawValue
             let files = (try? FileManager.default.contentsOfDirectory(at: library.documentsFolder, includingPropertiesForKeys: nil)) ?? []
             for file in files { try? FileManager.default.removeItem(at: file) }
+            // What an earlier test left unsaved came back as "… (recovered)".
+            try? FileManager.default.removeItem(at: LibraryModel.defaultUnsavedFolder)
+            library.keptCopies = []
             try? FileManager.default.removeItem(at: library.indexURL.deletingLastPathComponent())
             try? FileManager.default.removeItem(at: AppGroup.thumbnailsURL)
             try? library.store.clear()
             try? library.stars.clear()
+            library.clearArrivals()
             library.refresh()
-            if UserDefaults.standard.string(forKey: "warraqOpen") == nil, UserDefaults.standard.string(forKey: "warraqImport") == nil {
+            if UserDefaults.standard.string(forKey: "warraqOpen") == nil, UserDefaults.standard.string(forKey: "warraqImport") == nil,
+               UserDefaults.standard.string(forKey: "warraqShare") == nil {
                 return
             }
         }
@@ -742,7 +831,20 @@ struct LibraryShell: View {
             library.refresh()
             library.indexNow()
         }
+        // `-warraqShare <folder>`: its PDFs arrive as the share extension
+        // leaves them, in the Inbox.
+        if let folder = UserDefaults.standard.string(forKey: "warraqShare"), !folder.isEmpty {
+            let inbox = AppGroup.ensure(library.inboxURL)
+            let files = (try? FileManager.default.contentsOfDirectory(at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension.lowercased() == "pdf" {
+                _ = try? ShareInbox.put(file, named: file.lastPathComponent, in: inbox)
+            }
+            library.takeInbox(mayOpen: !covered)
+            return
+        }
         if let path = UserDefaults.standard.string(forKey: "warraqOpen"), !path.isEmpty {
+            // What an earlier test left has no place over this one's screen.
+            library.keptCopies = []
             library.open(url: URL(filePath: path))
             return
         }
@@ -751,6 +853,11 @@ struct LibraryShell: View {
             return
         }
         #endif
+        // A file shared to the app comes before the last document and the
+        // start screen: it is what the person opened the app for. Taken here
+        // too, since the scene may be put back before it is active.
+        library.takeInbox(mayOpen: !covered)
+        if library.tookArrivals { return }
         switch startScreen {
         case .lastPlace:
             if let restoredBookmark, let data = Data(base64Encoded: restoredBookmark) {
@@ -920,9 +1027,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(library.url(of: recent))
-            if supportsMultipleWindows, let url = library.url(of: recent), let reference = DocumentReference(url: url) {
+            if supportsMultipleWindows, let url = library.url(of: recent) {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: url))
                 }
             }
             if let url = library.url(of: recent), !library.isInLibrary(url) {
@@ -934,7 +1041,7 @@ struct DocumentGrid: View {
                 library.forget(recent)
             }
         }
-        .draggableToNewWindow(library.url(of: recent).flatMap(DocumentReference.init(url:)), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(library.url(of: recent), enabled: supportsMultipleWindows)
         .accessibilityIdentifier("recent.\(recent.id.uuidString)")
     }
 
@@ -949,9 +1056,9 @@ struct DocumentGrid: View {
         }
         .contextMenu {
             starButton(local.url)
-            if supportsMultipleWindows, let reference = DocumentReference(url: local.url) {
+            if supportsMultipleWindows {
                 Button("Open in New Window", systemImage: "macwindow.badge.plus") {
-                    openWindow(id: "document", value: reference)
+                    openWindow(id: "document", value: DocumentReference(url: local.url))
                 }
             }
             if let indexed {
@@ -963,7 +1070,7 @@ struct DocumentGrid: View {
                 pendingDelete = local
             }
         }
-        .draggableToNewWindow(DocumentReference(url: local.url), enabled: supportsMultipleWindows)
+        .draggableToNewWindow(local.url, enabled: supportsMultipleWindows)
         .accessibilityIdentifier("document.\(local.name)")
     }
 
@@ -1014,9 +1121,10 @@ extension View {
     /// edge opens its document in a new window (the `document` scene takes
     /// a `DocumentReference`).
     @ViewBuilder
-    func draggableToNewWindow(_ reference: DocumentReference?, enabled: Bool) -> some View {
-        if enabled, let reference {
-            draggable(reference)
+    func draggableToNewWindow(_ url: URL?, enabled: Bool) -> some View {
+        if enabled, let url {
+            // Not made until the drag begins (`draggable` keeps the closure).
+            draggable(DocumentReference(url: url))
         } else {
             self
         }

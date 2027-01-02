@@ -200,7 +200,7 @@ function AskPage({ desktop, actions, question }: { desktop: boolean; actions: Ar
 
   return (
     <div className="support-ask">
-      <form className="support-ask-form" onSubmit={submit}>
+      <form noValidate className="support-ask-form" onSubmit={submit}>
         <Icon of={Search} size={16} className="support-ask-icon" />
         <input
           className="text-input support-ask-input"
@@ -655,7 +655,7 @@ function ReportPage() {
           </button>
         </div>
       ) : stage === 'write' ? (
-        <form
+        <form noValidate
           className="support-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -913,7 +913,7 @@ function IdeasPage() {
 
   const shown = ideas ? sortIdeas(ideas, sort) : [];
   const form: ReactNode = (
-    <form className="support-form support-idea-form" onSubmit={(event) => void post(event)}>
+    <form noValidate className="support-form support-idea-form" onSubmit={(event) => void post(event)}>
       <label className="field">
         <span>{t('support.idea.title')}</span>
         <input className="text-input" dir="auto" maxLength={LIMITS.ideaTitle} value={draft.title} placeholder={t('support.idea.titleHint')} onChange={(event) => setDraft((old) => ({ ...old, title: event.target.value }))} />

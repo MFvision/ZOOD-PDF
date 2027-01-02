@@ -10,6 +10,7 @@ struct LibrarySearchResults: View {
     @Binding var filters: SearchFilters
     @State private var result = SearchResult.empty
     @State private var searching = false
+    @State private var answered: (query: String, filters: SearchFilters)?
     @State private var showingFilters = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -72,7 +73,8 @@ struct LibrarySearchResults: View {
             }
         }
         .accessibilityIdentifier("library.searchResults")
-        .task(id: SearchKey(query: query, filters: filters)) {
+        .task(id: SearchKey(query: query, filters: filters, reading: library.indexer?.isRunning ?? false,
+                            stats: library.indexer?.stats ?? .empty)) {
             await search()
         }
         .sheet(isPresented: $showingFilters) {
@@ -84,25 +86,35 @@ struct LibrarySearchResults: View {
     private struct SearchKey: Hashable {
         let query: String
         let filters: SearchFilters
+        // What the index holds: asked before a scan had been read, the
+        // results went on saying nothing was found after it was (2027-01-01).
+        let reading: Bool
+        let stats: LibraryStats
     }
 
     private func search() async {
-        searching = true
+        // The same words asked again, because the index has changed, are
+        // looked up quietly: what is listed stays until the answer comes.
+        searching = answered?.query != query || answered?.filters != filters
         // A short pause: results narrow as the person types, not on every key.
         try? await Task.sleep(for: .milliseconds(180))
         guard !Task.isCancelled else { return }
-        result = await library.search(query, filters: filters)
+        let asked = (query: query, filters: filters)
+        let found = await library.search(asked.query, filters: asked.filters)
+        guard !Task.isCancelled else { return }
+        result = found
+        answered = asked
         searching = false
     }
 
     private var filterBar: some View {
-        HStack(spacing: Space.x3) {
+        RowOrStack(spacing: Space.x3) {
             Text("\(result.total) matches")
                 .font(TextStyle.caption)
                 .foregroundStyle(Surface.secondaryLabel)
                 .tabularNumbers()
                 .accessibilityIdentifier("search.total")
-            Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
             Button {
                 showingFilters = true
             } label: {
@@ -117,6 +129,7 @@ struct LibrarySearchResults: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .fixedSize()
             .accessibilityIdentifier("search.filters")
         }
         .padding(.vertical, Space.x2)
