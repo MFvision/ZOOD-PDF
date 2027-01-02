@@ -4,7 +4,7 @@ Second judge, 2027-01-02, 12:50 to 13:37 UTC. LINUX ONLY. The fault was measured
 Engine: not an engine row (the page's storage and the computer app's host).
 
 1. The builder's browser test (ended-by-force.spec.ts, a stand-in for the host):
-     before: fails        after: passes, and 12 of 12 more times
+     before: fails        after: passes, 15 of 15 times in all
 
 2. My own tries, same stand-in (/mnt/project-files/judge-finds/l178-judge2/j2-l178.spec.ts); 8 tests, after: 8 of 8,
    and 12 of 12 three times over with the builder's; before: the three that need the repair fail
