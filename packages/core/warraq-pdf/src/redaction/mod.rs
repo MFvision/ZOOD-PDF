@@ -28,6 +28,7 @@ use crate::{Error, PdfDocument, Result};
 
 mod drawn;
 pub(crate) mod fonts;
+mod glow;
 mod patterns;
 mod pixels;
 mod samples;

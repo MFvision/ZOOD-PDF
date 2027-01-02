@@ -322,6 +322,21 @@ left or ZOOD was closed; the judge found two ways left, and one old fault beside
 Tests: `walletState.test.ts`, `mergeWallet.test.ts`, `wallet.spec.ts`, `quit-unsaved.spec.ts`, and the host's own in
 `quit.rs`. Run on Linux, with a stand-in for the host in the browser tests; the built app was not run on Windows or a Mac.
 The iPhone keeps every letter as it is typed already (read in its code).
+## Redact: the glow of a redacted title goes with it (2027-01-02, L161 of `docs/bugs/BUGS.md`)
+
+A title with a soft shadow or a glow, as web pages print them, is the letters and behind them a picture of the letters
+blurred. A mark is fitted to letters, and the blur reaches past it, so a faint rim of the word stayed round the cleared
+place. It could not be read, but it showed where the word had been and something of its shape.
+
+- **The blur is followed past the mark** (`warraq-pdf/src/redaction/glow.rs`), at most 24 points and half the mark's
+  height. The picture is taken as a landscape: what is bright beside the mark goes when nearly all of its hill is under
+  the mark, so the cut runs in the valley between two words and the next word keeps its own glow.
+- **A plain shape behind the word** (a button, a fading ground) is no glow and stays.
+- On 1,152 drawn pages (Arabic and English fonts, soft and hard, one word or a line) 22 kept a rim before and
+  none does now; the words beside lose what they lost before, no more.
+
+Tests: `shadowed_titles.rs`, `glow.rs`, and a slow file in `hostile.rs`. Linux only; not seen in the app on a Mac or
+Windows. Left: a title drawn twice over itself in one font (Cairo) keeps a few faint points.
 
 ## Edit text: a text made longer stays off the one under it, or it is said (2027-01-01, L109 of `docs/bugs/BUGS.md`)
 

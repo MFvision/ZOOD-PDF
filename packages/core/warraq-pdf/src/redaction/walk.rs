@@ -670,6 +670,8 @@ pub(super) struct Walker<'a> {
     marks: Marks,
     /// What is walked is drawn through a soft mask.
     masked: bool,
+    /// What is walked is a soft mask: it says how much of a colour shows.
+    in_mask: bool,
     /// What is round the stream being walked.
     around: Around,
     /// Layers open round what is being drawn: they may be hidden.
@@ -720,6 +722,7 @@ impl<'a> Walker<'a> {
                 signs,
             },
             masked: false,
+            in_mask: false,
             around: Around {
                 clip: Some(Clip::rect(None, seen)),
                 veiled: false,
@@ -1711,6 +1714,7 @@ impl<'a> Walker<'a> {
                     ctm,
                     &self.marks.boxes,
                     &self.around.seen(),
+                    self.in_mask,
                 ) {
                     Some(painted) => {
                         let mut image = painted.image;
@@ -1905,7 +1909,10 @@ impl<'a> Walker<'a> {
                 // What is painted through it is not known yet: it is taken to
                 // be seen wherever its surroundings are.
                 let window = self.around.window;
-                let group = self.behind(id, stream, resources, ctm, window, depth)?;
+                let outer = std::mem::replace(&mut self.in_mask, true);
+                let group = self.behind(id, stream, resources, ctm, window, depth);
+                self.in_mask = outer;
+                let group = group?;
                 if let Some(at) = at {
                     self.masks.insert(at, group);
                 }
@@ -1949,7 +1956,9 @@ impl<'a> Walker<'a> {
         };
         // What the page's own marks left of a mask says nothing here.
         let masks = std::mem::take(&mut self.masks);
+        let in_mask = std::mem::replace(&mut self.in_mask, false);
         let walked = self.behind(tiling.id, stream, resources, tiling.matrix, window, depth);
+        self.in_mask = in_mask;
         self.masks = masks;
         self.marks = outer;
         let copy = walked?;

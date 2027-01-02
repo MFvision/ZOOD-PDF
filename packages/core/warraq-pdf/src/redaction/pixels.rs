@@ -122,16 +122,24 @@ pub(super) struct Painted {
 }
 
 /// A copy of `image` with what the marks cover blanked, and of its masks;
-/// `None` when any of them cannot be read.
+/// `None` when any of them cannot be read. `veil` says that the picture is
+/// drawn in a soft mask, to say how much of a colour shows, as a picture's own
+/// soft mask does: a glow of redacted letters goes from it past the marks
+/// (`glow`), unless it reads its numbers in a way of its own (`/Decode`).
 pub(super) fn paint_image(
     doc: &Document,
     image: &Stream,
     ctm: Matrix,
     marks: &[Rect],
     seen: &Rect,
+    veil: bool,
 ) -> Option<Painted> {
     let mut samples = decode(doc, image)?;
-    samples.blank_marks(ctm, marks, seen);
+    if veil && !image.dict.has(b"Decode") {
+        samples.blank_marks_and_glow(ctm, marks, seen);
+    } else {
+        samples.blank_marks(ctm, marks, seen);
+    }
     // Colours given by number to be left out must stay those numbers.
     let held = image.dict.get(b"Mask").ok().map(|m| resolve(doc, m));
     samples.photo &= !matches!(held, Some(Object::Array(_)));
@@ -140,7 +148,11 @@ pub(super) fn paint_image(
     let soft_mask = match image.dict.get(b"SMask").ok().map(|m| resolve(doc, m)) {
         Some(Object::Stream(soft)) => {
             let mut alpha = decode(doc, soft)?;
-            alpha.blank_marks(ctm, marks, seen);
+            if soft.dict.has(b"Decode") {
+                alpha.blank_marks(ctm, marks, seen);
+            } else {
+                alpha.blank_marks_and_glow(ctm, marks, seen);
+            }
             Some(rewritten(&soft.dict, &alpha)?)
         }
         _ => match samples.alpha.take() {
@@ -152,7 +164,7 @@ pub(super) fn paint_image(
                     alpha: None,
                     ..samples
                 };
-                alpha.blank_marks(ctm, marks, seen);
+                alpha.blank_marks_and_glow(ctm, marks, seen);
                 let soft = dictionary! { "Type" => "XObject", "Subtype" => "Image" };
                 Some(rewritten(&soft, &alpha)?)
             }
@@ -307,6 +319,7 @@ mod tests {
             ctm,
             &[[100.0, 150.0, 150.0, 200.0]],
             &ALL,
+            false,
         )
         .unwrap();
         assert!(painted.soft_mask.is_none());
@@ -327,7 +340,7 @@ mod tests {
             vec![0xFF, 0xFF],
         );
         let ctm = Matrix([16.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-        let painted = paint_image(&doc, &image, ctm, &[[4.0, 0.0, 8.0, 1.0]], &ALL).unwrap();
+        let painted = paint_image(&doc, &image, ctm, &[[4.0, 0.0, 8.0, 1.0]], &ALL, false).unwrap();
         assert_eq!(
             painted.image.decompressed_content().unwrap(),
             vec![0xF0, 0xFF]
@@ -358,7 +371,7 @@ mod tests {
             ] {
                 let mut picture = gray(side, side, 200);
                 picture.dict.set(key, Object::Reference(mask));
-                let painted = paint_image(&doc, &picture, ctm, &[mark], &ALL).unwrap();
+                let painted = paint_image(&doc, &picture, ctm, &[mark], &ALL, false).unwrap();
                 assert_eq!(painted.image.decompressed_content().unwrap(), want, "{key}");
                 // The letters go with the mask whatever becomes of the ink.
                 let mask = painted.soft_mask.or(painted.stencil).unwrap();
@@ -377,7 +390,8 @@ mod tests {
         // Ten points of 30, seen through a strip that shows one row of them.
         let ctm = Matrix([300.0, 0.0, 0.0, 300.0, 0.0, 0.0]);
         let left = |mark: Rect, seen: Rect| {
-            let painted = paint_image(&doc, &gray(10, 10, 200), ctm, &[mark], &seen).unwrap();
+            let painted =
+                paint_image(&doc, &gray(10, 10, 200), ctm, &[mark], &seen, false).unwrap();
             let rows = painted.image.decompressed_content().unwrap();
             let row = |r: usize| rows[r * 10..][..10].iter().filter(|v| **v != 0).count();
             (row(4), row(3) + row(5))
@@ -399,7 +413,8 @@ mod tests {
         let mut picture = gray(4, 4, 9);
         picture.dict.set("SMask", Object::Reference(alpha));
         let ctm = Matrix([4.0, 0.0, 0.0, 4.0, 0.0, 0.0]);
-        let painted = paint_image(&doc, &picture, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL).unwrap();
+        let painted =
+            paint_image(&doc, &picture, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL, false).unwrap();
         assert!(painted
             .soft_mask
             .unwrap()
@@ -411,6 +426,6 @@ mod tests {
         unknown
             .dict
             .set("Filter", Object::Name(b"Unheard".to_vec()));
-        assert!(paint_image(&doc, &unknown, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL).is_none());
+        assert!(paint_image(&doc, &unknown, ctm, &[[0.0, 0.0, 4.0, 4.0]], &ALL, false).is_none());
     }
 }

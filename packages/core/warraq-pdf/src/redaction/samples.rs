@@ -221,6 +221,33 @@ impl Samples {
         }
     }
 
+    /// A box of the page in the picture's own columns and rows, the picture
+    /// drawn from the page by `inverse`; `None` beside it.
+    fn own(&self, inverse: &Matrix, m: &Rect) -> Option<Rect> {
+        let (w, h) = (self.width as f32, self.height as f32);
+        // Row 0 is the top of the picture, where v is 1.
+        let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])].map(|(x, y)| {
+            let (u, v) = inverse.apply(x, y);
+            (u * w, (1.0 - v) * h)
+        });
+        let least = |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MAX, f32::min);
+        let most = |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MIN, f32::max);
+        let (c0, c1) = (least(|p| p.0), most(|p| p.0));
+        let (r0, r1) = (least(|p| p.1), most(|p| p.1));
+        (c1 > 0.0 && c0 < w && r1 > 0.0 && r0 < h)
+            .then(|| [c0.max(0.0), r0.max(0.0), c1.min(w), r1.min(h)])
+    }
+
+    /// Blanks what the marks cover and, of a picture that says how much of a
+    /// colour shows, the glow of the letters there, which reaches out.
+    pub fn blank_marks_and_glow(&mut self, ctm: Matrix, marks: &[Rect], seen: &Rect) {
+        if let Some(inverse) = ctm.invert() {
+            let own: Vec<Rect> = (marks.iter().filter_map(|m| self.own(&inverse, m))).collect();
+            super::glow::clear(self, ctm, &own);
+        }
+        self.blank_marks(ctm, marks, seen);
+    }
+
     /// Blanks what the marks cover, the picture drawn under `ctm`.
     ///
     /// A point that lies partly under a mark goes too, except one so large
@@ -235,21 +262,7 @@ impl Samples {
             return;
         };
         let (w, h) = (self.width as f32, self.height as f32);
-        // A box of the page in the picture's own columns and rows. Row 0 is
-        // the top of the picture, where v is 1.
-        let own = |m: &Rect| -> Option<Rect> {
-            let corners = [(m[0], m[1]), (m[2], m[1]), (m[2], m[3]), (m[0], m[3])].map(|(x, y)| {
-                let (u, v) = inverse.apply(x, y);
-                (u * w, (1.0 - v) * h)
-            });
-            let least =
-                |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MAX, f32::min);
-            let most = |of: fn(&(f32, f32)) -> f32| corners.iter().map(of).fold(f32::MIN, f32::max);
-            let (c0, c1) = (least(|p| p.0), most(|p| p.0));
-            let (r0, r1) = (least(|p| p.1), most(|p| p.1));
-            (c1 > 0.0 && c0 < w && r1 > 0.0 && r0 < h)
-                .then(|| [c0.max(0.0), r0.max(0.0), c1.min(w), r1.min(h)])
-        };
+        let own = |m: &Rect| self.own(&inverse, m);
         let marks: Vec<Rect> = marks.iter().filter_map(own).collect();
         let window = (seen[0] < seen[2] && seen[1] < seen[3])
             .then(|| own(seen))
