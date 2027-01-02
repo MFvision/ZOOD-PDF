@@ -152,6 +152,8 @@ describe('Ask ZOOD reach', () => {
     const parts = ['title', 'paragraph', 'table', 'signature', 'logo', 'word', 'first line', 'margin', 'page background', 'notes', 'cell', 'stamp', 'page number', "client's name", 'date', 'amount', 'picture', 'footer', 'company logo'];
     const asked = [
       'خل الكلام اللي فوق أسود', 'خل الكلام أحمر', 'خل الكلام اللي في الصفحة بالعربي', 'خل الملاحظات باللون الأخضر', 'make the notes green',
+      'make the text at the top blue', 'turn the text at the top blue', 'make the text at the bottom bigger', 'change the text in the middle to arabic', 'make the writing under the picture black', 'make the words up there green', 'change the text on page 2 to red',
+      'خل الكلام بالصفحة غامق', 'خل النص اللي فوق أزرق', 'غير لون الكتابة اللي تحت إلى أحمر', 'كبر الكلام اللي فوق', 'خل الكلام في أعلى الصفحة أسود', 'خل النص بالهامش بالعربي', 'خل الكلام تحت الصورة أبيض',
       ...things.flatMap((one) => [`غير لون ${one} إلى أحمر`, `كبر ${one}`, `خل ${one} بالإنجليزي`, `صغر ${one} شوي`, `اخف ${one}`, `حط ${one} على اليمين`, `خل ${one} أسود`, `أبي ${one} يكون أكبر`]),
       ...parts.flatMap((one) => [`change the colour of the ${one} to red`, `make the ${one} bigger`, `put the ${one} in arabic`, `make the ${one} smaller`, `hide the ${one}`, `move the ${one} to the right`, `make the ${one} black`, `I want the ${one} in blue`]),
     ];
