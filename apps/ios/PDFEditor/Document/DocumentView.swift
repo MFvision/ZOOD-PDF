@@ -78,6 +78,27 @@ struct DocumentView: View {
     /// document on one half of an unfolded iPhone Duo, the Library on the other).
     private var compact: Bool { sizeClass == .compact || (width > 0 && width < 520) }
 
+    /// How far the bar gives its buttons up to More, so that the document's
+    /// name, its page and "Edited" always have 170 points and more: iPadOS
+    /// leaves them out altogether where they do not fit. A button takes 57
+    /// points, and eleven of them left 78 of 705 (a 13-inch iPad on its side
+    /// with the Library and its sidebar, run 53291024613). Counted with Save,
+    /// which is there only after a change, so that the others do not move when
+    /// it comes.
+    private var putAway: BarButtons {
+        guard !compact, width > 0 else { return .none }
+        if width < 580 { return .find }
+        if width < 720 { return .infoAndReadAloud }
+        return width < 920 ? .pagesAndShare : .none
+    }
+
+    /// Each step puts those before it away too.
+    private enum BarButtons: Int, Comparable {
+        case none, pagesAndShare, infoAndReadAloud, find
+
+        static func < (one: Self, other: Self) -> Bool { one.rawValue < other.rawValue }
+    }
+
     /// The layout the pages are drawn in: Book (two pages side by side, one
     /// each side of the fold) wants a wide screen, and is Continuous elsewhere.
     private var shownLayout: PageLayout { layout == .book && compact ? .continuous : layout }
@@ -619,12 +640,7 @@ struct DocumentView: View {
             ToolbarStatus(title: model.name, subtitle: status)
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if model.sourceImage != nil {
-                Button("Scan", systemImage: "doc.viewfinder") {
-                    showingScanner = true
-                }
-                .accessibilityIdentifier("document.scan")
-            }
+            if putAway == .none { scanAgain }
             if model.isEdited, model.url != nil {
                 Button("Save", systemImage: "square.and.arrow.down") { save() }
                     .keyboardShortcut("s", modifiers: .command)
@@ -632,6 +648,8 @@ struct DocumentView: View {
             }
             if !compact {
                 findAndMarkup
+            }
+            if !compact, putAway == .none {
                 Button("Pages", systemImage: "square.grid.2x2") { showingPages = true }
                     .disabled(!model.isReady)
                     .accessibilityIdentifier("document.pages")
@@ -641,18 +659,15 @@ struct DocumentView: View {
                 .disabled(!model.isReady)
                 .accessibilityIdentifier("document.thumbnails.toggle")
             }
-            aiAndReadAloud
+            if putAway < .infoAndReadAloud { readAloud }
+            askAI
             moreMenu
-            if !compact {
+            if !compact, putAway == .none {
                 ShareLink(item: SharedPDF(model: model), preview: SharePreview(model.name, image: Image(systemName: "doc.richtext")))
                     .disabled(!model.isReady)
                     .accessibilityIdentifier("document.share")
             }
-            Button("Info", systemImage: "info.circle") {
-                showingInfo = true
-            }
-            .disabled(!model.isReady)
-            .accessibilityIdentifier("document.info")
+            if putAway < .infoAndReadAloud { info }
         }
         if compact {
             // The phone: the title block stays in the navigation bar, and
@@ -676,12 +691,7 @@ struct DocumentView: View {
     @ViewBuilder
     private var findAndMarkup: some View {
         if !readerMode {
-            Button("Find", systemImage: "magnifyingglass") {
-                if showingSearch { closeSearch() } else { showingSearch = true }
-            }
-            .keyboardShortcut("f", modifiers: .command)
-            .disabled(!model.isReady)
-            .accessibilityIdentifier("document.search")
+            if putAway < .find { find }
             Button("Markup", systemImage: markup ? "pencil.tip.crop.circle.fill" : "pencil.tip.crop.circle") {
                 if markup { finishMarkup() } else { startMarkup() }
             }
@@ -699,7 +709,7 @@ struct DocumentView: View {
     /// Read aloud, and the AI button: always there — where no model answers
     /// yet, the AI sheet offers to fetch ZOOD's and still makes a quick summary.
     @ViewBuilder
-    private var aiAndReadAloud: some View {
+    private var readAloud: some View {
         Button("Read aloud", systemImage: reader.isActive ? "speaker.slash" : "speaker.wave.2") {
             if reader.isActive {
                 reader.stop()
@@ -709,6 +719,9 @@ struct DocumentView: View {
         }
         .disabled(!model.isReady)
         .accessibilityIdentifier("document.readAloud")
+    }
+
+    private var askAI: some View {
         Button("AI", systemImage: "sparkles") {
             // Autofill writes PDFKit's document: no reading highlight in it.
             reader.stop()
@@ -718,8 +731,41 @@ struct DocumentView: View {
         .accessibilityIdentifier("document.ai")
     }
 
+    private var find: some View {
+        Button("Find", systemImage: "magnifyingglass") {
+            if showingSearch { closeSearch() } else { showingSearch = true }
+        }
+        .keyboardShortcut("f", modifiers: .command)
+        .disabled(!model.isReady)
+        .accessibilityIdentifier("document.search")
+    }
+
+    private var info: some View {
+        Button("Info", systemImage: "info.circle") {
+            showingInfo = true
+        }
+        .disabled(!model.isReady)
+        .accessibilityIdentifier("document.info")
+    }
+
+    /// A document made from a picture goes back to the scanner.
+    @ViewBuilder private var scanAgain: some View {
+        if model.sourceImage != nil {
+            Button("Scan", systemImage: "doc.viewfinder") {
+                showingScanner = true
+            }
+            .accessibilityIdentifier("document.scan")
+        }
+    }
+
     private var moreMenu: some View {
         Menu {
+            if putAway >= .find, !readerMode { find }
+            if putAway >= .infoAndReadAloud {
+                readAloud
+                info
+            }
+            if putAway >= .pagesAndShare { scanAgain }
             Picker("Layout", selection: $layout) {
                 ForEach(layouts) { item in
                     Label(item.title, systemImage: item.symbol).tag(item)
@@ -728,7 +774,7 @@ struct DocumentView: View {
             .pickerStyle(.inline)
             Toggle("Night mode", systemImage: "moon", isOn: $night)
             Toggle("Reader mode", systemImage: "doc.plaintext", isOn: $screen.readerMode)
-            if compact {
+            if compact || putAway >= .pagesAndShare {
                 Toggle("Thumbnails", systemImage: "rectangle.grid.1x2", isOn: $screen.showingThumbnails)
                     .accessibilityIdentifier("document.thumbnails.toggle")
             }
@@ -751,8 +797,10 @@ struct DocumentView: View {
                 .accessibilityIdentifier("document.prepareForm")
             Button("Fill form…", systemImage: "character.textbox") { tools?.showingFill = true }
                 .accessibilityIdentifier("document.fillForm")
-            if compact {
+            if compact || putAway >= .pagesAndShare {
+                // On a phone the bottom bar has the button of this name.
                 Button("Pages", systemImage: "square.grid.2x2") { showingPages = true }
+                    .accessibilityIdentifier(compact ? "document.pages.more" : "document.pages")
             }
             Divider()
             if canAddToLibrary {
@@ -787,7 +835,7 @@ struct DocumentView: View {
             Button("Signatures…", systemImage: "signature") { showingSignatures = true }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .accessibilityIdentifier("document.signatures")
-            if compact {
+            if compact || putAway >= .pagesAndShare {
                 ShareLink(item: SharedPDF(model: model), preview: SharePreview(model.name, image: Image(systemName: "doc.richtext")))
                     .accessibilityIdentifier("document.share")
             }

@@ -376,6 +376,88 @@ final class IPadDocumentUITests: XCTestCase {
         }
     }
 
+    /// However little room the columns leave it, the bar says which document is
+    /// open, on which page, and that it has been changed: on its side with the
+    /// sidebar brought back by hand, which is the narrowest it gets, then
+    /// upright. With Save, so one button more. What the bar has no room for is
+    /// in More.
+    func testTheBarAlwaysSaysWhichDocumentIsOpen() throws {
+        try onlyOnAnIPad()
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        for language in [PartBApp.english, PartBApp.arabic] {
+            let name = language == PartBApp.arabic ? "نموذج طلب إجازة" : "Leave request form"
+            let copy = try PartBApp.copyFixture(PartBApp.outlines)
+            let file = copy.deletingLastPathComponent().appending(path: "\(name).pdf")
+            try FileManager.default.moveItem(at: copy, to: file)
+            let ui = try PartBApp.launch(language: language, file: file, arguments: ["-warraqFresh", "1"])
+            ui.waitForPage(containing: "الفصل")
+            turn(ui, .landscapeLeft)
+            stamp(ui)
+            assertTheBarNames(name, ui, "on its side (\(language))")
+            shot("bar-side-\(language)")
+
+            if ui.app.windows.firstMatch.frame.width >= 1150 {
+                let words = NSPredicate(format: "identifier CONTAINS[c] 'sidebar' OR label CONTAINS[c] 'sidebar' OR label CONTAINS 'الشريط الجانبي'")
+                let toggle = ui.app.navigationBars.buttons.matching(words).firstMatch
+                guard toggle.waitForExistence(timeout: 15) else {
+                    let there = ui.app.navigationBars.buttons.allElementsBoundByIndex.map { "\($0.identifier) '\($0.label)' \($0.frame)" }
+                    XCTFail("a button for the sidebar (\(language)): \(there)")
+                    continue
+                }
+                toggle.tap()
+                let row = element(ui, "sidebar.home")
+                let window = ui.app.windows.firstMatch.frame
+                XCTAssertTrue(ui.poll(timeout: 20) { row.exists && window.contains(CGPoint(x: row.frame.midX, y: row.frame.midY)) },
+                              "the sidebar comes back (\(language)): \(ui.tree)")
+                pause(1)
+                assertTheBarNames(name, ui, "with the sidebar (\(language))", clearOf: row.frame)
+                shot("bar-sidebar-\(language)")
+                // What left the bar can still be reached.
+                if !ui.app.buttons["document.pages"].exists {
+                    ui.more("document.pages", label: language == PartBApp.arabic ? "الصفحات" : "Pages")
+                    XCTAssertTrue(element(ui, "pages.grid").waitForExistence(timeout: 20), "Pages opens from More (\(language)): \(ui.tree)")
+                    press(ui, "pages.done")
+                    ui.settle()
+                }
+            }
+            turn(ui, .portrait)
+            assertTheBarNames(name, ui, "upright (\(language))")
+            shot("bar-upright-\(language)")
+            ui.app.terminate()
+        }
+    }
+
+    /// The name, the page and "Edited" stand in the bar, inside the window,
+    /// with no button over them, and Save beside them.
+    private func assertTheBarNames(_ name: String, _ ui: PartBApp, _ when: String, clearOf sidebar: CGRect? = nil) {
+        XCTAssertTrue(ui.app.buttons["document.save"].firstMatch.waitForExistence(timeout: 20), "\(when): Save is there: \(ui.tree)")
+        let status = ui.status
+        let there = status.waitForExistence(timeout: 15)
+        shot("bar-check")
+        XCTAssertTrue(there, "\(when): the page is in the bar: \(ui.tree)")
+        guard there else { return }
+        XCTAssertTrue(status.label.contains("Edited") || status.label.contains("مُعدَّل"), "\(when): \(status.label)")
+        let window = ui.app.windows.firstMatch.frame
+        let place = status.frame
+        let titles = ui.app.staticTexts.matching(NSPredicate(format: "label == %@", name)).allElementsBoundByIndex.map(\.frame)
+        let title = titles.first { abs($0.midX - place.midX) < 20 && $0.maxY <= place.minY + 4 }
+        say("bar", "\(when): window \(Int(window.width)), page \(Int(ui.page.frame.width)), '\(status.label)' \(place), name \(title.map { "\($0)" } ?? "nowhere of \(titles)")")
+        guard let title else {
+            XCTFail("\(when): the name stands over the page: \(titles), \(place)")
+            return
+        }
+        // Whole, not "L…".
+        XCTAssertGreaterThan(title.width, 80, "\(when): the name can be read")
+        let buttons = ui.app.navigationBars.buttons.allElementsBoundByIndex.filter { $0.identifier.hasPrefix("document.") }
+        for frame in [title, place] {
+            XCTAssertTrue(window.contains(frame), "\(when): inside the window: \(frame)")
+            if let sidebar { XCTAssertFalse(frame.intersects(CGRect(x: sidebar.minX, y: 0, width: sidebar.width, height: window.height)), "\(when): not under the sidebar: \(frame), \(sidebar)") }
+            for button in buttons {
+                XCTAssertFalse(button.frame.insetBy(dx: 2, dy: 2).intersects(frame), "\(when): \(button.identifier) \(button.frame) lies over \(frame)")
+            }
+        }
+    }
+
     func testATurnOfTheIPadKeepsWhatIsBeingTyped() throws {
         try onlyOnAnIPad()
         let ui = try PartBApp.launch(fixture: PartBApp.threePages, arguments: ["-warraqFresh", "1"])

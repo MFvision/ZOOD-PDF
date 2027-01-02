@@ -116,6 +116,9 @@ struct LibraryShell: View {
     @SceneStorage("library.section") private var sectionID = LibrarySection.home.rawValue
     @SceneStorage("library.document") private var restoredBookmark: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    /// The person had put the sidebar away before the document was opened: it
+    /// stays away when the document is closed.
+    @State private var sidebarPutAway = false
     /// My documents is what the Library column shows, reached from Home
     /// ("See all" or its row) rather than from the sidebar.
     @State private var documentsInColumn = false
@@ -217,14 +220,18 @@ struct LibraryShell: View {
 
     /// The columns that fit a window this wide. On a book-width screen a
     /// document opened takes the whole screen, and the Library comes back
-    /// when it is closed; the sidebar stays behind its button. Chosen
+    /// when it is closed; the sidebar stays behind its button. On a wider one
+    /// the Library stands beside the document and the sidebar makes way: with
+    /// all three the pages had 555 of a 13-inch iPad's 1,376 points, and the
+    /// bar no room for the document's name and page (run 53291024613). Chosen
     /// before the columns are built: all three used to be asked for first and
     /// put right while they were being laid out, and a shared file then stood
     /// beside the Library instead of taking the screen. (That the iPad did not
     /// answer meanwhile has another cause: `Main` in PDFEditorApp.swift.)
     private func columns(for width: CGFloat) -> NavigationSplitViewVisibility {
-        if width >= Self.bookBreakpoint { return .all }
-        return library.opened != nil ? .detailOnly : .doubleColumn
+        let open = library.opened != nil
+        if width >= Self.bookBreakpoint { return open ? .doubleColumn : .all }
+        return open ? .detailOnly : .doubleColumn
     }
 
     /// The two halves of a book: the Library up to the fold.
@@ -513,8 +520,13 @@ struct LibraryShell: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
-        .onChange(of: library.opened?.id) {
-            arrangeBook()
+        .onChange(of: library.opened?.id) { before, now in
+            if bookWidth {
+                sidebarPutAway = false
+                arrangeBook()
+            } else {
+                makeWay(opening: before == nil && now != nil, closing: now == nil)
+            }
         }
         // Another section starts from its own first screen.
         .onChange(of: sectionID) {
@@ -534,18 +546,31 @@ struct LibraryShell: View {
         }
     }
 
+    /// On a wide screen: the sidebar goes behind its button as a document is
+    /// opened and comes back when it is closed. Between the two the columns
+    /// stay as the person leaves them, also when another document follows.
+    private func makeWay(opening: Bool, closing: Bool) {
+        if opening {
+            sidebarPutAway = columnVisibility == .doubleColumn || columnVisibility == .detailOnly
+            if !sidebarPutAway { columnVisibility = .doubleColumn }
+        } else if closing {
+            // Brought back by hand meanwhile, it stays.
+            columnVisibility = sidebarPutAway && columnVisibility != .all ? .doubleColumn : .all
+            sidebarPutAway = false
+        }
+    }
+
     /// On a book-width screen a document opened takes the whole screen and
-    /// the Library comes back when it is closed. Wider screens keep their
-    /// columns as the person left them.
+    /// the Library comes back when it is closed.
     private func arrangeBook() {
         guard bookWidth else { return }
         columnVisibility = columns(for: width)
     }
 
-    /// The iPad was turned on its side, or its window made wide: all three
-    /// columns, asked for once the turn is over. Asked for while the window
-    /// was still turning, iPadOS left a document alone on the screen, and the
-    /// Library and its sidebar did not come back (run 53110368201).
+    /// The iPad was turned on its side, or its window made wide: the columns
+    /// there is room for now, asked for once the turn is over. Asked for while
+    /// the window was still turning, iPadOS left a document alone on the
+    /// screen, and the Library did not come back (run 53110368201).
     private func showColumnsAtRest() async {
         for _ in 1...3 {
             var waits = 0
@@ -555,14 +580,15 @@ struct LibraryShell: View {
             } while waits < 20 && Self.frontController?.transitionCoordinator != nil
             guard !bookWidth, sizeClass != .compact else { return }
             let alone = Self.splitController(in: Self.frontController)?.displayMode == .secondaryOnly
-            DebugLaunch.note("wide and at rest: all asked for: \(columnVisibility == .all), the document alone: \(alone)")
-            if columnVisibility == .all {
+            let wanted = columns(for: width)
+            DebugLaunch.note("wide and at rest: asked for already: \(columnVisibility == wanted), the document alone: \(alone)")
+            if columnVisibility == wanted {
                 guard alone else { return }
                 // Said already and not done: only another value is heard.
                 columnVisibility = .detailOnly
                 try? await Task.sleep(for: .milliseconds(50))
             }
-            columnVisibility = .all
+            columnVisibility = wanted
         }
     }
 

@@ -87,6 +87,27 @@ final class ArrivalsUITests: XCTestCase {
         }
     }
 
+    /// The Library in sight, the document beside it with more than half of the
+    /// window, and the document's name and page in the bar over it. (On an iPad
+    /// under 1,150 points the document has the whole screen, as upright.)
+    private func assertBesideTheLibrary(_ page: XCUIElement, in app: XCUIApplication, _ when: String) {
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.width, window.height, "\(when): the iPad is on its side")
+        if window.width >= 1150 {
+            XCTAssertTrue(inSight(element(app, "library.home"), in: app), "\(when): the Library is in sight: \(fingers()) \(onScreen(app))")
+        }
+        let most = wait { ((try? page.snapshot().frame.width) ?? 0) > window.width * 0.5 }
+        XCTAssertTrue(most, "\(when): the document has most of the screen: \(page.frame) of \(window)")
+        let status = element(app, "document.status")
+        XCTAssertTrue(inSight(status, in: app), "\(when): its page is in the bar: \(onScreen(app))")
+        XCTAssertTrue(status.label.hasPrefix("Page 1 of "), "\(when): \(status.label)")
+        let pane = page.frame
+        let names = app.staticTexts.matching(NSPredicate(format: "label == 'Leave request form'")).allElementsBoundByIndex.map(\.frame)
+        XCTAssertTrue(names.contains { $0.midX > pane.minX && $0.midX < pane.maxX && $0.maxY <= status.frame.minY + 4 && $0.width > 100 },
+                      "\(when): and its name over it: \(names), the page at \(status.frame)")
+        print("COLUMNS \(when): window \(Int(window.width)), document \(Int(pane.width)), status \(status.frame)")
+    }
+
     /// The window was never laid out again and again without an end. It asks
     /// fewer than 100 times while a file opens and asked thousands of times
     /// when its columns did not settle. Counted, not timed: a slow Mac is not
@@ -231,8 +252,12 @@ final class ArrivalsUITests: XCTestCase {
         }
     }
 
-    /// Started on its side, with the Library beside the document; turned
-    /// upright the document has the whole screen, turned back all is there.
+    /// On its side the Library stands beside the document and its sidebar
+    /// makes way: the document has most of the screen, and its name and page
+    /// are in the bar. With all three columns it had 555 points of 1,376 and
+    /// neither was there (2027-01-02). Closed, the sidebar is back. Turned
+    /// upright the document has the whole screen, turned back the Library is
+    /// beside it again.
     func testTurningAnIPadStartedOnItsSide() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "an iPad's columns")
         XCUIDevice.shared.orientation = .landscapeLeft
@@ -240,17 +265,27 @@ final class ArrivalsUITests: XCTestCase {
         let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
         let page = element(app, "document.page")
         XCTAssertTrue(page.waitForExistence(timeout: 120))
-        let sidebar = element(app, "sidebar.home")
-        XCTAssertTrue(sidebar.waitForExistence(timeout: 20))
         shot("columns-started-on-its-side")
-        XCTAssertTrue(inSight(sidebar, in: app), "on its side the sidebar is in sight: \(sidebar.frame)")
+        assertBesideTheLibrary(page, in: app, "started on its side")
+        // A few iPads have no room for the sidebar even then (an iPad mini).
+        let roomy = app.windows.firstMatch.frame.width >= 1150
+        app.buttons["document.close"].firstMatch.tap()
+        let sidebar = element(app, "sidebar.home")
+        let again = element(app, "pickUp.Leave request form")
+        XCTAssertTrue(again.waitForExistence(timeout: 30), "the document is put away: \(onScreen(app))")
+        if roomy { XCTAssertTrue(inSight(sidebar, in: app), "with no document open the sidebar is there: \(fingers()) \(onScreen(app))") }
+        shot("columns-closed-on-its-side")
+        again.tap()
+        XCTAssertTrue(page.waitForExistence(timeout: 60), "opened again")
+        assertBesideTheLibrary(page, in: app, "opened while on its side")
+        shot("columns-opened-on-its-side")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(wholeScreen(page, in: app), "upright the document has the whole screen: \(page.frame)")
         XCUIDevice.shared.orientation = .landscapeLeft
-        let back = inSight(sidebar, in: app)
+        assertBesideTheLibrary(page, in: app, "turned back on its side")
         shot("columns-back-on-its-side")
-        XCTAssertTrue(back, "and the sidebar comes back with the room for it: \(fingers()) \(onScreen(app))")
-        XCTAssertTrue(page.exists, "beside the document")
+        app.buttons["document.close"].firstMatch.tap()
+        if roomy { XCTAssertTrue(inSight(sidebar, in: app), "and the sidebar comes back with the room for it: \(fingers()) \(onScreen(app))") }
         app.terminate()
         try assertSettled()
     }

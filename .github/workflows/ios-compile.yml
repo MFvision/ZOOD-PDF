@@ -453,7 +453,11 @@ jobs:
           BEFORE: ${{ inputs.before }}
           TESTS: ${{ inputs.before_tests }}
           FILES: ${{ inputs.before_files }}
+          KIND: ${{ inputs.device || 'iPhone' }}
         run: |
+          # On the device asked for: an iPad's own test is skipped on an iPhone,
+          # which proved nothing. Chosen before the older code is fetched.
+          device=$(python3 scripts/ios/pick-simulator.py "${KIND%% *}")
           git fetch --depth=1 origin "$BEFORE"
           # Today's tests on the older code of the fix alone, where no commit
           # holds just that.
@@ -462,7 +466,6 @@ jobs:
           xcodebuild -project apps/ios/PDFEditor.xcodeproj -scheme PDFEditor \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO build-for-testing > before-build.log 2>&1 || { grep 'error:' before-build.log | sort -u | head -40; exit 1; }
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
           only=()
           for test in $TESTS; do only+=("-only-testing:$test"); done
           status=0

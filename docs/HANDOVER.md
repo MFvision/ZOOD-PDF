@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## An iPad on its side: the document has most of the screen, and the bar says which it is (2027-01-02)
+
+With a document open, a 13-inch iPad on its side showed the sidebar, the Library and the document beside each other. The
+document had 555 of 1,376 points, and the bar over it neither its name, nor its page, nor "Edited": iPadOS leaves a title out
+altogether when the buttons leave no room. It came with the sidebar that returns after a turn (2dcc64a8); found by the judge in
+the pictures of the whole run 53291024613.
+
+- **Columns** (`LibraryShell.makeWay`, `columns(for:)`): opening a document puts the sidebar behind its button, the Library
+  stays beside the document, closing it brings the sidebar back. Put away by the person beforehand, it stays away; brought
+  back by hand beside a document, it stays. Under 1,150 points a document has the whole screen, as before.
+- **Bar** (`DocumentView.putAway`): under 920 points Pages, Thumbnails and Share (and Scan) go into More, under 720 also Info
+  and Read aloud, under 580 also Find, whose keys work all the same (`DocumentCommands`). Counted with Save. This also changes an
+  11-inch iPad and an iPad mini held upright, and an unfolded iPhone Duo.
+
+Tests: `ArrivalsUITests.testTurningAnIPadStartedOnItsSide` (it used to ask for all three columns),
+`IPadDocumentUITests.testTheBarAlwaysSaysWhichDocumentIsOpen`. Written on Linux, **not built or run yet**; the widths of the
+11-inch are counted, not seen.
+
 ## The iPhone goes on while iCloud or OneDrive brings a file (2027-01-02, P74 to P79 of `docs/bugs/BUGS.md`)
 
 Found by reading the code (the iPhone judge), written on Linux, **not compiled or run there**: the
