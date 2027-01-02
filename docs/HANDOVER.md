@@ -1032,6 +1032,14 @@ Edit. A word corrected in such a line wrote the others to the page in that order
   edge says little of a line that begins in Arabic at the right and ends there in an address or in a name
   with a number, unless the full stops of the lines at that edge say which way they run (`lean` in
   `ways.rs`). An address that goes on in Arabic, "…/wiki/رخصة", begins at the left.
+- **An English page with Arabic lines on it** (L152): «نسخة إلى قسم IT» under an English letterhead was
+  read «IT نسخة إلى قسم», as on an Arabic page, and with "label: number" lines beside it, «الهاتف:
+  0114657788», five of its eighteen lines were. A sign between a word and its number stands on the same
+  side in any text, in "Date: 14/05/2026" too, so that it no longer counts as the sign of an Arabic page
+  (`counts_for_its_word`); and where the other signs say that the page is an English one, its left edge
+  says more than before (`BEGINS_THERE`). An Arabic page whose lines ALL stand at the left edge, none of
+  them with a sign that tells, is taken for an English one: of two readings that look the same this is the
+  likelier.
 - **A text typed or changed in ZOOD is not guessed about.** The file says which way it runs, and that
   goes with each of its letters (`PositionedGlyph::told`).
 - **A text that is translated.** An English sentence typed in the place of an Arabic one starts at the
