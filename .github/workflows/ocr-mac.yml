@@ -1,0 +1,41 @@
+# Temporary (2027-01-02): row C25 exactly as it is with the judge, tested on
+# GitHub's Apple-silicon Mac. It comes as a bundle. Never joined.
+name: Scan reading on Apple silicon
+on:
+  pull_request:
+    paths: ['.github/workflows/ocr-mac.yml', '.github/ocr-mac/**']
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: '1.100.1'
+jobs:
+  read:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: c25, ref: '071c06889c28704fd3b0a5fdd9e9e62e7b635fca' }
+    name: ${{ matrix.which }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          mkdir -p /tmp/mac && cp .github/ocr-mac/* /tmp/mac/
+          git fetch /tmp/mac/c25.bundle both-165
+          git checkout ${{ matrix.ref }}
+          git log --oneline -3
+          cp /tmp/mac/zz-arabic.spec.ts apps/web/e2e/
+          python3 -m venv /tmp/py && /tmp/py/bin/pip install -q pillow pypdf && /tmp/py/bin/python /tmp/mac/move.py tests/fixtures/ocr/arabic-units.pdf /tmp/arabic.pdf 0 1 2 3 4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - uses: dtolnay/rust-toolchain@master
+        with: { toolchain: 1.100.1, targets: wasm32-unknown-unknown }
+      - uses: taiki-e/install-action@v2
+        with: { tool: wasm-pack }
+      - run: uname -m && pnpm install --frozen-lockfile && pnpm build:core && pnpm --filter @warraq/web build
+      - run: pnpm --filter @warraq/web exec playwright test e2e/zz-arabic.spec.ts e2e/ocr.spec.ts --trace off
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
