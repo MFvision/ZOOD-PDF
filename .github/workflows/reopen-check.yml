@@ -213,6 +213,30 @@ jobs:
           path: ${{ runner.temp }}/sums
           retention-days: 30
 
+  # Only when asked for by name: a file double-clicked in the instant ZOOD ends (rows L208, L265).
+  leaving:
+    name: a file in the instant ZOOD ends (Windows)
+    needs: [what, build]
+    if: ${{ !cancelled() && needs.what.result == 'success' && needs.build.result != 'failure' && contains(inputs.parts, 'leaving') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: last-test
+          sparse-checkout: |
+            scripts/ci/last-test
+            tests/fixtures/layers
+      - name: get and install the app
+        shell: pwsh
+        env:
+          RUN: ${{ inputs.built || contains(inputs.parts, 'build') && github.run_id || inputs.run }}
+          VERSION: ${{ inputs.version }}
+        run: ./last-test/scripts/ci/last-test/install.ps1
+      - name: a file in that instant
+        shell: pwsh
+        run: ./last-test/scripts/ci/last-test/leaving.ps1 -Sample (Resolve-Path last-test/tests/fixtures/layers/layers.pdf)
+
   plain:
     name: a fresh Windows, as a person
     needs: what
