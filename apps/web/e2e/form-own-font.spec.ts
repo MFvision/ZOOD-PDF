@@ -100,8 +100,15 @@ test('an option that came chosen, without a picture, is shown in letters', async
   await chooseTool(page, 'Fill & sign');
   const box = field(page, 'الجنسية');
   await expect(box).toHaveValue('Saudi');
-  await expect.poll(() => seen(page, 'الجنسية')).toBeGreaterThan(20);
-  const came = await seen(page, 'الجنسية');
+  // Its first picture stands for a moment only: how it stays is what counts.
+  let came = -1;
+  await expect
+    .poll(async () => {
+      const before = came;
+      came = await seen(page, 'الجنسية');
+      return came > 20 && came === before;
+    }, { intervals: [500] })
+    .toBe(true);
   // As it is when it is picked here.
   await box.selectOption('Jordanian');
   await expect.poll(() => seen(page, 'الجنسية')).not.toBe(came);
