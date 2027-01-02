@@ -224,10 +224,13 @@ const THINGS = {
     console.log(`the signatures offered:\n${describe(await tree())}`);
     // The mouse itself: the picture is no button, and does not answer a press by name.
     await click('AXImage', 'Signature');
-    await until('the list of signatures to go', async () => !(await tree()).some((one) => is(one, 'AXButton', 'Remove signature')));
-    await sleep(800);
+    await sleep(1200);
+    // In a window this low the list covers the lower half of the page and stays: the page is clicked above it.
     await ask({ do: 'click', x: 540, y: 200 });
     await sleep(2000);
+    spawnSync('screencapture', ['-x', join(out, 'signed.png')]);
+    spawnSync('sips', ['-Z', '800', '-s', 'format', 'jpeg', '-s', 'formatOptions', '40', join(out, 'signed.png'), '--out', join(out, 'signed.jpg')]);
+    if (existsSync(join(out, 'signed.jpg'))) console.log(`PICTURE-BEGIN ${readFileSync(join(out, 'signed.jpg')).toString('base64')} PICTURE-END`);
     const path = await save(folder);
     const bytes = readFileSync(path).toString('latin1');
     const { result } = await callOn('forms.inspect', path);
