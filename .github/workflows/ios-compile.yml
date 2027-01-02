@@ -32,7 +32,7 @@ on:
         description: 'Only these tests, in place of the usual ones (several: with spaces). Screen tests run on the iPhone and the iPad'
         default: ''
       device:
-        description: 'Where "only" runs: iPhone, iPad, or both when left empty'
+        description: 'Where "only" runs: iPhone, iPad, or both when left empty. One by its name too, such as iPhone_18_Pro_Max or iPhone_Duo'
         default: ''
       mac:
         description: 'The Mac: macos-latest (iOS 26), or xcode-27 (iOS 27, the newest people have and the Xcode the App Store build is made with)'
@@ -80,9 +80,13 @@ jobs:
         part: ${{ fromJSON(inputs.everything && '["iPhone", "iPhone tools", "iPad unit tests", "iPad screens", "iPad older tests"]' || '["usual"]') }}
     steps:
       - uses: actions/checkout@v4
+      # Not a beta or a release candidate, whatever link leads to it: the Mac with
+      # iOS 27 had the candidate of 27.3, and no simulator of that iOS.
       - name: Newest Xcode on the runner
         run: |
-          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          for app in /Applications/Xcode_*.app; do readlink -f "$app" || echo "$app"; done | sort -uV > xcodes.txt
+          cat xcodes.txt
+          xcode=$(grep -viE 'beta|candidate' xcodes.txt | tail -1)
           echo "Using $xcode"
           sudo xcode-select -s "$xcode"
           echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
@@ -309,11 +313,12 @@ jobs:
             case "$test" in PDFEditorUITests/*) screen+=("-only-testing:$test");; *) unit+=("-only-testing:$test");; esac
           done
           for kind in $DEVICES; do
-            device=$(xcrun simctl list devices available -j | KIND="$kind" python3 -c 'import json,os,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith(os.environ["KIND"])))')
+            device=$(python3 scripts/ios/pick-simulator.py "$kind")
             echo "== $kind"
             xcrun simctl bootstatus "$device" -b > /dev/null
             # The scanner's photo test reads the newest photo there is.
             xcrun simctl addmedia "$device" tests/fixtures/create/photo-arabic.jpg || echo "the photo could not be added"
+            case "$kind" in *Duo*) bash scripts/ios/unfold.sh "$device";; esac
             bash scripts/ios/wait-calm.sh
             for tests in "${unit[*]}" "${screen[*]}"; do
               [ -n "$tests" ] || continue

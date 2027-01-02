@@ -11,14 +11,24 @@ import SwiftUI
 /// too, and other apps have met it. With this set the comparing is worked out
 /// at once, where it is needed.
 ///
-/// Only on an iPad: an iPhone has no columns, and its start would take longer
-/// for nothing. Apple does not document the name; a system that does not know
-/// it ignores it. If it ever has to go, the other way is a
-/// `UISplitViewController` of our own in place of the split view.
+/// On every device. It was for iPads alone until 2027-01-02, on the ground that
+/// an iPhone has no columns: iPhone Duo unfolded has them, and so has a Plus or
+/// a Pro Max on its side, and neither can be known here. A phone may be
+/// unfolded or turned at any time, and this can be set only once.
+///
+/// Apple does not document the name; a system that does not know it ignores
+/// it. If it ever has to go, the other way is a `UISplitViewController` of our
+/// own in place of the split view.
 @main
 enum Main {
     static func main() {
-        if UIDevice.current.userInterfaceIdiom == .pad { setenv("AG_ASYNC_LAYOUTS", "0", 1) }
+        #if DEBUG
+        // Without it, to see whether a newer iOS still needs it (ArrivalsUITests).
+        let asSystemHasIt = CommandLine.arguments.contains("-warraqNoLayoutRepair")
+        #else
+        let asSystemHasIt = false
+        #endif
+        if !asSystemHasIt { setenv("AG_ASYNC_LAYOUTS", "0", 1) }
         PDFEditorApp.main()
     }
 }

@@ -14,7 +14,7 @@ final class ArrivalsUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(sharing files: [(fixture: String, name: String)], language: String, busy: String = "") throws -> XCUIApplication {
+    private func launch(sharing files: [(fixture: String, name: String)], language: String, busy: String = "", without: [String] = []) throws -> XCUIApplication {
         let folder = FileManager.default.temporaryDirectory.appending(path: "shared-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for file in files {
@@ -35,7 +35,7 @@ final class ArrivalsUITests: XCTestCase {
             "-warraqShare", folder.path,
             "-warraqHoldups", holdups.path,
             "-warraqBusy", busy,
-        ]
+        ] + without
         // In the log whether it passes or not: a time-out here is a busy app or a busy Mac.
         addTeardownBlock {
             let held = (try? String(contentsOf: holdups, encoding: .utf8)) ?? "none"
@@ -96,6 +96,8 @@ final class ArrivalsUITests: XCTestCase {
         let asked = held.matches(of: /laid out ([0-9]+) times/).compactMap { Int($0.1) }
         XCTAssertLessThan(asked.max() ?? 0, 250, "the window settles: \(held)")
     }
+
+    private func written() -> String { holdups.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
 
     /// The last fingers that reached the app, and its columns after a turn, as
     /// it wrote them down itself. Short: a run's log cuts a long line.
@@ -188,6 +190,49 @@ final class ArrivalsUITests: XCTestCase {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 10))
             app.terminate()
             try assertSettled()
+        }
+    }
+
+    /// The same on a phone with room for the columns: a Pro Max on its side, and
+    /// iPhone Duo unfolded. The repair was for iPads alone until 2027-01-02.
+    func testTheWindowSettlesOnAPhoneWithColumns() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "the iPad has its own")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        continueAfterFailure = true
+        for _ in 1...4 {
+            let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en")
+            XCTAssertTrue(element(app, "document.page").waitForExistence(timeout: 120))
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 6))
+            app.terminate()
+            try XCTSkipUnless(written().contains("columns are up"), "this phone has no room for columns")
+            try assertSettled()
+        }
+    }
+
+    /// Whether this iOS still needs the repair in `Main`: starts with it and
+    /// without it, turn about, and how often the window was laid out in each.
+    /// Only the starts with it can fail.
+    func testStartsWithAndWithoutTheLayoutRepair() throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        XCUIDevice.shared.orientation = pad ? .portrait : .landscapeLeft
+        addTeardownBlock { await MainActor.run { XCUIDevice.shared.orientation = .portrait } }
+        continueAfterFailure = true
+        for start in 1...6 {
+            for repaired in [true, false] {
+                let began = Date()
+                let app = try launch(sharing: [("acroform-pdflib-arabic-fields", "Leave request form")], language: "en",
+                                     without: repaired ? [] : ["-warraqNoLayoutRepair"])
+                let came = element(app, "document.page").waitForExistence(timeout: 150)
+                let seconds = Date().timeIntervalSince(began)
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 6))
+                app.terminate()
+                let asked = written().matches(of: /laid out ([0-9]+) times/).compactMap { Int($0.1) }.max() ?? 0
+                print("HOLDUPS repair \(repaired ? "on" : "off"), start \(start), iOS \(UIDevice.current.systemVersion): "
+                    + "laid out \(asked) times at most, file \(came ? "up" : "never up") after \(String(format: "%.1f", seconds)) s, "
+                    + (written().contains("columns are up") ? "columns" : "no columns"))
+                if repaired { try assertSettled() }
+            }
         }
     }
 
