@@ -17,7 +17,7 @@ The list grew about as fast as it passed. To let it come to an end without lower
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 427 | 9 (L100, L104, L124, L142, L154, L159, L162, L164, L174) | 2 | 50 | 0 | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 427 | 11 (L85, L100, L104, L124, L142, L154, L159, L162, L164, L170, L174) | 0 | 50 | 0 | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -73,7 +73,7 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 17. L151: Arabic letterheads and forms: a phone number after its label on one line is read with its groups turned round (old; with its builder, not started). *being fixed*
 18. L162: Settings, My details: a name typed and not saved is lost when another page of Settings is opened, and nothing is said (old, in 0.4.45 too; built, waits for its judge). *sent back*
 19. L163: Not reproduced yet: brackets in headers, watermarks and filled form values made by ZOOD may be copied turned in Chrome and Edge. *being fixed*
-20. L170: PDF to PowerPoint, and to Word with the layout kept: small black words come out grey, and a dark paragraph with white words in it comes out all white (being repaired). *fix built, waiting for a judge*
+20. L170: PDF to PowerPoint, and to Word with the layout kept: small black words come out grey, and a dark paragraph with white words in it comes out all white (being repaired). *sent back*
 21. L176: Windows app: when several PDFs are opened together while ZOOD is closed, the second file can be missing from the window (4 of 10 starts on a test PC; being fixed). *being fixed*
 22. L179: A telephone number followed by an e-mail or web address at the foot of an Arabic letter is copied and found turned round (old; being fixed). *being fixed*
 23. L188: Edit text: correcting a list item that begins with a word of the other language pushes its words away from its number or bullet (being fixed). *being fixed*
@@ -120,7 +120,7 @@ Seen only in a file built to break ZOOD, or only in the tests. They stay on the 
 
 - L186: A stream with a wrong length and more than 16 KB of false end words in its data is read as before the repair of L125 (nothing lost; nobody has it yet). *being fixed*
 - P67: iPhone AI chat with its own model: a page written to speak as the system. *being fixed*
-- L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *fix built, waiting for a judge*
+- L85: Three time-wasters in Edit: 30,000 unseen words in one place, 1,500 masked pictures, a shape of 2 million steps take 15 to 97 s (has a builder). *sent back*
 - L35: What is left of three old ones on made-up damage: a page list naming what is not a page. *being fixed*
 - G19: Test machine only: the first page turn is taken back 1 time in 20 on a badly overloaded machine. *being fixed*
 <!-- meet:end -->
