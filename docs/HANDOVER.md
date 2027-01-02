@@ -1064,7 +1064,9 @@ each bracket named as its other half.
 - **Measured:** 66 lines of the judge's in four ways each, 204 of 264 right before, 232 now, none worse. Through Chrome's
   reader 23 of 28 lines are right, 6 before. Firefox, Poppler (`pdftotext`, on Linux) and MuPDF now show these brackets
   turned: no name suits both kinds of reader. Word and InDesign name them as typed, the other way (L177).
-- **Left:** German »so« in an Arabic line, `foo()` in an Arabic line, a row of amounts alone on a page of its own.
+- **Left:** German »so« in an Arabic line, `foo()` in an Arabic line, a row of amounts alone on a page of its own. A
+  minus inside brackets, "(-350.00)", is read right by ZOOD and copied from Chrome as "(350.00-)": laid out from the left it is
+  right in Chrome and wrong in ZOOD until ZOOD reads such a minus (L154).
 - **Headers, watermarks, a filled form's value and the words beside a signature** name their signs as seen too (`as_seen` in
   `show.rs`). Chrome's reader gave a header "(نص) «قول»" as ")نص( »قول«"; it gives it as typed now.
 - **Tests:** `scan_brackets.rs`, `other_readers.rs`.

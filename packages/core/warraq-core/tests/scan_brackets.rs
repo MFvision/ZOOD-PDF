@@ -132,8 +132,8 @@ fn brackets_of_an_english_scan_stay_as_they_are() {
     assert_eq!(read, lines);
 }
 
-/// Chrome turns every sign of an Arabic line round, as it has to with what Word
-/// writes: a sign is named in the file as it is seen.
+/// Chrome turns every sign of an Arabic line round: a sign is named in the file
+/// as it is seen.
 #[test]
 fn the_brackets_are_named_as_they_are_seen() {
     let line = "رسوم (الصيانة) ( )نعم (...) فقط";
