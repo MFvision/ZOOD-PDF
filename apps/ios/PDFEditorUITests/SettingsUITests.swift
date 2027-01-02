@@ -249,16 +249,29 @@ final class WindowUITests: SettingsTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'document.' OR identifier BEGINSWITH 'recent.'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "a document is listed")
         let row = try XCTUnwrap(rows.allElementsBoundByIndex.first { $0.isHittable }, "one of the documents is in sight")
+        let name = "\(row.identifier) (\(row.label))"
         row.press(forDuration: 1.2)
         let open = app.buttons["Open in New Window"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 10), "it can be opened in a window of its own")
         open.tap()
         let page = app.descendants(matching: .any)["document.page"].firstMatch
-        XCTAssertTrue(page.waitForExistence(timeout: 40), "the document is open in it")
+        // Once it was not, after as long a start as ever (run 53291024613), and
+        // nothing said whether the window was locked, asked for a password or
+        // was still opening.
+        XCTAssertTrue(page.waitForExistence(timeout: 40), "the document is open in it: \(name) was chosen, \(whatIsSeen(in: app))")
 
         leaveAndComeBack(app)
 
         XCTAssertTrue(app.descendants(matching: .any)["lock.screen"].firstMatch.waitForExistence(timeout: 20), "the window is locked")
         XCTAssertFalse(page.exists && page.isHittable, "the document is behind the lock")
+    }
+
+    /// What stands in the document's place, for a run nobody watches.
+    private func whatIsSeen(in app: XCUIApplication) -> String {
+        let named = ["lock.screen", "document.password", "document.reader", "document.pdfView"].filter {
+            app.descendants(matching: .any)[$0].firstMatch.exists
+        }
+        let words = app.staticTexts.allElementsBoundByIndex.prefix(25).filter(\.exists).map(\.label)
+        return "\(app.windows.count) windows, on screen: \(named), words: \(words)"
     }
 }
