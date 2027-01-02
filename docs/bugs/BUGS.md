@@ -13,11 +13,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before. **12:26 UTC: C23 PASSES and C24 passes with a limit at `c7f47141` (the iPhone extra judge; Linux and GitHub's Mac).**
 4. **The PDFium gate, for the Mac app, is passed at the join** (the coordinator's word 01-01 11:00 UTC, changed 12:24 UTC at the checker's proposal). The Mac app draws with PDFium; the browser build our checks use, the Windows app and the iPhone do not. A row judged with our own drawing counts as passed. Each time rows are joined on top of L145's repair the joining thread runs the whole engine suite with PDFium, the checker reruns that run as judge, and a row whose test fails there goes back. For Redact rows the judge's own tries are run once with PDFium on the joined version too, because a leak is the worst kind. **No installer counts as final until the last join has passed this gate.** **Every run with PDFium is made one test at a time (`-- --test-threads=1`, as `/mnt/project-files/v1-checks/corepdfium.sh` does since 01-01 13:00 UTC):** PDFium cannot be used from several threads at once, and run side by side a different set of its Redact and scan tests fails each time (found by "Fix Split leaving out pages").
 
-## Count (updated 12:03 UTC, 01-02; 505 rows; recounted row by row at 12:03)
+## Count (updated 12:08 UTC, 01-02; 506 rows; recounted row by row at 12:08)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for his own devices | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 427 | 11 (L85, L100, L104, L124, L142, L154, L159, L162, L164, L170, L174) | 1 | 49 | 0 | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
+| 428 | 10 (L85, L100, L104, L124, L142, L154, L159, L162, L164, L174) | 3 | 47 | 1 (L198) | 8 (B5, H2, H3, H4, H5, H6, H16, H18) | 9 (D6, H14, J13, L18, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -73,42 +73,42 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 17. L151: Arabic letterheads and forms: a phone number after its label on one line is read with its groups turned round (old; with its builder, not started). *being fixed*
 18. L162: Settings, My details: a name typed and not saved is lost when another page of Settings is opened, and nothing is said (old, in 0.4.45 too; built, waits for its judge). *sent back*
 19. L163: Not reproduced yet: brackets in headers, watermarks and filled form values made by ZOOD may be copied turned in Chrome and Edge. *being fixed*
-20. L170: PDF to PowerPoint, and to Word with the layout kept: small black words come out grey, and a dark paragraph with white words in it comes out all white (being repaired). *sent back*
-21. L176: Windows app: when several PDFs are opened together while ZOOD is closed, the second file can be missing from the window (4 of 10 starts on a test PC; being fixed). *being fixed*
-22. L179: A telephone number followed by an e-mail or web address at the foot of an Arabic letter is copied and found turned round (old; being fixed). *being fixed*
-23. L188: Edit text: correcting a list item that begins with a word of the other language pushes its words away from its number or bullet (being fixed). *fix built, waiting for a judge*
-24. L193: A form whose font holds only some letters shows what is typed wrong or not at all (being built). *being fixed*
-25. L195: Edit text: English typed in place of an Arabic sentence comes out at three quarters of its size (being repaired). *being fixed*
+20. L176: Windows app: when several PDFs are opened together while ZOOD is closed, the second file can be missing from the window (4 of 10 starts on a test PC; being fixed). *being fixed*
+21. L179: A telephone number followed by an e-mail or web address at the foot of an Arabic letter is copied and found turned round (old; being fixed). *being fixed*
+22. L188: Edit text: correcting a list item that begins with a word of the other language pushes its words away from its number or bullet (being fixed). *fix built, waiting for a judge*
+23. L193: A form whose font holds only some letters shows what is typed wrong or not at all (being built). *being fixed*
+24. L195: Edit text: English typed in place of an Arabic sentence comes out at three quarters of its size (being repaired). *being fixed*
 
 **Small**
 
-26. L142: Edit text: a dollar, euro or number sign beside its figure in an Arabic line (being fixed). *sent back*
-27. L152: An Arabic line ending in a short English word on a page set from the left is read with that word first (rare). *being fixed*
-28. L153: Coming back to a tab goes to the top of its page, not to the place inside it (with its builder). *being fixed*
-29. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (being fixed). *sent back*
-30. L168: The notice after Redact misses a bookmark or title where the word stands joined to other letters (with its builder). *being fixed*
-31. L169: PDF to Word and Excel: in an Arabic sheet without grid lines whose names take two lines, the line over the table can run into the titles (2 of 1,472; came with a repair). *being fixed*
-32. L166: Edit text: in a LibreOffice PDF a link over two lines or a list of links is not kept whole (left after a repair; being fixed). *being fixed*
-33. L167: PDF to Word: bold words come out plain on a LibreOffice page that uses one more weight of the same variable font (rare; being fixed). *being fixed*
-34. C25: Scan reading: Arabic digits with a unit are not read; the page is named as one to check (old; being fixed). *being fixed*
-35. C26: Scan reading: grams and litres (400غ, 20L) are not read or saved wrong; the page is named as one to check (old; being fixed). *being fixed*
-36. C27: Scan reading: a number written without its zero (.75) is lost with no warning, and A5 is read as AS (left after a repair; being fixed). *being fixed*
-37. L173: Redact on a slanted line takes the letters beside the word too (rare; nothing private stays; being fixed). *being fixed*
-38. L174: Mac app only: the options of an Arabic list without a picture of its own come out backwards in a printed or exported picture (built, with its judge). *sent back*
-39. L175: The small pages at the side leave out answers and comments that have no picture of their own (being fixed). *being fixed*
-40. L178: Windows: a setting changed a second before ZOOD is ended by Task Manager or a crash is lost (rare; being fixed). *being fixed*
-41. L180: Two Latin names with the Arabic semicolon between them change places when read (old; being fixed). *being fixed*
-42. L182: A date broken over a line end at its hyphen can turn in Edit (rare; being fixed). *being fixed*
-43. L183: LibreOffice page: two numbers after a word read without the blanks between them (one page; being fixed). *being fixed*
-44. L184: An English-only page set from the right: full stops are read first (rare; being fixed). *being fixed*
-45. L185: Edit text: while English is typed in place of Arabic the box shows the full stop on the left; the saved page is right (being fixed). *being fixed*
-46. L187: A PDF that is already damaged (a wrong index) and packs its objects: any change saved from it gives a file other programs refuse (rare; nothing lost inside; being fixed). *being fixed*
-47. L189: Fill and sign in a narrow window: the list of saved signatures stays over the page after one is chosen, and the signature goes on only with the second click (being fixed). *being fixed*
-48. L190: Edit text: a long English title in Title Case over three lines is read as separate lines (nothing lost; being fixed). *being fixed*
-49. L191: In PDFs ZOOD makes, Arabic brackets and guillemets are copied turned from Firefox and SumatraPDF (nobody has it yet). *being fixed*
-50. L194: Windows: Save pressed twice quickly asks where to save twice and writes the file twice (nothing lost; nobody has it yet). *fix built, waiting for a judge*
-51. K64: Ask ZOOD: make the text at the top blue moves the tabs of ZOOD to the top (being repaired). *being fixed*
-52. L197: Forms: an Arabic or formatted answer loses its frame and ground when the form is saved or flattened (being repaired). *being fixed*
+25. L142: Edit text: a dollar, euro or number sign beside its figure in an Arabic line (being fixed). *sent back*
+26. L152: An Arabic line ending in a short English word on a page set from the left is read with that word first (rare). *being fixed*
+27. L153: Coming back to a tab goes to the top of its page, not to the place inside it (with its builder). *being fixed*
+28. L164: Windows: with Keep the quick tools ready switched off, closing the only window still leaves ZOOD running (being fixed). *sent back*
+29. L168: The notice after Redact misses a bookmark or title where the word stands joined to other letters (with its builder). *being fixed*
+30. L169: PDF to Word and Excel: in an Arabic sheet without grid lines whose names take two lines, the line over the table can run into the titles (2 of 1,472; came with a repair). *being fixed*
+31. L166: Edit text: in a LibreOffice PDF a link over two lines or a list of links is not kept whole (left after a repair; being fixed). *being fixed*
+32. L167: PDF to Word: bold words come out plain on a LibreOffice page that uses one more weight of the same variable font (rare; being fixed). *being fixed*
+33. C25: Scan reading: Arabic digits with a unit are not read; the page is named as one to check (old; being fixed). *being fixed*
+34. C26: Scan reading: grams and litres (400غ, 20L) are not read or saved wrong; the page is named as one to check (old; being fixed). *being fixed*
+35. C27: Scan reading: a number written without its zero (.75) is lost with no warning, and A5 is read as AS (left after a repair; being fixed). *being fixed*
+36. L173: Redact on a slanted line takes the letters beside the word too (rare; nothing private stays; being fixed). *being fixed*
+37. L174: Mac app only: the options of an Arabic list without a picture of its own come out backwards in a printed or exported picture (built, with its judge). *sent back*
+38. L175: The small pages at the side leave out answers and comments that have no picture of their own (being fixed). *being fixed*
+39. L178: Windows: a setting changed a second before ZOOD is ended by Task Manager or a crash is lost (rare; being fixed). *being fixed*
+40. L180: Two Latin names with the Arabic semicolon between them change places when read (old; being fixed). *being fixed*
+41. L182: A date broken over a line end at its hyphen can turn in Edit (rare; being fixed). *being fixed*
+42. L183: LibreOffice page: two numbers after a word read without the blanks between them (one page; being fixed). *being fixed*
+43. L184: An English-only page set from the right: full stops are read first (rare; being fixed). *being fixed*
+44. L185: Edit text: while English is typed in place of Arabic the box shows the full stop on the left; the saved page is right (being fixed). *being fixed*
+45. L187: A PDF that is already damaged (a wrong index) and packs its objects: any change saved from it gives a file other programs refuse (rare; nothing lost inside; being fixed). *being fixed*
+46. L189: Fill and sign in a narrow window: the list of saved signatures stays over the page after one is chosen, and the signature goes on only with the second click (being fixed). *being fixed*
+47. L190: Edit text: a long English title in Title Case over three lines is read as separate lines (nothing lost; being fixed). *being fixed*
+48. L191: In PDFs ZOOD makes, Arabic brackets and guillemets are copied turned from Firefox and SumatraPDF (nobody has it yet). *being fixed*
+49. L194: Windows: Save pressed twice quickly asks where to save twice and writes the file twice (nothing lost; nobody has it yet). *fix built, waiting for a judge*
+50. K64: Ask ZOOD: make the text at the top blue moves the tabs of ZOOD to the top (being repaired). *being fixed*
+51. L197: Forms: an Arabic or formatted answer loses its frame and ground when the form is saved or flattened (being repaired). *being fixed*
+52. L198: PDF to Word and PowerPoint: a heading in outline letters comes out filled, in another colour (no builder yet). *nobody on it*
 53. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *sent back*
 54. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
 55. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
