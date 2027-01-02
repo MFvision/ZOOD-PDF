@@ -1,0 +1,40 @@
+Row L170, the mend f268e7d6 (one commit, test and repair together, on 1e1ce5ae and be8985d0), bundle
+/mnt/project-files/fix-branches-1231/word-colours-l170/word-colours-f268e7d6.bundle (branch both-165).
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02 12:05 UTC. Linux only. Run with the browser's engine (our own drawing) AND with the
+Mac app's engine (native, PDFium painting, through the builder's tool playwright.computer.config.ts, the engine built here from
+f268e7d6). Nothing was run on a Mac or on Windows, and no file was opened in Word or PowerPoint themselves.
+The first verdict (sent back at be8985d0): docs/bugs/evidence/L170-be8985d0-judge3.txt.
+
+VERDICT: PASSES WITH A LIMIT at f268e7d6 (be8985d0 and f268e7d6 together; 1e1ce5ae between them is a test tool, no app code).
+
+MEASURED
+1. The step. The mend's new test "hollow letters, filled in the colour of the page, are in the colour of their outline":
+   with the test of f268e7d6 and runExport.ts as be8985d0 had it: 1 failed, 81 passed. With the mend: vitest src/export 209 passed, 2 skipped.
+   (The row's first tests: 2 failed and 79 passed at 9a70062b, 81 passed at be8985d0, as in the first verdict.)
+2. Neighbours on a web build of f268e7d6: convert-quality 12, export-office 2, export 8, quick-convert 4: 26 passed, 0 failed.
+   The same first three with the Mac app's engine behind: 22 passed, 0 failed.
+3. My pages, each to PowerPoint and to Word (the same count in both formats, given once), browser's engine, unit harness:
+                                          before L170   be8985d0   f268e7d6
+   web   55 Chrome pages, 531 lines read   523 right     531        531     (every line the same colour as at be8985d0)
+   web2  28 pages of tricky looks, 348     318 right     339        339     (every line the same colour as at be8985d0)
+   web3  24 pages of hollow letters, 120    80 right      40         90     cannot be seen: 0, 80, 0
+   web4  14 pages, words near their ground  84 right      84         84     (every line the same colour in all three)
+   pages 24 colour-space pages, 384        366 right     366        366     (every line the same colour in all three)
+   Against before L170, with the mend: web 72 lines nearer the colour seen and 4 equally far; web2 46 nearer, none further; web3 20
+   nearer (LibreOffice's Shadow effect), none further, 220 the same. No line of any set is further from the colour seen than before L170.
+4. 67 real and sample PDFs to PowerPoint: 18,897 texts, every one the same colour as at be8985d0; against before L170 the same 15
+   differ, for the better (the row's own page among them).
+5. The real Export tool in the browser (not the unit harness), 52 of my pages (all of web3, every fourth of web, every second of web2):
+   browser's engine: 52 of 52 converted, 868 lines, every one the same colour as the unit harness gave.
+   the Mac app's engine: 52 of 52 converted. web3 120 of 120 right (LibreOffice's Outline letters come out 0E0E0E to 191919 there),
+   web 134 of 134, web2 162 right and 6 wrong (163 and 5 with the browser's engine). None cannot be seen.
+
+THE LIMIT (old, none of it from this repair; row L197)
+ - LibreOffice's "Outline" letters (a hair-thin line round a white fill) come out filled and mid-grey with the browser's engine, which
+   is also what the Windows app and the browser app draw with: 727272 to 7D7D7D for black, DD7F75 for red (30 of 120 lines of web3
+   count as wrong for that). They can be read. With the Mac app's engine they come out near black.
+ - Small words (12 and 16 px) with a 1 px outline over a fill unlike the page come out in the outline's colour (8 of 20 lines).
+ - The builder's third test, "small type ... is black", passes here before the repair too; my 7 and 8 px Arabic lines show that half.
+
+TO RERUN: as in the first verdict; for the Mac app's engine CLAUDE.md of f268e7d6, "Browser tests, the Mac app's way", and my test
+/mnt/project-files/judge3/l170/j-l170.spec.ts (J_LIST=<file of PDF paths> J_OUT=<folder>), which sends pages through the Export tool.
