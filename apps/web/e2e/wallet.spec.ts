@@ -82,6 +82,93 @@ test.describe('details typed and not saved', () => {
     await page.reload();
     await expect(name(await myDetails(page))).toHaveValue('Salem Test');
   });
+
+  test('the page loaded again with Settings still open', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    await name(await myDetails(page)).pressSequentially('Salem Test');
+    await page.waitForTimeout(300);
+    await page.reload();
+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
+  });
+
+  test('the page loaded again in the same instant: the browser asks first, and they are kept by then', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    const asked: string[] = [];
+    page.on('dialog', (dialog) => {
+      asked.push(dialog.type());
+      void dialog.dismiss();
+    });
+    await name(sheet).pressSequentially('Salem');
+    // The last letter and the reload in one breath, as the page itself sees them.
+    await name(sheet).evaluate((field: HTMLInputElement) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, 'Salem Test');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      location.reload();
+    });
+    await expect.poll(() => asked).toEqual(['beforeunload']);
+    await expect(name(sheet)).toHaveValue('Salem Test');
+    // Kept a moment later: it does not ask again.
+    await page.waitForTimeout(300);
+    await page.reload();
+    expect(asked).toHaveLength(1);
+    await expect(name(await myDetails(page))).toHaveValue('Salem Test');
+  });
+
+  test('a profile and an address taken out come back where they were with Undo, with what was typed since', async ({ page, stayLocal: _ }) => {
+    await page.goto('/');
+    const sheet = await myDetails(page);
+    await name(sheet).fill('Salem Test');
+    await sheet.getByRole('button', { name: 'Add profile' }).click();
+    await name(sheet).fill('Company Person');
+    const profiles = sheet.getByRole('tablist', { name: 'Profiles' }).getByRole('tab');
+    await sheet.getByRole('button', { name: /^Remove “Profile 2”/ }).click();
+    await expect(profiles).toHaveCount(1);
+    await name(sheet).fill('Salem Changed');
+    await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(profiles).toHaveCount(2);
+    await expect(name(sheet)).toHaveValue('Company Person');
+
+    await sheet.getByRole('button', { name: 'Add address' }).click();
+    await sheet.getByLabel('City', { exact: true }).fill('Riyadh');
+    await sheet.getByRole('button', { name: 'Remove this address' }).click();
+    await expect(sheet.getByLabel('City', { exact: true })).toHaveCount(0);
+    // It is offered where it was taken out, not on another profile's card.
+    await profiles.first().click();
+    await expect(sheet.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+    await expect(name(sheet)).toHaveValue('Salem Changed');
+    await profiles.nth(1).click();
+    await sheet.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(sheet.getByLabel('City', { exact: true })).toHaveValue('Riyadh');
+    await page.keyboard.press('Escape');
+    // Still being written, the browser would ask (the test above): a moment, as a person takes.
+    await page.waitForTimeout(500);
+    await page.reload();
+    const again = await myDetails(page);
+    await expect(profiles).toHaveCount(2);
+    await profiles.nth(1).click();
+    await expect(again.getByLabel('City', { exact: true })).toHaveValue('Riyadh');
+  });
+
+  test('two windows: what each types is kept, and each sees the other\'s', async ({ page, context, stayLocal: _ }) => {
+    await page.goto('/');
+    const here = await myDetails(page);
+    await name(here).fill('Salem Test');
+    const other = await context.newPage();
+    await other.goto('/');
+    const there = await myDetails(other);
+    await expect(name(there)).toHaveValue('Salem Test');
+    await there.getByLabel('Mobile phone', { exact: true }).fill('0505550134');
+    await expect(here.getByLabel('Mobile phone', { exact: true })).toHaveValue('0505550134');
+    await here.getByLabel('Name (Arabic)', { exact: true }).fill('سالم');
+    await expect(there.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم');
+    await page.keyboard.press('Escape');
+    await page.reload();
+    const again = await myDetails(page);
+    await expect(name(again)).toHaveValue('Salem Test');
+    await expect(again.getByLabel('Mobile phone', { exact: true })).toHaveValue('0505550134');
+    await expect(again.getByLabel('Name (Arabic)', { exact: true })).toHaveValue('سالم');
+  });
 });
 
 test.describe('my details fill forms', () => {

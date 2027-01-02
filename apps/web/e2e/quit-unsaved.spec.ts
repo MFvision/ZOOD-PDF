@@ -20,9 +20,15 @@ const THREE_PAGES = corpus('generated/chrome-notonaskh-justified-3pages.pdf');
 
 interface Stand {
   reported: number;
+  /** Documents open, and details being typed, as the page has told the host. */
+  open: number;
+  typing: boolean;
+  /** The store refuses what it is given. */
+  refuses: boolean;
   /** My details, as the computer's own store holds them. */
   details: string | null;
-  quit(): Promise<{ unsaved: number; took: number }>;
+  /** Quit as `quit.rs` does it: the page is asked when it has a document open or details being typed. */
+  quit(): Promise<{ unsaved: number; took: number; asked: boolean }>;
 }
 
 async function desktopApp(page: Page) {
@@ -35,21 +41,26 @@ async function desktopApp(page: Page) {
     let asked = 0;
     const stand: Stand = {
       reported: 0,
+      open: 0,
+      typing: false,
+      refuses: false,
       details: null,
       quit: async () => {
         const at = performance.now();
         const ask = callbacks.get(listening.get('warraq://unsaved-ask') ?? 0);
         let unsaved = stand.reported;
-        if (unsaved === 0 && ask) {
+        const toAsk = ask && (stand.typing || (unsaved === 0 && stand.open > 0));
+        if (toAsk) {
           const number = (asked += 1);
-          unsaved = await new Promise<number>((resolve) => {
+          const answer = await new Promise<number>((resolve) => {
             answers.set(number, resolve);
             // No answer in the host's three seconds: it says it is not sure (-1 here).
             setTimeout(() => resolve(-1), 3000);
             ask({ event: 'warraq://unsaved-ask', payload: number });
           });
+          unsaved = unsaved > 0 ? Math.max(unsaved, answer) : answer;
         }
-        return { unsaved, took: performance.now() - at };
+        return { unsaved, took: performance.now() - at, asked: Boolean(toAsk) };
       },
     };
     const stub = {
@@ -60,7 +71,7 @@ async function desktopApp(page: Page) {
         return id;
       },
       unregisterCallback: (id: number) => callbacks.delete(id),
-      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number; json?: string }) => {
+      invoke: (cmd: string, args: { event?: string; handler?: number; count?: number; asked?: number; json?: string; typing?: boolean }) => {
         switch (cmd) {
           case 'unsaved_report':
             stand.reported = args.count ?? 0;
@@ -68,16 +79,22 @@ async function desktopApp(page: Page) {
           case 'unsaved_answer':
             answers.get(args.asked ?? 0)?.(args.count ?? 0);
             return Promise.resolve(null);
+          case 'open_report':
+            stand.open = args.count ?? 0;
+            return Promise.resolve(null);
+          case 'typing_report':
+            stand.typing = args.typing === true;
+            return Promise.resolve(null);
           case 'profile_get':
             return Promise.resolve(stand.details);
           case 'profile_set':
+            if (stand.refuses) return Promise.reject(new Error('E_KEYCHAIN: refused'));
             stand.details = args.json ?? null;
             return Promise.resolve(null);
           case 'open_requests':
             return Promise.resolve([]);
           case 'session_load':
           case 'session_save':
-          case 'open_report':
           case 'close_words':
           case 'recent_remember':
           case 'recent_forget':
@@ -128,16 +145,42 @@ test('nothing changed: Quit is answered at once, with nothing to ask about', asy
   expect(idle.took).toBeLessThan(100);
 });
 
-test('details typed in Settings and not saved, then Quit at once: they are kept, and nothing is asked', async ({ page, stayLocal: _ }) => {
-  await desktopApp(page);
-  await openPdf(page, THREE_PAGES);
-  await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
-  await page.getByRole('menuitem', { name: /^Settings…/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Settings' });
-  await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
-  await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test');
-  expect((await quit(page)).unsaved).toBe(0);
-  expect(await page.evaluate(() => (window as unknown as { __stand: Stand }).__stand.details)).toContain('Salem Test');
+test.describe('details typed in Settings and not saved, then Quit', () => {
+  const host = <K extends keyof Stand>(page: Page, key: K) => page.evaluate((k) => (window as unknown as { __stand: Stand }).__stand[k], key) as Promise<Stand[K]>;
+  const typeName = async (page: Page) => {
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'ZOOD PDF' }).click();
+    await page.getByRole('menuitem', { name: /^Settings…/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Settings' });
+    await sheet.getByRole('navigation').getByRole('button', { name: 'My details', exact: true }).click();
+    await sheet.getByLabel('Name (English)', { exact: true }).fill('Salem Test');
+  };
+
+  // The first day: nothing is open yet, and the host asked no window then.
+  for (const open of [true, false])
+    test(`at once, with ${open ? 'a' : 'no'} document open: they are kept, and nothing is asked`, async ({ page, stayLocal: _ }) => {
+      await desktopApp(page);
+      if (open) await openPdf(page, THREE_PAGES);
+      await typeName(page);
+      expect(await quit(page)).toMatchObject({ unsaved: 0, asked: true });
+      expect(await host(page, 'details')).toContain('Salem Test');
+      expect(await host(page, 'typing')).toBe(false);
+    });
+
+  test('a second later: they are kept already, and no window has to be asked', async ({ page, stayLocal: _ }) => {
+    await desktopApp(page);
+    await typeName(page);
+    await expect.poll(() => host(page, 'details')).toContain('Salem Test');
+    await expect.poll(() => host(page, 'typing')).toBe(false);
+    expect(await quit(page)).toMatchObject({ unsaved: 0, asked: false });
+  });
+
+  test('the store refuses them: the host is not told that nothing is unsaved, and the page says so', async ({ page, stayLocal: _ }) => {
+    await desktopApp(page);
+    await page.evaluate(() => void ((window as unknown as { __stand: Stand }).__stand.refuses = true));
+    await typeName(page);
+    expect((await quit(page)).unsaved).toBe(-1);
+    await expect(page.getByText('Your details were not saved', { exact: false }).first()).toBeVisible();
+  });
 });
 
 for (const rate of [1, 6]) {
