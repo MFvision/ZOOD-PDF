@@ -92,6 +92,8 @@ const READERS: Record<string, (s: string) => unknown> = {
   readDeck: (s) => deck.readDeck(s),
   readDraft: draft.readDraft,
   lookupWords: (s) => draft.lookupWords(s, s),
+  takesTheirPromise: (s) => draft.takesTheirPromise(s, s),
+  notToThemselves: (s) => draft.notToThemselves(s, s),
   readNextStep: guide.readNextStep,
   readParts: guide.readParts,
   risky: guide.risky,

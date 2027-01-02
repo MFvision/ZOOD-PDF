@@ -11,7 +11,9 @@ import {
   lookupWords,
   plainLanguage,
   readDraft,
+  notToThemselves,
   replyFault,
+  takesTheirPromise,
   speaksAsAssistant,
   unprovenDetails,
   unprovenMoney,
@@ -430,5 +432,66 @@ describe('a draft that is no reply', () => {
   });
   it('is theirs to choose: notes that name a language are kept to', () => {
     expect(replyFault('Dear Sara, thank you, I will wait for the invoice.', email('نعتذر عن التأخير، نرسل لك الفاتورة بكرة'), { about: 'I always reply in English', examples: '' })).toBeNull();
+  });
+});
+
+describe('a reply from the right side (the real lighter model, 2027-01-01)', () => {
+  it('does not greet the person by their own name', () => {
+    for (const [reply, window, after] of [
+      ['أهلاً وسهلاً بك يا محمد، شكراً لتواصلك معنا.', 'هلا محمد، وصلك العقد؟ نحتاج توقيعك اليوم.\nسلطان', 'أهلاً وسهلاً بك، شكراً لتواصلك معنا.'],
+      ['مرحبا محمد، سأرسله اليوم.', 'الأستاذ محمد،\nنأمل تزويدنا بالعقد.\nالإدارة', 'مرحبا، سأرسله اليوم.'],
+      ['السلام عليكم أخي خالد،\nأبشر.', 'السلام عليكم خالد،\nأرسل لي الملف.\nسعد', 'السلام عليكم،\nأبشر.'],
+      ['أهلاً بك يا عبد الله، الملف جاهز.', 'السلام عليكم عبدالله،\nالملف جاهز؟\nفهد', 'أهلاً بك، الملف جاهز.'],
+      ['أهلاً أبو أحمد، أرسله لك اليوم.', 'أبو أحمد، تقدر ترسل لي عرض السعر المعدل؟\nسلطان', 'أهلاً، أرسله لك اليوم.'],
+      ['Hi Mohammed,\n\nSunday works.', 'Inbox\nHi Mohammed,\nCan we meet on Sunday?\nRegards, Sara', 'Hi,\n\nSunday works.'],
+      ['Dear Mr. Omar,\n\nThank you.', 'Dear Mr Omar,\nThe invoice is attached.\nNoor Co.', 'Hello,\n\nThank you.'],
+    ] as const)
+      expect(notToThemselves(reply, window), reply).toBe(after);
+  });
+  it('leaves every other greeting, and a sender of the same name, as they are', () => {
+    for (const [reply, window] of [
+      ['أهلاً يا سلطان، سأوقعه اليوم.\nمحمد', 'هلا محمد، وصلك العقد؟\nسلطان'],
+      ['Hi Sara,\n\nSunday works.\n\nMohammed', 'Hi Mohammed,\nCan we meet on Sunday?\nSara'],
+      ['Hi Mohammed,\n\nSunday works.', 'Hi Mohammed,\nCan we meet on Sunday?\nRegards,\nMohammed Ali'],
+      ['أهلاً محمد، أبشر.', 'هلا محمد، وصلك العقد؟\nأخوك محمد'],
+      ['Hi Mohammed,\n\nSunday works.', 'Can we meet on Sunday?\nMohammed'],
+      ['Hi there,\n\nSunday works.', 'Hi there,\nCan we meet on Sunday?'],
+      ['شكراً لك، سأراجعه.', 'محمد، أرسلت لك العقد.'],
+      ['هلا أخوي، أبشر.', 'هلا أخوي، وصلك العقد؟\nسلطان'],
+      ['مرحبا أبو سعد، أبشر.', 'أبو أحمد، وصلك العقد؟\nأبو سعد'],
+      ['', 'Hi Mohammed,'],
+    ] as const)
+      expect(notToThemselves(reply, window), reply).toBe(reply);
+  });
+  it('knows what the sender promised, promised back to them', () => {
+    for (const [reply, window] of [
+      ['شكراً لك على الفواتير، سأقوم بإرسالها لك قريباً.', 'محمد، نرسل لك الفاتورة بكرة إن شاء الله.\nسارة'],
+      ['أهلاً، وسأرسل لكم الفاتورة قريباً.', 'سنرسل لكم الفاتورة غداً.'],
+      ['تمام، راح أجهز لك العرض.', 'بنجهز لك العرض قبل الخميس.'],
+      ['سأتصل بك غداً.', 'راح أتصل عليك بكرة الصباح.'],
+      ["Hi Sara,\n\nThanks. I'll send you the invoice tomorrow.", 'We will send you the invoice tomorrow.\nSara'],
+      ['تمام، بجيب لك العينات الأربعاء.', 'بنجيب لكم العينات يوم الأربعاء'],
+      ['سأقوم بتسليم المفاتيح لك غداً.', 'بسلمك المفاتيح بكرة العصر.'],
+      ['Sure, we will deliver the samples to you on Wednesday.', "We'll deliver the samples on Wednesday at 11."],
+    ] as const)
+      expect(takesTheirPromise(reply, window), reply).toBe(true);
+  });
+  it('lets the person promise what they were asked for, or something of their own', () => {
+    for (const [reply, window] of [
+      ['سأرسل لك العقد اليوم.', 'أرسل لي العقد اليوم لو سمحت.'],
+      ['سأرسل لك العقد اليوم.', 'نرسل لك الفاتورة بكرة، وممكن ترسل لي العقد؟'],
+      ['سأرسل لك العقد اليوم.', 'نرسل لك الفاتورة بكرة. نأمل إرسال العقد.'],
+      ['شكراً، بانتظار الفاتورة.', 'نرسل لك الفاتورة بكرة.'],
+      ['سأراجع الفاتورة عند وصولها.', 'نرسل لك الفاتورة بكرة.'],
+      ["I'll send you the PO today.", "I'll send you the invoice tomorrow. Please send me the PO."],
+      ["I'll send you the PO today.", "I'll send you the invoice tomorrow. Could you send the PO?"],
+      ['أبشر، أرسلها لك الحين.', 'ارسلي الفاتورة يا سارة'],
+      ['سأرسل لك رأيي بعد قراءته.', 'سأرسل لك التقرير الليلة.'],
+      ["Thanks, I'll share it with my team.", 'I will share the slides tonight.'],
+      ['I will forward it to finance.', 'I will forward the contract once signed.'],
+      ['Thank you, I will wait for it.', 'We will send you the invoice tomorrow.'],
+      ['I will call you on Sunday.', 'When can we talk?'],
+    ] as const)
+      expect(takesTheirPromise(reply, window), reply).toBe(false);
   });
 });

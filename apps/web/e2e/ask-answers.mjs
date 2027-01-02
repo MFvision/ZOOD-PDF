@@ -304,6 +304,18 @@ Object.assign(cases, {
     check(!/متى نجتمع/.test(await card(page)), `the card shows what is not in the email: ${await card(page)}`);
     await page.close();
   },
+  'a draft that promises them what they promised: written again, and that is pasted': async () => {
+    const { page, told } = await taps('We will send you the invoice tomorrow.', [draftOf("Hi Sara,\n\nThanks. I will send you the invoice tomorrow."), 'Hi Sara,\n\nThank you, I look forward to it.']);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 2 && pasted.length === 1 && /look forward/.test(pasted[0]), `asked ${told.length} times, pasted ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
+  'a draft that greets the person by their own name: pasted without it': async () => {
+    const { page, told } = await taps('Can we meet on Sunday at ten?', [draftOf('Hi Mohammed,\n\nSunday at ten works for me.')]);
+    const pasted = (await called(page, 'ask_paste')).map((one) => one.text);
+    check(told.length === 1 && pasted.length === 1 && /^Hi,\s+Sunday at ten/.test(pasted[0]), `asked ${told.length} times, pasted ${JSON.stringify(pasted)}`);
+    await page.close();
+  },
   'a draft that sends their own words back twice: shown, and not pasted': async () => {
     const { page } = await taps(THEIRS, [draftOf(`مرحباً، ${THEIRS}`), THEIRS]);
     check((await called(page, 'ask_paste')).length === 0, 'their own words were pasted');
