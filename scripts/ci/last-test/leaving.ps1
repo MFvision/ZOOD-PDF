@@ -24,6 +24,27 @@ public static class Leaving {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, ref Copy c);
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  delegate bool Each(IntPtr h, IntPtr data); struct Box { public int l, t, r, b; }
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+  public static string All = "";
+  // The window with the document: the largest one that is seen on a screen. (The process' own "main window" is the one messages go to.)
+  public static IntPtr Editor(int process) {
+    IntPtr best = IntPtr.Zero; long size = 0; All = "";
+    EnumWindows((h, d) => {
+      uint p; GetWindowThreadProcessId(h, out p); if (p != process) return true;
+      var t = new System.Text.StringBuilder(200); var c = new System.Text.StringBuilder(200); GetWindowTextW(h, t, 200); GetClassNameW(h, c, 200);
+      Box b; GetWindowRect(h, out b); long a = (long)(b.r - b.l) * (b.b - b.t); bool seen = IsWindowVisible(h);
+      if (seen) All += String.Format("  '{0}' ({1}) {2},{3} {4}x{5}\n", t, c, b.l, b.t, b.r - b.l, b.b - b.t);
+      if (seen && b.l > -9000 && b.t > -9000 && c.ToString().Contains("Tauri") && t.Length > 0 && a > size) { best = h; size = a; }
+      return true;
+    }, IntPtr.Zero);
+    return size > 160000 ? best : IntPtr.Zero;
+  }
   const string Id = "app.warraq.desktop";
   static volatile bool stop; static long answered, lost, lastGood, firstLost, lastLost; static List<Thread> all;
   public static IntPtr Door() { return FindWindowW(Id + "-sic", Id + "-siw"); }
@@ -74,18 +95,21 @@ function Begin {
   $script:run++; $env:WARRAQ_DEBUG_LOG = Join-Path $out "said-$script:run.log"
   $p = Start-Process $app "`"$Sample`"" -PassThru
   for ($n = 0; $n -lt 300; $n++) {
-    Start-Sleep -Milliseconds 100; $p.Refresh()
-    if ($p.MainWindowHandle -ne 0 -and [Leaving]::Door() -ne 0 -and (Text $env:WARRAQ_DEBUG_LOG) -match 'embedpdf drew') { Start-Sleep -Milliseconds 1500; $p.Refresh(); return $p }
+    Start-Sleep -Milliseconds 100
+    if ([Leaving]::Door() -ne 0 -and (Text $env:WARRAQ_DEBUG_LOG) -match 'embedpdf drew') {
+      Start-Sleep -Milliseconds 1500; $script:window = [Leaving]::Editor($p.Id)
+      if ($script:window -ne 0) { return $p }
+    }
   }
-  throw "ZOOD was not ready after 30 seconds: $(Text $env:WARRAQ_DEBUG_LOG)"
+  throw "ZOOD was not ready after 30 seconds: $(Text $env:WARRAQ_DEBUG_LOG)`n$([Leaving]::All)"
 }
 
 $lost = 0; $ends = @(); $gaps = @()
 foreach ($i in 1..$Asked) {
   $p = Begin
   [Leaving]::Ask(2)
-  $closed = [Diagnostics.Stopwatch]::GetTimestamp(); [Leaving]::Close($p.MainWindowHandle)
-  if (-not $p.WaitForExit(20000)) { Write-Host "$i`: ZOOD did not end"; [void][Leaving]::Said($closed); continue }
+  $closed = [Diagnostics.Stopwatch]::GetTimestamp(); [Leaving]::Close($script:window)
+  if (-not $p.WaitForExit(20000)) { [void][Leaving]::Said($closed); [void][Leaving]::Editor($p.Id); throw "ZOOD did not end: $(Text $env:WARRAQ_DEBUG_LOG)`n$(Text "$data\ring.log")`nits windows:`n$([Leaving]::All)" }
   $a, $l, $end, $gap = [Leaving]::Said($closed).Split('|')
   Write-Host "asked $i`: $a answered, $l found ZOOD and got no answer; the last answer $end ms after the close; the unanswered within $gap microseconds after it"
   $lost += [int]$l; if ([double]$end -gt 0) { $ends += [double]$end }; if ([int]$l) { $gaps += [double]$gap }
@@ -106,7 +130,7 @@ foreach ($i in 1..$Rounds) {
   # Four starts a round, each aimed a little elsewhere round the instant.
   $files = @(); $at = @()
   foreach ($k in 0..3) { $f = Join-Path $out "r$i-$k.pdf"; Copy-Item $Sample $f; $files += $f; $at += [Math]::Max(0, $middle - $needs + (($i * 7 + $k * 23) % 90) - 45) }
-  $closed = [Diagnostics.Stopwatch]::GetTimestamp(); [Leaving]::Close($p.MainWindowHandle)
+  $closed = [Diagnostics.Stopwatch]::GetTimestamp(); [Leaving]::Close($script:window)
   [void][Leaving]::Start($app, $files, $at, $closed)
   $left = $files
   for ($n = 0; $n -lt 200 -and $left; $n++) { Start-Sleep -Milliseconds 100; $said = Text $env:WARRAQ_DEBUG_LOG; $left = @($files | Where-Object { $name = Split-Path -Leaf $_; $said -notmatch "(open requests( \([^)]*\))? = [^\n]*|outside: )$([regex]::Escape($name))" }) }
