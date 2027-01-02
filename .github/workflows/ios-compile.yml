@@ -507,7 +507,8 @@ jobs:
         run: |
           [ -d shots ] || exit 0
           mkdir -p small
-          for kind in iPhone iPad; do
+          # Every device of the run, one asked for by its own name too.
+          for kind in $(ls shots); do
             for file in shots/$kind/*.png; do
               [ -f "$file" ] || continue
               sips -Z 640 -s format jpeg -s formatOptions 50 "$file" --out "small/$kind-$(basename "$file" .png).jpg" > /dev/null
