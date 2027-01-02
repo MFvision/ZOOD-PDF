@@ -169,6 +169,8 @@ export interface TextRunData {
   size: number;
   /** `RRGGBB`; absent for a pattern, and for text that is not seen. */
   color?: string;
+  /** The colour of a line round its letters, where they are filled with another; the same as `color` where they are not filled at all. */
+  outline?: string;
   /** Smaller and off the line: 1 above it, -1 under it. */
   raised?: number;
   /** A line is drawn under it, or through it. */

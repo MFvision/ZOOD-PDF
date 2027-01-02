@@ -352,6 +352,9 @@ fn run_json(run: &LineRun) -> Value {
     if let Some([r, g, b]) = run.color {
         out["color"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
     }
+    if let Some([r, g, b]) = run.outline {
+        out["outline"] = json!(format!("{r:02X}{g:02X}{b:02X}"));
+    }
     if run.raised != 0 {
         out["raised"] = json!(run.raised);
     }

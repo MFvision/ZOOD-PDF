@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import type { PageSize, TextAlignment, TextLink } from '../core/types';
-import { joinedRuns, mainLook, readable, readableRuns, styledPieces } from './looks';
-import type { MainLook, OwnLook, OwnRun, StyledPiece } from './looks';
+import { joinedRuns, mainLook, outlinedRuns, outlineOf, readable, readableRuns, styledPieces } from './looks';
+import type { MainLook, Outline, OwnLook, OwnRun, StyledPiece } from './looks';
 import { signed } from './numbers';
 import type { Stretch } from './numbers';
 import type { ExportFont } from './paragraphs';
@@ -64,6 +64,8 @@ interface DocxParagraph {
   font?: ExportFont;
   /** `RRGGBB`; black when absent. */
   color?: string;
+  /** A line round its letters. */
+  outline?: Outline;
   /** What is behind it, when not white. */
   paper?: string;
   /** Words of another look. */
@@ -158,14 +160,16 @@ function paragraphXml(p: DocxParagraph, links?: DocxLinks): string {
   const runProperties = (own?: OwnLook, number?: boolean) => {
     const font = own?.font ?? p.font;
     const points = own?.size ?? p.fontSize;
-    const color = own?.color ?? p.color;
+    const outline = own?.outline === undefined ? p.outline : own.outline;
+    const color = outline?.hollow ? outline.color : (own?.color ?? p.color);
     const face = font ? xmlAttribute(wordFamily(font.family)) : '';
-    // The schema's order: rFonts, b, i, strike, color, sz, u, vertAlign, rtl.
+    // The schema's order: rFonts, b, i, strike, outline, color, sz, u, vertAlign, rtl.
     return [
       face && face !== DOCX_FONT ? `<w:rFonts w:ascii="${face}" w:hAnsi="${face}" w:eastAsia="${face}" w:cs="${face}"/>` : '',
       (font?.weight ?? 400) >= 600 ? '<w:b/><w:bCs/>' : '',
       font?.italic ? '<w:i/><w:iCs/>' : '',
       own?.strike ? '<w:strike/>' : '',
+      outline?.hollow ? '<w:outline/>' : '',
       // White words whose dark ground did not come along would be there and not be seen.
       color && !/^0{6}$/.test(color) && readable(color, p.paper) ? `<w:color w:val="${color}"/>` : '',
       points === null ? '' : `<w:sz w:val="${halfPoints(points)}"/><w:szCs w:val="${halfPoints(points)}"/>`,
@@ -267,6 +271,7 @@ export function tableXml(table: ExportTable | LayoutTable, width: number, links?
           links: grid.cell.links,
           font: look?.font ?? looks?.font,
           color: look?.color,
+          outline: look?.outline,
           paper: fill,
           runs: text === grid.cell.text ? look?.runs : undefined,
           numbers: text === grid.cell.text ? grid.cell.numbers : undefined,
@@ -330,7 +335,7 @@ export function documentXml(pages: readonly ExportPage[], pageSize?: PageSize, l
       const kept = text === p.text ? p.links : undefined;
       const main: MainLook = mainLook(p.lines ?? []);
       const runs = text === p.text && p.lines ? joinedRuns(p.lines, { ...main, font: p.font, size: p.fontSize ?? undefined }) : undefined;
-      const look = { font: p.font, color: main.color, runs: runs && readableRuns(runs) };
+      const look = { font: p.font, color: main.color, outline: outlineOf(main.color, main.outline, 'FFFFFF'), runs: runs && readableRuns(outlinedRuns(runs, main, 'FFFFFF')) };
       return text.length > 0 ? [{ text, rtl: p.direction === 'rtl', alignment: p.alignment, fontSize: p.fontSize, pageBreakBefore: false, links: kept, numbers: text === p.text ? p.numbers : undefined, ...look }] : [];
     });
     // A page without text, or opening with a table, still gets its Word page: an empty paragraph carries the break.

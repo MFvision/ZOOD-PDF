@@ -45,6 +45,8 @@ pub struct LineRun {
     pub face: Option<OriginalFace>,
     pub size: f32,
     pub color: Option<[u8; 3]>,
+    /// The colour of the line round its letters, where that is another, or all of them.
+    pub outline: Option<[u8; 3]>,
     /// Smaller, and off the line's own baseline: 1 above it, -1 under it.
     pub raised: i8,
     /// A line is drawn under it, or through it.
@@ -70,11 +72,14 @@ pub struct PageLooks {
     lines: Vec<LookLine>,
 }
 
+/// A letter's font, its size, and which one of the page's it is.
+type Letter = (u32, f32, usize);
+
 /// A page's glyphs without those that only outline another: a browser draws
 /// the edge of outlined letters in a font of its own (Type 3), over the
 /// letters in the font itself and under its name. Taken for letters, one or
 /// two of a word had the outline's colour, and were bold as letters the
-/// browser draws are (row L120).
+/// browser draws are (row L120). The letters keep its colour (`outline`).
 fn without_outlines(
     mut glyphs: Vec<GlyphLook>,
     fonts: &[String],
@@ -87,23 +92,48 @@ fn without_outlines(
     // By where they stand, in steps small beside a letter; and the steps
     // beside it, as two in one place may fall on either side of an edge.
     let step = |v: f32| (v / 0.25).round() as i64;
-    let mut letters: HashMap<(i64, i64), Vec<(u32, f32)>> = HashMap::new();
-    for g in glyphs.iter().filter(|g| !is_drawn(g)) {
+    let mut letters: HashMap<(i64, i64), Vec<Letter>> = HashMap::new();
+    for (k, g) in glyphs.iter().enumerate() {
         let here = letters.entry((step(g.x), step(g.y))).or_default();
         if here.len() < NEAR {
-            here.push((g.font, g.size));
+            here.push((g.font, g.size, k));
         }
     }
     let name = |font: u32| fonts.get(font as usize).filter(|name| !name.is_empty());
-    glyphs.retain(|g| {
+    // Of two a browser drew (a variable font's letters are drawn too) the
+    // later one, in a font of its own and another colour, is the line.
+    let first = |k: usize, g: &GlyphLook, under: usize| {
+        let same = |u: &GlyphLook| is_drawn(u) && (u.font == g.font || u.color == g.color);
+        glyphs
+            .get(under)
+            .is_some_and(|u| !is_drawn(u) || (under < k && !same(u)))
+    };
+    let under = |k: usize, g: &GlyphLook| -> Option<usize> {
         let (x, y) = (step(g.x), step(g.y));
-        let beside = || (-1..=1).flat_map(|a| (-1..=1).map(move |b| (x + a, y + b)));
-        let over = |(font, size): &(u32, f32)| {
+        let over = |(font, size, letter): &&Letter| {
             (size - g.size).abs() <= 0.01 * g.size
+                && first(k, g, *letter)
                 && name(*font).is_some_and(|n| name(g.font) == Some(n))
         };
-        !is_drawn(g) || !beside().any(|at| letters.get(&at).is_some_and(|l| l.iter().any(over)))
-    });
+        (-1..=1)
+            .flat_map(|a| (-1..=1).map(move |b| (x + a, y + b)))
+            .find_map(|at| letters.get(&at)?.iter().find(over))
+            .map(|(_, _, k)| *k)
+    };
+    let of: Vec<Option<usize>> = glyphs
+        .iter()
+        .enumerate()
+        .map(|(k, g)| if is_drawn(g) { under(k, g) } else { None })
+        .collect();
+    for (k, letter) in of.iter().enumerate() {
+        let Some(letter) = *letter else { continue };
+        let line = glyphs.get(k).and_then(|g| g.color);
+        if let Some(letter) = glyphs.get_mut(letter) {
+            letter.outline = line.filter(|line| letter.color != Some(*line));
+        }
+    }
+    let mut of = of.iter();
+    glyphs.retain(|_| of.next().is_none_or(Option::is_none));
     glyphs
 }
 
@@ -446,6 +476,7 @@ impl PageLooks {
             face,
             size: g.size,
             color: g.color,
+            outline: g.outline,
             raised,
             under: has(false),
             through: has(true),
@@ -521,6 +552,7 @@ pub fn main_run<'a>(text: &str, runs: &'a [LineRun]) -> Option<&'a LineRun> {
 
 fn alike(a: &LineRun, b: &LineRun) -> bool {
     (a.face == b.face && a.color == b.color && a.raised == b.raised)
+        && a.outline == b.outline
         && (a.under == b.under && a.through == b.through)
         && (a.size - b.size).abs() < 0.25
 }
@@ -707,6 +739,40 @@ mod tests {
             thickened: false,
             leaning: false,
             color: Some([0, 0, 0]),
+            outline: None,
+        }
+    }
+
+    /// A browser draws a variable font's letters itself, and then the line
+    /// round them over them: small white words with a black line were black.
+    #[test]
+    fn a_line_round_letters_that_are_drawn_themselves_is_theirs() {
+        let (white, black) = (Some([255; 3]), Some([0; 3]));
+        let at = |x: f32, font: u32, color| GlyphLook {
+            color,
+            ..glyph(x, 50.0, 10.0, font)
+        };
+        let names = ["Cairo", "Cairo", "Inter"].map(String::from);
+        let kept = |glyphs: Vec<GlyphLook>| -> Vec<(u32, _, _)> {
+            let glyphs = without_outlines(glyphs, &names, &[true; 3]);
+            glyphs
+                .iter()
+                .map(|g| (g.font, g.color, g.outline))
+                .collect()
+        };
+        assert_eq!(
+            kept(vec![
+                at(0.0, 0, white),
+                at(9.0, 0, white),
+                at(0.1, 1, black),
+                at(9.0, 1, black)
+            ]),
+            [(0, white, black), (0, white, black)]
+        );
+        // Words set twice over each other, in one font or in two, are no line.
+        for twice in [(0, black), (1, white), (2, black)] {
+            let other = at(0.0, twice.0, twice.1);
+            assert_eq!(kept(vec![at(0.0, 0, white), other]).len(), 2);
         }
     }
 

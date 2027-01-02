@@ -7,7 +7,8 @@ import { buildDocx, readsRtl } from './docx';
 import { buildLayoutDocx } from './docxLayout';
 import { FILE_KINDS } from './formats';
 import type { ExportFormat, ImageFormat } from './formats';
-import { cellRuns, mainLook, ownRuns, readableRuns, shownColor } from './looks';
+import { cellRuns, mainLook, outlinedRuns, outlineOf, ownRuns, readableRuns, shownColor } from './looks';
+import type { Outline } from './looks';
 import { numbersOf } from './numbers';
 import { ownType, paragraphsOf, trimLine } from './paragraphs';
 import { encodePng, zipImages } from './png';
@@ -273,6 +274,29 @@ export function inkOf(
   return mean.map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
+/** A piece of a page, in points from its top left corner. */
+type TextBox = { x: number; y: number; width: number; height: number };
+
+/** What most of `box` is without its text; white where there is no picture to ask. */
+function groundOf(bare: Uint8Array, width: number, height: number, box: TextBox): string {
+  const [x0, x1] = [Math.max(0, Math.floor(box.x)), Math.min(width, Math.ceil(box.x + box.width))];
+  const [y0, y1] = [Math.max(0, Math.floor(box.y)), Math.min(height, Math.ceil(box.y + box.height))];
+  const counts = new Map<number, number>();
+  if (bare.length >= width * height * 4)
+    for (let y = y0; y < y1; y += 1)
+      for (let x = x0; x < x1; x += 1) {
+        const p = (y * width + x) * 4;
+        const colour = (bare[p]! << 16) | (bare[p + 1]! << 8) | bare[p + 2]!;
+        counts.set(colour, (counts.get(colour) ?? 0) + 1);
+      }
+  let most = 0xffffff;
+  for (const [colour, count] of counts) if (count > (counts.get(most) ?? 0)) most = colour;
+  return most.toString(16).padStart(6, '0').toUpperCase();
+}
+
+/** The colour of letters with a line round them: hollow ones have the line's. */
+const colorWith = (outline: Outline, main: string | undefined): string => (outline.hollow ? outline.color : (main ?? outline.color));
+
 /**
  * Each page laid out as it is: its picture drawn without text (or, for a
  * scan, as it is) and its paragraphs as boxes where they were, in their
@@ -315,6 +339,7 @@ async function layoutPages(
       full && full.width === w && full.height === h
         ? inkOf(full.rgba, bare, w, h, { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale }, main)
         : undefined;
+    const groundAt = (box: TextBox) => groundOf(bare, w, h, { x: box.x * scale, y: box.y * scale, width: box.width * scale, height: box.height * scale });
     const texts: SlideText[] = paragraphs.map((p) => {
       const own = p.lines!;
       const x = Math.min(...own.map((l) => l.x));
@@ -335,8 +360,10 @@ async function layoutPages(
       const trimmed = own.map(trimLine);
       const main = mainLook(own);
       const ink = inkAt(box, main.color);
+      const ground = groundAt(box);
+      const outline = textHidden ? undefined : outlineOf(main.color, main.outline, ground);
       // What the box is set in, so that what differs from it is told as different.
-      const runs = textHidden ? [] : own.map((l) => ownRuns(l, { ...main, font: p.font, size }));
+      const runs = textHidden ? [] : own.map((l) => outlinedRuns(ownRuns(l, { ...main, font: p.font, size }), main, ground));
       return {
         ...(own.length === 1 && !vertical ? standing(own[0]!, box, size) : box),
         lines: trimmed.map((l) => l.text),
@@ -344,7 +371,8 @@ async function layoutPages(
         alignment: p.alignment,
         size,
         pitch,
-        color: shownColor(ink, textHidden ? undefined : main.color),
+        color: outline ? colorWith(outline, main.color) : shownColor(ink, textHidden ? undefined : main.color),
+        ...(outline ? { outline } : {}),
         vertical,
         ...(p.font ? { font: p.font } : {}),
         // Drawn into the picture already: there to find and copy, not to see twice.
@@ -354,7 +382,7 @@ async function layoutPages(
         ...(runs.some((r) => r.length > 0) ? { runs: withPicture ? runs : runs.map((r) => readableRuns(r)) } : {}),
       };
     });
-    const tables = found.map((table) => dressed(table, lines, blocks, inkAt, { color: !textHidden, bare: !withPicture }));
+    const tables = found.map((table) => dressed(table, lines, blocks, inkAt, groundAt, { color: !textHidden, bare: !withPicture }));
     const hasPicture = w > 0 && h > 0 && bare.length >= w * h * 4 && (textHidden || !blank(bare));
     pages.push({
       width,
@@ -390,7 +418,7 @@ function covers(line: { x: number; y: number; width: number; height: number }, [
 }
 
 /** What the page's two drawings say a box's letters are painted in: null for letters of the picture's own, undefined where nothing was drawn to ask. */
-type InkAt = (box: { x: number; y: number; width: number; height: number }, main?: string) => string | null | undefined;
+type InkAt = (box: TextBox, main?: string) => string | null | undefined;
 
 /**
  * How a table's cells look: each one's face, size, colour and side, and its
@@ -398,7 +426,7 @@ type InkAt = (box: { x: number; y: number; width: number; height: number }, main
  * scan's), and its own colours say nothing. `bare`: no picture is behind it,
  * so words too light for the ground they are left on are black.
  */
-function dressed(table: ExportTable, lines: readonly TextLineData[], blocks: readonly ParagraphData[], inkAt: InkAt, how: { color: boolean; bare: boolean }): LayoutTable {
+function dressed(table: ExportTable, lines: readonly TextLineData[], blocks: readonly ParagraphData[], inkAt: InkAt, groundAt: (box: TextBox) => string, how: { color: boolean; bare: boolean }): LayoutTable {
   const inside = linesIn(lines, tableBox(table));
   // The table's type: the size and face most of its cells are set in.
   const sized = paragraphsOf(inside, blocks);
@@ -429,11 +457,15 @@ function dressed(table: ExportTable, lines: readonly TextLineData[], blocks: rea
       // A line over several columns lies in none of them: its colour is theirs all the same.
       const mine = mainLook(held);
       const color = mine.color ?? mainLook(lines.filter((l) => cell.box && covers(l, cell.box))).color;
-      const ink = own.length > 0 ? inkAt(own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 }), color) : undefined;
+      const all = own.length > 0 ? own.reduce((a, l) => union(a, l), { x: own[0]!.x, y: own[0]!.y, width: 0, height: 0 }) : undefined;
+      const ink = all ? inkAt(all, color) : undefined;
       const paper = how.bare ? cell.fill : undefined;
-      const runs = how.color ? cellRuns(cell.text, held, mine) : [];
+      const ground = how.bare || !all ? (paper ?? 'FFFFFF') : groundAt(all);
+      const outline = how.color ? outlineOf(color, mine.outline, ground) : undefined;
+      const runs = how.color ? outlinedRuns(cellRuns(cell.text, held, mine), mine, ground) : [];
       return {
-        color: shownColor(ink, how.color ? color : undefined, paper),
+        color: outline ? colorWith(outline, color) : shownColor(ink, how.color ? color : undefined, paper),
+        ...(outline ? { outline } : {}),
         place: cellPlace(box, own),
         ...(ink === null ? { hidden: true } : {}),
         ...(mine.font && !sameFont(mine.font, font) ? { font: mine.font } : {}),
@@ -504,7 +536,7 @@ async function readPages(doc: ExportableDocument, onProgress: ExportRequest['onP
     let tables = pageTables(items, lines);
     // Lines cut at the tables' columns: each cell is asked how its own are set.
     const cut = tables.length > 0 ? (await doc.call<{ lines: TextLineData[] }>('export.lines', { page: index })).result.lines : [];
-    if (looks) tables = tables.map((table) => dressed(table, cut, blocks, () => undefined, { color: true, bare: true }));
+    if (looks) tables = tables.map((table) => dressed(table, cut, blocks, () => undefined, () => 'FFFFFF', { color: true, bare: true }));
     pages.push({ number: index + 1, text, paragraphs: paragraphsOf(outsideTables(lines, tables, cut), blocks, true), tables });
     onProgress?.(index + 1, doc.pageCount);
   }
