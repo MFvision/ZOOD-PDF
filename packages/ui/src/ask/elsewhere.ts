@@ -1,5 +1,6 @@
 import { normalize } from '../ai/chat/commands';
 import { asksToRemember } from './agent';
+import { asksOfAPart, wantsItOtherwise } from './parts';
 import { acts, withoutReason, withoutWhy } from './reason';
 import { settingFirst } from './settingsBook';
 import { strangeWords } from './vocabulary';
@@ -169,7 +170,16 @@ const ITSELF = /\b(?:app|zood|program|results?|recent|my details)\b|(?:^| )(?:ب
 export function asksOfThePage(words: string): boolean {
   const said = normalize(words).replace(BEFORE, '');
   if (!said || SETTING.test(said) || AT_START.test(said)) return false;
-  return PAPER_WORK.test(said) || (ON_THE_PAPER.test(said) && !ITSELF.test(said));
+  return PAPER_WORK.test(said) || (!ITSELF.test(said) && (ON_THE_PAPER.test(said) || asksOfAPart(said)));
+}
+
+/**
+ * Whether what is asked of the page may be one of ZOOD's commands, found by its words. Not where one thing on it is
+ * to look or stand otherwise: «كبر العنوان» turned the zoom, and "align the table to the left" opened the contents.
+ */
+export function aCommandMayDoIt(words: string): boolean {
+  const said = normalize(words).replace(BEFORE, '');
+  return !asksOfAPart(said) || !(wantsItOtherwise(said) || (!ON_THE_PAPER.test(said) && asksOfAnother(words)));
 }
 
 /** Whether `words` ask for something that no setting of ZOOD's does. */

@@ -229,6 +229,8 @@ const cases = {
 for (const [words, locale] of [
   ['send this file to Ahmed by email', 'en-US'], ['open the last file', 'en-US'], ['put the files back as they were', 'en-US'], ['tidy my downloads by type', 'en-US'],
   ['أرسل هذا الملف لأحمد بالإيميل', 'ar'], ['افتح آخر ملف', 'ar'], ['رجع الملفات مثل ما كانت', 'ar'], ['رتب التنزيلات حسب النوع', 'ar'],
+  // Asked of a thing on the page, and ZOOD itself turned dark, English or blue (the computer extra judge, 2027-01-01).
+  ['خل العنوان أسود', 'ar'], ['خل العنوان بالإنجليزي', 'ar'], ['make the amount black', 'en-US'], ['كبر اسم العميل', 'ar'],
 ])
   for (const ours of [false, true])
     cases[`"${words}" ${ours ? 'in ZOOD PDF' : 'from another app'}: no setting is changed or offered`] = async () => {
@@ -240,6 +242,18 @@ for (const [words, locale] of [
       check((await called(page, 'ask_command')).length === 0, 'a setting or command was run');
       await page.close();
     };
+
+// ZOOD as the program for PDFs, in wordings that got only words, or turned the chosen file (the third judge, 2027-01-01).
+for (const words of ['خل زود يفتح البي دي اف', 'خل ملفات بي دي اف تنفتح عند زود'])
+  cases[`«${words}»: the setting for it opens, and no tool runs`] = async () => {
+    const page = await openIsland(browser, base, { files: ['/docs/عقد.pdf'], answers: { ask_command: { ran: true } } }, { locale: 'ar' });
+    await type(page, words);
+    await page.waitForTimeout(2500);
+    const asked = (await called(page, 'ask_command')).map((one) => (one.step ?? one.args?.step)?.setting).join();
+    check(asked === 'defaultApp', `asked for: ${asked || 'nothing'}`);
+    check((await called(page, 'ask_step_tool')).length === 0, 'a tool ran');
+    await page.close();
+  };
 
 // Whatever resets, deletes or clears says exactly what it will do and waits for a yes.
 for (const [words, what, locale] of [
@@ -299,7 +313,7 @@ for (const [words, file, tool] of [
   ['ابي احول ملف وورد الى بي دي اف', '/docs/عقد.docx', 'topdf'], ['عندي ملف وورد أبيه بي دي اف', '/docs/عقد.docx', 'topdf'],
   ['سو لي وورد من هذا البي دي اف', '/docs/عقد.pdf', 'word'],
   // «شيل الباسورد» put a password on, and «حط الملفين مع بعض» changed the tab bar (every tool asked for, 2027-01-01).
-  ['شيل الباسورد من الملف', '/docs/عقد.pdf', 'unlock'], ['خل الملف أصغر', '/docs/عقد.pdf', 'compress'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
+  ['شيل الباسورد من الملف', '/docs/عقد.pdf', 'unlock'], ['خل الملف أصغر', '/docs/عقد.pdf', 'compress'], ['ممكن تضغط الملف؟', '/docs/عقد.pdf', 'compress'], ['كيف أحول ملف وورد إلى بي دي اف', '/docs/عقد.docx', null],
 ])
   cases[`«${words}»: ${tool ? `${tool} runs` : 'is answered'}, and no setting opens`] = async () => {
     const page = await openIsland(browser, base, { files: [file], answers: { ask_command: { ran: true } } }, { locale: 'ar' });
