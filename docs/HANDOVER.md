@@ -86,6 +86,7 @@ The picture of the Redact tool in the Help guide shows the note from before.
 - **Left as it was.** A price or a date that an Arabic line shows from its other end ("250 SR", "14-05-2026") is
   read as it is seen ("SR 250", "2026-05-14"), with one of these signs beside it or without.
 - Linux only.
+
 ## A shorter file than the Library knew, with another opened at once (2027-01-02, L227)
 
 A Library hit at page 3 answered with a file of two pages, and another file chosen in the same
@@ -171,6 +172,7 @@ lost its time to one thing, and the ordinary pages with a little of the same gai
 A colour formula nested two hundred thousand deep stopped the engine; it is refused now. Tests:
 `no_page_makes_edit_wait_for_minutes` in `hostile.rs` (with `--release`), and
 `a_page_that_takes_long_to_draw_is_looked_at_smaller_or_not_at_all`. Run on Linux only.
+
 ## Edit: the cells of tables without lines stay apart (2027-01-01, L100 and L104 of `docs/bugs/BUGS.md`)
 
 Correcting one cell moved words of the next row up into it, because several cells were one text.
@@ -202,6 +204,7 @@ formula in an Arabic Wikibooks page is a text of its own now.
 **Known.** A column of three English lines that each fill it and begin with a small letter still reads
 as one text beside an Arabic column (24 of 448 made-up tables): nothing on the page tells it from a
 paragraph. Not run on Windows, a Mac or the iPhone.
+
 ## Cells that stand close together are read apart (2027-01-02, L183 of `docs/bugs/BUGS.md`)
 
 - **The fault.** In a line that draws its blanks, a gap without one counted only when it was exactly a blank wide or
@@ -299,9 +302,6 @@ the engine asks about a page is in "computer-app-engine" (`RenderDoc::look`).
 675 pages of this repository's PDFs drawn both ways: 15 files looked otherwise, 6 do now: one in a single
 spot, five by what our own drawing left out (the section above this one). Run on Linux with PDFium 159; not on
 Windows or a Mac.
-spot, five by what our own drawing leaves out (below). Run on Linux with PDFium 159; not on Windows
-or a Mac. **Not done:** our own drawing leaves out a comment or a filled value that has no picture of
-its own in the file (`/AP`), which PDFium makes up: a browser's Export to pictures lacks them.
 
 ## The document on the page is the one in front, also while ZOOD is starting (2027-01-01)
 
@@ -469,6 +469,7 @@ place. It could not be read, but it showed where the word had been and something
 
 Tests: `shadowed_titles.rs`, `glow.rs`, and a slow file in `hostile.rs`. Linux only; not seen in the app on a Mac or
 Windows. Left: a title drawn twice over itself in one font (Cairo) keeps a few faint points.
+
 ## A file comes back where it was: tabs, page layout, Organize pages, Edit text (2027-01-02, L153 of `docs/bugs/BUGS.md`)
 
 - **Coming back to a tab went to the top of its page.** A tab now keeps the place on the page with the page
