@@ -29,7 +29,7 @@ MEASURED
    the Mac app's engine: 52 of 52 converted. web3 120 of 120 right (LibreOffice's Outline letters come out 0E0E0E to 191919 there),
    web 134 of 134, web2 162 right and 6 wrong (163 and 5 with the browser's engine). None cannot be seen.
 
-THE LIMIT (old, none of it from this repair; row L197)
+THE LIMIT (old, none of it from this repair; row L198)
  - LibreOffice's "Outline" letters (a hair-thin line round a white fill) come out filled and mid-grey with the browser's engine, which
    is also what the Windows app and the browser app draw with: 727272 to 7D7D7D for black, DD7F75 for red (30 of 120 lines of web3
    count as wrong for that). They can be read. With the Mac app's engine they come out near black.
