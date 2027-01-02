@@ -382,7 +382,7 @@ describe('a draft that is no reply', () => {
       for (const [at, word] of words.entries()) {
         const half = Math.ceil(word.length / 2);
         // A word not read at all looks like one of the answer's own, so a short question may lose none.
-        for (const read of ['Lif', `${word.slice(0, half - 1)}${word.slice(half)}`, `${word.slice(0, half)} ${word.slice(half)}`, ...(words.length >= 7 ? [''] : [])]) {
+        for (const read of ['Lif', `${word.slice(0, half - 1)}${word.slice(half)}`, `${word.slice(0, half)} ${word.slice(half)}`, ...(words.length >= 6 ? [''] : [])]) {
           const window = email([...words.slice(0, at), read, ...words.slice(at + 1)].filter(Boolean).join(' ') + '؟', 'شكرا، سارة');
           if (replyFault(`مرحباً، ${question}؟`, window, style) !== 'echo') missed.push(`${question}: ${word} as "${read}"`);
         }
