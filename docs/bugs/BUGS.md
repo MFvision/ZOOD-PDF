@@ -13,11 +13,11 @@ The list grew about as fast as it passed. To let it come to an end without lower
 3. **A verdict on a waiting row comes before a hunt for new faults.** What a judge meets while judging is still written down, as before. **12:26 UTC: C23 PASSES and C24 passes with a limit at `c7f47141` (the iPhone extra judge; Linux and GitHub's Mac).**
 4. **The PDFium gate, for the Mac app, is passed at the join** (the coordinator's word 01-01 11:00 UTC, changed 12:24 UTC at the checker's proposal). The Mac app draws with PDFium; the browser build our checks use, the Windows app and the iPhone do not. A row judged with our own drawing counts as passed. Each time rows are joined on top of L145's repair the joining thread runs the whole engine suite with PDFium, the checker reruns that run as judge, and a row whose test fails there goes back. For Redact rows the judge's own tries are run once with PDFium on the joined version too, because a leak is the worst kind. **No installer counts as final until the last join has passed this gate.** **Every run with PDFium is made one test at a time (`-- --test-threads=1`, as `/mnt/project-files/v1-checks/corepdfium.sh` does since 01-01 13:00 UTC):** PDFium cannot be used from several threads at once, and run side by side a different set of its Redact and scan tests fails each time (found by "Fix Split leaving out pages").
 
-## Count (updated 14:39 UTC, 01-02; 591 rows; recounted row by row at 14:39)
+## Count (updated 14:39 UTC, 01-02; 592 rows; recounted row by row at 14:39)
 
 | Passed by a judge | Sent back, not yet repaired | Built, waiting for a judge | Being fixed | Nobody on it | Waiting for him (his own devices, or his agreement to a known limit: L191, L211) | Closed as not a fault |
 |---|---|---|---|---|---|---|
-| 485 | 8 (L142, L151, L154, L190, L200, L210, L215, L242) | 17 | 60 | 1 (L264) | 10 (B5, H2, H3, H4, H5, H6, H16, H18, L191, L211) | 10 (D6, H14, J13, L18, L224, P29, P37, P45, P46, P56) |
+| 485 | 8 (L142, L151, L154, L190, L200, L210, L215, L242) | 17 | 60 | 2 (L264, L265) | 10 (B5, H2, H3, H4, H5, H6, H16, H18, L191, L211) | 10 (D6, H14, J13, L18, L224, P29, P37, P45, P46, P56) |
 
 Read from the rows below; right to within two, because some cells hold several verdicts.
 
@@ -68,7 +68,7 @@ Serious rows and rows that other repairs are built on come first. Each has one j
 12. **P70, P69** at `d2175573` (holds `756e3f58`): judge "Break-test the iPhone and iPad app". IPhone; from the Mac logs on GitHub.
 13. **P71** at `7c5ad037`: judge "Break-test the iPhone and iPad app". IPhone; from the Mac logs on GitHub.
 
-## Open faults people will meet, in order of harm (73)
+## Open faults people will meet, in order of harm (74)
 
 An ordinary file, form or click leads to these. They come first, top to bottom. Kept by the checker from the rows below; the row has the detail.
 
@@ -149,10 +149,11 @@ An ordinary file, form or click leads to these. They come first, top to bottom. 
 67. P78: iPhone, suspected by reading: a file is taken off Recents when OneDrive does not answer (with a builder; a proving test comes first). *being fixed*
 68. P79: iPhone, suspected by reading: the error of a file that was given up shows over the open one (rare; with a builder; a proving test comes first). *being fixed*
 69. L262: My details in two windows: a change made here could stay off the screen until the next one (rare; fix built, waiting for a judge). *being fixed*
-70. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *fix built, waiting for a judge*
-71. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
-72. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
-73. L6: 54 help guide PDFs name the website's old address. *being fixed*
+70. L265: Windows: a PDF double-clicked in the very instant ZOOD leaves can still be lost (very rare; not proven; no builder yet). *nobody on it*
+71. L124: Edit text: a code broken after its hyphen at the end of a line gets a blank when the text is corrected (rare). *fix built, waiting for a judge*
+72. C19: Scan: Arabic eights in one face saved as Latin letters; "12m" saved as 1200. *being fixed*
+73. H17: Store pictures for iPhone and iPad show the old code name. *being fixed*
+74. L6: 54 help guide PDFs name the website's old address. *being fixed*
 
 ## Open faults seen only in a made-up file or on a test machine (13)
 
@@ -792,6 +793,7 @@ phone need his devices (section Z).
 | L262 | **People could meet it rarely (My details open in two windows). Small.** Another window's word arriving between two changes made here took the second change of My details off the screen until the next one; it was in the store all along | "Fix iPhone autofill using wrong details", while repairing L242, 01-02 14:33 UTC | its test in `walletState.test.ts` fails on `3d1570ab` (its builder's word) | the order in which the other window's word and the own change are taken | "Fix iPhone autofill using wrong details" | It is inside L242's `3b9935b1`, which was sent back 14:35 UTC; it waits with L242's second version and is not judged by itself (01-02 14:39 UTC). Earlier: **Built inside L242's `3b9935b1`, with its judge the judge "Break-test forms and signing"** (entered by the checker 01-02 14:33 UTC) |
 | L263 | **People will meet it (an Arabic line with a price or a code that carries a $ or a #). Middle: the figures stay whole, the sign changes sides.** Edit text: correcting another word in an Arabic line moves a $ or # to the other side of its number or word: "$500" as the page shows it becomes "500$", "#1Lib" becomes "1Lib#". It happens without any invisible mark (5 of 100 corrections on unmarked pages, the same before and after L244's repair) and more often with one: 80 of 678 after the repair, 232 before; **29 of the 80 were right before L244's repair** | the judge "Break-test editing and page tools", as the limit of its pass of L244, 01-02 14:39 UTC | Linux; pages and scripts in `/mnt/project-files/judge-finds/l244-own/` (`signs/` and `pages.tgz`; `signs/pr.txt` lists the 29) | not looked for; of the kind of L257 and L154 | "Fix Ask ZOOD stopping and false ticks" (its own word 14:38 UTC; it measures first whether the mend of L154, L142 and L257 already meets it) | **proven by its finder, open, with "Fix Ask ZOOD stopping and false ticks"** (entered by the checker 01-02 14:39 UTC) |
 | L264 | **Made-up file only (a damaged index that names a wrong container for the packed objects). Small; old, the same before and after L187.** ZOOD's engine finds 0 pages in such a file, so every tool answers that the page does not exist, while the screen's reader shows the file; pypdf and poppler cannot open those either | the judge "Break-test opening, saving and converting", while judging L187, 01-02 14:39 UTC | Linux; 182 of 182 such copies (files xbox and xmix from `mkx.py` in `/mnt/project-files/judge-finds/fifth-judge/l187/`) | not looked for | nobody yet | **proven by its finder, open, no builder** (entered by the checker 01-02 14:39 UTC) |
+| L265 | **People could meet it very rarely (Windows: a PDF double-clicked, or a tool asked for, in the very instant ZOOD leaves). Small; what is left of L208, by its builder's own word, not measurable on Linux.** On Windows a request that arrives exactly between the leaving copy's two calls can still be lost | the third judge, as a limit of its pass of L208 at `dde5faf1`; given a row by the checker 01-02 14:39 UTC | not measured anywhere; the builder's reading of the code. One run on GitHub's Windows is owed for L208 together with L164's | the gap between two calls of the copy that is leaving | nobody yet | **named as a limit, not proven, open, no builder** (entered by the checker 01-02 14:39 UTC) |
 
 ## P. iPhone and iPad break-test (12-31, PR 166, tests only)
 
