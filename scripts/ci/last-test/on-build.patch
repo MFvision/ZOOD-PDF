@@ -244,10 +244,10 @@ index 00000000..046a51fd
 +});
 diff --git a/apps/web/e2e/installed-racing.spec.ts b/apps/web/e2e/installed-racing.spec.ts
 new file mode 100644
-index 00000000..d8845f4a
+index 00000000..be664554
 --- /dev/null
 +++ b/apps/web/e2e/installed-racing.spec.ts
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,163 @@
 +import { expect, test } from '@playwright/test';
 +import type { Page } from '@playwright/test';
 +import { spawn } from 'node:child_process';
@@ -365,10 +365,13 @@ index 00000000..d8845f4a
 +  console.log(`RACE second file lost in ${lost.length} of ${tried}: ${lost.join('; ')}`);
 +
 +  // What Save does then: a line drawn over the page, Save, and the file opened again.
-+  for (let attempt = 0; harm && attempt < 12; attempt += 1) {
++  // Where no round was wrong, the same in the middle of the time that used to be.
++  const known = harm !== null;
++  harm ??= ['two files chosen together, ZOOD closed', ['new'], 'more', 800, false];
++  for (let attempt = 0; attempt < 12; attempt += 1) {
 +    fresh();
 +    const { page, round: seen } = await round(...harm);
-+    if (seen.inFront.includes(seen.shown)) {
++    if (known && seen.inFront.includes(seen.shown)) {
 +      await ended('Task Manager');
 +      continue;
 +    }
@@ -383,7 +386,7 @@ index 00000000..d8845f4a
 +    await page.mouse.move(box.x + box.width * 0.7, box.y + 260, { steps: 20 });
 +    await page.mouse.up();
 +    await pause(2500);
-+    console.log(`HARM drawn: tab ${await front(page).textContent()}`);
++    console.log(`HARM ${known ? 'on the wrong page' : 'on the right page'}, drawn: tab ${await front(page).textContent()}`);
 +    await page.getByRole('toolbar').getByRole('button', { name: 'Save', exact: true }).click();
 +    // 0.4.45 waits 20 s for the page view and then asks where; its own suggestion is the file just opened.
 +    const asks = await answerWith(`${target}.pdf`, 45_000).catch(() => null);
@@ -410,11 +413,11 @@ index 00000000..d8845f4a
 +});
 diff --git a/apps/web/e2e/installed-together.spec.ts b/apps/web/e2e/installed-together.spec.ts
 new file mode 100644
-index 00000000..e1fa4e7a
+index 00000000..b0fa4628
 --- /dev/null
 +++ b/apps/web/e2e/installed-together.spec.ts
-@@ -0,0 +1,51 @@
-+import { expect, test } from '@playwright/test';
+@@ -0,0 +1,86 @@
++import { chromium, expect, test } from '@playwright/test';
 +import { execFileSync, spawn } from 'node:child_process';
 +import { existsSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 +import { tmpdir } from 'node:os';
@@ -442,14 +445,25 @@ index 00000000..e1fa4e7a
 +  const session = join(process.env.APPDATA ?? '', 'app.warraq.desktop', 'session.json');
 +  const wrong: string[] = [];
 +  let n = 0;
-+  for (const gap of [0, 10, 20, 50, 100, 150, 200, 300, 0, 10, 20, 50, 100, 150, 200, 300]) {
++  let logs: string[] = [];
++  const start = (what: string, ...given: string[]) => {
++    logs.push(join(mine, `${n}-${what}.log`));
++    const out = openSync(logs.at(-1)!, 'a');
++    spawn(INSTALLED!, given, { detached: true, stdio: ['ignore', out, out], env: { ...process.env, WARRAQ_DEBUG: '1' } }).unref();
++  };
++  const said = () => logs.forEach((log) => console.log(`--- ${log}\n${existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, 30).join('\n') : 'none'}`));
++  // -1: all at once as well, with ZOOD started by Windows before and waiting by the clock.
++  for (const gap of [0, 10, 20, 50, 100, 150, 200, 300, -1, 0, 10, 20, 50, 100, 150, 200, 300, -1]) {
 +    writeFileSync(session, '{"tabs":[],"groups":[],"active":null}');
 +    n += 1;
-+    const logs = names.map((name) => join(mine, `${n}-${name}.log`));
-+    for (const [i, name] of names.entries()) {
-+      const out = openSync(logs[i]!, 'a');
-+      spawn(INSTALLED!, [join(mine, `${name}.pdf`)], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, WARRAQ_DEBUG: '1' } }).unref();
-+      if (gap) await pause(gap);
++    logs = [];
++    if (gap < 0) {
++      start('waiting', '--background');
++      await pause(8000);
++    }
++    for (const name of names) {
++      start(name, join(mine, `${name}.pdf`));
++      if (gap > 0) await pause(gap);
 +    }
 +    await pause(9000);
 +    const running = copies();
@@ -457,9 +471,33 @@ index 00000000..e1fa4e7a
 +    const windows = browser.contexts().flatMap((one) => one.pages()).filter((one) => one.url() === 'http://tauri.localhost/');
 +    const tabs = await Promise.all(windows.map((one) => one.getByRole('tablist', { name: 'Open documents' }).getByRole('tab').allTextContents().catch(() => ['?'])));
 +    const good = running === 1 && tabs.length === 1 && tabs[0]!.length === names.length;
-+    if (!good) wrong.push(`${gap} ms`);
-+    console.log(`TOGETHER ${gap} ms apart: ${running} copies running, tabs ${JSON.stringify(tabs)} ${good ? 'right' : 'WRONG'}`);
-+    if (!good && wrong.length <= 2) for (const log of logs) console.log(`--- ${log}\n${existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, 30).join('\n') : 'none'}`);
++    const what = gap < 0 ? 'at once, ZOOD waiting by the clock' : `${gap} ms apart`;
++    if (!good) wrong.push(what);
++    console.log(`TOGETHER ${what}: ${running} copies running, tabs ${JSON.stringify(tabs)} ${good ? 'right' : 'WRONG'}`);
++    if (!good && wrong.length <= 2) said();
++    await ended('Task Manager');
++  }
++
++  // A right-click tool on two files with ZOOD closed: Explorer starts it once for each.
++  for (const gap of [0, 20, 100]) {
++    writeFileSync(session, '{"tabs":[],"groups":[],"active":null}');
++    n += 1;
++    logs = [];
++    for (const name of ['one', 'two']) {
++      start(name, '--quick', '--tool=combine', join(mine, `${name}.pdf`));
++      if (gap) await pause(gap);
++    }
++    await pause(9000);
++    const running = copies();
++    const browser = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null);
++    const windows = (browser?.contexts() ?? []).flatMap((one) => one.pages()).filter((one) => /[?&]quick=1/.test(one.url()));
++    const words = await Promise.all(windows.map((one) => one.locator('body').innerText().catch(() => '?')));
++    const good = running === 1 && ['one.pdf', 'two.pdf'].every((name) => words.some((text) => text.includes(name)));
++    const what = `Combine on two files ${gap} ms apart`;
++    if (!good) wrong.push(what);
++    console.log(`TOGETHER ${what}: ${running} copies running, ${windows.length} quick windows ${JSON.stringify(words.map((text) => text.replace(/\s+/g, ' ').slice(0, 200)))} ${good ? 'right' : 'WRONG'}`);
++    if (!good) said();
++    await browser?.close();
 +    await ended('Task Manager');
 +  }
 +  console.log(`TOGETHER wrong in ${wrong.length} of ${n}: ${wrong.join(', ')}`);
