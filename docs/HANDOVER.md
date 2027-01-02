@@ -519,6 +519,10 @@ waits and why, and what was joined by hand. Nothing is released or merged into `
   it every time. `stayLocal` in `apps/web/e2e/helpers.ts` listens all through a test now.
 - **Escape in the viewer's Print window (L46) was still lost now and then:** seen once on GitHub with
   ninety-four pieces in, and being repaired.
+- **A build of 2 January had no Mac:** GitHub dropped both Mac jobs of `6f785859` after an hour in its
+  queue ("capacity constraints"), which reads as "cancelled" and is no failure of ours. In it
+  `organize.spec.ts` ("extracting chosen pages") waited two minutes for the Edit card to stand still,
+  before any page was taken out. 270 tries here did not repeat it; if it comes back, look at the app.
 - **Tried, and where:** the pull request's table. Linux and GitHub's machines only; nobody has used
   this version on a real Windows PC, Mac or phone yet.
 
