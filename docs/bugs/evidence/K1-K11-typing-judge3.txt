@@ -1,0 +1,114 @@
+Third judge (thread 'Check phone and Ask ZOOD fixes'), 2026-12-31. PR 157. Linux; web and desktop-interface builds; the desktop host's Rust compiled and run here.
+Fix: 746272eb (phone typing). Before = 423f059f. Head when judged = e9e2728f.
+
+=== 1. The real phone page against the real PC server (apps/desktop: cargo test --lib letters_typed_on_the_phone -- --ignored), page built from 423f059f ===
+run at 16:49:20 UTC: the phone page built from 423f059f (before the fix) against the PC server of e9e2728f
+typing: FAIL letters, in both languages
+typing: FAIL Enter and the arrow keys come after the letters before them
+typing: FAIL deleting an emoji leaves the letter before it
+typing: FAIL deleting a family leaves the letter before it
+typing: FAIL deleting a flag leaves the letter before it
+typing: FAIL deleting a skin tone leaves the letter before it
+typing: FAIL deleting a heart leaves the letter before it
+typing: FAIL one emoji turned into another that shares half of it
+typing: FAIL an Arabic letter with its vowel mark
+typing: FAIL clearing 120 letters clears them all
+typing: FAIL clearing 400 letters clears them all
+typing: FAIL 1,800 pasted letters arrive whole
+test remote::tests::letters_typed_on_the_phone_reach_the_pc has been running for over 60 seconds
+typing: FAIL 150,000 pasted letters arrive whole
+typing: FAIL ⌫ on the page takes the letter out of the field too
+typing: FAIL letters typed while the link is down come when it is back, and the phone says so
+typing: FAIL letters typed into a link that died without a word come when it is back, once
+typing: FAIL letters the PC typed, whose answer was lost, are not typed twice
+typing: FAIL ZOOD PDF updated on the PC while the page stayed open: letters arrive, then the page that fits loads
+typing: 18 failed
+thread 'remote::tests::letters_typed_on_the_phone_reach_the_pc' (1491) panicked at src/remote/mod.rs:2012:9:
+typing on the phone page failed
+test remote::tests::letters_typed_on_the_phone_reach_the_pc ... FAILED
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 383 filtered out; finished in 109.51s
+
+=== 2. The same, page built from e9e2728f ===
+run at 16:48:51 UTC, head e9e2728f, page = head build
+running 1 test
+typing: ok   letters, in both languages
+typing: ok   Enter and the arrow keys come after the letters before them
+typing: ok   deleting an emoji leaves the letter before it
+typing: ok   deleting a family leaves the letter before it
+typing: ok   deleting a flag leaves the letter before it
+typing: ok   deleting a skin tone leaves the letter before it
+typing: ok   deleting a heart leaves the letter before it
+typing: ok   one emoji turned into another that shares half of it
+typing: ok   an Arabic letter with its vowel mark
+typing: ok   clearing 120 letters clears them all
+typing: ok   clearing 400 letters clears them all
+typing: ok   1,800 pasted letters arrive whole
+typing: ok   150,000 pasted letters arrive whole
+typing: ok   ⌫ on the page takes the letter out of the field too
+typing: ok   letters typed while the link is down come when it is back, and the phone says so
+typing: ok   letters typed into a link that died without a word come when it is back, once
+typing: ok   letters the PC typed, whose answer was lost, are not typed twice
+typing: ok   ZOOD PDF updated on the PC while the page stayed open: letters arrive, then the page that fits loads
+typing: all held
+test remote::tests::letters_typed_on_the_phone_reach_the_pc ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 383 filtered out; finished in 22.93s
+
+=== 3. The tester's bt-phone.mjs as written, on 423f059f (K0 is the typing fault) ===
+FAIL K0 plain typing, English and Arabic, and Enter reach the PC 
+FAIL K1 deleting an emoji on the phone deletes only the emoji on the PC 
+PASS K2 clearing a long line on the phone clears it on the PC
+FAIL K3 a long text pasted into the typing box arrives whole 
+FAIL K4 correcting a word after the box emptied itself at 200 letters keeps the PC right 
+PASS K5 one emoji replaced by another of the same family
+FAIL K6 words typed while the link is down are not lost without a word 
+
+=== 4. The tester's bt-phone.mjs as written, on 746272eb ===
+PASS K0 plain typing, English and Arabic, and Enter reach the PC
+FAIL K1 deleting an emoji on the phone deletes only the emoji on the PC 
+     phone shows "Thanks", the PC has "Thanks😀"
+FAIL K2 clearing a long line on the phone clears it on the PC 
+     phone is empty, the PC still has 120 letters
+PASS K3 a long text pasted into the typing box arrives whole
+FAIL K4 correcting a word after the box emptied itself at 200 letters keeps the PC right 
+     PC has …aaabcd
+PASS K5 one emoji replaced by another of the same family
+FAIL K6 words typed while the link is down are not lost without a word 
+     typed "one two three", the PC has "one one two three"; phone field "one two three"
+(K1, K2, K4, K6 fail here only because the tester's stand-in PC was written before the fix: it does not read the new 'erase' message and does not answer typing, so the page sends again. The real server does both.)
+
+=== 5. The tester's typing cases on e9e2728f with a stand-in PC that follows the new messages (judge-fakePc.mjs: numbers, answers, erase) ===
+PASS K0 plain typing, English and Arabic, and Enter reach the PC
+PASS K1 deleting an emoji on the phone deletes only the emoji on the PC
+PASS K2 clearing a long line on the phone clears it on the PC
+PASS K3 a long text pasted into the typing box arrives whole
+PASS K4 correcting a word after the box emptied itself at 200 letters keeps the PC right
+PASS K5 one emoji replaced by another of the same family
+PASS K6 words typed while the link is down are not lost without a word
+
+=== 6. Four tries of the judge's own, real page against real server, e9e2728f ===
+run at 17:11:52 UTC, head e9e2728f: the judge's own four typing cases, real page against real server
+typing: ok   judge: 80 words typed a letter at a time while the Wi-Fi drops and returns four times arrive whole, in order, once
+typing: ok   judge: Arabic with a vowel mark, an emoji, Enter and more letters while the answers of the PC are lost: done once, in order
+typing: ok   judge: deleting while the link is down takes the right letters on the PC
+typing: ok   judge: Enter between letters typed into a silent link keeps its place
+typing: all held
+test remote::tests::letters_typed_on_the_phone_reach_the_pc ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 383 filtered out; finished in 21.58s
+
+=== 7. Note: the fixer's new unit test link.test.ts 'numbers every message without writing over anything in it', copied with typing.wire.json onto 423f059f ===
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+It passes before the fix (its messages already use the field 'text'), so it does not guard the fault. typing.test.ts and the compile-time check in link.ts do.
+
+=== 8. Neighbours on e9e2728f ===
+packages/ui unit tests:
+ Test Files  189 passed | 4 skipped (193)
+      Tests  1769 passed | 11 skipped (1780)
+desktop Rust tests (cargo test --lib):
+test library::tests::an_unreadable_folder_is_reported_and_the_walk_carries_on ... FAILED
+test result: FAILED. 373 passed; 1 failed; 10 ignored; 0 measured; 0 filtered out; finished in 6.39s
+(the one failure, library::tests::an_unreadable_folder..., fails in cloud containers because they run as root; not this change)
+click-through (phone, present, open-from-outside, desktop-files, native-menu, lifecycle):
+  46 passed (3.7m)
+
+Not proven here: keys reaching Word or a browser on Windows or a Mac, a real phone. Section Z.

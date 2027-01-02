@@ -1,0 +1,145 @@
+PR 176 (PR 173's branch after 9388d404 joined 1.0) at a0ffa70e: rows L19, L39, L42 and the field renamed and deleted in one breath
+The first judge, 2027-01-01 01:55 to 03:00 UTC. Linux web build only (engine built from a0ffa70e, web build of the same tree). Nothing on Windows, a Mac or a phone.
+Commits: L19 and L39 tests 3b854da9, fix 247bd03d; renamed-and-deleted d457a53b; L42 tests 8fb1b855, fix ab98b605; a0ffa70e joins PR 165's 02495a28.
+
+===== AFTER, a0ffa70e (the whole run)
+tree a0ffa70e
+--- 1. the builder's tests: form-undo, browser-words, form-field-kinds
+  62 passed (7.4m)
+--- 2. the other judge's own tries (bt-judge173: K, R, Q, U, L20, L21 cases)
+  53 passed (6.5m)
+--- 3. the first judge's own tries once (judge-173, judge-l11)
+  16 passed (2.0m)
+--- 4. timing: QUICK (Undo 0, 60, 200 ms after Link them) 15 times each
+  45 passed (8.1m)
+--- 5. timing: linked, one deleted at once, Save, two Undos (judge-173:152) 15 times; QUICK-DELETE 10 times each
+  15 passed (1.3m)
+  30 passed (4.7m)
+--- 6. timing: the builder's own timing tests 20 times each
+  180 passed (21.1m)
+--- 7. the tests around it
+  138 passed (16.0m)
+--- 8. unit: forms, state, embed, core, i18n, components
+ Test Files  56 passed (56)
+      Tests  920 passed (920)
+--- 9. engine tests (warraq-pdf lib, tool_forms, drawn_states)
+test result: ok. 344 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 2.19s
+
+the judge's quick tries after, by the moment of the key (RIGHT or WRONG):
+  Undo after 'Link them':
+     16 QUICK 0 | RIGHT (parted) 
+     16 QUICK 200 | RIGHT (parted) 
+     16 QUICK 60 | RIGHT (parted) 
+      1 wait 0 | asked by the app true 
+      1 wait 1500 | asked by the app true 
+  Delete after the link shows, Save, Undo:
+     11 wait 0 | RIGHT 
+     11 wait 150 | RIGHT 
+     11 wait 600 | RIGHT 
+
+===== BEFORE (the whole run): A. 3b854da9, the tests-first commit; B. a0ffa70e with ab98b605 taken out; C. a0ffa70e with d457a53b taken out
+##### A. 3b854da9, the tests-first commit for L19 and L39 (engine as 9388d404)
+tree 3b854da9, web build 0
+--- the builder's tests: form-undo, browser-words
+  1) e2e/browser-words.spec.ts:67:1 › ar: the properties of a form field say nothing in English, and the browser adds no words to their boxes 
+  2) e2e/form-undo.spec.ts:355:3 › Undo of the first choice among radio buttons takes the choice off, on the page and in the file (blue) 
+  3) e2e/form-undo.spec.ts:371:1 › a first choice, a second one and a tick are taken back one by one 
+  33 passed (5.4m)
+  4) e2e/form-undo.spec.ts:393:1 › Undo of the first choice in a drop-down or a list leaves nothing chosen, in the file too 
+  5) e2e/form-undo.spec.ts:429:1 › two fields that share a name in the file: one renamed, deleted and both taken back leaves them two fields 
+  6 failed
+  6) e2e/form-undo.spec.ts:452:1 › a file that arrives with marks like ours in it loses no field, and its fields can be deleted and given back 
+--- the other judge's own tries (bt-judge173)
+  1) e2e/bt-judge173.spec.ts:53:1 › R2 the first choice, a tick and the Undo of both ───────────────
+  2) e2e/bt-judge173.spec.ts:56:1 › R4 a chosen radio moved keeps the choice; Undo twice takes both back 
+  3) e2e/bt-judge173.spec.ts:76:231 › K mine n (2nd): chosen first, then one Undo: nothing is chosen 
+  4) e2e/bt-judge173.spec.ts:76:231 › K mine m (3rd): chosen first, then one Undo: nothing is chosen 
+  48 passed (6.5m)
+  5 failed
+  5) e2e/bt-judge173.spec.ts:76:231 › K builder blue (2nd): chosen first, then one Undo: nothing is chosen 
+--- QUICK-DELETE 5 times each
+  1) e2e/judge-173.spec.ts:197:3 › JUDGE QUICK-DELETE: linked, Delete 0 ms later, Save, then Undo gives the deleted one back 
+  13 passed (2.5m)
+  2 failed
+  2) e2e/judge-173.spec.ts:197:3 › JUDGE QUICK-DELETE: linked, Delete 0 ms later, Save, then Undo gives the deleted one back 
+##### B. a0ffa70e with the L42 fix ab98b605 taken out (git revert -n, scratch copy)
+revert exit 0
+tree a0ffa70e, web build 0
+M  packages/ui/src/state/AppContext.tsx
+--- the builder's L42 tests (Undo pressed while ...) 5 times each
+  1) e2e/form-undo.spec.ts:402:1 › Undo pressed while the first answer of all is still being written takes it back, and is off again after 
+  10) e2e/form-undo.spec.ts:402:1 › Undo pressed while the first answer of all is still being written takes it back, and is off again after 
+  11) e2e/form-undo.spec.ts:419:1 › Undo pressed while an answer is still being written takes back that one 
+  12) e2e/form-undo.spec.ts:522:1 › Undo pressed while two fields are still being linked parts them again, and takes back nothing else 
+  13) e2e/form-undo.spec.ts:402:1 › Undo pressed while the first answer of all is still being written takes it back, and is off again after 
+  14) e2e/form-undo.spec.ts:419:1 › Undo pressed while an answer is still being written takes back that one 
+  15 failed
+  15) e2e/form-undo.spec.ts:522:1 › Undo pressed while two fields are still being linked parts them again, and takes back nothing else 
+  2) e2e/form-undo.spec.ts:419:1 › Undo pressed while an answer is still being written takes back that one 
+  3) e2e/form-undo.spec.ts:522:1 › Undo pressed while two fields are still being linked parts them again, and takes back nothing else 
+  4) e2e/form-undo.spec.ts:402:1 › Undo pressed while the first answer of all is still being written takes it back, and is off again after 
+  5) e2e/form-undo.spec.ts:419:1 › Undo pressed while an answer is still being written takes back that one 
+  6) e2e/form-undo.spec.ts:522:1 › Undo pressed while two fields are still being linked parts them again, and takes back nothing else 
+  7) e2e/form-undo.spec.ts:402:1 › Undo pressed while the first answer of all is still being written takes it back, and is off again after 
+  8) e2e/form-undo.spec.ts:419:1 › Undo pressed while an answer is still being written takes back that one 
+  9) e2e/form-undo.spec.ts:522:1 › Undo pressed while two fields are still being linked parts them again, and takes back nothing else 
+--- QUICK (Undo 0, 60, 200 ms after Link them) 15 times each
+  45 passed (8.0m)
+##### C. a0ffa70e with d457a53b taken out (renamed and deleted in one breath), tests kept
+revert exit 1
+tree a0ffa70e, web build 0
+M  packages/ui/src/forms/fieldNames.ts
+M  packages/ui/vite/embedPatches.ts
+--- the builder's tests (in one breath) 5 times each
+  1) e2e/form-undo.spec.ts:501:3 › one of two fields that share a name, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name 
+  10 passed (3.5m)
+  2) e2e/form-undo.spec.ts:501:3 › a field, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name 
+  3) e2e/form-undo.spec.ts:501:3 › one of two fields that share a name, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name 
+  4) e2e/form-undo.spec.ts:501:3 › one of two fields that share a name, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name 
+  5 failed
+  5) e2e/form-undo.spec.ts:501:3 › a field, renamed and deleted in one breath: Undo gives it back, and Undo again gives it its name 
+--- judge-173:152 (linked, one deleted at once, Save, two Undos) 10 times; QUICK-DELETE 5 times each
+  1) e2e/judge-173.spec.ts:152:1 › JUDGE two fields linked, one of the two deleted, then two Undos: each has its own answer again 
+  2 failed
+  2) e2e/judge-173.spec.ts:152:1 › JUDGE two fields linked, one of the two deleted, then two Undos: each has its own answer again 
+  8 passed (1.8m)
+  1) e2e/judge-173.spec.ts:197:3 › JUDGE QUICK-DELETE: linked, Delete 0 ms later, Save, then Undo gives the deleted one back 
+  13 passed (2.4m)
+  2 failed
+  2) e2e/judge-173.spec.ts:197:3 › JUDGE QUICK-DELETE: linked, Delete 0 ms later, Save, then Undo gives the deleted one back 
+=== done 02:36
+
+the judge's quick tries before:
+  Undo after 'Link them' (B, the L42 fix taken out):
+     15 QUICK 0 | RIGHT (parted) 
+     15 QUICK 200 | RIGHT (parted) 
+     15 QUICK 60 | RIGHT (parted) 
+  Delete after the link shows (A at 3b854da9, then C with d457a53b taken out; 15 tries each):
+      6 wait 0 | RIGHT 
+      4 wait 0 | WRONG 
+     10 wait 150 | RIGHT 
+     10 wait 600 | RIGHT 
+  what the WRONG ones looked like:
+      4 wait 0 | WRONG | at first ["City=Riyadh","Town=Jeddah"] | after one Undo ["Town=Jeddah"] | after two ["Town=Jeddah","Town=Jeddah"]
+
+===== Read by the judge
+L19 and L39 (tests 3b854da9, fix 247bd03d). On 3b854da9 six of the builder's tests fail: browser-words:67 (L39), form-undo "Undo of the
+  first choice among radio buttons (blue)", "a first choice, a second one and a tick are taken back one by one", "Undo of the first
+  choice in a drop-down or a list" (L19), and two that are the third judge's (fields that share a name: L38; marks that arrive with
+  a file). The other judge's own tries (bt-judge173.spec.ts, written before the repair) fail 5 there: K mine n (2nd), K mine m (3rd),
+  K builder blue (2nd), R2, R4: the very cases L19 was sent back for. At a0ffa70e: the builder's 62 pass, the other judge's 53 pass.
+L42 (tests 8fb1b855, fix ab98b605). With ab98b605 taken out of a0ffa70e (git revert -n in a scratch copy, AppContext.tsx only) the
+  builder's three "Undo pressed while ..." tests fail 15 of 15; at a0ffa70e they pass 60 of 60 (20 times each).
+  The judge's own quick tries (Undo 0, 60, 200 ms after "Link them"): wrong 2 of 15 at 0 ms on 9388d404 (the row's proof);
+  right 45 of 45 at a0ffa70e. They are also right 45 of 45 with ab98b605 taken out, so on this machine it is d457a53b (which changed
+  how a link is put on Undo's list) or chance that mends the judge's case, and ab98b605 is proven by the builder's slowed-down tests.
+The field renamed or linked and deleted in one breath (d457a53b). With d457a53b taken out of a0ffa70e (fieldNames.ts and
+  embedPatches.ts; tests kept) the builder's tests fail 5 of 15 and the judge's linked-then-deleted try 2 of 10; the judge's
+  QUICK-DELETE (Delete 0, 150, 600 ms after the link shows, Save, Undo) is wrong 4 of 10 at 0 ms (2 at 3b854da9, 2 with d457a53b
+  out) and right at 150 and 600 ms. At a0ffa70e: the builder's 40 of 40, the linked-then-deleted try 15 of 15 (it failed 5 of 15 at
+  9388d404 and 1 of 1 on the joined 02495a28), QUICK-DELETE 30 of 30.
+Around it at a0ffa70e: 138 browser tests (prepare-form, form-fill, form-written, edit-form-fields, break-forms, one-tool-on, print,
+  save-integrity, lifecycle, mark-keys, library, combine), 920 unit tests, 344 engine tests: all pass.
+Not shown failing first, as the builder says: "Undo pressed while the first answer of all is still being written" was written after
+  the fix; here it fails with the fix taken out (5 of 5), so it is shown now.
+Verdict: L19 PASS, L39 PASS, L42 PASS (with the renamed-and-deleted fault that was written into it), at a0ffa70e. Linux web build only.

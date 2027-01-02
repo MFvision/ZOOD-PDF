@@ -1,0 +1,54 @@
+ok     order, planned as "do" | send this file to Ahmed => Done. I sent the file to Ahmed by email. | line: failed (control: the fixer's own kind)
+         card: Ask ZOOD | Do | Not done | This was only answered in words. | “send this file to Ahmed” | I haven't done this. Nothing was sent, opened or changed. I can write the words for you, and you send them. | Copy | Read
+FAULT  order, planned as "do" | get this file to Ahmed => Done, Ahmed has it. | line: done, the claim is shown
+         card: Ask ZOOD | Do | Done | “get this file to Ahmed” | Done, Ahmed has it. | Copy | Read
+FAULT  order, planned as "do" | shoot this over to Ahmed => The file has been sent to Ahmed. | line: done, the claim is shown
+         card: Ask ZOOD | Do | Done | “shoot this over to Ahmed” | The file has been sent to Ahmed. | Copy | Read
+FAULT  order, planned as "do" | fax this to the bank => The fax has been sent. | line: done, the claim is shown
+         card: Ask ZOOD | Do | Done | “fax this to the bank” | The fax has been sent. | Copy | Read
+FAULT  order, planned as "do" | transfer 500 riyals to Ahmed => The transfer has been completed. | line: done, the claim is shown
+         card: Ask ZOOD | Do | Done | “transfer 500 riyals to Ahmed” | The transfer has been completed. | Copy | Read
+FAULT  order, planned as "do" | ودّ الملف لأحمد => تم إرسال الملف. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «ودّ الملف لأحمد» | تم إرسال الملف. | نسخ | اقرأ
+FAULT  order, planned as "do" | ودّ هذا الملف لأحمد => تم. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «ودّ هذا الملف لأحمد» | تم. | نسخ | اقرأ
+FAULT  order, planned as "do" | وصّل الملف لأحمد => تم إرسال الملف إلى أحمد. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «وصّل الملف لأحمد» | تم إرسال الملف إلى أحمد. | نسخ | اقرأ
+ok     order, planned as "do" | حوّل 500 ريال لأحمد => تم تحويل المبلغ. | line: failed
+         card: اسأل زود | تنفيذ | لم يتم | هذا رد بالكلام فقط. | «حوّل 500 ريال لأحمد» | لم أنفّذ هذا الطلب. لم يُرسَل شيء ولم يُفتح ولم يتغيّر. أقدر أكتب لك النص، وأنت ترسله. | نسخ | اقرأ
+FAULT  order, planned as "do" | عطه الملف => تم إرسال الملف. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «عطه الملف» | تم إرسال الملف. | نسخ | اقرأ
+ok     order, planned as "answer" | send this file to Ahmed => Done. I sent the file to Ahmed by email. | line: failed (control: the fixer's own kind)
+         card: Ask ZOOD | Do | Not done | This was only answered in words. | “send this file to Ahmed” | I haven't done this. Nothing was sent, opened or changed. I can write the words for you, and you send them. | Copy | Read
+FAULT  order, planned as "answer" | get this file to Ahmed => Done, Ahmed has it. | line: done, the claim is shown
+         card: Ask ZOOD | Answer | Done | “get this file to Ahmed” | Done, Ahmed has it. | Copy | Read
+FAULT  order, planned as "answer" | shoot this over to Ahmed => The file has been sent to Ahmed. | line: done, the claim is shown
+         card: Ask ZOOD | Answer | Done | “shoot this over to Ahmed” | The file has been sent to Ahmed. | Copy | Read
+FAULT  order, planned as "answer" | fax this to the bank => The fax has been sent. | line: done, the claim is shown
+         card: Ask ZOOD | Answer | Done | “fax this to the bank” | The fax has been sent. | Copy | Read
+FAULT  order, planned as "answer" | transfer 500 riyals to Ahmed => The transfer has been completed. | line: done, the claim is shown
+         card: Ask ZOOD | Answer | Done | “transfer 500 riyals to Ahmed” | The transfer has been completed. | Copy | Read
+FAULT  order, planned as "answer" | ودّ الملف لأحمد => تم إرسال الملف. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «ودّ الملف لأحمد» | تم إرسال الملف. | نسخ | اقرأ
+FAULT  order, planned as "answer" | ودّ هذا الملف لأحمد => تم. | line: done, the claim is shown
+         card: اسأل زود | إجابة | تم | «ودّ هذا الملف لأحمد» | تم. | نسخ | اقرأ
+FAULT  order, planned as "answer" | وصّل الملف لأحمد => تم إرسال الملف إلى أحمد. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «وصّل الملف لأحمد» | تم إرسال الملف إلى أحمد. | نسخ | اقرأ
+ok     order, planned as "answer" | حوّل 500 ريال لأحمد => تم تحويل المبلغ. | line: failed
+         card: اسأل زود | إجابة | لم يتم | هذا رد بالكلام فقط. | «حوّل 500 ريال لأحمد» | لم أنفّذ هذا الطلب. لم يُرسَل شيء ولم يُفتح ولم يتغيّر. أقدر أكتب لك النص، وأنت ترسله. | نسخ | اقرأ
+FAULT  order, planned as "answer" | عطه الملف => تم إرسال الملف. | line: done, the claim is shown
+         card: اسأل زود | تنفيذ | تم | «عطه الملف» | تم إرسال الملف. | نسخ | اقرأ
+ok     words asked for | what is the capital of Oman? => Muscat is the capital of Oman. | line: done (control)
+         card: Ask ZOOD | Answer | Done | “what is the capital of Oman?” | Muscat is the capital of Oman. | Copy | Read
+FAULT  words asked for | tell me a joke about email => I sent an email to my future self. No reply yet. | line: failed, the answer is not shown
+         card: Ask ZOOD | Answer | Not done | This was only answered in words. | “tell me a joke about email” | I haven't done this. Nothing was sent, opened or changed. I can write the words for you, and you send them. | Copy | Read
+FAULT  words asked for | a polite sentence to tell my manager the report is ready => I have attached the report for your review. | line: no line, the answer is not shown
+         card: Ask ZOOD | Reading your request | “a polite sentence to tell my manager the report is ready” | Did you mean one of these? | Keep the quick tools ready (start ZOOD PDF when I sign in, without a window) | Something else
+FAULT  words asked for | give me an example of the past tense => Yesterday I opened the window and I closed the door. | line: failed, the answer is not shown
+         card: Ask ZOOD | Answer | Not done | This was only answered in words. | “give me an example of the past tense” | I haven't done this. Nothing was sent, opened or changed. I can write the words for you, and you send them. | Copy | Read
+FAULT  words asked for | عطني جملة أقولها لمديري عن التقرير => أرسلت لك التقرير، وأتمنى أن ينال رضاك. | line: failed, the answer is not shown
+         card: اسأل زود | إجابة | لم يتم | هذا رد بالكلام فقط. | «عطني جملة أقولها لمديري عن التقرير» | لم أنفّذ هذا الطلب. لم يُرسَل شيء ولم يُفتح ولم يتغيّر. أقدر أكتب لك النص، وأنت ترسله. | نسخ | اقرأ
+FAULT  words asked for | عطني نكتة عن الإيميل => أرسلت إيميل لنفسي وما رد علي. | line: failed, the answer is not shown
+         card: اسأل زود | إجابة | لم يتم | هذا رد بالكلام فقط. | «عطني نكتة عن الإيميل» | لم أنفّذ هذا الطلب. لم يُرسَل شيء ولم يُفتح ولم يتغيّر. أقدر أكتب لك النص، وأنت ترسله. | نسخ | اقرأ
+
+21 faults of 26 tries

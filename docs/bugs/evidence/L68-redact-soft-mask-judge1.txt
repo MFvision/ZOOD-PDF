@@ -1,0 +1,69 @@
+L68: words that were redacted stay in the file, inside the soft mask a coloured title is painted through
+The first judge, 2027-01-01 05:23 UTC. Linux, the web build. Found 05:18 UTC by the thread that repairs Edit text (on 83357312, the engine's half).
+File: /mnt/project-files/fix-branches-1231/redact-mask/gradient-titles.pdf (one page as Chrome prints it: three titles with running colours, each painted through a
+soft mask that holds the letters, with the same words unseen over them). Reader of the masks: /mnt/project-files/fix-branches-1231/redact-mask/masks.py (pypdf).
+
+1. The file before: what stands in the masks
+  /X17>/G16:mask>/X10 'Grow with confidence'
+  /X27>/G26:mask>/X22 'ي????ﻮ????ﻨ????ﺴ???دﻟا ءاد???د??ﻷا ????ﺮ????ﻳ????ﺮ????ﻘ????ﺗ'
+  /X37>/G36:mask>/X32 'Annual review'
+
+2. The engine's redaction (redact.apply, what the iPhone app uses), engine of 00faca8d (version 1.0 as joined):
+   node /mnt/project-files/fix-branches-1231/redact-mask/redact.mjs /tmp/wasm-join3 gradient-titles.pdf 0 "Grow with" red-engine.pdf
+mark 14.999999046325684 14.249992370605469 205.9310302734375 23.400001525878906 "Grow with confidence"
+{"annotations":0,"glyphs":20,"images":0,"imagesRemoved":0,"pages":1,"paths":2,"runs":0,"signed":false,"size":97353}
+read after: [
+   ZOOD reads the page without the words. The masks of the new file:
+  /X37>/G36:mask>/X32 'Annual review'
+  /X27>/G26:mask>/X22 'ي????ﻮ????ﻨ????ﺴ???دﻟا ءاد???د??ﻷا ????ﺮ????ﻳ????ﺮ????ﻘ????ﺗ'
+  /Rd1>/G16:mask>/X10 'Grow with confidence'
+   pdftotext (poppler 24) on the new file, first lines:
+     Grow with confidence
+     The plain line under the title.
+
+3. The app's own Redact, by clicking (web build of 8fd8ed4b = 00faca8d plus the tab repair): Redact, the words typed in
+   "Words to find", Find (Found: 1), Mark selected, Apply redactions, Save. Test: /mnt/project-files/judge-finds/redact-mask/judge-redact-mask.spec.ts
+   JUDGE english: Found: 1
+   JUDGE english: ZOOD reads the words after: false
+   JUDGE band: Found: 1
+   JUDGE band: ZOOD reads the words after: false
+   JUDGE arabic: Found: 1
+   JUDGE arabic: ZOOD reads the words after: false
+     3 passed (9.7s)
+   app-english.pdf, masks:
+     /FXX1>/G16:mask>/X10 'Grow with confidence'
+     /FXX2>/G26:mask>/X22 'ي????ﻮ????ﻨ????ﺴ???دﻟا ءاد???د??ﻷا ????ﺮ????ﻳ????ﺮ????ﻘ????ﺗ'
+     /FXX3>/G36:mask>/X32 'Annual review'
+   app-english.pdf, pdftotext, the lines with the redacted title:
+       1:        Grow with confidence
+       5:                                 ‫داء‬  ‫تقر ير ا‬
+       7:          Annual review
+   app-band.pdf, masks:
+     /FXX1>/G16:mask>/X10 'Grow with confidence'
+     /FXX2>/G26:mask>/X22 'ي????ﻮ????ﻨ????ﺴ???دﻟا ءاد???د??ﻷا ????ﺮ????ﻳ????ﺮ????ﻘ????ﺗ'
+     /FXX3>/G36:mask>/X32 'Annual review'
+   app-band.pdf, pdftotext, the lines with the redacted title:
+       1:        Grow with confidence
+       5:                                 ‫داء‬  ‫تقر ير ا‬
+       7:          Annual review
+   app-arabic.pdf, masks:
+     /FXX1>/G16:mask>/X10 'Grow with confidence'
+     /FXX2>/G26:mask>/X22 'ي????ﻮ????ﻨ????ﺴ???دﻟا ءاد???د??ﻷا ????ﺮ????ﻳ????ﺮ????ﻘ????ﺗ'
+     /FXX3>/G36:mask>/X32 'Annual review'
+   app-arabic.pdf, pdftotext, the lines with the redacted title:
+       1:       Grow with confidence
+       3:                         ‫تقر ير األداء السنوي‬
+       5:         Annual review
+
+What it means: the black box is drawn and ZOOD's own reader, Find and copy no longer give the words, but all three
+titles are still in each saved file, as letters with their codes, and a reader that looks inside masks gives them back:
+pdftotext printed each of the three titles from the file in which it had been redacted ("Grow with confidence",
+"Annual review", and the Arabic one as "تقر ير األداء السنوي").
+Both redactions leave it: the engine's (iPhone) and the viewer's (web, Windows, Mac). Not tried: the iPhone app itself,
+Windows, the Mac. Seen beside it, not followed: after the app's redaction pdftotext reads the Arabic title that was NOT
+redacted in pieces (app-english.pdf), which it did not before.
+
+L71, seen in the same run (part 2): the engine's redaction on this Chrome-printed page paints its black box small and in
+the wrong place. Rendered with pdftoppm at 60 dpi: /mnt/project-files/judge-finds/redact-mask/engine-redacted-page.png
+(the title is gone and its place is white; a short black bar stands under the plain line below it), beside
+app-redacted-page.png, where the app's own Redact put a black box of the title's size over the title's place.

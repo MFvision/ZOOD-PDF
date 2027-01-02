@@ -1,0 +1,80 @@
+L71: the black box of a redaction painted small and in the wrong place (iPhone and the batch tool)
+Third judge, 2027-01-01. Linux only: the engine as WebAssembly in node, and its own tests natively. Not tried
+on an iPhone, and not clicked through in an app: the computer's Redact panel does not use this redaction yet.
+
+Judged: PR 178 at 0a7140e8 (on 7574fe4d). The fault's test alone is ce4446b5 (warraq-core/tests/redaction_boxes.rs),
+the repair f0450152. Three engines built: "before" = ce4446b5, "repair" = f0450152, "head" = 0a7140e8.
+
+1. Its own test, before and after (native, one tree at a time)
+   ce4446b5: redaction_boxes 0 passed, 2 failed (the red is the box's place: "scaled, page 1: this", 2,714 dots of
+             the box away from the word; "shadowed-titles, page 1: words", 1,456 dots).
+   f0450152: 2 of 2.      0a7140e8: 2 of 2.
+   0a7140e8, the neighbours: warraq-render 5 passed, warraq-pdf 349 passed, warraq-core 527 passed and 1 failed in
+   37 test programs; golden 1 of 1 and robustness 5 of 5 optimised.
+   The one that failed is a_protected_file_is_no_different (tests/damaged_pages.rs), which fails by chance: the
+   known row L69 (a protected and damaged file; the random bytes of the protection decide). Counted alone:
+   0a7140e8 293 of 300 pass; ce4446b5, before the repair, 297 of 300 pass; the whole program alone 6 of 6.
+   It failed in both of my whole-suite runs, which is bad luck at that rate; the repair touches no reading of files
+   (24 lines: redaction/mod.rs, redaction/walk.rs, one line of the drawing engine).
+
+2. Words redacted one at a time, looked at without trusting any place the engine names
+   Tool: /mnt/project-files/judge3/l71/redact-all.mjs (redact.find, then redact.apply, up to 4 words a page) and
+   redact-see.py (poppler and PDFium pictures at 100 dpi, pdftotext): words left bare (dots gone lighter where no
+   box came), no box seen, a box of another size than the marks, the word still read, other words not read.
+
+   a. My own pages: 28 odd one-page files (mk-odd.py: scaled and never undone, flipped as Chrome does, a Q too
+      many, a q left open, a clip left open, an open text object, /ca 0 left on, turned 90/180/270, a page box not
+      at zero, CropBox, UserUnit, two streams, a form, a turned line), 6 pages printed by Chromium with gradient
+      titles, and 3 pages with words drawn as shapes. 148 redactions.
+        before: 59 wrong (words left bare 46, box of another size 10, no box 2, other words not read 1), 89 right
+        repair: 138 right; word still read 8, words left bare 1, other words not read 1
+        head:   the same as the repair, try by try
+      46 cured, none worse. The 8 still read are words of running-colour titles, which stay in the soft mask:
+      that is row L68, not this one. The two others are the same before (a line turned by 15 degrees; a title on
+      the edge of my measure, 16 to 31 dots).
+   a2. Five more (mk-odd3.py): a form that closes the state too often, one that leaves it open, one that closes
+      first, one that scales and never undoes, and a page that closes between two scales. 20 redactions:
+      before 20 wrong; head 20 right. Two of the five were drawn otherwise before; all five are within 18 dots
+      of PDFium at the head.
+   b. The repository's sample files (tests/fixtures, tests/corpus, first pages): 256 redactions, 4 not done.
+        before: words left bare 132 (+8 in one reader), box of another size 3, no box 1, still read 3, 101 right
+        head:   192 right; words left bare 17 (+26 in one reader), still read 9, box not whole 8
+      91 cured, none worse. What is left is not the box's place: 11 to 38 dots of a letter's ink outside its box
+      (five looked at as pictures), the words of row L68, and old faults named in part 5.
+
+3. Three words at once, with a red box (many.mjs, many-see.py), 12 pages
+   before: on 9 of 12 pages the red is 0% to 54% of what the marks ask for, and up to 1,225 dots of other ink go
+   white. head: 88% to 99% on every page, at most 22 dots lighter. (The 88% is a two-line title whose marks overlap.)
+
+4. Nothing else is drawn differently
+   render-same.mjs: 319 pages of the sample files and of my pages are drawn by the engine before and by the head
+   dot for dot the same; 0 differ. Of my 28 odd pages only "scaled, then closed too often" differs, and it was
+   drawn wrong before: beside PDFium 377 dots apart before, under 30 at the head (beside-pdfium.py). All 28 are
+   within 41 dots of PDFium at the head.
+
+5. An ordinary table printed by Chrome (table/t1.pdf, table.png, table-before.png)
+   before: redacting "price" in the header "Unit price" leaves the cell white and empty and puts a small black
+   mark elsewhere on the page. head: the box is on the word.
+   Old and the same on both, not this row's: the header cell's colour is taken out with the word (a drawing a
+   quarter under a mark is removed, redaction/walk.rs cover_path), so the cell's other word, white, is left on
+   white: not seen on the page, still in the file. New row.
+
+6. Found beside it, old, the same before and after, not this row's
+   - tests/fixtures/present/ai-slides.pdf page 1: "Revenue" and "Team" get their box and stay in the file
+     (0 letters taken; ZOOD's search and pdftotext still give them). /mnt/project-files/judge3/slide-words/.
+     Sent at 07:07 UTC to the thread that moves redaction to the engine (L68, L76). Its builder and its judge
+     both ran my command on that repair (0b65000a): all three words are taken (7, 4 and 6 letters) and neither
+     reader finds them. So it is the soft-mask part of row L68, already repaired there; no row of its own.
+   - A page whose picture cannot be decoded loses the whole picture when one word is redacted: row L88.
+   - tests/acid/write-tests/out-pdfium-rs-edit.pdf (a test file written by another engine, nobody's document):
+     one marked word takes its whole line (19 and 36 letters). More is taken than asked, nothing is left. No row.
+
+Limits
+ - A redacted word of a title with running colours is still in the file's soft mask and read by other programs:
+   row L68, being repaired by the one-redaction work. This repair puts the box right; it does not claim more.
+ - A coloured header cell loses its colour with one of its words: row L95.
+ - 17 of 256 sample redactions leave 11 to 38 dots of a letter's edge outside the box in both readers: the marks
+   come from the search and are as tight as the letters; the same kind before the repair, hidden then by worse.
+
+Verdict, 01-01 07:45 UTC: PASS for L71 at 0a7140e8 (its repair is f0450152). Linux only; not tried on an iPhone.
+The other rows of PR 178 (L53, L65, L75) are not judged here.

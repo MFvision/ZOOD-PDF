@@ -1,0 +1,74 @@
+PR 152, second push, head 8be36014: ff3a61a7 (A28), abf099f6 (A30), 8be36014 (C5, C6). Second judge, 2026-12-31 17:22 UTC
+Linux only: headless Chrome on the web build of 8be36014 with its own engine; "before" is the web build
+of 264220e6. The head has PR 149's branch merged in (2556cdf6), which carries scanned-forms work in
+progress (D1, not judged): what is judged here is PR 152's own three commits.
+
+A28, riyal amounts (measured; converters run directly)
+  round2/fmt2.xlsx to PDF, where the cell's text ends on the page (pdftotext -bbox; other numbers end at 555):
+                 264220e6                      8be36014                   LibreOffice
+    n14   "شهر 12" ends at 167            "12 شهر" ends at 555        number first, at the right
+    n15   "ر.س 1,500.00" ends at 193      "1,500.00 ر.س" ends at 555  number first, at the right
+    n16   "ر.س --1,500.00" ends at 201    "--1,500.00 ر.س" at 555     number first, at the right
+  Only those three printed lines of fmt2.xlsx change; formats.xlsx and hidden.xlsx print the same lines.
+  numberFormat.test.ts of 8be36014 on the xlsx.ts of 264220e6: 2 failed, 62 passed; on 8be36014: 64 passed.
+  A sheet of my own, 20 cells (Arabic and English words with no, left and right alignment; numbers plain,
+  negative, in ر.س, in "شهر", "SAR", percent, brackets; left, right and centred), once left-to-right and
+  once right-to-left, each cell's side beside LibreOffice's page:
+    left-to-right sheet: 12 of 20 as LibreOffice before, 19 of 20 after (Arabic words set left or right
+      were on the wrong side before; a number set left was at the right).
+    right-to-left sheet: numbers with no alignment stand at the left before and after, where LibreOffice
+      puts them at the right. Not changed by this fix, and Excel itself is needed to say which is meant.
+      An amount formatted "SAR" 1,500.00 stands at the right there while the other numbers stand at the
+      left, before and after.                                                           <- row A32
+    Both sheets: "INV 2231 فاتورة" (words that start in English) stands at the right; LibreOffice puts it
+      at the left. Same before.                                                         <- row A32
+
+A30, totals saved without a result (measured)
+  create.spec.ts "a workbook whose totals were never worked out is said to have blank ones, in the panel
+  and in the quick window" and "a file that could not be put into the one PDF is named in the quick
+  window": both fail on the 264220e6 build (the window says "All done" and closes), both pass on 8be36014.
+  My own files in the quick window:
+    hidden.xlsx: stays open, "Done: 1. Failed: 0. Formulas saved without a result, left blank: 3. Open the
+      file in Excel, save it, then make the PDF again."
+    three workbooks, each its own PDF: two such lines (3 and 1), the workbook with nothing missing has none.
+      The lines do not say which file each is about (small).
+    the three in one PDF, Arabic: one line, 4 formulas, in Arabic.
+    a workbook with nothing missing: the window closes by itself as before.
+  The total itself is still blank on the paper: the fixer chose not to work formulas out (a wrong total
+  is worse than a blank one that is named). That is a choice, recorded in the row, not a repair.
+
+C5, a page left unread without a word (measured)
+  round2/layers.pdf page 4 (a scan with 230 letters of small print along its foot): 9 of 47 words on
+  264220e6, 47 of 47 on 8be36014; pages 1 to 3 47 of 47 on both.
+  ocr.spec.ts "a scan with small print along its foot is still read" fails on 264220e6, passes on 8be36014.
+  A scan of my own (a page of numbers, a blank page with specks, a smudged page): "Text layer added:
+  2 pages ... No text could be read on these pages: 3." The page that cannot be read is named. The blank
+  page gets one stray invisible word ("الوا") and counts as read (small).
+  files/poor.pdf: 4 pages read, 208 words.
+
+C6, pages changed while a scan is read (measured)
+  With Scan & OCR open (the fixer's case):
+    ocr.spec.ts "a page deleted while the scan is read is gone, and the other pages keep what was read"
+    fails on 264220e6, passes on 8be36014.
+    six.pdf, from the page panel's menu while page 2 is being read, letters of text per page afterwards:
+      Rotate Right on page 3: [333,311,0,311,333,311] and "These pages were changed while they were being
+        read, so their words were not added: 3. Press Recognize text again to read them."
+      Delete Page 3:          [333,311,311,333,311], "Text layer added: 5 pages"
+      Add Page after 3:       [333,311,333,0,311,333,311], "Text layer added: 6 pages"
+    control, nothing touched: [333,311,333,311,333,311]
+  With the tool left while it reads (the tester's own O2: Organize pages, delete page 1, Done, come back):
+                                     264220e6                              8be36014
+    O2 as written (60 s wait)        -                                     [311,0,0,0,0], nothing said
+    the same with 150 s to finish    [0,0,0,0,0], "Text could not be       [311,0,0,0,0], nothing said,
+                                     recognized."                          the panel empty on coming back
+    leave for Organize, change       [0,0,0,0,0,0], "Text could not be     [333,0,0,0,0,0], nothing said
+    nothing, come back               recognized."
+  So leaving the tool still ends the reading. Before, nothing was kept and an unclear line said so; now
+  the pages read so far keep their words, the rest are never read, and nothing at all is said. <- SENT BACK
+
+Neighbours on 8be36014 (measured)
+  vitest src/create src/export src/ocr src/library src/quick src/sort src/state src/batch: 672 passed, 4 skipped
+  playwright ocr create: 19 passed
+  playwright save-integrity lifecycle organize batch library quick-split scissors: 107 passed (9.7 min)
+  cargo test -p warraq-core -p warraq-pdf: 326 passed, 0 failed
+  No skip, no loosened assertion in the three commits' diffs.

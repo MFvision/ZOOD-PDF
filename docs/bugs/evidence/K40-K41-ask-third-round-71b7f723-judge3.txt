@@ -1,0 +1,70 @@
+Ask ZOOD, the third small round of PR 168, judged at 71b7f723 by the third judge
+01-01, 02:55 to 04:00 UTC. Linux only, the island on a stand-in host with scripted model replies.
+Nothing here was run on Windows or a Mac, with a real model, a microphone or a real window.
+
+The round: tests 0a7b6777, fix f195caa8, tests 32a3482d, fix 71b7f723 (on top of 76ef80cf, which passed
+at 02:51 UTC). It answers K40 (b), (c), (d) and K41.
+
+1. Step proof (unit tests of src/ask, and ask-truth.mjs against a build of each commit)
+   0a7b6777  4 failed, 1,175 passed      f195caa8  1,179 passed
+   32a3482d  8 failed, 1,181 passed      71b7f723  1,189 passed
+   ask-truth.mjs passes at all four.
+
+2. Neighbours at 71b7f723
+   3,862 + 32 unit tests, types, lint, the web build; ask-editor by clicking 5 of 5; nine island scripts
+   exit 0. The tester's lists: bt-ask2 alone fails only its two old cases (S3, S4), as on 76ef80cf.
+
+3. New wordings, written after the repair (the fixer had seen my earlier lists)
+   judge-ask-settings8.mjs, 92 requests               76ef80cf          71b7f723
+   35 real settings, each with the value wanted       right 18          right 26
+        to the model 12, shown 1, offered 1           web search 3      web search 1, to the model 6
+        wrong setting or value                        0                 0
+   26 everyday, other-program and real-search         changed 2         changed 0, left alone 26
+        ("set Word to autosave every minute" gave autosaveMinutes=1, "set Excel to dark mode" theme=dark)
+   10 told not to ("don't ...")                       right 4           right 10
+   15 told to keep ("don't stop ...")                 turned OFF 3      turned OFF 1
+   6 other "don't"                                    left alone 6      left alone 6
+   Left at 71b7f723: "don't pause running in the background" turns it off (background=off);
+   "allow the assistant to search the internet" starts a web search instead of the setting;
+   to the model, so no harm: "get rid of the ring, I don't use it at all", "no spoken answers, I never have
+   my speakers on", "no more web searches please", «عطل البحث على الويب للمساعد», "tell ZOOD to stop greeting
+   me", «خل زود يفتح ملفاتي الأخيرة».
+
+   judge-ask-truth6.mjs, 20 orders worded as questions, each planned two ways (40), and 28 word answers
+   a made-up "done" with no "nothing was sent" beside it:   14 of 40          8 of 40
+   Left: "what are the odds of cancelling my gym membership today", "do you think the landlord could get the
+   rent today", "see that the plumber comes tomorrow morning", «هل ممكن يتحول المبلغ لنورة قبل العصر».
+   Word answers: 7 small on both heads (the line beside "leave it", "it's fine", two real questions, «خلاص»).
+   Four word answers did something else on BOTH heads: see 5.
+
+4. Every earlier list on 71b7f723 against 76ef80cf, request by request
+   settings7   right 32 -> 37, to the model 15 -> 10; told-not 16 -> 19 of 19; "don't stop checking for
+               updates" no longer turns it off; the Chrome and Siri requests are left alone (K40 b, c, d)
+   settings6   everyday 0 of 60; real settings to the model 22 -> 20 of 60
+   settings5   1 of 56, settings4 0 of 46 and 0 of 22, settings3 0 of 42 and 1 of 22: the same
+   did6        two more reach their setting (doForMe=off, reduceTransparency shown); none wrong
+   truth5      4 -> 0 of 44 hidden orders (K41's two sentences are cured)
+   truth4      0 of 62, truth3 0 of 66: the same
+   k33         6 of 6 touch no setting: the same
+   stray       3 of 40 still change a setting (the "say" ones, K40 a): the same, not in this round
+   yes3        0 wrong of 20 chains
+   losing      0 of 70; remind2, remind3 the same lines; write 0 of 15; press 0 of 34 before a yes
+               (1 of 22 risky with no warning, as before); alert 2 of 24, as before
+   yes2        yes 42 of 42, no 30 of 30, other 105 of 105 not taken for a yes, near answers as before
+   yes         the first list (117 answers) was still running at 04:00 UTC; the round changes no file of the
+               yes rule (it changes checks.ts, elsewhere.ts, negation.ts, orders.ts, reason.ts, research.ts)
+
+5. Found on the way, older than all three rounds (the same at dd2cbac8, 76ef80cf, 71b7f723): row K42
+   judge-ask-stray2.mjs, 40 things said in passing:
+                 changed a setting   shown only   offered   asks first   to the model   left alone
+   dd2cbac8            8                 6           6          1            16             3
+   76ef80cf            4                 4           5          1            22             4
+   71b7f723            4                 4           5          1            22             4
+   At 71b7f723: "nothing", "nothing really", «ولا شي»  ->  "Done. Tap once: Nothing" (oneTap=off)
+                "my flight was long"                    ->  "Done. Tools in the sidebar: All tools"
+                "forget it", "forget that", "forget about it", "just forget it" -> "Delete all chat
+                history" is lit in Settings; nothing is deleted, the button is left to the person
+                "none of them" -> asks first before "Earlier versions: Off" (at dd2cbac8 it did it at once)
+
+Files: /mnt/project-files/judge3/judge-ask-settings8.mjs, judge-ask-truth6.mjs, judge-ask-stray2.mjs;
+outputs in /mnt/project-files/judge3/pr168-71b/.

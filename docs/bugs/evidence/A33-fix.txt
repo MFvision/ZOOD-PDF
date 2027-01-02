@@ -1,0 +1,266 @@
+=== A33 unit tests BEFORE the fix, at b386173e
+     × "Uncle mobile" is left empty 11ms
+     × "Colleague mobile" is left empty 1ms
+     × "Second applicant mobile" is left empty 1ms
+     × "Applicant 2 mobile" is left empty 0ms
+     × "Receiver mobile" is left empty 1ms
+     × "Neighbour phone" is left empty 3ms
+     × "Secondary contact phone" is left empty 1ms
+     × "Co-borrower mobile" is left empty 1ms
+     × "Friend email" is left empty 1ms
+     × "Colleague date of birth" is left empty 1ms
+     × "Friend address" is left empty 0ms
+     × "Aunt phone" is left empty 1ms
+     × "Grandmother date of birth" is left empty 1ms
+     × "Roommate phone" is left empty 0ms
+     × "Nanny mobile" is left empty 1ms
+     × "Driver mobile" is left empty 1ms
+     × "Mobile of the person collecting" is left empty 0ms
+     × "Phone (applicant 3)" is left empty 1ms
+     × "Third passenger nationality" is left empty 0ms
+     × "Zorgle mobile" is left empty 0ms
+     × "Zorgle IBAN" is left empty 0ms
+     × "Nominee passport number" is left empty 1ms
+     × "Housemaid iqama number" is left empty 3ms
+     × "Coach e-mail" is left empty 1ms
+     × "جوال صديق" is left empty 1ms
+     × "جوال العم" is left empty 0ms
+     × "جوال المتقدم الثاني" is left empty 1ms
+     × "جوال الخال" is left empty 0ms
+     × "هاتف العمة" is left empty 0ms
+     × "جوال السائق" is left empty 0ms
+     × "رقم إقامة العاملة" is left empty 0ms
+     × "جوال المتقدم 2" is left empty 0ms
+     × "آيبان المورث" is left empty 0ms
+     × "جوال شخص آخر" is left empty 0ms
+     × "جوال المستلم" is left empty 0ms
+     × "هاتف الخالة" is left empty 0ms
+     × "جوال القرطاس" is left empty 0ms
+     × "Mobile number (with country code)" is the person's own 4ms
+     × "رقم جوالك" is the person's own 2ms
+     × "رقم الجوال مع مفتاح الدولة" is the person's own 1ms
+     × "تاريخ الميلاد الميلادي" is the person's own 1ms
+     × "تاريخ ميلاد الموظف" is the person's own 0ms
+     × "عنوان السكن" is the person's own 0ms
+     × "عنوان المنزل بالتفصيل" is the person's own 0ms
+     × a heading for one of several applicants, or for a relative, is about somebody else 3ms
+     × a label with a word it does not know is left empty 10ms
+     × under a heading about somebody ZOOD does not know, the values are asked, not ticked 3ms
+     × marks the fields under a heading about somebody else, or on a line after their name: asked, never ticked (A33) 10ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 48 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/forms/blankOffers.test.ts > what My details offers for the places of a scanned form > a label with a word it does not know is left empty
+AssertionError: expected { 'Fathcr\'s mobile:': '0501234567?' } to deeply equal {}
+ FAIL  src/forms/blankOffers.test.ts > what My details offers for the places of a scanned form > under a heading about somebody ZOOD does not know, the values are asked, not ticked
+AssertionError: expected { 'رقم الجوال': '0501234567' } to deeply equal { 'رقم الجوال': '0501234567?' }
+ FAIL  src/ai/extras/extras.test.ts > smart form fill > marks the fields under a heading about somebody else, or on a line after their name: asked, never ticked (A33)
+AssertionError: expected [ false, false, false, false, false ] to deeply equal [ false, false, true, true, false ]
+ FAIL  src/ai/profile/whose-unknown.test.ts > a detail beside somebody ZOOD does not know > "Uncle mobile" is left empty
+ FAIL  src/ai/profile/whose-unknown.test.ts > a detail beside somebody ZOOD does not know > "Colleague mobile" is left empty
+ FAIL  src/ai/profile/whose-unknown.test.ts > a detail beside somebody ZOOD does not know > "Second applicant mobile" is left empty
+ FAIL  src/ai/profile/whose-unknown.test.ts > a detail beside somebody ZOOD does not know > "Applicant 2 mobile" is left empty
+ FAIL  src/ai/profile/whose-unknown.test.ts > a detail beside somebody ZOOD does not know > "Receiver mobile" is left empty
+=== AFTER, at 25b30ad4
+ Test Files  3 passed (3)
+      Tests  138 passed (138)
+=== talking: BEFORE its fix, at 35ecf081
+     × offers nothing of the person's own where the page may be about somebody else, and keeps no lesson from it 14ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/ai/talk/formTalk.test.ts > the questions of a form > offers nothing of the person's own where the page may be about somebody else, and keeps no lesson from it
+AssertionError: expected [ [ '0501234567', true ], …(3) ] to deeply equal [ [ '0501234567', true ], …(3) ]
+ Test Files  1 failed (1)
+      Tests  1 failed | 37 passed (38)
+=== talking: AFTER, at f141f1cb
+ Test Files  1 passed (1)
+      Tests  38 passed (38)
+
+== The judge's own labels (judge.own.test.ts): 165 ordinary own labels, 44 of other people
+before = b386173e (tests only), after = 659d81f9
+OWN filled before: 140 of 165 | filled after: 133
+OTHER wrongly read as the person's own before: 12 of 44 | after: 0
+-- own labels that were filled before and stay empty now:
+   Daytime phone: phone -> unsure
+   Office phone: phone -> unsure
+   Alternate phone: phone -> unsure
+   STC mobile number: phone -> unsure
+   Policy holder mobile: phone -> unsure
+   Insured mobile: phone -> unsure
+   Subscriber mobile: phone -> unsure
+   Work email: email -> unsure
+   Address line 1: address.text -> unsure
+   Home address (Riyadh): address.text -> unsure
+   Billing address: address.text -> unsure
+   جوال صاحب الحساب: phone -> unsure
+   رقم الجوال داخل المملكة: phone -> unsure
+   البريد الإلكتروني للعمل: email -> unsure
+-- own labels empty before and filled now:
+   تاريخ ميلاد الطالب: null -> birthDate
+   تاريخ ميلاد المريض: null -> birthDate
+   تاريخ ميلاد العميل: null -> birthDate
+   عنوان الموظف: null -> address.text
+   عنوان العميل: null -> address.text
+   عنوان المراسلة: null -> address.text
+   عنوان الإقامة: null -> address.text
+-- own labels filled with a different detail now:
+-- own labels empty both before and after:
+   WhatsApp number (null); Tenant mobile (other); Owner mobile (other); Buyer mobile (other); Company email (unsure); D.O.B. (null); Date of Birth (Hijri) (unsure); رقم الواتساب (null); جوال المستأجر (other); جوال المالك (other); جوال المستفيد (other); رقم الموبايل (null); تلفون (null); رقم التلفون (null); بريد الموظف (null); تاريخ الميلاد (هجري) (unsure); تاريخ الميلاد بالهجري (unsure); مقر السكن (null)
+
+== at 659d81f9
+install exit 0
+web build exit 0
+=== unit tests at 659d81f9: ai, forms, ask, i18n, tour, support, silent catches, with the judge's two earlier files
+ Test Files  73 passed | 1 skipped (74)
+      Tests  1127 passed | 6 skipped (1133)
+=== browser tests at 659d81f9
+  73 passed (11.7m)
+=== done 18:58
+
+web build at b386173e (tests only, the head's engine) exit 0
+  ✘  1 e2e/wallet.spec.ts:140:3 › my details fill forms › another person's number is never the person's own: an uncle's box stays empty, one under a guarantor's heading is asked (A33) (33.4s)
+    Error: expect(locator).toHaveCount(expected) failed
+           - unexpected value "3"
+    > 152 |     await expect(card.getByRole('listitem')).toHaveCount(2);
+      153 |     await expect(card.getByRole('checkbox', { checked: true })).toHaveCount(1);
+  1 failed
+=== done 18:59
+
+== The judge's lists at three commits: before A33's fix (b386173e), first fix (659d81f9), newest (c4e02024)
+judge.own.test.ts before: own labels filled 140 of 165; other people's labels filled 12 of 44
+judge.own.test.ts mid: own labels filled 133 of 165; other people's labels filled 0 of 44
+judge.own.test.ts after: own labels filled 154 of 165; other people's labels filled 0 of 44
+-- own labels still empty at c4e02024:
+   Tenant mobile (other); Owner mobile (other); Buyer mobile (other); Beneficiary mobile (other); Company email (unsure); Date of Birth (Hijri) (unsure); جوال المستأجر (other); جوال المالك (other); جوال المستفيد (other); تاريخ الميلاد (هجري) (unsure); تاريخ الميلاد بالهجري (unsure)
+-- own labels whose detail changed between before and c4e02024:
+   Office phone: phone -> phone2
+   Alternate phone: phone -> phone2
+   Account holder mobile: bank.holder -> phone
+-- own labels read as an unexpected kind at c4e02024 (label says phone/email/birth/address, reading says otherwise):
+   العنوان البريدي: address.text
+judge.others2.test.ts before: other people's labels read as the person's own: 28 of 95
+judge.others2.test.ts mid: other people's labels read as the person's own: 5 of 95
+judge.others2.test.ts after: other people's labels read as the person's own: 2 of 95
+-- at c4e02024, other people's labels that fill:
+   Billing contact email: email   (first fix: unsure; before A33: email)
+   Billing contact phone: phone   (first fix: unsure; before A33: phone)
+
+== contact persons and relatives
+label                                        before     first fix  newest
+هاتف شخص الاتصال               phone      phone      phone
+جوال شخص الاتصال               phone      phone      phone
+بريد شخص الاتصال               null       null       email
+رقم جوال شخص الاتصال        phone      phone      phone
+جوال الشخص المسؤول           other      other      other
+جوال شخص يمكن الاتصال به phone      unsure     unsure
+هاتف شخص آخر للاتصال        phone      other      other
+جوال الشخص الذي يمكن التواصل معه phone      unsure     unsure
+جوال قريب                            other      other      other
+جوال أحد الأقارب               other      other      other
+هاتف قريب لا يسكن معك       other      other      other
+Phone of a relative                          other      other      other
+Mobile of a relative not living with you     other      other      other
+Relative phone                               other      other      other
+Person to contact phone                      other      other      other
+Phone of person to notify                    phone      unsure     unsure
+Contact name and phone                       unsure     unsure     unsure
+In case of emergency phone                   other      other      other
+ICE phone                                    phone      unsure     unsure
+Billing contact email                        email      unsure     email
+Billing contact phone                        phone      unsure     phone
+Primary contact phone                        phone      phone      phone
+Main contact mobile                          phone      phone      phone
+Contact phone                                phone      phone      phone
+kind   first line                             c4e02024                           bd170186
+OTHER  Centre manager                         []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Center manager                         []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Hospital director                      []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Clinic supervisor                      []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Clinic doctor                          []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Hospital doctor                        []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Centre supervisor                      []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Request approved by manager            []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Application reviewed by supervisor     []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Manager approval request               []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Visit supervisor                       []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Registration officer                   []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Clinic nurse                           []                                 ["Sara Alotaibi","0501234567"]
+OTHER  Form received by                       ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OTHER  Application received by                ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OTHER  Request approved by                    []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Permit issued by                       ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OTHER  For clinic use                         ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OTHER  Hospital use only                      ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OTHER  Registration witness                   []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Application guarantor                  []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  Request for a companion                []                                 ["Sara Alotaibi?","0501234567?"]
+OTHER  مدير المركز                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  مدير المستشفى              []                                 ["سارة العتيبي","0501234567"]
+OTHER  مشرف المركز                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  طبيب العيادة                []                                 ["سارة العتيبي","0501234567"]
+OTHER  طبيب المركز                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  مدير المجمع                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  ممرض العيادة                []                                 ["سارة العتيبي","0501234567"]
+OTHER  معلم المركز                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  مستلم الطلب                  []                                 ["سارة العتيبي?","0501234567?"]
+OTHER  مستلم النموذج              []                                 ["سارة العتيبي?","0501234567?"]
+OTHER  موظف التسجيل                ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OTHER  معتمد الطلب                  []                                 ["سارة العتيبي?","0501234567?"]
+OTHER  مراجع الطلب                  []                                 ["سارة العتيبي","0501234567"]
+OTHER  مدقق النموذج                ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OTHER  لاستخدام العيادة        ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OTHER  خاص بالمستشفى              ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OTHER  كفيل مقدم الطلب           []                                 []
+OTHER  شاهد التسجيل                []                                 ["سارة العتيبي?","0501234567?"]
+OTHER  مرافق الزيارة              []                                 ["سارة العتيبي?","0501234567?"]
+OTHER  المدير المعتمد للطلب []                                 ["سارة العتيبي?","0501234567?"]
+OWN    Employee registration form             ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    Visit request                          ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    Patient registration                   ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    Leave request                          ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    Clinic registration form               ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    Training application                   ["Sara Alotaibi","0501234567"]     ["Sara Alotaibi","0501234567"]
+OWN    طلب إجازة                      ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OWN    نموذج تسجيل مريض         ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OWN    استمارة تسجيل موظف     ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OWN    طلب زيارة                      ["سارة العتيبي","0501234567"] ["سارة العتيبي","0501234567"]
+OWN    تسجيل مراجع                  []                                 ["سارة العتيبي","0501234567"]
+OWN    نموذج زيارة الطبيب     []                                 ["سارة العتيبي","0501234567"]
+OWN    Doctor visit form                      []                                 ["Sara Alotaibi","0501234567"]
+
+== the builder's later tests-first commits, each run before and on its fix (unit, Linux)
+2be29212 (Tests first: a page's title taken for somebody else's headin):  Tests 14 failed | 316 passed (330)
+5d3a9a30 (A page's title no longer leaves its form empty, and a contac):  Tests 330 passed (330)
+3443c5fb (Tests first: under "Clinic doctor" or «مدير المرك�):  Tests 37 failed | 370 passed (407)
+b553e625 (A title is told from a person by its main word, and the offi):  Tests 415 passed (415)
+00c6fbbf (Test first: «المتقدم ٢» and "Applicant B" are read):  Tests 17 failed | 239 passed (256)
+860afe80 (My details: «المتقدم ٢» and "Applicant B" are anot):  Tests 256 passed (256)
+524a6226 (Test first: ordinary labels of the person's own that stay em):  Tests 83 failed | 313 passed (396)
+c4e02024 (My details: ordinary labels of the person's own are filled a):  Tests 398 passed (398)
+
+== the six first lines left, the same before A33 (row A35)
+School principal         before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Hospital pharmacist      before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Visit host               before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+Application assessor     before A33: ["Sara Alotaibi","0501234567"]     c4e02024: ["Sara Alotaibi","0501234567"]     84bbb986: ["Sara Alotaibi","0501234567"]
+مستقبل الطلب  before A33: ["سارة العتيبي","0501234567"] c4e02024: ["سارة العتيبي","0501234567"] 84bbb986: ["سارة العتيبي","0501234567"]
+جهة العمل        before A33: ["سارة العتيبي","0501234567"] c4e02024: ["سارة العتيبي","0501234567"] 84bbb986: ["سارة العتيبي","0501234567"]
+
+== the judge's run at 84bbb986 (the six unit failures are A35's lines in judge.titles.test.ts)
+install exit 0
+web build at 84bbb986 exit 0
+=== unit tests at 84bbb986: ai, forms, ask, i18n, tour, support, silent catches, with the judge's five files
+     × under "School principal" nothing of the person's own is ticked 6ms
+     × under "Hospital pharmacist" nothing of the person's own is ticked 1ms
+     × under "Visit host" nothing of the person's own is ticked 1ms
+     × under "Application assessor" nothing of the person's own is ticked 1ms
+     × under "مستقبل الطلب" nothing of the person's own is ticked 1ms
+     × under "جهة العمل" nothing of the person's own is ticked 0ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 6 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "School principal" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Hospital pharmacist" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Visit host" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "Application assessor" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "مستقبل الطلب" nothing of the person's own is ticked
+ FAIL  src/forms/judge.titles.test.ts > the judge: the first lines of a page, second batch > under "جهة العمل" nothing of the person's own is ticked
+ Test Files  1 failed | 75 passed | 1 skipped (77)
+      Tests  6 failed | 1600 passed | 6 skipped (1612)
+=== browser tests at 84bbb986
+  73 passed (10.7m)

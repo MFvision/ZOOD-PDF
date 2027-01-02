@@ -1,0 +1,78 @@
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-01: row K55, Ask ZOOD, "turn this Word file into a PDF"
+said in Arabic. Repair: five commits on cc24bcca, tip 265f8e51, not pushed when judged
+(/mnt/project-files/fix-branches-1231/ask-word-to-pdf/, bundle and patches).
+Linux only; the island on a stand-in host in Chrome, the model's replies scripted. Nothing on Windows or a Mac,
+nothing with the real model. Lists: /mnt/project-files/judge3/ (judge-ask-wordpdf*.mjs, judge-ask-tools.mjs,
+judge-ask-default.mjs); outputs: /mnt/project-files/judge3/k55-265/.
+
+Verdict, 01-01 11:35 UTC: K55 PASSES with a limit at 265f8e51. Its fault (a request that names a PDF in Arabic
+opens the default-app setting) is gone in every try, and it was far wider than the row said (point 4). The price is
+small and gets a row of its own (K58): four real wordings for the default app now only get words (point 5), and
+twelve fresh wordings for To PDF still do (point 3). Nothing is changed, sent or lost by either.
+
+1. Commit by commit (npx vitest run src/ask; the page built; the builder's ask-truth.mjs and ask-island.mjs)
+   6ccd6952 tests:   11 failed, 1,265 passed
+   fb0bea17 tests:   14 failed, 1,267 passed; ask-truth.mjs fails
+   f7ad317e repair:  1,281 passed; ask-truth.mjs and ask-island.mjs pass
+   d80902c3 tests:   8 failed, 1,281 passed
+   265f8e51 repair:  1,289 passed; both scripts pass
+   Neighbours at 265f8e51: 3,962 and 32 unit tests, types, lint, the build, ask-editor by clicking (5), ask.mjs: all pass.
+
+2. The row's own requests (judge-ask-wordpdf.mjs, 15 requests, each planned two ways = 30 tries), before -> now
+   opened the default-app setting 10 -> 0; ran To PDF 8 -> 13; asked "did you mean" 6 -> 0.
+   «أبي أحول ملف وورد إلى بي دي اف» and «ممكن أحول وورد إلى بي دي اف» with the plan the model gives in the app
+   ("planned topdf"): To PDF runs on the file.
+
+3. Fresh list written after reading the repair, shown to nobody (judge-ask-wordpdf2.mjs, 53 requests, 106 tries)
+                                                   as wanted        touched a setting it should not
+   a Word, Excel or picture file wanted as a PDF    13 -> 20 of 32   2 -> 0
+   a PDF wanted as Word or Excel, or another tool   2 -> 14 of 14    10 -> 0
+   both kinds named, nothing asked                  16 -> 16 of 16   0 -> 0
+   a file wanted in Arabic or English               14 -> 16 of 16   2 -> 0   («خل الملف بالعربي» changed ZOOD's language before)
+   ZOOD's own language really asked for             8 -> 8 of 10     ("switch ZOOD to Arabic" is only offered, old)
+   pictures wanted in one PDF                       4 -> 4 of 6      («اجمع الصور في بي دي اف واحد» asks "did you mean", old)
+   the default app for PDFs really asked for        10 -> 8 of 12    (see 5)
+   21 tries better, 2 worse.
+   The 12 to-PDF tries that still do not run the tool are answered in words with "nothing was sent" beside them:
+   «ودي أطلع بي دي اف من ملف الوورد هذا», «محتاج الباوربوينت يكون بي دي اف», «نبي الوورد بي دي اف قبل الاجتماع»,
+   «صدّر الوورد كـ بي دي اف», «رجاءً حوّل التقرير من وورد إلى PDF», «بي دي اف من الصور لو سمحت»,
+   «ممكن تحول لي الوورد بي دي اف؟», "I need the Word report as a PDF".
+
+4. Other tools named beside a PDF (judge-ask-tools.mjs, 33 requests): the fault was much wider than the row said.
+   Before, 13 of 33 opened the default-app setting: «ادمج ملفات البي دي اف», «اقسم البي دي اف», «وقع البي دي اف»,
+   «دور صفحات البي دي اف», «رقم صفحات البي دي اف», «حط علامة مائية على البي دي اف», «افتح البي دي اف», «اطبع البي دي اف»,
+   «اضغط البي دي اف وحوله إلى وورد», and the bare words «بي دي اف», «وورد إلى بي دي اف», «بي دي اف إلى وورد».
+   Now none does: merge, rotate, number, watermark and To Word run; split, sign, open, print go to the model.
+   14 lines differ between the versions, all better; 19 the same.
+
+5. THE PRICE: the default app for PDFs, really asked for (judge-ask-default.mjs, 15 requests, plus one for another program)
+   reached the setting: 9 before, 7 now. Lost (worked on cc24bcca, now answered in words with "nothing was sent"):
+     «خل زود يفتح البي دي اف» (the builder's own example of a real request), «أبي زود يفتح البي دي اف دايم»,
+     «خل زود هو برنامج البي دي اف الافتراضي بدل ايدج», «أبي البي دي اف يفتح على زود مو ايدج».
+   Gained: «خل زود يفتح ملفات البي دي اف», «خل زود يفتح كل ملفات PDF».
+   Not reaching it before or now: «خل زود يفتح ال PDF», «اجعل زود يفتح البي دي اف تلقائياً», «خل زود الافتراضي»,
+   "let ZOOD open my PDFs". Old and worse in kind: «خل ملفات بي دي اف تنفتح عند زود» starts To PDF on the chosen file.
+
+6. Earlier lists on the repaired version, line for line against cc24bcca (timers cut)
+   k33 the same
+   losing the same
+   own the same
+   own2 the same
+   own3 the same
+   press the same
+   settings3 the same
+   settings4 the same
+   settings5 the same
+   settings6 see below
+   settings7 the same
+   settings8 the same
+   settings9 the same
+   stray the same
+   stray2 the same
+   stray3 the same
+   truth8 the same
+   truth9 see below
+   18 lists: 16 the same line for line. truth9: 13 faults to 12, the one that moved is the row's own request
+   («يمكن أحول وورد إلى بي دي اف» was carried off to the default-app setting, now it is answered). settings6: one real
+   request, «خل زود هو برنامج البي دي اف الافتراضي بدل ايدج», did its setting before and goes to the model now (point 5).
+   My said-in-passing probe (judge-ask-wordpdf-live.mjs, 16 sayings): 2 shown a setting and 2 offered one before, none now.

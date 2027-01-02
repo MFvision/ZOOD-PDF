@@ -1,0 +1,54 @@
+Fourth judge. Rows G20 and G21, repair ec5ceae8 (branch find-keys on page-turns-3 e19606bc; bundle
+/mnt/project-files/page-turn-join/find-keys-on-page-turns-3.bundle; the same change on PR 158 as 91df5f4a).
+Judged 2027-01-01 03:10 to 04:40 UTC. Linux only, the web build in Chromium. Nothing on Windows or a Mac; no input
+method (I have no way to type with one here). Before = the build of e19606bc with the new tests put over it.
+My tests and their notes: /mnt/project-files/judge4/pr158/ (judge4-find2 to find7, find*-notes-*.txt).
+
+1. The repair's own tests, e2e/find-typing.spec.ts (9 tests)
+   before:  1 passes, 8 fail
+   after:   alone, one browser: 45 of 45, and the form test 10 of 10 more
+            beside two other heavy jobs (machine load 11 on 4 cores): 25 of 27; the form test (line 24) read "zoodood"
+            for "zood" in 2 runs of 3. See 5: on an overloaded machine this test can fail.
+
+2. G21, the form field (form acroform-pdflib-arabic-fields.pdf, its name field filled with "Sara")
+   before:  Ctrl+F puts the cursor in the name field and the words typed go over the name: field "zood pdf", "zood",
+            "two" for "Sara" in 4 moves of 6, also with 2.5 s between Ctrl+F and the words (judge4-find3)
+   after:   the field kept "Sara" in 103 of 103 tries of mine (find3: 18, find4: 30, find5: 15, find6: 40), slow and
+            fast, first and second Ctrl+F, with the cursor in the field, on the page, after Escape, after Tab, with
+            Ctrl+F twice; a press in the field afterwards types there as it should ("Sara Ali").
+            With no file open, Ctrl+F and words, then a form opened: nothing arrives in it 12 s later.
+
+3. G20, words typed at once after a FIRST Ctrl+F
+   judge4-find2 (Ctrl+F and "a b c " 30 ms apart, just after a file shows and after page 40 is asked for): 8 of 8 right
+   after; the same spec gave "b c " and page 41 or 2 before.
+   judge4-find3, 12 moves each made with 2.5 s, 0 ms and 120 ms after Ctrl+F, which must end the same:
+   before 4 of 16 lines right; after 13 of 16 right, and 3 not:
+     - 3 lines my test marked wrong are right (it expected an empty form; the form has words of its own, untouched);
+     - "one", Ctrl+F again and "two" with no rest at all ends "onetwo" (with rests: "two");
+     - words, Ctrl+A, a letter, with no rest: the Ctrl+A acts before the held letters arrive ("abcz" for "z").
+   Both need keys a hundredth of a second apart. A key held down, capital letters and signs, arrows and Delete inside
+   the words, Enter then Page Down, the cursor in the page box: fast ends as slow.
+
+4. A SECOND Ctrl+F, after the search was used and closed with Escape
+   At a person's speed (letters 120 ms apart, a second or three between the keys; judge4-find6, 10 times each way):
+     before: the old words were typed over 35 times of 40; 5 times they stayed and the new ones were added ("zoodopen")
+             (in a form before: not countable, the cursor is in the form's field)
+     after:  80 of 80 right, long file and form.
+   Letters typed with no rest after that second Ctrl+F (judge4-find7, "a b c "):
+     before: the letters are lost and the two spaces turn the page, 1 to 3: 24 of 24
+     after:  no page is turned in 24 of 24; the letters arrive 9 times, are lost 14 times (the box keeps "zood"),
+             once partly. With 120 ms between Ctrl+F and the letters they arrive (find4, find5).
+   Old words staying when the first words were typed the moment the box took the cursor, then Escape, Ctrl+F and new
+   words 2.5 s later: "zooda b c " 3 of 4 after, 2 of 4 before. So this is as it was. New row G22.
+
+5. Why the fixer's form test failed on the overloaded machine: it presses Escape, Ctrl+F and types at once; that is the
+   case of 4 (the box kept "zood", the first letter was lost, "ood" arrived). With the page's processor alone slowed 6
+   times it did not happen (find4, 5 of 5). The test is right alone and beside one other queue.
+
+6. Around it, after: reader-basics, help-sheets, tabs, view, mark-keys, typed-on-page: 151 of 152; the one is
+   reader-basics.spec.ts:371 (G6's slow-computer test), which fails beside another queue on the base too (known, row
+   G19's notes); alone on ec5ceae8 it passes 6 of 6. Unit tests of src/embed and src/shell 229 of 229; types clean in ui and web.
+
+Verdict: G21 PASSES and G20 PASSES at ec5ceae8. No new harm found: every case that is wrong after was wrong, or worse,
+before. Limits: letters a hundredth of a second after a SECOND Ctrl+F can still be lost (no page turns any more), and old
+words sometimes stay in the box on a second search: row G22.

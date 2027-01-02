@@ -1,0 +1,35 @@
+A36 and A37 at 7161fbe4 (PR 155): the checker's rerun, 2026-12-31 23:05 to 2027-01-01 00:33 UTC
+Linux only (unit tests, and the web build in Chrome). Not run: Windows, Mac, the desktop app.
+The iPhone's copies of both rules are judged apart (evidence/A36-A37-P46-iphone-0c839ffe.txt).
+
+1. The builder's tests fail before and pass after (unit: forms, ai/profile, ai/extras, ai/talk)
+   A36: tests c59e0c3f: 12 fail            -> fix 18bc2054: 1011 pass
+   A37: tests d3fdd816: 12 fail            -> fix 7161fbe4: 1024 pass
+   All unit tests at 7161fbe4: 3,432 pass; one timing test of charts failed while three runs shared the
+   machine and passes alone 16 of 16 (create/chart.test.ts, not a file of this fix).
+
+2. The checker's own headings (files in /mnt/project-files/judge-finds/whose-gap/)
+   judge.two.test.ts   24 pairs of headings that may both be the person, over real boxes:
+                       both ticked 5 of 24 at cb244a63 -> 0 of 24 at 7161fbe4
+   judge.two2.test.ts  written after the fix was seen, so not tuned to:
+                       OTHER  16 headings about somebody else, with and without a tick box beside the
+                              heading: ticked 0 of 16 before and after
+                       OWN    11 forms with one heading that is the person: none lost, 0 of 11
+                       SAME   26 pairs where the second heading repeats the first or adds a word:
+                              both ticked 4 of 26, the same before and after. Three are one heading
+                              printed twice ("Member / Member", "Your details / Your details",
+                              "Applicant" three times), which is filled on purpose: the same person
+                              named twice. One is a leftover, row A38: «مقدم الطلب / مقدم الطلب
+                              المشارك» (applicant and co-applicant) ticks both, while the English
+                              "Applicant / Co-applicant" is right.
+   The seven earlier files (known, own, others2, titles, trades, whose, attack): 747 of 748; the one
+   is «المقر», left asked on purpose by the builder.
+
+3. Click-through on the web build of 7161fbe4 (engine unchanged since cb244a63)
+   scan-fill, wallet, break-forms, learn-details, talk-form, ai-extras, form-fill: 56 of 56 pass.
+   The second judge's 12 upright scanned sheets: 19 ticks, row by row the same as at cb244a63, none
+   under a heading about somebody else. The builder's 8 heading scans: 11 ticks, the same row by row.
+   The four turned sheets were not judged here: this rule is not reached on them (the notice about a
+   turned page comes first, seen at cb244a63), and the probe used waits for a state they never give.
+
+VERDICT: A36 and A37 PASS at 7161fbe4. New small row A38 (Arabic co-applicant).

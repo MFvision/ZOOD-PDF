@@ -1,0 +1,37 @@
+== PR 163's tests (9b33b1f4) on the web build of 3ff0143b, before its fixes
+  ✘   4 e2e/form-fill.spec.ts:231:3 › drop-downs and lists › two rows of a several-choice list clicked at once are both chosen, and a third click takes one back (31.1s)
+  ✘  14 e2e/quit-unsaved.spec.ts:124:3 › a letter typed into a form, then Quit at once (2.2s)
+  ✘  15 e2e/quit-unsaved.spec.ts:124:3 › a letter typed into a form, then Quit at once, on a slow computer (3.3s)
+  ✘  16 e2e/quit-unsaved.spec.ts:135:1 › a stroke the pen has not written yet, then Quit at once (3.8s)
+  ✘  17 e2e/quit-unsaved.spec.ts:148:1 › a page deleted in Organize pages, then Quit at once (3.6s)
+  ✘  18 e2e/quit-unsaved.spec.ts:163:1 › words typed in an edit box that is still open are asked about, and not once they are given up (2.7s)
+  ✘  42 e2e/reader-basics.spec.ts:906:5 › viewing: zoom › an A4 file opens as wide as its room in a window of 1280 by 820 (5.2s)
+  ✘  43 e2e/reader-basics.spec.ts:906:5 › viewing: zoom › an A4 file opens as wide as its room in a window of 1366 by 768 (4.4s)
+  ✘  44 e2e/reader-basics.spec.ts:906:5 › viewing: zoom › an A4 file opens as wide as its room in a window of 1400 by 1000 (4.3s)
+  ✘  45 e2e/reader-basics.spec.ts:906:5 › viewing: zoom › an A4 file opens as wide as its room in a window of 1280 by 820, on a slow computer too (11.0s)
+  10 failed
+  50 passed (6.5m)
+== PR 163 at 9b33b1f4 (its fixes): its own specs and the first neighbours
+  72 passed (7.1m)
+== PR 163: G6 and G7 tests of 8b86f34e on the web build of 3ff0143b (before the fixes); G6 test 3 repeats
+  ✘  1 e2e/page-panel.spec.ts:38:1 › a page turned from the page panel while Comment is open leaves the marking toolbar and the panel there (8.9s)
+  ✘  2 e2e/page-panel.spec.ts:51:1 › the page panel is as it was left when another open file comes back on screen (8.4s)
+    Error: expect(locator).toBeVisible() failed
+    expect(locator).toHaveAttribute(expected) failed
+  2 failed
+  ✘  1 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (10.9s)
+  ✘  2 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (11.8s)
+  ✘  3 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (11.5s)
+  3 failed
+== PR 163 at 8b86f34e (all five fixes): own specs; G6 test 6 repeats
+  ✘  1 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (54.4s)
+  ✘  2 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (52.6s)
+  ✘  3 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (57.9s)
+  ✘  6 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (59.5s)
+  4 failed
+  2 passed (5.2m)
+  ✘  24 e2e/reader-basics.spec.ts:318:1 › End and Home pressed while Page Up or Page Down still glides are not lost, on a slow computer (55.3s)
+  1 failed
+  62 passed (7.9m)
+== PR 163 at 8b86f34e: neighbours, part 2
+  66 passed (6.6m)

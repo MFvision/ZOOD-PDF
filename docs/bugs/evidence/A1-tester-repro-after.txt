@@ -1,0 +1,16 @@
+inlineInline-before      Contract value 12750 riyals / Second paragraph stays
+inlineInline-addtext     ADDED NOTE / Contract value 12750 riyals / Second paragraph stays
+inlineInline-edit        Contract value 99999 riyals / Second paragraph stays
+inlineInline-ocr         Contract value 12750 riyals / Second paragraph stays / recognized
+inlineShared-before      Contract value 12750 riyals / Second paragraph stays
+inlineShared-addtext     ADDED NOTE / Contract value 12750 riyals / Second paragraph stays
+inlineShared-edit        Contract value 99999 riyals / Second paragraph stays
+inlineShared-ocr         Contract value 12750 riyals / Second paragraph stays / recognized
+refShared-before         Contract value 12750 riyals / Second paragraph stays
+refShared-addtext        ADDED NOTE / Contract value 12750 riyals / Second paragraph stays
+refShared-edit           Contract value 99999 riyals / Second paragraph stays
+refShared-ocr            Contract value 12750 riyals / Second paragraph stays / recognized
+inherited-before         Contract value 12750 riyals / Second paragraph stays
+inherited-addtext        ADDED NOTE / Contract value 12750 riyals / Second paragraph stays
+inherited-edit           Contract value 99999 riyals / Second paragraph stays
+inherited-ocr            Contract value 12750 riyals / Second paragraph stays / recognized

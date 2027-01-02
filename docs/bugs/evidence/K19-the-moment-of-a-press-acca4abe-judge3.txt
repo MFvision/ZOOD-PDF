@@ -1,0 +1,77 @@
+Third judge, 2026-12-31 18:24 UTC. PR 157 at acca4abe (six lines in remote/server.rs after 5c4daba2). Linux only.
+
+The gap: PC control switched off in the very moment a phone's press arrives. Read at 5c4daba2, then hit on purpose:
+judge_k19_the_switch_thrown_in_the_moment_of_a_press (judge_remote.rs in /mnt/project-files/judge3/): 600 rounds on one
+phone, the switch thrown from another thread 0 to 790 microseconds after the press is sent; after each round the
+button must be up. Nine runs on each commit (5,400 rounds each):
+
+  before, 5c4daba2: the button was left down 5 times, in 3 of 9 runs, each time as [Release, Press]
+  after,  acca4abe: the button was left down 0 times in 9 runs
+
+First three runs of each:
+== acca4abe
+JUDGE the switch in the moment of a press: 600 rounds, 491 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.44s
+JUDGE the switch in the moment of a press: 600 rounds, 484 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.42s
+JUDGE the switch in the moment of a press: 600 rounds, 480 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.32s
+== 5c4daba2
+JUDGE the switch in the moment of a press: 600 rounds, 478 presses reached the computer, the button left down in 1 of them: [(495, ["\"Release\"", "\"Press\""])]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.49s
+error: test failed, to rerun pass `--lib`
+JUDGE the switch in the moment of a press: 600 rounds, 471 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.46s
+JUDGE the switch in the moment of a press: 600 rounds, 495 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.29s
+restored
+
+Six more runs of each:
+== acca4abe
+JUDGE the switch in the moment of a press: 600 rounds, 513 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.74s
+JUDGE the switch in the moment of a press: 600 rounds, 496 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.25s
+JUDGE the switch in the moment of a press: 600 rounds, 485 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.27s
+JUDGE the switch in the moment of a press: 600 rounds, 489 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.45s
+JUDGE the switch in the moment of a press: 600 rounds, 485 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.49s
+JUDGE the switch in the moment of a press: 600 rounds, 514 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 22.09s
+== 5c4daba2
+JUDGE the switch in the moment of a press: 600 rounds, 479 presses reached the computer, the button left down in 1 of them: [(508, ["\"Release\"", "\"Press\""])]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.84s
+error: test failed, to rerun pass `--lib`
+JUDGE the switch in the moment of a press: 600 rounds, 480 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.17s
+JUDGE the switch in the moment of a press: 600 rounds, 442 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.39s
+JUDGE the switch in the moment of a press: 600 rounds, 463 presses reached the computer, the button left down in 3 of them: [(106, ["\"Release\"", "\"Press\""]), (187, ["\"Release\"", "\"Press\""]), (322, ["\"Release\"", "\"Press\""])]
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.55s
+error: test failed, to rerun pass `--lib`
+JUDGE the switch in the moment of a press: 600 rounds, 523 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.56s
+JUDGE the switch in the moment of a press: 600 rounds, 507 presses reached the computer, the button left down in 0 of them: []
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 412 filtered out; finished in 21.54s
+restored
+
+Neighbours at acca4abe (remote tests with the tester's and the judge's cases, the whole library, real page x real server):
+test remote::tests::judge_a_new_code_during_an_open_question_asks_about_the_next_phone ... ok
+test remote::tests::judge_an_open_question_lets_no_other_phone_in_on_its_code ... ok
+test remote::tests::judge_a_refused_phone_back_is_not_asked_about_again ... ok
+test remote::tests::judge_k18_how_much_of_a_long_copy_reaches_the_clipboard ... ok
+test remote::tests::judge_k19_another_phone_leaving_does_not_end_the_drag ... ok
+test remote::tests::judge_k19_the_switch_lets_go_at_once_and_only_once ... ok
+test remote::tests::judge_pc_control_switched_off_in_the_middle_of_a_drag ... ok
+test remote::tests::judge_what_a_phone_says_it_was ... ok
+test remote::tests::judge_k18_a_two_million_letter_arabic_copy_is_taken_whole ... ok
+test result: ok. 98 passed; 0 failed; 4 ignored; 0 measured; 310 filtered out; finished in 9.02s
+test cloud::tests::a_failed_redemption_says_why_in_the_providers_words ... ok
+test library::tests::an_unreadable_folder_is_reported_and_the_walk_carries_on ... FAILED
+test result: FAILED. 400 passed; 1 failed; 11 ignored; 0 measured; 0 filtered out; finished in 10.64s
+error: test failed, to rerun pass `--lib`
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 411 filtered out; finished in 32.45s
+(library::...unreadable_folder fails only because this container runs as root)
+The phone page and the interface are the same as at 5c4daba2 (acca4abe changes server.rs only).

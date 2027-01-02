@@ -1,0 +1,77 @@
+L169 and L209 (tables without lines turned into Word and Excel), branch filled-columns, tip 1d6acf1c on dd8730ab
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02, Linux only. Nothing run on Windows, a Mac or an iPhone.
+Bundles: /mnt/project-files/fix-branches-1231/filled-columns/ (filled-columns-on-dd8730ab.bundle = the first four commits,
+filled-columns-2-on-dd8730ab.bundle = all six). Builder: "Make ZOOD fast and light". Engine only: tables/columns.rs, tables/titled.rs,
+tests in tables/drawn/names.rs. My tools and results: /mnt/project-files/judge3/l169/.
+
+VERDICT: both rows PASS WITH LIMITS. Join all six commits together. What is left is in a row of its own.
+
+1. Each row's own test fails on the commit before its repair and passes on it (cargo test -p warraq-core --lib tables::drawn::names)
+   92f4c30f (test, L169)            7 passed, 1 failed: the_name_of_a_table_is_not_parted_over_a_first_row_of_two_lines
+   9330613c (repair, L169)          8 passed
+   85adb7ec (test, L209)            9 passed, 1 failed: a_name_that_fills_its_column_does_not_run_into_the_next_one
+   3f8d2c84 (repair, L209)          10 passed (with the guard a_note_over_two_columns_is_not_cut_at_a_blank)
+   70117f2c (test, L209 part two)   10 passed, 1 failed: titles_of_two_lines_stay_one_row_over_names_that_fill_their_column
+   1d6acf1c (repair, part two)      11 passed
+
+2. Neighbours at the tip 1d6acf1c
+   every unit test of the engine's own crate: 267 passed, 3 ignored
+   suites edit_columns 3, edit_web_table 4, undrawn_spaces 2, text_blocks 62, mixed_lines 13, paragraph_reach 3: all passed
+   clippy with CI's Rust (1.100.1) on warraq-core: clean. cargo fmt --check: clean. The engine builds for the browser (wasm32).
+   the repository's browser tests export.spec.ts and export-office.spec.ts on a build of the tip: 12 passed
+   with the Mac app's engine (PDFium draws): the table tests, 81 passed; 280 of my sheets asked both ways (with PDFium drawing and without), 5,320 answers: none differs
+
+3. The finder's two files for L169 (judge-finds/l108-judge-edit/), engine answers and the real Export tool to Excel
+   xfirst-ar-10     before: the line over the table is run into the titles ("الإيجارات المحصلة في الوحدة | الربع الثالث الدور | ...")
+                    tip: the line by itself, then the titles, then every row
+   y2-xfirst-ar-24  before: no table at all, nine lines of text; tip: the line, the titles, and each row whole (6 rows in Excel)
+
+4. My own sheets, made after reading the repair, with seeds nobody used. A page is right when every typed row comes out as one
+   row with the same cells (export.tables; scorer scj.mjs of the second judge). Three engines: before (dd8730ab), the first four
+   commits (3f8d2c84), the tip (1d6acf1c).
+                                                              pages right               rows right
+   set (maker, seed, pages)                                   before  four   tip        before      tip
+   fit   names column fitted to its longest name (mine)       118     128    128 /160   923         975 /1138
+   fitp  the same, only the room programs leave (mine)        143     155    155 /160   1063        1144 /1159
+   fitt  the same under titles of two or three lines (mine)   42      44     46  /80    537         559 /612
+   fill  openpyxl sheets with tight name columns (mine)       135     135    135 /160   1058        1058 /1168
+   nx    Excel sheets, the editing judge's maker, new seed    117     117    117 /160   1372        1386 /1521
+   capnx the same with a line over the table                  63      63     65  /96    941         952 /1046
+   nw    Word tables through LibreOffice, new seed            78      79     79  /100   690         702 /743
+   own   tables printed by Chrome (second judge's maker)      136     136    136 /192   1300        1300 /1519
+   same  the OPPOSITE list (below)                            95      95     95  /120   917         917 /1079
+   all 1,228 pages: 927 right before, 956 at the tip; 38 pages have more rows right (29 of them became whole), none has fewer; a page right before and wrong after: none.
+
+   The row's own fault, sharply. "fit" and "fitp" are sheets whose names column was fitted to its longest name, as a double-click
+   on the column's edge does (two passes through LibreOffice: measure the longest name on the paper, then set the column to it
+   plus a small room). LibreOffice's own fitting leaves 0.2 cm, Excel's about 0.1 cm.
+      Arabic, room 0.1 to 0.2 cm (what programs leave), 119 sheets:   before 96 right    tip 117 right
+      Arabic, room 0 to 0.05 cm (tighter than any program), 41:       before 22          tip 23
+      English, room 0.1 to 0.2 cm, 115 sheets:                        before 106         tip 106   (not touched by the repair)
+      English, room 0 to 0.05 cm, 45:                                 before 37          tip 37
+   The wrong Arabic pages before are the row's own two kinds: "الجبيل للخدمات البحرية8298" in one cell (7 + 15 pages), or the whole
+   table as lines of text (6 + 10 pages).
+
+   The opposite list ("same", 120 sheets): a column whose entries begin with the same word, some of them that word alone
+   ("Flat", "Flat 12"; "عبدالله", "عبدالله الحربي"; "Paid", "Paid late"), in seven fonts, the widest spaces among them. The new rule
+   could have cut such an entry in two. It does not: all 120 answers are the same before and after.
+
+5. Other files: export.tables of every page, before against the tip
+   71 real and sample PDFs, 383 pages: none differs.  492 PDFs of my earlier rows (Arabic and English letters, forms, web pages,
+   LibreOffice and Chrome), 1,072 pages: none differs.
+
+6. Through the real Export tool in the browser (32 sheets: 24 of fitp, 6 of fitt, the finder's two), Excel and Word, both builds
+   Excel: fitp 22 of 24 files right before, 24 of 24 at the tip (rows 159, then 169 of 169); fitt 4 of 6 on both.
+   Word: the same tables and the same two files mended (rows 153, then 163 of 169; the six rows my reader misses on both sides are
+   the lines over a table, which Word's file keeps in a text box: they are in the file).
+
+LIMITS, written into the rows
+ - English sheets with a fitted names column are as before: 9 of 115 wrong at the room programs leave (a word of the next column
+   against the name: "Najd Trading CompanyAbha | 8,925"). The row's measure named them (7 of 160); the repair is for Arabic.
+ - An Arabic names column narrower than a program's own fitting (set by hand to the very edge of the longest name): 18 of 41 wrong,
+   19 before.
+ - Column titles of two or three lines over fitted names: 46 of 80 right (42 before); 24 of the 34 wrong pages have only the
+   titles' row wrong. That is L108's kind, older, in both languages.
+ - Real Excel and real Word were not opened; the sheets were printed by LibreOffice, not by Excel.
+Seen, same before and after, not part of these rows: in sheets set in Noto Naskh Arabic bold the title «المستحق» is read «المستجق»
+(4 of 9 such sheets): the file gives that letter no code and ZOOD's guess is the wrong one. To be measured and filed by itself.

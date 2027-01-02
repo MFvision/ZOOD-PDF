@@ -1,0 +1,25 @@
+Fourth judge. The joined version 1.0 (PR 165) at 00faca8d, rerun asked by the joiner 2027-01-01 03:37 UTC.
+It holds PR 163 up to be67b43c and the page turns at e19606bc; both touch embed/readingKeys.ts (joined by git) and
+EmbedViewer.tsx (joined by hand in 3cf2f939 and 2987134a). Engine and web app built here from 00faca8d, Linux, Chromium.
+Run 03:50 to 04:46 UTC, two browsers at a time unless said.
+
+My own tests (the right answer is the same move made slowly or late):
+  judge4-glide    (wheel and keys while the pages glide to a page asked for, G16)        15 of 15
+  judge4-early2   (keys in the first moments after a file shows, G15)                    42 of 42
+  judge4-strip4   (one page at a time, Arabic: the page a file opens on, G17), 5 times   40 of 40
+  judge4-strip5   (one page at a time: a second move soon after a turn, G14)            140 of 140
+  judge4-keys4    (one page at a time, processor slowed 4 times, G18's case)             44 of 44
+The repository's own: reader-basics, tabs, view: 89 of 90; unit tests of src/embed 207 of 207.
+
+The one that failed: reader-basics.spec.ts:408, "a place searched for on another page shows that page alone too"
+(G14's test): the page is 951 px off the middle when the test looks.
+  alone, one browser, 00faca8d:                 12 of 12
+  three browsers at once, 00faca8d:             27 of 30 (off by 306, 951, 1009 px)
+  three browsers at once, be67b43c (PR 163):    25 of 30 (off by 60, 60, 202, 951, 981 px)
+So it fails as often on the piece's own commit: not from the joining. The test looks the moment one page is in the
+window; on a busy machine the page is then still on its way. Whether it always comes to rest in the middle a moment
+later I did not measure for a search; for keys, the wheel and the page box judge4-strip5 looks 2.8 s later and finds
+it in the middle 140 of 140.
+
+Verdict: nothing found that the joining broke in the page turns or in "one page at a time".
+Still owed: the phone converter comparison, when converter.js is built from the joined export code (with PR 171).

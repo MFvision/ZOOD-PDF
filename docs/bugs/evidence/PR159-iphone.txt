@@ -1,0 +1,51 @@
+== run 52974972806: 5fc933fe failure failed steps: Unit tests on a simulator; Shared files in the app
+	 Executed 6 tests, with 0 failures (0 unexpected) in 4.029 (4.033) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 3.115 (3.118) seconds
+	 Executed 91 tests, with 57 failures (0 unexpected) in 58.795 (61.503) seconds
+	 Executed 91 tests, with 57 failures (0 unexpected) in 58.795 (61.504) seconds
+Test Case '-[PDFEditorTests.FormAutofillTests testABirthDateIsWrittenAsTheFieldAsks]' failed (0.611 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testANumberLongerThanItsFieldIsNeverCutNorOverflows]' failed (0.217 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsFieldIsNeverOfferedMyDetails]' failed (0.064 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAutofillDoesNotWriteADateTheFormRefuses]' failed (0.108 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFieldsOnOneLineEachTakeTheirOwnDetail]' failed (0.230 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFillFormDoesNotSaveADateTheFormRefuses]' failed (0.131 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWritesValuesThatReadBackAndLeavesTheFileUntilSave]' failed (0.974 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (25.114 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (38.795 seconds).
+== run 52978031809: 5f851c43 failure failed steps: Unit tests on a simulator; Shared files in the app
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.502 (0.506) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.043 (0.083) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.647 (2.115) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 3.573 (3.576) seconds
+Test Case '-[PDFEditorTests.AnnotateTests testAMarkLeavesThePrintedArabicAsItWas]' failed (2.791 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' failed (73.978 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' failed (86.020 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' failed (34.719 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' failed (89.772 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (15.345 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (26.377 seconds).
+== run 52985215272: 75102945 failure failed steps: Shared files in the app
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.063 (0.070) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.657 (0.803) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 2.096 (2.100) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 4.546 (4.550) seconds
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' failed (299.883 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (56.008 seconds).
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOnThePageAreKept]' failed (94.909 seconds).
+== run 52992927307: c8c97f63 failure failed steps: 
+-- run 52985215272 at 75102945: Executed 112 tests, with 0 failures (unit tests step green; the run is red only at 'Shared files in the app')
+
+== engine halves rerun by the checker on Linux
+== tool_forms at 89cc6a8c (H11 test, before its fix)
+test filled_by_name_a_choice_fills_in_what_follows_from_it ... FAILED
+test filled_by_name_a_form_runs_the_functions_the_document_holds ... FAILED
+test result: FAILED. 9 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+error: test failed, to rerun pass `-p warraq-core --test tool_forms`
+== tool_forms at e949c37e (H11 fix)
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+== tool_forms at e9bb30dc (tick test, before its fix)
+test filled_by_name_a_tick_and_other_letters_are_drawn ... FAILED
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+error: test failed, to rerun pass `-p warraq-core --test tool_forms`
+== tool_forms at 75102945 (tick fix)
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s

@@ -1,0 +1,37 @@
+L63 (a Library hit whose file became shorter leaves the next file opened at the old hit's place)
+Verdict of the first judge (the checker), written 2027-01-01 08:02 UTC.  PASS at 902533de.  Linux only (web build, Chromium).
+
+What was judged
+  tests   af7da1a0   (on version 1.0 at 7574fe4d)
+  repair  902533de   (packages/ui/src/ai/AiPanel.tsx, packages/ui/src/state/AppContext.tsx)
+  Engine for both trees: built from 7574fe4d (the repair does not touch the engine).
+  The same commits also repair a second fault of the same kind: a citation in the AI chat
+  of a file that has become shorter.
+
+1. The builder's tests, before and after
+  before (af7da1a0)  its three tests, 3 times each:  9 of 9 FAIL
+  after  (902533de)  the same:                       9 of 9 pass, then 15 of 15 more
+
+2. My own tries (/mnt/project-files/judge-finds/l63/judge-l63.spec.ts)
+  Sound tries: JL-A (the next file 300 ms and 2000 ms after the hit), JL-C, JL-D (Library);
+  JA-A (a citation, the page left at nothing, 40 and 123), JA-D, JA-E (AI chat).
+  before  5 of 9 wrong: JL-A 300 and 2000 (the next file opens at "Page 3 of 50", 2,443 px down);
+          JA-A left 40 stays at 40; left 123 lands at 95; JA-D 40.  4 right (JL-C, JL-D, JA-A nothing, JA-E).
+  after   9 of 9 right, then 14 of 14 more.
+  Two of my tries are not sound and are not counted: JL-A at 0 ms shows row L77's fault, not this one;
+  JA-C fails on both trees because a chat's answer is kept with its own tab (as it should be).
+
+3. The other judges' tries
+  the third judge's one-page-file test and the computer judge's "M 6000" and "M 25000":
+  before  3 of 3 FAIL (the next file: "Page 3 of 50, 2443 px down")
+  after   3 of 3 pass ("Page 1 of 1", then the next file "Page 1 of 50, 10 px down")
+
+4. Neighbouring browser tests on the repaired tree
+  home, ai-chat, tabs, library, reading-pages, lifecycle: 71 passed, 0 failed (11.1 min).
+  The builder named two neighbouring failures of its own runs (K2 = row L62, and home.spec
+  "is one no PDF can be made of" = row L102).  Neither failed here: the home test passed (10.9 s),
+  once.  Once is not proof that L102 is gone: it stays open with its builder.
+
+Not done
+  Not run on Windows, a Mac or the desktop app; the repair is in the shared interface.
+  Nothing was changed in the repository by me; my spec was copied into a scratch worktree and removed.

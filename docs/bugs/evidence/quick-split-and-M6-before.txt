@@ -1,0 +1,142 @@
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../packages/ui/vite/cloudConfig" without a file extension (vite.config.ts:6:29). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/embedPatches" without a file extension (vite.config.ts:7:51). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/notices" without a file extension (vite.config.ts:8:25). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/ocrModels" without a file extension (vite.config.ts:9:27). Add the file extension
+[WebServer]   - import "./pwa" without a file extension (vite.config.ts:10:31). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:3:39). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:4:34). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 8 tests using 3 workers
+
+ar box shows 13
+  ✘  2 e2e/break/b3.spec.ts:39:2 › ar › Q3 split size: clear the box, type 5 (1.6s)
+en files 1 Split into files
+en5.pdf
+Done: en5 (part) 1.pdf
+
+All done. This window closes by itself.
+
+Close
+  ✓  3 e2e/break/b3.spec.ts:40:2 › en › Q4 ranges past the end, "1-2 , 9" and gaps: told? (3.9s)
+ar files 1 تقسيم الملف
+ar5.pdf
+اكتمل: ar5 (جزء) 1.pdf
+
+تم كل شيء. تُغلق هذه النافذة من تلقاء نفسها.
+
+إغلاق
+  ✓  4 e2e/break/b3.spec.ts:40:2 › ar › Q4 ranges past the end, "1-2 , 9" and gaps: told? (3.6s)
+en said: All done. This window closes by itself.
+  ✘  1 e2e/break/b3.spec.ts:38:2 › en › Q2 split 620 pages, one page each: every page is in a file (10.6s)
+  ✓  6 e2e/break/b6.spec.ts:14:2 › en › M6 Ctrl+Y redoes a mark (5.3s)
+en box shows 13
+  ✘  7 e2e/break/b3.spec.ts:39:2 › en › Q3 split size: clear the box, type 5 (1.4s)
+ar said: تم كل شيء. تُغلق هذه النافذة من تلقاء نفسها.
+  ✘  5 e2e/break/b3.spec.ts:38:2 › ar › Q2 split 620 pages, one page each: every page is in a file (10.3s)
+  ✓  8 e2e/break/b6.spec.ts:14:2 › ar › M6 Ctrl+Y redoes a mark (4.2s)
+
+
+  1) e2e/break/b3.spec.ts:38:2 › en › Q2 split 620 pages, one page each: every page is in a file ───
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 620
+    Received: 500
+
+      36 |  const run=(page:any,n=1)=>page.getByRole('button',{name:say(l,'quick.run',{count:n})});
+      37 |  test('Q1 extract typed 2,4 then run',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q1'+l);const i=page.locator('.quick-options input.text-input[dir=ltr]').first();await i.fill('٢، ٤');await page.waitForTimeout(700);await page.screenshot({path:`/tmp/br-out/q1-${l}.png`});await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);await page.waitForTimeout(500);const f=(await import('node:fs')).readdirSync(OUT).filter(x=>x.startsWith('q1'+l+'__'))[0]!;expect(order(OUT+'/'+f)).toEqual([2,4]);});
+    > 38 |  test('Q2 split 620 pages, one page each: every page is in a file',async({page})=>{await win(page,l,'quick=1',['en620.pdf'],'split','q2'+l);await page.waitForTimeout(800);await run(page).click();await expect.poll(async()=>(await calls(page,'quick_outcome')).length,{timeout:50000}).toBe(1);console.log(l,'said:',await page.locator('.quick-summary').innerText().catch(()=>'closed'));expect((await calls(page,'batch_write')).length).toBe(620);});
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                ^
+      39 |  test('Q3 split size: clear the box, type 5',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q3'+l);const i=page.locator('input[type=number]');await i.click();await i.press('End');await i.press('Backspace');await i.press('3');console.log(l,'box shows',await i.inputValue());expect(await i.inputValue()).toBe('3');});
+      40 |  test('Q4 ranges past the end, "1-2 , 9" and gaps: told?',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q4'+l);await page.locator('input[type=radio]').nth(1).check();await page.locator('.quick-options input[dir=ltr]').fill('1-2, 9-12');await run(page).click();await page.waitForTimeout(2500);console.log(l,'files',(await calls(page,'batch_write')).length,await page.locator('main').innerText().catch(()=>'')); });
+      41 |  test('Q5 extract page 9 of 5: clear answer',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q5'+l);await page.locator('.quick-options input[dir=ltr]').first().fill('9');await run(page).click();await page.waitForTimeout(2500);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));});
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b3.spec.ts:38:432
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b3-en-Q2-split-620-pages-o-bff4f-ach-every-page-is-in-a-file/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b3-en-Q2-split-620-pages-o-bff4f-ach-every-page-is-in-a-file/error-context.md
+
+    Error Context: ../../../../../tmp/br-out/b3-en-Q2-split-620-pages-o-bff4f-ach-every-page-is-in-a-file/error-context.md
+
+  2) e2e/break/b3.spec.ts:39:2 › en › Q3 split size: clear the box, type 5 ─────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "3"
+    Received: "13"
+
+      37 |  test('Q1 extract typed 2,4 then run',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q1'+l);const i=page.locator('.quick-options input.text-input[dir=ltr]').first();await i.fill('٢، ٤');await page.waitForTimeout(700);await page.screenshot({path:`/tmp/br-out/q1-${l}.png`});await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);await page.waitForTimeout(500);const f=(await import('node:fs')).readdirSync(OUT).filter(x=>x.startsWith('q1'+l+'__'))[0]!;expect(order(OUT+'/'+f)).toEqual([2,4]);});
+      38 |  test('Q2 split 620 pages, one page each: every page is in a file',async({page})=>{await win(page,l,'quick=1',['en620.pdf'],'split','q2'+l);await page.waitForTimeout(800);await run(page).click();await expect.poll(async()=>(await calls(page,'quick_outcome')).length,{timeout:50000}).toBe(1);console.log(l,'said:',await page.locator('.quick-summary').innerText().catch(()=>'closed'));expect((await calls(page,'batch_write')).length).toBe(620);});
+    > 39 |  test('Q3 split size: clear the box, type 5',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q3'+l);const i=page.locator('input[type=number]');await i.click();await i.press('End');await i.press('Backspace');await i.press('3');console.log(l,'box shows',await i.inputValue());expect(await i.inputValue()).toBe('3');});
+         |                                                                                                                                                                                                                                                                                                                                ^
+      40 |  test('Q4 ranges past the end, "1-2 , 9" and gaps: told?',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q4'+l);await page.locator('input[type=radio]').nth(1).check();await page.locator('.quick-options input[dir=ltr]').fill('1-2, 9-12');await run(page).click();await page.waitForTimeout(2500);console.log(l,'files',(await calls(page,'batch_write')).length,await page.locator('main').innerText().catch(()=>'')); });
+      41 |  test('Q5 extract page 9 of 5: clear answer',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q5'+l);await page.locator('.quick-options input[dir=ltr]').first().fill('9');await run(page).click();await page.waitForTimeout(2500);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));});
+      42 |  test('Q6 locked file extract asks password, wrong then right',async({page})=>{await win(page,l,'quick=1',['locked.pdf'],'extract','q6'+l);await page.waitForTimeout(500);await page.locator('.quick-options input[dir=ltr]').first().fill('2');await run(page).click();await page.waitForTimeout(1200);const pw=page.locator('input[type=password]');await pw.fill('bad');await run(page).click();await page.waitForTimeout(1200);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));await pw.fill('secret');await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);});
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b3.spec.ts:39:320
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b3-en-Q3-split-size-clear-the-box-type-5/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b3-en-Q3-split-size-clear-the-box-type-5/error-context.md
+
+    Error Context: ../../../../../tmp/br-out/b3-en-Q3-split-size-clear-the-box-type-5/error-context.md
+
+  3) e2e/break/b3.spec.ts:38:2 › ar › Q2 split 620 pages, one page each: every page is in a file ───
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 620
+    Received: 500
+
+      36 |  const run=(page:any,n=1)=>page.getByRole('button',{name:say(l,'quick.run',{count:n})});
+      37 |  test('Q1 extract typed 2,4 then run',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q1'+l);const i=page.locator('.quick-options input.text-input[dir=ltr]').first();await i.fill('٢، ٤');await page.waitForTimeout(700);await page.screenshot({path:`/tmp/br-out/q1-${l}.png`});await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);await page.waitForTimeout(500);const f=(await import('node:fs')).readdirSync(OUT).filter(x=>x.startsWith('q1'+l+'__'))[0]!;expect(order(OUT+'/'+f)).toEqual([2,4]);});
+    > 38 |  test('Q2 split 620 pages, one page each: every page is in a file',async({page})=>{await win(page,l,'quick=1',['en620.pdf'],'split','q2'+l);await page.waitForTimeout(800);await run(page).click();await expect.poll(async()=>(await calls(page,'quick_outcome')).length,{timeout:50000}).toBe(1);console.log(l,'said:',await page.locator('.quick-summary').innerText().catch(()=>'closed'));expect((await calls(page,'batch_write')).length).toBe(620);});
+         |                                                                                                                                                                                                                                                                                                                                                                                                                                                ^
+      39 |  test('Q3 split size: clear the box, type 5',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q3'+l);const i=page.locator('input[type=number]');await i.click();await i.press('End');await i.press('Backspace');await i.press('3');console.log(l,'box shows',await i.inputValue());expect(await i.inputValue()).toBe('3');});
+      40 |  test('Q4 ranges past the end, "1-2 , 9" and gaps: told?',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q4'+l);await page.locator('input[type=radio]').nth(1).check();await page.locator('.quick-options input[dir=ltr]').fill('1-2, 9-12');await run(page).click();await page.waitForTimeout(2500);console.log(l,'files',(await calls(page,'batch_write')).length,await page.locator('main').innerText().catch(()=>'')); });
+      41 |  test('Q5 extract page 9 of 5: clear answer',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q5'+l);await page.locator('.quick-options input[dir=ltr]').first().fill('9');await run(page).click();await page.waitForTimeout(2500);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));});
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b3.spec.ts:38:432
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b3-ar-Q2-split-620-pages-o-3e801-ach-every-page-is-in-a-file/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b3-ar-Q2-split-620-pages-o-3e801-ach-every-page-is-in-a-file/error-context.md
+
+    Error Context: ../../../../../tmp/br-out/b3-ar-Q2-split-620-pages-o-3e801-ach-every-page-is-in-a-file/error-context.md
+
+  4) e2e/break/b3.spec.ts:39:2 › ar › Q3 split size: clear the box, type 5 ─────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "3"
+    Received: "13"
+
+      37 |  test('Q1 extract typed 2,4 then run',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q1'+l);const i=page.locator('.quick-options input.text-input[dir=ltr]').first();await i.fill('٢، ٤');await page.waitForTimeout(700);await page.screenshot({path:`/tmp/br-out/q1-${l}.png`});await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);await page.waitForTimeout(500);const f=(await import('node:fs')).readdirSync(OUT).filter(x=>x.startsWith('q1'+l+'__'))[0]!;expect(order(OUT+'/'+f)).toEqual([2,4]);});
+      38 |  test('Q2 split 620 pages, one page each: every page is in a file',async({page})=>{await win(page,l,'quick=1',['en620.pdf'],'split','q2'+l);await page.waitForTimeout(800);await run(page).click();await expect.poll(async()=>(await calls(page,'quick_outcome')).length,{timeout:50000}).toBe(1);console.log(l,'said:',await page.locator('.quick-summary').innerText().catch(()=>'closed'));expect((await calls(page,'batch_write')).length).toBe(620);});
+    > 39 |  test('Q3 split size: clear the box, type 5',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q3'+l);const i=page.locator('input[type=number]');await i.click();await i.press('End');await i.press('Backspace');await i.press('3');console.log(l,'box shows',await i.inputValue());expect(await i.inputValue()).toBe('3');});
+         |                                                                                                                                                                                                                                                                                                                                ^
+      40 |  test('Q4 ranges past the end, "1-2 , 9" and gaps: told?',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'split','q4'+l);await page.locator('input[type=radio]').nth(1).check();await page.locator('.quick-options input[dir=ltr]').fill('1-2, 9-12');await run(page).click();await page.waitForTimeout(2500);console.log(l,'files',(await calls(page,'batch_write')).length,await page.locator('main').innerText().catch(()=>'')); });
+      41 |  test('Q5 extract page 9 of 5: clear answer',async({page})=>{await win(page,l,'quick=1',[l+'5.pdf'],'extract','q5'+l);await page.locator('.quick-options input[dir=ltr]').first().fill('9');await run(page).click();await page.waitForTimeout(2500);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));});
+      42 |  test('Q6 locked file extract asks password, wrong then right',async({page})=>{await win(page,l,'quick=1',['locked.pdf'],'extract','q6'+l);await page.waitForTimeout(500);await page.locator('.quick-options input[dir=ltr]').first().fill('2');await run(page).click();await page.waitForTimeout(1200);const pw=page.locator('input[type=password]');await pw.fill('bad');await run(page).click();await page.waitForTimeout(1200);console.log(l,(await page.locator('main').innerText()).replace(/\n/g,' | '));await pw.fill('secret');await run(page).click();await expect.poll(async()=>(await calls(page,'batch_write')).length).toBe(1);});
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b3.spec.ts:39:320
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b3-ar-Q3-split-size-clear-the-box-type-5/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b3-ar-Q3-split-size-clear-the-box-type-5/error-context.md
+
+    Error Context: ../../../../../tmp/br-out/b3-ar-Q3-split-size-clear-the-box-type-5/error-context.md
+
+  4 failed
+    e2e/break/b3.spec.ts:38:2 › en › Q2 split 620 pages, one page each: every page is in a file ────
+    e2e/break/b3.spec.ts:39:2 › en › Q3 split size: clear the box, type 5 ──────────────────────────
+    e2e/break/b3.spec.ts:38:2 › ar › Q2 split 620 pages, one page each: every page is in a file ────
+    e2e/break/b3.spec.ts:39:2 › ar › Q3 split size: clear the box, type 5 ──────────────────────────
+  4 passed (17.7s)

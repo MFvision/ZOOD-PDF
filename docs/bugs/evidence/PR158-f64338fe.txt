@@ -1,0 +1,25 @@
+== PR 158: new tabs test at f64338fe with embedPatches.ts of a053e10e (before the fix), 6 repeats
+  ✘  1 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (7.2s)
+  ✓  2 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (6.7s)
+  ✘  3 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (6.0s)
+  ✓  4 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (7.0s)
+  ✘  5 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (8.3s)
+  ✘  6 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (7.2s)
+    +   "Viewport state not found for document: doc-1798732480554-88ytxo107",
+    +   "Viewport state not found for document: doc-1798732482542-211pl0dl4",
+    +   "Viewport state not found for document: doc-1798732483017-t55coxdzj",
+    +   "Viewport state not found for document: doc-1798732496176-5wn8v820m",
+    +   "Viewport state not found for document: doc-1798732513049-ryhali6bi",
+    +   "Viewport state not found for document: doc-1798732522305-noncn8p1c",
+  4 failed
+  2 passed (49.9s)
+== PR 158 at f64338fe (the fix), 6 repeats
+  ✓  1 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (7.8s)
+  ✓  2 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (6.8s)
+  ✓  3 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (5.9s)
+  ✓  4 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (5.5s)
+  ✓  5 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (5.6s)
+  ✓  6 e2e/tabs.spec.ts:140:1 › a tab left the moment its pages are laid out leaves no error behind (6.1s)
+  6 passed (44.4s)
+== PR 158 at f64338fe: neighbours
+  108 passed (33.2m)

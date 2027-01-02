@@ -1,0 +1,119 @@
+Row L145. The engine's tests run with PDFium drawing, as the Windows and Mac app draws.
+Run by the joining thread ("Put ZOOD version 1.0 together") on version 1.0 at bd87a386, Linux, entered 2027-01-01 11:10 UTC.
+Command (its script /mnt/project-files/v1-checks/corepdfium.sh):
+  cargo test --no-fail-fast --manifest-path packages/core/Cargo.toml -p warraq-render -p warraq-core --features warraq-core/pdfium
+Result: 587 passed, 61 failed, 4 ignored (52 test groups). With our own drawing all 1,179 pass (its word).
+The whole log: /mnt/project-files/v1-checks/pdfium-bd87a386.log (103 KB, not committed).
+
+NOT rerun by the checker. The tracing of tests to rows below is the checker's, from the commit that first added each test
+(git log -S'fn <name>') and the rows that cite that commit or its subject. It says which rows' tests fail, not that each is a fault of the app.
+
+src/lib.rs: 2 failed   -> L56, L73, L74 (hand-drawn marks)
+    tools::redact::tests::a_mark_drawn_by_hand_takes_every_letter_it_touches
+    tools::redact::tests::a_mark_drawn_by_hand_takes_the_letter_whose_ink_it_covers
+tests/damaged_pages.rs: 1 failed   -> L75
+    the_picture_behind_the_words_has_no_words_in_it
+tests/drawn_states.rs: 8 failed   -> J1, J24, L28, L37, L57, L58
+    a_box_is_drawn_in_the_state_it_is_in
+    a_box_kept_off_the_screen_is_not_drawn
+    a_box_for_paper_only_is_drawn_for_paper
+    a_box_that_names_no_state_shows_its_value_or_is_off
+    a_box_whose_pictures_are_listed_in_an_object_of_their_own_is_drawn
+    a_box_whose_pictures_stand_behind_two_references_is_drawn
+    flags_behind_two_references_say_nothing_in_a_packed_file_either
+    flags_are_read_the_same_however_they_are_written
+tests/edit_ground.rs: 2 failed   -> L32, L60
+    new_words_over_a_picture_have_the_colour_of_those_in_it
+    words_in_a_picture_are_covered_in_what_they_stand_on
+tests/edit_lines.rs: 7 failed   -> L31
+    a_shape_beside_a_text_does_not_cut_it
+    an_item_with_a_drawn_bullet_is_a_text_of_its_own
+    correcting_a_text_beside_a_shape_leaves_the_others
+    correcting_an_arabic_text_beside_a_shape_leaves_the_others
+    edit_knows_every_line_its_writer_ended
+    correcting_an_arabic_item_with_a_drawn_bullet_leaves_the_others
+    correcting_an_item_with_a_drawn_bullet_leaves_the_others
+tests/edit_looks.rs: 11 failed   -> L33, L80, L82, L83
+    a_figure_over_another_keeps_its_own_side
+    a_red_first_word_does_not_paint_the_rest
+    a_corrected_word_keeps_its_own_look
+    a_raised_figure_stays_raised
+    a_word_put_in_looks_like_those_beside_it
+    arabic_words_keep_their_look
+    the_labels_of_a_letter_stay_bold
+    the_sample_has_words_of_every_look
+    the_other_words_keep_their_look
+    they_keep_it_in_another_font
+    they_keep_it_through_one_correction_after_another
+tests/edit_unseen.rs: 3 failed   -> L60
+    a_title_with_running_colours_keeps_them
+    a_shape_goes_where_its_words_go
+    words_whose_shape_is_not_known_are_seen_after_a_correction
+tests/edit_web_page.rs: 3 failed   -> L80, L81, L82
+    a_new_word_has_the_colour_of_the_one_it_stands_for
+    a_typewriter_word_stays_in_its_face
+    words_the_browser_made_bold_stay_bold
+tests/edit_web_table.rs: 4 failed   -> L110, L111, L120
+    a_heading_the_browser_made_bold_is_bold_in_word
+    so_is_one_in_arabic_figures
+    a_corrected_number_is_as_tall_as_it_was
+    a_word_that_is_outlined_is_set_as_its_letters_are
+tests/golden.rs: 1 failed   -> no row: page pictures compared with pictures our own drawing made
+    every_corpus_page_renders_the_same_as_its_golden
+tests/page_resources.rs: 1 failed   -> A1
+    an_edited_line_is_saved_and_the_page_keeps_what_it_had
+tests/redact_pictures.rs: 2 failed   -> L88
+    a_jpeg_2000_picture_stays_on_the_page_beside_the_mark
+    a_scan_stays_on_the_page_beside_the_mark
+tests/text_blocks.rs: 12 failed   -> L52, L59, L84, L93 (word_lines); the moved paragraph has no row
+    a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages
+    word_lines::a_line_goes_with_its_words_however_it_was_drawn
+    word_lines::a_line_in_a_form_goes_with_its_words_in_the_use_that_changed
+    word_lines::a_heading_that_is_changed_is_underlined_as_far_as_it_goes
+    word_lines::a_line_keeps_to_its_words_at_the_height_of_another
+    word_lines::a_line_painted_together_with_anothers_leaves_it
+    word_lines::a_line_of_its_own_takes_no_room_from_a_text
+    word_lines::a_line_stays_with_words_that_are_set_down_on_another
+    word_lines::a_line_that_words_were_typed_on_is_not_theirs
+    word_lines::a_line_under_some_words_stays_under_those
+    word_lines::a_page_of_a_word_processor_keeps_every_line_with_its_words
+    word_lines::a_line_keeps_its_own_colour_and_its_dashes
+tests/tool_create.rs: 1 failed   -> not traced with certainty (a commit of L44 and L108)
+    letters_a_page_draws_itself_have_a_size_a_weight_and_a_colour
+tests/tool_forms_scanned.rs: 2 failed   -> no row: finding the blanks of a scanned form (the owner's first problem of 12-31)
+    the_corpus_scans_have_no_blanks
+    the_scanned_forms_are_found_well
+tests/turned_pictures.rs: 1 failed   -> L118
+    a_scan_cut_by_the_pages_corner_is_as_sharp_as_one_shown_whole
+
+
+Added 2027-01-01 11:38 UTC. With the repair 16fe2c0e (587d3124 = bd87a386 with it, plus L128; a builder's run, thread "Fix texts cut apart in Edit"):
+631 passed, 20 failed with PDFium. Log: /mnt/project-files/v1-checks/pdfium-587d3124-with-l128.log. Still failing:
+tests/drawn_states.rs: 8
+    a_box_kept_off_the_screen_is_not_drawn
+    a_box_for_paper_only_is_drawn_for_paper
+    a_box_is_drawn_in_the_state_it_is_in
+    a_box_that_names_no_state_shows_its_value_or_is_off
+    a_box_whose_pictures_are_listed_in_an_object_of_their_own_is_drawn
+    a_box_whose_pictures_stand_behind_two_references_is_drawn
+    flags_behind_two_references_say_nothing_in_a_packed_file_either
+    flags_are_read_the_same_however_they_are_written
+tests/edit_ground.rs: 1
+    words_in_a_picture_are_covered_in_what_they_stand_on
+tests/edit_unseen.rs: 3
+    a_title_with_running_colours_keeps_them
+    a_shape_goes_where_its_words_go
+    words_whose_shape_is_not_known_are_seen_after_a_correction
+tests/golden.rs: 1
+    every_corpus_page_renders_the_same_as_its_golden
+tests/page_resources.rs: 1
+    an_edited_line_is_saved_and_the_page_keeps_what_it_had
+tests/redact_pictures.rs: 2
+    a_jpeg_2000_picture_stays_on_the_page_beside_the_mark
+    a_scan_stays_on_the_page_beside_the_mark
+tests/text_blocks.rs: 3
+    a_moved_paragraph_looks_and_reads_as_it_did_on_real_pages
+    a_line_goes_with_its_words_however_it_was_drawn
+    a_line_painted_together_with_anothers_leaves_it
+tests/turned_pictures.rs: 1
+    a_scan_cut_by_the_pages_corner_is_as_sharp_as_one_shown_whole

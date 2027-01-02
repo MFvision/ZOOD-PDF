@@ -1,0 +1,41 @@
+The join of added text and Edit (rows D2, D3, A4, A5, A22; cdbcb628) into version 1.0, and L9.
+Second judge, 2026-12-31, Linux only.
+
+VERDICT: PASS at 36843107 (branch join/text-in-1.0 in /mnt/project-files/fix-branches-1231/text-join-for-pr165.bundle;
+it stands on 8a5954ed, PR 165's head; the join itself is b85a2164, clashes settled by hand; L9 test 99bca2e5, repair 4c818dfc).
+
+Built here: the engine (wasm, its own target folder) and the web app.
+
+The seams the builder named
+  text-in-history, quit-unsaved, mark-keys, undo:                          71 passed, 0 failed
+  added-text, typed-on-page, edit-pdf, edit-font, editor,
+    edit-form-fields, view-text:                                           90 passed, 0 failed
+  save-integrity, lifecycle, form-fill, break-forms, comment-marks,
+    export, export-office, signatures, scan-fill, wallet:                 109 passed, 0 failed
+  The engine, whole workspace (cargo test):                               839 passed, 0 failed, 7 ignored
+  The interface's unit tests (vitest, all):                             3,348 passed, 0 failed, 11 skipped
+
+L9 (Delete or Backspace with the viewer's Print window open took away the mark selected behind it)
+  With the repair's one condition taken out of shell/useKeyboardShortcuts.ts on the join and the web app built
+  again, "with the viewer's Print window open, Delete and Backspace leave the selected mark behind it alone":
+  1 failed (the mark is gone). With it back: 1 passed.
+
+My own tries
+  1. The tester's six files (ar5, en5, crop, rot90, rot180, rot270), the page's own texts dragged one after
+     another, one deleted, all undone, each state saved and read by poppler: no word gone or new on five files;
+     Delete takes only its own words; Undo brings everything back. rot270 has row D5 as before (Page read as age).
+  2. Mixed history, a sequence the join's tests do not have: Edit adds A; Fill & sign types B on the page;
+     Edit adds G and deletes A; then Undo to the start and Redo to the end, the file saved and read by poppler
+     after every press:   end BG | undo ABG | AB | A | nothing | nothing | redo A | AB | ABG | BG.
+     No word of the page lost at any step (0 of the original words missing, ten saves).
+  3. Row D7 (added-text.spec.ts "a text lands where it is let go, and the page comes along...", seen failing
+     alone on PR 152's build): on this join 8 of 8 pass alone.
+  4. With the H25 repair joined in locally (36843107 + 2ab3a8bf, never pushed): 152 more browser tests pass
+     and added text and Edit read right in six other readers (evidence/H25-arabic-other-readers-judge2.txt).
+     The two clash in one file, packages/ui/src/export/roundtrip.quality.test.ts.
+
+Not proven: Windows, his 200% screen in the real app, Mac, iPhone. The desktop host was not built.
+The help guides' pictures are not made again in this join (its builder says so).
+
+A mistake of mine on the way, not a fault: my first typed-text probe pressed below the visible part of the
+page (pages open to their width since PR 163) and saved nothing; with the whole page on screen it saves.

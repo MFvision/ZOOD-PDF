@@ -1,0 +1,59 @@
+J26 (pictures over 40 million pixels), draft PR 174 at 46faa27b: third judge, 2027-01-01
+Linux container only: the engine natively and as WebAssembly in node, the web app in Chromium. No Windows, no Mac, no phone.
+Tests 74a985b9, fix 108f6d6f, click-through 635b4c5c, head 46faa27b. Files: /mnt/project-files/judge3/j26/ (scripts, out/).
+
+1. THE FIXER'S TESTS, BEFORE AND AFTER
+   engine, cargo test -p warraq-core --test tool_create:
+     74a985b9: 1 failed (a_large_scan_is_taken_and_one_too_large_is_called_that), 41 passed.   108f6d6f: 42 passed.   46faa27b: 42 passed.
+   interface, vitest src/create/createPdf.test.ts:
+     74a985b9: 1 failed ("says a picture is too large, not that it could not be read"), 8 passed.   46faa27b: 9 passed.
+   by clicking, create.spec.ts "an A3 scan at 600 dpi is taken, and a picture past the limit is said to be too large" (the spec of 635b4c5c):
+     on a web build of 74a985b9: fails ("Too large to read here" is not said).   on 46faa27b: passes.
+
+2. MY PICTURES THROUGH THE ENGINE (judge-big-engine.mjs, one picture per run; make_pics.py)
+   19 pictures, 24 to 81 million pixels, JPEG, PNG, TIFF (LZW and Group 4), WebP:
+     before (74a985b9): 17 refused with "E_IMAGE: none of the pictures could be read"; only the 0.24 and the 24 million ones made.
+     after (46faa27b):  all 13 inside the limit made, each in 0.2 to 2.5 s; the 5 past it refused with "E_IMAGE_LARGE: the picture is too large"; the torn one "E_IMAGE".
+   The limit is exact: 12000 x 6000 (72,000,000) made, 12001 x 6000 refused; 8485 x 8485 made, 8486 x 8486 refused.
+   A set (small + 9000 x 9000 + 24 million): before leftOut [1]; after tooLarge [1], leftOut [], the PDF the same two pages.
+   Heavier kinds, after: CMYK JPEG made; PNG with transparency made; 16-bit grey PNG made; 16-bit colour PNGs of 70 million pixels refused as too large.
+
+3. MEMORY, measured (the engine's WebAssembly memory after the call, which never shrinks)
+     grey JPEG A3 at 600 dpi (7016 x 9921)      75 MB        colour 50-megapixel JPEG        150 MB
+     grey PNG A3                               138 MB        16-bit grey PNG A3              206 MB
+     colour PNG A3                             407 MB        CMYK JPEG A3                    411 MB
+     colour WebP A3                            477 MB        colour PNG A3 with transparency 603 MB
+     sixteen colour A3 PNGs in one go          452 MB        six large ones of mixed kinds   1,018 MB
+   The comment beside MAX_PIXELS says "decoded in colour, this many take 290 MB at most": measured up to 603 MB for one picture.
+   Before the fix the same kinds at 40 million pixels took 40/72 of this. Sixteen colour A4 scans at 600 dpi: 227 MB before and after.
+   Not tried: a phone's browser or Android, where this much memory may not be given.
+
+4. BY CLICKING, MY OWN TRIES (judge-big2.spec.ts, Create PDF from the home screen's card, Add files, Create PDF)
+   before (74a985b9), 9 tries: the A3 scan, the 49 and 50 million ones "Could not be read"; the poster "Could not be read"; only the 24 million one made.
+   after (46faa27b), 25 tries: English 22 of 22 as wanted: 13 kinds of large picture made (about 2 s each, WebP 4.7 s), four large ones in one go made as 4 pages,
+     5 past the limit named under "Too large to read here once unpacked, so left out: … Open it in its own app and save it as a PDF from there.",
+     a set of small + A3 scan + poster + torn file: a PDF of 2 pages, the poster named too large, the torn one "Could not be read";
+     two too large: both named too large; too large + torn, in either order, with no good picture: each gets its own words.
+     Arabic, 3 tries: the words are right («أكبر من أن يُقرأ هنا…», «تعذّرت قراءة: torn.jpg.», «أُنشئ «…pdf».»); my script did not read the page count in Arabic.
+   The saved PDFs read with poppler (pdfinfo, pdfimages, pdftoppm): 14 files, every picture at its full size (7016 x 9921 and so on), pages render, none blank.
+     An A3 scan that says 600 dpi lands on an A3 page (841.92 x 1190.52 pt).
+
+5. A REDACTION OVER SUCH A PAGE (judge-big-redact.mjs, a box of 200 x 100 pt; look_redacted.py and poppler for the pixels)
+   The limit for a picture under a redaction went from 64 to 72 million.
+     before: A3 pictures (grey JPEG, colour PNG, grey PNG, Group 4, with transparency, CMYK): the WHOLE picture is removed, the page is left empty (file of 578 bytes).
+     after:  the picture stays, the box is black in the picture's own pixels (values 0..0), the rest unchanged (largest difference 0; 1 for the re-made JPEG); 0.1 to 1.1 s, up to 420 MB.
+   A 50-megapixel photo and a 24-million one: the same before and after.
+
+6. OTHER CALLERS
+   Quick tools, Sort and the Library read the new "too large" answer (runQuick.ts, sort/plan.ts, library/ingest.ts): read in the code, not run.
+   The iPhone's own code (PicturePages.swift) reads only leftOut, but it shrinks every picture to at most 4,000 pixels a side before the engine sees it, so a picture past the limit cannot reach the engine there: read in the code, not run.
+
+7. NEIGHBOURS ON 46faa27b
+   Engine: fmt clean; warraq-pdf 329 passed; tool_create 42, hostile 8, robustness 5 passed; clippy with CI's Rust 1.100.1 clean; wasm32 check clean.
+   Interface: 3,671 unit tests passed (11 skipped); type check clean; lint clean.
+   By clicking: create.spec.ts, damaged-pages.spec.ts, redact-search.spec.ts, ocr.spec.ts: 50 passed (6.5 min).
+
+VERDICT
+   J26 passes at 46faa27b (tests 74a985b9, fix 108f6d6f): the limit is 72 million pixels and a picture past it is named as too large, in English and Arabic.
+   It joins only together with L34's repair: 108f6d6f also holds the L35 part in warraq-pdf/src/mend.rs, and the second judge sent L34's repair back (row L40).
+   Small, for the fixer: the comment's "290 MB at most" is low (603 MB measured); the "too large" sentence was written for Office files ("once unpacked", "open it in its own app").

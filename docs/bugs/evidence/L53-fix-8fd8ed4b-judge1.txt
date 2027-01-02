@@ -1,0 +1,165 @@
+L53: pages dragged from Organize onto another tab are lost when that tab is clicked before they arrive
+The first judge, 2027-01-01 05:43 UTC. Linux, the web build (Playwright, one worker unless said). Not run on Windows or a Mac.
+Repair 8fd8ed4b, its tests 574abd0c, both on version 1.0's 00faca8d (bundle /mnt/project-files/judge-finds/l53/l53.bundle).
+Engine: the one built from 00faca8d (/tmp/wasm-join3); neither commit changes the engine.
+
+VERDICT: PASS.
+
+BEFORE (tree 574abd0c: the new tests, the app as 00faca8d)
+  the builder's six tests, 3 times each                                   18 of 18 fail
+  undo.spec "pages copied onto a file in another tab", 40 times, 4 workers 1 of 40 fails
+  my own 15 tries (judge-l53.spec.ts)                                      13 fail, 2 pass
+      the two that pass are the ones that should: the tab clicked 1,500 ms after the drop, and a page dragged to a
+      tab of its own with its source closed at once. Two of the 13 failed on my own mistakes (below).
+  my three rewritten tries (judge-l53b.spec.ts), 2 times each              6 of 6 fail (Expected 2 pages, received 1)
+  the fourth judge's test (judge4-copy.spec.ts), the cases "Undo at once" and "another file opened":
+      at 0 ms held back both read the same early as late; at 250 and 1,000 ms all four say "could not be copied"
+      and the other file keeps 1 page.
+
+AFTER (tree 8fd8ed4b)
+  the builder's six tests, 10 times each                                   60 of 60 pass
+  undo.spec "pages copied onto a file in another tab", 60 times, 4 workers 60 of 60 pass
+  my own 15 tries, 5 times each                                            65 pass, 10 fail
+      the 10 are the same two tries five times each, and the mistake is the test's, on the old code as well:
+      (a) "Save pressed at once" clicked Save while the first file was still shown, so it saved that file (3 pages);
+      (b) "pages to two other tabs" took the last tab for the third file, but a new tab opens beside the one in use.
+  the two, rewritten, with a third (Ctrl+S right after the tab click), 5 times each   15 of 15 pass
+  neighbours: tabs, organize, undo, open-save, open-from-outside           79 of 79 pass
+  save-integrity and lifecycle                                             48 of 48 pass
+  the fourth judge's test, 36 cases (12 moves; the engine held back 0, 250, 1,000 ms; each soon as late), 2 workers:
+      31 the same soon as late, 5 not:
+      - four at 1,000 ms ("a second page dragged", "the same page dragged again", "page 3 then page 1", "another file
+        opened"): the test waits 7 s and 3.5 s, which a tab cannot be left in when every message to the engine takes a
+        second, so it read the tab that was still shown. With waits that grow with the delay
+        (judge-l53-longer-waits*.spec.ts) all four read the same soon as late, each file with the right pages in the
+        right order: 4 of 4.
+      - one at 0 ms, "the tab clicked, then Undo at once": Ctrl+Z pressed in the same instant as the tab click took
+        the copied page away in one try of four and did nothing in three. The old code does the same kind of thing
+        (at 250 ms: nothing, nothing, and once the page taken away), so it is not from this repair. The page is never
+        lost without Undo being pressed. No row: nobody presses a key in the same millisecond as a click.
+
+What my own tries cover: the tab clicked 0 to 1,500 ms after the drop with the engine held back 250 ms; real files of
+100 and 500 pages with nothing held back; Save at once; there and back and there again; Undo in the file the page came
+from; pages to two other tabs; the same page twice; an engine of 2 s a message; a tab of its own with its source
+closed at once.
+
+Seen beside it, older, not followed yet: with the engine held back, a file opened from the Open button and another
+tab clicked at once ends with that file not among the tabs (2 tabs where 3 were expected), on the old code and the
+repaired code alike. A probe of its own is owed before it gets a row.
+
+Raw output kept in the judge's machine: /tmp/ev/L53-run.txt, L53c-run.txt, L53d-run.txt, L53e-run.txt, L53f-run.txt,
+j4-after.txt, j4-before.txt, l53d-notes.txt, l53f-notes.txt. The runs' own summaries follow.
+
+== /tmp/ev/L53-run.txt
+--- BEFORE: 574abd0c (the tests, the app as 00faca8d)
+tree 574abd0c, web build 0
+builder's six tests, 3 times each:
+    18 failed
+undo.spec 'pages copied onto a file in another tab', 40 times, 4 workers:
+    1 failed
+    39 passed (1.7m)
+judge's own:
+    13 failed
+    2 passed (9.2m)
+--- AFTER: 8fd8ed4b
+tree 8fd8ed4b, web build 0
+builder's six tests, 10 times each:
+    60 passed (6.5m)
+undo.spec 'pages copied onto a file in another tab', 60 times, 4 workers:
+    60 passed (2.7m)
+judge's own, 5 times each:
+    10 failed
+    65 passed (9.6m)
+neighbours: tabs, organize, undo, open-save, open-from-outside:
+    79 passed (6.5m)
+save-integrity, lifecycle:
+    48 passed (5.5m)
+=== done 05:17
+== /tmp/ev/L53c-run.txt (after), L53e-run.txt (before)
+--- AFTER (wt-check, tree 8fd8ed4b): the rewritten tries, 5 times each
+    15 passed (1.7m)
+before: tree 574abd0c
+  judge4 cases, before:   4 failed
+  judge4 cases, before:   2 passed (8.4m)
+  rewritten tries, before:   6 failed
+=== done 05:39
+== the fourth judge's test on the repaired code, the five that differ (j4-after.txt)
+WRONG held back 0 ms, the tab clicked, then Undo at once
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] Edited
+--
+WRONG held back 1000 ms, a second page dragged, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        0 ms:   2 tabs | source: 3 pages [d8f289 bbccd7 db97e7] Edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        150 ms: 2 tabs | source: 3 pages [d8f289 bbccd7 db97e7] Edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        600 ms: 2 tabs | source: 3 pages [d8f289 bbccd7 db97e7] Edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+WRONG held back 1000 ms, the same page dragged again, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [d8f289 bbccd7 bbccd7] Edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [d8f289 bbccd7 bbccd7] Edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [d8f289 bbccd7 bbccd7] Edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+WRONG held back 1000 ms, page 3 then page 1 dragged (order), then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [d8f289 721063 bbccd7] Edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [d8f289 721063 bbccd7] Edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [d8f289 721063 bbccd7] Edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+--
+WRONG held back 1000 ms, another file opened, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        150 ms: 3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+== with longer waits (l53d-notes.txt, l53f-notes.txt)
+ok    held back 1000 ms, a second page dragged, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 db97e7] Edited
+ok    held back 1000 ms, the same page dragged again, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 bbccd7 bbccd7] Edited
+ok    held back 1000 ms, page 3 then page 1 dragged (order), then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 3 pages [d8f289 721063 bbccd7] Edited
+ok    held back 1000 ms, another file opened, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+== the fourth judge's test on the old code, two moves (j4-before.txt)
+ok    held back 0 ms, the tab clicked, then Undo at once
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+ok    held back 0 ms, another file opened, then the tab clicked
+        late:   3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        150 ms: 3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        600 ms: 3 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+WRONG held back 250 ms, the tab clicked, then Undo at once
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] Edited
+WRONG held back 250 ms, another file opened, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] Edited
+WRONG held back 1000 ms, the tab clicked, then Undo at once
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+WRONG held back 1000 ms, another file opened, then the tab clicked
+        late:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 2 pages [d8f289 bbccd7] Edited
+        0 ms:   2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        150 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied
+        600 ms: 2 tabs | source: 3 pages [bbccd7 db97e7 721063] not edited | invoice: 1 pages [d8f289] not edited | SAID: could not be copied

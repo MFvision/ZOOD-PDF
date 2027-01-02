@@ -1,0 +1,63 @@
+The first judge's own tries on the joined version 1.0, PR 165 at 02495a28, and what the one failure is
+2027-01-01, about 01:30 to 01:55 UTC. Linux web build only (engine built from 02495a28, web build of the same tree).
+
+1. Unit side: the judge's files of the My details rows (known, titles, trades, others2, own, whose, attack, two, two2, a38)
+   (749 of 750: the one is «المقر», known since A35 and written in that row.)
+
+2. Browser, own tries: judge-173.spec.ts (8 tries on Prepare form's Undo), judge-l11.spec.ts (2), judge-l10 (protection said)
+tree 02495a28
+engine exit 0
+web build exit 0
+--- unit: the judge's My details files
+     × under "المقر" the person's own name and mobile stay ticked 5ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 8 passed (9)
+      Tests  1 failed | 749 passed (750)
+--- browser: the judge's own tries for PR 173, L11 and L10
+  1) e2e/judge-173.spec.ts:152:1 › JUDGE two fields linked, one of the two deleted, then two Undos: each has its own answer again 
+  1 failed
+  10 passed (1.5m)
+--- browser: the builders' tests of the rows joined tonight
+  1) e2e/form-undo.spec.ts:159:1 › a field given a new name and then deleted comes back with Undo, under that name; Undo again gives it the old one 
+  1 failed
+  76 passed (8.3m)
+?? packages/ui/src/core-wasm/
+=== done 01:50
+
+3. The one failure told apart: the same test, judge-173.spec.ts:152 (two fields linked, one of the two deleted at once, Save, two Undos),
+   15 times on PR 173's own head 9388d404 (its own engine and web build, wt-b):
+     5 failed
+     10 passed (3.8m)
+   what the failing tries say:
+      5     > 167 |   await expect.poll(async () => (await held(page)).filter((line) => line === 'Town=Jeddah').length).toBe(2);
+      5     Expected: 2
+      5     Received: 1
+
+   So it is not a joining mistake. It passed 2 of 2 in the run that passed L11 to L17, by chance. After the Delete, the Save and
+   one Undo, the deleted field is not back: one field holds Town=Jeddah where two are expected, for the whole 30 seconds the test waits.
+   The builder's own test of the same kind (form-undo.spec.ts:159, a field given a new name and then deleted comes back with Undo)
+   failed 1 of 1 in the builders' tests on the joined head:
+  1 failed
+  1) e2e/form-undo.spec.ts:159:1 › a field given a new name and then deleted comes back with Undo, under that name; Undo again gives it the old one 
+  76 passed (8.3m)
+
+   The builder found the same on its side and sent d457a53b for it (in a0ffa70e); judged next, with this test run many times.
+
+4. The newest joined head, PR 165 at 5b1549f5 (A38, A39, A40, H28, H30, H31, H32 joined by hand as new commits), 2027-01-01 03:07 UTC, unit side:
+##### joined: 5b1549f5
+--- the builder's tests (extras, profile)
+ Test Files  11 passed (11)
+      Tests  840 passed (840)
+--- the judge's files
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 752 passed (753)
+TOTAL things ticked 0 of 21; own lost 1 of 29; others ticked 0 of 7; pairs wrong 0 of 5
+TOTAL pairs wrong 0 of 20; turned wrong 0 of 5; own lost 0 of 25; events ticked 0 of 9; others ticked 0 of 3
+TOTAL row wrong 0 of 23; beyond wrong 0 of 12; own lost 0 of 22; English wrong 0 of 5
+--- judge's failing lines that differ, before and after:
+--- all unit tests of the interface at 5b1549f5
+ Test Files  244 passed | 7 skipped (251)
+      Tests  3712 passed | 91 skipped (3803)
+=== done 03:07
+   The judge's three tables (A38, A39, A40) are line for line the same as on PR 175's own head 74322c02 (no line differs).

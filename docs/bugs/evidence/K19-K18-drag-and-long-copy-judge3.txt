@@ -1,0 +1,36 @@
+Third judge, 2026-12-31 about 18:15 UTC. PR 157 at 5c4daba2 (the commit after 6a4d1512). Linux only.
+Nothing here was run on Windows, on a Mac or with a real phone.
+
+K19  PC control switched off in the middle of a drag  ->  PASS at 5c4daba2
+  before, 6a4d1512:  judge_pc_control_switched_off_in_the_middle_of_a_drag  FAILED
+                     "the mouse button is never let go: [Press]"
+  after,  5c4daba2:  the same test                                           ok
+  my own tries at 5c4daba2 (judge_remote.rs, in /mnt/project-files/judge3/):
+    judge_k19_the_switch_lets_go_at_once_and_only_once       ok   [Press, Release] at the switch, and still
+                                                                  [Press, Release] after the phone lets go and leaves
+    judge_k19_another_phone_leaving_does_not_end_the_drag    ok
+  neighbours at 5c4daba2:
+    cargo test --lib remote::        97 passed, 0 failed, 4 ignored
+    cargo test --lib (all)           399 passed, 1 failed (library::...unreadable_folder, fails only because this
+                                     container runs as root)
+    interface unit tests             1,798 passed;  types clean (tsc)
+    tester's bt-phone.mjs            32 pass, 0 fail
+    real phone page x real PC server (letters_typed_on_the_phone, --ignored)   ok, every case held
+    packages/ui/src/remote unit      46 passed
+
+K18, second lead: a long copy cut without a word  ->  PASS at 5c4daba2
+  judge_k18_how_much_of_a_long_copy_reaches_the_clipboard (the test host counts the letters it is given):
+  before, 6a4d1512:  JUDGE 150,000 letters copied on the phone: Some(100000) reached the clipboard;
+                     the phone was told {"d":"c","ok":true,"s":3,"t":"clipGot"}            FAILED
+  after,  5c4daba2:  JUDGE 150,000 letters copied on the phone: Some(150000) reached the clipboard;
+                     the phone was told {"d":"c","long":false,"ok":true,"s":3,"t":"clipGot"}   ok
+  judge_k18_a_two_million_letter_arabic_copy_is_taken_whole at 5c4daba2:  ok
+                     2,000,000 Arabic letters: ok true;  2,000,001: ok false, long true (the phone says why)
+  Not measured: the other way (PC to phone). Read in clip.rs only: a copy over 2,000,000 letters on the PC
+  is not sent to the phone and nothing is said on either side.
+
+Not blocking, told to the fixer (read in server.rs, not shown by a command): if the switch is turned off in
+the microseconds between a press being noted and being performed, the first let-go happens before the press
+and the second finds nothing held, so the button could stay down. No test of mine could make it happen.
+
+K18, third lead (a deck made after Esc) belongs to Ask ZOOD and is not judged here.

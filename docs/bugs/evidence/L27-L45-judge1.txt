@@ -1,0 +1,20 @@
+L27, the first judge, 2027-01-01 01:30 UTC, Linux web build of 7e530d52 (the 1.0 code with the main fixing thread's
+repairs), the Quick window in a browser against the stand-in for the desktop host (apps/web/e2e/quickWindow.ts)
+
+Quick window, Combine, two files: plain.pdf (no password) and locked.pdf (asks for one). Nothing is typed or pressed.
+The window says "Some files are protected. Type their password to go on with them", and under BOTH files:
+"The file is protected: give its password above."  plain.pdf is not protected.
+6 of 6 tries, plain first and locked first (judge-l27.spec.ts in /mnt/project-files/judge-finds/protected-copies/,
+goes in apps/web/e2e/).
+
+Second thing in the same rows, entered as its own small row (L45): the message's hover text is the engine's own line,
+code and all, in English: "E_PASSWORD: the document is encrypted and the password is missing or wrong". The rule is
+that a person never sees a code.
+
+The log of the six tries:
+plain first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |
+locked first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |
+plain first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |
+locked first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |
+plain first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |
+locked first | written 0 | plain.pdf => plain.pdfThe file is protected: give its password above. {hover: C:\papers\plain.pdf / E_PASSWORD: the document is encrypted and the password is missing or wrong} |

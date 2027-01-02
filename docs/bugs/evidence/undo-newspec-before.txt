@@ -1,0 +1,18 @@
+== undo.spec on 3ff0143b
+  ✘   1 e2e/undo.spec.ts:96:3 › one undo history for the document › E1 a text edit is undone and redone after Edit is left, and Undo is still th
+  ✘   2 e2e/undo.spec.ts:111:3 › one undo history for the document › E1 a page deleted in Organize is back with Ctrl+Z after Done, in the saved 
+  ✘   3 e2e/undo.spec.ts:125:3 › one undo history for the document › E1 text, pages, then marks: Undo goes back through all of them, last first,
+  ✓   4 e2e/undo.spec.ts:158:3 › one undo history for the document › E1 Edit opened and left with nothing done keeps the view’s own steps, one
+  ✘   5 e2e/undo.spec.ts:174:5 › one undo history for the document › E2 page panel, Rotate Right: Ctrl+Z takes it back and Redo makes it again (
+  ✘   6 e2e/undo.spec.ts:174:5 › one undo history for the document › E2 page panel, Add Page: Ctrl+Z takes it back and Redo makes it again (33.5
+  ✘   7 e2e/undo.spec.ts:174:5 › one undo history for the document › E2 page panel, Delete Page: Ctrl+Z takes it back and Redo makes it again (3
+  ✘   8 e2e/undo.spec.ts:186:3 › one undo history for the document › E2 a drawing made after a page was turned is undone first, and a new one en
+  ✘   9 e2e/undo.spec.ts:203:3 › one undo history for the document › E3 Flatten form is taken back, and what was filled in is still there (3.0s)
+  ✘  10 e2e/undo.spec.ts:220:3 › one undo history for the document › E4 Ctrl+Y redoes in Edit, in Organize and in the reading view (32.8s)
+  ✘  11 e2e/undo.spec.ts:242:3 › one undo history for the document › E5 Organize goes back more than ten steps, every press counted (34.3s)
+  ✓  12 e2e/undo.spec.ts:259:3 › one undo history for the document › a redaction ends the history: Undo never brings back what was to be removed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toContainText(expected) failed
+    Error: expect(locator).toHaveCount(expected) failed
+  10 failed
+  2 passed (5.0m)

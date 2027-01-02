@@ -1,0 +1,174 @@
+A36, A37 (the iPhone's copies) and P46, read from GitHub's log of run 53053946635 (PR 159 at 0c839ffe), job 164282718148, by the extra iPhone judge, 2027-01-01 00:12 UTC
+BEFORE: the step 'The new tests fail on the code before the fix': FormLabel.swift, FormSections.swift, FormAutofill.swift from 05f3653b, today's tests
+
+== iPhone
+Test Case '-[PDFEditorTests.FormAutofillTests testABirthDateIsWrittenAsTheFieldAsks]' passed (0.635 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAFieldsBoxIsComparedWithTheLinesInTheCoresSpace]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAHeadingThatIsNoTitleStillCounts]' passed (0.057 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALetterheadOverTheTitleSaysNothing]' passed (0.023 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALineToReadAQuestionAndTheWordsOfATickBoxAreNoHeading]' passed (0.018 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAModelsPickForSomebodyNotKnownIsDropped]' passed (0.006 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsFieldIsNeverOfferedMyDetails]' passed (0.037 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsNumberIsNeverThePersonsOwn]' passed (0.045 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testANumberLongerThanItsFieldIsNeverCutNorOverflows]' passed (0.258 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testARefusedValueIsMarkedOnTheReviewSheet]' passed (0.192 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleAboutSomebodyElseAsksButForThePersonsOwn]' passed (0.015 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsNotAHeading]' passed (0.070 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsToldFromAPersonByItsMainWord]' passed (0.323 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAutofillDoesNotWriteADateTheFormRefuses]' passed (0.105 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testEachBoxOfALineTakesItsOwnWords]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFieldsOnOneLineEachTakeTheirOwnDetail]' passed (0.375 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFillFormDoesNotSaveADateTheFormRefuses]' passed (0.174 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testLabelsComeFromTheLineBesideTheField]' passed (0.001 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testListsTheArabicFormsTextFieldsWithTheirLabels]' passed (0.532 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne]' passed (0.151 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMyOwnFieldsAreStillOffered]' passed (0.027 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testNothingInventedReachesAField]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testOfTwoPeopleWhoAgreeNeitherIsTakenForThePerson]' passed (0.070 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheCheckersHeadings]' passed (1.203 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheEngineIsHandedKeysNeverValues]' passed (0.563 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheFakeEngineMapsFieldsToTheProfile]' passed (0.546 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOwnerOrTheTenantIsThePersonWhereNobodyElseCouldBe]' passed (0.185 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testThePartsOfAFormAreReadOverAllItsPages]' passed (0.036 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingNobodyListedTheBoxesAreAsked]' passed (0.432 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingOfOrdinaryWordsNothingIsAsked]' passed (0.403 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingThatIsNotKnownItIsAsked]' passed (0.043 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderATradeNobodyListedTheFormIsAsked]' passed (0.035 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderSomebodyByTheirTradeOrTheCompanyTheBoxesAreAsked]' passed (0.228 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked]' passed (0.008 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn]' passed (0.197 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.101 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWritesValuesThatReadBackAndLeavesTheFileUntilSave]' passed (1.251 seconds).
+	 Executed 37 tests, with 0 failures (0 unexpected) in 8.356 (8.376) seconds
+Test Case '-[PDFEditorTests.FormLabelTests testADetailBesideSomebodyNotKnownIsNotThePersons]' passed (0.029 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testAHeadingNumbersPeopleInEitherDigitsOrByALetter]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testALetterStoredInTwoPartsIsTheSameLetter]' passed (0.003 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreSomebodyElsesOrSomethingElse]' passed (0.023 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreThePersonsOwn]' passed (0.032 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testOrdinaryLabelsAreStillFilled]' passed (0.048 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testThePersonsOwnOnRealFormsIsStillTheirs]' passed (0.024 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheSecondApplicantIsNotThePerson]' passed (0.009 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheWordsLearntLetNobodyElseThrough]' passed (0.037 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testWhicheverOfTheBoxsWordsSaysSo]' passed (0.005 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.213 (0.220) seconds
+	 Executed 47 tests, with 0 failures (0 unexpected) in 8.569 (8.597) seconds
+	 Executed 47 tests, with 0 failures (0 unexpected) in 8.569 (8.598) seconds
+TYPED several lines, keyboard's tip true, save shown while typing: true
+TYPED several lines, left: true, keyboard 0, page says Notes | cat
+TYPED several lines, left first: ["notes=cat"]
+TYPED several lines, keyboard's tip false, save shown while typing: true
+TYPED several lines, Save alone: ["notes=cat"]
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOfSeveralLinesAreSaved]' passed (82.406 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 82.406 (82.408) seconds
+Test Case '-[PDFEditorUITests.RedactUITests testArabicFoundAndRedactedInAnArabicInterface]' passed (126.298 seconds).
+Test Case '-[PDFEditorUITests.RedactUITests testFoundWordsAreMarkedAppliedAndGoneFromTheSavedFile]' passed (136.685 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 262.982 (262.985) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 345.388 (345.394) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 345.388 (345.395) seconds
+== iPad
+Test Case '-[PDFEditorTests.FormAutofillTests testABirthDateIsWrittenAsTheFieldAsks]' passed (0.572 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAFieldsBoxIsComparedWithTheLinesInTheCoresSpace]' passed (0.005 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAHeadingThatIsNoTitleStillCounts]' passed (0.080 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALetterheadOverTheTitleSaysNothing]' passed (0.043 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testALineToReadAQuestionAndTheWordsOfATickBoxAreNoHeading]' passed (0.020 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAModelsPickForSomebodyNotKnownIsDropped]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsFieldIsNeverOfferedMyDetails]' passed (0.044 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAnotherPersonsNumberIsNeverThePersonsOwn]' passed (0.028 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testANumberLongerThanItsFieldIsNeverCutNorOverflows]' passed (0.232 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testARefusedValueIsMarkedOnTheReviewSheet]' passed (0.181 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleAboutSomebodyElseAsksButForThePersonsOwn]' passed (0.017 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsNotAHeading]' passed (0.069 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testATitleIsToldFromAPersonByItsMainWord]' passed (0.365 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testAutofillDoesNotWriteADateTheFormRefuses]' passed (0.127 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testEachBoxOfALineTakesItsOwnWords]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFieldsOnOneLineEachTakeTheirOwnDetail]' passed (0.400 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testFillFormDoesNotSaveADateTheFormRefuses]' passed (0.232 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testLabelsComeFromTheLineBesideTheField]' passed (0.001 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testListsTheArabicFormsTextFieldsWithTheirLabels]' passed (0.543 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne]' passed (0.144 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testMyOwnFieldsAreStillOffered]' passed (0.032 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testNothingInventedReachesAField]' passed (0.006 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testOfTwoPeopleWhoAgreeNeitherIsTakenForThePerson]' passed (0.084 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheCheckersHeadings]' passed (1.141 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheEngineIsHandedKeysNeverValues]' passed (0.650 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheFakeEngineMapsFieldsToTheProfile]' passed (0.557 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testTheOwnerOrTheTenantIsThePersonWhereNobodyElseCouldBe]' passed (0.206 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testThePartsOfAFormAreReadOverAllItsPages]' passed (0.051 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingNobodyListedTheBoxesAreAsked]' passed (0.455 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingOfOrdinaryWordsNothingIsAsked]' passed (0.568 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderAHeadingThatIsNotKnownItIsAsked]' passed (0.048 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderATradeNobodyListedTheFormIsAsked]' passed (0.061 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderSomebodyByTheirTradeOrTheCompanyTheBoxesAreAsked]' passed (0.304 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testUnderTheCompanysHeadingItsOwnNumbersAndTheJobAreNotAsked]' passed (0.018 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn]' passed (0.232 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.117 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWritesValuesThatReadBackAndLeavesTheFileUntilSave]' passed (1.485 seconds).
+	 Executed 37 tests, with 0 failures (0 unexpected) in 9.126 (9.149) seconds
+Test Case '-[PDFEditorTests.FormLabelTests testADetailBesideSomebodyNotKnownIsNotThePersons]' passed (0.029 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testAHeadingNumbersPeopleInEitherDigitsOrByALetter]' passed (0.004 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testALetterStoredInTwoPartsIsTheSameLetter]' passed (0.002 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreSomebodyElsesOrSomethingElse]' passed (0.024 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testLabelsThatAreThePersonsOwn]' passed (0.036 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testOrdinaryLabelsAreStillFilled]' passed (0.035 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testThePersonsOwnOnRealFormsIsStillTheirs]' passed (0.026 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheSecondApplicantIsNotThePerson]' passed (0.015 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testTheWordsLearntLetNobodyElseThrough]' passed (0.039 seconds).
+Test Case '-[PDFEditorTests.FormLabelTests testWhicheverOfTheBoxsWordsSaysSo]' passed (0.008 seconds).
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.216 (0.222) seconds
+	 Executed 47 tests, with 0 failures (0 unexpected) in 9.342 (9.372) seconds
+	 Executed 47 tests, with 0 failures (0 unexpected) in 9.342 (9.373) seconds
+TYPED several lines, keyboard's tip false, save shown while typing: true
+TYPED several lines, left: true, keyboard 0, page says Notes | cat
+TYPED several lines, left first: ["notes=cat"]
+TYPED several lines, Save alone: ["notes=cat"]
+Test Case '-[PDFEditorUITests.FormTypingUITests testWordsTypedIntoABoxOfSeveralLinesAreSaved]' passed (114.459 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 114.459 (114.461) seconds
+Test Case '-[PDFEditorUITests.RedactUITests testArabicFoundAndRedactedInAnArabicInterface]' passed (187.390 seconds).
+Test Case '-[PDFEditorUITests.RedactUITests testFoundWordsAreMarkedAppliedAndGoneFromTheSavedFile]' passed (196.279 seconds).
+	 Executed 2 tests, with 0 failures (0 unexpected) in 383.669 (383.672) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 498.128 (498.136) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 498.128 (498.137) seconds
+== iPhone, signed
+Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' passed (69.939 seconds).
+	 Executed 1 test, with 0 failures (0 unexpected) in 69.939 (69.940) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 69.939 (69.941) seconds
+	 Executed 1 test, with 0 failures (0 unexpected) in 69.939 (69.943) seconds
+== iPad, signed
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/AIAndReadAloudTests.swift:93: error: -[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves] : XCTAssertTrue failed
+Test Case '-[PDFEditorUITests.AIAndReadAloudTests testFillsTheArabicFormFromTheProfileAfterReviewAndSaves]' failed (115.529 seconds).
+	 Executed 1 test, with 1 failure (0 unexpected) in 115.529 (115.530) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 115.529 (115.531) seconds
+	 Executed 1 test, with 1 failure (0 unexpected) in 115.529 (115.532) seconds
+	 Executed 2 tests, with 30 failures (0 unexpected) in 2.069 (2.072) seconds
+	 Executed 2 tests, with 30 failures (0 unexpected) in 2.069 (2.074) seconds
+	 Executed 2 tests, with 30 failures (0 unexpected) in 2.069 (2.078) seconds
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - النزيل
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - المشتكي
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - بيانات النزيل
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - بيانات المشتكي
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - العنوان الرئيسي
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - مقدم الطلب الرئيسي
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Declarant
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Signatory
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:801: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("["1.0", "2.0"]") is not equal to ("[]") - Signatory details
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:813: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - مالك البنك
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:813: error: -[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0"]") - Bank owner
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - صاحب الوثيقة, المؤمن له
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - المريض, الموظف
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - المريض, المؤمن له
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - Card holder, Passenger
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - Patient, Insured
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - Policy holder, Insured
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:823: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "2.0", "4.0", "5.0"]") - Student, Employee
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:826: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - المؤمن له
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:826: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - صاحب الحساب
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:826: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - صاحب الوثيقة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:827: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - المؤمن له
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:827: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - صاحب الحساب
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:827: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertTrue failed - صاحب الوثيقة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:830: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["4.0", "5.0"]")
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:833: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["1.0", "4.0"]")
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:835: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["0.0", "1.0", "2.0", "3.0"]")
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/FormAutofillTests.swift:836: error: -[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn] : XCTAssertEqual failed: ("[]") is not equal to ("["0.0", "1.0"]")
+Test Case '-[PDFEditorTests.FormAutofillTests testMoreNamesForThePersonAndTheMainOne]' failed (1.294 seconds).
+Test Case '-[PDFEditorTests.FormAutofillTests testWhereTwoPartsAskForTheSameNeitherIsTurnedOn]' failed (0.775 seconds).

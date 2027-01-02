@@ -1,0 +1,27 @@
+L49 (a field given a new name and the name taken back is drawn again), PR 176 at b54a9425
+Judged by the third judge, 01-01 03:06 to 03:52 UTC. Linux only, web build, Chromium. Nothing on Windows or a Mac.
+
+The repair: tests 2456587f, fix b54a9425 (one file, packages/ui/src/forms/fieldNames.ts; it sits on
+43c9612f, L37's second repair, which is the fourth judge's to judge). Engine as built at 43c9612f.
+
+1. The fixer's tests, e2e/form-undo.spec.ts
+   2456587f   4 failed, 38 passed (the four new ones: "renamed and the name taken back: the saved file is
+              the file that was opened" three ways, and "two fields that share a name ... leaves them two")
+   b54a9425   42 passed
+
+2. My own tries at b54a9425 (files in /mnt/project-files/judge3/l38/, outputs in l38/out/l49/)
+   judge-twins.spec.ts    4 forms x 2 twins x 6 orders of rename, delete, Undo, Redo, Save: 48 of 48 right;
+                          every file saved after the changes were taken back is the opened file byte for byte.
+                          At a0ffa70e 10 of the 48 wrote the tick box again (the row).
+   judge-renames.spec.ts  NEW: the 4 odd forms x 6 boxes x 4 orders = 96: 96 right. After Undo (72 tries) the
+                          saved file is the opened one byte for byte; "renamed and kept" (24) reads back with
+                          the new name, every other field and answer as opened, and looks the same in poppler.
+                          (Not run on the commit before: it is a neighbour check, not the proof.)
+   judge-arrived.spec.ts  marks that arrive with a file: 15 of 15 right (the L38 neighbour)
+   judge-odd-forms        the list that found L30 and L38: 104 right, 2 notes, 0 wrong
+
+3. Neighbours at b54a9425
+   prepare-form, field-properties, form-field-kinds, form-fill, save-integrity, lifecycle: 91 of 91
+   3,749 unit tests pass (11 skipped, as before), types, lint.
+
+Verdict: PASS. Not tried: forms over 150 MB; Windows, Mac.

@@ -1,0 +1,132 @@
+A40: under a heading that names a thing (a course, a hospital, a building) the name asked for is the thing's; who subscribes is the person
+The first judge, 2027-01-01 about 01:45 to 02:00 UTC. PR 175: tests first 1b6399a7, fix 74322c02, on top of ebf01d99 (A39's pass).
+Linux only: unit tests (vitest) and the web build's click-through tests. Nothing on Windows, a Mac or a phone.
+
+1. Before and after, the builder's tests and the judge's files (full output of the run)
+##### before: ebf01d99
+--- the builder's tests (extras, profile)
+ Test Files  11 passed (11)
+      Tests  834 passed (834)
+--- the judge's files
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 752 passed (753)
+TOTAL things ticked 17 of 21; own lost 10 of 29; others ticked 0 of 7; pairs wrong 4 of 5
+TOTAL pairs wrong 0 of 20; turned wrong 0 of 5; own lost 2 of 25; events ticked 2 of 9; others ticked 0 of 3
+TOTAL row wrong 0 of 23; beyond wrong 0 of 12; own lost 0 of 22; English wrong 0 of 5
+##### tests-only: 1b6399a7
+--- the builder's tests (extras, profile)
+       × under a course or a hospital the name is the course's or the hospital's 16ms
+       × who subscribes to something is the person, and the thing itself is not 4ms
+     × under "الدورات التدريبية" the person's own are shown and asked 9ms
+     × under "بيانات الدورة" the person's own are shown and asked 2ms
+     × under "بيانات المستشفى" the person's own are shown and asked 2ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  2 failed | 9 passed (11)
+      Tests  5 failed | 835 passed (840)
+--- the judge's files
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ Test Files  1 failed | 11 passed (12)
+      Tests  1 failed | 752 passed (753)
+TOTAL things ticked 17 of 21; own lost 10 of 29; others ticked 0 of 7; pairs wrong 4 of 5
+TOTAL pairs wrong 0 of 20; turned wrong 0 of 5; own lost 2 of 25; events ticked 2 of 9; others ticked 0 of 3
+TOTAL row wrong 0 of 23; beyond wrong 0 of 12; own lost 0 of 22; English wrong 0 of 5
+##### after: 74322c02
+--- the builder's tests (extras, profile)
+ Test Files  11 passed (11)
+      Tests  840 passed (840)
+--- the judge's files
+
+   Read: the builder's 5 new tests fail on ebf01d99's code (1b6399a7) and pass at 74322c02 (840 of 840).
+   The judge's older files: 752 of 753 on all three sides (the one is «المقر», known since A35).
+   The judge's fresh table for this row (judge.a40.test.ts, 62 headings the builder never saw):
+     before: things ticked 17 of 21; own lost 10 of 29; others ticked 0 of 7; pairs wrong 4 of 5
+     after:  things ticked  0 of 21; own lost  1 of 29; others ticked 0 of 7; pairs wrong 0 of 5
+   A39's table moved too, for the better: own lost 2 of 25 -> 0; events ticked 2 of 9 -> 0. A38's table is unchanged (all right).
+
+2. Every line of the fresh table that changed, before (<) and after (>)
+< THING  | WRONG | FREE | الدورة
+< THING  | WRONG | FREE | بيانات الدورة
+< THING  | WRONG | FREE | الدورة المطلوبة
+< THING  | WRONG | FREE | بيانات المستشفى
+< THING  | WRONG | FREE | معلومات العيادة
+< THING  | WRONG | FREE | بيانات المبنى
+< THING  | WRONG | FREE | الدورات التدريبية
+< THING  | WRONG | FREE | تفاصيل المركز
+< THING  | WRONG | FREE | بيانات المجمع
+< THING  | WRONG | FREE | معلومات المستوصف
+< THING  | WRONG | FREE | تفاصيل الدورة التدريبية
+< THING  | WRONG | FREE | بيانات المركز
+< THING  | WRONG | FREE | Hospital details
+< THING  | WRONG | FREE | Building details
+> THING  | right | asked | الدورة
+> THING  | right | asked | بيانات الدورة
+> THING  | right | asked | الدورة المطلوبة
+> THING  | right | asked | بيانات المستشفى
+> THING  | right | asked | معلومات العيادة
+> THING  | right | asked | بيانات المبنى
+> THING  | right | asked | الدورات التدريبية
+> THING  | right | asked | تفاصيل المركز
+> THING  | right | asked | بيانات المجمع
+> THING  | right | asked | معلومات المستوصف
+> THING  | right | asked | تفاصيل الدورة التدريبية
+> THING  | right | asked | بيانات المركز
+> THING  | right | asked | Hospital details
+> THING  | right | asked | Building details
+< THING  | WRONG | FREE | Clinic information
+< THING  | WRONG | FREE | Centre details
+< THING  | WRONG | FREE | Center information
+> THING  | right | asked | Clinic information
+> THING  | right | asked | Centre details
+> THING  | right | asked | Center information
+< OWN    | WRONG | asked | المشترك في الخدمة
+< OWN    | WRONG | asked | الموظف المشترك في التأمين
+< OWN    | WRONG | asked | المشترك في النادي
+< OWN    | WRONG | asked | المشترك في الباقة
+> OWN    | right | FREE | المشترك في الخدمة
+> OWN    | right | FREE | الموظف المشترك في التأمين
+> OWN    | right | FREE | المشترك في النادي
+> OWN    | right | FREE | المشترك في الباقة
+< OWN    | WRONG | asked | العضو المشترك في الصندوق
+< OWN    | WRONG | asked | Insurance subscriber
+< OWN    | WRONG | asked | Club member
+< OWN    | WRONG | asked | Member of the club
+< OWN    | WRONG | asked | Subscriber to the service
+> OWN    | right | FREE | العضو المشترك في الصندوق
+> OWN    | right | FREE | Insurance subscriber
+> OWN    | right | FREE | Club member
+> OWN    | right | FREE | Member of the club
+> OWN    | right | FREE | Subscriber to the service
+< PAIR   | WRONG | FREE,FREE | بيانات المتدرب / بيانات الدورة
+< PAIR   | WRONG | FREE,FREE | Patient details / Hospital details
+< PAIR   | WRONG | FREE,FREE | بيانات المريض / بيانات المستشفى
+> PAIR   | right | FREE,asked | بيانات المتدرب / بيانات الدورة
+> PAIR   | right | FREE,asked | Patient details / Hospital details
+> PAIR   | right | FREE,asked | بيانات المريض / بيانات المستشفى
+< PAIR   | WRONG | FREE,FREE | بيانات المالك / بيانات المبنى
+> PAIR   | right | FREE,asked | بيانات المالك / بيانات المبنى
+< WATCH  | -     | FREE | بيانات الدورة / اسم المتدرب: رقم الجوال:
+> WATCH  | -     | asked | بيانات الدورة / اسم المتدرب: رقم الجوال:
+< WATCH  | -     | FREE | تاريخ الدورة / الاسم:
+> WATCH  | -     | asked | تاريخ الدورة / الاسم:
+< TOTAL things ticked 17 of 21; own lost 10 of 29; others ticked 0 of 7; pairs wrong 4 of 5
+> TOTAL things ticked 0 of 21; own lost 1 of 29; others ticked 0 of 7; pairs wrong 0 of 5
+
+3. What is left after the fix (the after table's WRONG lines, and the watch lines that now ask)
+OWN    | WRONG | asked | المشترك في نظام التأمين
+   «المشترك في نظام التأمين» (who subscribes to the insurance scheme) is still shown and asked, not ticked: the cautious side, one more tap.
+   Under «بيانات الدورة» a box named «اسم المتدرب» is now asked too (it was ticked): the trainee is the person, so this is a tap more than needed;
+   the same form in English (Course details / Trainee name) asked already. Under «تاريخ الدورة» a bare «الاسم» is asked now, which is right.
+
+4. The changed older test, weighed: blankOffers.test.ts moves «الدورات التدريبية» from the headings whose boxes stay ticked to the ones that ask.
+   That is the row's own point (my table asks the same of it: THING | الدورات التدريبية), not a test loosened to pass: a bare «الاسم» under
+   a list of courses is a course's name. Nothing else was taken out of that list.
+
+5. All unit tests of the interface at 74322c02
+ Test Files  225 passed | 6 skipped (231)
+      Tests  3462 passed | 70 skipped (3532)
+
+6. Click-through tests beside it at 74322c02 (engine as 7161fbe4; break-forms, form-fill, scan-fill, talk-form, wallet)
+  46 passed (8.1m)
+
+Verdict: PASS at 74322c02. iPhone and iPad copy: 3cfea8ce, in run 53071060584, queued at 02:00 UTC, not judged here.

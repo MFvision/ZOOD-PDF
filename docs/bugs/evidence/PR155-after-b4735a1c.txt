@@ -1,0 +1,14 @@
+== b4735a1c (after)
+[INFO]: :-) Your wasm pkg is ready to pu
+1
+break-forms.spec.ts edit-form-fields.spec.ts form-fill.spec.ts learn-details.spec.ts prepare-form.spec.ts wallet.spec.ts 
+  ✓   1 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Save button) (4.2s)
+  ✓   2 e2e/break-forms.spec.ts:38:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) (3.6s)
+  ✓   3 e2e/break-forms.spec.ts:43:1 › F2 two fields on one line: each gets its own detail (4.5s)
+  ✓   4 e2e/break-forms.spec.ts:51:1 › F3 a phone number longer than its field is not cut without a word (3.3s)
+  ✓   5 e2e/break-forms.spec.ts:56:1 › A25 a birth date is written the way the date field asks (3.4s)
+  ✓   6 e2e/break-forms.spec.ts:63:1 › A10 a number is written the short way when that fits, and said when nothing does (6.4s)
+  ✓   7 e2e/break-forms.spec.ts:76:1 › A9 a right date is kept by Ctrl+S with the cursor still in its box; a refused one is named (3.9s)
+  80 passed (7.8m)
+ Test Files  11 passed (11)
+      Tests  125 passed (125)

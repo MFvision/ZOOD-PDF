@@ -1,0 +1,82 @@
+L87 to L90 (redaction of pictures on the iPhone and in the batch tool, PR 176 at 26274657). Second judge, 2027-01-01 07:21 UTC.
+These rows were measured by the editing judge ("Break-test editing and page tools": the builder's tests before and after
+each repair, 776 tries on 57 pictures in poppler; its word: all four pass). I did NOT judge them again. I added the four
+things that judge said it had not tried. Linux only; the engine as WebAssembly in node, "after" = 26274657, "before" =
+62bd9efc (the commit before the four repairs). Not tried on an iPhone. Every redaction here asks for no fill, so that
+what is left under a mark can be seen; pages are drawn at 100 dots an inch and compared point by point.
+Tools: /mnt/project-files/judge-finds/l87/ (red.mjs redacts a list, cmp.py compares in poppler and MuPDF, mkjb.py,
+mkbig.py, pc_mu.py).
+
+1. A second reader on the editing judge's own pictures (its mk.py made again here: 175 files, 700 redactions).
+   poppler: 570 right, 121 not, 9 small: the same counts as its own result file, so my copy is its test.
+   MuPDF:   577 right, 105 not, 18 small. Nothing fails in MuPDF that passes in poppler. The 16 that fail only in
+   poppler are JPEG 2000 pictures with a see-through part and soft masks, which the two readers draw differently.
+   The nine tries that say "inside varies" are the test's own edge (a mark reaching past a clipped picture shows the
+   page beside it): looked at in a picture, the picture under the mark is black.
+
+2. Office-scanner pictures (JBIG2). No encoder is installed, so mkjb.py holds a small arithmetic coder after the
+   standard's Annex E: 12 pages (generic regions with templates 0, 1, 2 and 3, the fax kind, two regions, the page's
+   size kept in /JBIG2Globals, /Decode the other way, a stencil, packed again with Flate, an end-of-page part, a turned
+   picture). poppler and MuPDF draw the picture that went in, so the coder is right. 45 redactions:
+   before: the whole picture left the page in 45 of 45.
+   after:  0 of 45; in poppler all 45 pages are unchanged beside the mark and nothing is left under it. In MuPDF 41; the
+   4 others are the page whose size is kept in /JBIG2Globals, which MuPDF draws wrong before the redaction.
+   The repository's own JBIG2 scan (E_commons_tafsir_surat_alnur, 2099 x 3304) is in point 3 and is right.
+   Not tried: pictures packed with a symbol dictionary (letters kept once and placed), which I cannot make.
+
+3. Real scans: three marks each (middle of the page, a line near the top, the lower right edge).
+   103 scanned pages of the repository's samples (309 redactions) and 11 scanned pages of 4 files the owner uploaded
+   (33 redactions; those files stay where they are and are not named).
+   before: a picture taken off the page whole in 21 of 309 (every fax, JBIG2 and JPEG 2000 scan, 3 of one bit).
+   after:  0 of 342. No picture lost, nothing of a picture left under a mark, the page beside the mark unchanged in
+   both readers (no more than 8 points of 100 dpi changed by over 40 of 255), with these explained cases:
+   - 6 tries where live words stood on the scan: letters reached by the mark went whole, as they should (the report
+     counts them), and 2 tries where a line's letters only touched the mark from below and stayed (point 5);
+   - docs/gate2/scan-after.pdf in poppler only: the letters of the rewritten JPEG draw a shade darker over the whole
+     page (27,809 points); MuPDF sees no change, and to the eye the two are the same.
+   Slowest redaction: 1.2 s.
+
+   Size of the file after a redaction, against before it (L89):
+   103 scanned pages of the repository's samples, before the repairs (309 redactions):
+      CCITTFaxDecode DeviceGray 1 bit    6 tries; file after/before: least 0.64, middle 0.73, most 0.73; over 1.5x:   0; over 3x:   0; picture taken off whole: 6
+      DCTDecode DeviceCMYK 8 bit         3 tries; file after/before: least 1.04, middle 1.05, most 1.05; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      DCTDecode DeviceGray 8 bit       189 tries; file after/before: least 0.67, middle 4.40, most 7.72; over 1.5x: 150; over 3x: 138; picture taken off whole: 0
+      FlateDecode DeviceGray 1 bit      99 tries; file after/before: least 0.04, middle 1.09, most 1.16; over 1.5x:   0; over 3x:   0; picture taken off whole: 3
+      JBIG2Decode DeviceGray 1 bit       6 tries; file after/before: least 0.64, middle 0.80, most 0.80; over 1.5x:   0; over 3x:   0; picture taken off whole: 6
+      JPXDecode DeviceRGB 8 bit          6 tries; file after/before: least 0.92, middle 0.94, most 0.94; over 1.5x:   0; over 3x:   0; picture taken off whole: 6
+   103 scanned pages of the repository's samples, after the repairs (309 redactions):
+      CCITTFaxDecode DeviceGray 1 bit    6 tries; file after/before: least 1.19, middle 1.21, most 1.21; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      DCTDecode DeviceCMYK 8 bit         3 tries; file after/before: least 1.34, middle 1.34, most 1.35; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      DCTDecode DeviceGray 8 bit       189 tries; file after/before: least 0.67, middle 2.20, most 4.32; over 1.5x: 150; over 3x:  24; picture taken off whole: 0
+      FlateDecode DeviceGray 1 bit      99 tries; file after/before: least 0.91, middle 1.09, most 1.16; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      JBIG2Decode DeviceGray 1 bit       6 tries; file after/before: least 1.50, middle 1.86, most 1.89; over 1.5x:   5; over 3x:   0; picture taken off whole: 0
+      JPXDecode DeviceRGB 8 bit          6 tries; file after/before: least 1.55, middle 1.62, most 1.62; over 1.5x:   6; over 3x:   0; picture taken off whole: 0
+   11 scanned pages of 4 files the owner uploaded, before the repairs (33 redactions):
+      DCTDecode DeviceRGB 8 bit         18 tries; file after/before: least 1.11, middle 1.50, most 1.97; over 1.5x:   9; over 3x:   0; picture taken off whole: 0
+      DCTDecode ICCBased  8 bit          9 tries; file after/before: least 1.11, middle 1.11, most 1.62; over 1.5x:   3; over 3x:   0; picture taken off whole: 0
+      FlateDecode 470 0 R 8 bit          3 tries; file after/before: least 1.01, middle 1.01, most 1.01; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      FlateDecode 606 0 R 8 bit          3 tries; file after/before: least 1.00, middle 1.00, most 1.00; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+   11 scanned pages of 4 files the owner uploaded, after the repairs (33 redactions):
+      DCTDecode DeviceRGB 8 bit         18 tries; file after/before: least 1.11, middle 1.35, most 1.79; over 1.5x:   4; over 3x:   0; picture taken off whole: 0
+      DCTDecode ICCBased  8 bit          9 tries; file after/before: least 1.11, middle 1.11, most 1.14; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      FlateDecode 470 0 R 8 bit          3 tries; file after/before: least 1.01, middle 1.01, most 1.01; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+      FlateDecode 606 0 R 8 bit          3 tries; file after/before: least 1.00, middle 1.00, most 1.00; over 1.5x:   0; over 3x:   0; picture taken off whole: 0
+   So the repair halves the growth, and the fax, JBIG2 and JPEG 2000 scans now stay on the page, which costs room.
+   THE LIMIT: a grey JPEG scan, the commonest kind, still comes out about twice as large (middle 2.2 times, up to 4.3
+   times on small pages of 50 to 70 KB). A small page is written without loss (909 x 1286: 68 KB of JPEG becomes 299 KB
+   of Flate); a large one is written as a JPEG again at a higher quality (2479 x 3508: 833 KB becomes 1,944 KB).
+
+4. A very large plan (L90; mkbig.py).
+   An A0 sheet at 600 dots an inch, one bit, fax-packed (19,866 x 28,087 = 558 million points): before, the picture
+   left the page; after, redacted in 0.5 s, the sheet unchanged beside the mark in both readers, 292 KB to 592 KB.
+   The same sheet at 300 dots an inch packed with Flate: right. A colour JPEG of 12,000 x 9,000 (108 million points):
+   right, 7 s, 2.3 MB to 3.9 MB. Most memory of the whole run: 417 MB.
+   THE LIMIT: a colour JPEG of 12,000 x 10,000 (120 million points, past the 110 million the repair names) still
+   leaves the page whole when one word on it is redacted; the engine's report says so (imagesRemoved 1).
+
+5. Met on the way, not a fault: how much of a word a mark must cover. One line of 24-point words, a mark over the whole
+   width of one word and 10% to 100% of its letters' height, from above and from below, black fill: up to 20% from
+   below and 30% from above the word stays in the file and 95% or more of its ink stays visible; from the next step on
+   the whole word is taken out of the file (pdftotext). So a word that looks covered is never left readable.
+
+6. The whole engine's tests at 26274657: 46 groups, 1,010 tests passed, 0 failed, 7 ignored (cargo test --release, Linux).

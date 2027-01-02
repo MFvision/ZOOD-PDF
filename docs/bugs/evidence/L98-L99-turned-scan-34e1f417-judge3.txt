@@ -1,0 +1,99 @@
+L98 and L99: a turned scan page in JPEG 2000 no longer ends the engine, and no page goes blank after a crash
+Third judge, 2027-01-01 08:45 to 09:33 UTC. Repair: one commit 34e1f417 on version 1.0's 6f240749
+(/mnt/project-files/fix-branches-1231/turned-jp2-34e1f417.bundle, branch turned-jp2; builder "Fix wrong conversions
+and blank scans"). LINUX ONLY: the engine natively and as WebAssembly in Node, the web app in Chromium. Nothing on
+Windows, a Mac or a phone. The iPhone app draws with the same engine; not run there.
+Tools, pages and outputs: /mnt/project-files/judge3/l98/ (the fourth judge's first proof: /mnt/project-files/judge4/l75/).
+
+VERDICT: PASS for both rows. Limits at the end.
+
+1. The repair's own tests, before and after (the tests came in the same commit, so "before" is 6f240749 with only the
+   test file, or for L99 only the backend file whose change is the test alone, laid on it)
+   warraq-core --test turned_pictures   before: 0 passed, 5 failed (3 "attempt to divide by zero" in hayro-jpeg2000
+                                        codestream.rs 147/150; the damaged one in decode.rs 486; the corner one by its
+                                        own measure at turned_pictures.rs 134)      after: 5 passed
+   warraq-render a_page_that_never_finished_takes_nothing_from_the_next   before: FAILED      after: ok (6 of 6 there)
+   apps/web e2e/turned-scan.spec.ts     before: 1 failed (the tile never lies on its side)   after: 1 passed
+
+2. The real Internet Archive scan through the engine (turn-real.mjs: pages 1, 2, 6, 36 turned by a quarter, a half and
+   three quarters with pages.rotate, drawn large and as a tile, saved, opened again, drawn, turned once more)
+   before (6f240749 and 0a7140e8 alike): 10 of 12 end the engine (8 at the first drawing, 2 half turns at the next change)
+   after: 12 of 12 drawn; pages 1, 2, 6 with exactly the ink they had before turning (320,492 / 270,617 / 325,148 dark
+   dots), the same after saving and after the second turn
+
+3. My own pages, written before I saw the repair
+   a) mk-jp2.py: 920 pages. Ten kinds of JPEG 2000 picture (colour, grey, lossy, tiles, one level, a bare stream, a
+      wide scan, one dot, a thin strip, no colour named), each put on the page 23 ways (upright, a quarter either way,
+      half, mirrored, flipped, an eighth, leaning, tiny, no width, no size, larger than the page, the whole page, the
+      whole page mirrored or flipped, in a corner, with a JPEG 2000 see-through mask, in a turned form, twice) on pages
+      turned 0, 90, 180, 270.
+        before: 110 pages end the engine. NOT ONLY TURNED PAGES: a whole-page picture stored mirrored or flipped ends it
+        on a page that nobody turned (40 pages), and a picture in the page's corner does (30). The other 810 are drawn
+        as PDFium or poppler draws them.
+        after: 0 end it; 920 of 920 drawn as a second reader draws them (2 masked pages flagged by my sharpness count
+        were looked at: the same as poppler, lighter greys).
+   b) mk-random.py: 400 pages, scans of 1024 to 1600 dots put at random: any turn, mirrored, hanging over the page's
+      edge, on pages that are turned and cut (CropBox), at six scales.
+        before: 3 end the engine, 397 drawn.      after: 0 end it, 400 drawn.
+        3 cut pages differ from both second readers on both versions: looked at, PDFium draws two of them blank and the
+        third coarser; the engine and poppler show the same.
+   c) before against after, page by page, every measure (size, ink, sharp steps, a 24 by 24 grey sheet): of the 1,207
+      pages both versions draw, 1,195 are the same in every measure and 12 differ. All 12 are pictures that were read
+      at half their size before (the "corner" fault the builder names) and are read whole now: looked at each beside
+      poppler, 12 sharper or the same, none worse.
+
+4. L99 after a REAL crash, in WebAssembly (after-crash.mjs; the repair's own test only stages one natively)
+   To have a crash left after the repair I built a third engine: 34e1f417 with its L98 part taken out again (two lines),
+   its L99 part kept. The archive scan's page 1 turned and drawn, then a browser-printed file of three pages
+   (chrome-variablefont-type3-notonaskh-justified.pdf) opened and drawn again and again in the same sitting:
+     before:                    the scan CRASHED; then 39 pages drawn, 32 blank, the first blank at the 8th
+     L99 part only (variant):   the scan CRASHED; then 120 pages drawn, 0 blank, 0 with other ink
+     the repair:                no crash; 120 pages drawn, 0 blank
+   Read in the code: every way into the drawing (four calls in hayro_backend.rs, all through interpret_page or
+   interpret_annotations) now begins the count and the list of open forms afresh.
+
+5. Damaged pictures (siz-all.mjs: EVERY one-byte change, 255 values at each of the 47 bytes that hold a picture's size,
+   offsets and tiles, 11,985 pictures a run, each drawn as a whole page)
+     picture (dots)                         drawn small (0.1)            drawn at full size
+                                            before      after            before      after
+     my colour picture, one tile (96x144)   82 end it   0                0           0
+     my picture in 32-dot tiles             1,570       0                0           0
+     my lossy picture                       82          0                0           0
+     the archive scan's own (1216x1800)     97          0                not run (slow)
+     together: 1,831 of 83,895 damaged pictures ended the engine before, 0 of 83,895 after; none slow (over 4 s).
+   damaged.mjs, pictures with bytes changed, cut or removed anywhere, drawn upright, small and on a turned page:
+   100,000 on the version before (the engine of 0a7140e8) and 60,000 on the repair: 0 end either (the damage that ends the
+   engine sits in those 47 bytes and shows when the picture is drawn small, as a page tile is).
+
+6. The app (web build of each version, Chromium; notes in run/)
+   my j-l98.spec.ts
+     six pages with pictures stored whole-page, mirrored, flipped, in a corner, masked (app-six.pdf), just opened,
+     Organize pages:   before: 3 of 6 tiles blank, 3 crashes in the console, every turn answered "The pages could not
+                       be changed.", the saved file holds 0 turns
+                       after: 6 tiles drawn, five turns (Rotate Left and Right) taken, saved with 5 turns, no message
+     the archive scan: Rotate Left on page 1, two on page 4, Rotate Right on page 7, delete page 2, Done
+                       before: turns and delete refused, Done says "Could not open the file."
+                       after: all taken (35 pages), no message; a printed file opened five times afterwards has its
+                       tiles right five times
+   the fourth judge's judge4-l98.spec.ts (5 tests of notes): before: the messages and the panic it wrote down at
+     0a7140e8; after: no message, no panic, the file that arrives turned shows its tile and takes Rotate Left, and the
+     printed file's tiles are right 12 of 12 times after the scan (they went blank at the third before)
+
+7. Neighbours at 34e1f417
+   the whole engine (cargo test, every group, no debug information to save disk): 43 groups, 1,027 passed, 0 failed,
+     7 ignored; among them golden 1, robustness 5, hostile 8, damaged_pages 16, tool_pages 20, turned_pictures 5.
+     warraq-render alone: 6 passed. The WebAssembly build of the engine succeeds (it is the engine used above).
+   browser, web app built from 34e1f417: organize, compare, export, page-panel, print, combine, scan-fill, present:
+     50 passed, 0 failed (7.2 minutes, two at a time). The builder ran organize, turned-scan, damaged-pages,
+     save-integrity, lifecycle, quick-view and redact (82 passed, its word); I did not repeat those five others.
+   speed on the archive scan (speed.mjs, turn about, three times): 36 page tiles 2.40 to 2.50 s before, 2.25 to 2.36 s
+   after; 12 pages at full size 4.67 to 4.73 s before, 4.76 s after. No slower.
+   the copied picture reader (vendor/hayro-jpeg2000): diff against the published 0.3.5: only codestream.rs and decode.rs
+   differ (80 lines), the two patches its ZOOD-PATCHES.md names; licence files and the notice line are there.
+
+LIMITS, none a reason to hold it
+ - Linux only (see the top). The desktop app and the phones were not run.
+ - After any OTHER crash that may still exist, the document that crashed still answers nothing (that cannot be mended in
+   WebAssembly); what L99's repair gives is that every other file and later page is drawn right.
+ - PDFium, which draws the page view, drew 2 of my 400 made-up cut pages blank (a JPEG 2000 picture with two levels on a
+   cut, turned page). Made-up files only; it is not this repair's and not the engine's. Not a row.

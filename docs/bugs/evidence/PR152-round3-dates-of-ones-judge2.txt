@@ -1,0 +1,73 @@
+PR 152, third round (905b32ad): the Mac's lost date shown on Linux. Second judge, 2027-01-01 01:51 UTC. Linux only.
+
+Why: GitHub's Mac run 53065314889 lost the date 11/11/2026 of the builder's own scanned table at 905b32ad
+(evidence/PR152-round3-mac-run-53065314889-judge2.txt). I looked for the same on Linux.
+
+Builds: "after" = web build of 905b32ad (/home/user/zood-c); "before" = the same tree with packages/ui/src/ocr as at
+9338e190 (/home/user/zood-cb). Read through the real Scan & OCR tool (probe /mnt/project-files/judge-finds/pr152/
+j-scan2.spec.ts), saved, text taken with pdftotext; the date below also with PDFium.
+Pages and reads: /mnt/project-files/judge-finds/pr152-attack6/ (make_attack6.py, truth6.json, colscore.py,
+read-before-9338e190/, read-after-905b32ad/).
+
+1. The builder's table (tests/fixtures/ocr/columns.pdf, two pages, 30 numbers a page) moved by 0 to 2 pixels,
+   nine ways (colXY.pdf = X pixels right, Y pixels down). Numbers of the test's list missing from the saved text:
+
+     file    before (9338e190)                         after (905b32ad)
+     col00   none                                      none
+     col01   none; no page named                       page 1: 11/11/2026; page 1 named
+     col02   none                                      none; page 1 named
+     col10   page 1: 49,810.11, 45,937.18; named       none
+     col11   49,810.11 on both pages; NOT named        49,810.11 on both pages; pages 1-2 named
+     col12   none                                      none
+     col20   none                                      none
+     col21   page 2: 11/11/2026; page 2 named          page 1: 11/11/2026; pages 1-2 named
+     col22   none                                      none
+     all     5 missing                                 4 missing
+
+   col01, page 1, the row of نورة, in PDFium's text: before "11/11/2026", after "1/11/2026".
+   The date is not lost: it is saved as another date, the 1st of November for the 11th. The page is named as unclear.
+   col01, col21 and col10 were read twice on each build: the same text both times.
+
+2. Fresh pages the builder has not seen: 8 pages of dates and numbers made mostly of ones (12 values a page),
+   as a grey scan, a black-and-white scan, and the grey scan moved by (1,0) and (0,1) pixels: 32 pages, 384 values.
+
+     values right          before   after
+     attack6  (grey)         73       76
+     attack6b (b/w)          73       77
+     attack6s1               75       78
+     attack6s2               74       78
+     all                    295      309   of 384
+
+   Pages that read worse after: grey page 1 (dates, Arabic names, Inter) 8 -> 6, grey page 4 9 -> 8,
+   b/w page 1 9 -> 8, b/w page 2 10 -> 9, s1 page 3 11 -> 10, s1 page 4 8 -> 7, s2 page 1 11 -> 10, s2 page 2 10 -> 9.
+   What they lose is mostly the first 1 of a date: 11/11/2026 saved as 1/11/2026, 11/12/2026 as 1/12/2026.
+   Pages that read better after: page 6 (dates in Arabic digits) 8, 7, 9, 7 -> 12, 12, 12, 12; grey page 3 9 -> 10;
+   grey page 5 4 -> 5; b/w page 4 10 -> 11; s1 page 5 4 -> 6; s2 page 5 3 -> 4.
+   Naming: after, every page with a wrong value is named (pages 1 to 5 in all four files). Before, three pages with
+   wrong values were not named (grey page 2; s2 pages 1 and 4).
+   attack6 and attack6b were read twice on each build: the same text both times.
+
+What this means: the third round reads dates in Arabic digits much better and names more pages, but a Latin date
+that begins with 11 loses its first 1 more often than before, on Linux when the page sits one pixel lower and on
+the Mac as it stands. The old weakness under it is larger than this round: on pages of dates and numbers made
+mostly of ones about 1 value in 4 is saved wrong on both builds (11/11/2011 as 11]]]11, 1,111.11 as 11111,
+11,111 as 1111).
+
+Not done: no Mac; real company scans not tried; only the faces bundled with the repository.
+
+3. Added 01:57 UTC: the same pages with the scan reading that version 1.0 holds (the 905b32ad tree with
+   packages/ui/src/ocr exactly as at 97042f1e; git diff 97042f1e 905b32ad touches nothing else under packages/ui
+   or apps/web/src). Reads: /mnt/project-files/judge-finds/pr152-attack6/read-1.0-code-97042f1e/. Read once.
+
+   The builder's table moved nine ways: the same as 9338e190 in every file (5 numbers missing).
+     col01: the date is right (11/11/2026).
+     col11 (one pixel right, one down): the amount 49,810.11 is saved as "49 1" on BOTH pages (pdftotext and PDFium),
+            and NO page is named. At 905b32ad the same "49 1" is saved, and pages 1-2 are named.
+     col10: 49,810.11 and 45,937.18 missing on page 1, page named. col21: the date missing on page 2, page named.
+   Fresh pages of dates and numbers made mostly of ones: 73, 72, 74, 73 = 292 of 384 values right (905b32ad: 309).
+     Pages with a wrong value and no notice: grey page 2 (11/11/2011 saved as 11]]]11), moved copy s2 pages 1 and 4.
+     At 905b32ad every page with a wrong value is named.
+
+   So the 1.0 scan reading does not have the new fault (a date beginning 11 saved as another date), and it has the
+   old ones: about 1 value in 4 wrong on pages of dates and numbers made of ones, and on some of those pages, and on
+   the builder's own table moved by a pixel, a wrong value with nothing said.

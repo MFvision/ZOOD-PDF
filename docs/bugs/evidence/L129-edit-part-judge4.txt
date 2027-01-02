@@ -1,0 +1,71 @@
+Row L129, its Edit part: tests 62ed07a6, repair a9bdffca, both on 2ee02dbf (= the mixed-lines tip 6d706a75 + one test)
+The fourth judge, 2027-01-01 11:03 to 11:40 UTC. Linux only; the engine as WebAssembly in Node and in the web app
+(Chromium), the engine's own tests natively. Pages are judged by what PDFium reads and draws of the saved file.
+Before = 2ee02dbf, after = a9bdffca. Bundle: /mnt/project-files/fix-branches-1231/kept-numbers-a9bdffca.bundle.
+
+VERDICT: the fault as filed is repaired. One new fault came with it (point 5): the commit waits for its mend, which the
+builder is making as one commit on top (its word, 11:36 UTC). What is written here stands for that round.
+
+1. The repair's own tests
+   cargo test -p warraq-core --test kept_numbers   62ed07a6: 0 passed, 2 FAILED (the_box_shows_a_number_as_the_page_does,
+                                                   no_number_turns_round_when_another_word_is_corrected); a9bdffca: 2 passed
+   cargo test -p warraq-text --lib                 62ed07a6: 115 passed (the 4 seen_again tests are not there yet);
+                                                   a9bdffca: 119 passed, the 4 of seen_again among them
+   apps/web e2e/mixed-lines.spec.ts                before (2ee02dbf's engine, the new test file): 3 passed, 1 FAILED
+                                                   ("keep a date or a telephone number with hyphens as it is seen, when
+                                                   another word is corrected"); after, 5 times each: 20 of 20 passed
+   13 neighbouring browser test files (edit, text, Arabic, search, copy) on the repair: 94 passed, 0 failed
+   The whole engine run at a9bdffca was not run by me (the commit is being mended); the builder's own: 39 groups, none failed.
+
+2. Another word corrected, every number of the page must read as before
+   (l33/edits2.mjs: every text, every word in turn, letters changed over, another word, taken out, a word added;
+    l124/numcheck.py)                                       before                after
+   my 6 date pages (Chrome 4 fonts, LibreOffice 2)          247 of 542            16 flagged, none a turned number
+   7 Arabic pages with numbers broken at a line's end       297 of 755            146 flagged, none a date or phone number
+   my 11 harder pages (l129/make_numbers.mjs: list numbers  607 of 1,929          278 flagged, none a turned number
+     "1-", percent, money, times, ranges, +966, IBAN, years
+     with a letter, codes, Arabic figures, sums, a number
+     first or last in its line, English lines with Arabic
+     words; Chrome 3 fonts, a narrow column, LibreOffice)
+   my 13 browser pages (English and Arabic, no such number) 74 of 1,944           the same 74
+   What is still flagged was looked at as pictures: brackets "(12)", "(ب-3)", "-5", codes "INV-2041", "PO-77812", "ق-2041"
+   stand as they stood; PDFium only reads their signs in another order once ZOOD has written the line again (the same on
+   both builds). Five are a LibreOffice table row without lines that both builds read as one text and write without the
+   gaps between its cells (old, the matter of rows L100 and L104); the numbers in it are right now.
+
+3. ONE digit of a number corrected (l129/numedit.mjs, numedit_check.py; the first and the last digit of 399 numbers)
+   before: 250 of 798 changed more than that digit (the number came out from its other end). after: 10 flagged, none wrong
+   (8 in the table row named above, 2 a list number "2-" that PDFium reads apart; picture right).
+
+4. Nothing else changes
+   l124/cmpall.py, the same corrections by both builds: a text both read the same must give the very same picture.
+     13 browser pages: 155 texts, 2,045 corrections, every picture the same, no text read otherwise
+     date pages: 47 texts read the same, 357 corrections, all the same picture; 24 texts read otherwise
+     numbers broken at a line's end: 22 texts, 593 corrections the same; 11 texts read otherwise
+     harder pages: 145 texts, 1,949 corrections the same; 33 texts read otherwise
+   All 68 texts read otherwise differ in nothing but the order of a number's parts.
+   Edit's text against what I typed into the page's source (l129/typed.mjs): date pages 24 of 42 paragraphs before, 42 of 42
+   after; harder pages 84 of 132 before, 113 of 132 after (left: English lines with an Arabic word before a number, which
+   Edit gives as they are seen, and one date broken at a line's end, L124's matter).
+   Not finished when this was written: 14 more pages (before: 1,483 corrections, no number changed), the LibreOffice pages,
+   the sample files, and the uncorrected pages of every sample drawn and read by both builds.
+
+5. THE NEW FAULT: the word right before a number is taken out or becomes an English word
+   l129/ctx.mjs changes what stands beside each number and leaves the number alone; l129/ctx_check.py finds the number as
+   the page had it and says whether it is still seen so. 17 pages, 1,397 corrections. Turned round, of those judged:
+                                                             before           after
+     all words before it taken out (it begins the text)      23 of 178        67 of 179
+     the word before it replaced by "Date"                   23 of 173        67 of 173
+     "Ref" put in before it                                  25 of 193        70 of 194
+     the word before it replaced by «بتاريخ»                 57 of 167        13 of 167
+     «رقم» put in before it                                  66 of 193        22 of 194
+     the word after it replaced                              37 of 170         0 of 170
+     all                                                    231 of 1,074     239 of 1,077
+   Before the repair a number elsewhere in the text turned; now it is the number right after the changed word
+   (see-ctx.png: the page, 2ee02dbf, a9bdffca). Cause, by reading: Edit's text now holds the number as it was typed
+   ("2026-118" for what is seen as 118-2026), and once no Arabic letter stands before it the writing rule shows it as
+   typed. The Arabic cases left after (13, 22) are numbers in an English line or alone in a table cell that get an Arabic
+   word before them. Sent to the builder 11:35 UTC; it agreed and mends it.
+
+Files: /mnt/project-files/judge4/l129/ (README.md, tools, pages/, html/, pictures, ctx-result-*.txt),
+/mnt/project-files/judge4/l124/ (numcheck.py, cmpall.py, dates/), /mnt/project-files/judge4/l33/ (edits2.mjs, see.py).

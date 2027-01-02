@@ -1,0 +1,31 @@
+The iPhone and iPad copies of A38 and A39, PR 171's app at 1d0dfb18 (branch claude/project-thread-p1q420)
+Read by the first judge from GitHub's log of run 53068722905, job 164330952768 (iPhone and iPad simulators; nothing was run on a real phone).
+
+AFTER, 1d0dfb18, the two groups on the iPhone and then the iPad simulator:
+	 Executed 39 tests, with 0 failures (0 unexpected) in 9.029 (9.050) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.237 (1.010) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 9.266 (10.060) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 9.266 (10.914) seconds
+	 Executed 39 tests, with 0 failures (0 unexpected) in 8.424 (8.473) seconds
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.217 (0.222) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 8.641 (8.696) seconds
+	 Executed 49 tests, with 0 failures (0 unexpected) in 8.641 (8.697) seconds
+
+BEFORE, built from 4baaf821 with the new tests (the workflow's own step; it fails the run if every test passes without the fix):
+	 Executed 2 tests, with 30 failures (0 unexpected) in 1.700 (1.702) seconds
+	 Executed 2 tests, with 30 failures (0 unexpected) in 1.700 (1.703) seconds
+  BEFORE: 4baaf8216724af56f59dd33e6e4e71f51eec3812
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' failed (1.450 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' passed (0.251 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson]' passed (0.253 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' failed (0.250 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' passed (0.151 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse]' passed (0.181 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.100 seconds).
+      1 Test Case '-[PDFEditorTests.FormAutofillTests testWhichBoxesAreAboutSomebodyElse]' passed (0.110 seconds).
+
+which checks failed before (lines in the log, by test):
+     18 FormAutofillTests testTheJointHolderIsSomebodyElseAndWhoTakesPartIsThePerson
+      6 FormAutofillTests testTheOneWhoAppliesWithThePersonIsSomebodyElse
+
+The run is red for another step, not for these tests; the builder's a4055973 is for it, in run 53071060584 (queued at 01:55 UTC), which also holds A40's copy 3cfea8ce.

@@ -1,0 +1,45 @@
+L206 (Forget in one window is undone by another window that did not hear of it)
+Repair judged: 26aaa8df, one commit on e7bcde48 (which holds L162, L196 and L178). Before = the build of 2a19c59b.
+Third judge ("Check phone and Ask ZOOD fixes"), written 01-02 12:57 UTC. LINUX ONLY, on the stand-in computer host with the real built
+interface, two windows on one store. Not run: the real app, Windows, a Mac. Interface only (mergeWallet.ts, walletState.ts).
+
+1. Its own tests: with e7bcde48's mergeWallet.ts and walletState.ts under the new tests, 2 fail, 25 pass
+   ("everything forgotten in one: only what the other changed since is there", "forgotten in another window, unheard of here:
+   the next thing kept brings nothing back (L206)"); at 26aaa8df all 415 tests of src/ai/profile pass.
+
+2. My attack script (/mnt/project-files/judge3/two-windows/judge-wallet-three.mjs), with four new attacks the builder had not
+   seen (T10 to T13) and a new mode RELAY=noforget that drops ONLY the host's word after Forget, which is the row's case.
+
+   Only Forget's word lost (RELAY=noforget): before 3 right, 5 wrong of 8; after 7 right, 1 wrong.
+   ok   T2a (set-up) Ask ZOOD knows the mobile: number on the card true
+   ok   T2b Forget empties the store: {"banks":0,"addresses":0,"custom":0,"profiles":0,"memory":0}
+   FAIL T2c after Forget, Ask ZOOD no longer says the mobile: number on the card true
+   ok   T2d after Forget, Ask ZOOD keeping an email does not bring the forgotten name and mobile back: {"email":"salem@example.com","banks":0,"addresses":0,"custom":0,"profiles":1,"memory":0}
+   ok   T10 after Forget and a new name in Settings, Ask ZOOD keeping an email keeps the new name and brings no old mobile back: {"nameEn":"Other Name","email":"salem@example.com","banks":0,"addresses":0,"custom":0,"profiles":1,"memory":0
+   ok   T11 after Forget, an IBAN and then an email kept by Ask ZOOD are there, and nothing forgotten is: {"banks":1,"addresses":0,"custom":0,"profiles":1,"memory":0} then {"email":"salem@example.com","banks":1,"addresses":0,"custom":0,"p
+   ok   T12 after Forget with two profiles, Ask ZOOD keeping an email leaves one profile with the email alone: [["Me","","salem@example.com"]]
+   ok   T13 after Forget, an email from Ask ZOOD and a job title from Settings are both there, and nothing forgotten is: {"email":"salem@example.com","jobTitle":"Engineer","banks":0,"addresses":0,"custom":0,"profiles":1,"memory":0}
+   RELAY all but Forget: 7 ok, 1 FAIL of 8
+   The one left (T2c): until Ask ZOOD's next save its window still answers "what is my mobile number?" from its own copy.
+   Nothing is written back; after its next kept detail, or a restart, it is gone there too.
+
+   Every word lost (RELAY=0): before 2 right, 6 wrong of 8; after 6 right, 2 wrong (T2c as above, and T10).
+   ok   T2a (set-up) Ask ZOOD knows the mobile: number on the card true
+   ok   T2b Forget empties the store: {"banks":0,"addresses":0,"custom":0,"profiles":0,"memory":0}
+   FAIL T2c after Forget, Ask ZOOD no longer says the mobile: number on the card true
+   ok   T2d after Forget, Ask ZOOD keeping an email does not bring the forgotten name and mobile back: {"email":"salem@example.com","banks":0,"addresses":0,"custom":0,"profiles":1,"memory":0}
+   FAIL T10 after Forget and a new name in Settings, Ask ZOOD keeping an email keeps the new name and brings no old mobile back: {"nameEn":"Salem Test","phone":"0505550134","email":"salem@example.com","banks":0,"addresses":0,"custom":0,"p
+   ok   T11 after Forget, an IBAN and then an email kept by Ask ZOOD are there, and nothing forgotten is: {"banks":1,"addresses":0,"custom":0,"profiles":1,"memory":0} then {"email":"salem@example.com","banks":1,"addresses":0,"custom":0,"p
+   ok   T12 after Forget with two profiles, Ask ZOOD keeping an email leaves one profile with the email alone: [["Me","","salem@example.com"]]
+   ok   T13 after Forget, an email from Ask ZOOD and a job title from Settings are both there, and nothing forgotten is: {"email":"salem@example.com","jobTitle":"Engineer","banks":0,"addresses":0,"custom":0,"profiles":1,"memory":0}
+   RELAY OFF: 6 ok, 2 FAIL of 8
+   T10: Forget, then a NEW name typed in Settings (so the store is no longer empty), then Ask ZOOD keeps an email: the old name
+   and mobile come back as a second profile. The repair looks only at an empty store; here the store holds a profile with a new
+   id, and Ask ZOOD's old profile counts as "changed here, removed there", so it is kept. Needs two of the host's words lost in
+   a row. Its own row: L218.
+
+   Every word relayed, the whole list (T1 to T13): 22 right of 23; the one is T9, which is not about My details (not counted).
+
+3. Not tried: the real app; a store emptied from outside ZOOD while a window is open (the keychain entry removed by hand, a
+   browser's "clear site data"): by the new rule the open window then keeps only what is typed after, which is what a person who
+   wiped it would expect.

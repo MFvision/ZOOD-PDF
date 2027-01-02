@@ -1,0 +1,4 @@
+== a053e10e neighbours
+[INFO]: :-) Your wasm pkg is ready to pu
+1
+  96 passed (9.8m)

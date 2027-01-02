@@ -1,0 +1,150 @@
+
+    Error Context: test-results/break-forms-F1-a-wrong-dat-d5a6f-the-saved-file-Save-button-/error-context.md
+
+  2) e2e/break-forms.spec.ts:49:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) 
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: ""
+    Received: "31/02/2026"
+
+      50 |   await start(page, 'break-hr.pdf');
+      51 |   await field(page, 'd1').click(); await page.keyboard.type('31/02/2026', { delay: 80 }); await page.waitForTimeout(600);
+    > 52 |   expect((await saved(await save(page, 'date', key))).d1).toBe('');
+         |                                                           ^
+      53 | });
+      54 | test('F2 two fields on one line: each gets its own detail', async ({ page, stayLocal: _ }) => {
+      55 |   await page.goto('/'); await details(page, { 'Date of birth': '1990-03-07', 'Mobile phone': '0501234567', 'E-mail': 's@example.sa' });
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:52:59
+
+    Error Context: test-results/break-forms-F1-a-wrong-dat-e0d3d-t-in-the-saved-file-Ctrl-S-/error-context.md
+
+  3) e2e/break-forms.spec.ts:54:1 › F2 two fields on one line: each gets its own detail ────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: "0501234567"
+    Received: "1990-03-07"
+
+      58 |   await chooseTool(page, 'Fill & sign'); await fillFromDetails(page);
+      59 |   const v = await saved(await save(page, 'line'));
+    > 60 |   expect(v.Phone).toBe('0501234567'); expect(v.Email).toBe('s@example.sa');
+         |                   ^
+      61 | });
+      62 | test('F3 a phone number longer than its field is not cut without a word', async ({ page, stayLocal: _ }) => {
+      63 |   await page.goto('/'); await details(page, { 'Mobile phone': '+966 50 123 4567' });
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:60:19
+
+    Error Context: test-results/break-forms-F2-two-fields--91b3d-ne-each-gets-its-own-detail/error-context.md
+
+  4) e2e/break-forms.spec.ts:62:1 › F3 a phone number longer than its field is not cut without a word 
+
+    Error: expect(received).not.toBe(expected) // Object.is equality
+
+    Expected: not "+966 50 12"
+
+      63 |   await page.goto('/'); await details(page, { 'Mobile phone': '+966 50 123 4567' });
+      64 |   await openPdf(page, fixture('break-hr.pdf')); await chooseTool(page, 'Fill & sign'); await fillFromDetails(page);
+    > 65 |   expect((await saved(await save(page, 'phone'))).t3).not.toBe('+966 50 12');
+         |                                                           ^
+      66 | });
+      67 | test('F4 Flatten can be taken back, as its notice says', async ({ page, stayLocal: _ }) => {
+      68 |   await start(page, 'break-hr.pdf'); await field(page, 'plain1').click(); await page.keyboard.type('Sara'); await page.keyboard.press('Tab');
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:65:59
+
+    Error Context: test-results/break-forms-F3-a-phone-num-8c4ba-d-is-not-cut-without-a-word/error-context.md
+
+  5) e2e/break-forms.spec.ts:67:1 › F4 Flatten can be taken back, as its notice says ───────────────
+
+    Error: expect(locator).not.toHaveAttribute(expected) failed
+
+    Locator:  getByRole('menuitem', { name: /undo/i }).first()
+    Expected: not "true"
+    Received: "true"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "not toHaveAttribute" getByRole('menuitem', { name: /undo/i }).first() with timeout 5000ms
+      - waiting for getByRole('menuitem', { name: /undo/i }).first()
+        14 × locator resolved to <button type="button" tabindex="-1" role="menuitem" class="menu-item" data-command="undo" aria-disabled="true">…</button>
+           - unexpected value "true"
+
+
+      69 |   await press(page, 'Flatten form'); await expect(page.locator('.toast')).toContainText('Use Undo to go back');
+      70 |   await page.getByRole('menubar').getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    > 71 |   await expect(page.getByRole('menuitem', { name: /undo/i }).first()).not.toHaveAttribute('aria-disabled', 'true', { timeout: 5000 });
+         |                                                                           ^
+      72 | });
+      73 | test('F5 the Delete key removes a selected signature', async ({ page, stayLocal: _ }) => {
+      74 |   await start(page, 'break-hr.pdf'); await sign(page, [0.4, 0.8], 'type'); await page.keyboard.press('Delete');
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:71:75
+
+    Error Context: test-results/break-forms-F4-Flatten-can-be-taken-back-as-its-notice-says/error-context.md
+
+  6) e2e/break-forms.spec.ts:73:1 › F5 the Delete key removes a selected signature ─────────────────
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('embedpdf-container').locator('[data-epdf-rotation-handle]')
+    Expected: 0
+    Received: 1
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('embedpdf-container').locator('[data-epdf-rotation-handle]') with timeout 5000ms
+      - waiting for locator('embedpdf-container').locator('[data-epdf-rotation-handle]')
+        14 × locator resolved to 1 element
+           - unexpected value "1"
+
+
+      73 | test('F5 the Delete key removes a selected signature', async ({ page, stayLocal: _ }) => {
+      74 |   await start(page, 'break-hr.pdf'); await sign(page, [0.4, 0.8], 'type'); await page.keyboard.press('Delete');
+    > 75 |   await expect(embed(page).locator('[data-epdf-rotation-handle]')).toHaveCount(0, { timeout: 5000 });
+         |                                                                    ^
+      76 | });
+      77 | for (const how of ['type', 'draw'] as const) test(`F6 on a turned page a signature (${how}) is placed upright${how === 'type' ? ' (control: passes)' : ''}`, async ({ page, stayLocal: _ }) => {
+      78 |   await start(page, 'break-hr-turned.pdf'); await sign(page, [0.3, 0.6], how);
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:75:68
+
+    Error Context: test-results/break-forms-F5-the-Delete-key-removes-a-selected-signature/error-context.md
+
+  7) e2e/break-forms.spec.ts:77:46 › F6 on a turned page a signature (draw) is placed upright ──────
+
+    Error: expect(locator).toHaveValue(expected) failed
+
+    Locator:  locator('.pane-end').getByRole('spinbutton', { name: 'Angle, in degrees' })
+    Expected: "0"
+    Received: "90"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveValue" locator('.pane-end').getByRole('spinbutton', { name: 'Angle, in degrees' }) with timeout 5000ms
+      - waiting for locator('.pane-end').getByRole('spinbutton', { name: 'Angle, in degrees' })
+        14 × locator resolved to <input min="0" step="1" max="359" value="90" type="number" class="text-input" inputmode="decimal" aria-label="Angle, in degrees"/>
+           - unexpected value "90"
+
+
+      77 | for (const how of ['type', 'draw'] as const) test(`F6 on a turned page a signature (${how}) is placed upright${how === 'type' ? ' (control: passes)' : ''}`, async ({ page, stayLocal: _ }) => {
+      78 |   await start(page, 'break-hr-turned.pdf'); await sign(page, [0.3, 0.6], how);
+    > 79 |   await expect(pane(page).getByRole('spinbutton', { name: 'Angle, in degrees' })).toHaveValue('0', { timeout: 5000 });
+         |                                                                                   ^
+      80 | });
+      81 |
+        at /home/user/ZOOD-PDF/apps/web/e2e/break-forms.spec.ts:79:83
+
+    Error Context: test-results/break-forms-F6-on-a-turned-bbf3a-ture-draw-is-placed-upright/error-context.md
+
+  7 failed
+    e2e/break-forms.spec.ts:49:34 › F1 a wrong date still in its box is not in the saved file (Save button) 
+    e2e/break-forms.spec.ts:49:34 › F1 a wrong date still in its box is not in the saved file (Ctrl+S) 
+    e2e/break-forms.spec.ts:54:1 › F2 two fields on one line: each gets its own detail ─────────────
+    e2e/break-forms.spec.ts:62:1 › F3 a phone number longer than its field is not cut without a word 
+    e2e/break-forms.spec.ts:67:1 › F4 Flatten can be taken back, as its notice says ────────────────
+    e2e/break-forms.spec.ts:73:1 › F5 the Delete key removes a selected signature ──────────────────
+    e2e/break-forms.spec.ts:77:46 › F6 on a turned page a signature (draw) is placed upright ───────
+  1 passed (48.6s)
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

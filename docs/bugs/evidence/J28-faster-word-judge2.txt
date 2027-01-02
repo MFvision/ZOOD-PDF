@@ -1,0 +1,60 @@
+J28: a long PDF turns into Word faster. Second judge, 2027-01-01, Linux only (cloud machine, 4 cores, 15 GB).
+Judged: commit 8cb179d7 on PR 165's 70bf0113 (the same change on PR 158 is f4619fd0).
+"Before" is 70bf0113, "after" is 8cb179d7; both built here as the web app is shipped (wasm-pack release without the
+optimizer, vite build), each in its own tree. Nothing on Windows, a Mac or an iPhone; PowerPoint was not timed.
+Tools and tables: /mnt/project-files/judge-finds/j28/.
+
+1. The change, read whole. Four places in the engine read the file through the door meant for changes
+   (`pdf_mut`, which forgets everything prepared): the links of a page in `export.lines`, and the answers of
+   `images.list`, `links.list` and of the picture and link changes. They read `doc.pdf` now. The field is private to
+   the crate, and the only calls on it that take it for writing outside `pdf_mut` are the two saves and `settle`
+   (20 method names looked up, by a script); every change still goes through `pdf_mut` and `refresh_after_edit`.
+   So by reading, nothing can be read that is older than the last change.
+
+2. The builder's test `reading_a_page_keeps_what_was_prepared_for_the_whole_file` (cargo test --release --lib):
+   with the change: 1 passed. Without it (the three engine places as at 70bf0113, the test kept): FAILED,
+   "thrown away by reading": export.lines, links.list, images.list, each the file without its text and the lines of
+   a page already read.
+
+3. The committed benchmark (scripts/bench/web.mjs, one line added to keep the Word file; files made by
+   scripts/bench/make-files.mjs), cold, one fresh browser a run, the machine otherwise quiet (my own other runs
+   paused; load 1.4 to 3.0):
+                         before (70bf0113)        after (8cb179d7)
+   500 pages to Word     60.9 s, 62.2 s           46.4 s, 43.1 s        (order: before, after, after, before)
+   2,000 pages to Word   490.8 s (8 min 11 s)     179.4 s (2 min 59 s)  (one run each)
+   The builder measured 82 s -> 50 s and 738 s -> 188 s on its machine. Here the "before" is quicker than there,
+   the "after" about the same; the limits set in thresholds.json (101 s, 375 s) hold here.
+   The Word files, compared part by part (cmpdocx.py): 500 pages, both runs: the same in all 6 parts; 2,000 pages:
+   the same in all 6 parts (34,252,483 bytes of document.xml, 20,190 paragraphs, 1,999 page breaks). Only the dates
+   inside the zip differ.
+
+4. My own tries.
+   a. What PDF to Word asks of the engine for every page (lines, paragraphs, picture without text twice, tables,
+      links, pictures), on nine real files of the repository, 252 pages (UN statute 95, workplace guide 53, manuscript
+      with a text layer 36, funds guide 32, copyright law 23, four small ones): every page's answers are the same
+      before and after (j.j28b.test.ts).
+   b. Nothing old after a change (j.j28.test.ts): on 10 real files, everything is prepared twice, then one of 18
+      kinds of change is made (page turned, deleted, moved, blank page, crop, resize, margins trimmed, link added,
+      moved, removed, picture deleted, made smaller, words added, a paragraph deleted, moved, replaced, made larger,
+      the file put into itself), links and pictures are listed for every page, and then eight readings of each of the
+      first four pages are compared with a fresh open of the saved file. After: 147 changes ran (33 did not apply to
+      the file), 3,771 readings; before: 143 ran, 3,639 readings. On both builds alike the only differences are on
+      the two files put into themselves: the edges of letters on the inserted pages differ by 0.04 to 0.1 point
+      between the open document and the saved file (the words are the same). Older than this change, and too small
+      to be seen; no row. (Also seen on both: the same page read twice can differ in the last digit of a 32-bit
+      number; the probe rounds to two decimals.)
+   c. Through the real Export panel (j-j28.spec.ts): 10 real files, each to Word keeping the layout, Word as flowing
+      text, Excel and PowerPoint, and Word a second time without leaving: 50 files on each build. All 50 are the same
+      before and after in every part (1,187 parts). The second Word export is the same as the first, 10 of 10, on both.
+   d. Memory of the engine alone (node, mem.mjs, what PDF to Word asks, all 2,000 pages): it ends at 54 MB before and
+      106 MB after (59 MB at 500 pages after, 52 before: the builder's "8 MB more on 500 pages" holds). The lines of
+      every page read are kept now. That is no new level: a search of the same file already brings the engine to 86 MB
+      on both builds (mem2.mjs). In the browser the renderer held 543 MB before and 586 MB after the 2,000-page export
+      (one run each).
+
+5. Neighbours on the build with the change. Browser: export, export-office, convert-quality, quick-convert, edit-pdf:
+   31 passed, 0 failed. Engine, the whole warraq-core crate (`cargo test --release -p warraq-core`, its unit tests and
+   31 suites, the hostile one among them): 443 passed, 0 failed, 4 ignored (counted by a script).
+
+Limits: Linux only. One machine, one run each of the 2,000 pages. PowerPoint and Excel were compared for sameness,
+not timed. The desktop app and the iPhone link the same engine code; not run there.

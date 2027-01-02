@@ -1,0 +1,41 @@
+L196 (Ask ZOOD's window and the main window each keep their own copy of My details)
+Mend judged: 2a19c59b (with 9d688195 under it, the same branch that mends L162), against 6f785859 (version 1.0 before it).
+Third judge ("Check phone and Ask ZOOD fixes"), written 01-02 12:34 UTC. LINUX ONLY.
+Measured on: the stand-in computer host with the real built interface (vite build --mode tauri), two windows on one store,
+and the browser build with two tabs. NOT run: the real app and its keychain, Windows, a Mac. The host's side
+(profile.rs tells every window after a save and after Forget) was read, and its own tests run.
+
+1. The row's own script, unchanged (judge3/two-windows/judge-wallet-two.mjs)
+   before 6f785859: RESULT A name and mobile lost after "remember that my email is ..."; RESULT B the email lost at the next save in Settings.
+   after  2a19c59b: name, mobile and email all kept, both ways round.
+
+2. My attack script (judge3/two-windows/judge-wallet-three.mjs), the host's word relayed to the other window as the host does
+   before: 4 right, 11 wrong of 15.   after: 15 right of 15 (T1c was my own wrong box name, "Email" for "E-mail"; corrected and rerun, 4 of 4).
+   Holds after: Ask ZOOD knows a mobile saved in Settings in the same run; the open My details page shows what Ask ZOOD kept;
+   Forget stays forgotten and Ask ZOOD keeping a detail afterwards does not bring the forgotten ones back; a mobile wiped in
+   Settings stays wiped; the later of two mobiles wins, the open page shows it, and a job title typed after does not revert it;
+   an IBAN kept by Ask ZOOD stays beside details typed in Settings; the first thing each window keeps lands in ONE profile.
+   Harder ones added (T7, T8): three details kept by Ask ZOOD while four boxes are typed in Settings at the same time: all seven
+   kept (before: the three from Ask ZOOD lost). A second profile added in Settings is still there after Ask ZOOD kept a detail
+   (before: the profile gone). A profile taken out in Settings stays out (also before).
+   T9 (a fact for Ask ZOOD's notes) is not this row: such a fact is kept in the notes, not in My details. Not counted.
+
+3. The same script with the host's word DROPPED (RELAY=0), to see what rests on it: 10 right, 5 wrong.
+   Without the word Ask ZOOD does not know what Settings saved until its own next save, the open page does not show the later
+   mobile, and, the one that matters: after Forget in Settings, Ask ZOOD keeping an email writes the forgotten name and mobile
+   back (saveWallet: the store is empty, so nothing is merged and its own older copy is written whole). In the app the host
+   sends the word after Forget (profile_delete, read), so a person should not meet this; nobody has seen it in the real app.
+   Its own small row: L206.
+
+4. Two tabs of the browser app (judge3/two-windows/j-l196-tabs.spec.ts, 5 tests): before 5 of 5 FAIL, after 5 of 5 pass.
+
+5. The builder's own tests: e2e/wallet.spec.ts at 2a19c59b on the build before: 6 failed, 6 passed (the six are the new ones:
+   details typed and not saved x5, "two windows: what each types is kept, and each sees the other's"); on the mend 12 passed.
+   e2e/learn-details.spec.ts 6 passed on both. Unit tests src/ai/profile + src/updates: 419 passed at 2a19c59b.
+   Desktop host (built here, Linux): cargo test --lib profile:: quit:: 16 passed; desktop_contract 21 passed.
+
+Limits (the builder's, confirmed by reading mergeWallet.ts): when both windows change the SAME box before either hears of the
+other, the later one is kept; lists without ids (addresses, bank accounts, own details) changed in both keep the later list whole.
+
+Owed: one look in the real app on Windows or a Mac: save a mobile in Settings, ask Ask ZOOD for it, say "remember that my email
+is ...", open Settings: all three there; then Forget, say "remember ..." again: the forgotten ones stay gone.

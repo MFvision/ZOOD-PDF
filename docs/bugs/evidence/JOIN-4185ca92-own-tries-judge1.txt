@@ -1,0 +1,25 @@
+The first judge's own tries, rerun on version 1.0 as joined at 4185ca92 (PR 165 at 09:30 UTC, 01-01)
+Written 2027-01-01 10:56 UTC.  Linux, web build, Chromium; engine built from the same commit, in a worktree and a build
+folder that nothing else uses (see the Log of 09:40 UTC: a build folder shared by two worktrees can hand back a
+mixed engine; the engines of the two earlier reruns were built in a shared folder, this one was not).
+566 of 566 pass, none flaky.
+
+  1. own tries on form Undo (judge-173, judge-l11) and the other judge's (bt-judge173)   69 passed
+  2. timing tries, 10 times each: quick Undo                                              30 passed
+     linked-then-deleted, quick Delete                                                    40 passed
+  3. Escape (L46): own tries, 10 times each                                               50 passed
+  4. the builders' tests: form-undo, browser-words, form-field-kinds, mark-keys          101 passed
+  5. saving and leaving: save-integrity, lifecycle                                        48 passed
+  6. Excel to PDF, sides of cells (A32): own 80 cells                                      7 passed
+     create, convert-quality                                                              25 passed
+  7. pages dragged to another tab (L53): own rewritten tries, 3 times each                 9 passed
+     the builder's six tests, 3 times each                                                18 passed
+  8. redact-search, redact (Redact now goes through our own engine: L68, L76 joined)      14 passed
+  9. the builders' Edit, added text, find, underline, tabs, Undo, Organize tests         113 passed
+ 10. new in this rerun, the Library hit whose file became shorter (L63): own sound tries   7 passed
+     the builders' tests in home and ai-chat                                              35 passed
+
+On 17b47b00 it was 524 of 524 (JOIN-17b47b00-own-tries-judge1.txt); the 42 more are group 10.
+While the machine was also building engines, one test of the repository outside these groups failed now and
+then: reader-basics.spec.ts:486 (an arrow key turns two pages or none), which is row L127.
+Not in it: the desktop app, Windows, Mac, the iPhone app; what was joined after 09:30 UTC.

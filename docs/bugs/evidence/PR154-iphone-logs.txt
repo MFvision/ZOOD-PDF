@@ -1,0 +1,36 @@
+== PR 154 iPhone part, read from GitHub's Mac logs (not run by the checker)
+-- run 52977652893 at 090f008a (red)
+	 Executed 10 tests, with 0 failures (0 unexpected) in 2.580 (2.584) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 28.310 (28.317) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 3.905 (3.906) seconds
+	 Executed 21 tests, with 0 failures (0 unexpected) in 13.499 (13.507) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.009 (0.017) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.383 (0.385) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.024 (0.026) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 4.912 (4.915) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 3.401 (3.403) seconds
+	 Executed 74 tests, with 0 failures (0 unexpected) in 57.027 (57.069) seconds
+	 Executed 74 tests, with 0 failures (0 unexpected) in 57.027 (57.070) seconds
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' failed (70.401 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' failed (81.173 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' failed (97.209 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' failed (92.562 seconds).
+-- run 52983767402 at 1a608e55 (green)
+	 Executed 12 tests, with 0 failures (0 unexpected) in 3.983 (4.114) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 77.046 (77.059) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.353 (0.354) seconds
+	 Executed 21 tests, with 0 failures (0 unexpected) in 12.747 (12.759) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.011 (0.052) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.498 (0.500) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.031 (0.045) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 4.036 (4.042) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 4.797 (4.802) seconds
+	 Executed 76 tests, with 0 failures (0 unexpected) in 103.510 (103.754) seconds
+	 Executed 76 tests, with 0 failures (0 unexpected) in 103.510 (103.758) seconds
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' passed (249.518 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' passed (98.977 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testOneSharedFileIsOpenWithItsQuickOptions]' passed (176.696 seconds).
+Test Case '-[PDFEditorUITests.ArrivalsUITests testSeveralSharedFilesAreAtTheTopOfHome]' passed (99.821 seconds).
+-- Android run 52984590248 at 1a608e55: android success, smoke (emulator) success

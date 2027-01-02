@@ -1,0 +1,34 @@
+L221: in My details only the last removal could be put back, only until the page was left, and nothing asked before a
+whole profile was removed. Repair 3d1570ab, before 8225410d (L218, the third judge's). The change is in the interface
+only (WalletEditor.tsx, walletState.ts, mergeWallet.ts, two words files); the host and the engine are the same trees.
+Second judge, 2027-01-02, 13:54 to 14:15 UTC. Linux only: the browser build, and a stand-in for the computer's host.
+Tries, results and pictures: /mnt/project-files/judge-finds/l221-judge2/ (j2-l221.spec.ts, j2-l221b.spec.ts).
+
+1. At 8225410d: of my 16 tries and the builder's wallet tests as 3d1570ab has them, 12 fail (my 10 that need the
+   repair, the builder's new test and the one that now goes through the question), 17 pass (before.txt).
+2. At 3d1570ab: my 16, the builder's wallet.spec.ts and quit-unsaved.spec.ts: 42 of 42 (after.txt); my tries and the
+   builder's two again three times each: 57 of 57 (after-rep.txt).
+   What my tries do: two addresses removed one after the other come back, each in its place; an address, a bank
+   account and an own detail removed: three lines, all come back; after another page of Settings, and after Settings
+   was closed and opened again, Undo is still there and works; a profile with things in it is asked about (Cancel and
+   Esc keep it, the question names it), one with nothing in it is not; three profiles, two removed, come back in the
+   first order; an address removed, then its profile removed and put back, then the address; an address removed, the
+   phone changed, then Undo: both kept; five addresses there again: Undo is greyed and nothing is cut off; removed and
+   the page loaded again: gone, no Undo, not in any plain storage; Forget: nothing removed before can be put back
+   after; 375 wide: the question and the line are in view, nothing scrolls sideways; Arabic: the question and the
+   line are in Arabic and name the profile.
+   Stand-in host: a bank account removed and Quit 0, 150 and 400 ms later: the store has it removed each time.
+3. Two windows (j2-l221b.spec.ts): a profile removed in one, everything forgotten in the other, with and without a
+   new name typed at once there: no Undo is offered in the first window any more and the forgotten profile does not
+   come back. 2 of 2.
+4. Neighbours at 3d1570ab: ai-device, ai-extras, break-forms, failures-are-told, learn-details, scan-fill,
+   shared-files, talk-form: 54 of 54 (neigh.txt). Small tests (src/ai/profile, src/i18n, Ask ZOOD's coverage, the
+   silent-catch guard): 986 of 986.
+5. Looked at: the question in English, in Arabic and 375 wide, the three lines, the greyed Undo (pictures beside the
+   tries). Not looked at in the dark look by me.
+
+Verdict (14:15 UTC): PASSES at 3d1570ab. Linux only.
+By design, told: each part shows one line, for the last thing taken out of it, and the one before shows once that is
+back; up to 50 removals are held until ZOOD is closed, in memory only; a removed thing is out of the store at once.
+Not done: Windows, a Mac, the built computer app (the host's code is not changed by this commit).
+It stands on 32d33637, 26aaa8df and 8225410d: join it with them. 8225410d (L218) has its own judge.

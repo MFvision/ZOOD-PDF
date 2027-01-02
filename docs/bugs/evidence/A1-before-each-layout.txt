@@ -1,0 +1,39 @@
+== layout: written on the page
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+== layout: font list shared
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... FAILED
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... FAILED
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... FAILED
+text added, resources font list shared, page 0: "ADDED NOTE" not in "Contract value 12750 riyals\nSecond paragraph stays"
+recognized, resources font list shared, page 0: "recognized" not in "Contract value 12750 riyals\nSecond paragraph stays"
+line edited, resources font list shared, page 0: "Contract value 99999 riyals" not in "Second paragraph stays"
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+== layout: list of its own
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.19s
+== layout: on the parent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.20s
+== layout: list named by the parent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.13s
+== layout: on the grandparent
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s

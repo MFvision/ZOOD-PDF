@@ -1,0 +1,60 @@
+   Compiling cmpv2 v0.2.0
+   Compiling regex v1.13.1
+   Compiling pic-scale v0.7.12
+   Compiling pkcs1 v0.7.5
+   Compiling des v0.8.1
+   Compiling cbc v0.1.2
+   Compiling aes v0.8.4
+   Compiling sha1 v0.10.7
+   Compiling serde_derive v1.0.229
+   Compiling serde_json v1.0.151
+   Compiling rustls-pki-types v1.15.1
+   Compiling webpki-roots v1.0.11
+   Compiling pkcs5 v0.7.1
+   Compiling rsa v0.9.10
+   Compiling hayro v0.7.1
+   Compiling warraq-pdf v0.1.0 (/home/user/wt-check/packages/core/warraq-pdf)
+   Compiling x509-tsp v0.1.0
+   Compiling p256 v0.13.2
+   Compiling p384 v0.13.1
+   Compiling x509-ocsp v0.2.1
+   Compiling rc2 v0.8.1
+   Compiling warraq-render v0.1.0 (/home/user/wt-check/packages/core/warraq-render)
+   Compiling warraq-sign v0.1.0 (/home/user/wt-check/packages/core/warraq-sign)
+   Compiling warraq-core v0.1.0 (/home/user/wt-check/packages/core/warraq-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 19s
+     Running tests/page_resources.rs (/home/user/target-check/debug/build/warraq-core/deaa2053cb895277/out/page_resources-deaa2053cb895277)
+
+running 4 tests
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... FAILED
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... FAILED
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... FAILED
+
+failures:
+
+---- recognized_text_is_saved_and_the_scan_stays_in_sight stdout ----
+
+thread 'recognized_text_is_saved_and_the_scan_stays_in_sight' (18587) panicked at warraq-core/tests/page_resources.rs:87:9:
+recognized, resources font list shared, page 0: "recognized" not in "Contract value 12750 riyals\nSecond paragraph stays"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had stdout ----
+
+thread 'text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had' (18588) panicked at warraq-core/tests/page_resources.rs:87:9:
+text added, resources font list shared, page 0: "ADDED NOTE" not in "Contract value 12750 riyals\nSecond paragraph stays"
+
+---- an_edited_line_is_saved_and_the_page_keeps_what_it_had stdout ----
+
+thread 'an_edited_line_is_saved_and_the_page_keeps_what_it_had' (18586) panicked at warraq-core/tests/page_resources.rs:87:9:
+line edited, resources font list shared, page 0: "Contract value 99999 riyals" not in "Second paragraph stays"
+
+
+failures:
+    an_edited_line_is_saved_and_the_page_keeps_what_it_had
+    recognized_text_is_saved_and_the_scan_stays_in_sight
+    text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had
+
+test result: FAILED. 1 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.55s
+
+error: test failed, to rerun pass `-p warraq-core --test page_resources`

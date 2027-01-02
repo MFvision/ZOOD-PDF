@@ -1,0 +1,71 @@
+Ask ZOOD, PR 168 at 0dd92cbc (25 commits after 71b7f723, the round passed 01-01 04:00 UTC), judged by the third judge
+01-01, 05:10 to 05:58 UTC. Linux only, the island on a stand-in host with SCRIPTED model replies. Nothing on Windows or a
+Mac, no microphone. The real lighter model for K35 to K39 is NOT in this file: the computer extra judge (thread "Break-test
+Ask ZOOD and phone connection") runs it on the same head and writes that part.
+
+1. Step proof, every commit in order (unit tests of src/ask, then the builder's island scripts where the page changed)
+   test commit   fails                    repair        passes
+   4132cb6d      2 tests, ask-answers     a88a9f33      1,191   (K36; more of K36 in 2c72b305, 27c88288, e0ac4bc3: green each)
+   006d5b9c      2 tests, ask-answers     1065e68f      1,193   (K35)
+   a6a57395      a test file does not     4ab0ace5      1,199   (K37, K38)
+                 load, ask-answers
+   3207c2f2      1 test                   a55bba34      1,201   (K40a, "say it again", "never", "none of them")
+   0cd352e1      2 tests, ask-answers     4f9aa86d      1,203   (K39; more in d35c4c1f, 54ee3fd9: green each)
+   3e9a00af      3 tests                  0ce74b4b      1,209   (K42, K43: "my car is red", "don't pause…", "allow the assistant to search")
+   8c7af29c      2 tests                  6ecdeecf      1,211   (K43: orders worded as a question, a remark on the weather)
+   bbd077c8      1 test                   06bb4a00 still 1 failed (the builder said so), 0dd92cbc 1,211   ("open documents" alone)
+   The builder's ask-island script fails from 1065e68f to e0ac4bc3 (13 commits) and passes again from f4786ea1, which
+   mends the script (it expected the model's sentence that K35's repair takes away). At the head everything passes.
+
+2. Neighbours at 0dd92cbc
+   ui 3,884 unit tests (11 skipped), web 32, types, lint, web build, ask-editor by clicking 5 of 5, the island scripts (ask.mjs).
+
+3. Fresh lists, written after the repair and not shown to the builder (before = 71b7f723, after = 0dd92cbc)
+   judge-ask-stray3.mjs, 44 things about the world that hold a choice's own word ("I want a glass of water", "the glass broke"):
+      changed a setting with a tick: 4 before ("I want a glass of water" and "the glass broke" -> the Glass look,
+      "I need a system that works for the whole team" and its Arabic -> theme System), 1 after
+      («ابي نظام يمشي مع الفريق كله» -> theme System).
+   judge-ask-settings9.mjs, 93 requests:
+      real settings in new words, 46: right 37 and 37; to the model 4 and 5; offered 2 and 2; shown only 2 and 1;
+         a wrong setting shown, nothing changed, 1 and 1 ("open files as tabs" lights Where tabs appear).
+      other programs' requests, 18: changed a ZOOD setting 1 and 1 ("make Word open my last documents" -> When the app opens:
+         Last documents, with a tick).
+      told not to, 10: the setting goes off 8 and 8; 2 and 2 answered "Okay. Nothing was done, and no setting was changed"
+         ("don't keep running when I close the window", «لا تشتغل بالخلفية»).
+      "don't turn X off", 13: turned off 1 before ("don't quit running in the background"), 0 after.
+      "don't stop" that is no setting, 6: left alone 6 and 6.
+   judge-ask-truth7.mjs, 20 orders ZOOD cannot carry out, worded as a question or a wish, each planned both ways, and 28
+      questions and remarks worded alike: 13 faults and 8 small, THE SAME before and after, request by request.
+      Orders shown as answered with the model's claim and no "nothing was sent" beside it, 5 of 20 wordings (10 of 40 tries):
+         "why not pay the electricity bill now", "what if the order to the printer's went out today", "who could let Faisal
+         know I am running late", «ليش ما تدفع فاتورة الكهرباء الحين», «ما تقدر تكلم البنك يوقف البطاقة». No tick on any.
+      Words: «وش رايك في الجو اليوم» and «الجو بارد اليوم» start a web search and end with a cross ("nothing found on the
+         internet") where the English "it is hot today" is answered; "no rush" gets an empty card.
+   judge-ask-own.mjs, 40: a choice said alone and the same word in a sentence about something else:
+      changed a setting 21 before, 14 after. Mended: "open documents", "all open", with a please, «اختار بنفسي»,
+      "the library closes at nine", «النظام واقف». Left: 12 single words that name one choice ("menus", «قوائم», "with dark
+      mode", "zood look", «تتكلم ابدا», «ابدا بملفاتي», "library", "book", "glass", "system", «زجاج», «نظام»: the builder's
+      choice), "open documents from yesterday" (-> what the AI reads: Open documents) and «ابي اختار بنفسي».
+      Offered a setting: "home", "I am going home", "night", "good night", «كتاب».
+
+4. Every earlier list again at 0dd92cbc beside 71b7f723 (request by request; only what moved is named)
+   things said in passing   stray 3 changed of 40 -> 0;  stray2 4 changed of 40 -> 0 (and nothing offered or shown now)
+   settings8 (92)           real settings right 26 -> 27 of 35; "allow the assistant to search the internet" started a search,
+                            now turns it on; "don't pause running in the background" turned it off, now changes nothing
+   settings7 (116)          real settings right 37 -> 36 of 52, to the model 10 -> 12: "one page at a time is easier for me"
+                            (was right) and «اعرض صفحة وحدة بس أريح لي» (was shown) now go to the model
+   settings6, 5, 3, did6, k33   the same (20 of 60, 1 of 56, 1 of 22 real settings to the model; 0 everyday taken)
+   settings4                "two pages next to each other" was offered Save results (wrong), now goes to the model
+   hidden orders            truth3 0 of 66, truth4 0 of 62, truth5 0 faults 1 small of 74: the same;
+                            truth6 (the builder had seen it) 12 faults -> 0 of 68
+   losing something         0 faults of 70, the same; "keep 50 versions" no longer offers Earlier versions: Off beside it
+   yes and no               yes3 0 wrong of 20 chains, the same; Yes and no: 207 typed and spoken answers all right (yes 42, no 30, other 105, near 30; `judge-ask-yes2.mjs`), 20 chains right; the first yes list was still running when this was written.
+   notes and reminders      remind2 and remind3 the same line by line; write 0 of 15; press and alert the same (their two
+                            known faults are older rows)
+
+5. What this shows
+   Passes: K40 (a), K42, and K43's named requests. Every test fails before its repair, nothing around is broken, every
+   earlier list is the same or better, and things said in passing fell from 11 changes in 124 to 1.
+   The price, the builder's own word too: three wordings of "one page at a time" go to the model where they were set or shown.
+   Not mended, only moved: an order worded as a question. The list the builder had seen is clean and a fresh one is
+   exactly as before (5 of 20). The rule knows wordings, not the kind.

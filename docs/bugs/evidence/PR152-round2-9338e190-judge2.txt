@@ -1,0 +1,84 @@
+PR 152, second round (rows C13 to C16, and C7 from GitHub's Mac logs), head 9338e190.
+Second judge, 2027-01-01 00:06 to 00:25 UTC. Linux only (web build, headless Chrome); the Mac part is read from GitHub's logs.
+Taken over from the first judge, whose fresh pages (judge-finds/pr152-attack4) and earlier pages (pr152-attack2, pr152-attack3) are used.
+
+VERDICT: SENT BACK at 9338e190. The four faults are repaired on the pages they were proven on, but two things got
+worse with the round's third commit (daf412c7), each read twice with the same result: rows C17 and C18.
+
+How it was run
+  after  = worktree at 9338e190, engine built from it (no engine file differs from 97042f1e), web build.
+  before = the same tree with packages/ui/src/ocr as at 97042f1e (the head the first judge passed), web build.
+  Pages are read in the app (Scan & OCR, both languages, Recognize text, Save) by judge-finds/pr152/j-scan2.spec.ts,
+  the saved file scored by judge-finds/pr152-attack2/score_attack2.py against each set's truth file (pdftotext).
+  The read files are in /mnt/project-files/judge-finds/pr152-round2/.
+
+1. The builder's tests
+   unit (signs, codes, digits, lines .test.ts of the head) on the code of 97042f1e: 9 failed, 58 passed, and
+   signs.test.ts and codes.test.ts cannot load (no such module). On the head: src/ocr 101 passed, 2 skipped
+   (the measuring suite, skipped unless asked for).
+   browser, ocr.spec.ts:297 "points and strokes, yes and no, and codes keep what the page says":
+   before 1 failed (the column of yes and no), on the head passed.
+   ocr.spec.ts, create.spec.ts, batch.spec.ts on the head: 31 passed.
+
+2. The pages the rows were proven on (pr152-attack2, 14 pages, 164 values each)
+                      before            after
+   grey               121 of 164        139 of 164     numbers not on the page 22 -> 17
+   black and white    125 of 164        134 of 164     23 -> 18
+   C13  page 3 (1/2, 5-7, 99.9) grey 10 -> 12 of 12, b/w 11 -> 12; page 13 (soft copy, 5-7) 11 -> 12.
+   C14  page 6 (yes and no) grey 6 -> 12 of 12; page 7 9 -> 12, b/w 11 -> 12.
+   C15  page 5 (codes) grey 6 -> 10 of 12, b/w 5 -> 9; V, IV and A4 are right, ٧, ١٧ and «4م» are gone;
+        X and II are still not read; the page is named on both copies now (grey only before).
+   C16  page 11: "5-7" keeps its order (was 7-5). The number joined to the next word (911غرام) is pdftotext's
+        reading only: PDFium (Chrome's reader) gives 'الوزن 911 غرام', 'الكمية 1,500 حبة' before and after.
+   No page of the 28 has fewer values right than before. Pages named: grey 1, 4-5, 8, 10, 14 both times;
+   b/w 1, 4, 8, 10, 12, 14 before and 1, 4-5, 8, 10, 12, 14 after.
+
+3. The round before's fresh pages (pr152-attack3, 14 pages, 168 values each; the builder has seen these results)
+                      before            after
+   grey               137 of 168        144 of 168
+   black and white    135 (judge 1)     159 of 168
+   WORSE, row C17: grey page 11, "Arabic sevens alone in a cell" (٧ ١٧ ٧٥ ٧ ٨٧ ٧ ١٧ ٧٧ ٥٧ ٧ ٧١ ١٧, Noto Naskh):
+     before 11 of 12 (only ٨٧ wrong, as AV); after 0 of 12, saved as V IV Vo V AV V IV VV oV V VI IV.
+     The page is not named (named: 4, 6-7). Read twice on each side, the same each time. The black-and-white
+     copy of the page is 12 of 12. The first judge measured the same at daf412c7 (0 of 12) and told the builder;
+     it is still so at 9338e190. Every number on that page is made only of ١ ٥ ٧ ٨, the digits that have the
+     shape of I o V A; the fresh page of sevens with other digits among them (attack4 page 1) reads 12 of 12.
+   Other pages: none has fewer values right than before.
+
+4. Fresh pages the builder has not seen (pr152-attack4, 8 pages, 96 values each)
+                      before            after
+   grey               67 of 96          75 of 96       numbers not on the page 17 -> 14
+   black and white    61 of 96          72 of 96       15 -> 9
+   page 1 Arabic sevens alone, other numbers     grey 10 -> 12, b/w 9 -> 11
+   page 2 Arabic sevens and eights, Cairo        9 -> 9, 8 -> 9   (٨٨ ١٨ ٨١ saved as AN IA Al both times)
+   page 3 Arabic numbers with sevens inside      9 -> 11, 9 -> 11
+   page 4 lengths «4م» «15م» «2كم»               3 -> 3, 3 -> 3   (see below)
+   page 5 paper sizes and bolt codes             5 -> 9, 2 -> 8   (A5 saved as AS, XI and A1 not read; page named)
+   page 6 short ranges                           12 -> 12, 12 -> 12
+   page 7 short English names                    11 -> 11, 9 -> 9
+   page 8 lengths in English (12m, 4 m, 6 m/s)   8 -> 8, 9 -> 9   (12m saved as 1200; page named both times)
+   The fear for page 4, «4م» turned into A4, did not come true: no A4 appears.
+   WORSE, row C18: page 4 is named as too unclear before ("may be missing: 4, 8" on both copies) and is not
+     named after ("2, 5, 8" grey; "5, 8" b/w), while what is saved is as wrong as before: «3م» as p3, «15م» as
+     p15, «10م» as p10, «40م» as «0م», «2كم» as 247. Read twice on each side. By commit (grey copy):
+     9edd13ac named 4, 8; f48b3bf5 named 2, 4-5, 8; daf412c7 named 2, 5, 8; 9338e190 named 2, 5, 8.
+     So the page stopped being named at daf412c7.
+
+5. Nearly empty pages (pr152-sparse): 39 of 43 on the head, as at 97042f1e.
+
+6. Older faults, the same before and after (row C19, small): Arabic eights in Cairo saved as Latin letters
+   (٨٨ AN, ١٨ IA, ٨١ Al; the b/w page is not named on either side); lengths written with an Arabic unit letter
+   («3م» as p3; 9 of 12 wrong); "12m" as 1200 and "4 m", "6 m/s", "4m2" not read in an English table (page
+   named); codes X, II, XI, A1, S, L, B5 not read and A5 saved as AS (pages named); 911 saved as 11 on a
+   black-and-white page (named); all five «نعم» in Cairo on a grey page saved as "poi" or not at all (page named).
+
+7. C7, the Mac: read from GitHub's logs of the workflow "Scan reading on Apple silicon" (macos-15-arm64).
+   before: run 52958920135, code of 3ff0143b: "a 200 dpi black-and-white scan of an invoice" failed both times
+           (2 failed, 6 passed). Later heads failed other tests there: 8be36014 "a page of English is read as
+           English" and "every number of a scanned table" (run 53002685885); fc6ba9c0 "dirt is not read" (run 53027147452).
+   after:  run 53033516632 at 97042f1e: 34 passed, 0 failed, those four tests among them, each twice.
+           run 53055364880 at 9338e190: 36 passed, 0 failed (18 tests, each twice).
+   His own MacBook was not tried.
+
+Not run: the neighbours outside scan reading (save-integrity, lifecycle, organize, quick-convert), left for the
+repaired head; Windows; a real Mac; the iPhone's own reader. Pages shifted by a pixel or two were not tried.

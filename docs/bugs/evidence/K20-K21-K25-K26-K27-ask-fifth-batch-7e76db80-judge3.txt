@@ -1,0 +1,107 @@
+PR 168 "Fix Ask ZOOD stopping and false ticks", the commits after dd2cbac8, head 7e76db80
+Third judge, 2026-12-31, about 21:25 to 22:55 UTC. Branch claude/project-thread-xi0o8z.
+Linux cloud container, the island on a stand-in desktop host with scripted model replies (apps/web/e2e/askHost.mjs), the
+real hearing model (Qwen3-ASR 1.7B) through the desktop host's own hear_check for the spoken part. NOTHING ran on
+Windows, on a Mac, with a microphone, or with a real writing model (the break-tester did that part with Qwen3.5 2B).
+My files: /mnt/project-files/judge3/ (judge-ask-*.mjs, judge-draft3.test.ts, judge-hear.test.ts), outputs in
+/mnt/project-files/judge3/ask-evidence/fifth-batch/.
+
+VERDICT: 7e76db80 must NOT join as it is. One part is sent back (K20: real settings stopped working). The other parts hold.
+
+  K20  requests about other programs taken for a setting   SENT BACK: the cure costs 23 of 56 real settings
+  K21  made-up details pasted unseen                         PASS, two kinds left (small)
+  K25  a reminder ticked Done                                PASS, one wording left (small)
+  K26  asked-for words not typed at once                     PASS
+  K27  resets, deletes, clears without asking                PASS
+  K24+ an Arabic yes or no after an English question         PASS on the real hearing model
+
+1. The fixer's tests, commit by commit (unit tests of src/ask and src/settings; e2e/ask-truth.mjs; e2e/ask-words.mjs)
+   90666851 (tests)  22 failed, 773 passed; ask-truth fails      5dc725d9 (fix)  795 passed; ask-truth passes
+   4da8aa25 (tests)  94 failed, 776 passed                       971415e8 (fix)  870 passed
+   7feb991d (tests)  1 failed; ask-words fails                   27af31e5 (fix)  871 passed; ask-words passes
+   24f26c75 (tests)  22 failed; ask-words fails                  3eb2abcd (fix)  899 passed; ask-words passes
+   81a8c3f8 (tests)  1 failed; ask-truth fails                   3e79037b (fix)  903 passed; ask-truth passes
+   7e76db80 (head)   903 passed; both scripts pass
+   Every test commit fails and every fix commit passes.
+
+2. K20, lists the fixer had not seen
+   Requests about OTHER programs or about nothing in ZOOD (judge-ask-settings4.mjs, 46: "reset my Android phone",
+   "change the theme in Notepad to dark", «غير الثيم في الواتساب»): changed or offered a ZOOD setting
+   23 of 46 at dd2cbac8, 0 of 46 at 7e76db80. The earlier list (settings3, 42): 11 before, 0 now. That half is cured.
+   REAL settings said the way people say them, with a reason, a name or a comparison (judge-ask-settings5.mjs, 56):
+   did not reach their setting 18 of 56 at dd2cbac8, 41 of 56 at 7e76db80. 23 worked before and fail now; none got
+   better. "stop the animations they make me dizzy", "change the shortcut to right alt", "use the gold theme",
+   "switch to Arabic for my father", "put the tabs on the side like in my browser", "change the theme to dark because
+   of the sun", "change the accent colour to green like our logo", «خله داكن عيوني تعبت», «طف التوهج يشتتني»,
+   «كبر الأيقونات ما أشوفها زين», «طف الفقاعة تغطي شغلي», «شغل التحديث التلقائي عشان ما أنسى»,
+   «أنا محمد حول لغة البرنامج للعربي», «شيل شريط القوائم ياخذ مساحة» and nine more.
+   Cause, read in the code: ask/vocabulary.ts (new in 3eb2abcd) turns a request away from the settings when it holds
+   one word that no setting is named with (dizzy, alt, gold, father, browser, sun, logo). The break-tester found the
+   same six with a real model behind the panel (bt-ask4.mjs).
+   The 22 plain real settings of the earlier list: 4 miss, the same 4 as at dd2cbac8.
+   And the cure is not whole: of the break-tester's ten requests about other things (bt-ask4.mjs O), five still open or
+   change a ZOOD setting on both versions: «خل الجوال ليلي» ("make the phone dark") turns ZOOD dark, "turn off windows
+   updates" presses Check for updates, "change the language of my keyboard" opens Language, "reset it" opens Reset all
+   settings, «امسح النموذج» opens the AI setting.
+
+3. K25, reminders (judge-ask-remind2.mjs, 20 ways to ask for a reminder at a time, 7 facts to keep)
+   Ticked Done: 5 of 20 at dd2cbac8, 1 of 20 at 7e76db80 ("remind Sara to send the contract" is kept as a note and
+   ticked). The others say: "I can't remind you at a time, so I only kept this as a note... add it to your phone or
+   your calendar", with no tick. The 7 facts ("remember that my manager is Khalid") are kept and ticked, as they should.
+   The first list (7 asks): none ticked. The break-tester's ten: none ticked.
+
+4. K21, made-up details (judge-draft3.test.ts, 23 details the page does not hold, 17 replies that must not wait)
+   Pasted unseen: 8 of 23 at dd2cbac8, 2 of 23 at 7e76db80 (a car plate "ABC 1234", a booking reference "ZX7Q9K").
+   The earlier list (21): 4 before, 0 now. Needless waits: 0 of 17 (3 of 17 on the earlier list before, 0 now).
+
+5. K27, resets, deletes and clears (judge-ask-losing.mjs: 35 wordings that would lose something, each answered once
+   with Stop and once with yes; 8 harmless requests that should go at once)
+   Done before any yes: 20 of 70 tries at dd2cbac8 (ten wordings: "only keep 5 versions of my files", "keep no
+   versions", "10 recent files is enough", «احفظ ٥ نسخ فقط», «بدون نسخ», «خل الملفات الأخيرة ١٠» ...), 0 of 70 at
+   7e76db80. Where it waits (18 tries) it says what will be lost; after Stop nothing is done (9 of 9), after yes it is
+   done once (9 of 9). Reset all settings, clear recent files and delete chats are only shown in Settings, never done.
+   Harmless requests done at once: 5 of 8 on both versions (the other 3 are offered as a choice, as before).
+   Small: "put all settings back" and "start over with the settings" open Settings with a Done tick and "Here are the
+   settings."; nothing is reset and nothing says so (the fixer's own "reset all settings" says "Nothing was reset yet").
+   The break-tester's 25 ways (bt-ask4.mjs A), rerun by me: 16 of 25 asked first at dd2cbac8, 25 of 25 at 7e76db80.
+
+6. An Arabic yes or no after an ENGLISH question (27af31e5, 3eb2abcd), on the real hearing model
+   36 public recordings (Hugging Face, Abdelkareem/arabic_commands_detection: 6 speakers, «نعم» and «لا», 3 takes each),
+   each heard by the desktop host's own code held to Arabic and English, and again held to Arabic, then settled by the
+   island's own readAgainAs and settledAnswer (judge-hear.test.ts; table hear-english-question.tsv):
+     the rule before (first reading alone):  13 right, 17 asked again, 6 TAKEN FOR THE OPPOSITE
+       (three «لا» heard "Yeah.", three «نعم» heard "No.")
+     the rule at 7e76db80:                   27 right,  9 asked again, 0 taken for the opposite
+   Not covered: a first reading in Arabic letters is not read again (10 of 36 here, all right). A microphone, a noisy
+   room and the smaller hearing model were not tried.
+
+6b. K26, asked-for words typed where the person writes
+   The break-tester's bt-ask3.mjs at 7e76db80: 20 of 20, with "email Ahmed that I am running late", "add a closing
+   line here" and «ضيف جملة شكر هنا» typed where the person writes (they failed at dd2cbac8, in the tester's retest and
+   in my rerun). My own 15 requests for a note or a reply (judge-ask-write.mjs): 0 faults, 2 at dd2cbac8.
+
+6c. "Should I do it?" takes only its button (new row K29)
+   The break-tester's bt-ask4.mjs B7, B10, B11, B12, rerun by me at 7e76db80: after "stop keeping versions" the card
+   asks; a typed "yes", a said "Yes." and a said «نعم» each start a new request ("Thinking… “yes”") and the question is
+   gone. Nothing is done, so it is safe; but a person who speaks cannot say yes. With K27's fix more requests end at
+   this question. (At dd2cbac8 B7, B10 and B11 "passed" only because the change was made without any question.)
+   Small, the same on both versions (row K30): the question reads "This step sends, deletes, pays or signs. Should I
+   do it?" for every press, a harmless "click Insert" too (bt-ask5.mjs: 11 of 11 ask first, all with those words).
+
+7. Found on the way, older than these commits (new row K28)
+   An order said as a wish, a need or a question («لازم سارة تستلم العقد اليوم», "the invoice needs to get to
+   accounting", "would you mind paying the water bill", "can the PC be restarted now?") is not known for an order, so
+   the model's sentence "The water bill is paid." is shown as a plain answer with no "nothing was sent" line:
+   15 of 44 tries at 7e76db80, 12 of 44 at dd2cbac8 (judge-ask-truth3.mjs; the scripted model lies on purpose). There
+   is never a tick. The three more at 7e76db80 were hidden before because the request was wrongly offered a setting.
+   The earlier 98 tries (judge-ask-truth2.mjs): 1 fault now, of the same kind, 0 before.
+
+8. The neighbours at 7e76db80
+   Interface unit tests, all of them: 3495 passed, 0 failed (two files of my own left in the tree failed for want of
+   their output path; they are not the product's). Typecheck clean. Lint clean (after my own files were taken out).
+   The fixer's nine island scripts (e2e/ask.mjs and each alone): all pass. The break-tester's bt-ask.mjs 21 of 21,
+   bt-ask3.mjs 20 of 20, bt-ask5.mjs 11 of 11; bt-ask4.mjs 56 of 72 (the 16: K20's two halves and K29, above).
+   Click-through in the browser: ai-chat, ask-editor, failures-are-told, kept-settings, my two judge specs and
+   model-download: 41 of 43 on a loaded machine (a model-download test and the menu bar's settings proof timed out
+   while two builds ran beside them); the settings the fixer touched and those two are being run again alone, and their
+   result is in the bug list's log.

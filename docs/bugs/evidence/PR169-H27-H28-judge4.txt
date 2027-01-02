@@ -1,0 +1,122 @@
+Fourth judge: PR 169, H27 (tight lines) and H28 (table rows written twice). Linux only. Written 2027-01-01 00:36 UTC.
+Files for the fixer: /mnt/project-files/judge4/pr169/ (h24, h27b, h28, h28/side, h28/chart).
+
+1. H27: PASSES at 8a0de339 (and reads the same at 9f2f19e9)
+   - The fix's two engine tests on the code before it (45b6764c): 62 pass, 2 fail
+     (a_gap_between_small_words_is_measured_by_their_size, a_small_line_close_to_a_large_one_is_a_line_of_its_own).
+     At 8a0de339: warraq-text 65 pass, 0 fail.
+   - My own pages, PDF to Word and PowerPoint, with layout and as text: j4-tight.pdf ("Annual Report 2026" over its caption,
+     "42" over "units sold") and j4-tight2.pdf (dashboard numbers, CO₂ heading with a caption): mixed letters before, right
+     at 8a0de339. j4-tight3.pdf (9 more cases) and j4-tight-ar.pdf (Arabic, with vowel marks): all right at 8a0de339.
+     All 28 of these Word and PowerPoint files say the same at 9f2f19e9.
+   - 143 PDFs converted before the fix and at 8a0de339 (263 Word files compared): 247 the same. With layout only two changed:
+     B_wmf_welcome (garbled words now right) and E_ia_bv056 (a scan's hidden text, 3,377 letters before and after). The
+     flowing files that changed lost doubled rows (H28's first repair).
+   - Around it at 8a0de339: conversion quality and structure tests 79 of 79; browser conversion tests 36 of 36; types clean.
+     Export tests 387 pass, 1 fails on time (5 s limit) at load 10; unit 3,433 pass, 2 fail on time. At 9f2f19e9 on a
+     quieter machine: export 393 of 393, unit 3,689 of 3,689. So the three were the load.
+   - Left, the same before and after, row H31: a drop capital lands in the middle of its paragraph; SO₄²⁻ comes out
+     with "24-" raised as one piece; a lowered "SAR" stays lowered (j4-tight3.pdf).
+
+2. H28 at 8a0de339 (first repair): SENT BACK 12-31 23:28 UTC
+   22 rows of A_arwikibooks_mediawiki_guide_word2007.pdf still written again under their table (40 before in 10 files),
+   all lines whose letters the page gives in another order (h28/h28rows.py, h28/still-doubled-8a0de339.txt).
+
+3. H28 at dd3dffb5 (second repair, PR 169 head 9f2f19e9): SENT BACK 01-01 00:36 UTC. It cures the 22 rows and loses words.
+   - Its two new tests in structure.test.ts: 2 fail on 22475dea, 25 of 25 pass on dd3dffb5.
+   - The wiki guide: rows written again 22 -> 0; the flowing Word file now has exactly the letters of the layout file
+     (62,823; 1,098 extra before, none lacking). D_gdocs_wmf_rapid_funds_guide: one doubled line gone, as the fixer says.
+   - NEW LOSS. 143 PDFs converted at 8a0de339 and at 9f2f19e9: besides the two files above, 25 PDFs differ, all of them
+     pages with a bar chart, and each has lost a number that stands on the page:
+       j4-charts.pptx.pdf, page 2 (bars with their values over them):   PDF   before   after
+         "-60"  (axis label and the value of bar E)                        2      2       1    with layout and flowing
+         "80"   (axis label and the value of bar D)                        5      5       4    with layout
+         "0"    (axis label and the value of bar C)                        9      9       8    with layout
+       r2-all-negative.pptx.pdf: "-3"                                     18     18      17    with layout and flowing
+     Flowing Word, page 2, before: "100 80 60 50 40 20 0 -20 -40 -30 -60 -80"; after: "100 80 60 50 40 20 0 -20 -40 -30"
+     and "-80": the axis label -60 is gone.
+   - It is dd3dffb5 and nothing else: the same commit and engine, with only structure.ts taken from 22475dea, gives 2, 5,
+     9 and 18 again (h28/chart/count.py, conv2.sh).
+   - Where: the new last branch of outsideTables. A line OUTSIDE every table that is level with a row is now dropped when
+     the row's cells say its words. The engine takes the bars' values for a table; the axis label beside it, level with the
+     bar whose value is the same, is such a line. A bar of 80 ends at the gridline of 80, so this is the usual case for
+     round values, not a rare one.
+   - The repository's own tests do not see it: export 393 of 393 pass at 9f2f19e9.
+
+4. Still written twice, the same before and after dd3dffb5 (row H30)
+   A table with running text beside it, level with its rows (a page of two columns): every row is written in the table and
+   again inside the text ("first of all the Item Amount amount of the whole order", "Total 500 Total 500 and then ...").
+   12 pages of mine, English and Arabic, text left or right of the table (h28/side/j4-cols-*.pdf, j4-side-*.pdf,
+   read.py; columns-read-8a0de339.txt and columns-read-9f2f19e9.txt are the same). Nothing is lost on these pages.
+   Cells of several lines in both directions (j4-mixed-cells.pdf): two lines written again before, none after.
+
+========================================================================================================================
+THIRD ROUND, 2027-01-01 01:55 UTC: PR 169 at 20d56d7f (94a71a7f for H28 and H30, e0b9d768 for H31). Linux only.
+Verdict: H28 PASS, H30 PASS, H31 PASS. Two small leftovers, both only "written twice", never lost: new row H33.
+
+5. The fixes' own tests, before and after
+   - structure.test.ts of 94a71a7f on the code before it (dbfd778f): 25 pass, 2 fail ("is not a label beside the table
+     that says what a cell level with it says (a chart's axis)", "leaves the text beside a table its own words, and the
+     table its row (row H30)"). On 94a71a7f: 27 of 27.
+   - H31's engine tests on the code before e0b9d768: line_looks::tests::a_figure_over_another_keeps_its_own_side fails
+     (187 pass, 1 fail), and the two extract tests fail when warraq-text is run alone. At 20d56d7f: 255 pass, 0 fail.
+   - Neighbours at 20d56d7f: export tests 396 of 396, all unit tests 3,759 of 3,759, types of the app and of the browser
+     tests clean.
+
+6. Nothing is lost any more (the fault that sent dd3dffb5 back)
+   - Chart labels, counted in the PDF / layout Word / flowing Word at 94a71a7f and 20d56d7f:
+     j4-charts.pptx.pdf page 2 "-60" 2 / 2 / 2, "80" 5 / 5 / 5, "0" 9 / 9 / 9; r2-all-negative.pptx.pdf "-3" 18 / 18 / 18.
+     "50" and "-30", written twice before dd3dffb5, are written once.
+   - All 143 PDFs converted at 20d56d7f and compared with 8a0de339 (the last commit that lost nothing): 263 Word files,
+     237 the same, the number of tables the same in every file, 26 with other words. I read all 26: every difference is
+     a doubled row or cell that is gone (for example the table slide's "cell 10 cell 11", the Google Docs file whose
+     flowing Word now has the same 53,396 letters as its layout Word). Over the 126 PDFs that have both kinds, no
+     flowing Word file has fewer of any letter than it had.
+   - Letters the flowing Word has beyond the layout Word of the same page, all files together: 1,554 letters in 26 files
+     before, 55 letters in 3 files after. Two of the three are not this fault and the same before: everything.pdf (a form
+     field's shown value, "FIELD-SHOWN") and rating-filled-row.pdf (a filled form row). The third is the wiki guide.
+   - My own pages (h28/side, h28/through, h28/offset; English and Arabic; text left and right of the table, two columns,
+     twin tables, a merged head, cells of two lines, text running through both tables): 33 pages at 94a71a7f and again at
+     20d56d7f. On 29 the flowing Word has exactly the letters of the layout Word; 4 have a leftover (section 8).
+   - The side text that 9f2f19e9 lost from the LAYOUT Word ("Total 500", "Paid 200") is there again.
+
+7. H28's own file: 22 rows written twice at 8a0de339, 1 at 94a71a7f and 20d56d7f
+   h28/h28rows.py on A_arwikibooks_mediawiki_guide_word2007.pdf: 22 of 355 rows before, 1 of 355 after
+   (h28/still-doubled-94a71a7f.txt). The builder reported 0; the same script gives 1 here on both commits. Flowing Word
+   has 28 letters more than the layout Word, lacks none.
+   The row left: the thin last row of the table of mathematical signs ("\liminf \log \ln \lg \exp" with its Arabic
+   word), whose words hang below the table's lower edge; and the pieces 'a \quad b' and '),' once more each.
+
+8. H30: text beside a table
+   24 pages with a table and running text level with its rows (h28/side 12, h28/offset 12). 20 are right: each row once
+   in the table, each line of the text once beside it. The 4 left are the pages where the text stands 9 points lower
+   than its row (j4-side-left-off9, j4-side-right-off9 and the two Arabic ones): the table's LAST row is written once in
+   the table and once more at the end of the text ("and the rest is due in March. Owed 300"; h28/offset/
+   read-94a71a7f.txt). At offsets of 6 and -5 points nothing is doubled. Before the fix all 24 doubled every row.
+
+9. H31
+   The large first letter stands before its paragraph ("Once the lease ..."), and SO4 with a raised 2- and lowered 4
+   reads in order (j4-tight2.pdf); my other 17 pages of tight lines read as at 8a0de339.
+
+How to run it again: h28/chart/count.py, h28/side/read.py <folder>, h28/h28rows.py <folder>, h28/side/conv2.sh; all in
+/mnt/project-files/judge4/pr169/.
+
+========================================================================================================================
+H33's REPAIR, 2027-01-01 02:43 UTC: 35e84284 (structure.ts only) on 8587dc7d; PR 169's head 34cdff62. Verdict: PASS.
+
+10. H33
+   - Its three new tests on the code before (8587dc7d): 27 pass, 3 fail. On 35e84284: 30 of 30.
+   - The wiki guide: rows written twice 1 -> 0 (h28rows.py). '\quad' stands once in the PDF, was twice in BOTH Word files
+     and is once now; '),' 268 in the PDF, 269 before, 268 now. The flowing Word has exactly the letters of the layout
+     Word.
+   - The four pages with text 9 points lower than the rows: the last row is written once. 50 new pages of mine
+     (/mnt/project-files/judge4/pr169/h33/: the side pages at offsets of 12, 15, 20, -9 and -14 points, text going on
+     below the table's last row and saying what rows say, a cell whose words run out of its box beside a label that says
+     the same): before, 5 doubled a row (offset 12); after, all 50 have the same letters in flowing and layout Word, and
+     the 30 English ones count 0 words lost and 0 doubled against the PDF.
+   - Nothing else moved. Word files compared BYTE FOR BYTE (word/document.xml) with those of 20d56d7f: all 143 PDFs, 263
+     files, 261 the same, the two others are the wiki guide's; my 33 earlier pages, 66 files, 62 the same, the four
+     others are the offset-9 pages; my 50 new pages, 100 files, 95 the same, the five others are the offset-12 pages.
+   - Chart labels as before: -60 2/2/2, 80 5/5/5, 0 9/9/9, 50 3/3/3, -30 1/1/1, -3 18/18/18 (PDF / layout / flowing).
+   - Export tests 399 of 399, all unit tests 3,775 of 3,775 (they include the check that converter.js is the built
+     export code), types of the app and of the browser tests clean.

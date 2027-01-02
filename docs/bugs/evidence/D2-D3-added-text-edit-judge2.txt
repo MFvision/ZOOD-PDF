@@ -1,0 +1,43 @@
+D2 (N2) and D3 (N3) with A4, A5, A22: text added to a page, and Edit's own text. Branch
+claude/project-thread-cjhshp, judged at cdbcb628 (comes from 3ff0143b; no scanned-form work in it).
+Second judge, 2026-12-31 19:59 UTC. Linux only: the engine natively and as WebAssembly, headless Chrome on the web
+build. Not Windows, not his 200% screen in the real app, not a Mac, not the iPhone.
+
+Before (measured, web build of 3ff0143b)
+  added-text.spec.ts of 5731d1d6 (tests first): 7 failed of 7.
+  added-text.spec.ts and typed-on-page.spec.ts of fa5be516 on the same old build: 56 failed, 0 passed.
+  The later pairs (23b673e8/fd868b03, fe8436e2/af49249d, 8ea41a44/8c5a7f43, ef409022/2c8e883a and the
+  engine's "Tests first" commits) were not run one by one: their tests are among the 56.
+  10c3fc0c (two files told apart by capitals alone): core/fileNames.test.ts fails; passes at a1a0c105.
+  220152c9 (keys while a window, a menu or the slides are open) on the a1a0c105 build: its three new
+    tests fail ("while presenting the Delete key takes nothing from the page", "with a menu or a window
+    of the viewer open its keys are that one's", "while presenting the keys are for the slides"); a
+    fourth, "stay under the pointer ... while the text grows", failed once on the busy machine and
+    passes in every other run (the builder corrected that test in 76cc4ee6, not judged here).
+
+After (measured)
+  fa5be516: added-text + typed-on-page 56 of 56.
+  a1a0c105: added-text, typed-on-page and the edit specs 80 of 80. cargo test, whole engine: 736 passed,
+    0 failed, 7 ignored. Release: hostile 5 passed, text_blocks 48 passed. Arabic reading score
+    (tests/acid, 49 files): improved 0, failures 0. Neighbours save-integrity lifecycle saving tabs
+    keyboard marks organize view-text redact-search export ocr reader-basics embed-arabic embed-latin:
+    133 passed, 2 failed, both in embed-latin (they looked for the viewer's old typing box).
+  cdbcb628: added-text typed-on-page embed-latin present 62 of 62.
+  The tester's own tests on a1a0c105 at 200%, both languages: A1 10 of 10 (words typed and not applied
+    are kept on Save, a paragraph, Organize, Undo, Add text), S1 2 of 2, T1 4 of 4 (a long line stays on
+    the page). M4 4 of 4 "fail" on one expectation only: one box is made (n1 = 1, n2 = 1, the fault is
+    gone) and the text tool stays on (m1 = freeText where the test wanted pointerMode), which the builder
+    chose so that a form is typed blank after blank.
+
+My own tries (measured at cdbcb628, e2e/j-n2.spec.ts; saved files read with poppler, not our engine)
+  On the tester's ar5, en5, crop, rot90, rot180 and rot270: three or four of the page's own texts dragged
+  one after another with a save after each, then the first text deleted with the Delete key, then all
+  undone. Every word poppler reads on the page is compared with the original file.
+    ar5 (twice, dragged right and left), en5, crop, rot90, rot180: after every move the same 39 words,
+      none gone, none new; 5 pages; the deleted text takes exactly its own words (3, or 19 for the long
+      paragraph); after Undo the words are the original's.
+    A text dragged past the page's edge stops at the edge (ar5, dragged right 35 px: moved 13 and 8).
+    rot270: the heading "Page number 1" stands 6 pt from the page's edge. Dragged, it stops exactly at
+      the edge (poppler: the word ends at 595.919906 of 595.92). Dragged once more, poppler reads "age":
+      the "P" is drawn on the page (seen in a rendering) but its box now ends 0.0001 pt outside the page,
+      and poppler leaves such a letter out of the text. Undo gives the original back.          <- row D5

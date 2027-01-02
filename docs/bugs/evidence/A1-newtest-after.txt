@@ -1,0 +1,6 @@
+test a_page_whose_parents_go_round_in_a_loop_is_an_error_or_an_edit_never_a_hang ... ok
+test recognized_text_is_saved_and_the_scan_stays_in_sight ... ok
+test a_footer_leaves_the_page_what_it_had ... ok
+test text_added_to_a_page_is_saved_and_the_page_keeps_what_it_had ... ok
+test an_edited_line_is_saved_and_the_page_keeps_what_it_had ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.89s

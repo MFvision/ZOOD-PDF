@@ -1,0 +1,89 @@
+L1 and L2 (damaged pages), judged by the second judge, 2026-12-31, Linux only
+==========================================================================
+
+Judged: tests b9ece46e, repair 7bd59a35, head 2052d684 (was PR 162's branch, now draft PR 172,
+same hashes). The later head 7b4c66c8 (JPEG scans for the third judge, a join with 1.0 and one
+changed Edit test) is noted at the end.
+
+1. The repair's own test, before and after
+   cargo test --release -p warraq-core --test damaged_pages
+   b9ece46e: 0 passed, 10 failed (Delete gave pages [1,3] not [1,2,4]; blank pages [1,0,3,4])
+   7bd59a35: 10 passed, 0 failed
+   e2e/damaged-pages.spec.ts on 2052d684: 6 passed
+
+2. Files of my own (/mnt/project-files/judge-finds/l12/, made by mk.py)
+   40 damaged copies of one six-page file (page n says "Pgn", page 4 has two content parts),
+   damaged in ways the repair's tests do not use: lengths missing, zero, short, kept in a later
+   object; no endstream; compressed content cut; contents lists naming what is not there; page
+   lists with null, a number, a missing object, the catalogue, the same page twice, a branch
+   naming itself or its parent; counts wrong, negative, missing; a number too long in /Rotate,
+   the page size, a nested dictionary, a list, the branch, the content; no parent, wrong parent;
+   the xref table wrong, missing, or said to be elsewhere; a page written twice; a note inside
+   a page; #-names; CR line ends; rubbish before the header; odd object headers; a page past
+   /Size; pages in an object stream. oracle.py asks PDFium (Chrome's reader, the one the
+   screen uses), MuPDF and poppler what each page says.
+
+   a) Engine only (j.l12.test.ts, real wasm; check.py compares with PDFium's page list):
+      reading every page, pages.delete, pages.extract, pages.rotate, redact.apply (whole page),
+      ocr.add_text_layer, forms.flatten, pages.combine; each result read back with PDFium.
+      Without the repair (2ab3a8bf): 224 results as the screen shows, 80 differ, 9 refused.
+      With it (2052d684):             260 as the screen shows, 45 differ, 8 refused.
+      Row L1's kind (c01 to c06, c09, c10): all as the screen shows with the repair
+      (c03 no endstream and c06 length kept in a dictionary differed 4 times each before).
+      Row L2's kind (c22 to c27): 31 results differed before (pages off by one, Delete taking
+      the wrong page); with the repair 1 differs (c23, below).
+      Nothing that was right before is wrong after, except c16 (a branch naming its own
+      parent), where PDFium itself shows page 1 six times and the engine now reads the six
+      real pages: the engine is the one that is right there.
+
+   b) The real screen (e2e/j-l12.spec.ts): 26 of the files, Organize pages > Delete page 2,
+      and Redact > find "Pg3" > Mark > Apply, each saved and read with PDFium.
+      Without the repair (local join e8198574): 47 of 52 right. On c22, c23, c24, c25 Delete
+      of page 2 took pages 2 and 3; on c26 it took four pages and left two.
+      With the repair (2052d684): 52 of 52 right.
+
+   c) The odd files on the real screen (j-l12o.spec.ts, j-l12s.spec.ts), with the repair:
+      c11, c12, c14 (page list with null, a number, a missing object), c18 (count too large),
+      c39, c40: PDFium cannot load one of the pages, and the app says "could not be shown:
+      the file is damaged or incomplete ..." and opens nothing. The same without the repair.
+      So the builder's known gap 1 (the engine skips a page that is gone while PDFium keeps
+      an empty place) cannot reach a tool from the screen with these files.
+      c19 (count too small): the screen shows 2 pages, Organize shows the engine's 6; Delete
+      of the third took page 3. c13, c15: Delete and Redact hit the page picked.
+      c30 (xref all wrong): Delete says "The pages could not be changed."; Redact worked.
+
+3. Neighbours on 2052d684
+   Browser, 11 specs (damaged-pages, organize, redact-search, ocr, combine, quick-split,
+   reading-pages, compress, save-integrity, lifecycle, form-fill): 114 passed, 0 failed.
+   Engine, cargo test --release, whole workspace: 771 passed, 0 failed, 7 ignored.
+
+4. Old faults found beside it (the same without the repair; not part of L1 or L2)
+   L34  c30, every offset in the xref table 7 too high; PDFium opens it and shows six pages.
+        forms.flatten answers {"fields":0} and redact.scrub {"size":94}: both hand back a
+        94-byte file with no pages that no reader opens (j.l12c.test.ts,
+        whole-file-tools-after.txt). Other tools on it refuse, some with the wrong reason
+        (protect.set: "written with a password we cannot open"; marks.add: "the mark has
+        nothing to draw"). Engine only; Flatten and Remove hidden information were not
+        pressed on the screen.
+   L35a c07, c08 (a contents list naming a missing object, null or a number): PDFium shows
+        the page's words; the engine's own reading gives the page as blank (search finds
+        nothing on it), tools keep the page, redact.apply answers raw "E_PARSE: object ID 77 0
+        not found" on c07.
+   L35b c11, c12, c14: the engine's own reading gives Pg1, Pg4, Pg5, Pg6 and then "page index
+        out of range" while its page tools count six pages in order. Not reachable from the
+        screen (the file is refused).
+   L35c c23 (page size with a number too long): PDFium gives the page 612 by 792, MuPDF
+        7e18 high; redact.apply with a box given for a 792-high page removes 0 glyphs and
+        answers ok. Redact by search on that page was not tried; a box drawn by hand was not
+        tried on the screen.
+
+5. Not tried
+   Windows, Mac, iPhone, the desktop app; the quick tools (Split, Extract from the ring);
+   Compress and PDF/A on the damaged files; files damaged by real programs (all mine are
+   made up); the builder's known gaps 3 (7 files the screen opens and the engine refuses) and
+   4 (page contents compared only as empty or not: mine are compared by their words).
+
+6. The later head 7b4c66c8
+   Not judged here. Its one change at the meeting point with 1.0 (text_blocks.rs: Edit on a page
+   whose content lost its length is no longer refused, and must leave what the same edit leaves
+   of a sound page) is being run by this judge; the result goes into the bug list's log.

@@ -1,0 +1,120 @@
+
+      Array [
+        1,
+        2,
+    +   0,
+        3,
+        4,
+        5,
+      ]
+
+      5 |  if(it==='split'){const[d]=await Promise.all([page.waitForEvent('download'),m.click()]);await d.saveAs('/tmp/br-out/n1.zip'+l);expect(Object.keys(unzipSync(readFileSync('/tmp/br-out/n1.zip'+l))).length).toBe(2);return;}
+      6 |  await m.click();await page.waitForTimeout(1500);const p=await save(page,l,`n1-${l}-${it}`);if(it==='rotateRight')expect(info(p)).toMatch(/Page\s+2 rot:\s+90/);else expect(order(p)).toEqual([1,2,0,3,4,5]);
+    > 7 |  await page.keyboard.press('Control+z');await page.waitForTimeout(1500);const q=await save(page,l,`n1b-${l}-${it}`);if(it==='rotateRight')expect.soft(info(q),'undone').toMatch(/Page\s+2 rot:\s+0/);else expect.soft(order(q),'undone').toEqual([1,2,3,4,5]);
+        |                                                                                                                                                                                                                                          ^
+      8 | });
+      9 |
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b8.spec.ts:7:234
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b8-en-N1-page-panel-menu-addPage-then-Ctrl-Z/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b8-en-N1-page-panel-menu-addPage-then-Ctrl-Z/error-context.md
+
+  11) e2e/break/b8.spec.ts:3:81 › ar N1 page panel menu rotateRight, then Ctrl+Z ───────────────────
+
+    Error: undone
+
+    expect(received).toMatch(expected)
+
+    Expected pattern: /Page\s+2 rot:\s+0/
+    Received string:  "Title:           about:blank
+    Creator:         Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36
+    Producer:        Skia/PDF m159
+    CreationDate:    Thu Dec 31 10:02:55 2026 UTC
+    ModDate:         Thu Dec 31 10:02:55 2026 UTC
+    Custom Metadata: no
+    Metadata Stream: no
+    Tagged:          no
+    UserProperties:  no
+    Suspects:        no
+    Form:            none
+    JavaScript:      no
+    Pages:           5
+    Encrypted:       no
+    Page    1 size:  595.92 x 842.88 pts (A4)
+    Page    1 rot:   0
+    Page    2 size:  595.92 x 842.88 pts (A4)
+    Page    2 rot:   90
+    Page    3 size:  595.92 x 842.88 pts (A4)
+    Page    3 rot:   0
+    Page    4 size:  595.92 x 842.88 pts (A4)
+    Page    4 rot:   0
+    Page    5 size:  595.92 x 842.88 pts (A4)
+    Page    5 rot:   0
+    File size:       47377 bytes
+    Optimized:       no
+    PDF version:     1.4
+    "
+
+      5 |  if(it==='split'){const[d]=await Promise.all([page.waitForEvent('download'),m.click()]);await d.saveAs('/tmp/br-out/n1.zip'+l);expect(Object.keys(unzipSync(readFileSync('/tmp/br-out/n1.zip'+l))).length).toBe(2);return;}
+      6 |  await m.click();await page.waitForTimeout(1500);const p=await save(page,l,`n1-${l}-${it}`);if(it==='rotateRight')expect(info(p)).toMatch(/Page\s+2 rot:\s+90/);else expect(order(p)).toEqual([1,2,0,3,4,5]);
+    > 7 |  await page.keyboard.press('Control+z');await page.waitForTimeout(1500);const q=await save(page,l,`n1b-${l}-${it}`);if(it==='rotateRight')expect.soft(info(q),'undone').toMatch(/Page\s+2 rot:\s+0/);else expect.soft(order(q),'undone').toEqual([1,2,3,4,5]);
+        |                                                                                                                                                                         ^
+      8 | });
+      9 |
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b8.spec.ts:7:169
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b8-ar-N1-page-panel-menu-rotateRight-then-Ctrl-Z/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b8-ar-N1-page-panel-menu-rotateRight-then-Ctrl-Z/error-context.md
+
+  12) e2e/break/b8.spec.ts:3:81 › ar N1 page panel menu addPage, then Ctrl+Z ───────────────────────
+
+    Error: undone
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 0
+    + Received  + 1
+
+      Array [
+        1,
+        2,
+    +   0,
+        3,
+        4,
+        5,
+      ]
+
+      5 |  if(it==='split'){const[d]=await Promise.all([page.waitForEvent('download'),m.click()]);await d.saveAs('/tmp/br-out/n1.zip'+l);expect(Object.keys(unzipSync(readFileSync('/tmp/br-out/n1.zip'+l))).length).toBe(2);return;}
+      6 |  await m.click();await page.waitForTimeout(1500);const p=await save(page,l,`n1-${l}-${it}`);if(it==='rotateRight')expect(info(p)).toMatch(/Page\s+2 rot:\s+90/);else expect(order(p)).toEqual([1,2,0,3,4,5]);
+    > 7 |  await page.keyboard.press('Control+z');await page.waitForTimeout(1500);const q=await save(page,l,`n1b-${l}-${it}`);if(it==='rotateRight')expect.soft(info(q),'undone').toMatch(/Page\s+2 rot:\s+0/);else expect.soft(order(q),'undone').toEqual([1,2,3,4,5]);
+        |                                                                                                                                                                                                                                          ^
+      8 | });
+      9 |
+        at /home/user/ZOOD-PDF/apps/web/e2e/break/b8.spec.ts:7:234
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ../../../../../tmp/br-out/b8-ar-N1-page-panel-menu-addPage-then-Ctrl-Z/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ../../../../../tmp/br-out/b8-ar-N1-page-panel-menu-addPage-then-Ctrl-Z/error-context.md
+
+  12 failed
+    e2e/break/b1.spec.ts:18:2 › en › A2 five edits, undo all, redo all: file same each way ─────────
+    e2e/break/b1.spec.ts:18:2 › ar › A2 five edits, undo all, redo all: file same each way ─────────
+    e2e/break/b4.spec.ts:20:2 › en › D2 come back to Edit after leaving: Undo offered? ─────────────
+    e2e/break/b4.spec.ts:24:2 › en › D3 organize delete, Done, then Ctrl+Z ─────────────────────────
+    e2e/break/b4.spec.ts:20:2 › ar › D2 come back to Edit after leaving: Undo offered? ─────────────
+    e2e/break/b4.spec.ts:24:2 › ar › D3 organize delete, Done, then Ctrl+Z ─────────────────────────
+    e2e/break/b5.spec.ts:37:2 › en › O4 eleven page changes, undo mashed: how far back ─────────────
+    e2e/break/b5.spec.ts:37:2 › ar › O4 eleven page changes, undo mashed: how far back ─────────────
+    e2e/break/b8.spec.ts:3:81 › en N1 page panel menu rotateRight, then Ctrl+Z ─────────────────────
+    e2e/break/b8.spec.ts:3:81 › en N1 page panel menu addPage, then Ctrl+Z ─────────────────────────
+    e2e/break/b8.spec.ts:3:81 › ar N1 page panel menu rotateRight, then Ctrl+Z ─────────────────────
+    e2e/break/b8.spec.ts:3:81 › ar N1 page panel menu addPage, then Ctrl+Z ─────────────────────────
+  4 passed (39.4s)

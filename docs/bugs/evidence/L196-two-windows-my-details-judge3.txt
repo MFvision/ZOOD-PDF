@@ -1,0 +1,31 @@
+Row L196: My details, two windows of one computer app. Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02 11:50 UTC.
+Linux only, on the stand-in computer host of apps/web/e2e/askHost.mjs with the real built interface (vite build --mode tauri), two windows
+(the editor and Ask ZOOD's own window) on ONE store of My details, as the computer app's keychain is one for every window.
+Not run: the real computer app, its real keychain, Windows, a Mac. That the real app has one store for both windows and that Ask ZOOD's
+window lives for the whole run is READ in the code (ai/profile/store.ts keychainStore, src-tauri/src/ask/mod.rs), not measured.
+
+MEASURED, the same on three builds: 0dd92cbc (PR 168, 01-01), 265f8e51, and 5fbdb081 (the joined version 1.0 of 01-01 12:00 UTC)
+ 1. Ask ZOOD, nothing saved yet: "what is my mobile number?"         -> it has none, the model is asked (its window has now read My details)
+ 2. The main window: Settings, My details: name "Salem Test", mobile 0505550134, Save my details -> "Saved on this device."
+    The store holds name and mobile.
+ 3. Ask ZOOD again, the same run: "what is my mobile number?"        -> the number is NOT on the card, the model is asked instead
+ 3b. Control, Ask ZOOD as after a restart (a new window of it, the same store), the same question
+                                                                     -> the number IS on the card, no model asked
+ 4. Ask ZOOD: "remember that my email is salem@example.com"          -> card "Remember, Done. Kept, and it reads back from memory."
+    The store now holds ONLY the email. Name "" and mobile "": what was typed and saved in Settings a moment before is gone.
+ 5. The main window, My details still open there: it still shows the mobile and no email. A job title typed, Save pressed.
+    The store now holds name, mobile and job title, and NO email: what Ask ZOOD kept and ticked is gone.
+
+So in one run of the app the two windows each keep their own copy of My details from their first read, each save writes that whole
+copy, and neither hears of the other's save. After step 4 a restart shows My details empty but for the email.
+
+READ, why (packages/ui/src/ai/profile/walletState.ts): "let current" is read once per window ("if (current) return
+Promise.resolve(current)"), saveWallet writes all of it, and no window is told of another's save. Ask ZOOD reads it at its first request
+and saves from "remember that my ...", the editor saves from Settings, from a form filled from My details (what it learnt), from the
+Learn card and from the AI chat.
+
+INFERRED, not measured: the same between two document windows of the computer app, and between two tabs of the browser app (one
+IndexedDB, a copy per tab).
+
+TO RERUN (one minute a build): ASK_DIST=<interface built with --mode tauri> node e2e/judge-wallet-two.mjs
+ the script: /mnt/project-files/judge3/two-windows/judge-wallet-two.mjs, its outputs beside it (wallet-two-ask-*.txt).

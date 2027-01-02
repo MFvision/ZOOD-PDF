@@ -1,0 +1,5 @@
+## L25, a Library hit opens at its page, at e267f802 (PR 169; tests 2e8aab7e, e6a4dbb0; fixes 96cf1197, e267f802), 2027-01-01 03:45 UTC
+
+Ready line: **L25 PASS at e267f802.** Linux web build only. The fault as proven: 42 openings of a hit at changing processor speeds, 8 wrong at f537d47c, 0 wrong at e267f802 (J16's page-jump repairs, which it contains, mend that part). A file that loads slowly: the builder's 3 new tests fail at 34cdff62 and pass after (home.spec 10 of 10). Neighbours 136 of 136 (library, tabs, lifecycle, reading-pages, reader-basics, view, view-text, page-panel, keyboard, open-save, open-from-outside); units of home, embed, state and library 427.
+
+Judge's own tries, good: a protected file whose password is typed 23 seconds later; Next page pressed 0 to 5.5 seconds into a slow load; scrolling back up after the hit came, also after 26 seconds; the first tab looked at while the hit loads; the same hit again in the open file; the picker closed without a file. Limit: slowness is made (a small file held back, a slowed browser), not a real long file. Not run: Windows, Mac. Evidence: `l25-own/`.

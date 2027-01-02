@@ -1,0 +1,38 @@
+[WebServer] (!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+[WebServer]   - import "../../packages/ui/vite/cloudConfig" without a file extension (vite.config.ts:6:29). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/embedPatches" without a file extension (vite.config.ts:7:51). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/notices" without a file extension (vite.config.ts:8:25). Add the file extension
+[WebServer]   - import "../../packages/ui/vite/ocrModels" without a file extension (vite.config.ts:9:27). Add the file extension
+[WebServer]   - import "./pwa" without a file extension (vite.config.ts:10:31). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:3:39). Add the file extension
+[WebServer]   - import "../src/cloud/config" without a file extension (../../packages/ui/vite/cloudConfig.ts:4:34). Add the file extension
+[WebServer] Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+Running 4 tests using 1 worker
+
+RESULT kinds.pdf Text layer added: 4 pages, 144 words (confidence 83%). Search and selection now work; save to keep it. 
+  p1 AR 51/57 missed: الهوية | 1023456789 | يعمل | لدينا | بوظيفة | محاسب
+  p2 IN 10/17 missed: ٤٥٨٧ | ١٥/٠٣/٢٠٢٦ | ١٢٧٥٠ | ١٩١٢ | ١٤٦٦٢ | الجوال | ٠٥٠١٢٣٤٥٦٧
+  p3 EN 21/47 missed: certificate | Date | 15/03/2026 | To | whom | concern | This | certifies | that | Mohammed | number | and | as | accountant | of | riyals | housing | and | transport | 850 | 0501234567 | at | the | request | of | the
+  p4 MX 19/24 missed: Agreement | Al | Trading | CN-2026-0457 | Signature
+  ✓  1 e2e/bt-ocr.spec.ts:26:3 › O1 reads kinds.pdf (17.9s)
+RESULT turned.pdf Text layer added: 6 pages, 324 words (confidence 58%). Search and selection now work; save to keep it. 
+  p1 AR 0/57 missed: خطاب | تعريف | بالراتب | التاريخ | 15/03/2026 | إلى | من | يهمه | الأمر | تشهد | الشركة | بأن | الموظف | محمد | عبدالله | العتيبي | رقم | الهوية | 1023456789 | يعمل | لدينا | بوظيفة | محاسب | ويتقاضى | راتبا | شهريا | قدره | 12,750 | ريال | سعودي | وبدل | سكن | قدره | 3,200 | ريال | وبدل | نقل | 850 | ريال | رقم | الجوال | 0501234567 | وقد | أعطي | هذا | الخطاب | بناء | على | طلبه | دون | أدنى | مسؤولية | على | الشركة | مدير | الموارد | البشرية
+  p2 AR 0/57 missed: خطاب | تعريف | بالراتب | التاريخ | 15/03/2026 | إلى | من | يهمه | الأمر | تشهد | الشركة | بأن | الموظف | محمد | عبدالله | العتيبي | رقم | الهوية | 1023456789 | يعمل | لدينا | بوظيفة | محاسب | ويتقاضى | راتبا | شهريا | قدره | 12,750 | ريال | سعودي | وبدل | سكن | قدره | 3,200 | ريال | وبدل | نقل | 850 | ريال | رقم | الجوال | 0501234567 | وقد | أعطي | هذا | الخطاب | بناء | على | طلبه | دون | أدنى | مسؤولية | على | الشركة | مدير | الموارد | البشرية
+  p3 AR 57/57 missed: 
+  p4 EN 1/47 missed: Salary | certificate | Date | 15/03/2026 | To | whom | it | may | concern | This | certifies | that | Mohammed | Alotaibi | holds | identity | number | 1023456789 | and | works | as | accountant | with | monthly | salary | of | 12,750 | riyals | housing | allowance | 3,200 | and | transport | 850 | Mobile | 0501234567 | Issued | at | the | request | of | the | employee | Human | Resources | Manager
+  p5 EN 1/47 missed: Salary | certificate | Date | 15/03/2026 | To | whom | it | may | concern | This | certifies | that | Mohammed | Alotaibi | holds | identity | number | 1023456789 | and | works | as | accountant | with | monthly | salary | of | 12,750 | riyals | housing | allowance | 3,200 | and | transport | 850 | Mobile | 0501234567 | Issued | at | the | request | of | the | employee | Human | Resources | Manager
+  p6 EN 21/47 missed: certificate | Date | 15/03/2026 | To | concern | certifies | that | number | and | as | accountant | of | riyals | housing | and | transport | 850 | 0501234567 | at | the | request | of | the | employee | Human | Manager
+  ✓  2 e2e/bt-ocr.spec.ts:26:3 › O1 reads turned.pdf (33.4s)
+RESULT poor.pdf Text layer added: 2 pages, 105 words (confidence 88%). Search and selection now work; save to keep it. 
+  p1 AR 57/57 missed: 
+  p2 EN 23/47 missed: Salary | certificate | Date | 15/03/2026 | To | whom | concern | This | certifies | that | and | as | accountant | of | riyals | and | transport | 850 | 0501234567 | at | the | of | the | Resources
+  p3 AR 0/57 missed: خطاب | تعريف | بالراتب | التاريخ | 15/03/2026 | إلى | من | يهمه | الأمر | تشهد | الشركة | بأن | الموظف | محمد | عبدالله | العتيبي | رقم | الهوية | 1023456789 | يعمل | لدينا | بوظيفة | محاسب | ويتقاضى | راتبا | شهريا | قدره | 12,750 | ريال | سعودي | وبدل | سكن | قدره | 3,200 | ريال | وبدل | نقل | 850 | ريال | رقم | الجوال | 0501234567 | وقد | أعطي | هذا | الخطاب | بناء | على | طلبه | دون | أدنى | مسؤولية | على | الشركة | مدير | الموارد | البشرية
+  p4 EN 0/47 missed: Salary | certificate | Date | 15/03/2026 | To | whom | it | may | concern | This | certifies | that | Mohammed | Alotaibi | holds | identity | number | 1023456789 | and | works | as | accountant | with | a | monthly | salary | of | 12,750 | riyals | housing | allowance | 3,200 | and | transport | 850 | Mobile | 0501234567 | Issued | at | the | request | of | the | employee | Human | Resources | Manager
+  ✓  3 e2e/bt-ocr.spec.ts:26:3 › O1 reads poor.pdf (25.5s)
+RESULT stamped.pdf No page needed recognizing: every page already has text. 
+  p1 AR 0/57 missed: خطاب | تعريف | بالراتب | التاريخ | 15/03/2026 | إلى | من | يهمه | الأمر | تشهد | الشركة | بأن | الموظف | محمد | عبدالله | العتيبي | رقم | الهوية | 1023456789 | يعمل | لدينا | بوظيفة | محاسب | ويتقاضى | راتبا | شهريا | قدره | 12,750 | ريال | سعودي | وبدل | سكن | قدره | 3,200 | ريال | وبدل | نقل | 850 | ريال | رقم | الجوال | 0501234567 | وقد | أعطي | هذا | الخطاب | بناء | على | طلبه | دون | أدنى | مسؤولية | على | الشركة | مدير | الموارد | البشرية
+  p2 EN 3/47 missed: Salary | certificate | Date | 15/03/2026 | To | whom | may | concern | This | certifies | that | Mohammed | Alotaibi | holds | identity | number | 1023456789 | and | works | as | accountant | monthly | salary | of | 12,750 | riyals | housing | allowance | 3,200 | and | transport | 850 | Mobile | 0501234567 | Issued | at | the | request | of | the | employee | Human | Resources | Manager
+  ✓  4 e2e/bt-ocr.spec.ts:26:3 › O1 reads stamped.pdf (2.0s)
+
+  4 passed (1.3m)

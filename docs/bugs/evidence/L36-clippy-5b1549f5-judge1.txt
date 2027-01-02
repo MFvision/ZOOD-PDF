@@ -1,0 +1,16 @@
+L36: version 1.0's own build check (the engine's clippy step), confirmed by the first judge 2027-01-01 03:30 UTC
+
+1. The line: PR 165 at 5b1549f5, packages/core/warraq-pdf/src/letters.rs:
+259:        while !glyf.len().is_multiple_of(4) {
+   (since f22941f4)
+
+2. GitHub, run 53071452802 (CI on 70bf0113), job rust: cargo fmt success; cargo clippy (native, warnings are errors) success; cargo test (native) success.
+
+3. Here, with the project's own Rust 1.100.1 (rustup toolchain install 1.100.1), on 5b1549f5, a fresh target folder:
+   RUSTUP_TOOLCHAIN=1.100.1 cargo clippy --all-targets --manifest-path packages/core/Cargo.toml -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 32.53s
+clippy exit 0
+
+4. For later, not a fault of 1.0: with Rust 1.101.0 (this machine's newest) the same step stops on two new findings,
+   'unnecessary closure used with bool::then' at warraq-pdf/src/picture.rs:225 and warraq-pdf/src/tiff.rs:118.
+   Every workflow pins 1.100.1, so no build of 1.0 meets them; they are for the day the project moves to a newer Rust.

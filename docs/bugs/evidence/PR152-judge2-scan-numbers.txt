@@ -1,0 +1,43 @@
+PR 152 second judge, scanned numbers (rows C8, C9, C10). 2026-12-31, web build in Chromium on Linux.
+Default languages (Arabic + English) unless a name ends in -Arabic (Arabic unticked).
+h0 = tree 85630908 with packages/ui/src/ocr and src/library from 3ff0143b (the old reader; a plain 3ff0143b
+     build writes a file other readers cannot read, fault A1, so it cannot be scored with pdftotext)
+h1 = tree 85630908 with those two folders from 674a9a5b (first scan fix only)
+head = 85630908 as pushed (674a9a5b and 7d2093d8)
+Files: /mnt/project-files/break-test-1231/opening-saving-converting/round2/nums.pdf, names.pdf, rows.json
+Scored: pdftotext -layout per page, each value of rows.json found or not.
+
+What the app said:
+h0   RESULT nums  Text layer added: 5 pages, 187 words (confidence 89%). Search and selection now work; save to keep it.
+h0   RESULT names  Text layer added: 2 pages, 108 words (confidence 76%). Search and selection now work; save to keep it.
+h1   RESULT nums  Text layer added: 5 pages, 187 words (confidence 89%). Search and selection now work; save to keep it.
+h1   RESULT names  Text layer added: 2 pages, 115 words (confidence 63%). Search and selection now work; save to keep it.
+head RESULT nums  Text layer added: 5 pages, 209 words (confidence 67%). Search and selection now work; save to keep it.
+head RESULT nums Arabic Text layer added: 5 pages, 187 words (confidence 92%). Search and selection now work; save to keep it.
+head RESULT names  Text layer added: 2 pages, 111 words (confidence 74%). Search and selection now work; save to keep it.
+head RESULT names Arabic Text layer added: 2 pages, 104 words (confidence 87%). Search and selection now work; save to keep it.
+
+scan/h0/nums-both.pdf page 1 51 / 54 missed ['11/11/2026', '0550951385', '27,564.81'] ['31,939.38   0523846710   24/07/2026', '63,767.19   0522093050   03/01/2026']
+scan/h0/nums-both.pdf page 2 52 / 54 missed ['0578232585', '27,564.81'] 
+scan/h0/nums-both.pdf page 3 53 / 54 missed ['27,564.81'] 
+scan/h0/nums-both.pdf page 4 17 / 18 missed ['27,564.81'] ['31,939.38', '63,767.19']
+scan/h1/nums-both.pdf page 1 51 / 54 missed ['11/11/2026', '0550951385', '27,564.81'] ['31,939.38   0523846710   24/07/2026', '63,767.19   0522093050   03/01/2026']
+scan/h1/nums-both.pdf page 2 52 / 54 missed ['0578232585', '27,564.81'] 
+scan/h1/nums-both.pdf page 3 53 / 54 missed ['27,564.81'] 
+scan/h1/nums-both.pdf page 4 17 / 18 missed ['27,564.81'] ['31,939.38', '63,767.19']
+scan/head/nums-both.pdf page 1 0 / 54 missed ['31,939.38', '0523846710', '24/07/2026', '63,767.19'] ['9 98        00           227-06', '69          080          08/6']
+scan/head/nums-both.pdf page 2 0 / 54 missed ['31,939.38', '0523846710', '24/07/2026', '63,767.19'] 
+scan/head/nums-both.pdf page 3 0 / 54 missed ['31,939.38', '0523846710', '24/07/2026', '63,767.19'] 
+scan/head/nums-both.pdf page 4 0 / 18 missed ['31,939.38', '63,767.19', '53,637.70', '30,088.66'] ['#818', '8889']
+scan/head/nums-Arabic.pdf page 1 53 / 54 missed ['45,937.18'] ['31,939.38   0523846710   24/07/2026', '63,767.19   0522093050   03/01/2026']
+scan/head/nums-Arabic.pdf page 2 54 / 54 missed [] 
+scan/head/nums-Arabic.pdf page 3 54 / 54 missed [] 
+scan/head/nums-Arabic.pdf page 4 18 / 18 missed [] ['31,939.38', '63,767.19']
+scan/h0/names-both.pdf page 1 0 / 36 missed ['31,939.38', '0523846710', '63,767.19', '0522093050'] ['8و3      00', '6079     056-00   نورة', '58/0     0-5']
+scan/h0/names-both.pdf page 2 34 / 36 missed ['0550951385', '27,564.81'] ['31,939.38   0523846710   Mohammed', '63,767.19   0522093050   Noura', '53,637.70   0548839355   Saad']
+scan/h1/names-both.pdf page 1 0 / 36 missed ['31,939.38', '0523846710', '63,767.19', '0522093050'] ['8و3      00', '609      06-0          نورة', '538/0    0-5']
+scan/h1/names-both.pdf page 2 0 / 36 missed ['31,939.38', '0523846710', '63,767.19', '0522093050'] ['#8          0-0             Mohammed', 'ل           »08   0657100   Noura', '99/70       095             Saad']
+scan/head/names-both.pdf page 1 0 / 36 missed ['31,939.38', '0523846710', '63,767.19', '0522093050'] ['8و3       00', '69        056-00   نورة', '5537.70   0-5']
+scan/head/names-both.pdf page 2 0 / 36 missed ['31,939.38', '0523846710', '63,767.19', '0522093050'] ['9 98        00       Mohammed', '889         08880    Noura', '68,0        05   5   Saad']
+scan/head/names-Arabic.pdf page 1 36 / 36 missed [] ['31,939.38   0523846710', '63,767.19   0522093050   895', '53,637.70   0548839355   Aw']
+scan/head/names-Arabic.pdf page 2 35 / 36 missed ['49,810.11'] ['31,939.38   0523846710   Mohammed', '63,767.19   0522093050   Noura', '53,637.70   0548839355   Saad']

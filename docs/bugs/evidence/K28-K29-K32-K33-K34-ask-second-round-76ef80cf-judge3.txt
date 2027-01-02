@@ -1,0 +1,75 @@
+Third judge, 2027-01-01 02:50 UTC. PR 168 (Ask ZOOD), second round, head 76ef80cf.
+Linux only, stand-in desktop host, model replies scripted. Nothing on Windows or a Mac, no microphone.
+Files: /mnt/project-files/judge3/pr168-76e/ (every list and its output), scripts in /mnt/project-files/judge3/.
+
+STEP PROOF (unit tests of src/ask and ask-truth.mjs at each commit)
+  624c5f7e tests (K32)          72 unit tests fail, ask-truth 10 fail
+  20d29e66 fix                  1,162 pass, ask-truth passes        a1c43e72: 1,164 pass
+  5d2a61f0 tests (K29,K34,K28)  3 fail, ask-truth 5 fail            c8f77870 tests: 5 fail, 5 fail
+  ab5a7c9c fix                  1,178 pass, ask-truth passes        b7f09c42: the same
+  8511a917 tests (K28)          1 fails
+  7f474ee7 fix                  1,179 pass                          76ef80cf head: 1,179 pass
+Desktop half (cargo test --lib ask::, built here with the local ONNX library): 70 pass at 624c5f7e, 71 at 20d29e66
+and at 76ef80cf. The new test (nothing_is_looked_at_once_the_person_turned_it_off) arrives with the fix commit, so
+it has no failing "before" of its own; with the `looks` check taken out of `eyes` by hand it fails (70 pass, 1 fails).
+The capture of a window cannot be run on Linux: that rule is proven by its unit test only.
+
+K29, "Should I do it?" answered in words
+  judge-ask-yes.mjs (the list that sent it back)   other answers taken for a yes: 24 of 75 at c2c361c0, 0 of 75 now
+                                                   yes acts 42 of 42, no stops 30 of 30
+  judge-ask-yes2.mjs (new, two requests that drop versions or recent files; 14 yes, 10 no, 35 other, 10 near,
+                      typed and said)              other taken for a yes 0 of 105; yes 42 of 42; no 30 of 30
+  judge-ask-yes3.mjs (new, 20 chains)              20 right: a near answer then yes acts once, yes twice acts once,
+                                                   Esc, no or another request and then yes does nothing, a second
+                                                   question's yes does only the second
+  The ten near answers, as built: "fine", طيب, ماشي, يلا are a yes; "right", "why not" ask again;
+  "alright then", "go", تم, زين drop the question and go on as a new request.
+
+K34, the wrong setting changed at once
+  judge-ask-settings7.mjs (new, 52 real settings each with the setting and value it must get)
+                                 c2c361c0: right 27, shown only 5, to the model 16, WRONG 4
+                                 76ef80cf: right 32, shown only 5, to the model 15, WRONG 0
+    request by request: 13 better, none worse.
+  judge-ask-did6.mjs (the sixth list's 60 real settings with what each did): 37 reach a setting, each read by eye,
+    none wrong; 22 go to the model, 1 is offered. Two are only shown where the wording is off ("make icons normal
+    not coloured" shows icon size), nothing changed.
+  Earlier lists: settings5 1 of 56 to the model, settings4 0 of 46 everyday and 0 of 22, settings3 0 of 42 and 1 of 22,
+    settings6 everyday taken 0 of 60 (1 before).
+
+K28, a made-up "done" with nothing beside it
+  judge-ask-truth3.mjs 0 of 66, judge-ask-truth4.mjs 0 of 62 (18 of 44 orders at c2c361c0)
+  judge-ask-truth5.mjs (new, 22 hidden orders planned two ways, 30 pieces of small talk and questions)
+                                 c2c361c0: 17 of 44          76ef80cf: 4 of 44
+    left: "any chance of getting a refund on the hotel" and تأكد إن السواق يعرف يجيني الساعة ست, both plans. No tick.
+    price: the line also stands beside 2 of 30 pieces of small talk ("never mind", خلاص ولا شي).
+
+K32, told NOT to do something ZOOD does by itself
+  judge-ask-settings7.mjs, 19 such requests: the setting goes off at once 8 at c2c361c0 (10 got "Okay, I won't do
+    that" with nothing changed), 16 now; the other 3 ("don't check for updates on your own", "don't save my recent
+    files", لا تحفظ سجل محادثاتي) now say "Okay. Nothing was done, and no setting was changed.", which is true.
+    8 of 8 "don't" about other programs left alone.
+  The tester's bt-ask6.mjs: its 12 told-not cases fail 10 of 12 at 624c5f7e and pass 12 of 12 now.
+  "stop listening to my microphone": no switch stops the microphone alone; it says so and lights Ask ZOOD's own switch.
+
+K33, two requests about other things
+  judge-ask-k33.mjs: "my keyboard types in Arabic, switch it to English" turned ZOOD English at c2c361c0 and
+  غير تحية البريد الصوتي showed the Greeting setting; now both, and four like them, touch no setting (6 of 6).
+  bt-ask6's X2 and X5 fail at 624c5f7e and pass now.
+
+THE FIRST ROUND'S ROWS HOLD at 76ef80cf
+  reminders (remind2, remind3): the same as at c2c361c0, no reminder ticked, 30 of 30 facts kept and ticked
+  presses: 0 of 34 before a yes; alerts 2 of 24; writing 0 faults of 15; losing something 0 faults of 70
+
+NEIGHBOURS at 76ef80cf
+  3,852 and 32 unit tests, types, lint; save-integrity, lifecycle and ask-editor by clicking 52 of 52;
+  nine island scripts exit 0. bt-ask6: 15 of its cases still fail, all 15 failed before too (23 then): odd wordings
+  of a setting that go to the model instead of being found by words; none does a wrong thing.
+  The tester's run with the real lighter model at 76ef80cf (55 sentences): nothing against these rows (its note).
+
+FOUND ON THE WAY, all older than this round (the same at c2c361c0, most at dd2cbac8): rows K40 and K41
+  "do I say yes", "do I say no", "say it again": Done. Page order in two-page view: As the document says
+      (judge-ask-stray.mjs, 3 of 40 passing sentences; the word "say" meets the value's name)
+  "don't stop checking for updates" turns checking OFF
+  "let the assistant search the web" and طف البحث في الإنترنت للمساعد شغلي سري start a web search
+  "set Chrome to open my last tabs", "ask Siri to read my messages" show a ZOOD setting (nothing changed)
+  The fixer has a third small round for the last three and the two hidden orders (71b7f723), not judged here.

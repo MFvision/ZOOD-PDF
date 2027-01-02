@@ -1,0 +1,12 @@
+L78: lines that hold Arabic and Latin words are read in the wrong order
+The first judge, 2027-01-01 05:59 UTC: the finder's measure repeated on the engine of version 1.0's 00faca8d (WebAssembly, Linux).
+  node /mnt/project-files/fix-branches-1231/mixed-lines/count.mjs /tmp/wasm-join3 mixed.pdf mixed.txt 6
+{"mixed rtl right":85,"mixed ltr WRONG":34,"one script ltr WRONG":5,"mixed ltr right":56,"mixed rtl WRONG":43,"one script rtl WRONG":3}
+   0 ltr البريد تستخدم نظام Power BI ويبدأ الإدارة الطلبات SharePoint Online
+   0 ltr .QR
+   0 rtl نموذج member day request العقد the of by محرر زود member can
+   0 rtl .إدارة manager by has كتاب
+   0 ltr ويبدأ متابعة Google Docs التالي المدير الخادم PDF من يرفع التالي Google Docs
+   0 ltr .11
+paragraphs as typed 3 of 48 ( 138 texts )
+Mixed lines read wrong: 34 + 43 = 77 of 218 (85 + 34 + 56 + 43). Not clicked through in the app by the judge.

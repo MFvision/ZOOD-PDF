@@ -1,0 +1,48 @@
+L198, SECOND VERSION (letters with a line round them, in PDF to Word and PowerPoint), 13ddbe87
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02, Linux only. Nothing opened in Microsoft Word or PowerPoint, on Windows,
+a Mac or an iPhone: every picture is LibreOffice's (24.2), the only program here that opens these files.
+One commit on e4ea1e9e (which went back at 14:28 UTC, docs/bugs/evidence/L198-e4ea1e9e-judge3.txt): interface only
+(looks.ts, pptx.ts and their tests). Hollow letters are written in PowerPoint's file with NO fill, on any ground.
+Bundle /mnt/project-files/fix-branches-1231/outline-letters-l198/outline-letters-2-13ddbe87.bundle.
+
+VERDICT: PASSES WITH LIMITS. Join 2091b0e0, e4ea1e9e and 13ddbe87 together, on f268e7d6.
+
+1. Step proof (the commit holds its tests and its repair)
+   its two test files run on e4ea1e9e: 3 failed, 69 passed ("hollow letters on a coloured ground let it through" among them).
+   13ddbe87: src/export 211 passed, 2 skipped. tsc and eslint on the changed files: clean. The engine is the first version's.
+
+2. What sent the first version back, again (LibreOffice opens each made file; ink198-three.py counts what is drawn)
+   PowerPoint's files                      before the repair   first version   second version
+   en-hollow-navy-on-navy (dots drawn)          17,657               0             17,683
+   ar-hollow-navy-on-navy                       15,394             843             15,562
+   en-/ar-hollow-white-on-white, and -2px       14,701 to 17,588     0             the same as before the repair
+   hollow head cells of two tables (web5)       white words        nothing         white words (seen as pictures)
+   Of 24 + 26 pages in each format: no page of PowerPoint's files loses its words any more.
+   LibreOffice shows such letters full, in the colour of their line; in PowerPoint's own file they have a line and no fill.
+
+3. Nothing else moved
+   Word's files of web3, web2 and web5 (78 files): the same to the letter as the first version's.
+   PowerPoint's files: only the hollow kinds changed ("filled with the ground's colour" became "no fill"); web2 347 right, 1 wrong
+   as before; web5 every kind as in the first version but the table heads (no fill now).
+   67 real PDFs to PowerPoint: 67 the same to the letter as the first version's (66 the same as before the whole repair; the one
+   is the fixture outlined-text.pdf with its 18 red lines).
+   Browser tests on a build of this commit: convert-quality 12, export-office 2, export 8, quick-convert 4: 26 of 26;
+   with the Mac app's engine (PDFium draws): convert-quality 12, export-office 2, export 8: 22 of 22.
+   The 52 pages through the real Export tool: 104 files with the browser's engine and 104 with the Mac app's;
+   web3 the same as the harness's, line for line, with both; web2 167 of 168 (browser's) and 166 of 168 (Mac's), the ones left are the shade.
+
+4. A fresh set for this version (web6: 10 pages, 50 lines: hollow words on a brown band of a white page, on a teal-to-indigo
+   shade, on a light grey page; letters filled NEAR the ground's colour and seen by their line)
+   Opened in LibreOffice, in both formats: no page empty; bands, shade and grey page are drawn as much as before the repair.
+   Left, old, the same before the repair and after: letters whose fill is near the ground's colour but not it (a dark blue on
+   navy, a light grey on white, with a strong line round them) are written in that fill. Now they carry their line too, so a
+   program that draws it shows them well; LibreOffice shows them as pale as it did before. 4 of 10 such lines in each language.
+
+LIMITS, written into the row
+ - Nobody has opened any of these files in Word or PowerPoint themselves.
+ - LibreOffice 24.2 draws NO bold letters with its own "Outline" in a font this machine has only as one variable file (Noto Sans,
+   Cairo): proven with LibreOffice's own document, without ZOOD (bold: 0 dots; the same line not bold, or in Liberation Sans:
+   5,000 dots). ZOOD's Word file uses that Outline for hollow letters, so 6 pages of web3 (bold hollow letters, white page) are
+   empty in LibreOffice Writer, where they were drawn, filled, before the repair. PowerPoint's file is not touched by it.
+   It is LibreOffice's fault and needs that kind of font; written as a row of its own so that it is not forgotten.
+ - In Word's file LibreOffice fills hollow letters white, so yellow hollow letters on a black page show as white letters.

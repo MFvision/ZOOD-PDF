@@ -1,0 +1,53 @@
+L80 to L83, repair on PR 179 (Edit on pages saved from a website), judged by the fourth judge
+2027-01-01, 08:05 to 10:35 UTC. Linux only. Engine run natively and as WebAssembly in Node; the web app in Chromium.
+Looks are judged by the page's PICTURE drawn by PDFium (stroke thickness, ink colour, size of every word), not by font names.
+
+What was judged
+  9adcad09 (one commit) on PR 165 at 7574fe4d with L33's passed 83357312. "Before" is 06a14538 (the new tests on the old code).
+  The app's font rule changed with it (a text set in Cairo, Amiri or Inter stays in it): the lists "before" use the old rule,
+  the lists "after" the new one, as the app does.
+
+1. The fault's own tests
+  engine, tests/edit_web_page.rs   06a14538: 1 pass, 7 FAIL      9adcad09: 8 pass
+  engine, tests/edit_looks.rs      06a14538: 12 pass             9adcad09: 12 pass (one assertion changed on purpose: L82)
+  unit tests of src/edit           06a14538: 1 FAIL, 171 pass    9adcad09: 172 pass
+  browser, edit-looks.spec.ts      the new test on the old build: FAILS; 9adcad09: 3 of 3, and 15 of 15 in five repeats
+  browser neighbours at 9adcad09   147 passed
+  whole engine at 9adcad09         45 groups, 1,020 passed, 0 failed, 7 ignored
+
+2. My lists, before -> after (corrections that come out looking wrong, of all)
+  385 label-and-value cases on 13 browser pages           12 -> 0
+  2,051 corrections on 13 browser pages                    bold or colour lost 8 -> 2 (both flagged before too, a note of my
+                                                           tool on one word), new word's look wrong 12 -> 0, letters resized 188 -> 42
+  490 double corrections                                   0 -> 0
+  1,181 corrections on the sample PDFs                     136 -> 118 flagged, none flagged only after (ZOOD's own Arabic guides,
+                                                           the case that got worse with L33, are right now)
+  868 corrections on 7 NEW pages of mine whose web font    217 -> 2 (the 2 are my tool's, flagged before too). Pictures:
+  has one face only (browser-made bold and italic)         /mnt/project-files/judge4/l80/one-face/see-a.png, see-b.png
+  2,226 corrections on 11 LibreOffice pages                997 -> 997 flagged: NOT repaired, see 4.
+  links, 13 browser pages: link beside its word            127 -> 0 (253 -> 380 on the word)
+  links, 7 harder pages of mine (316 corrections):         links in a corrected text off their words 199 -> 33; links in other texts
+                                                           untouched 2,134 of 2,134 both
+  Untouched pages of every sample, read by both builds: drawing, lines for export, tables, plain text the same on all pages;
+  Edit's own texts differ on 110 pages: 190 texts are now called bold (163 could be measured in the picture: all are bolder
+  there, 122 clearly, 41 by 10 to 25 percent, headings of another size), 24 footers of ZOOD's guides are called Inter.
+
+3. Verdict by row
+  L80 (bold a browser made itself turns plain): repaired for pages a browser printed. PASS with the limit in 4.
+  L81 (a new word takes its neighbour's colour): PASS.
+  L82 (typewriter word; replaced number smaller): PASS; the one number case left is row L111, passed by another judge at fa247c17.
+  L83 (a link stays where its word was): PASS with the limit in 4.
+
+4. Limits, each with its own row
+  L130    Pages LibreOffice makes with a variable font (Cairo, Noto Naskh Arabic): bold words still turn plain when their line
+          is corrected. 782 of 2,226, the same as before. This was the "wider than written" half of L80.
+  L131    Links: a word typed right at the edge of a link becomes part of the link (9 of 316 on my harder pages); when a whole
+          text is typed anew, its link can stay on the new words (21 of 48 such corrections; 46 before).
+  L124    A code broken after its hyphen at a line's end gets a blank (old, not from this repair).
+  The builder's own named limits: made-up bold is told only if the page also has plain words of that family; typewriter
+  web fonts come in the font handed over.
+
+How to rerun: /mnt/project-files/judge4/l80/ (l80a.sh builds, l80b.sh lists, l80c.sh engine tests, l80d.sh and l80e.sh browser,
+make_links.mjs + linkedits.mjs + linkjudge.py the harder link pages, make_static.mjs + l80st.sh the one-face pages,
+boldcheck.py, onlyafter.py) with the L33 tools in /mnt/project-files/judge4/l33/.
+Not done: Windows, Mac, phones; pages printed by Safari, Firefox or Edge; nothing clicked by hand beyond the browser tests.

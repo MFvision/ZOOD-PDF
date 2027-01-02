@@ -1,0 +1,46 @@
+C25: lengths, weights and amounts in Arabic digits in scans («١٤٥م»). Repair 071c0688, before f9715d78 (the test alone).
+Second judge, 2027-01-02, 13:12 to 14:03 UTC. Linux (browser build) and GitHub's Apple-silicon Mac (read from its log).
+The change is in packages/ui/src/ocr only; the engine is the same tree (a565dbb6) before and after.
+Tools, pages, truths and raw results: /mnt/project-files/judge-finds/c25-judge2/ (make_c25j.py, make_c25k.py,
+score_c25.py, order.py, j2-copy.spec.ts, j2-find.spec.ts, results/, github-logs/).
+
+1. The builder's test (ocr.spec.ts, "lengths, weights and amounts in Arabic digits are kept"): fails at f9715d78,
+   passes at 071c0688. The whole ocr.spec.ts at 071c0688: 21 of 21. Small tests of src/ocr: 145 passed, 2 skipped.
+2. The Mac: run 53302631790, job 165071691874, image macos-26-arm64, "HEAD is now at 071c0688". 22 of 22 tests
+   (ocr.spec.ts and the builder's counting test on its fixture moved to four places): 210 of 216 values, the same count
+   as Linux. The four pages with a wrong value (2, 8, 18, 19) are all named. Not found: ٤٧٬٣٨٥كغ (unit lost), ١٢٠م,
+   the lone ٣ before «سم» (once saved as ١٣سم), ٢٨.
+3. Pages read through the app's Scan and OCR on both versions, scored with PDFium, MuPDF and poppler (a value counts
+   when any of them gives it). Values right, before then after:
+     the builder's 45 pages (A0 to A2)                          151 then 468 of 504; wrong pages not named 10 then 3
+     my 96 fresh pages (24 pages: plain, moved 2,1, moved -1,2, a soft scan; seven faces it did not draw with):
+       14 pages with Arabic digits                               155 then 494 of 612; not named 3 then 0
+       5 guard pages (years, dates, telephones, times, counts)   110 then 138 of 176; not named 7 then 3
+       5 pages with no Arabic digit                              141 then 141 of 192, the same page by page; 2 then 0
+     no page of these 141 lost a value.
+   Weak after the repair but named: Amiri Bold (a grid 24 of 48, sentences 15 of 28), Scheherazade New in sentences
+   (11 of 28). The three pages of the builder's still wrong and not named hold a right number joined to the next
+   word («٨٠٬٥٦٦طالب», «٩٧٬٧٨٧لمبة», «٨١٦ممر»).
+4. Pages with few or no Arabic digits, where nothing should change:
+     13 older sets, 113 pages (attack8c, 9, 10, ln, sh)           1,237 then 1,233; not named 2 then 0
+     33 fresh pages (Roman numerals, Latin digits with units)     288 then 315 of 381
+   Four values that were right are changed, each on a named page (new row C28): a printed «7كغ» saved as «٧كغ»
+   (sh11 and sh22 page 9, and c25k page 7: 3 of 6 placements in DejaVu; the same amount, and ZOOD's search finds it
+   either way), and a Roman «II» saved as «١١» on attack8c pages 5 and 6 (the kind of C15). On the fresh Roman pages
+   the repair reads more right, none worse.
+5. The order of words. A number that is read again is written smaller and higher than its line (letter size 10.6 for
+   18.8, 3.75 points up). PDFium as other programs use it (version 159, from Python; not tried in Chrome itself) then
+   gives such a line's words in another order: 442 of 1,757 lines against 140 before; 7 of them were wholly right
+   before. In ZOOD itself nothing of it shows: Select all and Copy on a repaired page, ZOOD's own reader, its search
+   and Ctrl+F for phrases that cross the number («الحمولة ١٦٤كغ», «٣٨٧كم عن», «أبيض ٩٣كم») are right, tried in the
+   app (browser build). MuPDF and poppler keep the order. New row C29.
+6. Pages named though every value on them is right: 45 then 96 of 254 pages (the builder's 0 then 16 of 45, my fresh
+   ones 3 then 24 of 96, the older sets 42 then 56 of 113). New row C31.
+7. Old, not the repair's: a Hijri year «١٤٤٨هـ» in IBM Plex is saved as «866١/ه» and the page is not named in 3 of 4
+   placements, before and after. New row C30.
+
+Verdict (14:03 UTC): PASSES WITH LIMITS at 071c0688. What the row asks is there: of 1,292 values in Arabic digits and
+their guards 416 were right and 1,100 are, wrong pages that are not named fall from 22 to 6, and the Mac agrees with
+Linux. The limits are rows C28 to C31; none of them loses a value of a page that held Arabic digits.
+Not done: nothing was read on Windows (scans are not read there), the iPhone uses Apple's reader, and no real
+company scan was tried: every page here is drawn.

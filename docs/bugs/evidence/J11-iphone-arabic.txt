@@ -1,0 +1,18 @@
+== J11: scripts/ios/check-arabic.py at dc7b7de7 (after)
+PDFEditor: 1996 texts in the source, 1489 in its catalogue.
+ShareExtension: 17 texts in the source, 18 in its catalogue.
+Widgets: 39 texts in the source, 25 in its catalogue.
+Every text has its Arabic.
+exit 0
+== the same check on the tree of 1a608e55 (before)
+    with open(path, encoding="utf8") as f:
+         ~~~~^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'apps/ios/PDFEditor/Resources/Localizable.xcstrings'
+-- tester's script on 1a608e55:
+    292 Reason
+TOTAL 121 in 18 files
+-- tester's script on dc7b7de7:
+    333 : String(localized: 
+TOTAL 4 in 4 files
+-- the 4 still flagged by the tester's script are not faults: an interpolated text whose key has its Arabic, the name Apple Intelligence, the start of a web address, and a line the script misreads
+-- run 53011194673 at 620b144f, read from the log: ArabicScreensUITests testHelpSpeaksArabic, testTheToolsSpeakArabic, testTheTourSpeaksArabic pass on both simulators

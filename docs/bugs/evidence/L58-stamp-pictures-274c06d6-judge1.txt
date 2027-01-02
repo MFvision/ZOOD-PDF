@@ -1,0 +1,44 @@
+L58: a box's pictures (/AP) behind two references are drawn by the page view and not by our engine.
+The first judge's check.  Written 2027-01-01 09:59 UTC.
+PASS for the two patches of /mnt/project-files/fix-branches-1231/L58/ :
+   0001 (d3b0b49c, the tests) and 0002 (274c06d6, the repair), applied here with git am on PR 176's 26274657
+   (the local commit of the repaired tree is f4f6dd7f; the patches are not on GitHub).
+Linux only, the engine natively (Rust 1.100.1).  Nothing in an app, nothing on Windows, a Mac or an iPhone.
+
+1. The builder's tests (cargo test -p warraq-core --test drawn_states)
+   with the tests and without the repair   9 passed, 2 FAILED:
+        a_box_whose_pictures_stand_behind_two_references_is_drawn
+        marks_in_a_picture_behind_two_references_are_met_by_both
+   with the repair                         11 passed, 0 failed
+
+2. 125 files of my own (make_l58.py): 5 kinds of annotation (tick box, stamp, free text, link, a square)
+   x 25 cases: /AP written straight, behind 1, 2, 3 and 4 references, behind a reference to itself, in a loop of two,
+   missing, of a wrong kind (a number, a name, an array), behind a chain of 2,000 references, /N behind two,
+   the rectangle and the flags behind two, another generation number.  Each file as written and packed = 250 cases.
+   Each page drawn by our engine (ink counted, text read) and compared with what PDFium draws (pdfium.txt).
+   before   20 of 250 differ from PDFium: the cases "ap-2" and "ap-2-other-generation", in all five kinds
+   after     0 of 250 differ
+   No panic and no case slower than 2 seconds, before or after (the loops, the chain of 2,000, the missing objects).
+
+3. The fourth judge's 60 files (mk_two2.py), as written and packed = 120 cases: only "tw2-ap-2" changes, to what PDFium draws.
+
+4. 183 PDFs of the repository's test folders, page 1, as written and packed = 366 cases:
+   ink and length of text are the same before and after in every case.
+   (Weaker than comparing pictures dot for dot; it would show a box appearing or vanishing, not a small shift.)
+
+5. The whole engine's tests on the repaired tree, in a build folder emptied first (cargo test --no-fail-fast):
+   46 groups, 1,012 passed, 0 failed.
+   An earlier run stopped at a_protected_file_is_no_different (damaged_pages.rs:767), which is row L69's test and is
+   known to fail now and then where L69's repair is missing (26274657 does not hold it); run 5 more times alone: 5 of 5 pass.
+
+6. Checks of the code: cargo fmt clean (stable; 1.100.1 has no rustfmt here); the wasm32 check is clean;
+   clippy with 1.100.1 trips only at warraq-pdf/src/tiff.rs:435 and :445 (manual_is_multiple_of), which 26274657
+   already has and the patches do not touch; with that one lint left aside: exit 0.
+
+Files: /mnt/project-files/judge-finds/l58/ (make_l58.py, files/, pdfium.txt, judge_l58.rs).
+
+Added 2027-01-01 10:02 UTC.  The same on version 1.0 as joined (PR 165 at 4185ca92), in a worktree and build folder of its own:
+   both patches go on with git am, without a clash;
+   drawn_states: 11 passed, 0 failed;
+   my 250 cases: no panic, none slow, and not one line differs from the repaired 26274657.
+   (The whole engine's tests were not run again there.)

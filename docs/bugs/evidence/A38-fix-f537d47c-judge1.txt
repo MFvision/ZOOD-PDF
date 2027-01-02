@@ -1,0 +1,91 @@
+A38 at f537d47c (PR 175; tests 69a35795, one regex in wallet.ts on top of 7161fbe4), the first judge
+Run 2027-01-01 00:50 to 01:13 UTC, Linux, unit and web build. Not run: Windows, Mac, the scanned sheets (the change
+is in the words of a heading, not in reading a scan).
+
+1. The builder's tests (src/ai/extras, src/ai/profile)
+   7161fbe4 (before)        434 pass
+   69a35795 (tests only)    6 fail, 442 pass: under «مقدم الطلب المشارك», «بيانات مقدم الطلب المشارك», «مقدمة الطلب
+                            المشاركة», «المتقدم المشارك», «مقدم الطلب 2», «مقدم الطلب (ب)» the person's own are ticked
+   f537d47c (after)         448 pass
+   all unit tests of the interface at f537d47c: 3,447 pass, 70 skipped (225 files)
+
+2. My own fresh headings, written after the fix was sent (judge.a38.test.ts in /mnt/project-files/judge-finds/whose-gap/,
+   goes in packages/ui/src/ai/extras/): a form with real boxes, «مقدم الطلب» first, the heading below second
+                                         before 7161fbe4     after f537d47c
+   the row's wordings, 17 headings
+     and 6 of them the other way round   18 of 23 wrong      0 of 23 wrong
+   other ways to say a second applicant  1 of 12 wrong       1 of 12 wrong   («مقدم الطلب المشترك», both ticked)
+   must stay the person, 22 headings     1 of 22 lost        1 of 22 lost    («المتدرب المشارك في البرنامج», asked)
+   English pairs                         0 of 5 wrong        0 of 5 wrong
+   The two left are the same before and after: row A39.
+
+3. My earlier files (whose, own, others2, known, titles, trades, attack, two), each in its folder:
+   748 of 749 pass before and after; the one is «المقر», left asked on purpose. No line differs.
+
+4. Click-through tests at f537d47c (engine as 7161fbe4): break-forms, form-fill, scan-fill, talk-form, wallet:
+   46 of 46 pass.
+
+----- the table after the fix -----
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب المشارك
+ROW    | right | FREE,asked | مقدم الطلب / بيانات مقدم الطلب المشارك
+ROW    | right | FREE,asked | مقدم الطلب / مقدمة الطلب المشاركة
+ROW    | right | FREE,asked | مقدم الطلب / المتقدم المشارك
+ROW    | right | FREE,asked | مقدم الطلب / بيانات المتقدم المشارك
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب 2
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب (2)
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب رقم 2
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب ب
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب (ب)
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب الثاني
+ROW    | right | FREE,asked | مقدم الطلب / صاحب الطلب الثاني
+ROW    | right | FREE,asked | مقدم الطلب / صاحب الطلب المشارك
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب الآخر
+ROW    | right | FREE,asked | مقدم الطلب / مقدم الطلب الإضافي
+ROW    | right | FREE,asked | مقدم الطلب / معلومات مقدم الطلب المشارك (إن وجد)
+ROW    | right | FREE,asked | مقدم الطلب / القسم الثاني: مقدم الطلب المشارك
+ROW-T  | right | asked,FREE | مقدم الطلب المشارك / مقدم الطلب (the other way round)
+ROW-T  | right | asked,FREE | بيانات مقدم الطلب المشارك / مقدم الطلب (the other way round)
+ROW-T  | right | asked,FREE | مقدمة الطلب المشاركة / مقدم الطلب (the other way round)
+ROW-T  | right | asked,FREE | المتقدم المشارك / مقدم الطلب (the other way round)
+ROW-T  | right | asked,FREE | بيانات المتقدم المشارك / مقدم الطلب (the other way round)
+ROW-T  | right | asked,FREE | مقدم الطلب 2 / مقدم الطلب (the other way round)
+BEYOND | WRONG | FREE,FREE | مقدم الطلب / مقدم الطلب المشترك
+BEYOND | right | FREE,asked | مقدم الطلب / مقدم الطلب المتضامن
+BEYOND | right | FREE,asked | مقدم الطلب / المتقدم المتضامن
+BEYOND | right | FREE,asked | مقدم الطلب / شريك مقدم الطلب
+BEYOND | right | FREE,asked | مقدم الطلب / الشريك في الطلب
+BEYOND | right | FREE,asked | مقدم الطلب / مقدم الطلب الشريك
+BEYOND | right | FREE,asked | مقدم الطلب / المقترض المشارك
+BEYOND | right | FREE,asked | مقدم الطلب / طالب التمويل المشارك
+BEYOND | right | FREE,asked | مقدم الطلب / العميل المشارك
+BEYOND | right | FREE,asked | مقدم الطلب / المتقدم الثانوي
+BEYOND | right | FREE,asked | مقدم الطلب / مقدم الطلب المرافق
+BEYOND | right | FREE,asked | مقدم الطلب / الطرف المشارك في الطلب
+OWN    | right | FREE | المشارك
+OWN    | right | FREE | بيانات المشارك
+OWN    | right | FREE | الموظف المشارك
+OWN    | right | FREE | الطالب المشارك
+OWN    | right | FREE | العضو المشارك
+OWN    | WRONG | asked | المتدرب المشارك في البرنامج
+OWN    | right | FREE | بيانات المشاركة
+OWN    | right | FREE | مقدم الطلب
+OWN    | right | FREE | بيانات مقدم الطلب
+OWN    | right | FREE | مقدمة الطلب
+OWN    | right | FREE | مقدم الطلب الرئيسي
+OWN    | right | FREE | مقدم الطلب الأول
+OWN    | right | FREE | مقدم الطلب 1
+OWN    | right | FREE | صاحب الطلب
+OWN    | right | FREE | صاحبة الطلب
+OWN    | right | FREE | مقدم الطلب (الموظف)
+OWN    | right | FREE | بيانات مقدم الطلب 2027
+OWN    | right | FREE | مقدم الطلب: يعبأ بخط واضح
+OWN    | right | FREE | مقدم الطلب (10 أرقام)
+OWN    | right | FREE | المتقدم
+OWN    | right | FREE | بيانات المتقدم للوظيفة
+OWN    | right | FREE | مقدم الطلب بالمشاركة مع الإدارة
+EN     | right | FREE,asked | Applicant / Co-applicant
+EN     | right | FREE,asked | Applicant / Joint applicant
+EN     | right | FREE,asked | Applicant 1 / Applicant 2
+EN     | right | FREE,asked | Applicant / Applicant B
+EN     | right | FREE,asked | Participant / Participant 2
+TOTAL row wrong 0 of 23; beyond wrong 1 of 12; own lost 1 of 22; English wrong 0 of 5

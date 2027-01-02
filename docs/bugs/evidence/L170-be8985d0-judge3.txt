@@ -1,0 +1,69 @@
+Row L170, repair be8985d0 (tests alone 9a70062b, on b88d0cd1), bundle /mnt/project-files/fix-branches-1231/word-colours-l170/
+Third judge ("Check phone and Ask ZOOD fixes"), 2027-01-02 11:40 UTC. Linux only, the browser's engine (our own drawing). Nothing here was run
+on Windows or a Mac, and nothing with the Mac app's engine (PDFium).
+
+VERDICT: SENT BACK. The repair cures the row on every page I made and on the real page the row names, and it brings one new harm:
+letters whose fill is the page's own colour and that are seen by their outline or shadow (hollow letters, LibreOffice's and Word's
+"Outline" letter effect, a web page's outlined heading) now come out in the page's colour: white words on a white page, in Word and in
+PowerPoint. Without the repair they came out in the outline's colour and could be read.
+
+MEASURED
+1. The row's own tests (vitest, src/export/roundtrip.quality.test.ts and office.test.ts):
+   9a70062b: 2 failed, 79 passed ("a shade that slowly changes down a table leaves no cell white"; "a dark paragraph with white words
+   in it is dark, and only those words are white"). be8985d0: 81 passed.
+   The builder names three failing. The third, "small type, whose strokes are nowhere black all through, is black", PASSES here at
+   9a70062b too (run alone: 1 passed), so that test does not show the small-type half on this machine. My pages do (2 below).
+2. Neighbours with the repair: vitest src/export whole: 208 passed, 2 skipped. Browser tests on a web build of be8985d0 with the engine
+   built at the same commit: convert-quality 12, export-office 2, export 8, quick-convert 4: 26 passed, 0 failed.
+3. My pages, each to PowerPoint and to Word without the repair and with it (the same count in both formats, given once):
+   a. 55 pages saved from Chrome as PDF, 540 lines (dark and light grounds; white, silver, yellow, sky, black, grey, red, blue words;
+      7 to 24 px; Arabic in two fonts; one word of another colour in a paragraph; see-through words; bands): right 523 then 531 of 531
+      read (9 lines are joined to the line above in my reader and not counted, both ways). The 8 wrong before are 7 and 8 px Arabic:
+      black came out 313131 to 3A3A3A, white on black C7C7C7. Of 76 lines that changed, 72 came nearer the colour seen, 4 (see-through at
+      0.9, 8 px) moved from 24 levels under to 24 levels over.
+   b. 28 pages of looks that could trick the rule, 348 lines (a hard shadow under the words, outlined words, a marker, a ground that
+      changes, a photo-like ground, words filled with a shade, tables with a dark head row, zebra rows, a dark page): right 318 then 339;
+      lines that cannot be seen 14 then 6; none further from the colour seen. Cured: white words with a black hard shadow (black before).
+   c. 24 pages of colour spaces made by hand (rg, k, ICC, CalRGB, Separation, Indexed, DeviceN, forms, patterns; tool mk.py): 366 of 384
+      right both ways, every line the same colour before and after.
+   d. HOLLOW LETTERS, 24 pages, 120 lines (14 from Chrome: -webkit-text-stroke over a fill of the page's colour, and a fill of the
+      page's colour with hard shadows; 10 from LibreOffice's own "Outline" and "Shadow" letter effects, English and Arabic):
+      lines that CANNOT BE SEEN (the word's colour is the page's): 0 without the repair, 80 with it, in each format.
+        white fill, black outline, white page          020202 to 040404 before   FFFFFF with the repair   (10 of 10)
+        white fill, red outline, white page            C21807 before             FFFFFF                   (10 of 10)
+        navy fill, white outline, navy page            FBFBFC before             0B1E4A                   (10 of 10)
+        white fill, black hard shadows, white page     030303 before             FFFFFF                   (10 of 10)
+        cream fill, wine hard shadow, cream page       5B101F before             F4EEDC                   (10 of 10)
+        LibreOffice Outline, white page                727272 to 7D7D7D before   FFFFFF                   (10 of 10)
+        LibreOffice Outline in red, white page         DD7F75 before             FFFFFF                   (10 of 10)
+        LibreOffice Outline and Shadow, cream page     696967 before             FFFFFF                   (10 of 10)
+      Unharmed: no fill at all with an outline (20 of 20 right both ways); LibreOffice Shadow with white words on navy (right both ways).
+      Better: LibreOffice Shadow with blue words (near black before, 1A40CC now, 10 of 10).
+      A picture of one page in the PDF, in Word before and in Word with the repair (an empty-looking page):
+      /mnt/project-files/judge3/l170/hollow-before-after.png
+      How LibreOffice writes its Outline effect (read in the file): "0 0 0 RG  1 1 1 rg  2 Tr 0.25 w", that is white fill, black line.
+4. 67 real and sample PDFs (the 14 real-world ones under 3 MB, the conversion and edit fixtures, the generated Arabic pages; 4 more ask
+   for a password) to PowerPoint both ways: 18,897 texts, 18,879 the same colour, 3 a little different, 15 different. I looked at 14 of
+   the 15 on the page: all are right with the repair (the row's own page: the dark words of the first paragraph were FEFEFD, now 231F20,
+   and its white words stay white; teal links that were black; a dark paragraph that was blue all through for one link in it).
+5. Four table pages to Excel: the files are the same before and after.
+
+INFERRED (read in runExport.ts, not proven by a test of mine)
+inkOf now returns the file's colour when at least 0.5% of the dots that differ are within 40 levels of it. For hollow letters the file's
+(fill) colour is the page's, and the pale rim of the outline is within 40 levels of the page, so the fill wins though nobody sees it.
+A mend that asks the file's colour to be unlike what lies under the letters would keep every gain above; that is the builder's to choose.
+
+NOT RUN
+The Mac app's engine (PDFium; the tool commit 1e1ce5ae is for that), Windows, a Mac, real Word or PowerPoint (files read as XML, one
+Word file drawn by LibreOffice for the picture). Word's own Outline effect is inferred to be written as LibreOffice's is, not tried.
+
+OLD, THE SAME BOTH WAYS (not from this repair)
+Small words (12 and 16 px) with a 1 px outline over a fill unlike the page come out in the outline's colour (8 of 20 lines).
+
+TO RERUN (about four minutes)
+Pages and truth: /mnt/project-files/judge3/l170/ web/ web2/ web3/ with web.json web2.json web3.json (makers mkweb.mjs, mkweb2.mjs,
+mkweb3.mjs). In packages/ui of a checkout with the engine built:
+  WARRAQ_QUALITY_OUT=/tmp/out WARRAQ_QUALITY_EXTRA="<page>.pdf:pptx,<page>.pdf:docx,..." npx vitest run src/export/roundtrip.quality.test.ts -t "keeps more files"
+  python3 /mnt/project-files/judge3/l170/readweb.py /tmp/out --truth web3.json --kinds --all
+  python3 /mnt/project-files/judge3/l170/toward.py web3.json before.json after.json     (from readweb.py --json)
+  python3 /mnt/project-files/judge3/l170/cmp.py <before folder> <after folder> --all    (any PDFs, no truth needed)

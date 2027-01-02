@@ -1,0 +1,576 @@
+Read 2027-01-01 by the extra iPhone judge, on GitHub's simulators (iOS 26.4.1), from the logs; not run by the judge. No real phone.
+AFTER: run 53050106708, b9896024 (PR 171), iPhone and iPad. Full log: /mnt/project-files/iphone-joined/run2/short.log
+
+== every test of that run (device, test, result)
+iPad AIAndReadAloudTests.testSummarizesFromThePagesOwnTextAndSaysWhatItRead passed
+iPad AnnotateUITests.testASignatureThatCannotBeKeptStillGoesOnThePage passed
+iPad AnnotateUITests.testDrawingWithAFingerBecomesInk passed
+iPad AnnotateUITests.testHighlightNoteStampAndSignatureSurviveSaveAndReopen passed
+iPad AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool failed
+iPad AppLockTests.testNothingIsLockedWhileTheLockIsOff passed
+iPad AppLockTests.testTheLockLiesOverASheetAndGivesTheKeyboardBack passed
+iPad BatchTests.testABatchWithBrokenFilesReportsThemAndDoesTheRestLeavingTheOriginalsAsTheyWere passed
+iPad BatchTests.testAFaceOfThisDeviceIsUsedAndOneItLacksIsNot passed
+iPad BatchTests.testAPhotoFromTheIPhonesOwnCameraIsAdded passed
+iPad BatchTests.testAProtectedFileIsAskedForItsPasswordAndOpensWithIt passed
+iPad BatchTests.testAScanOfSeveralPagesInOneTIFFGivesEveryPage passed
+iPad BatchTests.testASequenceIsCheckedAsAWhole passed
+iPad BatchTests.testATextFileMadeAPDFReadsBackSavedByAnIPhoneOrAnOlderWindows passed
+iPad BatchTests.testAWordFileMadeAPDFReadsBack passed
+iPad BatchTests.testCombiningNamesTheFilesItCannotUse passed
+iPad BatchTests.testCompressRefusesASignedOrProtectedFileAndSaysWhy passed
+iPad BatchTests.testDeleteAskedForDuringAnInsertTakesTheRightPage passed
+iPad BatchTests.testDeletingEveryPageIsRefused passed
+iPad BatchTests.testExtractAndExportToText passed
+iPad BatchTests.testMergedFilesKeepTheirOrderTheProtectedOneToo passed
+iPad BatchTests.testNamesFitTheDevice passed
+iPad BatchTests.testOCRWritesAReadableLayerOnAScan passed
+iPad BatchTests.testOldOfficeFilesMadePDFsReadBack passed
+iPad BatchTests.testPageMarksCompressAndProtectInSequence passed
+iPad BatchTests.testPagesAreReadAndClippedToEachFile passed
+iPad BatchTests.testQuickSplitGivesEveryPage passed
+iPad BatchTests.testRemoveHiddenInformation passed
+iPad BatchTests.testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing failed
+iPad BatchTests.testResultsNeverOverwriteAFileOrTheOriginal passed
+iPad BatchTests.testSavedSequencesKeepTheirStepsAndNeverAPassword passed
+iPad BatchTests.testSortNeverPutsAsideAFileThatIsInNoDocument passed
+iPad BatchTests.testStopAndTheSystemsStopLeaveTheFilesUndoneAndSaySo passed
+iPad BatchTests.testTakingOutManyPagesMakesAFile passed
+iPad BatchTests.testTheChosenPagesStayChosenWhenPagesAreAddedOrTakenAway passed
+iPad BatchTests.testWhereAPageIsAfterAChange passed
+iPad BreakTests.testAFileOpenedAgainKeepsTheChangesNotSavedYet passed
+iPad BreakTests.testAFingerOnThePageReachesTheToolInHand failed
+iPad BreakTests.testALongReport passed
+iPad BreakTests.testASavedFileInAFolderIsStillKnownAsKept passed
+iPad BreakTests.testASecondCardIsNotLost passed
+iPad BreakTests.testASignatureDrawnInDarkModeIsDark passed
+iPad BreakTests.testAskZoodDoesNotTakeAnOrdinaryRequestForACommand passed
+iPad BreakTests.testAskZoodOpensOnlyWhatWasNamed passed
+iPad BreakTests.testCombiningSaysWhichFileCouldNotBeRead passed
+iPad BreakTests.testCombiningWithAProtectedFile passed
+iPad BreakTests.testDeleteEverythingDeletesEverything passed
+iPad BreakTests.testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved passed
+iPad BreakTests.testExcelKeepsNumbersAsWritten passed
+iPad BreakTests.testExtractingManyPages passed
+iPad BreakTests.testMergedFilesComeInTheOrderChosen passed
+iPad BreakTests.testMovingSeveralKeepsTheirStars passed
+iPad BreakTests.testPicturesAreAsSharpAsPromised passed
+iPad BreakTests.testQuickSplitGivesEveryPage passed
+iPad BreakTests.testReadAloudDoesNotSkipAScannedPageSilently passed
+iPad BreakTests.testReadAloudEndsQuietlyOnABlankLastPage passed
+iPad BreakTests.testRecoveredWorkWithALongArabicNameIsNotDeleted passed
+iPad BreakTests.testRedactionMarksWaitingAreAskedAbout passed
+iPad BreakTests.testSavingDoesNotWriteOverSomeoneElsesChange passed
+iPad BreakTests.testTextFilesOfWindowsAndArabicWordsReadBack passed
+iPad BreakTests.testTheArabicInterfaceHasArabicWords passed
+iPad BreakTests.testTheRightPagesStayChosenAfterAPageIsAdded passed
+iPad BreakTests.testTheScannerSaysWhenItIsFull passed
+iPad BreakTests.testTwoCloudFilesOfOneNameHavePlacesOfTheirOwn passed
+iPad BreakTests.testUndoAfterSavingGoesBack passed
+iPad BreakTests.testUndoOfTheOnlyChangeAfterSaving passed
+iPad BreakTests.testWordsBeingTypedInEditSurviveLeavingAndClosing passed
+iPad BreakUITests.testWordsTypedInEditSurviveTheAppClosing failed
+iPad CloudScanTests.testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut passed
+iPad CloudScanTests.testAChangeNotSentYetIsNotWrittenOverByOpeningTheFileAgain passed
+iPad CloudScanTests.testACopyStillKnowsItsDriveFileAfterTheAppWasUpdated passed
+iPad CloudScanTests.testDeleteEverythingLeavesNothingOfThePersons passed
+iPad CloudScanTests.testEveryCardHasAPageOfItsOwnInThePDF passed
+iPad CloudScanTests.testSomeoneElsesChangeIsKeptAndSaidTruly passed
+iPad CloudScanTests.testTheScannerSaysHowManyPagesDidNotComeIn passed
+iPad CloudScanTests.testTheScannerTakesWhatItWasOpenedWithOnce passed
+iPad CloudScanTests.testTwoCloudFilesOfOneNameHaveCopiesOfTheirOwn passed
+iPad CloudScanTests.testTwoSavesInARowAreNotTakenForSomeoneElsesChange passed
+iPad CompareBatchUITests.testBatchOverMyDocumentsWithABrokenFile passed
+iPad ExportUITests.testWordTextCompressedAndPDFA passed
+iPad FormTypingUITests.testWordsTypedIntoABoxOfSeveralLinesAreSaved passed
+iPad FormTypingUITests.testWordsTypedIntoABoxOnThePageAreKept passed
+iPad IPadDocumentUITests.testTheKeyboardShortcuts failed
+iPad LibraryTests.testADamagedIndexFileIsSetAsideNotFatal passed
+iPad LibraryTests.testADocumentLeftUnsavedIsAskedAboutAndSaved passed
+iPad LibraryTests.testAKeyCannotClimbOutOfItsFolder passed
+iPad LibraryTests.testAWindowWhoseChangesWereSavedLeavesNoCopy passed
+iPad LibraryTests.testAWindowsUnsavedChangesAreKeptWhenItGoes passed
+iPad LibraryTests.testAddingAFileFromOutsideKeepsACopyInMyDocuments passed
+iPad LibraryTests.testDeleteEverythingWhileFilesAreReadLeavesNoneOfTheirWords passed
+iPad LibraryTests.testDeleteFromTheLibraryCanBeUndone passed
+iPad LibraryTests.testFoldersRenamesCopiesAndMoves passed
+iPad LibraryTests.testHomeReachesEveryTool passed
+iPad LibraryTests.testIndexerReadsDocumentsAndRecognizesScansThroughTheSeam passed
+iPad LibraryTests.testIndexesCorpusFilesAndSearchesArabicWithoutTashkeel passed
+iPad LibraryTests.testOneWindowLeavesAnotherWindowsCopyAlone passed
+iPad LibraryTests.testOnlyTheAppsOwnFilesOpenAtOnce passed
+iPad LibraryTests.testRecentlyDeletedKeepsAndPutsBack passed
+iPad LibraryTests.testRecentlyDeletedSurvivesALostList passed
+iPad LibraryTests.testRecoveredCopiesGoToMyDocuments passed
+iPad LibraryTests.testStarsFollowAFoldersFiles passed
+iPad LibraryTests.testStopEndsARunBetweenFiles passed
+iPad LibraryTests.testTheKeptCopysNameIsArabicInTheArabicApp passed
+iPad LibraryTests.testTheLinesOfAPageComeBackFromItsWords passed
+iPad LibraryTests.testUnsavedWorkOfARunThatEndedComesBackAsACopy passed
+iPad LibraryTests.testVisionLanguagesOnThisSimulator passed
+iPad OpensWithoutTests.testABatchKnowsWhichResultsOpenWithoutThePassword passed
+iPad OpensWithoutTests.testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne passed
+iPad OpensWithoutTests.testAQuickToolSaysWhenItsFilesOpenWithoutThePassword passed
+iPad OpensWithoutTests.testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed passed
+iPad OpensWithoutTests.testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed passed
+iPad OpensWithoutTests.testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword passed
+iPad OpensWithoutUITests.testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword passed
+iPad OpensWithoutUITests.testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword passed
+iPad OpensWithoutUITests.testPagesTakenOutSayItInArabic failed
+iPad PagePlaceTests.testAnotherWidthKeepsThePage passed
+iPad PagePlaceTests.testTheTopStaysTheTop passed
+iPad ProtectUITests.testSetAPasswordSaveReopenAndRemoveIt passed
+iPad ReadAloudTests.testACallPausesTheReadingAndItGoesOnAfterwards passed
+iPad ReadAloudTests.testCutsLinesIntoSentencesAndKeepsTheirBoxes passed
+iPad ReadAloudTests.testDetectsTheLanguageForTheVoice passed
+iPad ReadAloudTests.testEmptyLinesMakeNoSentences passed
+iPad ReadAloudTests.testGoesOnToTheNextPageAndBack passed
+iPad ReadAloudTests.testKeepsReadingWithTheScreenLocked passed
+iPad ReadAloudTests.testPrefersPremiumThenEnhancedVoices passed
+iPad ReadAloudTests.testStepsThroughACorpusPageHighlightingEachSentenceAndStopsAtTheEnd passed
+iPad ReadAloudTests.testTheSpeedIsKept passed
+iPad RedactUITests.testATappedWordIsMarkedNamedAndTakenOut passed
+iPad RedactUITests.testArabicFoundAndRedactedInAnArabicInterface failed
+iPad SettingsUITests.testTheLockCoversASheetLeftOpen failed
+iPad UnsavedWorkTests.testACopyIsKeptWhileThePersonWorks passed
+iPad UnsavedWorkTests.testAFileLeftAndOpenedAgainIsTheSameDocument passed
+iPad UnsavedWorkTests.testAFileOnlyTouchedIsSaved passed
+iPad UnsavedWorkTests.testAFileOpenedAgainKeepsTheChangesNotSavedYet passed
+iPad UnsavedWorkTests.testASavedFileInAFolderIsStillKnownAsKept passed
+iPad UnsavedWorkTests.testASignatureDrawnInDarkModeIsDark passed
+iPad UnsavedWorkTests.testASignatureKeptInWhiteIsGivenBackInBlack passed
+iPad UnsavedWorkTests.testDeletingAFileLetsGoOfItsOwnWorkOnly passed
+iPad UnsavedWorkTests.testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved passed
+iPad UnsavedWorkTests.testMineIsKeptAsACopyBesideTheirs passed
+iPad UnsavedWorkTests.testMovingSeveralKeepsTheirStars passed
+iPad UnsavedWorkTests.testOneThatCannotMoveDoesNotCostTheOthersTheirStars passed
+iPad UnsavedWorkTests.testSavingDoesNotWriteOverSomeoneElsesChange passed
+iPad UnsavedWorkTests.testSavingOnLeavingKeepsBothVersions passed
+iPad UnsavedWorkTests.testTheCopyComesBackInTheNextRun passed
+iPad UnsavedWorkTests.testTheFileIsReplacedOnlyWhenAsked passed
+iPad UnsavedWorkTests.testUndoAfterSavingGoesBack passed
+iPad UnsavedWorkTests.testUndoAfterSavingIsAChangeAndRedoIsNot passed
+iPad UnsavedWorkTests.testUndoOfTheOnlyChangeAfterSaving passed
+iPad UnsavedWorkTests.testWhatIsHandedOverIsNotKeptYet passed
+iPad UnsavedWorkTests.testWordsBeingTypedInEditSurviveLeavingAndClosing passed
+iPad UnsavedWorkTests.testWordsTypedAreKeptWhenAnotherPartOfTheEditorIsChosen passed
+iPhone AIAndReadAloudTests.testSummarizesFromThePagesOwnTextAndSaysWhatItRead passed
+iPhone AnnotateUITests.testASignatureThatCannotBeKeptStillGoesOnThePage passed
+iPhone AnnotateUITests.testDrawingWithAFingerBecomesInk passed
+iPhone AnnotateUITests.testHighlightNoteStampAndSignatureSurviveSaveAndReopen passed
+iPhone AnnotateUITests.testThePageScrollsZoomsAndSelectsAfterATool failed
+iPhone AppLockTests.testNothingIsLockedWhileTheLockIsOff passed
+iPhone AppLockTests.testTheLockLiesOverASheetAndGivesTheKeyboardBack passed
+iPhone BatchTests.testABatchWithBrokenFilesReportsThemAndDoesTheRestLeavingTheOriginalsAsTheyWere passed
+iPhone BatchTests.testAFaceOfThisDeviceIsUsedAndOneItLacksIsNot passed
+iPhone BatchTests.testAPhotoFromTheIPhonesOwnCameraIsAdded passed
+iPhone BatchTests.testAProtectedFileIsAskedForItsPasswordAndOpensWithIt passed
+iPhone BatchTests.testAScanOfSeveralPagesInOneTIFFGivesEveryPage passed
+iPhone BatchTests.testASequenceIsCheckedAsAWhole passed
+iPhone BatchTests.testATextFileMadeAPDFReadsBackSavedByAnIPhoneOrAnOlderWindows passed
+iPhone BatchTests.testAWordFileMadeAPDFReadsBack passed
+iPhone BatchTests.testCombiningNamesTheFilesItCannotUse passed
+iPhone BatchTests.testCompressRefusesASignedOrProtectedFileAndSaysWhy passed
+iPhone BatchTests.testDeleteAskedForDuringAnInsertTakesTheRightPage passed
+iPhone BatchTests.testDeletingEveryPageIsRefused passed
+iPhone BatchTests.testExtractAndExportToText passed
+iPhone BatchTests.testMergedFilesKeepTheirOrderTheProtectedOneToo passed
+iPhone BatchTests.testNamesFitTheDevice passed
+iPhone BatchTests.testOCRWritesAReadableLayerOnAScan passed
+iPhone BatchTests.testOldOfficeFilesMadePDFsReadBack passed
+iPhone BatchTests.testPageMarksCompressAndProtectInSequence passed
+iPhone BatchTests.testPagesAreReadAndClippedToEachFile passed
+iPhone BatchTests.testQuickSplitGivesEveryPage passed
+iPhone BatchTests.testRemoveHiddenInformation passed
+iPhone BatchTests.testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing failed
+iPhone BatchTests.testResultsNeverOverwriteAFileOrTheOriginal passed
+iPhone BatchTests.testSavedSequencesKeepTheirStepsAndNeverAPassword passed
+iPhone BatchTests.testSortNeverPutsAsideAFileThatIsInNoDocument passed
+iPhone BatchTests.testStopAndTheSystemsStopLeaveTheFilesUndoneAndSaySo passed
+iPhone BatchTests.testTakingOutManyPagesMakesAFile passed
+iPhone BatchTests.testTheChosenPagesStayChosenWhenPagesAreAddedOrTakenAway passed
+iPhone BatchTests.testWhereAPageIsAfterAChange passed
+iPhone BreakTests.testAFileOpenedAgainKeepsTheChangesNotSavedYet passed
+iPhone BreakTests.testAFingerOnThePageReachesTheToolInHand failed
+iPhone BreakTests.testALongReport passed
+iPhone BreakTests.testASavedFileInAFolderIsStillKnownAsKept passed
+iPhone BreakTests.testASecondCardIsNotLost passed
+iPhone BreakTests.testASignatureDrawnInDarkModeIsDark passed
+iPhone BreakTests.testAskZoodDoesNotTakeAnOrdinaryRequestForACommand passed
+iPhone BreakTests.testAskZoodOpensOnlyWhatWasNamed passed
+iPhone BreakTests.testCombiningSaysWhichFileCouldNotBeRead passed
+iPhone BreakTests.testCombiningWithAProtectedFile passed
+iPhone BreakTests.testDeleteEverythingDeletesEverything passed
+iPhone BreakTests.testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved passed
+iPhone BreakTests.testExcelKeepsNumbersAsWritten passed
+iPhone BreakTests.testExtractingManyPages passed
+iPhone BreakTests.testMergedFilesComeInTheOrderChosen passed
+iPhone BreakTests.testMovingSeveralKeepsTheirStars passed
+iPhone BreakTests.testPicturesAreAsSharpAsPromised passed
+iPhone BreakTests.testQuickSplitGivesEveryPage passed
+iPhone BreakTests.testReadAloudDoesNotSkipAScannedPageSilently passed
+iPhone BreakTests.testReadAloudEndsQuietlyOnABlankLastPage passed
+iPhone BreakTests.testRecoveredWorkWithALongArabicNameIsNotDeleted passed
+iPhone BreakTests.testRedactionMarksWaitingAreAskedAbout passed
+iPhone BreakTests.testSavingDoesNotWriteOverSomeoneElsesChange passed
+iPhone BreakTests.testTextFilesOfWindowsAndArabicWordsReadBack passed
+iPhone BreakTests.testTheArabicInterfaceHasArabicWords passed
+iPhone BreakTests.testTheRightPagesStayChosenAfterAPageIsAdded passed
+iPhone BreakTests.testTheScannerSaysWhenItIsFull passed
+iPhone BreakTests.testTwoCloudFilesOfOneNameHavePlacesOfTheirOwn passed
+iPhone BreakTests.testUndoAfterSavingGoesBack passed
+iPhone BreakTests.testUndoOfTheOnlyChangeAfterSaving passed
+iPhone BreakTests.testWordsBeingTypedInEditSurviveLeavingAndClosing passed
+iPhone BreakUITests.testWordsTypedInEditSurviveTheAppClosing failed
+iPhone CloudScanTests.testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut passed
+iPhone CloudScanTests.testAChangeNotSentYetIsNotWrittenOverByOpeningTheFileAgain passed
+iPhone CloudScanTests.testACopyStillKnowsItsDriveFileAfterTheAppWasUpdated passed
+iPhone CloudScanTests.testDeleteEverythingLeavesNothingOfThePersons passed
+iPhone CloudScanTests.testEveryCardHasAPageOfItsOwnInThePDF passed
+iPhone CloudScanTests.testSomeoneElsesChangeIsKeptAndSaidTruly passed
+iPhone CloudScanTests.testTheScannerSaysHowManyPagesDidNotComeIn passed
+iPhone CloudScanTests.testTheScannerTakesWhatItWasOpenedWithOnce passed
+iPhone CloudScanTests.testTwoCloudFilesOfOneNameHaveCopiesOfTheirOwn passed
+iPhone CloudScanTests.testTwoSavesInARowAreNotTakenForSomeoneElsesChange passed
+iPhone CompareBatchUITests.testBatchOverMyDocumentsWithABrokenFile failed
+iPhone ExportUITests.testWordTextCompressedAndPDFA passed
+iPhone FormTypingUITests.testWordsTypedIntoABoxOfSeveralLinesAreSaved passed
+iPhone FormTypingUITests.testWordsTypedIntoABoxOnThePageAreKept passed
+iPhone LibraryTests.testADamagedIndexFileIsSetAsideNotFatal passed
+iPhone LibraryTests.testADocumentLeftUnsavedIsAskedAboutAndSaved passed
+iPhone LibraryTests.testAKeyCannotClimbOutOfItsFolder passed
+iPhone LibraryTests.testAWindowWhoseChangesWereSavedLeavesNoCopy passed
+iPhone LibraryTests.testAWindowsUnsavedChangesAreKeptWhenItGoes passed
+iPhone LibraryTests.testAddingAFileFromOutsideKeepsACopyInMyDocuments passed
+iPhone LibraryTests.testDeleteEverythingWhileFilesAreReadLeavesNoneOfTheirWords passed
+iPhone LibraryTests.testDeleteFromTheLibraryCanBeUndone passed
+iPhone LibraryTests.testFoldersRenamesCopiesAndMoves passed
+iPhone LibraryTests.testHomeReachesEveryTool passed
+iPhone LibraryTests.testIndexerReadsDocumentsAndRecognizesScansThroughTheSeam passed
+iPhone LibraryTests.testIndexesCorpusFilesAndSearchesArabicWithoutTashkeel passed
+iPhone LibraryTests.testOneWindowLeavesAnotherWindowsCopyAlone passed
+iPhone LibraryTests.testOnlyTheAppsOwnFilesOpenAtOnce passed
+iPhone LibraryTests.testRecentlyDeletedKeepsAndPutsBack passed
+iPhone LibraryTests.testRecentlyDeletedSurvivesALostList passed
+iPhone LibraryTests.testRecoveredCopiesGoToMyDocuments passed
+iPhone LibraryTests.testStarsFollowAFoldersFiles passed
+iPhone LibraryTests.testStopEndsARunBetweenFiles passed
+iPhone LibraryTests.testTheKeptCopysNameIsArabicInTheArabicApp passed
+iPhone LibraryTests.testTheLinesOfAPageComeBackFromItsWords passed
+iPhone LibraryTests.testUnsavedWorkOfARunThatEndedComesBackAsACopy passed
+iPhone LibraryTests.testVisionLanguagesOnThisSimulator passed
+iPhone LibraryUITests.testAScanIsFoundThroughTextRecognitionAndScansOnlyFiltersToIt failed
+iPhone OpensWithoutTests.testABatchKnowsWhichResultsOpenWithoutThePassword passed
+iPhone OpensWithoutTests.testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne passed
+iPhone OpensWithoutTests.testAQuickToolSaysWhenItsFilesOpenWithoutThePassword passed
+iPhone OpensWithoutTests.testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed passed
+iPhone OpensWithoutTests.testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed passed
+iPhone OpensWithoutTests.testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword passed
+iPhone OpensWithoutUITests.testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword passed
+iPhone OpensWithoutUITests.testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword passed
+iPhone OpensWithoutUITests.testPagesTakenOutSayItInArabic failed
+iPhone PagePlaceTests.testAnotherWidthKeepsThePage passed
+iPhone PagePlaceTests.testTheTopStaysTheTop passed
+iPhone ProtectUITests.testSetAPasswordSaveReopenAndRemoveIt passed
+iPhone ReadAloudTests.testACallPausesTheReadingAndItGoesOnAfterwards passed
+iPhone ReadAloudTests.testCutsLinesIntoSentencesAndKeepsTheirBoxes passed
+iPhone ReadAloudTests.testDetectsTheLanguageForTheVoice passed
+iPhone ReadAloudTests.testEmptyLinesMakeNoSentences passed
+iPhone ReadAloudTests.testGoesOnToTheNextPageAndBack passed
+iPhone ReadAloudTests.testKeepsReadingWithTheScreenLocked passed
+iPhone ReadAloudTests.testPrefersPremiumThenEnhancedVoices passed
+iPhone ReadAloudTests.testStepsThroughACorpusPageHighlightingEachSentenceAndStopsAtTheEnd passed
+iPhone ReadAloudTests.testTheSpeedIsKept passed
+iPhone RedactUITests.testATappedWordIsMarkedNamedAndTakenOut passed
+iPhone RedactUITests.testArabicFoundAndRedactedInAnArabicInterface passed
+iPhone RedactUITests.testFoundWordsAreMarkedAppliedAndGoneFromTheSavedFile passed
+iPhone RedactUITests.testHiddenInformationIsCheckedAndRemoved passed
+iPhone ScanTests.testBookModeSplitsASpreadIntoTwoPages passed
+iPhone ScanTests.testIDModeComposesFrontAndBackOnOnePage passed
+iPhone ScanTests.testScansAPhotoFromTheLibraryIntoASearchablePDF failed
+iPhone SettingsUITests.testDeleteEverythingEmptiesTheLibrary failed
+iPhone SettingsUITests.testTheLockCoversASheetLeftOpen passed
+iPhone SettingsUITests.testTheLockSwitchInSettings failed
+iPhone SettingsUITests.testTheScanModeAndOCRLanguagesAreKeptAcrossALaunch failed
+iPhone UnsavedWorkTests.testACopyIsKeptWhileThePersonWorks passed
+iPhone UnsavedWorkTests.testAFileLeftAndOpenedAgainIsTheSameDocument passed
+iPhone UnsavedWorkTests.testAFileOnlyTouchedIsSaved passed
+iPhone UnsavedWorkTests.testAFileOpenedAgainKeepsTheChangesNotSavedYet passed
+iPhone UnsavedWorkTests.testASavedFileInAFolderIsStillKnownAsKept passed
+iPhone UnsavedWorkTests.testASignatureDrawnInDarkModeIsDark passed
+iPhone UnsavedWorkTests.testASignatureKeptInWhiteIsGivenBackInBlack passed
+iPhone UnsavedWorkTests.testDeletingAFileLetsGoOfItsOwnWorkOnly passed
+iPhone UnsavedWorkTests.testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved passed
+iPhone UnsavedWorkTests.testMineIsKeptAsACopyBesideTheirs passed
+iPhone UnsavedWorkTests.testMovingSeveralKeepsTheirStars passed
+iPhone UnsavedWorkTests.testOneThatCannotMoveDoesNotCostTheOthersTheirStars passed
+iPhone UnsavedWorkTests.testSavingDoesNotWriteOverSomeoneElsesChange passed
+iPhone UnsavedWorkTests.testSavingOnLeavingKeepsBothVersions passed
+iPhone UnsavedWorkTests.testTheCopyComesBackInTheNextRun passed
+iPhone UnsavedWorkTests.testTheFileIsReplacedOnlyWhenAsked passed
+iPhone UnsavedWorkTests.testUndoAfterSavingGoesBack passed
+iPhone UnsavedWorkTests.testUndoAfterSavingIsAChangeAndRedoIsNot passed
+iPhone UnsavedWorkTests.testUndoOfTheOnlyChangeAfterSaving passed
+iPhone UnsavedWorkTests.testWhatIsHandedOverIsNotKeptYet passed
+iPhone UnsavedWorkTests.testWordsBeingTypedInEditSurviveLeavingAndClosing passed
+iPhone UnsavedWorkTests.testWordsTypedAreKeptWhenAnotherPartOfTheEditorIsChosen passed
+iPhone UnsavedWorkUITests.testAChangeSurvivesTheAppEndingInFront failed
+iPhone UnsavedWorkUITests.testASignatureMadeInDarkModeShowsOnThePage failed
+iPhone UnsavedWorkUITests.testSaveAsksWhenTheFileWasChangedSomewhereElse failed
+iPhone UnsavedWorkUITests.testWordsTypedInEditAreNotDroppedByAnotherButton failed
+iPhone UnsavedWorkUITests.testWordsTypedInEditSurviveTheAppClosing failed
+
+== what failed and why
+iPhone PDFEditorTests.BatchTests testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing] : XCTAssertEqual failed: ("true") is not equal to ("false")
+iPhone PDFEditorTests.BreakTests testAFingerOnThePageReachesTheToolInHand] : XCTAssertTrue failed - highlight: a finger on the page reaches the tool in hand
+iPhone PDFEditorTests.BreakTests testAFingerOnThePageReachesTheToolInHand] : XCTAssertTrue failed - ink: a finger on the page reaches the tool in hand
+iPhone PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool] : XCTAssertTrue failed - and the page zooms
+iPhone PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the words typed come back in a recovered copy
+iPhone PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the person is told where the words went, for longer than a glance
+iPhone PDFEditorUITests.CompareBatchUITests testBatchOverMyDocumentsWithABrokenFile] : XCTAssertTrue failed - Home: Attributes: Application, 0x12cf06e40, pid: 54514, label: 'ZOOD PDF'
+iPhone PDFEditorUITests.LibraryUITests testAScanIsFoundThroughTextRecognitionAndScansOnlyFiltersToIt] : XCTAssertTrue failed - the index status line is there
+iPhone PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic] : XCTAssertTrue failed - the page view appears: Attributes: Application, 0x10a98dcc0, pid: 77913, label: 'محرر زود PDF'
+iPhone PDFEditorUITests.ScanTests testScansAPhotoFromTheLibraryIntoASearchablePDF] : XCTAssertTrue failed
+iPhone PDFEditorUITests.SettingsUITests testDeleteEverythingEmptiesTheLibrary] : XCTAssertTrue failed
+iPhone PDFEditorUITests.SettingsUITests testTheLockSwitchInSettings] : XCTAssertTrue failed - the home's home.settings card
+iPhone PDFEditorUITests.SettingsUITests testTheScanModeAndOCRLanguagesAreKeptAcrossALaunch] : XCTAssertTrue failed - the home's home.settings card
+iPhone PDFEditorUITests.UnsavedWorkUITests testAChangeSurvivesTheAppEndingInFront] : XCTAssertTrue failed - markup button markup.signature: Attributes: Application, 0x11272ae40, pid: 45010, label: 'ZOOD PDF'
+iPhone PDFEditorUITests.UnsavedWorkUITests testAChangeSurvivesTheAppEndingInFront] : Failed to tap "markup.signature" Button: No matches found for Elements matching predicate '"markup.signature" IN identifiers' from input {(
+iPhone PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage] : XCTAssertTrue failed - markup button markup.signature: Attributes: Application, 0x1127f1cc0, pid: 48349, label: 'ZOOD PDF'
+iPhone PDFEditorUITests.UnsavedWorkUITests testASignatureMadeInDarkModeShowsOnThePage] : Failed to tap "markup.signature" Button: No matches found for Elements matching predicate '"markup.signature" IN identifiers' from input {(
+iPhone PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse] : XCTAssertTrue failed - markup button markup.signature: Attributes: Application, 0x1128eb700, pid: 51251, label: 'ZOOD PDF'
+iPhone PDFEditorUITests.UnsavedWorkUITests testSaveAsksWhenTheFileWasChangedSomewhereElse] : Failed to tap "markup.signature" Button: No matches found for Elements matching predicate '"markup.signature" IN identifiers' from input {(
+iPhone PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditAreNotDroppedByAnotherButton] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field opens
+iPhone PDFEditorUITests.UnsavedWorkUITests testWordsTypedInEditSurviveTheAppClosing] : XCTUnwrap failed: expected non-nil value of type "XCUIElement" - the field opens
+iPad PDFEditorTests.BatchTests testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing] : XCTAssertEqual failed: ("true") is not equal to ("false")
+iPad PDFEditorTests.BreakTests testAFingerOnThePageReachesTheToolInHand] : XCTAssertTrue failed - highlight: a finger on the page reaches the tool in hand
+iPad PDFEditorTests.BreakTests testAFingerOnThePageReachesTheToolInHand] : XCTAssertTrue failed - ink: a finger on the page reaches the tool in hand
+iPad PDFEditorUITests.AnnotateUITests testThePageScrollsZoomsAndSelectsAfterATool] : XCTAssertTrue failed - two fingers zoom: with no tool false, the highlighter false, the pen false, the bar alone false
+iPad PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the words typed come back in a recovered copy
+iPad PDFEditorUITests.BreakUITests testWordsTypedInEditSurviveTheAppClosing] : XCTAssertTrue failed - the person is told where the words went, for longer than a glance
+iPad PDFEditorUITests.IPadDocumentUITests testTheKeyboardShortcuts] : XCTAssertTrue failed - these shortcuts do not do what the menu says: ["redact", "prepare-form"]
+iPad PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic] : XCTAssertEqual failed: ("يطلب «⁨variant-encrypted-aes256⁩» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها.") is not equal to ("يطلب «variant-encrypted-aes256» كلمة مرور، أما ما أُخذ منه �
+iPad PDFEditorUITests.RedactUITests testArabicFoundAndRedactedInAnArabicInterface] : XCTAssertTrue failed - found with its shadda: Attributes: Application, 0x10d9d9540, pid: 42506, label: 'محرر زود PDF'
+iPad PDFEditorUITests.RedactUITests testFoundWordsAreMarkedAppliedAndGoneFromTheSavedFile] : XCTAssertTrue failed - the matches are listed: Attributes: Application, 0x106ea08c0, pid: 63737, label: 'ZOOD PDF'
+iPad PDFEditorUITests.SettingsUITests testTheLockCoversASheetLeftOpen] : XCTAssertTrue failed - the home's home.settings card
+
+== what my tests printed
+iPhone: BREAK installed-face: Arial 773236 bytes
+iPhone: BREAK word-to-pdf: 1 pages: شركة الأفق للتطوير العقاري التاريخ: 27/01/2026 رقم الفاتورة: INV-C01136/2026 السادة / مؤسسة النخيل للخدمات المحترمين الس
+iPhone: BREAK old-office doc: 2 pages, read back: مكتبة ورّاق — تقرير داخلي التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل ووتتححتتهه خط ووممللوّوّنن مع رابط إلى ا6وقع. فقرة مظللة للتنبيه. 1. البند �
+iPhone: BREAK old-office rtf: 1 pages, read back: التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى ا$وقع. فقرة مظللة للتنبيه. 1. البند اHول 2. البند الثاني نقطة أولى The annual report 
+iPhone: BREAK old-office xls: 2 pages, read back: ا+يزانية Summary ا+يزانية السنوية التاريخ النسبة ا+بلغ البند 9/19/2026 62.5% 125,000.50 الرواتب 9/20/2026 37.5% 75,000.00 ا+يجار 100.0% 200,000.50 ا+جموع
+iPhone: BREAK old-office ppt: 1 pages, read back: عرض مكتبة ورّاق تقرير الربع الثالث أرقام الربع ارتفعت ا0بيعات • زاد عدد القراء • في الرياض وجدة � القراء ا0دينة 1,250 الرياض مAحظة مهمة
+iPhone: BREAK open-twice: same document: true, waiting to be asked about: 0, page 1 turned in the one now open: 90 (90 expected)
+iPhone: BREAK touch-on-page: iOS 26.4.1, highlight, PDFKit's markup mode false: reaches the tool false: PDFDocumentView < PDFScrollView
+iPhone: BREAK touch-on-page: iOS 26.4.1, highlight, PDFKit's markup mode true: reaches the tool true: PageOverlayView < PDFPageView < PDFDocumentView < PDFScrollView
+iPhone: BREAK touch-on-page: iOS 26.4.1, ink, PDFKit's markup mode false: reaches the tool false: PDFDocumentView < PDFScrollView
+iPhone: BREAK touch-on-page: iOS 26.4.1, ink, PDFKit's markup mode true: reaches the tool true: UIView < PKCanvasView < PageOverlayView < PDFPageView < PDFDocumentView < PDFScrollView
+iPhone: BREAK long-report: 2,000 pages, 2 MB (debug engine, slower than the real app): open 0.64085725 seconds, turn a page 0.099131917 seconds, find 147.807538875 seconds, save 0.044895417 seconds
+iPhone: BREAK saved-in-folder: a file in a folder of My documents, changed and saved: known as kept true
+iPhone: BREAK scan-two-cards: 4 pictures of 2 cards: 4 on the strip, 2 page in the PDF (first card only), said: nil
+iPhone: BREAK dark-signature: brightness of the ink, light mode 0.0, dark mode 0.0 (0 is black, 1 is white)
+iPhone: BREAK ask-commands: 0 of 12 ordinary requests taken for a command: 
+iPhone: BREAK ask-open: open “it” opens: nothing
+iPhone: BREAK ask-open: open “the salary with bonus” opens: nothing
+iPhone: BREAK ask-open: open “الملف في المجلد” opens: nothing
+iPhone: BREAK combine-unreadable: 3 files, the second cannot be read: refused said: Could not be read, so not added: ⁨contract.pdf⁩., pages made 2
+iPhone: BREAK combine-protected: made 1 pages, and the person reads: Protected with a password, so not added: ⁨locked.pdf⁩.
+iPhone: BREAK delete-everything: still on the device after Delete everything: nothing
+iPhone: BREAK delete-other: A has changes to be asked about, B is deleted: still asked about 1 (1 expected)
+iPhone: BREAK excel-sheet: <sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">Code</t></is></c><c r="B1" s="1" t="inlineStr"><is><t xml:space="preserve">Amount</t></is></c></row><row r="2"><c r="A2" s="1" t="inlineStr"><is><t xml:space="preserve">00123</t></is></c><c r="B2" s="2"><v>-1234.5</v></c></
+iPhone: BREAK excel-format: a format with decimals: false, thousands: true
+iPhone: BREAK extract-many: 120 pages taken out into a file: files made 1, error: nil
+iPhone: BREAK merge-order: pages 5 true, page 4: فاتورة ضريبية مبسطة / رقم الفاتورة: INV-2026-0042 / ال | last page: نموذج طلب تجديد رخصة / الاسم الكامل: محمد عبد الله / ر
+iPhone: BREAK move-partly: a file and the folder itself moved into the folder: file moved false, still starred false, said: Optional(SwiftUI.LocalizedStringKey(key: "A folder can’t go inside itself.", hasFormatting: false, arguments: []))
+iPhone: BREAK picture-size: page 595.28 points wide: picture 1240 pixels, 150 dots an inch is 1240
+iPhone: BREAK quick-split: 305 pages: 305 files, said: 305 files, one for each page.
+iPhone: BREAK read-aloud-scan: after page 1 it is on page 2, saying ["Payment is due in March"]; page 2 is a scan
+iPhone: BREAK read-aloud-end: at the end of a file whose last page is blank: state idle, message none
+iPhone: BREAK recover-long-name: name of 220 bytes: brought back 1, in My documents 1, copy still waiting false
+iPhone: BREAK redact-marks-leave: marked for redaction, not applied, then left: asked about 0
+iPhone: BREAK save-over-newer: refused: true, the other version is still somewhere: true
+iPhone: BREAK text-to-pdf: an Arabic text file as PDF reads back: مرحبا بكم في زود
+iPhone: BREAK word-to-pdf: an Arabic Word file as PDF reads back: الفصل الأول: لماذا وراق؟ / وراق محرّر ملفات PDF مفتوح المصدر يعمل دون حساب، ويحفظ ا
+iPhone: BREAK windows-text: made: مرحبا بكم في زود
+iPhone: BREAK arabic-missing: 0 of 24 have no Arabic in the built app: 
+iPhone: BREAK selection-after-insert: page 3 chosen (الفصل الثالث: الخصوص), a blank page added after page 1: chosen now is page 4 (الفصل الثالث: الخصوص)
+iPhone: BREAK scan-limit: 60 pages from the camera: 50 kept, said: Optional(SwiftUI.LocalizedStringKey(key: "A scan holds %lld pages. Pictures left out: %lld. Save this scan, then scan the rest as a new one.", hasFormatting: true, arguments: [SwiftUI.LocalizedStringKey.FormatArgument(storage: SwiftUI.LocalizedStringKey.FormatArg
+iPhone: BREAK cloud-same-name: folders of two different files: different
+iPhone: BREAK undo-after-save: turned twice (180), saved, Undo once: 90, Undo again: 0; should be 90 then 0
+iPhone: BREAK undo-one-after-save: turned once (90), saved, Undo: 0; should be 0
+iPhone: BREAK typed-words-time: kept 3.1626449823379517 seconds after the app was left
+iPhone: BREAK typed-words-background: copies kept when the app goes to the background: 1 (1 expected), counted as edited: true
+iPhone: BREAK typed-words-save: Save while typing: the words are in the file: true; draft still open: false
+iPhone: BREAK typed-words-leave: documents asked about after leaving: 1 (1 expected)
+iPhone: BREAK typed-words-time: kept 2.348847985267639 seconds after the app was left
+iPhone: BREAK typed-words-closed (iPhone): typed in Edit, went to the Home Screen, the system ended the app: brought back false, still told of it ten seconds after the start false
+iPhone: BREAK book-spread: one spread gave ["صفحة 1 من 2", "صفحة 2 من 2"]
+iPad: BREAK installed-face: Arial 773236 bytes
+iPad: BREAK word-to-pdf: 1 pages: شركة الأفق للتطوير العقاري التاريخ: 27/01/2026 رقم الفاتورة: INV-C01136/2026 السادة / مؤسسة النخيل للخدمات المحترمين الس
+iPad: BREAK old-office doc: 2 pages, read back: مكتبة ورّاق — تقرير داخلي التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل ووتتححتتهه خط ووممللوّوّنن مع رابط إلى ا6وقع. فقرة مظللة للتنبيه. 1. البند اJ
+iPad: BREAK old-office rtf: 1 pages, read back: التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى ا$وقع. فقرة مظللة للتنبيه. 1. البند اHول 2. البند الثاني نقطة أولى The annual report al
+iPad: BREAK old-office xls: 2 pages, read back: ا+يزانية Summary ا+يزانية السنوية التاريخ النسبة ا+بلغ البند 9/19/2026 62.5% 125,000.50 الرواتب 9/20/2026 37.5% 75,000.00 ا+يجار 100.0% 200,000.50 ا+جموع
+iPad: BREAK old-office ppt: 1 pages, read back: عرض مكتبة ورّاق تقرير الربع الثالث أرقام الربع ارتفعت ا0بيعات • زاد عدد القراء • في الرياض وجدة � القراء ا0دينة 1,250 الرياض مAحظة مهمة
+iPad: BREAK open-twice: same document: true, waiting to be asked about: 0, page 1 turned in the one now open: 90 (90 expected)
+iPad: BREAK touch-on-page: iOS 26.4.1, highlight, PDFKit's markup mode false: reaches the tool false: PDFDocumentView < PDFScrollView
+iPad: BREAK touch-on-page: iOS 26.4.1, highlight, PDFKit's markup mode true: reaches the tool true: PageOverlayView < PDFPageView < PDFDocumentView < PDFScrollView
+iPad: BREAK touch-on-page: iOS 26.4.1, ink, PDFKit's markup mode false: reaches the tool false: PDFDocumentView < PDFScrollView
+iPad: BREAK touch-on-page: iOS 26.4.1, ink, PDFKit's markup mode true: reaches the tool true: UIView < PKCanvasView < PageOverlayView < PDFPageView < PDFDocumentView < PDFScrollView
+iPad: BREAK long-report: 2,000 pages, 2 MB (debug engine, slower than the real app): open 1.271491667 seconds, turn a page 0.368315875 seconds, find 188.80246045799998 seconds, save 0.052129375 seconds
+iPad: BREAK saved-in-folder: a file in a folder of My documents, changed and saved: known as kept true
+iPad: BREAK scan-two-cards: 4 pictures of 2 cards: 4 on the strip, 2 page in the PDF (first card only), said: nil
+iPad: BREAK dark-signature: brightness of the ink, light mode 0.0, dark mode 0.0 (0 is black, 1 is white)
+iPad: BREAK ask-commands: 0 of 12 ordinary requests taken for a command: 
+iPad: BREAK ask-open: open “it” opens: nothing
+iPad: BREAK ask-open: open “the salary with bonus” opens: nothing
+iPad: BREAK ask-open: open “الملف في المجلد” opens: nothing
+iPad: BREAK combine-unreadable: 3 files, the second cannot be read: refused said: Could not be read, so not added: ⁨contract.pdf⁩., pages made 2
+iPad: BREAK combine-protected: made 1 pages, and the person reads: Protected with a password, so not added: ⁨locked.pdf⁩.
+iPad: BREAK delete-everything: still on the device after Delete everything: nothing
+iPad: BREAK delete-other: A has changes to be asked about, B is deleted: still asked about 1 (1 expected)
+iPad: BREAK excel-sheet: <sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">Code</t></is></c><c r="B1" s="1" t="inlineStr"><is><t xml:space="preserve">Amount</t></is></c></row><row r="2"><c r="A2" s="1" t="inlineStr"><is><t xml:space="preserve">00123</t></is></c><c r="B2" s="2"><v>-1234.5</v></c></ro
+iPad: BREAK excel-format: a format with decimals: false, thousands: true
+iPad: BREAK extract-many: 120 pages taken out into a file: files made 1, error: nil
+iPad: BREAK merge-order: pages 5 true, page 4: فاتورة ضريبية مبسطة / رقم الفاتورة: INV-2026-0042 / ال | last page: نموذج طلب تجديد رخصة / الاسم الكامل: محمد عبد الله / ر
+iPad: BREAK move-partly: a file and the folder itself moved into the folder: file moved false, still starred false, said: Optional(SwiftUI.LocalizedStringKey(key: "A folder can’t go inside itself.", hasFormatting: false, arguments: []))
+iPad: BREAK picture-size: page 595.28 points wide: picture 1240 pixels, 150 dots an inch is 1240
+iPad: BREAK quick-split: 305 pages: 305 files, said: 305 files, one for each page.
+iPad: BREAK read-aloud-scan: after page 1 it is on page 2, saying ["Payment is due in March"]; page 2 is a scan
+iPad: BREAK read-aloud-end: at the end of a file whose last page is blank: state idle, message none
+iPad: BREAK recover-long-name: name of 220 bytes: brought back 1, in My documents 1, copy still waiting false
+iPad: BREAK redact-marks-leave: marked for redaction, not applied, then left: asked about 0
+iPad: BREAK save-over-newer: refused: true, the other version is still somewhere: true
+iPad: BREAK text-to-pdf: an Arabic text file as PDF reads back: مرحبا بكم في زود
+iPad: BREAK word-to-pdf: an Arabic Word file as PDF reads back: الفصل الأول: لماذا وراق؟ / وراق محرّر ملفات PDF مفتوح المصدر يعمل دون حساب، ويحفظ ا
+iPad: BREAK windows-text: made: مرحبا بكم في زود
+iPad: BREAK arabic-missing: 0 of 24 have no Arabic in the built app: 
+iPad: BREAK selection-after-insert: page 3 chosen (الفصل الثالث: الخصوص), a blank page added after page 1: chosen now is page 4 (الفصل الثالث: الخصوص)
+iPad: BREAK scan-limit: 60 pages from the camera: 50 kept, said: Optional(SwiftUI.LocalizedStringKey(key: "A scan holds %lld pages. Pictures left out: %lld. Save this scan, then scan the rest as a new one.", hasFormatting: true, arguments: [SwiftUI.LocalizedStringKey.FormatArgument(storage: SwiftUI.LocalizedStringKey.FormatArgum
+iPad: BREAK cloud-same-name: folders of two different files: different
+iPad: BREAK undo-after-save: turned twice (180), saved, Undo once: 90, Undo again: 0; should be 90 then 0
+iPad: BREAK undo-one-after-save: turned once (90), saved, Undo: 0; should be 0
+iPad: BREAK typed-words-time: kept 3.122974991798401 seconds after the app was left
+iPad: BREAK typed-words-background: copies kept when the app goes to the background: 1 (1 expected), counted as edited: true
+iPad: BREAK typed-words-save: Save while typing: the words are in the file: true; draft still open: false
+iPad: BREAK typed-words-leave: documents asked about after leaving: 1 (1 expected)
+iPad: BREAK typed-words-time: kept 3.4268460273742676 seconds after the app was left
+iPad: BREAK typed-words-closed (iPad): typed in Edit, went to the Home Screen, the system ended the app: brought back false, still told of it ten seconds after the start false
+iPad: BREAK ipad-keys: find: opens search.field
+iPad: BREAK ipad-keys: go-to-page: opens goto.field
+iPad: BREAK ipad-keys: thumbnails: opens thumbnail.0
+iPad: BREAK ipad-keys: pages: opens pages.grid
+iPad: BREAK ipad-keys: export: opens export.list
+iPad: BREAK ipad-keys: protect: opens protect.password
+iPad: BREAK ipad-keys: redact: does not open redact.find
+iPad: BREAK ipad-keys: prepare-form: does not open form.detect
+iPad: BREAK ipad-keys: reader-mode: opens document.reader
+
+== e7093392 (run 53057998185, stopped early), iPad
+[36;1m  grep -E "^BREAK|TOUCH|Test Case .*(passed|failed|skipped)|error:|Restarting|Fatal error|Executed [0-9]+ test|\*\* TEST" "$log" | grep -v "^BREAK old-office-file" | awk '!seen[$0]++' | cut -c1-1200 | head -700 || true[0m
+[36;1m  grep "^BREAK old-office-file" "$log" || true[0m
+Test Case '-[PDFEditorTests.UnsavedWorkTests testACopyIsKeptWhileThePersonWorks]' passed (5.721 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testAFileLeftAndOpenedAgainIsTheSameDocument]' passed (0.824 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testAFileOnlyTouchedIsSaved]' passed (0.658 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testAFileOpenedAgainKeepsTheChangesNotSavedYet]' passed (0.673 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testASavedFileInAFolderIsStillKnownAsKept]' passed (0.776 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testASignatureDrawnInDarkModeIsDark]' passed (2.642 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testASignatureKeptInWhiteIsGivenBackInBlack]' passed (0.040 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testDeletingAFileLetsGoOfItsOwnWorkOnly]' passed (1.139 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testDeletingAnotherFileDoesNotThrowAwayWorkNotSaved]' passed (0.673 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testMineIsKeptAsACopyBesideTheirs]' passed (0.750 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testMovingSeveralKeepsTheirStars]' passed (0.021 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testOneThatCannotMoveDoesNotCostTheOthersTheirStars]' passed (0.053 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testSavingDoesNotWriteOverSomeoneElsesChange]' passed (0.753 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testSavingOnLeavingKeepsBothVersions]' passed (0.778 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testTheCopyComesBackInTheNextRun]' passed (2.772 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testTheFileIsReplacedOnlyWhenAsked]' passed (0.789 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testUndoAfterSavingGoesBack]' passed (0.677 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testUndoAfterSavingIsAChangeAndRedoIsNot]' passed (0.674 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testUndoOfTheOnlyChangeAfterSaving]' passed (0.677 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testWhatIsHandedOverIsNotKeptYet]' passed (0.004 seconds).
+BREAK typed-words-time: kept 4.002139925956726 seconds after the app was left
+Test Case '-[PDFEditorTests.UnsavedWorkTests testWordsBeingTypedInEditSurviveLeavingAndClosing]' passed (14.120 seconds).
+Test Case '-[PDFEditorTests.UnsavedWorkTests testWordsTypedAreKeptWhenAnotherPartOfTheEditorIsChosen]' passed (5.960 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut]' passed (50.187 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testAChangeNotSentYetIsNotWrittenOverByOpeningTheFileAgain]' passed (0.473 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testACopyStillKnowsItsDriveFileAfterTheAppWasUpdated]' passed (0.146 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testDeleteEverythingLeavesNothingOfThePersons]' passed (0.231 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testEveryCardHasAPageOfItsOwnInThePDF]' passed (4.760 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testSomeoneElsesChangeIsKeptAndSaidTruly]' passed (0.285 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testTheScannerSaysHowManyPagesDidNotComeIn]' passed (4.552 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testTheScannerTakesWhatItWasOpenedWithOnce]' passed (0.001 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testTwoCloudFilesOfOneNameHaveCopiesOfTheirOwn]' passed (0.144 seconds).
+Test Case '-[PDFEditorTests.CloudScanTests testTwoSavesInARowAreNotTakenForSomeoneElsesChange]' passed (0.280 seconds).
+Test Case '-[PDFEditorTests.BatchTests testABatchWithBrokenFilesReportsThemAndDoesTheRestLeavingTheOriginalsAsTheyWere]' passed (1.411 seconds).
+BREAK installed-face: Arial 773236 bytes
+Test Case '-[PDFEditorTests.BatchTests testAFaceOfThisDeviceIsUsedAndOneItLacksIsNot]' passed (0.093 seconds).
+BREAK old-office majalla.rtf: 1 pages, unread 0, first sheet only false: التقرير السنوي لمكتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى الموقع. فقرة مظللة للتنبيه. 1. البند الأول 2. البند الثاني نقطة أولى The annual report also has an English paragraph. جدول المبيعات السعر الكمية الصنف 3.50 ١٢ ورق 42.00 المجموع بعد �
+Test Case '-[PDFEditorTests.BatchTests testAnOldFileInAFaceThisDeviceLacksReadsBack]' passed (4.367 seconds).
+Test Case '-[PDFEditorTests.BatchTests testAPhotoFromTheIPhonesOwnCameraIsAdded]' passed (0.793 seconds).
+Test Case '-[PDFEditorTests.BatchTests testAProtectedFileIsAskedForItsPasswordAndOpensWithIt]' passed (2.079 seconds).
+Test Case '-[PDFEditorTests.BatchTests testAScanOfSeveralPagesInOneTIFFGivesEveryPage]' passed (0.072 seconds).
+Test Case '-[PDFEditorTests.BatchTests testASequenceIsCheckedAsAWhole]' passed (0.012 seconds).
+Test Case '-[PDFEditorTests.BatchTests testATextFileMadeAPDFReadsBackSavedByAnIPhoneOrAnOlderWindows]' passed (0.365 seconds).
+BREAK word-to-pdf: 1 pages: شركة الأفق للتطوير العقاري التاريخ: 27/01/2026 رقم الفاتورة: INV-C01136/2026 السادة / مؤسسة النخيل للخدمات المحترمين الس
+Test Case '-[PDFEditorTests.BatchTests testAWordFileMadeAPDFReadsBack]' passed (0.453 seconds).
+Test Case '-[PDFEditorTests.BatchTests testCombiningFilesOfWhichNoneCanBeReadIsRefusedAndNamesEach]' passed (0.160 seconds).
+Test Case '-[PDFEditorTests.BatchTests testCombiningNamesTheFilesItCannotUse]' passed (0.325 seconds).
+Test Case '-[PDFEditorTests.BatchTests testCompressRefusesASignedOrProtectedFileAndSaysWhy]' passed (0.118 seconds).
+Test Case '-[PDFEditorTests.BatchTests testDeleteAskedForDuringAnInsertTakesTheRightPage]' passed (2.326 seconds).
+Test Case '-[PDFEditorTests.BatchTests testDeletingEveryPageIsRefused]' passed (0.011 seconds).
+Test Case '-[PDFEditorTests.BatchTests testExtractAndExportToText]' passed (2.592 seconds).
+Test Case '-[PDFEditorTests.BatchTests testMergedFilesKeepTheirOrderTheProtectedOneToo]' passed (2.491 seconds).
+Test Case '-[PDFEditorTests.BatchTests testNamesFitTheDevice]' passed (0.002 seconds).
+Test Case '-[PDFEditorTests.BatchTests testOCRWritesAReadableLayerOnAScan]' passed (13.378 seconds).
+BREAK old-office report-ar.doc: 2 pages, unread 0, first sheet only false: مكتبة ورّاق — تقرير داخلي التقرير السنوي لمكتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى الموقع. فقرة مظللة للتنبيه. 1. البند الأول 2. البند الثاني • نقطة أولى .The annual report also has an English paragraph جدول المبيعات السعرالكميةال�
+BREAK old-office report-ar.rtf: 1 pages, unread 0, first sheet only false: التقرير السنوي لمكتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى الموقع. فقرة مظللة للتنبيه. 1. البند الأول 2. البند الثاني نقطة أولى The annual report also has an English paragraph. جدول المبيعات السعر الكمية الصنف 3.50 ١٢ ورق 42.00 المجموع بعد
+BREAK old-office budget-ar.xls: 1 pages, unread 0, first sheet only false: الميزانية الميزانية السنوية البند المبلغ النسبة التاريخ الرواتب 125,000.50 62.5% 9/19/2026 الإيجار 75,000.00 37.5% 9/20/2026 المجموع 200,000.50 100.0% Summary Quarter Sales Q1 1500 Q2 TRUE
+BREAK old-office slides-ar.ppt: 1 pages, unread 0, first sheet only false: عرض مكتبة ورّاق تقرير الربع الثالث أرقام الربع ارتفعت المبيعات • زاد عدد القراء • في الرياض وجدة � القراء المدينة 1,250 الرياض ملاحظة مهمة
+Test Case '-[PDFEditorTests.BatchTests testOldOfficeFilesMadePDFsReadBack]' passed (7.014 seconds).
+Test Case '-[PDFEditorTests.BatchTests testPageMarksCompressAndProtectInSequence]' passed (1.059 seconds).
+Test Case '-[PDFEditorTests.BatchTests testPagesAreReadAndClippedToEachFile]' passed (0.001 seconds).
+Test Case '-[PDFEditorTests.BatchTests testQuickSplitGivesEveryPage]' passed (6.300 seconds).
+Test Case '-[PDFEditorTests.BatchTests testRemoveHiddenInformation]' passed (1.549 seconds).
+Test Case '-[PDFEditorTests.BatchTests testReplacingWithAProtectedFileReplacesAndLeavingItOutChangesNothing]' passed (2.767 seconds).
+Test Case '-[PDFEditorTests.BatchTests testResultsNeverOverwriteAFileOrTheOriginal]' passed (0.006 seconds).
+Test Case '-[PDFEditorTests.BatchTests testSavedSequencesKeepTheirStepsAndNeverAPassword]' passed (0.020 seconds).
+Test Case '-[PDFEditorTests.BatchTests testSortNeverPutsAsideAFileThatIsInNoDocument]' passed (0.075 seconds).
+Test Case '-[PDFEditorTests.BatchTests testStopAndTheSystemsStopLeaveTheFilesUndoneAndSaySo]' passed (0.009 seconds).
+Test Case '-[PDFEditorTests.BatchTests testTakingOutManyPagesMakesAFile]' passed (0.163 seconds).
+Test Case '-[PDFEditorTests.BatchTests testTheChosenPagesStayChosenWhenPagesAreAddedOrTakenAway]' passed (1.680 seconds).
+Test Case '-[PDFEditorTests.BatchTests testWhereAPageIsAfterAChange]' passed (0.001 seconds).
+[36;1m  grep -E "^BREAK|TYPED|WARRAQ_AI|Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test|\*\* TEST" "every-$KIND-$suite.log" | awk '!seen[$0]++' | cut -c1-900 | head -120 || true[0m
+BREAK book-spread: one spread gave ["صفحة 1 من 2", "صفحة 2 من 2"]
+Test Case '-[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages]' passed (46.524 seconds).
+Test Case '-[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage]' passed (43.282 seconds).
+Test Case '-[PDFEditorUITests.ScanTests testScansAPhotoFromTheLibraryIntoASearchablePDF]' passed (124.796 seconds).
+Test Case '-[PDFEditorUITests.SettingsUITests testDeleteEverythingEmptiesTheLibrary]' passed (172.156 seconds).
+Test Case '-[PDFEditorUITests.SettingsUITests testTheLockCoversASecondWindow]' passed (91.443 seconds).
+Test Case '-[PDFEditorUITests.SettingsUITests testTheLockCoversASheetLeftOpen]' failed (73.708 seconds).
+Test Case '-[PDFEditorUITests.SettingsUITests testTheLockSwitchInSettings]' failed (76.970 seconds).
+Test Case '-[PDFEditorUITests.SettingsUITests testTheScanModeAndOCRLanguagesAreKeptAcrossALaunch]' failed (78.471 seconds).
+
+== BEFORE, 7fea217e (run 53024763879)
+BREAK old-office doc: 2 pages, read back: مكتبة ورّاق — تقرير داخلي التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل ووتتححتتهه خط ووممللوّوّنن مع رابط إلى ا6وقع. فقرة مظللة للتنبيه. 1. البند اJول 2. البند الثاني • نقطة أولى .The annual report als
+BREAK old-office rtf: 1 pages, read back: التقرير السنوي *كتبة ورّاق مقدمة هذا تقرير عريض ومائل وتحته خط وملوّن مع رابط إلى ا$وقع. فقرة مظللة للتنبيه. 1. البند اHول 2. البند الثاني نقطة أولى The annual report also has an English paragraph. جدول ا*بيعات السعر الكمية 
+BREAK old-office xls: 2 pages, read back: ا+يزانية Summary ا+يزانية السنوية التاريخ النسبة ا+بلغ البند 9/19/2026 62.5% 125,000.50 الرواتب 9/20/2026 37.5% 75,000.00 ا+يجار 100.0% 200,000.50 ا+جموع
+BREAK old-office ppt: 1 pages, read back: عرض مكتبة ورّاق تقرير الربع الثالث أرقام الربع ارتفعت ا0بيعات • زاد عدد القراء • في الرياض وجدة � القراء ا0دينة 1,250 الرياض مAحظة مهمة
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/BreakTests.swift:180: error: -[PDFEditorTests.BreakTests testReadAloudDoesNotSkipAScannedPageSilently] : XCTAssertEqual failed: ("2") is not equal to ("1") - the scanned page is read, or said to be left out
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorTests/BreakTests.swift:192: error: -[PDFEditorTests.BreakTests testReadAloudEndsQuietlyOnABlankLastPage] : XCTAssertNil failed: "LocalizedStringKey(key: "There is no text to read. Scan & OCR can add some.", hasFormatting: false, arguments: [])" - a reading that went to the end does not end by saying there is no text
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/ScanTests.swift:216: error: -[PDFEditorUITests.ScanTests testBookModeSplitsASpreadIntoTwoPages] : XCTAssertFalse failed - one spread, two pages: ["صفحة 1 من 4", "صفحة 2 من 4", "صفحة 3 من 4", "صفحة 4 من 4"]
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/ScanTests.swift:205: error: -[PDFEditorUITests.ScanTests testIDModeComposesFrontAndBackOnOnePage] : XCTAssertEqual failed: ("2") is not equal to ("1") - both sides on one page
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:357: error: -[PDFEditorUITests.IPadDocumentUITests testATurnOfTheIPadKeepsTheToolAndThePage] : XCTAssertTrue failed - the page is still the third: Page 2 of 3
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:130: error: -[PDFEditorUITests.IPadDocumentUITests testTheKeyboardShortcuts] : XCTAssertNotNil failed - a way out: Attributes: Application, 0x10dc38f00, pid: 39247, label: 'ZOOD PDF'
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:120: error: -[PDFEditorUITests.IPadDocumentUITests testTheKeyboardShortcuts] : failed - to press: document.thumbnails.toggle cannot be reached: (692.5, 36.0, 44.5, 36.0) in (0.0, 0.0, 1032.0, 1376.0), can be tapped false
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/IPadDocumentUITests.swift:547: error: -[PDFEditorUITests.IPadDocumentUITests testTheKeyboardShortcuts] : XCTAssertTrue failed - these shortcuts do not do what the menu says: ["pages", "export", "protect", "redact", "prepare-form"]
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/PartBSupport.swift:254: error: -[PDFEditorUITests.IPadDocumentUITests testTwoPagesSideBySide] : Failed to not hittable: TextField, {{438.0, 300.0}, {500.0, 28.5}}, identifier: 'goto.field', placeholderValue: 'رقم الصفحة', Keyboard Focused
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/SettingsUITests.swift:93: error: -[PDFEditorUITests.SettingsUITests testTheAppLockAsksForFaceIDAndUnlocksOnAMatch] : XCTAssertFalse failed - nothing behind the lock can be used
+
+== P41, run 53031990668 (cb41378e) then 53044579403 (12f9623a)
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/FormUITests.swift:34: error: -[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn] : XCTAssertTrue failed - form button form.fields: Attributes: Application, 0x10e6288c
+Test Case '-[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn]' failed (227.429 seconds).
+/Users/runner/work/ZOOD-PDF/ZOOD-PDF/apps/ios/PDFEditorUITests/FormUITests.swift:143: error: -[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn] : XCTAssertEqualWithAccuracy failed: ("113.87969970703125") is not equal to ("100.0"
+Test Case '-[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn]' failed (120.615 seconds).
+Test Case '-[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn]' passed (151.612 seconds).
+Test Case '-[PDFEditorUITests.FormUITests testAFieldDrawnAndNamedByHandIsMadeWhereItWasDrawn]' passed (190.753 seconds).

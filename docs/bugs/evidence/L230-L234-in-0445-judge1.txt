@@ -1,0 +1,65 @@
+First judge, 2027-01-02 14:17 UTC. Question of the coordinator: does the released 0.4.45 miss these words in Search and in Redact's search too?
+Answer: YES, measured. The engine of tag desktop-v0.4.45 and the engine of the joined version 682724e8, both built for the browser (Linux, node), give the same answers place by place.
+What was asked: every typed Arabic word of four letters or more of the sheet a PDF was printed from, through view.search (the app's Search) and redact.find (Redact's search); 'places typed' counts the word in the source.
+Files: the converting judge's c-lo-ar.pdf (LibreOffice, text set to both edges, L230) and the third judge's same-done-ar-12.pdf and same-person-ar-6.pdf (Noto Naskh Arabic, L234). Not tried: the builder's own files, a Mac (PDFium), Windows.
+Script: /tmp/q45/q3.mjs (kept below).
+
+wasm-0445 c-lo-ar.pdf view.search | places typed 804 | found 648 | words with a place missed 22 of 50 | words found nowhere 0
+     يبدأ 12/15 ; العمل 12/15 ; نهاية 12/15 ; مارس 12/15 ; صالح 9/15 ; قائمة 6/15 ; بأسماء 6/15 ; سينتقلون 3/15
+wasm-0445 c-lo-ar.pdf redact.find | places typed 804 | found 648 | words with a place missed 22 of 50 | words found nowhere 0
+     يبدأ 12/15 ; العمل 12/15 ; نهاية 12/15 ; مارس 12/15 ; صالح 9/15 ; قائمة 6/15 ; بأسماء 6/15 ; سينتقلون 3/15
+wasm-0445 same-done-ar-12.pdf view.search | places typed 20 | found 19 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-done-ar-12.pdf redact.find | places typed 20 | found 19 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-done-ar-14.pdf view.search | places typed 29 | found 28 | words with a place missed 1 of 14 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-done-ar-14.pdf redact.find | places typed 29 | found 28 | words with a place missed 1 of 14 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-done-ar-4.pdf view.search | places typed 22 | found 21 | words with a place missed 1 of 11 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-done-ar-4.pdf redact.find | places typed 22 | found 21 | words with a place missed 1 of 11 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-person-ar-6.pdf view.search | places typed 22 | found 21 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-0445 same-person-ar-6.pdf redact.find | places typed 22 | found 21 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 c-lo-ar.pdf view.search | places typed 804 | found 648 | words with a place missed 22 of 50 | words found nowhere 0
+     يبدأ 12/15 ; العمل 12/15 ; نهاية 12/15 ; مارس 12/15 ; صالح 9/15 ; قائمة 6/15 ; بأسماء 6/15 ; سينتقلون 3/15
+wasm-join68 c-lo-ar.pdf redact.find | places typed 804 | found 648 | words with a place missed 22 of 50 | words found nowhere 0
+     يبدأ 12/15 ; العمل 12/15 ; نهاية 12/15 ; مارس 12/15 ; صالح 9/15 ; قائمة 6/15 ; بأسماء 6/15 ; سينتقلون 3/15
+wasm-join68 same-done-ar-12.pdf view.search | places typed 20 | found 19 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-done-ar-12.pdf redact.find | places typed 20 | found 19 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-done-ar-14.pdf view.search | places typed 29 | found 28 | words with a place missed 1 of 14 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-done-ar-14.pdf redact.find | places typed 29 | found 28 | words with a place missed 1 of 14 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-done-ar-4.pdf view.search | places typed 22 | found 21 | words with a place missed 1 of 11 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-done-ar-4.pdf redact.find | places typed 22 | found 21 | words with a place missed 1 of 11 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-person-ar-6.pdf view.search | places typed 22 | found 21 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+wasm-join68 same-person-ar-6.pdf redact.find | places typed 22 | found 21 | words with a place missed 1 of 12 | words found nowhere 1
+     المستحق 0/1
+
+--- q3.mjs
+import {readFileSync} from 'node:fs';
+const [D,...pairs]=process.argv.slice(2);
+const m=await import(D+'/warraq_core.js'); m.initSync({module:readFileSync(D+'/warraq_core_bg.wasm')});
+const strip=(s)=>s.replace(/[\u064B-\u0652\u0640\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
+for(const pair of pairs){ const [pdf,src]=pair.split('::');
+const d=m.Document.open(new Uint8Array(readFileSync(pdf)));
+const xml=strip(readFileSync(src,'utf8').replace(/<office:(font-face-decls|styles|automatic-styles|master-styles|settings|meta)[\s\S]*?<\/office:\1>/g,' ').replace(/<[^>]+>/g,' '));
+const toks=xml.match(/[\u0621-\u064A]+/g)||[]; const cnt={}; for(const t of toks) cnt[t]=(cnt[t]||0)+1;
+const words=Object.keys(cnt).filter(w=>w.length>=4);
+for(const op of ['view.search','redact.find']){
+ let exp=0,hit=0,short=0,zero=0; const ex=[];
+ for(const w of words){ let e=0; for(const t in cnt) if(t.includes(w)) e+=cnt[t];
+  let n; try{ n=JSON.parse(d.call(op,JSON.stringify({query:w}),[]).json).total; }catch(err){ n=-1; }
+  exp+=e; hit+=Math.max(0,Math.min(n,e)); if(n<e){ short++; if(n<=0) zero++; ex.push(`${w} ${n}/${e}`);} }
+ console.log(D.split('/').pop(), pdf.split('/').pop(), op,'| places typed',exp,'| found',hit,'| words with a place missed',short,'of',words.length,'| words found nowhere',zero);
+ console.log('    ',ex.slice(0,8).join(' ; ')); }
+d.free(); }

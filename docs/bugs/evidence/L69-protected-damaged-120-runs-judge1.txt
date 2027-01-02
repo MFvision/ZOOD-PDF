@@ -1,0 +1,24 @@
+tree 8fd8ed4b Pages dragged onto another tab arrive, whatever is 
+binary /home/user/ZOOD-PDF/packages/core/target/debug/build/warraq-core/a4a592489ab912a9/out/damaged_pages-a4a592489ab912a9
+--- run 4 failed:
+thread 'a_protected_file_is_no_different' (32565) panicked at warraq-core/tests/damaged_pages.rs:673:9:
+assertion `left == right` failed: no length
+  left: Ok([0, 2, 3, 4])
+ right: Ok([1, 2, 3, 4])
+--- run 44 failed:
+thread 'a_protected_file_is_no_different' (32738) panicked at warraq-core/tests/damaged_pages.rs:673:9:
+assertion `left == right` failed: no length
+  left: Ok([1, 2, 3, 0])
+ right: Ok([1, 2, 3, 4])
+--- run 59 failed:
+thread 'a_protected_file_is_no_different' (460) panicked at warraq-core/tests/damaged_pages.rs:673:9:
+assertion `left == right` failed: no length
+  left: Ok([1, 2, 3, 0])
+ right: Ok([1, 2, 3, 4])
+--- run 70 failed:
+thread 'a_protected_file_is_no_different' (498) panicked at warraq-core/tests/damaged_pages.rs:673:9:
+assertion `left == right` failed: no length
+  left: Ok([1, 2, 0, 4])
+ right: Ok([1, 2, 3, 4])
+a_protected_file_is_no_different: 116 passed, 4 failed of 120
+=== done 05:24

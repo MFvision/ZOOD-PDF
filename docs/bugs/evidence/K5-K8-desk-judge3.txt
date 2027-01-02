@@ -1,0 +1,114 @@
+Third judge, 2026-12-31. PR 157, commit 1e7a253e (one window answers the phone, a signature in one file, 'Allow this phone?' while presenting). Before = 746272eb. Head when judged = e9e2728f.
+
+=== 1. The tester's bt-pc.spec.ts on 746272eb ===
+  ✓   3 e2e/bt-pc.spec.ts:8:1 › R0 present, next, laser, black from the phone (2.8s)
+  ✘   1 e2e/bt-pc.spec.ts:15:1 › R1 the phone leaves with the laser on: the dot goes too (10.2s)
+  ✘   2 e2e/bt-pc.spec.ts:19:1 › R2 a second phone asking to pair during Present is shown to the person (10.6s)
+  ✘   4 e2e/bt-pc.spec.ts:24:1 › R2b and it is still there once Present ends (9.4s)
+  ✘   6 e2e/bt-pc.spec.ts:34:1 › R4 a second document window does not present too when the phone starts it (5.7s)
+  ✘   5 e2e/bt-pc.spec.ts:29:1 › R3 a question on screen when Present starts is not lost (10.3s)
+  ✘   7 e2e/bt-pc.spec.ts:39:1 › R5 two quick "next" taps turn two pages (10.0s)
+  ✘   9 e2e/bt-pc.spec.ts:49:1 › R7 ink drawn when not presenting shows somewhere on the PC (1.8s)
+  ✓  10 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: plain page (3.9s)
+  ✓  11 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: turned 90 page (3.8s)
+  ✘   8 e2e/bt-pc.spec.ts:43:1 › R6 ink from another page is not kept on this one (11.0s)
+  ✓  12 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: turned 270 page (4.1s)
+  ✓  13 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: cropped page (4.2s)
+  ✘  14 e2e/bt-pc.spec.ts:64:1 › R9 the phone hears that the page changed after its signature was placed (3.9s)
+  ✓  16 e2e/bt-pc.spec.ts:77:1 › R11 a page number out of range from the phone is harmless (1.7s)
+  ✓  18 e2e/bt-pc.spec.ts:80:1 › R12 the phone leaves while the screen is black: the person at the PC can bring the page back (2.4s)
+  ✓  15 e2e/bt-pc.spec.ts:70:1 › R10 a signature sent twice by an impatient double tap is placed, and answered, without an error (5.3s)
+  ✓  17 e2e/bt-pc.spec.ts:84:1 › R14 a signature sent while the one before is still being placed: both stay (1 s apart, a 12 MB file) (4.6s)
+  ✘  19 e2e/bt-pc.spec.ts:91:1 › R13 a clicker sending "B" or a page turn wakes a black screen (3.9s)
+  ✘  20 e2e/bt-pc.spec.ts:94:1 › R15 with two document windows, a signature from the phone goes into one file only (9.7s)
+    Error: expect(locator).toBeHidden() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeHidden() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeHidden() failed
+  11 failed
+  9 passed (48.6s)
+
+=== 2. The tester's bt-pc.spec.ts on e9e2728f ===
+  ✓   2 e2e/bt-pc.spec.ts:15:1 › R1 the phone leaves with the laser on: the dot goes too (2.2s)
+  ✓   1 e2e/bt-pc.spec.ts:8:1 › R0 present, next, laser, black from the phone (2.8s)
+  ✓   3 e2e/bt-pc.spec.ts:19:1 › R2 a second phone asking to pair during Present is shown to the person (2.8s)
+  ✓   4 e2e/bt-pc.spec.ts:24:1 › R2b and it is still there once Present ends (2.1s)
+  ✓   5 e2e/bt-pc.spec.ts:29:1 › R3 a question on screen when Present starts is not lost (2.2s)
+  ✓   7 e2e/bt-pc.spec.ts:39:1 › R5 two quick "next" taps turn two pages (2.3s)
+  ✘   9 e2e/bt-pc.spec.ts:49:1 › R7 ink drawn when not presenting shows somewhere on the PC (2.3s)
+  ✘   6 e2e/bt-pc.spec.ts:34:1 › R4 a second document window does not present too when the phone starts it (6.3s)
+  ✓  10 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: plain page (3.8s)
+  ✓  11 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: turned 90 page (3.7s)
+  ✘   8 e2e/bt-pc.spec.ts:43:1 › R6 ink from another page is not kept on this one (11.6s)
+  ✓  12 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: turned 270 page (3.4s)
+  ✓  13 e2e/bt-pc.spec.ts:54:3 › R8 a signature from the phone lands where it was put: cropped page (3.5s)
+  ✓  15 e2e/bt-pc.spec.ts:77:1 › R11 a page number out of range from the phone is harmless (2.4s)
+  ✘  14 e2e/bt-pc.spec.ts:70:1 › R10 a signature sent twice by an impatient double tap is placed, and answered, without an error (4.6s)
+  ✓  17 e2e/bt-pc.spec.ts:80:1 › R12 the phone leaves while the screen is black: the person at the PC can bring the page back (2.0s)
+  ✓  16 e2e/bt-pc.spec.ts:64:1 › R9 the phone hears that the page changed after its signature was placed (4.8s)
+  ✘  18 e2e/bt-pc.spec.ts:91:1 › R13 a clicker sending "B" or a page turn wakes a black screen (3.8s)
+  ✓  19 e2e/bt-pc.spec.ts:84:1 › R14 a signature sent while the one before is still being placed: both stay (1 s apart, a 12 MB file) (4.9s)
+  ✘  20 e2e/bt-pc.spec.ts:94:1 › R15 with two document windows, a signature from the phone goes into one file only (10.5s)
+    Error: expect(locator).toBeHidden() failed
+    Error: expect(locator).toBeHidden() failed
+  6 failed
+  14 passed (34.5s)
+Now passing: R1, R2, R2b, R3, R5, R9. Still failing and why: R4 and R15 hand the phone's message to both windows themselves, which the host no longer does (the fix is in the host: remote/desk.rs), so a browser cannot show it; see 5. R6 stops at its own step of typing a page number, before and after; the fixer's 'ink stays on the page' test covers it. R7 and R13 may be by design (tester). R10 is withdrawn by the tester and is timing: 6 of 6 fail on 746272eb, 5 of 6 on e9e2728f, the phone being told the second signature failed.
+
+=== 3. The fixer's remote-desk.spec.ts copied onto 746272eb ===
+16:54:50 UTC the head's remote-desk.spec.ts on 746272eb (before 1e7a253e)
+  ✘  1 e2e/remote-desk.spec.ts:41:1 › a phone asking to pair is asked about while presenting, and let in only by the answer (30.9s)
+  ✘  2 e2e/remote-desk.spec.ts:59:1 › the question stays as Present starts and as it ends (30.8s)
+  ✘  3 e2e/remote-desk.spec.ts:71:1 › a signature is placed in the file the phone was showing, and in no other (30.0s)
+  ✘  4 e2e/remote-desk.spec.ts:90:1 › asked who it is, this window tells the phone what it shows (30.9s)
+  ✘  5 e2e/remote-desk.spec.ts:99:1 › two quick taps on Next turn two pages (30.9s)
+  ✘  6 e2e/remote-desk.spec.ts:110:1 › the laser goes with the phone that held it (30.9s)
+  ✘  7 e2e/remote-desk.spec.ts:118:1 › ink stays on the page it was drawn on (31.5s)
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toBeHidden() failed
+    Error: expect(locator).toHaveCount(expected) failed
+  7 failed
+
+=== 4. The fixer's remote-desk.spec.ts on e9e2728f ===
+16:54:40 UTC remote-desk.spec.ts on e9e2728f
+  ✓  1 e2e/remote-desk.spec.ts:41:1 › a phone asking to pair is asked about while presenting, and let in only by the answer (1.3s)
+  ✓  2 e2e/remote-desk.spec.ts:59:1 › the question stays as Present starts and as it ends (905ms)
+  ✓  3 e2e/remote-desk.spec.ts:71:1 › a signature is placed in the file the phone was showing, and in no other (1.0s)
+  ✓  4 e2e/remote-desk.spec.ts:90:1 › asked who it is, this window tells the phone what it shows (1.8s)
+  ✓  5 e2e/remote-desk.spec.ts:99:1 › two quick taps on Next turn two pages (884ms)
+  ✓  6 e2e/remote-desk.spec.ts:110:1 › the laser goes with the phone that held it (906ms)
+  ✓  7 e2e/remote-desk.spec.ts:118:1 › ink stays on the page it was drawn on (1.4s)
+  7 passed (9.9s)
+
+=== 5. The real desktop app on Linux (Xvfb, openbox, cargo build --features custom-protocol at e9e2728f), 'Open documents in: New windows', Talk.pdf in the main window and Invoice.pdf in doc-1, the phone page the app serves driven in Chromium ===
+- Paired: 'Allow this phone?' showed in both windows, one answer closed both. Phone: Talk.pdf (the window clicked last).
+- Clicked the Invoice window: phone shows Invoice.pdf. Clicked Talk: Talk.pdf. Clicked Invoice: Invoice.pdf.
+- 'Start presenting' on the phone: only the Invoice window went full screen (wmctrl: 1920x1200; Talk stayed 950x1100), the screen showed the invoice, the phone said Invoice.pdf. (Before the fix the tester saw both windows go full screen and the phone name the other file.)  Picture: judge3-real-app/09-presenting.jpg
+- A second phone asked during Present: the question showed over the slides (judge3-real-app/12-allow-over-present.jpg). Enter and Space did not answer it. Esc answered 'Don't allow' (the phone: 'The computer didn't allow this phone'), Present went on; a second Esc ended Present.
+- After that refusal the panel still showed the refused code ('This code works for 3:39'); the phone that scanned it was told 'This code was already used'. New code worked.
+- Second phone, signing the invoice; the Talk window clicked on the PC before it sent: the phone's sheet closed with 'The computer shows another document now, so nothing was signed.' (judge3-real-app/21-b-after-pc-moved.png)
+- Signed again with Talk in front: 'Signed. You can undo it on the computer.'; the signature is on Talk's page (tab 'Talk •'), the invoice is untouched (judge3-real-app/22-after-sign.jpg).
+
+=== 6. Tries of the judge's own, browser, e9e2728f (judge-desk.spec.ts) ===
+JUDGE after one Esc: question visible false | presenting true | answers [{"id":"q1","allow":false}]
+JUDGE after two Esc: question visible false | presenting false | answers [{"id":"q1","allow":false}]
+  ✓  1 e2e/judge-desk.spec.ts:18:1 › judge: Esc with the question over the slides: what it does (3.3s)
+JUDGE first question names iPhone 2 | second names iPhone 3
+JUDGE answers [{"id":"q1","allow":true},{"id":"q2","allow":false}]
+  ✓  2 e2e/judge-desk.spec.ts:34:1 › judge: two phones ask during a talk: each is asked about, each answer goes to its own phone (1.7s)
+JUDGE after Enter Space Backspace b Tab Enter Space: answers [{"id":"q1","allow":false}] | question visible false
+  ✓  3 e2e/judge-desk.spec.ts:55:1 › judge: a typing key held by the clicker (Enter, Space, Backspace, b) never answers the question, in Arabic too (1.5s)
+  3 passed (8.3s)
+
+=== 7. Old pictures (tester's V1), with the PC naming each file as it does now (judge-pictures.mjs), e9e2728f ===
+PASS another file with the same name and length (another id) shows its own page
+PASS the same file changed (same id, next version) shows its new page
+
+=== 8. Neighbours: see K1-K11-typing-judge3.txt section 8 (1,769 unit, 373 desktop Rust, 46 click-through) ===
+
+=== 9. SIDE EFFECT, the reason 1e7a253e is sent back: see K8-bubble-side-effect-judge3.txt ===

@@ -1,0 +1,78 @@
+== PR 160's tests (ad422db9) on the web build of 3ff0143b, before any of its fixes
+  ✘   1 e2e/form-written.spec.ts:55:1 › Arabic digits stand one in each box of a one-box-per-digit field (3.1s)
+  ✘   2 e2e/form-written.spec.ts:66:1 › a ✓ typed in a field is in the saved file (2.5s)
+  ✘   3 e2e/form-written.spec.ts:75:1 › a ✓ typed on the page is in the saved file (3.7s)
+  ✘   4 e2e/form-written.spec.ts:113:1 › Flatten makes the signature and the words typed on the page part of it, and leaves a comment (10.9s)
+  ✘   5 e2e/form-written.spec.ts:159:1 › radio buttons drawn one after another are one question, and only one of them can be on (4.3s)
+  ✘   6 e2e/form-written.spec.ts:207:1 › words typed on the page of a file with no form leave no half-made form in it (3.3s)
+  ✓   7 e2e/learn-details.spec.ts:174:3 › ZOOD learns who you are › what is typed into a form is offered once, saved in one tap, and fills a different form in Arabic (8.3s)
+  ✓   8 e2e/learn-details.spec.ts:241:3 › ZOOD learns who you are › "Not now" keeps nothing, and what was typed before is offered under an empty field (13.1s)
+  ✓   9 e2e/learn-details.spec.ts:297:3 › ZOOD learns who you are › in Arabic: an Arabic form typed in Arabic teaches, "never" is kept, and an English form is filled (7.5s)
+  ✓  10 e2e/learn-details.spec.ts:334:3 › ZOOD learns who you are › the chat keeps what you say of yourself, answers it back without a model, and the model reads who you are (3.6s)
+  ✓  11 e2e/learn-details.spec.ts:390:3 › ZOOD learns who you are › "Find my details in my documents" reads a picked letter on the device and keeps only what is ticked (1.7s)
+  ✘  12 e2e/learn-details.spec.ts:426:3 › ZOOD learns who you are › the card is out of the way while a signature is put where it stood, and comes back after (34.7s)
+  ✘  13 e2e/mark-keys.spec.ts:105:7 › en › Delete removes a selected mark (rectangle), Undo brings it back, and the saved file is without it (10.7s)
+  ✘  14 e2e/mark-keys.spec.ts:105:7 › en › Backspace removes a selected mark (draw), Undo brings it back, and the saved file is without it (11.5s)
+  ✘  15 e2e/mark-keys.spec.ts:105:7 › en › Delete removes a selected mark (highlight), Undo brings it back, and the saved file is without it (11.1s)
+  ✘  16 e2e/mark-keys.spec.ts:105:7 › en › Backspace removes a selected mark (note), Undo brings it back, and the saved file is without it (10.0s)
+  ✘  17 e2e/mark-keys.spec.ts:105:7 › en › Delete removes a selected mark (textBox), Undo brings it back, and the saved file is without it (10.2s)
+  ✘  18 e2e/mark-keys.spec.ts:124:5 › en › Delete removes a mark just drawn, with its tool still in the hand (8.4s)
+  ✘  19 e2e/mark-keys.spec.ts:133:5 › en › Delete removes a selected signature (8.4s)
+  ✘  20 e2e/mark-keys.spec.ts:151:5 › en › Delete removes a selected redaction mark, and it is no longer counted (9.3s)
+  ✘  21 e2e/mark-keys.spec.ts:105:7 › ar › Delete removes a selected mark (rectangle), Undo brings it back, and the saved file is without it (11.0s)
+  ✘  22 e2e/mark-keys.spec.ts:105:7 › ar › Backspace removes a selected mark (draw), Undo brings it back, and the saved file is without it (11.8s)
+  ✘  23 e2e/mark-keys.spec.ts:105:7 › ar › Delete removes a selected mark (highlight), Undo brings it back, and the saved file is without it (11.6s)
+  ✘  24 e2e/mark-keys.spec.ts:105:7 › ar › Backspace removes a selected mark (note), Undo brings it back, and the saved file is without it (10.2s)
+  ✘  25 e2e/mark-keys.spec.ts:105:7 › ar › Delete removes a selected mark (textBox), Undo brings it back, and the saved file is without it (10.1s)
+  ✘  26 e2e/mark-keys.spec.ts:124:5 › ar › Delete removes a mark just drawn, with its tool still in the hand (8.8s)
+  ✘  27 e2e/mark-keys.spec.ts:133:5 › ar › Delete removes a selected signature (8.9s)
+  ✘  28 e2e/mark-keys.spec.ts:151:5 › ar › Delete removes a selected redaction mark, and it is no longer counted (9.8s)
+  ✓  29 e2e/mark-keys.spec.ts:164:1 › while words are typed on the page, Delete and Backspace are the typing’s (4.0s)
+  ✓  30 e2e/mark-keys.spec.ts:179:1 › in the toolbar’s page box, Delete and Backspace leave the selected mark alone (6.3s)
+  ✘  31 e2e/mark-keys.spec.ts:197:7 › Escape, en › Escape puts action.rectangle away, and the next drag draws nothing (7.3s)
+  ✘  32 e2e/mark-keys.spec.ts:197:7 › Escape, en › Escape puts action.draw away, and the next drag draws nothing (8.2s)
+  ✘  33 e2e/mark-keys.spec.ts:197:7 › Escape, en › Escape puts action.highlight away, and the next drag draws nothing (7.3s)
+  ✘  34 e2e/mark-keys.spec.ts:197:7 › Escape, en › Escape puts action.redactArea away, and the next drag draws nothing (7.4s)
+  ✘  35 e2e/mark-keys.spec.ts:210:5 › Escape, en › Escape while typing on the page keeps the words and puts the tool away (8.3s)
+  ✘  36 e2e/mark-keys.spec.ts:225:5 › Escape, en › Escape puts a signature in the hand away (8.6s)
+  ✘  37 e2e/mark-keys.spec.ts:197:7 › Escape, ar › Escape puts action.rectangle away, and the next drag draws nothing (8.1s)
+  ✘  38 e2e/mark-keys.spec.ts:197:7 › Escape, ar › Escape puts action.draw away, and the next drag draws nothing (7.4s)
+  ✘  39 e2e/mark-keys.spec.ts:197:7 › Escape, ar › Escape puts action.highlight away, and the next drag draws nothing (7.4s)
+  ✘  40 e2e/mark-keys.spec.ts:197:7 › Escape, ar › Escape puts action.redactArea away, and the next drag draws nothing (8.2s)
+  ✘  41 e2e/mark-keys.spec.ts:210:5 › Escape, ar › Escape while typing on the page keeps the words and puts the tool away (9.2s)
+  ✘  42 e2e/mark-keys.spec.ts:225:5 › Escape, ar › Escape puts a signature in the hand away (8.9s)
+  ✘  43 e2e/mark-keys.spec.ts:246:1 › Escape closes what is open first; the tool stays in the hand until the next one (8.2s)
+  ✓  44 e2e/signature-saved.spec.ts:218:1 › a drawn signature is remembered after the app is reopened, tilts, and is saved at that angle (8.2s)
+  ✓  45 e2e/signature-saved.spec.ts:270:1 › a typed signature turns by the buttons alone, on a page that is itself turned (5.6s)
+  ✘  46 e2e/signature-saved.spec.ts:353:3 › a drawn signature is placed upright on a page turned 90 degrees, and saved so (8.6s)
+  ✘  47 e2e/signature-saved.spec.ts:353:3 › a drawn signature is placed upright on a page turned 180 degrees, and saved so (10.1s)
+  ✘  48 e2e/signature-saved.spec.ts:353:3 › a drawn signature is placed upright on a page turned 270 degrees, and saved so (9.1s)
+  ✓  49 e2e/signature-saved.spec.ts:381:1 › a removed signature is not offered again, and the others stay (5.5s)
+  ✓  50 e2e/signature-saved.spec.ts:404:1 › the app opens and signs when what was kept is not signatures at all (2.5s)
+      66 | test('a ✓ typed in a field is in the saved file', async ({ page, stayLocal: _ }) => {
+  2) e2e/form-written.spec.ts:66:1 › a ✓ typed in a field is in the saved file ─────────────────────
+      70 |   await type(page, 'plain2', '✓');
+      75 | test('a ✓ typed on the page is in the saved file', async ({ page, stayLocal: _ }) => {
+    Error Context: test-results/form-written-a-✓-typed-in-a-field-is-in-the-saved-file/error-context.md
+  3) e2e/form-written.spec.ts:75:1 › a ✓ typed on the page is in the saved file ────────────────────
+    Error Context: test-results/form-written-a-✓-typed-on-the-page-is-in-the-saved-file/error-context.md
+    Error: expect(locator).toBeVisible() failed
+    Error: expect(locator).toHaveValue(expected) failed
+    Error: expect(locator).toHaveValue(expected) failed
+    Error: expect(locator).toHaveValue(expected) failed
+  39 failed
+    e2e/form-written.spec.ts:66:1 › a ✓ typed in a field is in the saved file ──────────────────────
+    e2e/form-written.spec.ts:75:1 › a ✓ typed on the page is in the saved file ─────────────────────
+  11 passed (7.5m)
+== PR 160 at ad422db9 (all its fixes): its own tests
+  50 passed (5.0m)
+== unit tests
+ Test Files  72 passed (72)
+      Tests  634 passed | 4 skipped (638)
+== PR 160 at ad422db9: neighbours, part 1
+  49 passed (3.6m)
+== PR 160 at ad422db9: neighbours, part 2
+  98 passed (10.4m)
+== engine tests (warraq-pdf, forms and hidden suites)
+      1 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+      1 test result: ok. 314 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 2.64s

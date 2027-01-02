@@ -1,0 +1,48 @@
+Row L141, the second mend (test d679d50e, repair 3d203fa6, two commits on 574c3d0e; bundle
+/mnt/project-files/fix-branches-1231/date-side-3d203fa6.bundle). Third judge, 2027-01-01, written 12:42 UTC.
+Linux only: the engine as WebAssembly in node and in Chromium, and natively with our own drawing. Not Windows, not a Mac,
+not the iPhone; not with PDFium's drawing (that check of the mixed-lines work is the computer extra judge's).
+
+What it was sent back for (11:36 UTC): at 574c3d0e export.spec.ts:113 failed: the date 06/13/2021, alone at the right
+edge of an Arabic page, was exported to Word as a paragraph from the left again.
+
+The change: one line in warraq-text/src/numbers.rs. Only groups of digits that a blank parts count as "a number set
+from the left"; what a slash, colon, comma, full stop or hyphen joins is one number in any text and says nothing.
+
+1. The fault's own tests
+   d679d50e (test only): mixed_lines 12 passed, 1 failed
+   3d203fa6:             mixed_lines 13 passed, 0 failed
+                         warraq-text (lib) 117 passed, 0 failed
+                         every engine test, our own drawing: 48 groups, 1,079 passed, 0 failed
+   Browser, on the build of 3d203fa6: export.spec.ts, mixed-lines.spec.ts, edit-pdf.spec.ts, redact-search.spec.ts:
+   26 passed, 0 failed (at 574c3d0e: 25 passed, export.spec.ts:113 failed, twice).
+
+2. Nothing of the first mend is lost
+   phone2 (366 typed numbers and lines): 321 right, as at 574c3d0e; not one read differently (before the tip 261, tip 189).
+   phone3 (1,060, Chrome in two fonts and LibreOffice): 1,058 right, as at 574c3d0e; not one read differently
+   (before 719, tip 608). The two wrong are the old «نسخة إلى قسم IT» on a left-to-right page (row L152).
+   My 1,095 lines: the same answers as at the tip and at 574c3d0e, line for line (85 wrong in all three, none worse).
+
+3. Tries of my own, written after reading the change (/mnt/project-files/judge3/l78/round-mend2/: mk.mjs, read.mjs, pages/)
+   12 Arabic pages from Chrome (Cairo, Amiri): 14 numbers each alone on its line, as the page sets them, inside a
+   left-to-right span, and in a left-to-right paragraph at the left edge; among Arabic lines and on a page of numbers only.
+   Ten are joined by a sign (06/13/2021, 14/05/2026, 2026-05-14, 14:30, 050-555-0134, 1,250.50, 192.168.1.10, 2026/118,
+   3-5, +966-11-465-0134), four are parted by blanks (050 555 0134, 9200 12345, 2026 05 14, 4000 1234 5678 9010).
+   - Read as typed (of 56 on each kind of page): plain 36 before the tip, 43 tip, 43 first mend, 43 now; in a
+     left-to-right span 53, 48, 53, 53; at the left edge 53 on all four. Nothing read worse than at any earlier version.
+   - Which way the Word export says the line runs: every number a sign joins has exactly the tip's answer again (from the
+     right among Arabic lines, as the corrected test wants; from the left on a page that holds nothing but numbers, where
+     the page cannot tell). Every number parted by blanks has the first mend's answer. No third behaviour anywhere.
+   Left as it was, old and the same on all four: 4000 1234 5678 9010 and 2026 05 14 typed plainly are read with their
+   groups turned on some pages (two typings give one picture; row L151 holds the like).
+
+4. Files made to break ZOOD
+   The optimised suite of damaged files (cargo test --release -p warraq-core --test hostile), at 3d203fa6: 8 passed,
+   0 failed, in 264 s, while browser tests ran beside it on the same machine. The same group unoptimised, inside the
+   whole engine run above, passed too. In the builder's own run one of the eight, mutation_fuzzer, failed once: one file
+   took 8.012 s against its limit of 8 s with four other programs running; the builder timed that file at 12.3 s of
+   processor time at bd008da7 (inside version 1.0) and 12.8 s now, so the slowness is older than this commit and the
+   failure was the clock of a busy machine. My run agrees: it did not fail here.
+
+Verdict: row L141 PASSES at 3d203fa6. 6d706a75, 574c3d0e and 3d203fa6 can be joined together; the wait written in rows
+L78, L96, L97, L103 and L113 is over. Their own verdicts and limits stay as written at 10:56 UTC.

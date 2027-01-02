@@ -1,0 +1,117 @@
+PR 152, scan reading, fifth round (row C22). Second judge, 2027-01-01.
+Judged: 17eff9af ("numbers in ruled cells and in brackets keep their digits, or the page is named"), on 1f284e25 (the
+fourth round, passed and joined). The change is in packages/ui/src/ocr only (signs.ts, codes.ts), their tests, the
+browser test and its page signs.pdf (a new page 11). 6b2f9ff5 above it only adds the temporary Mac workflow.
+Compared with: the fourth round (1f284e25) and the scan reading version 1.0 held before it (the ocr code of 97042f1e).
+Linux for everything I ran; GitHub's Mac from its log (point 1). Not run on Windows. No real company scans: every page
+is drawn. Pages, truth files, scorers: /mnt/project-files/judge-finds/pr152-attack8/ (and -attack2 to -attack7).
+A value counts as right when PDFium (the screen's reader) or MuPDF has it as a whole word in the saved file.
+
+VERDICT (01-01 08:10 UTC): SENT BACK for one thing, on GitHub's Mac. Everything I measured on Linux is good
+(points 2 to 7), and nothing is worse than the fourth round anywhere I looked. But the round's own new browser test
+fails on the Mac both times it was run there, and it fails on the very thing this row is about: on its new page 11
+(numbers in a ruled table and in brackets) a value is saved wrong and the page is NOT named.
+
+1. GitHub's Mac (macos, arm64), run 53108356594, job 164456499584: 17eff9af joined onto version 1.0's 780e0578
+   there, the app built, `ocr.spec.ts --repeat-each=2`: 34 passed, 2 failed. The two are the same test, both times:
+     e2e/ocr.spec.ts:297 "points and strokes, yes and no, sevens, codes and lengths keep what the page says"
+       line 330: if (lines(text[10]).join() !== ruled.join()) expect(named).toContain(11);
+       Expected value: 11      Received array: [3, 8, 9, 10]
+   So on the Mac page 11 is not read as the truth list says, and it is not among the pages the app names. Every
+   check before line 330 passed there (pages 1 to 10 as in the fourth round), and the other 17 tests passed twice.
+   The log does not show which value of page 11 was wrong (the test stops at that line, and the run kept no files).
+   On Linux the same test passes 36 of 36 (point 2), also joined onto 780e0578 (a local test join, 36 of 36,
+   neighbours 7 of 7). It is the Mac and Linux difference of a pixel or two that earlier rounds met: on my nine
+   moved copies of this fixture (point 6) page 11 was all right in seven and had 1110 saved as "mo" in two, there
+   on a named page. On the Mac it is not named.
+   Earlier Mac runs of this round tested nothing: 53093023070 (three attempts, no machine: the commit's name stood
+   unquoted in the temporary workflow) and 53105087084 (stopped at its own join step, a clash over that workflow
+   file). Neither was the repair's doing.
+   What is asked for: page 11 right on the Mac, or named there; the Mac's own reading of page 11 shown (print the
+   lines in the run or keep the saved file), and the fixture moved by a pixel or two as before. One commit, after
+   the Mac has passed it.
+
+2. Its own tests on Linux.
+   Unit tests of src/ocr at 17eff9af: 115 passed, 2 skipped. The new codes.test.ts and signs.test.ts on the fourth
+   round's code: 5 fail, 14 pass. Types (tsc) and eslint on src/ocr: clean.
+   ocr.spec.ts, each test twice: 36 passed, 0 failed. Neighbours library-ingest, reading-pages, batch: 7 passed.
+   The new browser test and the new signs.pdf on the fourth round's build, "points and strokes" three times: 3 of 3
+   fail (page 11 wrong and not named: "Expected value: 11, Received array: [3, 9, 10]").
+   The browser test asks 10 of the new page's 12 values and, if any is wrong, that the page is named.
+
+3. Every set I have, each page read once in the app by all three versions (363 pages, 4,288 values; perpage8.py):
+                                        1.0's reading   fourth round   new
+   attack2 (first judge's)  328            256             286          286
+   attack3                  336            266             318          318
+   attack4                  192            125             159          160
+   attack5                  648            378             429          431
+   attack6                  384            292             352          354
+   attack7                  384            346             361          379
+   the fixer's page x10    1140            771            1048         1049
+   attack8 (fresh)          624            467             477          507
+   attack8c (fresh)         252             96             159          163
+   ALL                     4288           2997            3589         3647
+   Against the fourth round: pages worse 0, better 27, the same 336.
+   Pages with a wrong value and no warning: 124 / 19 / 10.
+   Pages warned of though every value is right: 23 / 45 / 55 (the cost: 10 more of 363).
+   The 8 pages the new round names and the fourth did not were all wrong and silent in the fourth round
+   (attack5 p1, attack7 p4 in four files, attack7b p6 and p7, the fixer's page 8 moved). No page lost its warning.
+
+4. Row C22's own cases, fourth round against new:
+   (a) 11,100.00 saved as 11,700.00 in a black-and-white ruled table (attack7b p6): right now, 12 of 12.
+   (b) amounts in brackets (attack7 p4 and its three copies): "(1,100)", "(11)", "(45)", "(1,011)" right now in three
+       files (12 of 12 each); in the black-and-white file "(11)" is not read at all, and the page is named.
+   (c) the time 1:10 (attack7b p7): saved as 110 now instead of «1آ10»; still wrong, but the page is named now.
+   (d) Arabic ١١ saved as ١ (attack5 p1): right now.
+   (e) the name Ivy (attack4b p7): read now. "V17" (attack3 p12): the file holds V and 17 as two words on two lines
+       (MuPDF: '17' at y 216, 'V' at y 259); only PDFium's text copy runs them together. Not a fault of the reading.
+   (f) one length of twelve on moved copies of the fixer's page 8: «9م» not read is on a named page now; «12م» saved
+       as «p12» on one copy of ten is still there and still not named.
+
+5. Fresh pages the fixer had not seen (attack8: 13 pages x 4 files; attack8c: 7 pages x 3 files; grey, black and white,
+   moved by a pixel or two). Values right summed over the files, 1.0's / fourth round / new:
+   truth8.json files ['attack8', 'attack8b', 'attack8s1', 'attack8s2']
+     page  1 1s and 0s in close cells, Arabic names, Inter               38 /  37 /  37 of 48; named in 4 of 4
+     page  2 1s and 0s in wide cells, Arabic names, Cairo                48 /  48 /  48 of 48; named in 4 of 4
+     page  3 1s and 0s in a grid, Arabic names, Noto Sans                48 /  48 /  48 of 48; named in 4 of 4
+     page  4 1s and 0s in a grid, English names, Inter                   46 /  48 /  48 of 48; named in 1 of 4
+     page  5 no 1 at all, in close cells, Arabic names, Inter            38 /  42 /  42 of 48; named in 4 of 4
+     page  6 no 1 at all, in a grid, Arabic names, Cairo                 48 /  48 /  48 of 48; named in 4 of 4
+     page  7 brackets of 1s and 7s, Arabic names, Inter                  18 /  18 /  34 of 48; named in 4 of 4
+     page  8 brackets of 1s and 7s, in a grid, Arabic names, Cairo       26 /  26 /  40 of 48; named in 4 of 4
+     page  9 two numbers in one cell and telephone numbers, Arabic name   0 /   0 /   0 of 48; named in 4 of 4
+     page 10 times, Arabic names, Inter                                  36 /  37 /  37 of 48; named in 4 of 4
+     page 11 times, English names, Cairo                                 47 /  48 /  48 of 48; named in 0 of 4
+     page 12 an invoice's numbers, Arabic names, Inter                   35 /  36 /  36 of 48; named in 4 of 4
+     page 13 an invoice's numbers, in a grid, English names, Inter       39 /  41 /  41 of 48; named in 3 of 4
+   truth8c.json files ['attack8c', 'attack8cb', 'attack8cs1']
+     page  1 lengths, Arabic names, Cairo                                16 /  32 /  32 of 36; named in 2 of 3
+     page  2 lengths, Arabic names, Noto Sans                            16 /  17 /  17 of 36; named in 3 of 3
+     page  3 short English names, Arabic names beside, Inter             31 /  32 /  33 of 36; named in 3 of 3
+     page  4 short English names, English names beside, Cairo            25 /  30 /  33 of 36; named in 0 of 3
+     page  5 Roman numbers, Arabic names, Inter                           2 /  13 /  13 of 36; named in 3 of 3
+     page  6 Roman numbers, English names, Cairo                          4 /  17 /  17 of 36; named in 3 of 3
+     page  7 codes, Arabic names, Cairo                                   2 /  18 /  18 of 36; named in 3 of 3
+   What the repair set out to mend, on pages it had not seen: amounts in brackets of 1s and 7s 44 -> 74 of 96.
+   Numbers with no 1 in them: nothing added (90 of 96 before and after). 1s and 0s in cells: the same as before.
+   Not mended, and every one of these pages is named in every file: two numbers in one cell and telephone numbers
+   (0 of 48: "12 15" saved as 1215, a telephone number joined or split), times in an Arabic table (11:11 as 111,
+   7:15 as 715), Roman numbers, lengths in Noto Sans, codes A1 V8 in an Arabic table, "(1)" "(7)" "(10)" "[11]".
+
+6. The fixer's own page moved nine ways by 0 to 2 pixels (move_signs.py on the new signs.pdf, 11 pages x 9 = 99 pages,
+   1,134 values scored; truth-signs5.json):
+   new 1,049 right; fourth round 1,016. Pages worse than the fourth round: 0. Better: 9 (the new page 11 in all nine).
+   The new page 11: all 12 right in 7 copies; in 2 copies 1110 is saved as "mo", on a named page.
+   The fourth round on page 11: wrong in all nine copies, and in two of them not named (in one, (1,100) saved as
+   (1,700)).
+   Wrong on a page not named: 10 values on 5 pages (new), 18 values on 8 pages (fourth round); the 5 are all among
+   the 8. Two of the 5 are PDFium's way of showing A4 as 4A (on one of the two A5 is saved as AS besides).
+
+7. What is still saved wrong with no warning after this round (all of it the same in the fourth round and in 1.0's
+   reading; found on 7 of 462 pages):
+   - «12م» saved as «p12» (the fixer's page 8, one moved copy of ten) and as «12 م» with the unit apart (one of nine);
+   - «112م» saved as «2م» (attack8c p1, the moved copy);
+   - "15%" saved as 15, the sign lost (attack8 p13, the black-and-white copy);
+   - Arabic ٨٧ saved as ٨٧٧ and «9م» saved as «3م» (the fixer's pages 5 and 8, one moved copy of nine);
+   - the code A5 saved as AS (the fixer's page 3, one moved copy of nine; named in the other eight).
+   "Ian" read as "lan" (a capital i and a small L look the same in Cairo) is not counted.

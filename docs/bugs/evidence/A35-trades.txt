@@ -1,0 +1,9 @@
+== A35: headings about people ZOOD does not know. judge.trades.test.ts, unit, Linux
+before A35 (84bbb986): other people's headings with the person's own ticked: 40 of 74; own headings with both ticked: 69 of 77
+A35 (ce2293f5): other people's headings with the person's own ticked: 24 of 74; own headings with both ticked: 54 of 77
+-- other people's headings still ticked at ce2293f5:
+   Notary; Approving authority; Midwife; Paramedic; Chef; Judge; Sheikh; Committee members; Interview panel; كاتب العدل; المراقب; أمين الصندوق; رائد الصف; الباحث الاجتماعي; المرشد الطلابي; القاضي; العمدة; لجنة المقابلة; أعضاء اللجنة; صاحب الصلاحية; أمين السر; شيخ القبيلة; المعرف; المزكي
+-- own headings that had both ticked before A35 and lost a tick with it:
+   Jobseeker ["Sara Alotaibi?","0501234567?"]; Job seeker ["Sara Alotaibi?","0501234567?"]; Taxpayer ["Sara Alotaibi?","0501234567?"]; Tourist ["Sara Alotaibi?","0501234567?"]; Consumer ["Sara Alotaibi?","0501234567?"]; Depositor ["Sara Alotaibi?","0501234567?"]; Exhibitor ["Sara Alotaibi?","0501234567?"]; Competitor ["Sara Alotaibi?","0501234567?"]; Contributor ["Sara Alotaibi?","0501234567?"]; Petitioner ["Sara Alotaibi?","0501234567?"]; Worker ["Sara Alotaibi?","0501234567?"]; Pensioner ["Sara Alotaibi?","0501234567?"]; Shareholder ["Sara Alotaibi?","0501234567?"]; Farmer ["Sara Alotaibi?","0501234567?"]; Fisher ["Sara Alotaibi?","0501234567?"]
+-- own headings not fully ticked at either commit:
+   Owner []; Buyer []; Donor []; Tenant []; المستفيد []; المراجع []; المالك []; المشتري []

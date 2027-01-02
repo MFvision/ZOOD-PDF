@@ -1,0 +1,10 @@
+== L10 measured by the judge on a web build of 84bbb986 (PR 155; its Organize code is the 1.0 branch's at aeb50610), Linux. judge-l10.spec.ts in /mnt/project-files/judge-finds/protected-copies/
+=== L10, measured on this build (its Organize code is the 1.0 branch's at aeb50610)
+JUDGE-L10 new file variant-encrypted-aes256 (1).pdf: 118310 bytes, protected: false; anything said about a password or protection: false
+JUDGE-L10 pane: Organize pages 1 of 3 selected Rotate counter-clockwise Rotate clockwise Move to the start Move earlier Move later Move to the end Insert a blank page Delete Extract as a new file Insert pages from a file Select all Undo Redo Done Its pages go in after the last selected page, or at the end. Crop pages Applies to the selected pages, or to every page when none is selected. Trim white margins Top Bottom Left Right Crop Split into files A new file every pages A new file at each selected page 3 files, pages: 1, 2, 3 Split and save Click a page to select it. Shift-click selects a run of pages; Ctrl-
+JUDGE-L10 notices: Page 1 of 3 | 1 of 3 selected | The pages were saved as a new file.
+  ✘  1 e2e/judge-l10.spec.ts:16:1 › L10: pages extracted from a protected file: is the new file protected, and is anything said (3.8s)
+    Error: the new file opens without a password and nothing says so
+      36 |   console.log(`JUDGE-L10 notices: ${(await page.locator('[role="status"], [role="alert"]').allInnerTexts()).join(' | ').replace(/\s+/g, ' ').slice(0, 600)}`);
+  1 failed
+=== done 19:58

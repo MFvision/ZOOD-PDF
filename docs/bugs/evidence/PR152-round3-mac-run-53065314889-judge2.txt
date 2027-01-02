@@ -1,0 +1,35 @@
+PR 152, third round, head 905b32ad: GitHub's Mac run. Second judge, 2027-01-01 01:40 UTC.
+Read from GitHub's log; nothing here was run by me on a Mac.
+
+Run 53065314889 (workflow ocr-mac, Apple-silicon runner), job 164319838087 "after", head 905b32ad.
+Step 9: pnpm --filter @warraq/web exec playwright test e2e/ocr.spec.ts --repeat-each=2
+Result: 32 passed, 4 failed (two tests, each failed both times).
+
+  gh api repos/mfvision/zood-pdf/actions/jobs/164319838087/logs
+
+1) e2e/ocr.spec.ts:190 "every number of a scanned table is read, beside Arabic names and English ones"
+   failed twice, the same way:
+     expect([...amounts, ...phones, ...dates].filter((number) => !text[k]?.includes(number))).toEqual([])
+     received: ["11/11/2026"]
+   The date 11/11/2026 of the scanned table is not in the saved text on the Mac.
+   This test is the same text at 9338e190 and 905b32ad (git diff 9338e190 905b32ad -- apps/web/e2e/ocr.spec.ts
+   touches only lines 294 to 318), and it passed on the Mac twice at 97042f1e (run 53033516632, 34 passed)
+   and twice at 9338e190 (run 53055364880, 36 passed). So the third round's code loses this date on the Mac.
+   On Linux the same test passes at 905b32ad (my run: ocr.spec.ts 34 passed with create, batch, library-ingest,
+   reading-pages). Whether the page is named as unclear on the Mac the log does not say.
+
+2) e2e/ocr.spec.ts:297 "points and strokes, yes and no, sevens, codes and lengths keep what the page says"
+   failed twice, the same way, at line 305:
+     expected the notice to contain "may be missing: 3, 9."
+     received "...too unclear to read and may be missing: 3, 7–9. Check it against the page, amounts most of all."
+   The codes page (3) did not read exactly on the Mac (line 304 passed with the AS for A5 allowance, so the
+   branch of line 305 was taken), and pages 7 and 8 of the test's file are named on the Mac where Linux does
+   not name them. What pages 7 and 8 read as on the Mac the log does not say (the test stopped at line 305,
+   before the sevens of line 308 were compared).
+
+Verdict: 905b32ad is NOT to be joined. It passes on Linux (evidence/PR152-round3-905b32ad-judge2.txt) and fails
+on the Mac, and failure 1 is a value that was right on the Mac before this round. 97042f1e stays the scan
+reading in version 1.0.
+
+What I have not done: I have no Mac; I did not find a Linux page that shows failure 1. My fresh pages moved by
+one and two pixels (four ways) did not lose a date, but none of them holds a date made of ones.

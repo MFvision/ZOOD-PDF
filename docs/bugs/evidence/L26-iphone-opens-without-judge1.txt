@@ -1,0 +1,72 @@
+L26: on the iPhone and iPad a file made from a protected one is not protected and nothing said so.
+Verdict of the first judge, read from GitHub's Mac logs (simulators). Written 2027-01-01 07:52 UTC.
+Nothing here ran on a real iPhone or iPad, and nothing could be run by the judge itself: the logs were fetched with
+gh api repos/mfvision/zood-pdf/actions/jobs/<id>/logs and read.
+
+The repair (PR 171, thread "Fix iPhone saving, undo and signing"): the person is told, where they see the new file,
+that it opens without the password. The file is not protected again: the same choice as on the computer (L10).
+
+VERDICT: PASS on both simulators.
+
+Run 53067641212 at 8991b284 (five jobs):
+  OpensWithoutTests (6 tests, the app's own code, no screen)
+     iPhone (job 164327437369)           6 of 6 pass
+     iPad unit tests (job 164327437313)  6 of 6 pass
+     on the code before, 2ac57318 (job 164327437306, its BEFORE step): 4 of 6 fail
+        fail: a quick tool says it, a batch knows which results, pages taken out, pages put into an open file
+        pass, as they should on both codes: nothing is said of a file that keeps its password or never asked for one,
+        and pages put into a document that asks for a password are not named
+  OpensWithoutUITests (3 tests, on the screen)
+     iPhone tools (job 164327437164)     2 of 3 pass
+     iPad older tests (job 164327437304) 2 of 3 pass
+     on the code before (job 164327437306): 3 of 3 fail
+     the third, testPagesTakenOutSayItInArabic, failed on both devices for the test's own reason: with the app in
+     Arabic the Arabic keyboard came up, the password "warraq" could not be typed, and the page never came
+     ("the page view appears" failed, PartBSupport.swift:65).
+Run 53087769517 at d2137d63 (short run, iPhone then iPad), log /mnt/project-files/iphone-joined/run4/short3.log:
+  the test was mended between the two (it goes to the next keyboard and now asserts that six letters were typed:
+  it asks more than before, not less; no file of the app's own protection words changed)
+     testPagesTakenOutSayItInArabic      passes on the iPhone (46.9 s) and on the iPad (53.5 s)
+     it asserts the exact sentence: يطلب «…» كلمة مرور، أما ما أُخذ منه فيُفتح من دونها.
+
+Not proven: the Arabic screen test failing on the old code for the right reason (on 2ac57318 it failed at the
+password, before it reached the sentence). Not run since the joined head (d5fde167): these tests are not among the
+50 of the short run; the full run on the joined head is owed by the iPhone thread.
+
+--- the lines as they stand in the logs ---
+job 164327437369
+  Test Case '-[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword]' passed (7.402 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne]' passed (3.979 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword]' passed (28.591 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed]' passed (3.144 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed]' passed (1.293 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword]' passed (1.448 seconds).
+job 164327437313
+  Test Case '-[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword]' passed (5.523 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne]' passed (3.748 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword]' passed (27.166 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed]' passed (3.128 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed]' passed (1.392 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword]' passed (1.365 seconds).
+job 164327437164
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword]' passed (109.291 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword]' passed (68.542 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' failed (154.516 seconds).
+job 164327437304
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword]' passed (150.773 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword]' passed (60.929 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' failed (121.068 seconds).
+job 164327437306
+    BEFORE: 2ac57318ca89ded95d7bd304431707f1c5c39721
+  Test Case '-[PDFEditorTests.OpensWithoutTests testABatchKnowsWhichResultsOpenWithoutThePassword]' failed (7.512 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysNothingOfAFileThatKeepsItsPasswordOrNeverAskedForOne]' passed (4.912 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testAQuickToolSaysWhenItsFilesOpenWithoutThePassword]' failed (36.631 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesOfAProtectedFilePutIntoAnOpenOneAreNamed]' failed (3.521 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesPutIntoADocumentThatAsksForAPasswordAreNotNamed]' passed (1.547 seconds).
+  Test Case '-[PDFEditorTests.OpensWithoutTests testPagesTakenOutOfAProtectedDocumentAreSaidToOpenWithoutItsPassword]' failed (1.906 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testAnExportAndPagesTakenOutSayTheyOpenWithoutAPassword]' failed (243.244 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesPutIntoAnOpenDocumentSayTheyOpenWithoutAPassword]' failed (62.755 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' failed (110.813 seconds).
+short3.log (run 53087769517)
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' passed (46.876 seconds).
+  Test Case '-[PDFEditorUITests.OpensWithoutUITests testPagesTakenOutSayItInArabic]' passed (53.457 seconds).

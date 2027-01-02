@@ -1,0 +1,79 @@
+L34 and L35 (a, c), draft PR 174, head 46faa27b. Second judge, 2027-01-01 00:26 to 00:58 UTC. Linux only.
+Commits: L34 tests dd9fa81d, fix ddd5982d; L35 (and J26, the third judge's) tests 74a985b9, fix 108f6d6f.
+
+VERDICT
+  L34: SENT BACK. Its own fault is repaired (no empty file anywhere, every page kept), but the repair lets the
+       tools write a page with another page's content on a file that holds a file inside it (new row L40).
+  L35 (a) and (c): repaired; they ride on the same file as L34's repair (warraq-pdf/src/mend.rs), so they wait for it.
+       (b) was left by the fixer on purpose: the screen refuses those files, so no tool is reached.
+  New old fault, L41: a 2 MB file with 50,000 index entries takes the engine 17 to 65 seconds to open.
+
+Builds
+  after  = 46faa27b, engine and web build.
+  before = 46faa27b with the two fixes taken out of packages/core (and of packages/ui/src/create for J26) by
+           applying their diffs backwards; the tests stay those of the head. Engine and web build.
+
+1. The fixer's tests (cargo test --release -p warraq-core)
+   dd9fa81d  --test damaged_pages                 1 passed, 13 failed
+   ddd5982d  --test damaged_pages, --test hostile 14 passed; 8 passed
+   74a985b9  --test damaged_pages                 4 passed, 11 failed (tool_create not reached)
+   108f6d6f  --test damaged_pages, --test tool_create   15 passed; tool_create passed
+   browser, damaged-pages.spec.ts and create.spec.ts: on the before build 21 passed, 4 failed ("Delete takes away
+   the page that was picked" on a wrong index, "Flatten form keeps every page", "Remove hidden information keeps
+   every page", "an A3 scan at 600 dpi is taken"); on the head all pass (within the 120 below).
+
+2. My earlier 41 damaged files (judge-finds/l12/files), engine, 13 things each (reading, delete, extract, rotate,
+   redact, text layer, flatten, combine, hidden information, page mark, PDF/A, password, plain save), each result
+   read by PDFium and compared with what PDFium shows of the damaged file. Table: judge-finds/l34/engine-41-earlier-files.txt
+   Changed by the fixes, all for the better; the other 37 files are the same letter for letter:
+     c30 every place in the table wrong   10 tools refused and Flatten and hidden information gave a file without pages -> all 13 as shown
+     c07 contents list with a missing object    reading differed, Redact refused -> all as shown   (L35 a)
+     c08 contents list with null and a number   reading differed -> all as shown                    (L35 a)
+     c23 page size with a number too long       Redact removed nothing -> as shown                  (L35 c)
+
+3. 40 new damaged files for this repair (judge-finds/l34/files, mk2.py; names in names.json): the index wrong in
+   part, older copies of an object, an update whose index is wrong, things that only look like objects, no
+   catalogue named, CR line ends, junk before the header, odd object headers, a cut-off file, two files glued,
+   a compressed index (xref stream) with and without packed pages, protected files (RC4-128, AES-256).
+   Table: judge-finds/l34/engine-40-new-files.txt
+   - 13 files where ten tools refused and Flatten and hidden information wrote a file without pages (d08, d10,
+     d17 to d21, d23, d24, d27, d28, d31, and d12, d13 below): every tool now keeps every page.
+   - d29, d32 (compressed index, startxref pointing nowhere): refused to open before, all 13 as shown now.
+   - d15, d16 (no catalogue named; PDFium cannot open them): Flatten and hidden information wrote a file without
+     pages before; now every tool refuses. No file without pages is written in any of the 81 files.
+   - the protected files (d33 to d39) behave the same before and after: page tools keep the password, whole-file
+     tools refuse, a file with its startxref lost refuses text layer and page mark ("can only be saved as a full rewrite").
+   - a changed save is read by poppler without complaint on every file the fix touched (the index written at the end is right).
+   - d03, d09 (the index gives another object's place for page 2's content): the screen (PDFium) shows page 2
+     blank; the engine now finds the content, as MuPDF and poppler do, and its tools write it. Not counted as a fault.
+   - WORSE, row L40: d12 (a stream holding "9 0 obj ... stream ... endstream endobj 8 0 obj << /Type /Page ...
+     /Contents 17 0 R >> endobj") and d13 (the same words in a string). The screen shows Pg2 on page 2, and so
+     does MuPDF. Before: the engine's reading already said Pg6 there (old), and the tools refused. After: extract,
+     rotate, text layer, flatten, combine, hidden information, page mark, PDF/A and password all write page 2
+     with page 6's content, and say done.
+     Cause, read in the code: mend.rs `standing` ends a stream at the first "endstream" it meets, though the
+     stream's own /Length says it goes on; a PDF kept whole inside an uncompressed stream has streams of its own,
+     so what follows its first "endstream" is read as objects of the outer file.
+
+4. The real screen, 21 of those files, three actions each (judge-finds/l34/j-l34.spec.ts, screen-before.txt, screen-after.txt)
+   - Organize > Delete page 2, Save: before, 10 files said "The pages could not be changed" and the saved file
+     had every page (c30, d08, d10, d12, d13, d17, d19, d23, d27, d31); after, the page is gone in all of them.
+   - d29, d32 could not be opened before; they open and work now.
+   - Remove hidden information, Save: d12 and d13 said "Nothing hidden was found" and offered nothing before; now
+     a Remove button is offered, and pressing it says "Removed. The file was written anew" and page 2 of the
+     saved file shows Pg6 (judge-finds/l34/hidden-information-d12-after.pdf). d09: page 2, blank on the screen,
+     comes out with its content (see above).
+   - Flatten form is not offered on these files (they have no form); the fixer's own test covers it.
+
+5. Files made to waste time (judge-finds/l34/wfiles, j.l34w.test.ts), engine
+   w1 2 MB, 50,000 index entries pointing into a megabyte of blanks: opens in 65 s before and 18 s after (both
+      measured on a busy machine, one run each); PDFium 0.0 s, poppler 0.1 s. Row L41, old.
+   w2 200,000 tiny objects, every place wrong: 0.3 s.   w3 one object written 100,000 times: 0.1 s.
+   w4 100,000 lone "1 0 obj": refused at once.
+
+6. Neighbours on the head: damaged-pages, create, organize, redact-search, combine, quick-split, save-integrity,
+   lifecycle, form-fill: 120 passed, 0 failed. The engine's whole suite (cargo test --release, packages/core) at 46faa27b ended 2027-01-01 01:28 UTC:
+   39 result lines, 885 passed, 0 failed, 7 ignored.
+
+Not tried: a protected file with a compressed index (the fixer's suggestion; my protected files have a plain
+index), Windows, Mac, the iPhone's copy of the engine.

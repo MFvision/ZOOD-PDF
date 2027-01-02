@@ -1,0 +1,21 @@
+== PR 156: the new test at dc4b70f5 (before the fix), 6 repeats
+  ✘  1 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (4.8s)
+  ✘  2 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (8.2s)
+  ✘  3 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (15.0s)
+  ✘  4 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (4.6s)
+  ✘  5 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (14.2s)
+  ✘  6 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (6.3s)
+  6 failed
+== PR 156 at fc3a451a (the fix): the new test, 6 repeats, then undo.spec whole
+  ✓  1 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (30.2s)
+  ✓  2 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (34.4s)
+  ✓  3 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (32.5s)
+  ✓  4 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (33.6s)
+  ✓  5 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (35.2s)
+  ✓  6 e2e/undo.spec.ts:350:3 › one undo history for the document › with the screen lagging behind, Save straight after two quick steps writes the file with both (36.8s)
+  6 passed (3.5m)
+  25 passed (3.7m)
+== PR 156 at fc3a451a: neighbours, part 1
+  48 passed (5.2m)
+== PR 156 at fc3a451a: neighbours, part 2
+  18 passed (3.8m)

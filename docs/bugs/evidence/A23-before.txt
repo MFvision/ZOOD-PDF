@@ -1,0 +1,38 @@
+   × a label "Constructor" does not stop the whole fill 2ms
+   × a field called "Constructor" can be remembered too, and offered again 3ms
+⎯⎯⎯⎯⎯⎯ Failed Tests 33 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Emergency contact name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Manager name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Father name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Spouse name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Witness name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Project name
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Emergency contact number
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > رقم جوال شخص للطوارئ
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم شخص للطوارئ
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم المدير المباشر
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم الأب
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم الزوجة
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم الكفيل
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم الشاهد
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم المشروع
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > اسم المورد
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > Manager email
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > رقم هوية الزوجة
+ FAIL  src/ai/profile/break-forms.test.ts > another person's field never gets my details > رقم هوية الكفيل
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > مكان الميلاد
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Iqama expiry date
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > تاريخ انتهاء الهوية
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > تاريخ إصدار الهوية
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > مكان إصدار الهوية
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Passport issue date
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > تاريخ إصدار الجواز
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Company address
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > عنوان الشركة
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > هاتف الشركة
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Company email
+ FAIL  src/ai/profile/break-forms.test.ts > a manager's name or an emergency number typed in a form is not offered, ticked, as my own
+ FAIL  src/ai/profile/break-forms.test.ts > a label "Constructor" does not stop the whole fill
+ FAIL  src/ai/profile/break-forms.test.ts > a field called "Constructor" can be remembered too, and offered again
+      Tests  33 failed (33)
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ai/profile/break-forms.test.ts

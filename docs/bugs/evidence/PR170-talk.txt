@@ -1,0 +1,72 @@
+== PR 170 at da9023bd: unit tests
+ Test Files  67 passed | 1 skipped (68)
+      Tests  863 passed | 6 skipped (869)
+ Test Files  1 passed (1)
+      Tests  17 passed (17)
+== its own browser tests
+  ✓   1 e2e/talk-form.spec.ts:174:1 › fills a whole form by its questions, writes only what was confirmed, and leaves the rest to the person (27.2s)
+  ✓   2 e2e/talk-form.spec.ts:218:1 › fills an Arabic form in Arabic (15.5s)
+  ✓   3 e2e/talk-form.spec.ts:252:1 › can be answered by buttons and typing, taken back, and stopped; silence writes nothing (11.2s)
+  ✓   4 e2e/talk-form.spec.ts:289:1 › stops when another file comes to the front, and never writes into it (5.2s)
+  ✓   5 e2e/talk-form.spec.ts:301:1 › a field filled in by hand meanwhile is left as it is (2.5s)
+  ✓   6 e2e/talk-form.spec.ts:315:1 › Ask ZOOD taking the microphone pauses the form, and Speak carries on (4.2s)
+  ✓   7 e2e/talk-form.spec.ts:328:1 › without the hearing model it offers the setup, and the form can still be answered (2.4s)
+  ✓   8 e2e/talk-form.spec.ts:338:1 › a document with no form says so (2.1s)
+  ✓   9 e2e/talk-form.spec.ts:344:1 › the microphone writes into the message for the person to read, and sends nothing (6.5s)
+  ✓  10 e2e/talk-form.spec.ts:352:1 › talks about the document, both ways, until the person says stop (14.5s)
+  10 passed (1.6m)
+== PR 170 at da9023bd: neighbours
+  61 passed (5.2m)
+== PR 170 at da9023bd: saving, undo, lifecycle and screens around it
+  ✘  59 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (36.9s)
+  1 failed
+  70 passed (8.4m)
+  ✓  1 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (13.1s)
+  ✘  2 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (36.1s)
+  ✘  3 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (36.0s)
+  ✘  4 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (36.6s)
+  ✘  5 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (35.6s)
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 0
+      319 |     await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.3, { steps: 8 });
+      320 |     await page.mouse.up();
+    > 321 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      322 |     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+      323 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      324 |     await pane(page, 'Apply redactions').click();
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 0
+      319 |     await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.3, { steps: 8 });
+      320 |     await page.mouse.up();
+    > 321 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      322 |     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+      323 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      324 |     await pane(page, 'Apply redactions').click();
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 0
+      319 |     await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.3, { steps: 8 });
+      320 |     await page.mouse.up();
+    > 321 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      322 |     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+      323 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      324 |     await pane(page, 'Apply redactions').click();
+    Error: expect(received).toBe(expected) // Object.is equality
+    Expected: 1
+    Received: 0
+      319 |     await page.mouse.move(box.x + box.width * 0.98, box.y + box.height * 0.3, { steps: 8 });
+      320 |     await page.mouse.up();
+    > 321 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+      322 |     await reopens(page, () => pageMenu(page, 2, 'Rotate Right'));
+      323 |     await expect.poll(() => pendingRedactions(page)).toBe(1);
+== the redaction Undo test on PR 170 da9023bd with the test as the joined branch has it at a15615ab, 5 repeats
+  ✓  1 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (13.8s)
+  ✓  2 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (13.8s)
+  ✓  3 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (15.3s)
+  ✓  4 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (14.5s)
+  ✓  5 e2e/undo.spec.ts:304:3 › one undo history for the document › a page turned while a redaction waits, then applied: neither Undo nor the saved file has the words again (14.2s)
+  5 passed (1.3m)
+== PR 170 at da9023bd: lifecycle
+  18 passed (3.4m)

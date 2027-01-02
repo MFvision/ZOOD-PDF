@@ -1,0 +1,84 @@
+Rows L130 (bold of a LibreOffice variable font turns plain when its line is corrected) and L131 (a word typed beside a
+link becomes part of it; a wholly new text keeps the old link). Third judge, 2027-01-01, written 12:24 UTC.
+Builder "Keep the page intact when correcting text"; bundle /mnt/project-files/fix-branches-1231/l130-l131/l130-l131.bundle,
+branch l130: base 84cd312b, a6614053 tests L130, 3a74f14f repair L130, a46865b1 tests L131, fb0ada88 repair L131, ac3fdeca.
+Linux only. Engine as WebAssembly in node ("before" = 84cd312b, "after" = ac3fdeca), natively with our own drawing and
+with PDFium's, and in Chromium. Not Windows, not a Mac, not the iPhone.
+Tools and pages: /mnt/project-files/judge3/l130/ and /mnt/project-files/judge3/l131/ (outputs in their out/ folders).
+
+1. The faults' own tests (natively, our own drawing)
+   a6614053: edit_drawn_bold 0 passed, 2 failed        3a74f14f: 2 passed
+   a46865b1: edit_web_page   8 passed, 1 failed        fb0ada88: 9 passed
+   ac3fdeca: every engine test: 56 groups, 1,151 passed, 0 failed
+   ac3fdeca with PDFium's drawing (as the Windows and Mac app): with PDFium's drawing, as the Windows and Mac app: at `ac3fdeca` alone 568 passed and 56 failed, this row's own bold tests among them, because there the engine is not told what words are set in until the Mac and Windows engine repair (L145, `022db412`) is under it; joined with that repair (a clean join) `edit_drawn_bold` 2, `edit_web_page` 9 and `edit_web_table` 4 pass and the whole run is 641 passed, 12 failed, the known twelve about what PDFium paints. **For the computer app this repair counts only on top of L145's**
+   Browser, on the build of ac3fdeca: edit-looks, edit-pdf, edit-font, edit-lists, edit-underline, edit-unseen, export:
+   34 passed, 0 failed.
+
+2. L130, the fourth judge's measure (11 LibreOffice pages, every word corrected four ways, judged on PDFium's picture)
+   a word's look changed: 783 of 2,226 corrections before, 38 after. Per page before: lo-ar-cairo-table 164, lo-ar-cairo
+   145, lo-mixed-cairo 284, lo-en-inter-variable 141, lo-ar-naskh-justified 11, lo-lists-liberation 34, lo-en-dejavu-small 4.
+   After: only the last two (34 and 4), pages with no variable font, the same 38 as before (a bold Latin word in an Arabic
+   line that is set anew in Amiri, which has no bold; not this row).
+
+3. L130, pages of my own (mk.py: 33 pages LibreOffice printed from a document, not from HTML as the fourth judge's were)
+   Fonts: Vazirmatn, Noto Sans Arabic, Noto Sans, Inter, Cairo, Noto Naskh Arabic, all variable. Shapes: bold words among
+   plain ones; a page that is all bold (no plain font of the family on it); bold of one family beside plain of another;
+   every weight from 200 to 900 a line each; a page all light, all medium, all semi-bold, all black; 7 and 28 point;
+   bold figures and bold words of one or two letters; a table with a bold head.
+   - The fourth judge's picture measure: a word's look changed in 665 of 3,253 corrections before, in 0 after. (Words
+     "gone or come" 51 before, 69 after: all on pages whose ORIGINAL text PDFium reads in pieces and the corrected text
+     whole; before the repair 18 of them were counted under the look instead.)
+   - Ink of the corrected line against the same line before (ink.py, same letters in another order): all-bold pages
+     0.61 to 0.72 before, 0.92 to 1.07 after. Per weight (ink2.py, Noto Sans): 200 x1.45 (becomes plain, old, same
+     before), 300/400/500 x1.00, 600 x0.77 before and x1.11 after, 700 x0.66 and x0.95, 800 x0.59 and x0.85, 900 x0.53
+     and x0.76. In Cairo semi-bold stays plain (x0.85 both). So: bold is kept; extra-bold and black become bold.
+   - Word by word, by the engine's own answer (truth.mjs on export.lines): of 642 words typed 700 to 900, 0 read bold
+     before and 498 after; of 756 plain words none is read bold. The 144 still plain are all on the five pages with every
+     weight: see the new row on PDF to Word. (paragraphs, which Edit goes by, says 700 for those texts.)
+   - What each text is read as (weights.mjs): every one of the 33 pages right by the text; a page of light or of medium
+     stays plain.
+
+4. L130, harm looked for
+   - 638 pages of 370 files (the repository's samples and the judges' pages), every text's weight, italic, family and
+     own-font answer by both engines (wsweep.mjs, wcmp.py): 4,465 texts, 19 changed 400 to 700, all on LibreOffice
+     pages with a variable font's bold; nothing else differs.
+   - 10 control pages whose drawn-letter fonts are NOT LibreOffice's bold (matplotlib writes every font as drawn letters):
+     the repair changes nothing on them. But plain words there are read as bold at the base already, and were plain at
+     6eb9d6df: this came with L80's repair, not with this one. New row.
+   - The repair reads the drawings of letters: a new reader of file data, and it added no cases to hostile.rs. 90 files
+     of mine (mk-hostile.py: 30 ways to spoil the drawn-letter fonts of three pages: empty, huge and over-huge numbers,
+     zero and open outlines, garbage, zero / not-a-number / 200 matrices, 40,000 pieces in a letter, 50,000 saves, a
+     picture for a letter, font matrix zero / short / words / huge, each font key missing, letters that point at the font,
+     a text map of 60,000 entries, 6,000 letters): open, read, export lines, correct and save: 90 of 90 without a crash
+     or an error. Six take 4 to 30 seconds; the three I timed on both engines take the same before the repair.
+
+5. L131, the fourth judge's measure (7 pages from Chrome, 316 corrections, RULE=new)
+   in the corrected text: link OFF its words 33 before, 8 after; link left on other words 31 before, 6 after;
+   links of other texts 2,341 of 2,341 on their words on both. The 14 left are right as they are: a word typed INSIDE
+   "Open the staff portal" is in the link; and "here", which the new sentence ends with as the old link did.
+
+6. L131, pages of my own (mk.mjs: the same HTML printed by Chrome, 5 pages, and by LibreOffice, 4 pages)
+   Links in shapes the fourth judge's pages did not have: a link that starts a text, ends it with no full stop, two side
+   by side, an address and a web address as the link's words, a telephone number, a list of links, a table cell that is
+   all link, a heading, a bold link, a note mark "[7]" joined to a word; in English and Arabic.
+   1,173 corrections on each engine (edits.mjs, judge.py; PDFium gives each link's place and the letters under it):
+   a word typed right before, right after, after a comma, inside; the last word made longer; the first word changed;
+   the word before taken out; the link's words taken out; all written anew (long and short); the text around the link
+   written anew with its words kept; a letter of another word corrected.
+   - right before and wrong after: 21, all of one kind (below); wrong before and right after: 255.
+   - Chrome pages, all but the two kinds below: 133 of 648 wrong before, 0 of 648 after.
+   - LibreOffice pages: 119 of 495 wrong before, 23 after: the link over two lines does not follow its words (14), a
+     word typed before a list line that is all link or after a link that ends the text (7), a table cell (2). The same
+     before. New row.
+   - The note mark "[7]": 8 of 20 wrong on each producer, before and after (its link is lost when a word is typed right
+     beside it). Same new row.
+   - The text around a link written anew, its words kept: right 43 of 110 before, 40 after (lost link 18 before, 70
+     after; link spread over other words 52 before, 3 after). By the repair's rule a text of which under a quarter of
+     the letters stayed is a new text. How much must change (grad.mjs, 113 links): one word in four changed: all as
+     before; every other word: as before; three in four: as before (101 right on both); every word but the link's: 101
+     right before, 94 after.
+   - Links of other texts: 14,344 on their words on both.
+   Not judged here: colour and underline of a word typed at the end of a text that is all link (the builder says they
+   still go on to it).
+
+Verdicts: L130 passes with limits; L131 passes with limits. Three new rows for what is left.

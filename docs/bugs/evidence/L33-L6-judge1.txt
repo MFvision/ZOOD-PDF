@@ -1,0 +1,23 @@
+L33 and L6, the first judge, 2027-01-01 01:45 UTC, Linux
+
+L33 (Edit text: correct a word, and every bold or coloured word in that paragraph loses its look)
+  Engine of the 1.0 code with three repairs (as 24c9c6c8), called directly, not clicked through in the app.
+  Page made by hand (make_l33.py in /mnt/project-files/judge-finds/l33/): "Please send the **signed** contract to the
+  office by [red]Friday[/red] noon." and a second paragraph with a bold and a blue word that is left alone.
+  text.replace: "contract" -> "agreement" in the first paragraph (try_l33.mjs), saved, drawn by poppler (read_l33.py):
+     red pixels of the page      321 before    0 after      (the red word "Friday" is black)
+     blue pixels                 239 before    239 after    (the untouched paragraph keeps its look)
+     dark pixels of the line     3359 before   3052 after   ("signed" is no longer bold)
+  Picture: L33-before-above-after-below.png. The whole line is also redrawn in the face the script hands in (Cairo),
+  since Helvetica is not in the file; that part is as meant.
+  VERDICT: PROVEN.
+
+L6 (help guide PDFs name the website's old address in their last line)
+  Read from the tree at 7e530d52 with pdftotext, every PDF under packages/ui/public/guides and website/help/guides
+  (62 in each, 31 guides in two languages):
+     name pdf.zood.sa            50 of 62 in each folder (100 files)
+     name pdf.zoodrealty.com     12 of 62 in each folder: ask-zood, edit-text, move-text, phone-send, sign,
+                                 two-computers, in Arabic and English
+  The two guides the row says had no PDF (phone-send, two-computers) have one now, with the new address.
+  Whether the old address still leads to the website was not tried (no such request is made from here).
+  VERDICT: PROVEN by reading. The repair is one run of scripts/support/make-guides.mjs, as the row says.

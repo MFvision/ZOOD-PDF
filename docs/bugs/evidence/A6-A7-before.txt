@@ -1,0 +1,70 @@
++ A1234567
+
+ ❯ src/ai/profile/break-forms.test.ts:14:267
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/32]⎯
+
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Company address
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > عنوان الشركة
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > هاتف الشركة
+ FAIL  src/ai/profile/break-forms.test.ts > a field that asks for something else about a document or the company > Company email
+AssertionError: expected 'ZOOD' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ ZOOD
+
+ ❯ src/ai/profile/break-forms.test.ts:14:267
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/32]⎯
+
+ FAIL  src/ai/profile/break-forms.test.ts > a manager's name or an emergency number typed in a form is not offered, ticked, as my own
+AssertionError: Emergency contact number: expected [ { id: 'Text1', …(6) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "confident": true,
++     "id": "Text1",
++     "key": "@phone",
++     "label": "Emergency contact number",
++     "replaces": "",
++     "target": "phone",
++     "value": "0559998888",
++   },
++ ]
+
+ ❯ src/ai/profile/break-forms.test.ts:18:191
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/32]⎯
+
+ FAIL  src/ai/profile/break-forms.test.ts > a label "Constructor" does not stop the whole fill
+AssertionError: expected [Function] to not throw an error but 'TypeError: target.split is not a func…' was thrown
+
+- Expected:
+undefined
+
++ Received:
+"TypeError: target.split is not a function or its return value is not iterable"
+
+ ❯ src/ai/profile/break-forms.test.ts:20:104
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/32]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  32 failed (32)
+   Start at  12:33:29
+   Duration  346ms (transform 65%, tests 20%, import 12%, worker 3%)
+
+undefined
+/home/user/ZOOD-PDF/packages/ui:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run src/ai/profile/break-forms.test.ts

@@ -1,0 +1,149 @@
+D7 and D8 at the joint repair 0e22c3c2 (test 435c7abc; one file, EditLayer.tsx), the first judge
+Run 2027-01-01 00:15 to 00:46 UTC, Linux web build, engine as 24c9c6c8 (unchanged). Another browser run was going on
+in a second worktree for most of this time, so the machine was busier than a quiet one.
+
+VERDICT: the fault of row D8 (the text goes past the page edge when grabbed again at once) is gone in every try.
+The repair's own new test does not pass every time: 4 of 42 runs fail, each the same way, so D7 and D8 are not passed.
+
+What was measured
+- before, at 72a91c0c (24c9c6c8 with one test changed): the second judge's fast try 1 of 20 past the edge
+  ("places -112,-56,0"); the edge test at :541 1 failed, 19 passed; my own five tries 1 of 40 wrong (after an Undo the
+  text is 56 px out and 10 letters are off the page).
+- the new test on the code before it (435c7abc), 3 runs: 3 fail ("its outline is in the hand": 72 px away).
+- after, at 0e22c3c2:
+    the second judge's fast try     30 of 30 right, every one "places -56,0" with one Undo step
+    the edge test (:541)            20 of 20
+    D7's three tests                40 of 40 (one of them 20 times)
+    my own five tries, 8 each       40 of 40, nothing past the page, no letters off it
+    neighbours                      134 pass (added-text, edit-pdf, editor, edit-font, typed-on-page, save-integrity,
+                                    lifecycle)
+    THE NEW TEST (added-text.spec.ts:983)   first run 11 of 12, second run 27 of 30: 4 failures in 42
+
+The four failures are the same (all three of the second run are below):
+  after the text is dragged by 60,-40, pressed again at once, held until the page has caught up and dragged on by
+  50,30, the line before passes (its outline is under the hand, less than 2 px off), and then the text is found at
+  110,-20 from where it began, not 110,-10: it lands 10 px above where it was let go, and stays there for the 30 s
+  the test waits.
+  Not known: whether this is older than the repair (on the code before, the test stops earlier, at the outline), and
+  whether it needs a busy machine. A person on a slow computer is in the same place.
+
+Command: from apps/web, with the web build of 0e22c3c2,
+  npx playwright test e2e/added-text.spec.ts:983 --repeat-each 30 --trace off --reporter=line
+
+----- the second run's output -----
+Running 30 tests using 1 worker
+  1) e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 1
+      Array [
+        110,
+    -   -10,
+    +   -20,
+      ]
+    Call Log:
+    - Timeout 30000ms exceeded while waiting on the predicate
+      991 |     const off = await pressedTooSoon(text, [60, -40], [50, 30]);
+      992 |     expect(Math.hypot(...off), 'its outline is in the hand').toBeLessThan(2);
+    > 993 |     await expect.poll(() => movedBy(first, text, before)).toEqual([110, -10]);
+          |                                                           ^
+      994 |     await expect(first.locator('.edit-words')).toHaveCount(0);
+      995 |
+      996 |     // Further up than the page goes: it could go past the edge by as much as the first drag had moved it (row D8).
+        at /home/user/wt-b/apps/web/e2e/added-text.spec.ts:993:59
+    Error Context: test-results/added-text-a-text-that-is--fff57-it-is-and-stops-at-the-edge-repeat4/error-context.md
+  2) e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 1
+      Array [
+        110,
+    -   -10,
+    +   -20,
+      ]
+    Call Log:
+    - Timeout 30000ms exceeded while waiting on the predicate
+      991 |     const off = await pressedTooSoon(text, [60, -40], [50, 30]);
+      992 |     expect(Math.hypot(...off), 'its outline is in the hand').toBeLessThan(2);
+    > 993 |     await expect.poll(() => movedBy(first, text, before)).toEqual([110, -10]);
+          |                                                           ^
+      994 |     await expect(first.locator('.edit-words')).toHaveCount(0);
+      995 |
+      996 |     // Further up than the page goes: it could go past the edge by as much as the first drag had moved it (row D8).
+        at /home/user/wt-b/apps/web/e2e/added-text.spec.ts:993:59
+    Error Context: test-results/added-text-a-text-that-is--fff57-it-is-and-stops-at-the-edge-repeat8/error-context.md
+  3) e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 1
+      Array [
+        110,
+    -   -10,
+    +   -20,
+      ]
+    Call Log:
+    - Timeout 30000ms exceeded while waiting on the predicate
+      991 |     const off = await pressedTooSoon(text, [60, -40], [50, 30]);
+      992 |     expect(Math.hypot(...off), 'its outline is in the hand').toBeLessThan(2);
+    > 993 |     await expect.poll(() => movedBy(first, text, before)).toEqual([110, -10]);
+          |                                                           ^
+      994 |     await expect(first.locator('.edit-words')).toHaveCount(0);
+      995 |
+      996 |     // Further up than the page goes: it could go past the edge by as much as the first drag had moved it (row D8).
+        at /home/user/wt-b/apps/web/e2e/added-text.spec.ts:993:59
+    Error Context: test-results/added-text-a-text-that-is--fff57-it-is-and-stops-at-the-edge-repeat11/error-context.md
+  3 failed
+    e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+    e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+    e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge 
+  27 passed (3.7m)
+----- the whole record of the run -----
+##### D7 and D8 at 0e22c3c2 (test 435c7abc; engine unchanged)
+--- the new test on the code before (435c7abc), 3 times
+  ✘  1 e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge (34.8s)
+  ✘  2 e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge (3.9s)
+  ✘  3 e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge (4.5s)
+    Error: expect(received).toEqual(expected) // deep equality
+    - Expected  - 1
+    + Received  + 1
+    Error: its outline is in the hand
+    Expected: < 2
+    Received:   72.11103397333419
+    Error: its outline is in the hand
+    Expected: < 2
+    Received:   72.11103397333419
+tree 0e22c3c2, web build exit 0
+--- the new test, 12 times; D7's three tests, 10 times each
+  ✘   4 e2e/added-text.spec.ts:983:3 › a text that is taken up again › pressed before the page has caught up and dragged after it has, it sets out from where it is and stops at the edge (32.4s)
+  1 failed
+  11 passed (1.5m)
+  40 passed (3.6m)
+--- the second judge's fast try, 30 times, and the edge test 20 times
+  30 passed (3.0m)
+     30 fast steps 1 places -56,0
+  20 passed (1.3m)
+--- my own tries, 8 times each
+  40 passed (4.7m)
+      8 added-down out 0 letters-off-the-page -1 undo-steps 2
+      8 added-side out 0 letters-off-the-page 0 undo-steps 2
+      8 after-undo out 0 letters-off-the-page 0 undo-steps 1
+      8 three out 0 letters-off-the-page 0 undo-steps 1
+      8 two-texts out 0,0 letters-off-the-page 0 undo-steps 2
+--- neighbours
+  134 passed (10.9m)
+=== done 00:42
+
+===== 2027-01-01 01:13 UTC: the corrected test, 7e530d52 (one test file on top of 0e22c3c2; the app is unchanged) =====
+The fixer's reading of the 4 failures in 42: on a busy machine the click that places the text is tried again, which
+leaves the page half way down and the text close to the top of the view; there the page comes along under the hand, as
+it is meant to, by 10 px, so the text lands 10 px further on the page and still where the hand let it go (which is why
+line 992 passed). Not rerun by me as such; what I ran is the corrected test, which brings the text to the middle of the
+view before it measures. Its checks are the same as before (read in the diff: 7 lines added, 1 moved, none loosened).
+
+  the corrected test, 40 times, one browser, another browser run going on beside it      40 of 40
+  the same, 40 times, four browsers at once                                              40 of 40
+  the group it is in, with D7's tests                                                    8 of 8
+  (the app's code is 0e22c3c2, so the runs above stand: fast try 30 of 30, edge test 20 of 20, D7's tests 40 of 40,
+   my own tries 40 of 40, 134 neighbours)
+
+VERDICT: D7 and D8 PASS at 7e530d52 (D7: 34dcf70c, 24c9c6c8; D8: 435c7abc, 0e22c3c2, 7e530d52). Linux web build only.

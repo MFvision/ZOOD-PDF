@@ -1,0 +1,99 @@
+L33 (Edit text: bold and coloured words keep their look when a word is corrected)
+Fourth judge, 2027-01-01 04:55 to 06:30 UTC. Linux only: engine native and as WebAssembly, web build in Chromium.
+Nothing on Windows, a Mac or a phone. The pages were looked at as pictures, not only counted.
+
+Judged: 83357312 (L33's repair 98b17b21 joined with L44's 0777c05a, which the computer extra judge passed).
+Before: d2334d3c (the repair's tests on the code just before it). Also tried: 98b17b21 alone.
+
+VERDICT: PASS at 83357312, with limits. Never join 98b17b21 alone.
+
+1. The repair's own tests
+   engine   edit_looks.rs             d2334d3c  1 passed, 11 failed      98b17b21  12 passed     83357312  12 passed
+   browser  e2e/edit-looks.spec.ts    d2334d3c  2 failed of 2 (for the right reason: the red and the bold are gone)
+                                      83357312  2 passed; five times over, 10 passed
+2. Neighbours at 83357312
+   browser: editor, edit-font, edit-pdf, edit-underline, added-text, embed-latin, text-in-history, undo,
+            save-integrity, saving, redact-search, export, compare: 147 passed, 0 failed
+   engine:  all tests of the workspace: 1,007 passed, 0 failed, 7 ignored (44 groups)
+3. My own tries: 13 pages printed by Chromium (English and Arabic; Liberation, Carlito, DejaVu, Inter and Cairo as web
+   fonts, Amiri, Noto Naskh; justified text, tables, lists, a dark page), each with bold, slanted, red, blue, green,
+   larger, typewriter, underlined, linked, raised and lowered words. Every word of every text corrected four ways
+   (two letters swapped, another word, word deleted, word added), first with the file's own font and, when the engine
+   says E_OWN_FONT, with the font the app hands over (Cairo, Inter or Amiri by the app's own rule).
+   The page is drawn by PDFium before and after and every word that was not touched is compared: stroke thickness,
+   ink colour, letter size.
+                              corrections  every other word kept its look   a word lost its look   new word looks wrong   words moved
+   d2334d3c (before)               2,051              140                       1,882                    29                  0
+   98b17b21 (L33 alone)            2,051            1,227                         803                    21                  0
+   83357312 (judged)               2,051            2,017                           8                    12                 14
+   Words that look otherwise, all corrections together: 6,348 before. Of the 34 flagged at 83357312 none was right
+   before the repair. The 14 "words moved": the typewriter word INV-2041 wraps at its hyphen when the line is one word
+   longer; same before, counted there under "lost its look".
+   98b17b21 alone still loses the bold of every page Chromium printed with a web font (it writes both weights as
+   drawn-letter fonts with the same name); 83357312 keeps it. So the two belong together.
+4. 271 corrections of the "Date: 1 May 2026" kind (label and value in different looks, the value corrected, the label
+   corrected, a word added between them): right before 34, right at 83357312 265. The 6 left are leftover (b) below.
+5. Files nobody corrected (264 sample PDFs, 413 pages, both builds): drawn the same dot for dot, same tables, same
+   plain text. What the page's lines tell the converter (export.lines) differs on 213 pages: runs and a baseline are
+   now given where there were none, a letter size is rounded otherwise. With L33 alone (98b17b21) only 3 pages differ
+   there, so that part comes from L44's side.
+6. Converted to Word (156 PDFs: the samples and my 13 pages; flowing and layout files, 211 files, both builds):
+   170 the same byte for byte. In the 41 that differ the words are the same letter for letter in every file; what
+   differs is the look, and for the better: near-black inks (010101 to 050505) are written as black, and pages a
+   browser printed with a web font now keep bold, colours and underlines they had lost (chrome-en-inter-variable:
+   bold runs 0 -> 13, coloured words now C00000, 1F4E9C, 2E7D32). No file got a picture in place of words.
+7. Corrections in the sample PDFs (252 PDFs, the middle word of three texts on each page, 1,181 corrections), by
+   the picture:                  every other word kept its look   a word lost its look   new word   words read otherwise
+   d2334d3c                            1,024                            64                   12            81
+   83357312                            1,045                            45                   12            79
+   26 corrections that lost a look before are right now. 5 are flagged only with the repair: 3 of them are right
+   (English letters in a bold Arabic title now stay bold: open-ar, create-ar, edit-text-ar) and 2 are worse, see
+   leftover (a). The 79 "read otherwise" are the same corrections in both builds (files whose letters have no
+   readable names, Persian joiners), none new.
+8. The computer extra judge's own lists: whole.mjs 152 of 152 whole in both builds; l31-l32-own (554 corrections):
+   other lines damaged in 5 at d2334d3c, in 1 at 83357312 (16 at 0777c05a by that judge's count; fewer is better).
+
+LEFTOVERS at 83357312 (each gets its own row; none loses or changes anybody's words)
+(a) Bold drawn by a drawn-letter font whose name does not say bold: a browser on a computer printing bold Arabic
+    in a system font (here "DejaVuSans", Type 3, beside plain "DejaVuSans"). Such words turn plain when their text
+    is corrected. Old (same at d2334d3c where the Arabic words are the larger part). NEW in one case: a bold title
+    with more English than Arabic words (website/help/guides/export-ar.pdf, page 2, «تحويل PDF إلى docx أو xlsx أو
+    pptx»): before the repair the whole title stayed bold, now the English words stay bold and the Arabic ones turn
+    plain. 2 of my 3,232 corrections. Pictures: /mnt/project-files/judge4/l33/see/see-c736.png, see-c872.png.
+(b) On pages a browser printed with a web font (drawn-letter fonts): a NEW word typed in place of a coloured word,
+    or right after one, takes its neighbour's colour ("riyals" -> "dollars" after a red number comes out red; red
+    "Warning:" -> "Note:" comes out black; a link's word comes out underlined but black). 5 of 271.
+(c) On such pages the typewriter word (INV-2041) is written in the font the app hands over, not a typewriter one.
+(d) A number corrected in a table cell can come out smaller (11 -> 9.9). Old.
+(e) A link's clickable place stays where the word was when a correction moves the word: of 404 links, 161 off
+    their word before and 168 now; 24 with no link left in both. Old.
+Limits the builder named (letters set wider, two figures over each other, over 64 looks) were not met in my tries.
+
+How to run again (all in /mnt/project-files/judge4/l33/):
+  node make_pages.mjs                         the 13 pages (pages/)
+  node edits2.mjs <core-wasm dir> <packages/ui/public/fonts> pages.txt <out>      every word four ways
+  python3 judge_px.py <out>                   the picture judge (PDFium; needs pypdfium2, numpy, PIL)
+  node cases.mjs ... ; python3 judge_cases.py the 271 label and value cases
+  node edits.mjs <core-wasm dir> <fonts> corpus.txt <out> ; python3 judge_px.py <out>    the sample PDFs
+  python3 see.py <png> <n> <out before> <out after>   one correction as it was, before and after, as a picture
+  node sweep2.mjs, linesdiff.mjs, python3 cmpword.py <dir A> <dir B>
+
+Engine, all tests at 83357312 (cargo test --release --workspace --no-fail-fast, ended 06:27 UTC): 44 groups, 1,007 passed, 0 failed, 7 ignored.
+
+AFTER THE VERDICT (07:00 UTC), two more lists; the verdict stands.
+9. A second correction in a text already corrected once (my 13 pages; two letters changed over in one word, then in
+   another word of the same text; in one sitting, and with the file saved and opened again in between): 490 double
+   corrections, both in the saved file every time. Every other word kept its look: d2334d3c 64, 83357312 490 of 490.
+   (edits3.mjs, twice.sh)
+10. The same pages made by LibreOffice 24 instead of a browser (11 pages, lo-pages/, made from lo-html/ with
+   soffice --headless --infilter="HTML (StarWriter)" --convert-to pdf): 2,226 corrections.
+                       every other word kept its look   a word lost its look   new word   read in other pieces
+   d2334d3c                      208                        1,938                 22             58
+   83357312                    1,229                          781                 15            201
+   No correction is flagged only with the repair. The 201 are the Noto Naskh page: the look is right in the picture,
+   PDFium reads the rewritten Amiri line in other pieces (143 of them lost their look before). The 781 are ONE thing,
+   old, and it belongs to leftover (a), row L80: LibreOffice writes the bold of a variable font (Cairo, Noto Naskh
+   Arabic, as Google Fonts gives them) as a Type 3 font with the plain font's name ("Cairo-Regular" TrueType beside
+   "Cairo-Regular" Type 3), and such a bold word turns plain when its line is corrected; colour, size and underline
+   are kept. Pages in Liberation, Carlito and DejaVu (a bold font file of their own): 39 flagged of 1,067, all of the
+   kinds already named. Pictures: see/see-lo385.png, see/see-lo534b.png.

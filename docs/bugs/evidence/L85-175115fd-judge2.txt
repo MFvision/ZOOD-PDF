@@ -1,0 +1,64 @@
+L85 (made-up files that keep Edit waiting), repair 175115fd, tests 186f1416, on version 1.0's 4185ca92
+Second judge, 2027-01-01, Linux only (engine as WebAssembly in node, one process a file; the builder's test natively, optimised).
+Verdict: SENT BACK. The made-up slow files are fast, but ordinary heavy pages that version 1.0 corrected rightly in 2 to 3
+seconds are now corrected wrongly. Everything below was measured, not inferred, unless it says so.
+
+Engines: before = 4185ca92 (/tmp/bt/rj/wasm-r2), after = 175115fd, each built in a target folder of its own; md5 differ.
+
+1. The builder's test
+   hostile.rs no_page_makes_edit_wait_for_minutes on 175115fd: 1 passed (pages 0.16 to 6 s, 21 s in all).
+   On 186f1416 (the test on the old code): not finished when this was written (the machine was given to the PDFium row);
+   the finder's own files below show the old times.
+
+2. The finder's files (/mnt/project-files/judge3/l60/hostile/), read + one correction, before -> after
+   h4  14.3 s + 7.5 s  -> 1.8 s + 2.7 s
+   h5  correction 110 s -> 0.9 s
+   h1  4.3 + 3.8 s -> 3.3 + 3.8 s      h3 0.24 + 0.66 -> 0.19 + 0.72     h6 the same
+   h7  1.1 + 2.8 -> 1.0 + 3.3           h8 1.4 + 0.8 -> 1.3 + 0.5
+   (No file named h2 is in that folder.)
+
+3. Made-up slow pages of my own (mk_slow.py), one correction, before -> after
+   j3 one 12-million-point picture drawn 400 times        147.5 s -> 0.05 s
+   j4 patterns in patterns                                 1.8 s -> 0.03 s
+   j5 forms three times nine deep                          2.8 s -> 0.3 s
+   j6 3,000 whole-page shapes multiplied                   not done in 150 s -> 0.04 s
+   j7 a radial shading 40 times in a clip of 20,000 steps  17.7 s -> 0.09 s
+   NOT CURED (made-up files only):
+   j1 tiny dashes on 2,000 lines                           105 s -> 104 s
+   j2 twelve small pictures, each with a soft mask of 100 million points   42.6 s -> 41.5 s
+
+4. WHY IT GOES BACK: heavy but ordinary pages, one correction each, version 1.0 against the repair (edit-one.mjs)
+   The repair adds up a page's drawing work and gives up looking at the page past 1.5 s of it (LONGEST_LOOK in
+   warraq-core/src/lib.rs; UNPACKED counts 0.01 microseconds a picture point, so about 150 million picture points).
+   A page that is not looked at gets no cover over words that are in the picture, and no measured room.
+   Where the line lies, photos on one A4 page, each with a caption (same file saved before and after = "same"):
+     12 photos of 12 million points (144 million)   same
+      3 photos of 48 million points (144 million)   same
+     13 photos of 12 million points (156 million)   DIFFERENT   version 1.0: room 2.2 s, correction 2.1 s
+     14 photos of 12 million points                 DIFFERENT   2.4 + 2.3 s
+      7 photos of 24 million points (168 million)   DIFFERENT   3.1 + 3.0 s
+     16 photos of 12 million points                 DIFFERENT   2.8 + 2.6 s
+      8 photos of 24 million points                 DIFFERENT   2.6 + 2.5 s
+      4 photos of 48 million points (192 million)   DIFFERENT
+   What differs: the corrected caption "Photo 2: from the north" is 7 points tall and on one line in version 1.0; after the
+   repair it is 4.19 points tall and broken into two lines, because the room is answered as 42x8 instead of 123x48
+   (photos-13x12mp-caption-original-before-after.png). A phone takes 12, 24 or 48 million points a photo today.
+   A plan scanned large and saved in tiles with a text layer (as scanning programs save them):
+     tiled A1 300 dpi, 4 tiles; tiled A0 300 dpi, 8 tiles (140 million)   same
+     tiled A0 400 dpi, 16 tiles (248 million)   DIFFERENT   version 1.0: room 1.0 s, correction 0.9 s
+     tiled A0 600 dpi, 24 tiles                 DIFFERENT   version 1.0: 1.9 + 1.8 s
+   What differs: version 1.0 covers the old words in the scan and shows the new words clean. After the repair the page is
+   not looked at (5 ms): the old words stay in the picture and the new words are written on top of them, unreadable
+   (tiled-a0-original-before-after.png). This changes what the corrected page says.
+   The same before and after: scans with a text layer in one picture A4 300 and 600 dpi, A1 400 dpi; four pages saved from
+   Google Docs with photos (one, 8 photos of 24 million points, answers a smaller room, 354x14 for 484x40, with the same
+   saved file). A single picture of 248 million points (A0 400 dpi) is not covered in either: an older limit of its own.
+   Version 1.0 took 0.1 to 3.1 s a step on every one of these 23 ordinary pages: none of them was slow before.
+
+5. Not run by me: the browser tests of Edit (the builder's word: 76 passed). Nothing on Windows or a Mac.
+
+What a repair needs to keep: the cut must tell a page that is slow to draw from one that only holds many picture points.
+In version 1.0 the 192 million points of photos cost 2.6 s, and the made-up j3 (4,800 million points drawn) 147 s.
+
+Files: /mnt/project-files/judge-finds/l85-judge2/ (makers mk_scans.py, mk_heavy.py, mk_slow.py, edit-one.mjs; pages/, before/,
+after/ for the tiled A0 scan and two photo pages; slow/ j1 and j2; the two pictures).

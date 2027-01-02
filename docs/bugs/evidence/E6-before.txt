@@ -1,0 +1,9 @@
+== undo.spec of f5862a42 on f8d9eb0a (before)
+  ✘  14 e2e/undo.spec.ts:325:3 › one undo history for the document › presses faster than the file can follow are each a step, and Save pressed at once has them all 
+  ✘  21 e2e/undo.spec.ts:452:3 › one undo history for the document › E6 each open file keeps its own history while another is on screen (38.4s)
+  ✘  22 e2e/undo.spec.ts:481:3 › one undo history for the document › E6 a stroke, and text edited in Edit, are undone after another file was looked at (37.9s)
+  ✘  23 e2e/undo.spec.ts:496:3 › one undo history for the document › E6 pages copied onto a file in another tab are one Undo there (35.7s)
+  ✘  24 e2e/undo.spec.ts:521:3 › one undo history for the document › E6 a file with a redaction waiting has no Undo to before it after another file was looked at (1
+    Error: expect(locator).toHaveCount(expected) failed
+  5 failed
+  19 passed (4.4m)

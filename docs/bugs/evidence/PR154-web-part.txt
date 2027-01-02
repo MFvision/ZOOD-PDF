@@ -1,0 +1,14 @@
+== PR 154 at 090f008a (based on app, without PR 149)
+[INFO]: :-) Your wasm pkg is ready to pu
+Done in 657ms using pnpm v10.34.5
+1
+ Test Files  6 passed (6)
+      Tests  49 passed (49)
+  ✓  19 e2e/shared-files.spec.ts:43:1 › one shared file opens with quick options a finger can press, until they are put away (1.8s)
+  ✓  20 e2e/shared-files.spec.ts:64:1 › Sign starts a signature (1.9s)
+  ✓  21 e2e/shared-files.spec.ts:73:1 › Summarize puts the request in the chat, and Ask opens it (2.2s)
+  ✓  22 e2e/shared-files.spec.ts:84:1 › Autofill proposes the saved details at once, and fills the form (3.3s)
+  ✓  23 e2e/shared-files.spec.ts:105:1 › several shared files each open in a tab, each with its options (2.6s)
+  ✓  24 e2e/shared-files.spec.ts:125:1 › a protected file has its options once its password is given (1.9s)
+  ✓  25 e2e/shared-files.spec.ts:135:1 › nothing of this shows in a browser (902ms)
+  28 passed (2.4m)

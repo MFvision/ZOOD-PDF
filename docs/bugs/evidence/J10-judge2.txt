@@ -1,0 +1,38 @@
+J10 on PR 162, five of its six suspects, second judge, 2026-12-31 17:09 UTC
+Tests first 4c57234f, fixed 7dedf450 (the commits between: 9745fb09 files, 8264a5db Convert to PDF,
+7146bbea Accessibility, 1209b76f page list, 7dedf450 number boxes). Linux only; the quick window and the
+ring on stand-in hosts with the real engine; the desktop host's own Rust tests compiled and run here.
+The sixth suspect (a picture set or TIFF past 5,000 pages) is in later commits (24f2bf57, 287364f1,
+head 4de5868b) and is judged separately.
+
+Before, on 4c57234f (measured)
+  vitest src/batch/batch.test.ts src/quick/runQuick.test.ts: 4 failed, 13 passed
+    "is kept whole, however long" (a saved action's page list was cut at 200 letters)
+    "does not call a file done that is not in the PDF"
+    "knows which of two files of one name was left out"
+    "says so when a file was cut short or lost pictures"
+  playwright number-boxes quick-convert quick-split: 6 failed, 10 passed
+    number-boxes (4): the marks' boxes and Put away's days box show "7240" and "130" for 40 and 30 typed
+    quick-convert (2): one PDF of three pictures, one damaged: "All done", the damaged one never named
+    quick-split (10) pass: PR 162's first fix, already judged (A2, A3, G3)
+  cargo test -p warraq-core --lib accessibility: every_page_of_a_long_file_is_planned_and_tagged FAILED
+  desktop host, cargo test --lib however_many: 2 failed
+    quick::tests::every_chosen_file_is_taken_however_many
+    ring::shortcut::tests::every_file_is_taken_however_many
+
+After, on 7dedf450 (measured)
+  vitest src/batch src/quick src/sort src/settings: 105 passed (14 files)
+  playwright number-boxes quick-convert quick-split batch accessibility settings-layout create
+    drop-panel-pointer: 51 passed
+  cargo test -p warraq-core --lib accessibility: 7 passed, 1 ignored (the corpus run, older)
+  cargo test -p warraq-core --test hostile: 5 passed
+  desktop host, cargo test --lib -- however_many quick:: ring::: 12 passed, the two above among them
+  the tester's ring tests R1, R2, R3 (break-test-editing/b3.spec.ts, its own stand-in host, 200%): 5 of 5
+
+Read, not run
+  shell_menu.rs (the Mac's Services menu no longer stops at 500 items): Mac-only code, no test.
+  The limits taken away are bounds on what the person chose (files on a command line, pages of the open
+  file). Accessibility now plans every page: the fixer measured 20,000 pages in 19 s; not measured here.
+  PR 152's abf099f6 and this PR both change convertAll in quick/runQuick.ts and the shape of leftOut
+  (one object there, a list here): they have to be joined by hand, and quick-convert.spec.ts and
+  create.spec.ts both run on the joined tree.

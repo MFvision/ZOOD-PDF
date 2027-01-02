@@ -1,0 +1,57 @@
+L104 (an Arabic column of a table without lines is one text in Edit, and a correction moves a word up a row)
+A judge's check of the finder's thought that L61's repair (d362e87e) may have settled it.
+First judge (the checker), 2027-01-01 08:08 UTC.  Linux, engine only (wasm, node).
+
+Answer: NOT settled.  The column is still one text with d362e87e, and in one of two fonts the words still move.
+
+How: the finder's own script, /mnt/project-files/fix-branches-1231/mixed-lines/column.mjs, on page 9 of
+office-papers.pdf in the same folder: it writes the text back exactly as it was read and lists what stands
+elsewhere afterwards.  Two engines: version 1.0 at 6f240749 (without L61), and d362e87e (L61's repair,
+taken from the bundle lists-d362e87e.bundle).  Two fonts for the written text, three words.
+
+                       version 1.0 (6f240749)            with L61's repair (d362e87e)
+  one text?            yes: "In Arabic الرياض جدة الدمام أبها"   yes, the same
+  Amiri                «الدمام» and «أبها» each move up a row   the same: both move up a row
+  IBM Plex Sans Arabic «أبها» moves up a row                   nothing moves
+  the English column "City Riyadh Jeddah Dammam Abha" is one text too, on both engines.
+
+Raw output (the word «أبها»; the other two words give the same lines):
+tree d362e87e 08:03:48
+engine built 08:06:32: 5 files
+##### engine wasm-join5, font Amiri-Regular, word أبها
+texts on the page: 25 | the text: "In Arabic الرياض جدة الدمام أبها"
+  was   2 Jeddah جدة West @ 28.5,336
+  was   3 Dammam الدمام East @ 28.5,360.7
+  was   4 Abha أبها South @ 28.5,385.5
+  is    2 Jeddah جدة الدمام West @ 28.5,336
+  is    3 Dammam أبها East @ 28.5,360.7
+  is    4 Abha South @ 28.5,385.5
+texts on the page afterwards: 25
+  a new text: "City\nRiyadh\nJeddah\nDammam\nAbha"
+  a text that is gone: "City\nRiyadh Jeddah Dammam Abha"
+##### engine wasm-join5, font IBMPlexSansArabic-Regular, word أبها
+texts on the page: 25 | the text: "In Arabic الرياض جدة الدمام أبها"
+  was   3 Dammam الدمام East @ 28.5,360.7
+  was   4 Abha أبها South @ 28.5,385.5
+  is    3 Dammam الدمام أبها East @ 28.5,360.7
+  is    4 Abha South @ 28.5,385.5
+texts on the page afterwards: 25
+  a new text: "City\nRiyadh\nJeddah\nDammam\nAbha"
+  a text that is gone: "City\nRiyadh Jeddah Dammam Abha"
+##### engine wasm-l61, font Amiri-Regular, word أبها
+texts on the page: 25 | the text: "In Arabic الرياض جدة الدمام أبها"
+  was   2 Jeddah جدة West @ 28.5,336
+  was   3 Dammam الدمام East @ 28.5,360.7
+  was   4 Abha أبها South @ 28.5,385.5
+  is    2 Jeddah جدة الدمام West @ 28.5,336
+  is    3 Dammam أبها East @ 28.5,360.7
+  is    4 Abha South @ 28.5,385.5
+texts on the page afterwards: 25
+  a new text: "City\nRiyadh\nJeddah\nDammam\nAbha"
+  a text that is gone: "City\nRiyadh Jeddah Dammam Abha"
+##### engine wasm-l61, font IBMPlexSansArabic-Regular, word أبها
+texts on the page: 25 | the text: "In Arabic الرياض جدة الدمام أبها"
+texts on the page afterwards: 25
+  a new text: "City\nRiyadh\nJeddah\nDammam\nAbha"
+  a text that is gone: "City\nRiyadh Jeddah Dammam Abha"
+=== done 08:06

@@ -1,0 +1,216 @@
+PR 160, second batch (rows J1 to J7 and four faults its builder met on the way)
+Judged by the fourth judge, 31 December 2026, 17:50 to 19:05 UTC. Web build on Linux
+(Chromium, engine built to WASM with wasm-pack, release, at each commit). Nothing here was
+run on Windows, on a Mac or in the installed app.
+
+Head judged: 2ca0a6df (branch claude/project-thread-v2rmua). It joins PR 149 at e5d257c1.
+Tests are PR 161's and the builder's own, as they stand at 830aa647; on earlier commits the
+same test files were laid over the older code.
+
+1. EACH FAULT'S OWN TEST, ON THE COMMIT BEFORE ITS FIX AND ON THE FIX
+   One worktree stepped through the commits; the engine and the page were built at each step.
+
+   Row  fix        test (spec file, name)                                             before        after
+   J1   b53c29e9   form-field-kinds "a ticked box and a chosen radio button are in
+                   the picture of the page that Export makes"                         fails 1eb34f8a  passes b53c29e9
+   J2   cb6d9545   form-field-kinds, three tests "... named in Arabic keeps its name
+                   in the saved file" (text field, check box, drop-down)              3 fail b53c29e9  3 pass cb6d9545
+   J3   f863e95e   form-field-kinds "two given one name are one question" (en, ar)    2 fail b891abfb  2 pass d427a4f8
+        d427a4f8   "a radio button drawn on its own and then given the name of
+                   another joins its question, unasked"                               fails cb6d9545  passes d427a4f8
+   J7   39f39741   large-file "a tool opened while the page view is still on its way
+                   to a page lets it arrive there"                                    fails d427a4f8  passes 39f39741
+   J6   367c19ae   help-sheets "Find opened from Edit > Find is ready to be typed in" fails 39f39741  passes 367c19ae
+   J5   0186a057   help-sheets "a command the person gave other keys is listed with
+                   those keys"                                                        fails 367c19ae  passes 0186a057
+   J4   b9cff971   form-field-kinds "every button of a chosen field is named in
+                   words, in English as in Arabic"                                    fails 0186a057  passes b9cff971
+   J20  e4a2785b   form-field-kinds "what is being typed in a field's properties is
+                   kept while the change before it is written"                        fails b9cff971  passes e4a2785b
+                   repeated 8 times each:                                             7 of 8 fail     8 of 8 pass
+   J21  3641a540   large-file "a page number being typed is kept when the page on
+                   screen changes meanwhile"                                          fails e4a2785b  passes 3641a540
+   J22  1affc09b   mark-keys "Undo pressed while the deletion is being written
+                   brings the mark back, on the page and in the saved file" (en, ar)  2 fail 3641a540  2 pass 1affc09b
+   J23  06182431   form-field-kinds "a name another field has: asked in that
+                   language; No keeps the old name, Yes links the two" (ar, en)       2 fail 1affc09b  2 pass 06182431
+
+   On 1eb34f8a (before every fix of this batch) the 20 tests give 6 passes and 14 failures;
+   on 830aa647 all 20 pass. The full step-by-step output is below (section 6).
+   Note: J20's test passed once on 1eb34f8a in the single run; repeated, it fails 7 times
+   in 8 before its fix. The fault is one of timing.
+
+2. THE NEWEST COMMIT, 2ca0a6df
+   form-field-kinds, help-sheets, large-file and mark-keys, whole: 62 of 62 pass (9.0 min).
+
+3. THE JUDGE'S OWN TRIES (none of them the builder's tests)
+   J1, the engine's drawing against another reader. A form made with reportlab (six check
+   boxes in three styles, a radio group with the third chosen, a radio group with none
+   chosen) drawn by the engine and by poppler, ink counted inside each box:
+     before (1eb34f8a): 0 in every box, every tick and dot missing.
+     after  (2ca0a6df): check boxes 125, 0, 178, 441, 0, 216; poppler 133, 0, 196, 440, 0, 218.
+                        radio 10, 10, 173, 10; poppler 13, 13, 182, 13.
+   13 hand-made corner cases (state named by the parent, by the grandparent, by nothing, as
+   a string, a state that is not there, a look held in another object, a hidden box, a field
+   that is its own parent): all drawn as poppler draws them, none crashes or hangs.
+   One difference, there before this fix too: a box marked "not to be shown on screen"
+   (NoView) is drawn. New small row J24.
+
+   J2, the saved name read by another program. pypdf reads the builder's three saved files'
+   names as المدينة. Four names of my own (اسم الموظف الكامل, "City المدينة 2",
+   "حقل 😀 مبتسم", "Prénom été") on four kinds of field, in the Arabic and the English app:
+   right after Save, after a rename to تاريخ الميلاد, after filling and saving again; read
+   by ZOOD's own form reader and by pypdf.
+
+   26 click-through tries on 2ca0a6df, all pass:
+   - J3: three radio buttons, the tool put away between each, given one Arabic name, become
+     one question of three, choosing the third lets the others go, no browser question box.
+     A radio button given a text field's name is refused in words and nothing is joined.
+     A field renamed and saved at once (no pause, no Tab) has the new name.
+   - J7: jumps to pages 200, 137, 420 and 333 with Fill & sign, Comment, Redact and Prepare
+     form opened 300, 800, 150 and 1200 ms later: the page shown is the page named. Closing
+     the search right after a jump does not stop it. A hand on the wheel right after a jump,
+     then a tool: the view stays where the hand took it. PageUp three times after a jump to
+     250 ends on 247.
+   - Page box (J21): left untyped it moves nothing, Escape gives the number up, 9999 is
+     named as not there, 12 goes to 12.
+   - J6: Edit > Find with the search already open keeps it open with the cursor in it, in
+     English and Arabic.
+   - J22: Delete, Undo, Redo; Delete, Undo, Redo, Undo; Delete and Undo 50 ms apart; with
+     the deletion slowed to 400 and 1500 ms: the page and the saved file agree each time.
+
+   Seen on the way, not made by this batch, small:
+   - Escape does not put a form tool away while the cursor is in the properties box of a
+     text field or a drop-down (five presses). It does for a check box or radio button, and
+     when the cursor is nowhere. New small row J25.
+   - Undo after a field is renamed does not bring the old name back (the saved file and the
+     box agree on the new one). Not judged a fault; named for the owner of Undo.
+
+4. NEIGHBOURS ON 2ca0a6df
+   Browser tests, three runs, 278 pass, none fails:
+   - prepare-form, form-fill, form-written, edit-form-fields, signature-saved, signatures,
+     stamp-and-signature-kinds, wallet, learn-details, comment-marks, marks, export, present,
+     compare, print, save-integrity, lifecycle: 132 of 132 (23 min).
+   - edit-pdf, editor, embed-arabic, embed-latin, home, kept-settings, keyboard, menu-style,
+     native-menu, organize, panes, reader-basics, reading-pages, recovery, redact-search,
+     saving: 107 of 107; and the first 21 tests of settings-behaviour, which I then stopped
+     (the file takes half an hour).
+   - tabs, toolbar, view, view-text: 18 of 18.
+   Unit tests: packages/ui 1,804 pass, 11 skipped; apps/web 20 pass. Types: clean.
+   Engine (cargo test, native): drawn_states fails 2 of 2 with b53c29e9's change to
+   hayro-interpret taken out and passes 2 of 2 with it; warraq-pdf 316 pass, 3 ignored
+   (J2's rebase tests among them); warraq-render 4 pass. The engine's whole suite was not
+   run on this commit.
+   Two other test runs loaded the machine during the first two browser runs; nothing failed.
+
+5. NOT DONE
+   Windows, Mac, the installed app, iPhone. Present, Compare and print were not looked at
+   for J1 beyond the engine's drawing, which they share. The desktop apps draw the reading
+   view with another engine; the Export pictures and thumbnails come from this one.
+
+6. STEP-BY-STEP OUTPUT
+STEP 1eb34f8a 18:03:52 passed=6 failed=14
+    ✓   1 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, English: two given one name are one question, and choosing one lets the other go
+    ✓   2 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, Arabic: two given one name are one question, and choosing one lets the other go
+    ✘   3 e2e/form-field-kinds.spec.ts:196:3 › a text field named in Arabic keeps its name in the saved file
+    ✘   4 e2e/form-field-kinds.spec.ts:196:3 › a check box named in Arabic keeps its name in the saved file
+    ✘   5 e2e/form-field-kinds.spec.ts:196:3 › a drop-down named in Arabic keeps its name in the saved file
+    ✘   6 e2e/form-field-kinds.spec.ts:205:1 › a radio button drawn on its own and then given the name of another joins its question, unasked
+    ✘   7 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, Arabic: asked in that language; No keeps the old name, Yes links the two; ano
+    ✘   8 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, English: asked in that language; No keeps the old name, Yes links the two; an
+    ✓   9 e2e/form-field-kinds.spec.ts:260:1 › a list whose choices are typed one after another without a pause, and saved at once, has every one of t
+    ✓  10 e2e/form-field-kinds.spec.ts:269:1 › what is being typed in a field's properties is kept while the change before it is written
+    ✘  11 e2e/form-field-kinds.spec.ts:294:1 › a ticked box and a chosen radio button are in the picture of the page that Export makes
+    ✘  12 e2e/form-field-kinds.spec.ts:327:1 › every button of a chosen field is named in words, in English as in Arabic
+    ✘  13 e2e/help-sheets.spec.ts:54:1 › Keyboard shortcuts: a command the person gave other keys is listed with those keys
+    ✓  14 e2e/help-sheets.spec.ts:73:3 › Find opened from Ctrl+F is ready to be typed in
+    ✓  15 e2e/help-sheets.spec.ts:73:3 › Find opened from the toolbar is ready to be typed in
+    ✘  16 e2e/help-sheets.spec.ts:73:3 › Find opened from Edit › Find is ready to be typed in
+    ✘  17 e2e/large-file.spec.ts:144:1 › a tool opened while the page view is still on its way to a page lets it arrive there
+    ✘  18 e2e/large-file.spec.ts:158:1 › a page number being typed is kept when the page on screen changes meanwhile
+    ✘  19 e2e/mark-keys.spec.ts:124:5 › en › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved fil
+    ✘  20 e2e/mark-keys.spec.ts:124:5 › ar › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved fil
+STEP b53c29e9 18:05:33 passed=1 failed=3
+    ✘  1 e2e/form-field-kinds.spec.ts:196:3 › a text field named in Arabic keeps its name in the saved file
+    ✘  2 e2e/form-field-kinds.spec.ts:196:3 › a check box named in Arabic keeps its name in the saved file
+    ✘  3 e2e/form-field-kinds.spec.ts:196:3 › a drop-down named in Arabic keeps its name in the saved file
+    ✓  4 e2e/form-field-kinds.spec.ts:294:1 › a ticked box and a chosen radio button are in the picture of the page that Export makes
+STEP cb6d9545 18:08:10 passed=4 failed=1
+    ✓  1 e2e/form-field-kinds.spec.ts:196:3 › a text field named in Arabic keeps its name in the saved file
+    ✓  2 e2e/form-field-kinds.spec.ts:196:3 › a check box named in Arabic keeps its name in the saved file
+    ✓  3 e2e/form-field-kinds.spec.ts:196:3 › a drop-down named in Arabic keeps its name in the saved file
+    ✘  4 e2e/form-field-kinds.spec.ts:205:1 › a radio button drawn on its own and then given the name of another joins its question, unasked
+    ✓  5 e2e/form-field-kinds.spec.ts:294:1 › a ticked box and a chosen radio button are in the picture of the page that Export makes
+STEP d427a4f8 18:09:13 passed=3 failed=1
+    ✓  1 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, English: two given one name are one question, and choosing one lets the other go
+    ✓  2 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, Arabic: two given one name are one question, and choosing one lets the other go
+    ✓  3 e2e/form-field-kinds.spec.ts:205:1 › a radio button drawn on its own and then given the name of another joins its question, unasked
+    ✘  4 e2e/large-file.spec.ts:144:1 › a tool opened while the page view is still on its way to a page lets it arrive there
+STEP 39f39741 18:10:01 passed=3 failed=1
+    ✓  1 e2e/help-sheets.spec.ts:73:3 › Find opened from Ctrl+F is ready to be typed in
+    ✓  2 e2e/help-sheets.spec.ts:73:3 › Find opened from the toolbar is ready to be typed in
+    ✘  3 e2e/help-sheets.spec.ts:73:3 › Find opened from Edit › Find is ready to be typed in
+    ✓  4 e2e/large-file.spec.ts:144:1 › a tool opened while the page view is still on its way to a page lets it arrive there
+STEP 367c19ae 18:10:46 passed=3 failed=1
+    ✘  1 e2e/help-sheets.spec.ts:54:1 › Keyboard shortcuts: a command the person gave other keys is listed with those keys
+    ✓  2 e2e/help-sheets.spec.ts:73:3 › Find opened from Ctrl+F is ready to be typed in
+    ✓  3 e2e/help-sheets.spec.ts:73:3 › Find opened from the toolbar is ready to be typed in
+    ✓  4 e2e/help-sheets.spec.ts:73:3 › Find opened from Edit › Find is ready to be typed in
+STEP 0186a057 18:10:59 passed=1 failed=1
+    ✘  1 e2e/form-field-kinds.spec.ts:327:1 › every button of a chosen field is named in words, in English as in Arabic
+    ✓  2 e2e/help-sheets.spec.ts:54:1 › Keyboard shortcuts: a command the person gave other keys is listed with those keys
+STEP b9cff971 18:11:51 passed=2 failed=1
+    ✓  1 e2e/form-field-kinds.spec.ts:260:1 › a list whose choices are typed one after another without a pause, and saved at once, has every one of th
+    ✘  2 e2e/form-field-kinds.spec.ts:269:1 › what is being typed in a field's properties is kept while the change before it is written
+    ✓  3 e2e/form-field-kinds.spec.ts:327:1 › every button of a chosen field is named in words, in English as in Arabic
+STEP e4a2785b 18:12:46 passed=2 failed=1
+    ✓  1 e2e/form-field-kinds.spec.ts:260:1 › a list whose choices are typed one after another without a pause, and saved at once, has every one of th
+    ✓  2 e2e/form-field-kinds.spec.ts:269:1 › what is being typed in a field's properties is kept while the change before it is written
+    ✘  3 e2e/large-file.spec.ts:158:1 › a page number being typed is kept when the page on screen changes meanwhile
+STEP 3641a540 18:13:22 passed=1 failed=2
+    ✓  1 e2e/large-file.spec.ts:158:1 › a page number being typed is kept when the page on screen changes meanwhile
+    ✘  2 e2e/mark-keys.spec.ts:124:5 › en › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved file
+    ✘  3 e2e/mark-keys.spec.ts:124:5 › ar › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved file
+STEP 1affc09b 18:14:13 passed=2 failed=2
+    ✘  1 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, Arabic: asked in that language; No keeps the old name, Yes links the two; anot
+    ✘  2 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, English: asked in that language; No keeps the old name, Yes links the two; ano
+    ✓  3 e2e/mark-keys.spec.ts:124:5 › en › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved file
+    ✓  4 e2e/mark-keys.spec.ts:124:5 › ar › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved file
+STEP 06182431 18:14:54 passed=4 failed=0
+    ✓  1 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, Arabic: asked in that language; No keeps the old name, Yes links the two; anot
+    ✓  2 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, English: asked in that language; No keeps the old name, Yes links the two; ano
+    ✓  3 e2e/form-field-kinds.spec.ts:260:1 › a list whose choices are typed one after another without a pause, and saved at once, has every one of th
+    ✓  4 e2e/form-field-kinds.spec.ts:269:1 › what is being typed in a field's properties is kept while the change before it is written
+STEP 830aa647 18:17:27 passed=20 failed=0
+    ✓   1 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, English: two given one name are one question, and choosing one lets the other go
+    ✓   2 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, Arabic: two given one name are one question, and choosing one lets the other go
+    ✓   3 e2e/form-field-kinds.spec.ts:196:3 › a text field named in Arabic keeps its name in the saved file
+    ✓   4 e2e/form-field-kinds.spec.ts:196:3 › a check box named in Arabic keeps its name in the saved file
+    ✓   5 e2e/form-field-kinds.spec.ts:196:3 › a drop-down named in Arabic keeps its name in the saved file
+    ✓   6 e2e/form-field-kinds.spec.ts:205:1 › a radio button drawn on its own and then given the name of another joins its question, unasked
+    ✓   7 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, Arabic: asked in that language; No keeps the old name, Yes links the two; ano
+    ✓   8 e2e/form-field-kinds.spec.ts:225:3 › a name another field has, English: asked in that language; No keeps the old name, Yes links the two; an
+    ✓   9 e2e/form-field-kinds.spec.ts:260:1 › a list whose choices are typed one after another without a pause, and saved at once, has every one of t
+    ✓  10 e2e/form-field-kinds.spec.ts:269:1 › what is being typed in a field's properties is kept while the change before it is written
+    ✓  11 e2e/form-field-kinds.spec.ts:294:1 › a ticked box and a chosen radio button are in the picture of the page that Export makes
+    ✓  12 e2e/form-field-kinds.spec.ts:327:1 › every button of a chosen field is named in words, in English as in Arabic
+    ✓  13 e2e/help-sheets.spec.ts:54:1 › Keyboard shortcuts: a command the person gave other keys is listed with those keys
+    ✓  14 e2e/help-sheets.spec.ts:73:3 › Find opened from Ctrl+F is ready to be typed in
+    ✓  15 e2e/help-sheets.spec.ts:73:3 › Find opened from the toolbar is ready to be typed in
+    ✓  16 e2e/help-sheets.spec.ts:73:3 › Find opened from Edit › Find is ready to be typed in
+    ✓  17 e2e/large-file.spec.ts:144:1 › a tool opened while the page view is still on its way to a page lets it arrive there
+    ✓  18 e2e/large-file.spec.ts:158:1 › a page number being typed is kept when the page on screen changes meanwhile
+    ✓  19 e2e/mark-keys.spec.ts:124:5 › en › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved fil
+    ✓  20 e2e/mark-keys.spec.ts:124:5 › ar › Undo pressed while the deletion is being written brings the mark back, on the page and in the saved fil
+STEP b891abfb 18:19:56 passed=0 failed=2
+    ✘  1 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, English: two given one name are one question, and choosing one lets the other go
+    ✘  2 e2e/form-field-kinds.spec.ts:138:3 › radio buttons, Arabic: two given one name are one question, and choosing one lets the other go
+STAIR-DONE
+
+N1 b9cff971 18:29:40: passed=1 failed=7
+N1 e4a2785b 18:31:18: passed=8 failed=0
+BUILD-OK
+N1-DONE
+
+Note on the head: 2ca0a6df also joins PR 149 at e5d257c1 (scanned forms, the scissors). The pass is for
+this batch's own commits; PR 149's joined work has its own rows.

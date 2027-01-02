@@ -1,0 +1,94 @@
+Third judge, 2026-12-31, Linux cloud container. PR 157 (branch claude/project-thread-aehiu5), commits after e9e2728f:
+4a140c3e (Wi-Fi blink at "Allow this phone?", pairing again, damaged phone list), ca523018 (trackpad, bursts),
+1cd60423 (files and clipboard), d55c14a6 (CI types into a real Windows text box), 63db3beb (a test), 429389f1 (wording),
+877d28c3 (a click lost with the Wi-Fi, half an emoji), 6a4d1512 (the Ask ZOOD bubble repair, a used code leaves the panel).
+Nothing here was run on Windows, on a Mac or on a real phone by the judge. One step ran on GitHub's Windows machine (see 8).
+
+HOW: one worktree per commit, the phone page built at each commit (vite build --mode tauri), the same engine build.
+The tester's cases are those of PR 167 at 20d0a6e7 (they speak the fixed protocol). Raw outputs were in /tmp/ev2 of the
+judge's container; the judge's own test files are in /mnt/project-files/judge3/.
+
+1. The tester's phone-page cases, step by step (node e2e/bt-phone.mjs P T S C V M), stand-in PC:
+   page at e9e2728f : 4 pass, 10 fail  (P1 P3 | T1 T2 T3 | S1 S2 S3 C1 M1)
+   page at 4a140c3e : 6 pass,  8 fail  (P1 P3 now pass)
+   page at ca523018 : 9 pass,  5 fail  (T1 T2 T3 now pass)
+   page at 429389f1 : 14 pass, 0 fail  (S1 S2 S3 C1 M1 now pass)
+   Each fix turns exactly its own cases, and nothing that passed goes red.
+   All 32 cases of the file (K0-K6, N1-N13, P, V, C, S, T, M) at 6a4d1512: 32 pass, 0 fail.
+   N13 (name, a click on the next box, surname, all while the link is down) at 429389f1: FAIL; at 6a4d1512: PASS.
+
+2. The tester's PC-side cases (cargo test --lib remote::tests::bt_, the real server, test host):
+   on e9e2728f (the tester's file put onto it): 2 pass, 7 FAIL:
+     bt_a_damaged_phone_list_is_kept_aside            "the old list is gone for good"
+     bt_a_phone_back_while_the_question_is_open...    {"t":"refused"}
+     bt_pairing_one_phone_again_does_not_forget...    ["iPhone" x 8]  (the paired computer and the second phone pushed out)
+     bt_a_phone_that_left_before_allow_is_not_remembered   remembered though it never got its key: ["Slow"]
+     bt_a_burst_does_not_lose_the_last_message        the laser's end was dropped: the dot stays on the slide
+     bt_the_first_letter_dropped_over_the_limit...    "b" != "ab"
+     bt_half_an_emoji_does_not_drop_the_connection    closed by half an emoji
+   on 429389f1: 8 pass, 1 FAIL (half an emoji).   on 6a4d1512: 9 pass, 0 fail.
+
+3. The fixer's real phone page against the real PC server (cargo test --lib letters_typed_on_the_phone -- --ignored):
+   page and server at 429389f1: 21 of 21 hold.  page and server at 6a4d1512: 22 of 22 hold.
+   page from ca523018 (before the files fix) against the server at 429389f1: 17 hold, 4 FAIL:
+     a file sent while another tab is shown is still in the list, and landed
+     a file half sent when the Wi-Fi goes says so at once
+     "Save this PDF" does not say Sending for good when the Wi-Fi goes
+     ZOOD PDF updated on the PC while the page stayed open: letters arrive, then the page that fits loads
+
+4. The Ask ZOOD bubble (the side effect of 1e7a253e the judge sent back, evidence K8-bubble-side-effect-judge3.txt):
+   packages/ui/src/ask/windows.test.ts at 6a4d1512: 16 pass. With the host's ask/mod.rs of 429389f1: 1 FAIL
+     "ask://listen is never sent to BUBBLE_LABEL".
+   apps/web/e2e/ask-theme.mjs (the bubble glows on true and stops on false): page of 6a4d1512 all passed;
+     the same test on the page of 429389f1 fails (the bubble stays lit after false).
+   The judge's Tauri probe (/mnt/project-files/judge3/tauri-probe, Tauri 2.11.5, mock windows), new test
+     listening_told_to_the_bubble_by_name_reaches_it_and_only_it: "bubble heard 2 ; island heard 1", ok.
+   Read: every way listening ends (keys let go, Stop, type instead, Esc or Close) goes through hide_glow, which now
+     tells the bubble false. Ask ZOOD does not run on Linux, so the glow itself was not seen in a real app.
+
+5. Neighbours at 6a4d1512:
+   packages/ui unit tests: 1,798 passed, 11 skipped (196 files). Type check (tsc) clean.
+   desktop Rust, cargo test --lib: 394 passed, 1 failed (library::...an_unreadable_folder..., fails only because the
+     container runs as root; the same on every commit), 11 ignored. remote:: and ask:: alone: 149 passed.
+   click-through (remote-desk, phone, present, open-from-outside, desktop-files, native-menu, lifecycle, the judge's
+     own judge-desk): 56 passed.
+   the tester's bt-pc.spec.ts: 15 pass, 4 fail: R7 and R13 (the tester: maybe by design), R10 and R14 (a second
+     signature 150 ms after the first is refused and the phone is told; the tester withdrew this). R10 and R14 fail
+     the same way on e9e2728f (3 of 3 each), so nothing changed there.
+
+6. Tries of the judge's own, all at 6a4d1512:
+   PC side (judge_remote.rs, real server): while one phone's question is open, another scan of the same code and a page
+     that names no scan are both refused, and the person is asked once; a refused phone that comes back with its scan
+     is refused again without a second question and is not remembered; a new code made while a question is open asks
+     about the next phone and the first phone still comes back to its own question; a phone that names a paired
+     computer as what it "was" does not take the computer's place. 4 of 4 hold.
+     (Seen, not a fault: a phone that names another phone's private name takes that phone's place. It cannot know it.)
+   Phone page (judge-pad.mjs): sixty taps in a row all click and letters after them arrive; a held touch gives press,
+     moves, release once each in order; a tap while the link is down is said, words typed after it are refused with
+     words and not typed, and after a new tap typing goes on ("click text:kept"); a tap between two words keeps its
+     place ("text:one click text:two"); a tap the PC did not answer for 2.6 s is sent 3 times and done once. 5 of 5.
+
+7. The real desktop app on Linux at 6a4d1512 (Xvfb, cargo build --features custom-protocol, the real phone page
+   through a relay that cuts its link):
+   a phone scans, its link is cut twice while "Allow this phone?" is open: the phone keeps saying "On your computer,
+   press Allow", the one question stays open (judge3-real-app/31-allow-after-two-link-cuts.jpg); Allow: the phone is
+   connected (3 connections in all) and is listed once. The panel says "A phone used this code. Make a new one" from
+   the moment the code is scanned. A second phone refused with "Don't allow": the phone says the computer did not
+   allow it, the panel shows no code as good and the phone is not listed (32-panel-after-refusal.png).
+
+8. On GitHub's Windows machine (run 53002959924, pull request CI at 429389f1, read by the judge through the API):
+   step "typing from the phone reaches a text box (Windows)": success. It makes a Windows text box, clicks into it and
+   sends letters, Enter, the arrow keys, delete, Arabic and an emoji as the PC side does for a phone. The rest of that
+   run was cancelled by the next push. CI at 6a4d1512 was running when this was written; not seen.
+   This is the PC half on a test machine: his own PC, his phone, Word and a browser stay in section Z.
+
+9. NEW, proven while trying K18's first suspect (older than these fixes, not caused by them):
+   PC control switched off on the computer while a phone holds a drag: the PC presses the button and never lets go,
+   not when the phone lets go (the message is dropped because control is off) and not when the phone leaves
+   (server.rs lets go only `if shared.pc_control_on()`). judge_remote.rs,
+   judge_pc_control_switched_off_in_the_middle_of_a_drag: "the mouse button is never let go: [Press]".
+   Sent to the fixer. Row K19.
+
+Left as it was: Esc while the question is over the slides answers "Don't allow" (kept on purpose by the fixer, the note
+in the code corrected); link.test.ts "numbers every message" passes before the typing fix (typing.test.ts and the
+type check guard it).

@@ -1,0 +1,139 @@
+L164 (Windows: ZOOD stays running after its last window, "Keep the quick tools ready" off)
+Mend judged: e06c7d12 on the first repair b0edd979 (before both: 9d956f9d).
+Third judge ("Check phone and Ask ZOOD fixes"), written 01-02 12:41 UTC. LINUX ONLY, on the REAL desktop program built here from
+each commit (cargo build --features custom-protocol; Xvfb + openbox; scripts in /mnt/project-files/judge3/l164/).
+NOT run: Windows (the system the row is about), a Mac. One run on GitHub's Windows stays owed.
+"alive at the end 4" / "alive: 4" below means ZOOD has ended (4 is the script's own processes).
+
+1. The mend's own tests: cargo test --lib ending:: 5 passed; desktop_contract 21 passed.
+   The new one is a source-text test (every place that opens a window a person asked for counts it first).
+
+2. Why the first repair went back, run again: a second right-click tool G seconds after the first
+   first repair b0edd979: at 2.9 to 3.2 s the second tool was dropped, 5 of 5.   mend: 14 of 14 gaps made both files.
+   gap: second tool 2.9 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.0 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.2 s after the first: files made 2 | alive at the end 4
+   gap: second tool 2.6 s after the first: files made 2 | alive at the end 4
+   gap: second tool 2.8 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.1 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.3 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.5 s after the first: files made 2 | alive at the end 4
+   gap: second tool 3.8 s after the first: files made 2 | alive at the end 4
+   gap: second tool 4.2 s after the first: files made 2 | alive at the end 4
+   gap: second tool 5 s after the first: files made 2 | alive at the end 4
+   gap: second tool 9 s after the first: files made 2 | alive at the end 4
+   gaps done 12:10:56
+   edge: second tool 0 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.05 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.1 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.2 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.4 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 0.8 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 1.5 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.5 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.8 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 2.9 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.0 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.1 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge: second tool 3.3 s after the first window went: first ZOOD alive: no | alive: 4 | made 2
+   edge done 12:14:01
+   burst: five tools 0.5 s apart:   7.3 s: alive: 4 | windows: 0 | made: 5
+   burst: five tools 0.1 s apart:   4.7 s: alive: 4 | windows: 0 | made: 5
+   burst: five tools 1.5 s apart:   9.1 s: alive: 4 | windows: 0 | made: 5
+   burst done 12:15:32
+   fail: a tool on a file that is no PDF, a second 8 s later:  10.9 s: alive: 4 | windows:  | made: 1
+   tries done 12:17:06
+   open: a PDF opened 2.7 s after the tool: at the end   5.4 s: alive: 5 | windows:   15005  ZOOD PDF; | made: 1
+   open: a PDF opened 2.9 s after the tool: at the end   3.7 s: alive: 5 | windows:   15621  ZOOD PDF; | made: 1
+   open: a PDF opened 3.0 s after the tool: at the end   3.7 s: alive: 5 | windows:   16226  ZOOD PDF; | made: 1
+   open: a PDF opened 3.2 s after the tool: at the end  11.2 s: alive: 5 | windows:   16894  ZOOD PDF; | made: 1
+   open: a PDF opened 3.4 s after the tool: at the end   3.7 s: alive: 5 | windows:   17519  ZOOD PDF; | made: 1
+   mend table done 12:18:10
+
+   Single tries:
+   mend plain: ended after 1 s 
+   mend race0: first gone, second alive; windows:  vm ZOOD PDF; 
+   mend race300: first gone, second alive; windows:  vm ZOOD PDF; 
+   mend race1000: first gone, second alive; windows:  vm ZOOD PDF; 
+   mend kept1: ended after 1 s; files that name f.pdf:  
+   mend kept3: ended after 1 s; files that name f.pdf: recent-paths.json session.json  
+
+3. The other direction: ZOOD must not leave while work is going
+   A long job (compress on a 112 MB, 60-page file, about 9.4 s): the file is written whole before ZOOD leaves, with the mend
+   and before. The tool's window closed 4 s into the job: with the mend ZOOD ends, nothing is written and no part of a file is
+   left, the original is as it was; before the repair ZOOD stays running and also writes nothing.
+   == mend 
+     0.0 s: ZOOD alive: yes | windows: 0 | files: big.pdf 
+     1.0 s: ZOOD alive: yes | windows: 1 | files: big.pdf 
+    10.4 s: ZOOD alive: yes | windows: 1 | files: big (compressed).pdf big.pdf 
+    11.4 s: ZOOD alive: no | windows: 0 | files: big (compressed).pdf big.pdf 
+     big (compressed).pdf: 112818649 bytes, pages 60
+     big.pdf: 112837496 bytes, pages 60
+   1798892686 the last window closed, and not kept ready: ZOOD ends
+   == before 
+     0.0 s: ZOOD alive: yes | windows: 0 | files: big.pdf 
+     1.0 s: ZOOD alive: yes | windows: 1 | files: big.pdf 
+     9.8 s: ZOOD alive: yes | windows: 1 | files: big (compressed).pdf big.pdf 
+    11.4 s: ZOOD alive: yes | windows: 0 | files: big (compressed).pdf big.pdf 
+     big (compressed).pdf: 112818649 bytes, pages 60
+     big.pdf: 112837496 bytes, pages 60
+   == mend (window closed 4 s in)
+     0.0 s: ZOOD alive: yes | windows: 0 | files: big.pdf 
+     1.1 s: ZOOD alive: yes | windows: 1 | files: big.pdf 
+     4.3 s: THE TOOL'S WINDOW TOLD TO CLOSE
+     4.8 s: ZOOD alive: no | windows: 0 | files: big.pdf 
+     big.pdf: 112837496 bytes, pages 60
+   1798892786 the last window closed, and not kept ready: ZOOD ends
+   == before (window closed 4 s in)
+     0.0 s: ZOOD alive: yes | windows: 0 | files: big.pdf 
+     1.1 s: ZOOD alive: yes | windows: 1 | files: big.pdf 
+     4.3 s: THE TOOL'S WINDOW TOLD TO CLOSE
+     4.8 s: ZOOD alive: yes | windows: 0 | files: big.pdf 
+     big.pdf: 112837496 bytes, pages 60
+   big done 12:28:01
+   Read, not driven: ZOOD ends only when no window of its own is left (end_if_done), so a save or an export in a window keeps
+   it; a window with unsaved work asks before it closes (quit.rs), before this code is reached. Not tried: closing the last
+   window while a model or an update is downloading, and Sort with ZOOD moving files.
+
+4. The narrow moment the builder named: the second tool arrives while the old ZOOD is already leaving
+   The first tool's window goes about 2.5 s after it showed and ZOOD leaves with it. The second tool was started D seconds
+   after the first window showed, D from 2.30 to 2.90, 62 tries in three runs:
+   61 made both files (either the old ZOOD took the second and stayed 3 s more, or it was gone and a fresh ZOOD did it).
+   ONE made only the first: D 2.50, the second started at 3.25 s, the old ZOOD took it ("handed to the old copy: 1") and was
+   gone at 3.40 s. The request was lost with no word; no file was harmed. Its own row: L208.
+   the lost one (edge3):
+   mend 2.50:   3.40 FIRST ZOOD GONE | window showed   0.74 | second started   3.25 (first ZOOD alive then: yes) | made 1 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   the last 30 tries (edge4, one home folder per try):
+   1 mend 2.44:   6.03 FIRST ZOOD GONE | window showed   0.70 | second started   3.15 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   2 mend 2.46:   3.17 FIRST ZOOD GONE | window showed   0.71 | second started   3.18 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   3 mend 2.48:   3.18 FIRST ZOOD GONE | window showed   0.74 | second started   3.23 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   4 mend 2.50:   6.20 FIRST ZOOD GONE | window showed   0.76 | second started   3.26 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   5 mend 2.52:   3.21 FIRST ZOOD GONE | window showed   0.72 | second started   3.25 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   6 mend 2.54:   3.21 FIRST ZOOD GONE | window showed   0.75 | second started   3.30 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   7 mend 2.44:   3.20 FIRST ZOOD GONE | window showed   0.71 | second started   3.16 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   8 mend 2.46:   3.27 FIRST ZOOD GONE | window showed   0.72 | second started   3.19 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   9 mend 2.48:   3.22 FIRST ZOOD GONE | window showed   0.75 | second started   3.24 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   10 mend 2.50:   3.37 FIRST ZOOD GONE | window showed   0.72 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   11 mend 2.52:   3.30 FIRST ZOOD GONE | window showed   0.72 | second started   3.25 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   12 mend 2.54:   3.33 FIRST ZOOD GONE | window showed   0.75 | second started   3.30 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   13 mend 2.44:   3.27 FIRST ZOOD GONE | window showed   0.75 | second started   3.20 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   14 mend 2.46:   3.17 FIRST ZOOD GONE | window showed   0.72 | second started   3.19 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   15 mend 2.48:   3.26 FIRST ZOOD GONE | window showed   0.72 | second started   3.20 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   16 mend 2.50:   3.21 FIRST ZOOD GONE | window showed   0.72 | second started   3.22 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   17 mend 2.52:   3.36 FIRST ZOOD GONE | window showed   0.75 | second started   3.28 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   18 mend 2.54:   3.26 FIRST ZOOD GONE | window showed   0.73 | second started   3.28 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   19 mend 2.44:   3.26 FIRST ZOOD GONE | window showed   0.75 | second started   3.20 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   20 mend 2.46:   6.16 FIRST ZOOD GONE | window showed   0.73 | second started   3.20 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   21 mend 2.48:   3.23 FIRST ZOOD GONE | window showed   0.73 | second started   3.22 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   22 mend 2.50:   3.33 FIRST ZOOD GONE | window showed   0.76 | second started   3.27 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   23 mend 2.52:   3.29 FIRST ZOOD GONE | window showed   0.75 | second started   3.28 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   24 mend 2.54:   3.37 FIRST ZOOD GONE | window showed   0.75 | second started   3.30 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   25 mend 2.44:   6.28 FIRST ZOOD GONE | window showed   0.75 | second started   3.20 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   26 mend 2.46:   3.28 FIRST ZOOD GONE | window showed   0.75 | second started   3.23 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   27 mend 2.48:   3.27 FIRST ZOOD GONE | window showed   0.75 | second started   3.25 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   28 mend 2.50:   3.22 FIRST ZOOD GONE | window showed   0.71 | second started   3.22 (first ZOOD alive then: no) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   29 mend 2.52:   3.33 FIRST ZOOD GONE | window showed   0.76 | second started   3.29 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 0 | ZOOD still alive at the end: 
+   30 mend 2.54:   6.31 FIRST ZOOD GONE | window showed   0.71 | second started   3.26 (first ZOOD alive then: yes) | made 2 | handed to the old copy: 1 | ZOOD still alive at the end: 
+   edge4 done 12:39:52

@@ -1,0 +1,91 @@
+L160, the Windows library repair, 746f290a on 022db412 (branch own-libraries, by "Make ZOOD fast and light")
+Second judge, 2027-01-01. Everything here ran on Linux. NOTHING WAS TRIED ON WINDOWS, by me or by the builder.
+Tools and lists: /mnt/project-files/judge-finds/l160-judge2/ (probe.sh, the two lists taken from the Windows installer).
+
+What the repair does (read in the diff)
+- warraq-render/src/pdfium_backend.rs: PDFium is loaded only from the folder PDFIUM_LIB_DIR names, when that is a
+  full path and the library file is there. "Here" (the folder the app was started in) and the system's own search by
+  name are gone.
+- apps/desktop/src-tauri/src/core_bridge.rs: a build for people sets PDFIUM_LIB_DIR to the app's own folder or takes
+  it away; a folder named from outside counts only in a build made to be worked on.
+- src/lib.rs: the first line of run() calls SetDllDirectoryW("") on Windows, which takes the start folder off the
+  places Windows looks in for a library asked for by name (Microsoft's page "Dynamic-link library search order": "If
+  the lpPathName parameter is an empty string, then the call removes the current folder from the search order").
+- src/share.rs: mapi32.dll is loaded with LOAD_LIBRARY_SEARCH_SYSTEM32.
+
+1. The builder's two tests, before and after (measured)
+- warraq-render/tests/pdfium_library.rs with PDFium (six ways):
+    on 022db412 with the test file copied in: FAILED, "PDFium taken from elsewhere: ["nothing named", "named as here",
+    "known to the system", "another is named"]"
+    on 746f290a: ok (1 passed)
+- apps/desktop/src-tauri/tests/one_way.rs (it reads the host's source; compiled alone with rustc, the host itself
+  was not built by me):
+    against 022db412's source: a_library_is_loaded_from_a_folder_that_is_known FAILED; the other 4 pass
+    against 746f290a: 5 passed, 0 failed
+
+2. My own tries: a library planted beside the PDF, 15 ways (probe.sh; measured)
+The test program is started in a folder that holds a copy of libpdfium.so; LD_DEBUG=libs shows which file is really
+loaded and whether it was searched for by its name. "Wrong" = a library loaded from a folder not named in full.
+                                          before (022db412)            after (746f290a)
+  nothing named                           loaded ./libpdfium.so        none
+  named "."                               loaded ./libpdfium.so        none
+  named "./"                              loaded ./libpdfium.so        none
+  named as nothing                        none (20 places searched)    none, nothing searched
+  named "sub" (not in full)               loaded sub/libpdfium.so      none
+  named "../beside"                       loaded ../beside/...         none
+  named "~/x"                             none (16 places searched)    none, nothing searched
+  a folder in full with no library        none (16 places searched)    none, nothing searched
+  in full, but the library's own path     none (16 places searched)    none, nothing searched
+  the system's search path is here        loaded ./libpdfium.so        none
+  the same, another folder named          loaded by the system's path  none
+  the same, named "."                     loaded ./libpdfium.so        none
+  in full, through a link                 loaded                       loaded (a full path)
+  in full, with ".." inside               loaded                       loaded (a full path)
+  the folder in full (the app's way)      loaded                       loaded
+Before: 8 of 15 wrong, and 4 more searched the system by name. After: 0 wrong, and never a search by name.
+
+3. The engine's tests with PDFium at 746f290a (rule 4): 638 passed, 12 failed (measured). The 12 are the same 12 that fail
+at 022db412 (names compared with a command): they are the picture side of L145, repaired in 4f4e4411, which this branch
+does not hold. The two tests that need PDFium found it, with PDFIUM_LIB_DIR named in full.
+
+4. Every library the Windows program can ask for by name (measured on the newest Windows test installer, release
+windows-20261231-1032, built from b2fbbd67: it is the program BEFORE this repair; unpacked with 7-Zip, read with
+objdump and strings; lists in the shared folder)
+- The installer carries the program and no library at all (24 files: warraq-desktop.exe, an icon, PDFium's licence
+  texts, the installer's own parts).
+- Asked for when the program starts (its import table, 44 names): Windows' own libraries, and three that are not a
+  part of every Windows: MSVCP140.dll and MSVCP140_1.dll (Microsoft's C++ runtime, which comes with the "Visual C++
+  Redistributable", not with Windows) and directml.dll (in Windows since version 1903).
+- Named inside the program for a later load: pdfium.dll (this repair); mapi32.dll (this repair); dxcore.dll, uxtheme.dll,
+  shcore.dll, kernelbase.dll, dbghelp.dll, version.dll (Windows' own; the start folder came after Windows' folders
+  even before, and is now off the list); onnxruntime_providers_*.dll (11 names: ONNX Runtime 1.24.2, linked in; by its
+  source it loads them by the full path of the program's own folder, and the app asks for none of them: inferred, not
+  run); EmbeddedBrowserWebView.dll (WebView2's own, by the full path of Microsoft's runtime: inferred).
+- llama.cpp's own search for "ggml-*.dll" in the start folder is not in the program: no "GGML_BACKEND_PATH" and no
+  "ggml_backend_load" among its 374,834 pieces of text (measured).
+- Loaders in the Windows build by `cargo tree --target x86_64-pc-windows-msvc`: libloading comes in through cryptoki
+  (smart cards) and pdfium-render only; dlopen2, dlib and the old libloading are not in the Windows build.
+- Smart-card modules (signing.rs, module_path): a bare name is taken only from fixed system folders, anything else
+  must be a full path the person picked or under where system software is installed (read in the code).
+- Programs the host starts by a bare name: explorer.exe, powershell.exe, rundll32 (with url.dll). Rust's own look-up
+  for a bare program name does not look in the start folder (the app's folder, then Windows' folders, then PATH):
+  inferred from Rust's documented behaviour, not run on Windows.
+- The right-click extension (shell-ext) starts the app by its full path (read in the code).
+
+5. What the repair cannot cover: new row L172 (inferred from Microsoft's documented order, NOT tried on a PC)
+MSVCP140.dll and MSVCP140_1.dll are asked for by name BEFORE the program's first line runs, so SetDllDirectoryW in
+run() comes too late for them. Microsoft's order for such a name: the program's folder, Windows' folders, then "the
+current folder", then PATH. On a PC that has Microsoft's C++ runtime they are found in Windows' own folder and the
+start folder is never reached. On a PC without it (a Microsoft support answer of 2026 shows a Windows 11 PC where
+MSVCP140_1.dll was missing until the runtime was installed):
+  a) ZOOD does not start at all: "MSVCP140.dll was not found";
+  b) a file of that name beside a PDF opened by a double click would be loaded and run as ZOOD.
+Ways out, for the builder to choose: put the two runtime files in the app's own folder (searched first), link the
+C++ runtime into the program, or have the installer install Microsoft's runtime.
+The same holds for directml.dll on a Windows 10 older than 1903 (out of Microsoft's support since 2020).
+
+6. Not done
+- No run on Windows: whether a double click starts ZOOD in the PDF's folder, whether the repaired program starts and
+  draws (it must start with no pdfium.dll, drawing with our own reader), and the 45-second start check of the built
+  installer on GitHub's Windows are all owed. The commit carries [skip ci], so no Windows build of it exists.
+- The desktop host was not built by me on Linux (the builder built it and ran its 21 + 21 + 2 + 5 tests).

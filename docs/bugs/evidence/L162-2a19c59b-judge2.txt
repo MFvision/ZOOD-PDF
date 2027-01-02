@@ -1,0 +1,69 @@
+L162, second repair, judged at 2a19c59b (its commit 9d688195 inside) against 6f785859 (version 1.0 as joined)
+Second judge, 2027-01-02, 12:25 to 13:12 UTC. LINUX ONLY. Nothing ran on Windows or a Mac.
+Engine: the browser build (ours, no PDFium); the row is about the interface and the computer app's host, not the engine.
+
+What "before" is: 6f785859 holds NO repair of L162 (measured: 446312f4, the first repair, is in 6f785859..2a19c59b;
+the builder's note says 6f785859 holds it, which git does not show). So before = 1.0 without any repair.
+
+1. The third judge's 36 tests (its send-back of the first repair; /mnt/project-files/judge3/l162/, the desk test
+   with the host rule of 2a19c59b = j-l162-desk2.spec.ts)
+     before: 5 pass, 31 fail        after: 32 pass, 4 fail
+   The four, read one by one:
+   - desk2 "NO document open: Quit", 800 ms after typing: the details ARE kept; only its side expectation "the page
+     is asked" is false, because the details were written 300 ms after the last letter and nothing was left to ask
+     about. My tries below quit sooner.
+   - remove:39 and remove:48 (a profile removed, page left, "still there"): no longer so by design. The repair
+     answers the send-back with a line "... was removed. Undo" in place of a question (see 4 and the limits).
+   - j-l162:207 (a store that refuses): the test turns the refusal on after the browser had already kept the name
+     (a browser keeps at once). With the refusal on from the start (my test) it is said and the name stays on the card.
+
+2. The builder's browser tests (wallet.spec.ts, quit-unsaved.spec.ts of 2a19c59b)
+     before: 15 pass, 10 fail (the ten new ones)      after: 25 of 25
+
+3. Quit in the same breath as the last letter, no document open (my tests, the third judge's stand-in host with
+   typing_report; /mnt/project-files/judge-finds/l162-judge2/j2-l162.spec.ts)
+     quit 0, 60, 150, 250 ms after the last letter: the window is asked, the details are in the store when the host
+       has its answer (4 of 4)
+     quit 320 and 500 ms after: already kept, the window is not asked (2 of 2)
+     the store refuses: the window is asked, the answer is not "nothing unsaved", and the page says so
+     the store takes five seconds: the host does not hear "nothing unsaved" before the write is done
+     another letter typed while the first write is under way, then Quit: the last letter is kept
+   before the repair: all of these fail (nothing is kept).
+
+4. Undo after a removal (my tests, browser)
+     a profile removed: the line names it, stands where its Remove button was, in view; Undo puts all of it back
+       (phone, two addresses, bank account, own detail), kept after the app is opened again
+     the first of two addresses: back in its place        a bank account and an own detail: each back
+     a profile removed, a box of the other profile typed in, then Undo: both kept
+     a profile removed, Save pressed, then Undo: still offered, back and kept
+     an address removed, the other profile looked at and back: Undo still there, works
+     375 px wide: the line is in view, Undo works
+     in Arabic: the line reads «حُذف «شركة الاختبار».» with «تراجع», the profile comes back with its Arabic name
+     9 of 9. Pictures: profile-gone-en.png, profile-gone-ar.png, profile-gone-375.png in the same folder.
+   NOT put back (told, and entered as the new row named in the list):
+     two removals in a row (an address, then a bank account): only the last has its Undo; the address is gone
+     a profile removed and the page left (another page of Settings, Esc): gone for good, and nothing asked
+
+5. The real computer app, built here on Linux at e7bcde48 (2a19c59b plus L178), debug build, Xvfb, openbox,
+   gnome-keyring as the secret store, driven with xdotool (scripts in /mnt/project-files/judge-finds/l178-judge2/real/)
+     Settings > My details, no document open, a name typed (200 ms a letter), the window closed by the window
+     manager 150, 250 and 450 ms after the last letter: the app ended, the secret store holds the whole name, 3 of 3.
+   Seen once and not a person's speed: eleven letters sent by a program 25 ms apart and the window closed 6 ms
+   after the last: the store held the first four letters. The page of this slow build had shown only those four;
+   the others were still on their way to it. Not counted against the repair.
+   Not reachable here: Quit from the tray or the Mac's menu (no tray under Xvfb). That road is proven on the
+   stand-in (3) and by the host's own tests.
+
+6. The computer app's own tests at e7bcde48, run here: library 415 passed, 1 failed, 10 ignored (the one:
+   "an unreadable folder", which cannot pass as root; not of this change); quit 5 of 5, profile 11 of 11;
+   desktop_contract 21 of 21.
+
+7. Neighbours at e7bcde48 (browser): ai-device, ai-extras, break-forms, failures-are-told, learn-details,
+   quit-unsaved, scan-fill, shared-files, talk-form, wallet, ended-by-force: see the Log line for the counts.
+
+Verdict: PASSES WITH LIMITS at 2a19c59b, Linux only.
+Limits: only the last removal can be put back, and only until the page is left; nothing asks before a whole
+profile is removed (the project's design rule says "ask before anything that deletes"; the builder chose Undo).
+A box wiped by hand is kept as wiped. Quit from the tray was not tried in the real app. Not run on Windows or a
+Mac. The iPhone is not changed by this commit (the builder read that it keeps every letter; not judged here).
+L196 (two windows), in the same commit, is the third judge's row.

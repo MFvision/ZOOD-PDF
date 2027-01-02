@@ -1,0 +1,65 @@
+A37: two people's headings on one page of a form with REAL boxes (first judge, 12-31 22:58 UTC)
+Probe: /mnt/project-files/judge-finds/whose-gap/judge.two.test.ts (goes in packages/ui/src/ai/extras/, writes to JUDGE_OUT).
+It asks fillableFields (the route of My details and of Autofill on real boxes) which boxes are 'asked' (shown, not ticked).
+FREE = filled and ticked with the person's own (WalletFill.tsx:88, chosen = !asked; read in the code, not clicked through).
+Found by thread 'Fix iPhone autofill using wrong details'; measured here. Unit route, Linux.
+
+== at 84bbb986 (before A35's fixes)
+none	Owner / Tenant	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Tenant / Owner	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Owner / Insured	asked,asked,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+one 	Insured / Owner	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Buyer / Seller	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Applicant / Guarantor	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Owner / Applicant	asked,asked,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+BOTH	Policy holder / Insured	FREE,FREE,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+one 	Employee / Owner	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Owner / Buyer	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+BOTH	Patient / Insured	FREE,FREE,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+none	Owner / Driver	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	المالك / المستأجر	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	المالك / المؤمن له	asked,asked,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	المؤمن له / المالك	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المشتري / البائع	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	مقدم الطلب / الكفيل	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	المالك / مقدم الطلب	asked,asked,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المالك / المشتري	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المالك / السائق	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	الموظف / المالك	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+BOTH	المريض / المؤمن له	FREE,FREE,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+BOTH	حامل الوثيقة / المؤمن له	FREE,FREE,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المستفيد / المالك	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+both people's boxes free to be filled with the person's own: 4 of 24
+
+== at cb244a63 (A35's second fix, passed)
+none	Owner / Tenant	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Tenant / Owner	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Owner / Insured	asked,asked,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+one 	Insured / Owner	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Buyer / Seller	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Applicant / Guarantor	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+one 	Owner / Applicant	asked,asked,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+BOTH	Policy holder / Insured	FREE,FREE,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+one 	Employee / Owner	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	Owner / Buyer	asked,asked,asked,asked	Name:|Mobile:|Name:|Mobile:
+BOTH	Patient / Insured	FREE,FREE,FREE,FREE	Name:|Mobile:|Name:|Mobile:
+one 	Owner / Driver	FREE,FREE,asked,asked	Name:|Mobile:|Name:|Mobile:
+none	المالك / المستأجر	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+BOTH	المالك / المؤمن له	FREE,FREE,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+BOTH	المؤمن له / المالك	FREE,FREE,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المشتري / البائع	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	مقدم الطلب / الكفيل	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	المالك / مقدم الطلب	asked,asked,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المالك / المشتري	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	المالك / السائق	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	الموظف / المالك	FREE,FREE,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+BOTH	المريض / المؤمن له	FREE,FREE,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+one 	حامل الوثيقة / المؤمن له	asked,asked,FREE,FREE	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+none	المستفيد / المالك	asked,asked,asked,asked	الاسم:|رقم الجوال:|الاسم:|رقم الجوال:
+both people's boxes free to be filled with the person's own: 5 of 24
+
+Reading: on a scan the same label twice is always shown unticked (blankOffers.offersFor, said.get(label) === 1).
+The real-box route has no such rule, so where both headings may be the filler (insured with owner, patient or
+policy holder) the same name and mobile go under both, ticked. 4 of 24 pairs before, 5 of 24 now: «المالك» with
+«المؤمن له» is new with the fix (Owner counts as the filler), «حامل الوثيقة» with «المؤمن له» is cured by it.
+Often the two are one person, so it is not always wrong; it is never safe to tick both.

@@ -1,0 +1,16 @@
+== present.spec on 3ff0143b
+  ✓  1 e2e/present.spec.ts:16:1 › Present shows the page full screen, turns with the keys, blacks out, and ends with Esc (1.9s)
+  ✘  2 e2e/present.spec.ts:96:3 › slides made by an AI tool, on a screen at 200% › Present shows them at once, sharpens them, and the black screen goes both ways (8.9s)
+  ✘  3 e2e/present.spec.ts:120:3 › slides made by an AI tool, on a screen at 200% › from the phone too, while the phone asks for pictures of its own (9.7s)
+  ✘  4 e2e/present.spec.ts:145:1 › a page that cannot be drawn says so on the screen, and the others still show (31.6s)
+    Error: expect(received).toBeGreaterThan(expected)
+    Expected: > 0.5
+    Received:   0
+    Error: expect(received).toBeGreaterThan(expected)
+    Expected: > 0.5
+    Received:   0
+    Error: expect(locator).toBeVisible() failed
+    Expected: visible
+    Error: element(s) not found
+  3 failed
+  1 passed (55.2s)

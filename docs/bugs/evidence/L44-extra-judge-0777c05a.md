@@ -1,0 +1,10 @@
+## L44: a heading close over a table, and the first cell under it (0777c05a, on top of 0d0f6959)
+
+Judged 2027-01-01 04:25 to 05:25 UTC. Linux only: engine and web build. Evidence: `l44-own/`.
+
+**Ready line.** **L44 PASS at 0777c05a.** Builder's 5 tests: all 5 fail with the code of 0d0f6959, all pass now. Engine: 937 pass, 0 fail, 7 ignored (41 programs of core, pdf, text and render). Browser 79 of 79 (edit-pdf, edit-font, export, export-office, convert-quality, added-text, edit-underline, text-in-history). Own: 336 pages, two tables each, 7 kinds of heading (larger, smaller, the same size, bold or not, touching or far), tables with all lines, with row lines only and with none, titles of one and two lines, 6 fonts, Arabic and English. In Edit text a heading was joined to a cell on 24 pages, now on 1; in Word and Excel a heading stood in a cell with other words on 161, now on 112, all of them new fault 14, which is older; cells not whole 273, now 224. Page by page nothing is newly wrong. Earlier pages hold: 152 of 152 whole, 90 pages none newly cut, 554 corrections damage 16 as before. The PDFs of the repository read the same. Also better: on Chrome's variable fonts a corrected bold heading stays bold (6 of 6, before 0 of 6, `col.png`).
+**Limits:** the three in the builder's note. In tables without any lines, a second table's heading becomes a row of its own in one table (88 pages; on 49 of them it was inside a cell before). The one joined heading left: `ar-LiberationSans-under-one-plain`. Not run on Windows, Mac or iPhone.
+
+## New faults (no number yet)
+
+16. **(people will meet it, rarely)** Library: a hit at page 3 whose file now has fewer pages (the file became shorter after the Library read it, or another file was picked for it) opens, and the next file opened goes to page 3 by itself. Found by the third judge, seen here too at e3f1c92c: one page for the hit, then a 50-page file 6 s and 25 s later stood on "Page 3 of 50" both times (2,443 px down). The same before L55 (the third judge's run). L55 covers files that do not open, not this. `l55-own/bt-l55.spec.ts` (M), `/mnt/project-files/judge3/l55/`.

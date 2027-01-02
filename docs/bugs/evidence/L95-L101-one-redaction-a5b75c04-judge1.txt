@@ -1,0 +1,51 @@
+L95 (a word redacted in a coloured table cell takes the cell's colour away) and
+L101 (a picture that only the redacted page drew stays whole in the file when other pages name it)
+The first judge's explicit word on the two rows inside the one-redaction piece.  Written 2027-01-01 09:27 UTC.
+PASS for both at a5b75c04 (branch one-redaction).  Linux only, the engine (native tests, and WebAssembly in node).
+
+Commits:  5c0d7623 the tests ("a cell's colour stays behind a redacted word, and a picture other pages only name goes"),
+          c0883eb2 the repair, a5b75c04 the tip that was judged for L68 and L76 by the computer extra judge.
+          "Before" here is 5c0d7623 (tests, no repair); "after" is a5b75c04.
+
+1. The builder's tests (cargo test -p warraq-pdf, Rust 1.100.1)
+   before  357 passed, 2 FAILED:  a_picture_that_other_pages_only_name_does_not_stay
+                                  a_plain_shape_that_reaches_out_from_under_a_mark_stays_or_is_cut_off_at_it
+   after   370 passed, 0 failed
+
+2. L95, the third judge's table (/mnt/project-files/judge3/l71/table/t1.pdf; "price" in "Unit price", «الوحدة» in «سعر الوحدة»),
+   redacted through redact.apply, the saved page drawn by PDFium and the dots of each fill colour counted (l95.py)
+                       the black box     the cell's colour lost     answer's "paths"
+   before  price       435 dots          1,208 of 5,134 dots        1   (the whole cell's colour gone)
+           الوحدة       544 dots          1,308 of 4,212 dots        1
+   after   price       435 dots            218 of 5,134 dots        0   (less than the box itself covers)
+           الوحدة       544 dots            355 of 4,212 dots        0
+   The other three fill colours of the page lose no dot either way.
+
+3. L101, 13 files of my own (make_l101.py): page 1 draws a picture whose bytes are the word SECRETPIXELS 400 times;
+   page 2 only names it (nine ways: a shared list, a packed picture, one page alone, two lists with one picture list,
+   a list handed down by the pages node, named twice, three pages, inside a form that is never drawn, drawn on page 1
+   through a form) or really draws it (four ways: in its content, through a form, in a stamp, as a background).
+   The picture redacted whole, then its upper left quarter; the word counted in the saved file, raw and in every stream.
+                                  before (5c0d7623)                         after (a5b75c04)
+   whole, "must be gone" (9)      8 WRONG: all 400 still in the file        9 right: 0 left
+                                  (right only for the page alone)
+   whole, "must stay" (4)         4 right                                   4 right: 400 left, page 2 as before
+   a quarter, "must be gone" (9)  8 WRONG: 700 (the old picture whole       9 right: 300 (only the copy with its
+                                  beside the new copy)                      quarter painted out)
+   a quarter, "must stay" (4)     4 right                                   4 right: 700, page 2 as before
+   Page 1 changes in every case; page 2 looks the same in every case (drawn by PDFium, dot for dot).
+
+Not done: nothing in the app by clicking (the computer extra judge did that for the piece: 103 of 103), nothing on
+Windows, a Mac or an iPhone.  My first "after" engine build failed because two of my own builds shared one build folder;
+it was built again alone, and the numbers above are from that build.
+Files: /mnt/project-files/judge-finds/l95-l101/ (make_l101.py, files/, redact.mjs, look.py, l95.py).
+
+Added 2027-01-01 09:40 UTC.  Made sure of the engines.
+At 09:30 UTC I found that one build folder shared by two of my worktrees can hand back a crate the other tree built
+(cargo takes it for fresh).  The WebAssembly engines of sections 2 and 3 had been built in such a shared folder.
+So both engines were built again in a worktree and a build folder that nothing else ever used (wt-d, 5c0d7623 and
+a5b75c04), and sections 2 and 3 were run again:
+   the numbers are the same in every line (before: paths 1, 1,208 and 1,308 dots lost, 8 and 8 wrong;
+   after: paths 0, 218 and 355 dots lost, 0 and 0 wrong), and
+   all 52 saved files (13 files, whole and part, before and after) are the same byte for byte as with the first engines.
+Section 1 (the native tests) was never in doubt: it ran in one worktree only.

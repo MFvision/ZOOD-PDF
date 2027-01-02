@@ -1,0 +1,64 @@
+L125, the repair at 23826e5f (tests b1bfed20, fix 6f481c93, a mend of one unit test 23826e5f; on PR 169's branch, before = fb8b479e)
+Fourth judge, 2027-01-01 10:40 to 13:08, and 2027-01-02 11:03 to 11:16 UTC. Linux only. The engine natively (Rust 1.101.0, the machine's own, where CI pins 1.100.1; release) and as WebAssembly in Node;
+the saved files read by PDFium (pypdfium2), poppler (pdfinfo, pdftotext) and pypdf. Nothing on Windows, a Mac or a phone.
+Only these three commits were judged. L108's work on the same branch was sent back by another judge and is not part of this.
+
+VERDICT: PASS, with two limits written in the row (both made-up files only). Join b1bfed20 + 6f481c93 + 23826e5f together,
+never 6f481c93 without 23826e5f (one of its own unit tests fails there, see 1).
+
+1. The fault's own tests, step by step (packages/core, cargo test --release)
+   damaged_pages (warraq-core):  b1bfed20 (tests on the old code)  19 passed, 2 FAILED:
+                                   a_wrong_length_ends_the_page_where_the_screen_ends_it
+                                   what_is_protected_is_whole_whatever_byte_it_ends_in
+                                 6f481c93  21 passed, 0 failed
+                                 23826e5f  21 passed, 0 failed; the whole file 100 more times: 0 failed
+   warraq-pdf (all its tests):   b1bfed20  354 passed, 0 failed
+                                 6f481c93  354 passed, 1 FAILED (mend::tests::a_word_joined_to_letters_does_not_end_the_data:
+                                           the builder's own slip, mended by the next commit)
+                                 23826e5f  355 passed, 0 failed
+
+2. The whole engine, cargo test --release --workspace at 23826e5f: 51 groups, 1,100 passed, 1 failed, 7 ignored.
+   The one failure is a time limit, not a wrong answer: hostile.rs, hand_made_nasties_never_panic_hang_or_balloon,
+   "a table of eight thousand cells (its text): took 16.19 s" while four other jobs of mine ran on the four cores.
+   The same test alone, turn by turn, on the build before (b1bfed20) and after (23826e5f):
+      beside three other jobs of mine (01-01 13:04 and 13:07):  before FAILED, "took 16.28 s";  after FAILED, "took 16.07 s"
+      on the idle machine (01-02 11:03 to 11:16), two turns each:  before passed, passed;  after passed, passed
+   So the time limit is missed by the build before the repair as much as by the build with it, and only on
+   a crowded machine: it is not this repair's doing. The page itself came with 40e2c15a, which the base already has.
+
+3. My own tries. Damaged files of nine folders (522 files), each through 13 tools, every result compared with what
+   PDFium shows of the damaged file (table by j.l34.test.ts and brief5.py; files in /mnt/project-files/judge4/l66/ and
+   /mnt/project-files/judge4/l125/):
+      zfiles (50 files, the row's own: a length 9 or 10 too long, "endobj" or "endstream" in the data)   23 lines better
+      rfiles (300 files, new for this repair: lengths wrong by 1 to 4,000 bytes, with and without those words)  92 lines better
+      hfiles 34, nfiles 6, mfiles 13, kfiles 14, l34 40, l40g 30, l40e 33 files                              0 lines change
+   No letter of any table is worse. "Read otherwise than the screen" fell from 17 to 0 (zfiles) and from 65 to 0 (rfiles).
+   What is left in both tables is one old artefact of my table, the same before (a turned page compared by its picture).
+
+4. Nothing else changes.
+   Every sample PDF of the repository and my odd files, drawn and read (sweep): 0 of 1,120 lines differ; 73 s against 72 s.
+   A damaged copy of a real file must be read and drawn as the sound file (prop.mjs): set l (447 copies) 0 differences on
+   both builds; sets t (681) and x (453): 9 whole pages differ on both builds, the same nine; only before 0, only after 0.
+   What ZOOD SAVES from a damaged copy (five steps: a page turned, a page deleted, saved twice, a text layer, a footer) must
+   read, in PDFium and poppler, as what it saves from the sound file (saved.mjs, cmp.py):
+      set l   38 differences before and 38 after, the same 38 (see 6)        set m   0 and 0 (3,976 tries)
+      set p   0 and 0 (3,126)      set u   0 and 0 (3,165)      set t   0 and 0 (2,985)      set x   0 and 0 (2,788)
+   (18,000 tries in all; no crash; refusals the same on both builds)
+   Time: 23 files made to take long (mk_time.py): none stopped, none over 0.5 s on either build.
+
+5. The limits (both made-up files only; they get their own row)
+   a. Past about 16 KB of false "endstream" words inside the data the engine reads as before the repair: up to 1,400
+      false ends (15.4 KB) it now reads what the screen shows, from 1,500 (16.5 KB) it reads as before (time2-*.txt).
+   b. The builder's own word: 3 of its 6,000 random files, with the words "9 0 obj" inside the data, still differ.
+
+6. Found beside it, old, the same on both builds, not this repair's doing (its own row):
+   from a copy whose index is wrong and whose objects are packed in object streams (t029, t030, t048, t061 of set l)
+   ZOOD saves a file that poppler ("Invalid XRef entry 11 ... Couldn't find trailer dictionary") and pypdf ("Cannot find
+   Root object") cannot open, though both open the damaged copy itself; PDFium and ZOOD open it. Reading the saved file:
+   a NEW index without /Prev that lists only the objects standing by themselves (52 of 203: /Index [0 2 10 1 78 46 200 3])
+   and none of those inside an object stream, /Root 11 0 R among them. Saved from the sound file, ZOOD appends a small
+   index with /Prev and every reader opens it.
+   Reproduce: /mnt/project-files/judge4/l125/unreadable/unreadable.sh <core-wasm dir> t029.all.pdf <out dir>
+   The fifth file (t052.all) is another thing: pictures of pages 11 to 14 differ in 16 to 32 dots from the sound file's.
+
+How to run again: /mnt/project-files/judge4/l125/ (l125.sh and the others, brief-*.txt, time*.txt), /mnt/project-files/judge4/l66/.

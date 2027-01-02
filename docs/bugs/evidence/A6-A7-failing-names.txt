@@ -1,0 +1,6 @@
+a field that asks for something else about a document or the company > Company address
+a field that asks for something else about a document or the company > Company email
+a field that asks for something else about a document or the company > عنوان الشركة
+a field that asks for something else about a document or the company > هاتف الشركة
+a label "Constructor" does not stop the whole fill
+a manager's name or an emergency number typed in a form is not offered, ticked, as my own

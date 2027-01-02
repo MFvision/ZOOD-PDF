@@ -1,0 +1,56 @@
+D5 (a dragged text losing a letter at the page's edge), second judge, 2026-12-31, Linux only
+===========================================================================================
+
+Bundle /mnt/project-files/fix-branches-1231/three-repairs-24c9c6c8.bundle, branch
+batch/three-repairs on version 1.0's 5af4d341. D5: tests 996bc607, repair bc7a3941 (interface
+only: blockGeometry.ts). The engine was built once at 24c9c6c8 and used for every build below
+(no engine file differs between 996bc607 and 24c9c6c8).
+
+1. The repair's tests, before and after
+   packages/ui: vitest run src/edit/blockGeometry.test.ts
+     996bc607: 3 failed (stops a hair inside the edge; still on the page once the file has
+               rounded its place; knows when the words would run off the page)
+     24c9c6c8: 37 passed
+   apps/web: playwright test e2e/added-text.spec.ts -g "edge of the page"
+     996bc607: 2 failed ("a line dragged to the edge ... keeps every letter for every reader",
+               "a line pushed on against the edge ... one Undo brings it back"), 1 passed
+     24c9c6c8: 3 passed (but see 4)
+
+2. My own probe (e2e/j-d5.spec.ts, read.py; /mnt/project-files/judge-finds/d5/)
+   The page's own texts of the tester's six files (ar5, en5, rot90, rot180, rot270, crop), four
+   texts a page, each dragged far past the left, right, top and bottom edge three times, the
+   file saved after every drag: 208 saves a build. Every saved page read with poppler, MuPDF
+   and PDFium; a save counts when a character of the original page is no longer read.
+     996bc607: poppler 15 saves (rot270: 8 at the top, 7 at the bottom), MuPDF 12, PDFium 0
+     24c9c6c8: poppler 0,                                               MuPDF 12, PDFium 0
+   MuPDF's 12 are the cropped file, left and right, the same before and after: that page's own
+   text starts outside its crop box in the file as it came ("Employment" is read "mployment"
+   before anything is moved), and MuPDF reads only what is inside the box.
+
+3. Neighbours on 24c9c6c8
+   added-text, edit-pdf, edit-font, typed-on-page, text-in-history, undo, editor, view-text:
+   119 passed, 1 failed. The one is the repair's own added-text.spec.ts:541, see 4.
+
+4. NEW FAULT, from the next repair on the branch (D7's, 24c9c6c8), row D8
+   added-text.spec.ts:541 alone on 24c9c6c8: fails 1 of 12 on a busy machine and 3 of 20 on a
+   quiet one: after one Undo the line is still 56 px from where it began.
+   Probe e2e/j-d5u.spec.ts ("JUDGE undo steps after pushes"), the turned invoice's line
+   "شركة زود للتقنية", which stands 56 px below the page's top edge, pushed up by its own
+   height (119 px); the place after the pushes, then Undo pressed until it is off:
+     two pushes with 2 s between, 24c9c6c8:   10 of 10 at the edge (-56), one Undo step
+     one push then the arrow keys, 24c9c6c8:  10 of 10 at the edge, one Undo step
+     two pushes back to back, 20 tries each:
+       996bc607 (before both repairs): -56 in 20; a second Undo step that changes nothing in 5
+       bc7a3941 (D5's repair):         -56 in 20; one Undo step in 20
+       24c9c6c8 (D7's repair on top):  -112 in 3 of 20, with two Undo steps; right in 17
+   At -112 the line is 56 px past the page's edge. The saved file
+   (pushed-off-the-page-24c9c6c8.pdf; off-1.png beside on-1.png) shows it cut: "العميل: شرك"
+   is off the page and only "ة زود للتقنية" is left on it.
+   So: D5's repair holds on its own commit; with D7's repair a text taken up again at once is
+   limited by the place it had before the first move (the judge's guess, not proven).
+
+5. Reported by the builder, not reproduced here (row D9)
+   Two vowelled Arabic lines lose their last haraka at the edge in 6 of 605 saves, before and
+   after: the font draws that mark from about 1 point off the page.
+
+Not tried: Windows, 200% scaling, Mac, the desktop app, a touch screen.

@@ -1,0 +1,6 @@
+== soft_masks with soft_mask.rs of 3ff0143b
+test a_fade_to_nothing_fades ... FAILED
+test a_gradient_heading_is_letters_and_not_a_bar ... FAILED
+thread 'a_fade_to_nothing_fades' (22877) panicked at warraq-core/tests/soft_masks.rs:43:5:
+thread 'a_gradient_heading_is_letters_and_not_a_bar' (22878) panicked at warraq-core/tests/soft_masks.rs:27:5:
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.55s

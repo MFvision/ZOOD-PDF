@@ -1,0 +1,71 @@
+L60: Edit text: a corrected line is not seen where the words are shown as drawings (Google Docs, older Chrome,
+Chrome's titles with running colours)
+Third judge, 2027-01-01. Linux only: the engine as WebAssembly in node, the web app in Chromium, the engine's own
+tests natively. Not tried on Windows (his screen is at 200%), a Mac or an iPhone.
+
+Judged: bd008da7 (branch fix/unseen-words in /mnt/project-files/fix-branches-1231/unseen-words-bd008da7.bundle),
+which stands on d8f57663 (the repair) and ab1399e5 (its tests alone), on 83357312 ("before").
+Everything below was run on d8f57663 first and again on bd008da7; where only one is named, it says so.
+
+1. Its own tests, before and after
+   ab1399e5: edit_unseen 0 passed, 9 failed; edit_ground 4 passed, 1 failed.
+   d8f57663: 9 of 9 and 5 of 5; warraq-pdf 352 passed; warraq-core whole 536 passed, 0 failed.
+   bd008da7: 9 of 9 and 5 of 5; warraq-pdf 352 passed; warraq-core whole 536 passed, 0 failed (clean run).
+   bd008da7, optimised: the made-to-break suite (tests/hostile.rs) 8 of 8 in 265 s.
+   Browser, apps/web/e2e/edit-unseen.spec.ts: 2 failed with the engine of 83357312, 2 passed with d8f57663.
+   (A first native run on bd008da7 shared its build folder with another tree's tests and is thrown away.)
+
+2. Every text of a page corrected through the engine (one letter changed), saved, and looked at
+   Tools: /mnt/project-files/judge3/l60/fix-all.mjs (the replacement face chosen as the app chooses it) and see.py
+   (poppler and PDFium pictures at 100 dpi and pdftotext: GONE, NOT SEEN = the page looks as before, less ink,
+   other harm = dots changed away from the line).
+   a. The whole Google Docs guide of the corpus (32 pages, 530 corrections):
+        before:   2 gone (page 1 «الحد الأقصى 500 محرف.», page 21), 1 not seen (page 11), 7 less ink, 520 right
+        d8f57663: 7 less ink, 523 right        bd008da7: the same
+      The seven "less ink" are the same seven before and after: a lighter replacement face, all seen.
+   b. 38 pages of my own (mk-unseen.py, mk-chrome.mjs, mk-chrome2.mjs: words written unseen over shapes, over a
+      picture, inside a form, one shape for a whole line, on a coloured band, bold in the middle of a line, a bitmap;
+      Chromium titles with running colours in English and Arabic, two lines, a dark band, in mid-line): 196 corrections.
+        before:   47 gone, 10 not seen, 1 gone in one reader, 138 right
+        d8f57663: 190 right, 2 less ink, 4 other harm      bd008da7: the same
+      THE 196 FILES SAVED BY d8f57663 AND bd008da7 ARE BYTE FOR BYTE THE SAME.
+      The six left: the Arabic title that comes thin (row L80's limit, the same for a plain bold title before the
+      repair) and hairlines at the edge of the old masked picture that go with it (nothing of the page is lost).
+   c. Other files of the corpus: a scan with a text layer is the same before and after; the fixer's two pages
+      (words-as-shapes, gradient-titles) 7 gone or not seen before, none after.
+
+3. In the app, by clicking (j-l60.spec.ts, cases.json, cases2.json; sheets of before | old engine | repair)
+   39 cases (22 + 17): open, Edit text, change a word, Ctrl+Enter, Save, then the saved file drawn by poppler and
+   PDFium and read by pdftotext. With the engine of 83357312 the lines vanish, stay as they were or are printed
+   over; with d8f57663 every one is seen, saved and read, and the running colours are kept. On bd008da7 all 39
+   pass again, and the 22 + 17 saved files are drawn and read the same as those of d8f57663 (app-same.py): 39 of 39 the same.
+   Save pressed 0, 60 and 200 ms after applying (3 cases, 5 times each delay): d8f57663 45 of 45 right; bd008da7 45 of 45 right, and the 45 files
+   are drawn and read the same as those of d8f57663.
+   Neighbouring browser specs (edit-pdf, edit-font, edit-looks, edit-underline, editor, save-integrity, lifecycle):
+   d8f57663 76 passed; bd008da7 with edit-unseen: 78 passed (8.0 m).
+
+4. Move, delete, correct twice, correct then move, move then correct, larger (ops.mjs, ops-see.py; 282 tries, 9 pages)
+   before:   66 not right (not seen after a move or a second correction, still seen after delete, left behind)
+   d8f57663: 273 right, 6 refused, 3 flagged        bd008da7: the same
+   The 6 are honest refusals (E_PICTURE) on my page whose shapes stand at the end of the page, away from their
+   words; the 3 are white words moved onto white paper, the same before.
+
+5. Nothing else is read differently
+   192 sample files, 2,460 texts: read the same by 83357312 and d8f57663, and by 83357312 and bd008da7.
+
+6. Files made to waste time (mk-hostile.py, 8 files; read, correct, save in node)
+   No file is slower with the repair than before it (60,000 shapes each with a word: read 2.6 s before, 3.6 and
+   3.0 s after; 20,000 letters each in its own state: correct 1.3 s before, 0.7 s after). Three are slow before
+   and after alike and are row L85 (30,000 unseen words in one place, 1,500 masked pictures, one shape of 2
+   million steps). The fixer's own slow case (twenty thousand letters under sixty-four states in each of twelve
+   groups) is in the suite that now passes 8 of 8.
+
+Limits, all seen and written in the row
+ - Where the shape does not stand right before its words, a move or a larger size is refused ("part of a picture"),
+   and a correction there comes upright and regular.
+ - Shapes of ordinary weight that lean come back leaning and heavy (my made-up page; the real guide looks right,
+   though its corrected line comes in Amiri because the page's font is not one the app knows).
+ - A bold Arabic title from Chrome comes thin after a correction (row L80, old).
+ - The fixer's own: a title that is a clip (7 Tr) is not read at all (old); a shadowed title keeps its shadow.
+
+Verdict, 01-01 07:21 UTC: PASS at bd008da7 with the limits above. Linux only.

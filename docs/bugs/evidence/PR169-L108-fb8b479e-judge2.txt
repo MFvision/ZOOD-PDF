@@ -1,0 +1,114 @@
+L108 (column titles of several lines in a table without lines), second repair: PR 169 at fb8b479e
+(failing tests b3b279d0). Second judge, 2027-01-01 10:26 UTC. Linux only, the engine built to
+WebAssembly, op export.tables (what PDF to Excel and to Word fill their tables from).
+Taken from the queue of the judge "Break-test opening, saving and converting" at its word (09:58 UTC).
+
+VERDICT: SENT BACK. The repair mends most of the fault and the 18 tables the first repair broke are
+right again, but ordinary tables that were right come out wrong: 14 of my 1,320 fresh ones, 6 of them
+plain Word tables whose first column holds a name of two lines.
+
+Engines (each in its own build folder; two built into one folder came out as the same file)
+  before = fb8b479e with only the two L108 repairs taken out (tables.rs, tables/columns.rs, headed.rs
+           from b1415b7d, titled.rs gone): the join d9d3a59a did not touch table code
+           (git diff b44d48d9 d9d3a59a -- warraq-core/src/tables* is empty). b1415b7d itself gives the
+           same counts on every set.
+  first  = b44d48d9 (the first repair, sent back by the other judge)
+  after  = fb8b479e
+
+The builder's tests (cargo test -p warraq-core --lib tables::)
+  fb8b479e: 65 passed, 0 failed.
+  the same with b3b279d0's columns.rs and titled.rs: 62 passed, 3 failed
+  (broken::a_row_of_units_under_the_titles_is_a_row, a_name_of_two_lines_at_the_foot_of_its_row_stays_there,
+   a_row_of_words_with_a_name_of_two_lines_is_no_row_of_titles).
+
+How a page is scored (judge-finds/l108-judge2/scj.mjs, as the other judge's sc.mjs): a row is right when
+export.tables gives one row, or one line, with the same cells; a page is right when every row is,
+the line of words over the table too.
+
+The other judge's 1,180 tables (Chrome; its mk.cjs seed 77123 and mk-big.cjs seed 4242421, made again here)
+  all: pages 1180, right before 284, after 441, right made wrong 0, fewer rows right 4, more rows right 347
+    long          pages 208  right before   9  after  79  right made wrong  0  fewer rows right  0
+    long+name     pages  28  right before   0  after   9  right made wrong  0  fewer rows right  1
+    long+part     pages  28  right before   0  after   6  right made wrong  0  fewer rows right  1
+    one+words     pages 208  right before  73  after  98  right made wrong  0  fewer rows right  0
+    one+allwords  pages 208  right before  66  after  90  right made wrong  0  fewer rows right  0
+    cats          pages  28  right before   4  after   4  right made wrong  0  fewer rows right  0
+    twohead       pages  28  right before   9  after  13  right made wrong  0  fewer rows right  0
+    bodywrap      pages  28  right before   5  after   7  right made wrong  0  fewer rows right  0
+    wordsthen     pages 208  right before  69  after  75  right made wrong  0  fewer rows right  0
+    list          pages 208  right before  49  after  60  right made wrong  0  fewer rows right  2
+My Chrome tables, 640 (mkown.cjs, seeds 20270101 and 918273)
+  all: pages 640, right before 284, after 423, right made wrong 6, fewer rows right 8, more rows right 175
+    first2-bot    pages  40  right before  12  after  12  right made wrong  0  fewer rows right  0
+    first2-top    pages  40  right before  21  after  18  right made wrong  3  fewer rows right  4
+    first2-some   pages  40  right before  14  after  15  right made wrong  0  fewer rows right  0
+    cap1          pages  40  right before  40  after  40  right made wrong  0  fewer rows right  0
+    cap1-bold     pages  40  right before  40  after  40  right made wrong  0  fewer rows right  0
+    list2         pages  40  right before  40  after  40  right made wrong  0  fewer rows right  0
+    list-names    pages  40  right before  22  after  20  right made wrong  2  fewer rows right  2
+    t2            pages  40  right before   0  after  29  right made wrong  0  fewer rows right  0
+    t3            pages  40  right before   0  after  19  right made wrong  0  fewer rows right  0
+    t2-first2     pages  40  right before   0  after   9  right made wrong  0  fewer rows right  0
+    t2-mixed      pages  40  right before  22  after  37  right made wrong  0  fewer rows right  0
+    serial        pages  40  right before  16  after  17  right made wrong  0  fewer rows right  1
+    note-last     pages  40  right before  16  after  18  right made wrong  1  fewer rows right  1
+    total         pages  40  right before   0  after  32  right made wrong  0  fewer rows right  0
+    under         pages  40  right before   1  after  37  right made wrong  0  fewer rows right  0
+    plain         pages  40  right before  40  after  40  right made wrong  0  fewer rows right  0
+My Excel sheets printed by LibreOffice, 360 (mkx.py, seeds 20270101, 918273, 5550123)
+  all: pages 360, right before 170, after 239, right made wrong 2, fewer rows right 2, more rows right 113
+    xt            pages  72  right before   0  after  49  right made wrong  0  fewer rows right  0
+    xtfirst       pages  72  right before   0  after  20  right made wrong  0  fewer rows right  0
+    xfirst        pages  72  right before  28  after  29  right made wrong  1  fewer rows right  1
+    xplain        pages  72  right before  70  after  69  right made wrong  1  fewer rows right  1
+    xlist         pages  72  right before  72  after  72  right made wrong  0  fewer rows right  0
+My Word tables printed by LibreOffice, 320 (mkw.py, seeds 20270101 and 918273)
+  all: pages 320, right before 174, after 236, right made wrong 6, fewer rows right 7, more rows right 83
+    wfirst        pages  64  right before  35  after  29  right made wrong  6  fewer rows right  6
+    wt            pages  64  right before   3  after  49  right made wrong  0  fewer rows right  0
+    wtfirst       pages  64  right before   8  after  30  right made wrong  0  fewer rows right  1
+    wplain        pages  64  right before  64  after  64  right made wrong  0  fewer rows right  0
+    wcap          pages  64  right before  64  after  64  right made wrong  0  fewer rows right  0
+ALL 2,500: right before 912, after 1339, right made wrong 14, fewer rows right 21, more rows right 718
+
+The 18 tables the first repair broke (judge-finds/fifth-judge/l108/worse/, 34 files, 18 right before):
+  right before 18, first repair 0, after 18. Of the other 16, 3 have fewer rows right than before
+  (long+name-en-13, long+part-en-11, big-list-en-16), none of which was right before.
+
+Pages of other files: export.tables of 1,154 pages of 472 PDFs (every PDF kept in the repository, and
+the table pages of the other judge's h34, l116, l62 to l110 and my j28 folders), before against after:
+2 differ, both the repair's own fixtures (convert-quality/long-titles-ar.pdf and -en.pdf). sweep.mjs, cmp-sweep.py.
+
+WHAT IS GOOD (the fault itself, titles that run over several lines)
+  Excel sheets through LibreOffice: 0 of 72 right before, 49 after; with names of two lines too 0, then 20 of 72.
+  Word tables: 3 of 64 before, 49 after. Chrome tables: 0 of 40, then 29; with a line under the titles 1, then 37 of 40;
+  with a row of totals 0, then 32 of 40.
+  Still wrong after (not worse than before, the leftover of the fault): 23 of the 72 sheets. In them a title
+  of three lines stands beside titles of two, and its first line stays a row of its own ("Number of"), or the
+  words of one title go to its neighbour ("Number of late payments moved in this year | Date the tenant").
+
+WHAT WENT WRONG: 14 tables right before, wrong after (judge-finds/l108-judge2/worse/, worse.json holds
+what was typed, what came out before and after; the .docx and .xlsx are beside the PDFs)
+  node scj.mjs worse before=<engine> after=<engine>   gives: before 14 of 14 pages and 108 of 108 rows, after 0 of 14 and 52 of 108.
+  a) 11 are new with the second repair (the first repair had them right): rows whose first cell holds a
+     name of two or more lines, set at the top of the cell as Word and a web page set it, come apart:
+       typed : Corner shop facing the main street | Empty | 9,113 | 20%
+       before: the same, one row
+       after : "Corner shop facing | Empty | 9,113 | 20%" and a second row "the main street"
+     6 plain Word tables with titles of one line (wfirst-en-0, -9, -11, -13, -18, -19: 35 of 64 such tables
+     were right before, 29 after), 3 Chrome tables (first2-top-en-9, first2-top-ar-0, first2-top-ar-6:
+     21 of 40 before, 18 after), 2 lists of names without titles (list-names-ar-8, -9: 22 of 40, then 20).
+     In Arabic and English; where the second line begins with a capital letter or is Arabic, and also
+     where it begins with a small one ("the main street", "the third floor").
+  b) 3 came with the first repair and still stand:
+     xplain-ar-0 and xfirst-ar-0, ordinary Arabic Excel sheets with nothing wrapped in their titles: the line of
+     words over the table runs into the column titles:
+       typed : "الإيجارات المحصلة في الربع الثالث", then الوحدة | الدور | الإيجار | المدفوع
+       after : one row, "الإيجارات المحصلة في الوحدة | الربع الثالث الدور | الإيجار | المدفوع"
+     (2 of the 144 sheets of these two kinds, about half of which have such a line.)
+     note-last-en-1: the lines of a note in the last column run into the column titles
+       ("Status Waiting for the signed contract from the").
+  Nothing is lost from any page: every word still stands in the output, in a wrong row or a wrong title.
+
+To run again: node mkown.cjs <seed> <dir> 10; python3 mkx.py <seed> <dir> 12; python3 mkw.py <seed> <dir> 20;
+node scj.mjs <dir> before=<engine dir> after=<engine dir>   (FAMILIES=1 prints each family).

@@ -1,0 +1,63 @@
+Third judge, 2026-12-31 about 18:40 UTC. PR 168 (Ask ZOOD), second batch: 83237109 to bf4b408b, and its head 6273c4da
+(bf4b408b merged with the joined branch). Linux only; the desktop host stood in for, the model's replies and the
+downloads scripted. Nothing here was run on Windows or a Mac, with a real model, a real download or a real voice.
+
+1. Each fix, on the commit before it and on it (the fixer's own checks, rerun by me)
+   83237109  check, plain words            ask-words.mjs 13 failed
+   e6032ab8  fix                           ask-words.mjs 13 ok
+   e22f81dd  check, made-up details        ask-tap.mjs fails; draft.test.ts 1 failed
+   45574181  fix                           ask-tap.mjs 5 ok; unit 142 pass
+   23aa0cd7  check, the model's download   model-download.spec.ts 11 failed, 1 passed
+   7054cd52  check, the voices' download   model-download.spec.ts 12 failed, 1 passed
+   7ac9c381  fix                           model-download.spec.ts 13 passed
+   9455370e  check, Save and Flatten form  ask-editor.spec.ts 4 failed; coverage.test.ts 1 failed
+   fdc9d129  fix                           ask-editor.spec.ts + model-download.spec.ts 18 passed; unit 147 pass
+   7651691c  a page cannot speak as the system: inert.test.ts passes; with the browser engine put back as it
+             was before this commit it fails ("expected ... to match /content: inert(message.content)/").
+             Desktop: ai::tests::a_page_in_a_chat_cannot_speak_as_the_system ok at 6273c4da.
+   49e953d4, c0c12173  a spoken yes or no: ask-words.mjs 14 then 15 ok, followUp.test.ts passes.
+             NOT CHECKED with a voice or the hearing model, and it takes effect only with PR 170.
+   6f3dd8b7  a button pressed on a closing card: ask-stop.mjs 28 ok
+   bf4b408b  ask-words 15 ok, ask-tap 5 ok, ask-stop 28 ok, unit files of the batch 150 pass, click-through 18 passed
+
+2. The tester's cases written before the fixes
+   bt-ask.mjs:        base 51fabe75 12 failed; bf4b408b 0 failed; 6273c4da 0 failed (21 PASS; M1 M2 M3 L1 W3 now pass)
+   bt-chat.spec.ts:   bf4b408b 9 passed (A0 to A6; A1, A2 the download bar and its Stop, A3 plain words x3)
+
+3. The head 6273c4da (its last merge joined ask/mod.rs, lib.rs, quick.rs, QuickApp.tsx, runQuick.ts, AppContext.tsx by hand)
+   interface unit tests, all: 2,264 passed, 0 failed, 11 skipped;  types (tsc): clean
+   node e2e/ask.mjs (9 scripts): exit 0
+   desktop Rust, cargo test --no-fail-fast: lib 401 passed, 1 failed (library::...unreadable_folder, root-only);
+     core_bridge 2, desktop_contract 20, one_way 4 passed
+
+4. My own tries (files in /mnt/project-files/judge3/)
+   judge-model-download.spec.ts at bf4b408b, 6 of 6 hold: stopped after a return then downloaded again; left and
+     come back three times; failed while away, told, Download works again; another model's progress does not
+     move this bar; a host that reports more than the whole file or NaN (no error; the line then reads
+     "5.0 GB of 1.1 GB", shown only if the host lies); progress after the end does not bring the bar back.
+   judge-ask-editor.spec.ts at bf4b408b, 4 of 4 hold: Save onto a full disk is answered {"ran":false,"reason":
+     "failed"} and told "The file could not be saved."; Save asked twice in one breath, both answered, the file
+     whole; Flatten asked while Save waits, answered and Undo brings the form back; Flatten then Save keeps a
+     valid one-page file with the same words and no form (pdfinfo, pdftotext).
+   judge-ask-words.mjs at 6273c4da, 52 of 52 hold: 13 other raw failures (a Windows path with "Access is denied",
+     llama_decode, a checksum, "Failed to fetch", an ACL refusal, JSON, an empty error, a 5,000 letter error, an
+     Arabic system message with a path) through a question and an order, in English and Arabic: no raw words, no
+     English in an Arabic card, never silent.
+   judge-ask-stop.mjs at 6273c4da: J1 to J4 pass.
+   judge-draft.test.ts at bf4b408b (rule level, 32 replies): 22 as they should be, none waits needlessly,
+     10 kinds of made-up detail are still PASTED UNSEEN (row K21; table: K21-made-up-details-table-judge3.txt):
+     a phone number written with dots, one without its first 0, a unified 9200 number, "on the 22nd",
+     "April 2027", a Hijri date in Arabic and in English, an account number that is not an IBAN, a street
+     address, a reference number.
+   Still there at 6273c4da: K4 (judge-ask-truth.mjs 21 faults of 26) and K20 (6 of 34).
+
+5. Not judged here
+   Older than this PR, seen while reading: in the AI chat an engine failure the app does not know is shown as
+   "The on-device model could not answer ... (Details: <the engine's own words>)", in an Arabic card too.
+   The fixer says two small things are still open: searching Settings for "new windows" finds nothing (K17),
+   and a presentation that may still be made after Esc (K18).
+
+6. Neighbouring click-through tests at bf4b408b (web build with this line's engine), 82 passed, 0 failed:
+   ai 11, ai-chat 6, ai-device 3, failures-are-told 5, form-fill 11, form-written 6, menu-style 2, native-menu 6,
+   read-aloud 3, save-integrity 29. settings-behaviour (86 tests, one per setting) was still running when this
+   was written: its first 4 passed; the log line in BUGS.md says how it ended.

@@ -1,0 +1,91 @@
+Third judge, 2026-12-31. Side effect of 1e7a253e (PR 157), still at e9e2728f and 429389f1 unless repaired later.
+
+What changed: packages/ui/src/core/host-tauri.ts 'listen' registers every host-event listener of every window as { kind: 'WebviewWindow', label: <its own window> } where it was { kind: 'Any' }.
+What it breaks: the Ask ZOOD bubble (window 'ask-bubble', packages/ui/src/ask/Bubble.tsx) listens for 'ask://listen' and 'ask://heard' to show that ZOOD is listening. The host tells those two events only to the windows 'ask' (the island) and 'ask-glow' (apps/desktop/src-tauri/src/ask/mod.rs: tell(app, LABEL, LISTEN_EVENT, …), tell(app, LABEL, HEARD_EVENT, …), tell(&handle, GLOW_LABEL, LISTEN_EVENT, …)); never to 'ask-bubble'. Listening as Any the bubble heard them (Tauri hands an Any listener every event). Listening as its own window it does not: the bubble no longer shows that ZOOD is listening.
+Every other listener was read against the emit_to that feeds it (ring, drop zone, sort, arrival, island, glow, point, editor commands, menu, file drop, open-file, library, remote, twin, AI and voice downloads, updates): each is told by its own label or to everyone. This is the only one found.
+
+Reproduce (Tauri 2.11.5 as in Cargo.lock, mock windows; /mnt/project-files/judge3/tauri-probe, cargo test):
+----- src/lib.rs -----
+//! Who hears an event the host sends to one named window (Tauri 2.11.5, the
+//! version in ZOOD's Cargo.lock)? The page's listener was `Any` before commit
+//! 1e7a253e and is `WebviewWindow { label: <its own window> }` since.
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tauri::{Emitter, EventTarget, Listener, Manager, WebviewWindowBuilder};
+
+    fn count() -> (Arc<AtomicUsize>, impl Fn(tauri::Event) + Send + 'static) {
+        let n = Arc::new(AtomicUsize::new(0));
+        let m = n.clone();
+        (n, move |_| {
+            m.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    #[test]
+    fn listening_told_to_the_island_no_longer_reaches_the_bubble() {
+        let app = tauri::test::mock_app();
+        let _island = WebviewWindowBuilder::new(&app, "ask", Default::default()).build().unwrap();
+        let _bubble = WebviewWindowBuilder::new(&app, "ask-bubble", Default::default()).build().unwrap();
+        let handle = app.handle();
+        // The bubble's page as it listened before the fix.
+        let (as_any, f) = count();
+        handle.listen_any("ask://listen", f);
+        // The bubble's page as it listens since the fix (host-tauri.ts `listen`).
+        let (as_own_window, f) = count();
+        handle.manager_listen("ask://listen", "ask-bubble", f);
+        // The island's page since the fix.
+        let (island, f) = count();
+        handle.manager_listen("ask://listen", "ask", f);
+        // ask/mod.rs `tell(app, LABEL, LISTEN_EVENT, …)` with LABEL = "ask".
+        handle.emit_to("ask", "ask://listen", true).unwrap();
+        println!(
+            "bubble listening as Any heard {} ; bubble listening as its own window heard {} ; island heard {}",
+            as_any.load(Ordering::SeqCst),
+            as_own_window.load(Ordering::SeqCst),
+            island.load(Ordering::SeqCst)
+        );
+        assert_eq!(as_any.load(Ordering::SeqCst), 1);
+        assert_eq!(island.load(Ordering::SeqCst), 1);
+        assert_eq!(as_own_window.load(Ordering::SeqCst), 1, "the bubble no longer hears that ZOOD is listening");
+    }
+
+    #[test]
+    fn what_is_sent_to_everyone_and_to_the_window_itself_still_comes() {
+        let app = tauri::test::mock_app();
+        let _w = WebviewWindowBuilder::new(&app, "doc-1", Default::default()).build().unwrap();
+        let _m = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
+        let handle = app.handle();
+        let (doc, f) = count();
+        handle.manager_listen("e", "doc-1", f);
+        let (main, f) = count();
+        handle.manager_listen("e", "main", f);
+        handle.emit("e", ()).unwrap(); // to everyone
+        handle.emit_to("doc-1", "e", ()).unwrap(); // by label, as menu.rs and lib.rs do
+        handle.emit_to(EventTarget::webview_window("doc-1"), "e", ()).unwrap(); // as desk.rs does
+        handle.emit_to(EventTarget::webview_window("main"), "e", ()).unwrap();
+        println!("doc-1 heard {} of 3 meant for it; main heard {} of 2 meant for it", doc.load(Ordering::SeqCst), main.load(Ordering::SeqCst));
+        assert_eq!(doc.load(Ordering::SeqCst), 3);
+        assert_eq!(main.load(Ordering::SeqCst), 2);
+    }
+
+    trait ListenAs {
+        fn manager_listen(&self, event: &str, label: &str, f: impl Fn(tauri::Event) + Send + 'static);
+    }
+    impl<R: tauri::Runtime> ListenAs for tauri::AppHandle<R> {
+        /// As `plugin:event|listen` with `target: { kind: 'WebviewWindow', label }` registers a page's listener.
+        fn manager_listen(&self, event: &str, label: &str, f: impl Fn(tauri::Event) + Send + 'static) {
+            self.get_webview_window(label).unwrap().listen(event, f);
+        }
+    }
+}
+----- output -----
+running 2 tests
+test tests::what_is_sent_to_everyone_and_to_the_window_itself_still_comes ... ok
+test tests::listening_told_to_the_island_no_longer_reaches_the_bubble ... FAILED
+bubble listening as Any heard 1 ; bubble listening as its own window heard 0 ; island heard 1
+assertion left == right failed: the bubble no longer hears that ZOOD is listening   left: 0  right: 1
+
+The second test passes: what the fix relies on is true (an event to everyone, by label, or to a webview window by name reaches a window listening as itself).
+Proven at the level of Tauri's own event rule, not on a screen: Ask ZOOD does not run on Linux.

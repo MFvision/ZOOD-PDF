@@ -1,0 +1,110 @@
+A39 at ebf01d99 (PR 175; tests decd43b0; wallet.ts and formFill.ts on top of f537d47c), the first judge
+Run 2027-01-01 01:24 to 01:33 UTC, Linux, unit and web build. Not run: Windows, Mac, the scanned sheets.
+
+1. The builder's tests (src/ai/extras, src/ai/profile)
+   f537d47c (before)        448 pass
+   decd43b0 (tests only)    9 fail, 448 pass (the joint applicant, customer, account holder and insured, in either
+                            order; a subscriber and who takes part in something)
+   ebf01d99 (after)         457 pass
+   all unit tests of the interface at ebf01d99: 3,456 pass, 70 skipped (225 files)
+
+2. My own fresh headings, written after the fix was sent (judge.a39.test.ts in /mnt/project-files/judge-finds/whose-gap/,
+   goes in packages/ui/src/ai/extras/), a form with real boxes
+                                                    before f537d47c    after ebf01d99
+   the plain one then the joint one, 20 pairs       11 wrong           0 wrong
+   the other way round, 5 pairs                     4 wrong            0 wrong
+   alone it is the person, 25 headings              10 lost            2 lost   («المشترك في الخدمة», «الموظف المشترك
+                                                                               في التأمين»: asked, the safe side; the
+                                                                               same before)
+   an event's own name, 9 headings                  2 ticked           2 ticked («الدورة», «بيانات الدورة» with «الاسم»:
+                                                                               the same before)
+   somebody else twice, 3 pairs                     0 ticked           0 ticked
+   watched: «الموظف» then «الموظف المشارك», and «الطالب» then «الطالب المشارك», were both ticked and now have the
+   second asked (the builder names this side effect; the safe side). Nothing else in the watched pairs moved.
+   The table of row A38 (judge.a38.test.ts): 0 wrong in all its 62 lines now.
+   What is left is row A40, older than this fix.
+
+3. My earlier files (whose, own, others2, known, titles, trades, attack, two, two2), each in its folder:
+   751 of 752 pass before and after; the one is «المقر», left asked on purpose. No failing line differs.
+
+4. Click-through tests at ebf01d99 (engine as 7161fbe4): break-forms, form-fill, scan-fill, talk-form, wallet:
+   46 of 46 pass.
+
+VERDICT: PASS.
+
+----- the table after the fix -----
+PAIR   | right | FREE,asked | مقدم الطلب / مقدم الطلب المشترك
+PAIR   | right | FREE,asked | العميل / العميل المشترك
+PAIR   | right | FREE,asked | العميل / العميل المشارك
+PAIR   | right | FREE,asked | صاحب الحساب / صاحب الحساب المشترك
+PAIR   | right | FREE,asked | صاحب الحساب / صاحب الحساب المشارك
+PAIR   | right | FREE,asked | المؤمن له / المؤمن له المشترك
+PAIR   | right | FREE,asked | المتقدم / المتقدم المشترك
+PAIR   | right | FREE,asked | بيانات العميل / بيانات العميل المشترك
+PAIR   | right | FREE,asked | معلومات صاحب الحساب / معلومات صاحب الحساب المشترك
+PAIR   | right | FREE,asked | العضو / العضو المشارك
+PAIR   | right | FREE,asked | المشترك / المشترك الثاني
+PAIR   | right | FREE,asked | المشترك الرئيسي / المشترك الإضافي
+PAIR   | right | FREE,asked | المالك / المالك المشارك
+PAIR   | right | FREE,asked | المستأجر / المستأجر المشارك
+PAIR   | right | FREE,asked | مقدمة الطلب / مقدمة الطلب المشتركة
+PAIR   | right | FREE,asked | Customer / Joint customer
+PAIR   | right | FREE,asked | Account holder / Joint account holder
+PAIR   | right | FREE,asked | Member / Joint member
+PAIR   | right | FREE,asked | Participant / Second participant
+PAIR   | right | FREE,asked | Applicant / Joint applicant
+TURNED | right | asked,FREE | مقدم الطلب المشترك / مقدم الطلب
+TURNED | right | asked,FREE | العميل المشترك / العميل
+TURNED | right | asked,FREE | صاحب الحساب المشترك / صاحب الحساب
+TURNED | right | asked,FREE | المؤمن له المشترك / المؤمن له
+TURNED | right | asked,FREE | Joint applicant / Applicant
+OWN    | right | FREE | المشترك
+OWN    | right | FREE | بيانات المشترك
+OWN    | right | FREE | معلومات المشترك
+OWN    | WRONG | asked | المشترك في الخدمة
+OWN    | right | FREE | العميل المشترك
+OWN    | right | FREE | صاحب الحساب المشترك
+OWN    | right | FREE | الموظف المشارك
+OWN    | right | FREE | العضو المشارك
+OWN    | right | FREE | الطالب المشارك
+OWN    | right | FREE | المتدرب المشارك في البرنامج
+OWN    | right | FREE | المشارك في الدورة
+OWN    | right | FREE | بيانات المشارك في المؤتمر
+OWN    | right | FREE | المشاركة في الورشة
+OWN    | right | FREE | المتدرب المشارك في الدورة التدريبية
+OWN    | WRONG | asked | الموظف المشترك في التأمين
+OWN    | right | FREE | Event participant
+OWN    | right | FREE | Workshop attendee
+OWN    | right | FREE | Participant in the course
+OWN    | right | FREE | Conference registrant
+OWN    | right | FREE | Course participant details
+OWN    | right | FREE | Subscriber
+OWN    | right | FREE | Participant
+OWN    | right | FREE | مقدم الطلب
+OWN    | right | FREE | العميل
+OWN    | right | FREE | صاحب الحساب
+EVENT  | right | asked | Program / Name:
+EVENT  | right | asked | Event / Name:
+EVENT  | right | asked | Course / Name:
+EVENT  | right | asked | Workshop / Name:
+EVENT  | right | asked | البرنامج / الاسم:
+EVENT  | WRONG | FREE | الدورة / الاسم:
+EVENT  | right | asked | الفعالية / الاسم:
+EVENT  | WRONG | FREE | بيانات الدورة / الاسم:
+EVENT  | right | asked | المؤتمر / الاسم:
+OTHERS | right | asked,asked | الكفيل / الكفيل المشارك
+OTHERS | right | asked,asked | الشاهد / الشاهد الثاني
+OTHERS | right | asked,asked | Guarantor / Joint guarantor
+WATCH  | -     | asked,asked | الموظف / المشترك
+WATCH  | -     | FREE,asked | المشترك / المستفيد
+WATCH  | -     | asked,asked | العميل / المشترك
+WATCH  | -     | FREE,asked | المشارك / ولي الأمر
+WATCH  | -     | FREE,FREE | المشترك / المشارك
+WATCH  | -     | FREE,asked | الموظف / الموظف المشارك
+WATCH  | -     | FREE,asked | الطالب / الطالب المشارك
+WATCH  | -     | FREE,asked | المتدرب / المتدرب المشارك في البرنامج
+WATCH  | -     | FREE,FREE | Applicant / 2. Applicant
+WATCH  | -     | asked,asked | Employee / Participant
+WATCH  | -     | FREE,FREE | بيانات المشترك / بيانات الاشتراك
+WATCH  | -     | FREE,asked | المشترك / المفوض
+TOTAL pairs wrong 0 of 20; turned wrong 0 of 5; own lost 2 of 25; events ticked 2 of 9; others ticked 0 of 3

@@ -1,0 +1,47 @@
+J10, sixth part (a picture set or scan file past 5,000 pages cut with no message), PR 162.
+Tests first 24f2bf57, fix 287364f1. Second judge, 2026-12-31 18:00 UTC. Linux only: the engine built natively and to
+WebAssembly, headless Chrome on the web build. "Before" in the browser is the web build of 24f2bf57
+with the engine of 7dedf450 (the engine's source is the same in both).
+
+Before the fix, 24f2bf57 (measured)
+  cargo test --release -p warraq-core --test tool_create: 4 failed, 20 passed
+    more_than_five_thousand_pictures_all_become_pages   {"leftOut":[],"pages":5000}
+    a_tiff_of_more_than_five_thousand_pages_keeps_them_all   {"leftOut":[],"pages":5000}
+    a_tiff_with_a_page_that_cannot_be_read_is_named, a_whole_tiff_is_not_said_to_be_cut_short (no cutShort)
+  cargo test --release -p warraq-core --test hostile -- a_tiff: FAILED
+    overlapping directories: peak 458 MB; 400,000 pages of one pixel: 5,000 pages, nothing said
+  vitest src/sort/merge.test.ts src/create/createPdf.test.ts src/quick/runQuick.test.ts: 3 failed, 10 passed
+  playwright create.spec quick-convert.spec: 3 failed, 8 passed ("a scan with a damaged page ... named",
+    in Create PDF and in the quick window in both languages)
+
+After the fix, 287364f1 (measured)
+  tool_create: 24 passed. hostile a_tiff: passed (overlapping directories 15 MB in 3 ms; 400,000 pages
+    of one pixel 358 MB in 1.7 s, 50,000 taken and the file named).
+  vitest src/sort src/create src/quick src/batch: 151 passed
+  playwright create.spec quick-convert.spec quick-split.spec: 21 passed
+
+My own tries (measured)
+  19 real scanner-style files made with Pillow/libtiff and ImageMagick, 12 pages each unless said:
+  fax Group 4 and Group 3, grey LZW, deflate, PackBits, 16-bit, palette, RGB plain, JPEG-in-TIFF, LZW
+  with predictor, RGBA, CMYK (4 pages), tiled, 16-row strips, one strip a page, big-endian, a small
+  preview after every page (24 directories), one page, and a 300-page fax.
+    whole files: 19 of 19 give every page and are NOT called cut short (no false alarm).
+    cut off at 90%, 50% and 10% of the file (16 files under 4 MB): every one gives the pages it still
+      has and is named (48 of 48). One page cut: refused, "none of the pictures could be read".
+    the last 1, 4 or 5 bytes missing: all pages there; named only where a page was really lost.
+  Page limits, engine alone and in the app's Create PDF panel:
+    5,003 pages in one scan file: 5,003 pages, nothing said.
+    50,000: all kept, nothing said. 50,001 and 60,000: 50,000 kept and the file named (5 s in the browser).
+    eight made-up files of 50,000 pages in one PDF, in the browser: a PDF of 400,000 pages in 12 s, the
+      engine still alive, no error (natively 155,003 pages peak at 1.3 GB).
+  In the app (e2e/j-tiff.spec.ts of my own): seven whole files of different kinds, 84 pages, no alert;
+    a whole scan + the same scan cut in half + the 300-page fax: 318 pages and only
+    "half-downloaded.tif" named: "Some pages could not be read, so they are missing or incomplete in
+    the PDF: half-downloaded.tif. If the file was sent or downloaded, get it again."
+
+Left (measured), wider than the gap the fixer named (a fax page damaged in the middle)
+  600 bytes overwritten at 40% of the file, nothing cut off: the damage is named for fax Group 4,
+  deflate and 16-row deflate strips (3 files), and NOT named for 13: fax Group 3, LZW (grey, RGB,
+  RGBA, palette, tiled, big-endian, 16-bit, with previews), PackBits, JPEG-in-TIFF, the 300-page fax
+  and the one-page file. Every page is in the PDF and one of them is wrong to the eye. Before the fix
+  nothing of this kind was named either, so it is not made by the fix.                    <- row J17
