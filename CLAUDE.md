@@ -374,6 +374,9 @@ The desktop host (Rust, Tauri):
   called only after `isTauriHost()`. The web app must still work without it.
 - It ships on Windows and macOS: code under `#[cfg(target_os = …)]` must compile on both.
 - Files are read and written only at paths the person picked or dropped.
+- **Windows is given no library from outside.** The program and what it needs come from its own folder or Windows'
+  (`build.rs` brings Microsoft's C++ runtime, L172); a library is loaded by its full path only. A new C++ part
+  that asks for another file is caught by `scripts/ci/alone-check.ps1`, never by a build machine as it is.
 - The app's own small files go through `src/kept.rs` (or `save::keep`, which the settings
   fixed in 0.4.45 write with): a missing file is "nothing yet", an unreadable one is an error
   (never written over), a damaged one is set aside first, and a write is atomic and returns

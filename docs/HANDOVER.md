@@ -42,6 +42,26 @@ browser: many saves of one file push the oldest of another with its name out.
 The picture of the Redact tool in the Help guide shows the note from before.
 
 **Checked** on Linux only, by clicking (`redact-copies.spec.ts`, the desktop played by a stand-in).
+## The Windows app brings Microsoft's C++ files itself (2027-01-01, L172 of `docs/bugs/BUGS.md`)
+
+- **The fault.** ONNX Runtime and llama.cpp are C++, and the program asks for `MSVCP140.dll` and `MSVCP140_1.dll`
+  the moment it starts. Windows does not come with them and the installer did not bring them. Proved on
+  GitHub's Windows with the installer of 31 December and those files taken away: the app ends at once with
+  `0xC0000135` (library not found), and started in a folder where files of those names lie beside a PDF it loads
+  all four from there, before the first line of ours runs.
+- **Now.** The build copies the runtime's four files from the Visual Studio that builds the app
+  (`bring_the_cpp_runtime` in `build.rs`) and the installer puts them beside the program, where Windows looks
+  first. That also holds on a PC whose own runtime is too old for ONNX Runtime. A build that cannot find them
+  stops. They could not be linked in: ONNX Runtime comes ready built for the shared runtime (read, not tried).
+- **The second lock.** The program is linked with `/DEPENDENTLOADFLAG:0xA00`: what it asks for as it starts comes
+  from its own folder or from Windows' folder, and from nowhere else, for every library added later too.
+- **Held by** `scripts/ci/alone-check.ps1`, which takes the runtime away from a build machine and starts the
+  installed app beside planted files. `ci.yml`, `desktop-release.yml` and `desktop-windows.yml` run it, and
+  `windows_gets_the_cpp_runtime_with_the_app` in `tests/desktop_contract.rs` keeps all of it in place.
+- The Store package takes the same files (`make-store-package.ps1` reads the new list).
+- **Run on GitHub's Windows:** the installed app starts and opens a PDF without the runtime, takes none of 40 planted
+  files, and still does not when its own copies are gone as well; the usual opening check passes. Not tried on a
+  person's PC.
 
 ## Libraries are loaded from ZOOD's own folder only (2027-01-01)
 

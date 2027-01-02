@@ -54,10 +54,15 @@ $layout = "$work/layout"
 New-Item -ItemType Directory $layout -Force | Out-Null
 Copy-Item "$release/warraq-desktop.exe", $dll $layout
 $config = Get-Content "$tauri/tauri.windows.conf.json" -Raw | ConvertFrom-Json
-foreach ($pattern in $config.bundle.resources) {
-  foreach ($file in Get-ChildItem (Join-Path $tauri $pattern) -File) {
-    $relative = $file.FullName.Substring((Resolve-Path $tauri).Path.Length + 1)
-    $target = Join-Path $layout $relative
+# Each entry names files and where they go: a folder for a name with a star,
+# the file itself otherwise (the C++ runtime goes beside the program, '').
+foreach ($resource in $config.bundle.resources.PSObject.Properties) {
+  $files = @(Get-ChildItem (Join-Path $tauri $resource.Name) -File)
+  if (-not $files) { throw "nothing to package for $($resource.Name)" }
+  foreach ($file in $files) {
+    # Combine, as Join-Path refuses an empty folder ('': beside the program).
+    $place = if ($resource.Name.Contains('*')) { [IO.Path]::Combine($resource.Value, $file.Name) } else { $resource.Value }
+    $target = Join-Path $layout $place
     New-Item -ItemType Directory (Split-Path $target) -Force | Out-Null
     Copy-Item $file.FullName $target
   }

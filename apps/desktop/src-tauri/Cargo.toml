@@ -34,6 +34,10 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# Where Visual Studio's compiler is, and so Microsoft's C++ runtime that the
+# Windows app brings (build.rs); MIT OR Apache-2.0, already in the graph
+# through cc.
+find-msvc-tools = "0.1"
 
 [dependencies]
 # macos-private-api: the ring's transparent window on a Mac (src/ring.rs);
