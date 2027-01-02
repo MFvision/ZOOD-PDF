@@ -2552,6 +2552,8 @@ PDFium; the Windows installer carries no PDFium library.
   the letters. Judge's pages: 120 of 120 lines right, 90 before; 347 of 348 of the smaller ones,
   339 before. Left: words a browser prints with an edge and no fill at all come out filled in the
   edge's colour, as before. Looked at in LibreOffice only, not in Word or PowerPoint.
+  Hollow letters are written without a fill: filled in the ground's own colour, LibreOffice drew
+  the fill and not the line, and a navy slide was empty. It shows them full, in the line's colour.
 - **One Excel cell lost its green** on a page whose green slowly changes down the table:
   `mostColour` (`export/tables.ts`) now counts the dots near the commonest colour, not only
   those exactly like it.

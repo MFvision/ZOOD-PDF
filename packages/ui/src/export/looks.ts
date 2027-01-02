@@ -13,13 +13,11 @@ import type { ExportFont } from './paragraphs';
 
 /**
  * A line round letters: its colour (`RRGGBB`), and whether nothing is seen in
- * them but what is behind them; `fill` is what those are filled with all the
- * same, in the colour of the page.
+ * them but what is behind them.
  */
 export interface Outline {
   color: string;
   hollow: boolean;
-  fill?: string;
 }
 
 /** What a stretch has of its own; what is absent is as the rest of its paragraph. */
@@ -97,7 +95,9 @@ const UNSEEN = 40;
 export function outlineOf(color: string | undefined, outline: string | undefined, ground: string): Outline | undefined {
   if (!outline || near(outline, ground)) return undefined;
   if (!color || color === outline) return { color: outline, hollow: true };
-  return near(color, ground, UNSEEN) ? { color: outline, hollow: true, fill: color } : { color: outline, hollow: false };
+  // A fill in the ground's colour is left out: LibreOffice draws the fill of
+  // letters that have one and no line round them, and the words were gone.
+  return { color: outline, hollow: near(color, ground, UNSEEN) };
 }
 
 /** `runs` with the line round their letters as it is seen on `ground`. `main` is what the rest of the text is set in. */

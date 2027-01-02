@@ -192,13 +192,12 @@ function runLook(look: RunLook, scale: number, hidden: boolean, links: SlideLink
 function lookProperties(look: Omit<RunLook, 'outline'> & Pick<OwnLook, 'outline' | 'raised' | 'underline' | 'strike'>, scale: number, hidden: boolean, links: SlideLinks): (tag: 'rPr' | 'endParaRPr', uri?: string) => string {
   // To a tenth of a point: a PDF's 43.99 is the 44 its writer set, and PowerPoint shows the number.
   const size = Math.round(Math.min(400, Math.max(1, look.size * scale)) * 10) * 10;
-  const own = look.outline?.fill ?? look.color;
   const line = !hidden && look.outline ? `<a:ln w="${OUTLINE}"><a:solidFill><a:srgbClr val="${look.outline.color}"/></a:solidFill></a:ln>` : '';
   const fill = hidden
     ? '<a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill>'
-    : look.outline?.hollow && !look.outline.fill
+    : look.outline?.hollow
       ? `${line}<a:noFill/>`
-      : `${line}<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(own) ? own.toUpperCase() : '000000'}"/></a:solidFill>`;
+      : `${line}<a:solidFill><a:srgbClr val="${/^[0-9a-f]{6}$/i.test(look.color) ? look.color.toUpperCase() : '000000'}"/></a:solidFill>`;
   const font = xmlAttribute(slideFamily(look.font));
   const weight = `${(look.font?.weight ?? 400) >= 600 ? ' b="1"' : ''}${look.font?.italic ? ' i="1"' : ''}`;
   const lines = `${look.underline ? ' u="sng"' : ''}${look.strike ? ' strike="sngStrike"' : ''}`;

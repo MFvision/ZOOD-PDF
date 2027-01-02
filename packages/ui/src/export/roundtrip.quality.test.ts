@@ -660,6 +660,15 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(new Set(colours)).toEqual(new Set(['000000']));
     });
 
+    it('hollow letters on a coloured ground let it through', async () => {
+      // Filled in the ground's navy, LibreOffice showed the fill and no line, so the slide was empty (L198).
+      const words = Array.from({ length: 8 }, (_, k) => `BT 1 1 1 RG 0.043 0.106 0.29 rg 2 Tr 0.6 w /F1 ${18 + k * 3} Tf 1 0 0 1 40 ${740 - k * 60} Tm (hollow words) Tj ET`).join('\n');
+      const slide = await made(`0.043 0.106 0.29 rg 0 0 612 792 re f\n${words}`, 'pptx');
+      const own = slide.match(/<a:rPr.*?<\/a:rPr>/g)!;
+      expect(own.length).toBeGreaterThan(5);
+      for (const word of own) expect(word).toContain('<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln><a:noFill/>');
+    });
+
     it('hollow letters, filled in the colour of the page, are in the colour of their outline', async () => {
       // As LibreOffice writes "Outline": black lines round white letters. They came out white on white.
       const page = Array.from({ length: 10 }, (_, k) => `BT 0 0 0 RG 1 1 1 rg 2 Tr 0 w /F1 ${14 + k * 3} Tf 1 0 0 1 40 ${760 - k * 60} Tm (hollow words) Tj ET`).join('\n');
@@ -668,7 +677,7 @@ describe.runIf(haveCore)('fonts and tables through a conversion, on the real cor
       expect(words.length).toBeGreaterThan(5);
       // And hollow there too, and not bold. No dot of so thin a line is black all through: they were a mid-grey (L198).
       for (const word of words) {
-        expect(word).toContain('<a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>');
+        expect(word).toContain('<a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln><a:noFill/>');
         expect(word).not.toContain('b="1"');
       }
       const runs = (await made(page, 'docx')).match(/<w:rPr>.*?<\/w:rPr>/g)!.filter((run) => run.includes('<w:rFonts '));

@@ -86,7 +86,7 @@ describe('words of another look', () => {
 
   it('says what the line round letters is, and when nothing but it is seen', () => {
     // LibreOffice's "Outline": white inside, on white paper. A browser's white words with a black edge, on navy.
-    expect(outlineOf('FFFFFF', '000000', 'FDFDFD')).toEqual({ color: '000000', hollow: true, fill: 'FFFFFF' });
+    expect(outlineOf('FFFFFF', '000000', 'FDFDFD')).toEqual({ color: '000000', hollow: true });
     expect(outlineOf('FFFFFF', '000000', '0B1B4A')).toEqual({ color: '000000', hollow: false });
     // Not filled at all.
     expect(outlineOf('C21807', 'C21807', 'FFFFFF')).toEqual({ color: 'C21807', hollow: true });
@@ -96,7 +96,7 @@ describe('words of another look', () => {
     const line = { text: 'one two', runs: [run(0, 4), run(4, 7, hollow)] };
     expect(mainLook([line])).not.toHaveProperty('outline');
     const own = outlinedRuns(ownRuns(line, main), main, 'FFFFFF');
-    expect(own).toEqual([{ from: 4, to: 7, look: { color: 'FFFFFF', outline: { color: '000000', hollow: true, fill: 'FFFFFF' } } }]);
+    expect(own).toEqual([{ from: 4, to: 7, look: { color: 'FFFFFF', outline: { color: '000000', hollow: true } } }]);
     expect(readableRuns(own)).toEqual(own);
     // And a plain word among outlined ones.
     const most = mainLook([{ text: 'ab three', runs: [run(0, 3), run(3, 8, hollow)] }]);
