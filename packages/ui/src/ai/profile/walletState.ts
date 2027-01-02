@@ -94,8 +94,12 @@ function inTurn<T>(work: () => Promise<T>): Promise<T> {
  * from them, and saving it would replace them.
  *
  * What another window has saved since is kept too (`mergeWallets`).
+ *
+ * `wanted` throws when the person has taken it back. It is asked once more
+ * right before the write: what is stored is read first, and Esc pressed in
+ * Ask ZOOD during that read was still followed by the save.
  */
-export async function saveWallet(next: Wallet): Promise<void> {
+export async function saveWallet(next: Wallet, wanted?: () => void): Promise<void> {
   if (current === null) {
     // Not read yet, or the read failed: read first. A failure rejects here
     // (and is said by `loadWallet`); the store is not touched.
@@ -116,6 +120,7 @@ export async function saveWallet(next: Wallet): Promise<void> {
       // kept; written whole, this window's copy brought back what was forgotten (L206).
       const there = raw ? readWallet(raw, next.profiles[0]?.name ?? '') : before && foundKept ? forgotten(before, next) : null;
       const kept = before && there ? mergeWallets(before, there, next) : next;
+      wanted?.();
       await profileStore().save(kept);
       foundKept = true;
       // Changed here again meanwhile: that change is on its way too, and stays.

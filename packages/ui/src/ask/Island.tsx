@@ -1483,7 +1483,7 @@ function Island() {
       const saving = loadWallet(t('wallet.me')).then((wallet) => {
         wanted(mine);
         const lesson = wallet.profiles[0] && lessonFromTalk(said, wallet.profiles[0], targetWords(said.target, language));
-        return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson])) : undefined;
+        return lesson && wallet.profiles[0] ? saveWallet(withLessons(wallet, wallet.profiles[0].id, [lesson]), () => wanted(mine)) : undefined;
       });
       if (keptFromModels(said.target)) {
         // An ID or a bank account is kept in My details and nowhere else, so

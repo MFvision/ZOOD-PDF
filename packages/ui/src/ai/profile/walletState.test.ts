@@ -246,6 +246,18 @@ describe('My details are kept as they are typed (L162)', () => {
     expect((await loadWallet('Me')).memory).toHaveLength(1);
   });
 
+  it('a change taken back while what is stored is being read is not written, and is not shown', async () => {
+    host.stored = KEPT;
+    const wallet = await loadWallet('Me');
+    const reads = host.gets;
+    const saving = saveWallet(name(wallet, 'Salem'), () => {
+      if (host.gets > reads) throw new Error('taken back');
+    });
+    await expect(saving).rejects.toThrow('taken back');
+    expect(host.sets).toEqual([]);
+    expect((await loadWallet('Me')).profiles[0]!.details.nameEn).toBe('Sample Person');
+  });
+
   it('forgotten in another window, unheard of here: the next thing kept brings nothing back (L206)', async () => {
     const wallet = await loadWallet('Me');
     await saveWallet(name(wallet, 'Salem'));
