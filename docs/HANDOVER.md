@@ -86,6 +86,7 @@ The picture of the Redact tool in the Help guide shows the note from before.
 - **Left as it was.** A price or a date that an Arabic line shows from its other end ("250 SR", "14-05-2026") is
   read as it is seen ("SR 250", "2026-05-14"), with one of these signs beside it or without.
 - Linux only.
+
 ## Save pressed twice asks once (2027-01-02, L194 of `docs/bugs/BUGS.md`)
 
 A double-click on Save opened the "where to save" window twice, one after the other, and wrote
@@ -104,6 +105,7 @@ the file twice; both files were whole and right. Seen in the installed Windows a
   `state/saveTurns.test.ts`. `save-integrity.spec.ts` asked for two files after two presses; a
   press that joined writes none, so it now looks at every file there is, one or two.
 - **Run on Linux only.** The installed Windows app is to be tried with the last test's build.
+
 ## Small window: a chosen signature or stamp goes on the page with the first press (2027-01-02, L189 of `docs/bugs/BUGS.md`)
 
 Where the page's own part of the window is narrower than 768 points (a window of 1024 with the tools' panel open),
