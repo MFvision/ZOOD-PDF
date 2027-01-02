@@ -1,6 +1,8 @@
 import type { TextDirection, TextLineData, TextLink } from '../core/types';
 import type { OwnRun } from './looks';
 import type { ExportFont, ExportParagraph } from './paragraphs';
+import { numbersOf } from './numbers';
+import type { Stretch } from './numbers';
 import { trimLine } from './paragraphs';
 import { compactTable } from './tables';
 import type { FoundCell, PageItem, TableItem } from './tables';
@@ -32,6 +34,8 @@ export interface ExportTable {
 
 export interface ExportCell extends FoundCell {
   links?: TextLink[];
+  /** Its numbers that stand from the left (`numbers.ts`). */
+  numbers?: Stretch[];
 }
 
 /** One thing on a page, in reading order: a paragraph, or a table. */
@@ -94,9 +98,10 @@ function linkCells(rows: (ExportCell | null)[][], lines: readonly TextLineData[]
 
 /**
  * The tables of a page (`export.tables`) that the core placed, in reading
- * order, with the links of `lines` in their cells.
+ * order, with the links of `lines` in their cells, and their numbers.
  */
 export function pageTables(items: readonly PageItem[], lines: readonly TextLineData[]): ExportTable[] {
+  const find = numbersOf(lines);
   return items.flatMap((item): ExportTable[] => {
     if (item.kind !== 'table' || item.left === undefined || item.top === undefined || !item.heights) return [];
     const placed = compactTable(item) as TableItem & { left: number; top: number; heights: number[] };
@@ -117,6 +122,10 @@ export function pageTables(items: readonly PageItem[], lines: readonly TextLineD
       rows,
     };
     linkCells(rows, lines.filter((line) => inside(line, tableBox(table))));
+    for (const cell of rows.flat()) {
+      const numbers = cell ? find(cell.text) : [];
+      if (numbers.length > 0) cell!.numbers = numbers;
+    }
     return [table];
   });
 }

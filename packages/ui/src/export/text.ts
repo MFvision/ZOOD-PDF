@@ -1,4 +1,6 @@
 import type { TextDirection, TextLink } from '../core/types';
+import { signed } from './numbers';
+import type { Stretch } from './numbers';
 import type { ExportParagraph } from './paragraphs';
 import { linkedPieces, pageBlocks } from './structure';
 import type { ExportCell, ExportTable } from './structure';
@@ -123,6 +125,22 @@ function markdownAddress(uri: string): string {
   return uri.replace(/[\s()<>]/g, (c) => encodeURIComponent(c));
 }
 
+/**
+ * A paragraph's or a cell's words on one line, its links in their places and
+ * the signs round its numbers that stand from the left (`numbers.ts`). Both
+ * only where the words are as they were, so that their places hold.
+ */
+function shownLine(from: { text: string; links?: TextLink[]; numbers?: Stretch[] }, rtl: boolean): { text: string; links?: TextLink[] } {
+  const text = oneLine(from.text);
+  return text === from.text ? signed(text, from.numbers, { rtl }, from.links) : { text };
+}
+
+/** Whether a cell's words run from the right: by their first letter, and with none as its table does. */
+function cellRtl(cell: ExportCell, table: ExportTable): boolean {
+  const first = /\p{L}/u.exec(cell.text)?.[0];
+  return first ? /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/.test(first) : table.direction === 'rtl';
+}
+
 /** Text with its links as Markdown links, escaped. */
 function markdownText(text: string, links: readonly TextLink[] | undefined): string {
   const line = oneLine(text);
@@ -140,13 +158,19 @@ function markdownText(text: string, links: readonly TextLink[] | undefined): str
     .trim();
 }
 
+/** `markdownText` of a paragraph or a cell. */
+function markdownLine(from: { text: string; links?: TextLink[]; numbers?: Stretch[] }, rtl: boolean): string {
+  const { text, links } = shownLine(from, rtl);
+  return markdownText(text, links);
+}
+
 /**
  * A table as Markdown's pipe table: its first row the header, as Markdown
  * wants one. A merged cell keeps its text in its first cell.
  */
 function markdownTable(table: ExportTable): string {
   const columns = Math.max(1, ...table.rows.map((row) => row.length));
-  const cell = (c: ExportCell | null) => (c ? markdownText(oneLine(c.text), c.links).replace(/\|/g, '\\|') : '');
+  const cell = (c: ExportCell | null) => (c ? markdownLine(c, cellRtl(c, table)).replace(/\|/g, '\\|') : '');
   const row = (cells: (ExportCell | null)[]) => `| ${Array.from({ length: columns }, (_, k) => cell(cells[k] ?? null)).join(' | ')} |`;
   const [head = [], ...body] = table.rows;
   return [row(head), `|${' --- |'.repeat(columns)}`, ...body.map(row)].join('\n');
@@ -162,7 +186,7 @@ export function buildMarkdown(pages: readonly ExportPage[], options: TextExportO
         blocks.push(markdownTable(block.table));
         continue;
       }
-      const text = markdownText(block.paragraph.text, block.paragraph.links);
+      const text = markdownLine(block.paragraph, block.paragraph.direction === 'rtl');
       if (text.length > 0) blocks.push(text);
     }
   }
@@ -202,7 +226,8 @@ function htmlTable(table: ExportTable): string {
       if (!cell) return [];
       const span = `${cell.columns > 1 ? ` colspan="${cell.columns}"` : ''}${cell.rows > 1 ? ` rowspan="${cell.rows}"` : ''}`;
       const tag = r === 0 ? 'th' : 'td';
-      return [`<${tag}${span}>${htmlText(oneLine(cell.text), cell.links)}</${tag}>`];
+      const { text, links } = shownLine(cell, cellRtl(cell, table));
+      return [`<${tag}${span}>${htmlText(text, links)}</${tag}>`];
     });
     return `<tr>${cells.join('')}</tr>`;
   });
@@ -221,11 +246,9 @@ export function buildHtml(pages: readonly ExportPage[], options: TextExportOptio
     const paragraphs = pageBlocks(page.paragraphs, page.tables ?? []).flatMap((block) => {
       if (block.kind === 'table') return [htmlTable(block.table)];
       const { paragraph } = block;
-      const text = oneLine(paragraph.text);
+      const { text, links } = shownLine(paragraph, paragraph.direction === 'rtl');
       if (text.length === 0) return [];
       const dir = paragraph.direction === 'rtl' ? 'rtl' : 'auto';
-      // Links only where the text is as the paragraph had it, so their places hold.
-      const links = text === paragraph.text ? paragraph.links : undefined;
       return [`<p dir="${dir}"${ALIGN_CLASS[paragraph.alignment]}>${htmlText(text, links)}</p>`];
     });
     const heading = `<h2 dir="auto">${escapeHtml(options.pageLabel(page.number))}</h2>`;

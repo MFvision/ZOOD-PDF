@@ -9,6 +9,24 @@ the GitHub releases and branches, and the project's notes; each line says which.
 kept as written and was not checked again: the builds, pull requests and "waiting" items it names
 are of those days.
 
+## Dates and phone numbers of an Arabic page are seen the right way round in Word (2027-01-02, second half of L129 in `docs/bugs/BUGS.md`)
+
+"14-05-2026" in an Arabic sentence came out as "2026-05-14" in the Word file made from the page, and a telephone
+number with its last figures first; in PowerPoint, a web page, Markdown and Excel cells with words too.
+
+- **Cause.** ZOOD reads such a number as it is seen. Other programs lay the text out anew, and after an Arabic word no
+  hyphen and no blank holds digits together (UAX #9).
+- **Repair.** The text stays as people see and search it. The engine says which numbers stand from the left
+  (`from_the_left.rs`; `numbers` in `export.lines`), and every writer but plain text puts the sign U+200E, which is not
+  seen, before such a number, and U+200F after it only where a figure or a Latin word follows (`export/numbers.ts`). In
+  Word the number is a run of its own without `<w:rtl/>`.
+- **Limits.** An Excel cell that holds nothing but a number is as it was. Where a file holds one and the same sentence
+  twice, with its number set each way round, Excel leaves both as they were.
+- **The iPhone** writes Word files with its own code (`DocxWriter.swift`, `DocxLayout.swift`): not repaired there.
+- **Tried** on Linux: seven PDFs made into Word, PowerPoint and web pages, opened in LibreOffice, every number compared
+  with the page. Real Word is not here: that it does the same is the standard's rule (ISO/IEC 29500-1, 17.3.2.30). Tests:
+  `export/numbers.test.ts`, `mixed_lines.rs`, `e2e/export.spec.ts`.
+
 ## A heading over a table stays as it was when a cell is corrected (2027-01-01, L44 of `docs/bugs/BUGS.md`)
 
 Correcting the first cell of a table without rules could set the heading over it anew, in another

@@ -4,6 +4,8 @@ import type { TextAlignment, TextDirection, TextLink } from '../core/types';
 import type { ExportFont } from './paragraphs';
 import { wordGrid } from './docx';
 import { styledPieces } from './looks';
+import { aroundLine, signed } from './numbers';
+import type { Signed, Stretch } from './numbers';
 import type { OwnLook, OwnRun } from './looks';
 import type { LayoutTable } from './structure';
 import { cleanText } from './text';
@@ -81,6 +83,8 @@ export interface SlideText {
   links?: TextLink[][];
   /** For each of `lines`, the stretches of it of another look. */
   runs?: OwnRun[][];
+  /** For each of `lines`, its numbers that stand from the left. */
+  numbers?: Stretch[][];
 }
 
 export interface Slide {
@@ -238,7 +242,8 @@ function tableFrame(table: LayoutTable, id: number, at: ReturnType<typeof placem
         links,
       );
       const kept = text === cell.cell.text;
-      const pieces = styledPieces(text, kept ? cell.cell.links : undefined, kept ? look?.runs : undefined).filter((piece) => piece.text.length > 0);
+      const shown: Partial<Signed> & { text: string } = kept ? signed(text, cell.cell.numbers, { rtl: cellRtl }, cell.cell.links, look?.runs) : { text };
+      const pieces = styledPieces(shown.text, shown.links, shown.runs).filter((piece) => piece.text.length > 0);
       const runs = pieces.map((piece) => `<a:r>${properties('rPr', piece.uri, piece.look)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
       const place = look?.place.align ?? 'start';
       const side = place === 'center' ? 'ctr' : (place === 'start') !== cellRtl ? 'l' : 'r';
@@ -274,7 +279,8 @@ function textBox(text: SlideText, id: number, at: ReturnType<typeof placement>, 
       const line = cleanText(raw).replace(/[\t\n]+/g, ' ');
       // Links and looks only where cleaning left the line as it was, so their places hold.
       const kept = line === raw;
-      const pieces = styledPieces(line, kept ? text.links?.[k] : undefined, kept ? text.runs?.[k] : undefined).filter((piece) => piece.text.length > 0);
+      const shown: Partial<Signed> & { text: string } = kept ? signed(line, text.numbers?.[k], aroundLine(text, k), text.links?.[k], text.runs?.[k]) : { text: line };
+      const pieces = styledPieces(shown.text, shown.links, shown.runs).filter((piece) => piece.text.length > 0);
       if (pieces.length === 0) pieces.push({ text: '' });
       return pieces.map((piece) => `<a:r>${runProperties('rPr', piece.uri, piece.look)}<a:t>${xmlText(piece.text)}</a:t></a:r>`).join('');
     })

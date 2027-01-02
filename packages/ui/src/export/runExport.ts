@@ -8,11 +8,12 @@ import { buildLayoutDocx } from './docxLayout';
 import { FILE_KINDS } from './formats';
 import type { ExportFormat, ImageFormat } from './formats';
 import { cellRuns, mainLook, ownRuns, readableRuns, shownColor } from './looks';
+import { numbersOf } from './numbers';
 import { ownType, paragraphsOf, trimLine } from './paragraphs';
 import { encodePng, zipImages } from './png';
 import { buildPptx } from './pptx';
 import type { Slide, SlideText } from './pptx';
-import { compactTable, fillCells, joinWrapped, linkSheets, pageSheets, sheetHasText, tableSheets } from './tables';
+import { compactTable, fillCells, joinWrapped, linkSheets, pageSheets, sheetHasText, signSheets, tableSheets } from './tables';
 import type { PageItem, Sheet, SheetMode } from './tables';
 import { cellBoxes, cellPlace, linesIn, outsideTables, pageTables, tableBox } from './structure';
 import type { ExportTable, LayoutTable } from './structure';
@@ -149,6 +150,7 @@ export type WordMode = 'layout' | 'text';
 async function exportSheets(doc: ExportableDocument, request: ExportRequest): Promise<ExportResult | null> {
   const pages: PageItem[][] = [];
   const linked: { text: string; uri: string }[] = [];
+  const numbered: Pick<TextLineData, 'text' | 'numbers'>[] = [];
   for (let index = 0; index < doc.pageCount; index += 1) {
     const [{ result }, { result: read }] = await Promise.all([
       doc.call<{ items: PageItem[] }>('export.tables', { page: index }),
@@ -162,6 +164,7 @@ async function exportSheets(doc: ExportableDocument, request: ExportRequest): Pr
     if (items.some((item) => item.kind === 'table')) await fillTables(doc, index, items);
     pages.push(items);
     for (const line of read.lines) {
+      numbered.push({ text: line.text, numbers: line.numbers });
       const own = trimLine(line);
       for (const link of own.links) linked.push({ text: own.text.slice(link.from, link.to), uri: link.uri });
     }
@@ -171,6 +174,7 @@ async function exportSheets(doc: ExportableDocument, request: ExportRequest): Pr
   if (sheets.length === 0) sheets = pageSheets(pages, request.pageLabel);
   if (!sheets.some(sheetHasText)) return null;
   linkSheets(sheets, linked);
+  signSheets(sheets, numbersOf(numbered));
   return { bytes: buildXlsx(sheets), fileName: exportFileName(request.name, 'xlsx'), kind: FILE_KINDS.xlsx, reduced: false };
 }
 
@@ -324,6 +328,7 @@ async function layoutPages(
         // Drawn into the picture already: there to find and copy, not to see twice.
         ...(ink === null ? { hidden: true } : {}),
         ...(trimmed.some((l) => l.links.length > 0) ? { links: trimmed.map((l) => l.links) } : {}),
+        ...(trimmed.some((l) => l.numbers) ? { numbers: trimmed.map((l) => l.numbers ?? []) } : {}),
         ...(runs.some((r) => r.length > 0) ? { runs: withPicture ? runs : runs.map((r) => readableRuns(r)) } : {}),
       };
     });
