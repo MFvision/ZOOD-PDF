@@ -48,10 +48,16 @@ Engine: not an engine row (the page's storage and the computer app's host).
    fail, for that one line only. Nothing of the person's is changed by the reset; the tests were not brought along.
    (/mnt/project-files/judge-finds/l178-judge2/neighbours-e7bcde48.txt)
 
-Verdict: SENT BACK at e7bcde48 for one thing: two browser tests that passed before it fail with it (6). With
-e7bcde48 joined as it is, the full browser run of version 1.0 would be red.
-Everything else is good: the repair does what the row asks in the browser and in the real computer app on Linux
-(1 to 3), the host's tests pass (4), no key or sign-in is handed to the host's file, a damaged hand-over does no harm.
-Asked for: the two tests pass again without proving less than they do now (the repair's own number is not
-something the person keeps), and nothing else changes. Still owed after that: one run of the finder's measure on
-Windows, where the fault was found.
+7. The mend, 32d33637 (13:43 UTC; one test file, on 26aaa8df; it applies to e7bcde48 alone too, L206's commit does not
+   touch that file). The two tests leave out one line by name, `zood.keptAt`, and check that it is a number no smaller
+   than before; everything else the page stores, and the databases, are compared as before. On the build of e7bcde48
+   with the mended file: the two tests 6 of 6 (three times each). The other 84 tests of the file are unchanged and
+   passed at e7bcde48 (6). The whole file on 32d33637's own build (with L206 under it) was started at 13:45 UTC; its
+   end is written in the Log.
+
+Verdict (first, 13:37 UTC): SENT BACK at e7bcde48 for the two tests of (6).
+Verdict (13:47 UTC): PASSES WITH A LIMIT at e7bcde48 together with 32d33637. Linux only.
+Limit: the fault was found on Windows, where the page's storage is written late; here that was played by putting the
+storage back by hand after kill -9 (3). One run of the finder's measure on Windows is owed on the joined version.
+Told, not asked: the host's file is written once per stored change (24 zoom steps, 24 writes of about 15 KB).
+Join e7bcde48 only with 32d33637, or the full browser run is red.
