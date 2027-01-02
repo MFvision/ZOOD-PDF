@@ -1,4 +1,5 @@
 @testable import PDFEditor
+import SwiftUI
 import UIKit
 import WarraqCore
 import XCTest
@@ -272,6 +273,12 @@ final class CloudScanTests: XCTestCase {
         return try XCTUnwrap(image.cgImage)
     }
 
+    /// A message as its words and numbers. Two keys with the very same ones
+    /// were once not equal to SwiftUI (2027-01-02), after eight runs in which they were.
+    private func said(_ message: LocalizedStringKey?) -> String {
+        String(describing: message)
+    }
+
     func testABookScannedPastTheLimitKeepsItsPagesAndSaysWhatIsLeftOut() async throws {
         let session = ScanSession(documentsFolder: folder)
         let image = try picture(400, 300)
@@ -281,7 +288,7 @@ final class CloudScanTests: XCTestCase {
         // A spread is two pages and there is room for one: it does not come in halved.
         await session.add(images: [image], origin: .documentCamera, detect: false)
         XCTAssertEqual(session.pages.count, 49)
-        XCTAssertEqual(session.error, "A scan holds \(50) pages. Pictures left out: \(1). Save this scan, then scan the rest as a new one.")
+        XCTAssertEqual(said(session.error), said("A scan holds \(50) pages. Pictures left out: \(1). Save this scan, then scan the rest as a new one."))
         session.clearError()
         session.mode = .document
         await session.add(images: [image, image], origin: .documentCamera, detect: false)
@@ -300,17 +307,17 @@ final class CloudScanTests: XCTestCase {
         let whole = ScanSession(documentsFolder: folder)
         await whole.add(images: Array(repeating: image, count: 60), origin: .documentCamera, detect: false)
         XCTAssertEqual(whole.pages.count, 50)
-        XCTAssertEqual(whole.error, "A scan holds \(50) pages. Pictures left out: \(10). Save this scan, then scan the rest as a new one.")
+        XCTAssertEqual(said(whole.error), said("A scan holds \(50) pages. Pictures left out: \(10). Save this scan, then scan the rest as a new one."))
         XCTAssertTrue(whole.isErrorAboutPagesLeftOut)
 
         // The camera hands over no more than a scan holds, and says how many there were.
         let camera = ScanSession(documentsFolder: folder)
         await camera.add(images: [image], origin: .documentCamera, detect: false, beyond: 7, unreadable: 2)
         XCTAssertEqual(camera.pages.count, 1)
-        XCTAssertEqual(camera.error, "A scan holds \(50) pages. Pictures left out: \(7), and \(2) more could not be read. Save this scan, then scan the rest as a new one.")
+        XCTAssertEqual(said(camera.error), said("A scan holds \(50) pages. Pictures left out: \(7), and \(2) more could not be read. Save this scan, then scan the rest as a new one."))
         camera.clearError()
         await camera.add(images: [image], origin: .picture, detect: false, unreadable: 3)
-        XCTAssertEqual(camera.error, "Pictures that could not be read, and were left out: \(3).")
+        XCTAssertEqual(said(camera.error), said("Pictures that could not be read, and were left out: \(3)."))
         camera.clearError()
         XCTAssertNil(camera.error)
         XCTAssertFalse(camera.isErrorAboutPagesLeftOut)
