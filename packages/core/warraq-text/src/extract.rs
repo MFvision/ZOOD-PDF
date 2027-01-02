@@ -4,7 +4,7 @@
 //! and the Unicode text each glyph maps to. Output: lines of LOGICAL text.
 use crate::bidi::{visual_runs_in, Direction, Signs};
 use crate::guests;
-use crate::normalize::{fold_presentation_forms, mirror_bracket};
+use crate::normalize::{fold_presentation_forms, is_direction_mark, mirror_bracket};
 use crate::ways::{ways, Apart, Seen, Way};
 use std::cmp::Ordering;
 use unicode_bidi::{bidi_class, BidiClass};
@@ -1364,11 +1364,18 @@ fn drop_blanks_under_letters(line: &mut Vec<Cluster>, bases: &[usize], size: f32
 const PLACEHOLDER: &str = "\u{FFFD}";
 
 /// Text of a glyph, or the placeholder when the producer gave it none.
+///
+/// Without the marks that steer its order. Arabic web pages put them beside a
+/// price or a Latin name, and a browser keeps them in what it prints, where
+/// the letter at that edge stands. What is read here is in order by what is
+/// seen; read as a mark of that letter, as a vowel is, one came to stand inside
+/// the number ("4,500.00" was "4", the mark, "500.00,"), and turned the two
+/// halves round on the page when another word was corrected (L244).
 fn glyph_text(g: &PositionedGlyph) -> &str {
     g.text
         .as_deref()
         .filter(|t| !t.is_empty())
-        .unwrap_or(PLACEHOLDER)
+        .map_or(PLACEHOLDER, |t| t.trim_matches(is_direction_mark))
 }
 
 /// True for a glyph that may be attached cursively to its neighbours: a letter
@@ -1869,8 +1876,9 @@ pub fn lines_beside(
         glyph_text(g)
             .chars()
             .next()
-            .map(crate::normalize::is_mark_or_control)
-            .unwrap_or(false)
+            // One that says nothing goes with the letter it stands at, so that
+            // it is taken out with it.
+            .is_none_or(crate::normalize::is_mark_or_control)
     };
     // Glyphs are grouped per baseline angle, each in its own frame, so a rotated
     // sidebar (real documents put them beside the text) never joins a horizontal
@@ -3893,6 +3901,40 @@ mod tests {
         assert_eq!(page("111111", 0.19), "111111");
         // Letters set wide are a word all the same.
         assert_eq!(page("TOTAL", 0.22), "TOTAL");
+    }
+
+    /// Whichever letter they stand at, and where a font draws one with a letter
+    /// (L244).
+    #[test]
+    fn a_mark_that_steers_the_order_is_no_part_of_a_word() {
+        // Each text, and how wide it is.
+        let read = |pieces: &[(&str, f32)]| {
+            let mut glyphs = drawn(&vec![("-", 12.0, 0.0); pieces.len()]);
+            let mut x = 50.0;
+            for (glyph, (text, advance)) in glyphs.iter_mut().zip(pieces) {
+                (glyph.x, glyph.advance) = (x, *advance);
+                glyph.text = Some(text.to_string());
+                x += advance;
+            }
+            said(&glyphs)
+        };
+        for mark in "\u{200E}\u{200F}\u{061C}\u{202A}\u{202C}\u{2067}\u{2069}".chars() {
+            let mark = mark.to_string();
+            let with_it = format!("{mark}5{mark}");
+            let price = [
+                (&*mark, 0.0),
+                ("4", 6.0),
+                (",", 3.0),
+                (&with_it, 6.0),
+                (&mark, 0.0),
+            ];
+            assert_eq!(read(&price), ["4,5"]);
+        }
+        // What keeps two letters of a word from joining is one of its own.
+        let parted = [("خ", 6.0), ("\u{200C}", 0.0), ("ه", 6.0)];
+        assert_eq!(read(&parted), ["ه\u{200C}خ"]);
+        // And alone it is no line.
+        assert_eq!(read(&[("\u{200F}", 0.0)]), [""; 0]);
     }
 
     #[test]
